@@ -714,11 +714,11 @@ public:
     // is what makes the mapping configurable; a Godot-shaped default on top of it is what stops the Unreal
     // layout being inherited by surprise.
     [[nodiscard]] bool input_load(const std::string& json_text) {
-        // load_or_default() is documented as fail-closed, but malformed JSON still reaches a parser that can
-        // throw, and a crash here would lose the player's whole binding set rather than falling back to it.
+        // Parse explicitly so a fallback to defaults is reported as a failed restore.
         try {
-            bindings_ = everward::simulation::BindingPreferences::load_or_default(json_text);
-            return !json_text.empty();
+            bindings_ = everward::simulation::BindingPreferences::from_json(
+                everward::simulation::JsonValue::parse(json_text));
+            return true;
         } catch (const std::exception&) {
             bindings_ = everward::simulation::default_binding_preferences();
             return false;
@@ -773,6 +773,9 @@ public:
         }
         if (!device) {
             return {"unknown_device", {}};
+        }
+        if (identifier.empty()) {
+            return {"invalid_identifier", {}};
         }
         const everward::simulation::PhysicalBinding binding{*device, identifier};
         const auto outcome = bindings_.rebind(*action, static_cast<std::size_t>(slot), binding);

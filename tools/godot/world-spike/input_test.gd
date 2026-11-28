@@ -137,6 +137,12 @@ func run() -> void:
 	_check("clearing an essential action is refused", cleared == "refused_essential_navigation",
 		"clearing %s gave '%s'" % [essential_action, cleared])
 
+	var before_empty := String(sim.input_dump())
+	var empty_rebind: Dictionary = sim.input_rebind(essential_action, 0, "Keyboard", "")
+	_check("empty identifiers cannot remove essential bindings",
+		String(empty_rebind["result"]) == "invalid_identifier" and String(sim.input_dump()) == before_empty,
+		"empty rebind returned %s" % empty_rebind["result"])
+
 	# 8. Preferences persist and reload exactly. Configurable is worth nothing if it resets on restart.
 	var dumped := String(sim.input_dump())
 	var reloaded: bool = sim.input_load(dumped)
@@ -151,7 +157,14 @@ func run() -> void:
 	# 9. The divergence, pinned. The core's defaults are the Unreal layout and this project's first loop uses
 	#    three of those keys for something else. Recorded as a check so wiring the dispatch to the core cannot
 	#    silently rebind scan, tool and arm out from under a player who learned them.
-	sim.input_load("")   # back to the core defaults
+	var malformed_loaded: bool = sim.input_load("not json")
+	var fallback := String(sim.input_dump())
+	var unsupported_loaded: bool = sim.input_load('{"schema_version":999,"actions":[]}')
+	var empty_loaded: bool = sim.input_load("")
+	_check("invalid preferences report failure and restore defaults",
+		not malformed_loaded and not unsupported_loaded and not empty_loaded
+		and fallback == String(sim.input_dump()) and fallback != dumped,
+		"malformed=%s unsupported=%s empty=%s" % [malformed_loaded, unsupported_loaded, empty_loaded])
 	var collisions := []
 	for probe in [["R", "scan"], ["Y", "tool attach/detach"], ["T", "arm deploy/stow"]]:
 		var core_action := String(sim.input_resolve("gameplay", "keyboard", String(probe[0])))
