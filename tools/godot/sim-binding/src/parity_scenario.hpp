@@ -311,6 +311,26 @@ inline std::vector<std::string> run_native_parity() {
     }
     line("g07 nose %.3f %.3f %.3f r %.2f vel %d unknown %d contacts %d probe-vy %.3f", g07_hull[0].center.x, g07_hull[0].center.y,
          g07_hull[0].center.z, g07_hull[0].radius, g07_vel_ok, g07_vel_unknown, g07_contacts, g07_mv.velocity().y);
+    // Input preferences must fail closed, and an invalid rebind must be non-mutating.
+    SimCore input;
+    const auto defaults = input.input_dump();
+    const auto empty_rebind = input.input_rebind("ToggleSystemsPanel", 0, "Keyboard", "");
+    if (empty_rebind.first != "invalid_identifier" || input.input_dump() != defaults) {
+        throw std::runtime_error("empty input identifier changed bindings");
+    }
+    if (input.input_rebind("ToggleSystemsPanel", 0, "Keyboard", "F13").first != "applied") {
+        throw std::runtime_error("valid input rebind failed");
+    }
+    const auto customized = input.input_dump();
+    if (customized == defaults || !input.input_load(customized) || input.input_dump() != customized) {
+        throw std::runtime_error("customized preferences did not round trip");
+    }
+    for (const std::string invalid : {"not json", R"({"schema_version":999,"actions":[]})", ""}) {
+        if (!input.input_load(customized) || input.input_load(invalid) || input.input_dump() != defaults) {
+            throw std::runtime_error("invalid preferences did not report fallback");
+        }
+    }
+    out.emplace_back("input preferences regression PASS");
     return out;
 }
 
