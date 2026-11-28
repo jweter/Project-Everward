@@ -106,7 +106,7 @@ int main() {
     // rather than the degenerate zero-distance case.
     {
         DamageAwareProbeRuntime runtime;
-        runtime.add_static_sphere_body({"gentle", {6.5, 0.0, 0.0}, 2.0});
+        runtime.add_static_sphere_body({"gentle", {8.05, 0.0, 0.0}, 2.0});
         runtime.set_velocity_mps({2.0, 0.0, 0.0});
         runtime.advance_wall_ticks(2 * SimulationClock::TicksPerSecond);
         const auto records = runtime.drain_damage_records();

@@ -50,8 +50,18 @@ struct StaticSphereBody {
 // Authoritative local-space contact samples for the Prime Generation-1 body.
 // This is the first step away from the temporary 8 m bounding sphere. The
 // samples deliberately approximate the long central hull plus the two broad
-// radiator/wing regions while remaining simple enough for deterministic swept
+// radiator regions while remaining simple enough for deterministic swept
 // sphere-vs-sphere contact tests in the engine-independent runtime.
+//
+// The figures come from the owner's canonical dimensions sheet
+// (assets/reference/probe/gen1-prime/canonical/03_dimensions_and_scale.jpeg),
+// which the owner confirmed on 2026-11-28 is the authority for proportions:
+// 15.80 m overall length, 3.20 m maximum body width, 4.40 m radiator width.
+// Before that the envelope spanned 12.85 m and 8.00 m, so the drawn probe and
+// the collision hull disagreed by three metres of length -- the picture and
+// the physics describing different machines. The manipulator arms are NOT in
+// this envelope; they reach 7.80 m deployed and have their own contact model
+// in manipulator_hull_contact.hpp.
 struct ProbeCollisionSphereSample {
     Vector3d local_center_m{};
     double radius_m{1.0};
@@ -61,16 +71,16 @@ struct ProbeCompoundCollisionEnvelope {
     static constexpr std::size_t SampleCount = 5;
 
     std::array<ProbeCollisionSphereSample, SampleCount> samples{{
-        // Forward science/hull section.
-        {{5.0, 0.0, 0.0}, 1.35},
-        // Central computation/reactor hull.
+        // Forward optics and computation section; 6.55 + 1.35 puts the nose at 7.90 m.
+        {{6.55, 0.0, 0.0}, 1.35},
+        // Central hull. The 1.60 m radius is the sheet's 3.20 m maximum body width.
         {{0.0, 0.0, 0.0}, 1.60},
-        // Aft propulsion/hull section.
-        {{-5.0, 0.0, 0.0}, 1.50},
-        // Port radiator/wing region.
-        {{-0.5, -3.0, 0.0}, 1.00},
-        // Starboard radiator/wing region.
-        {{-0.5, 3.0, 0.0}, 1.00},
+        // Aft propulsion section and engine; -6.40 - 1.50 puts the tail at -7.90 m, for 15.80 m overall.
+        {{-6.40, 0.0, 0.0}, 1.50},
+        // Port radiator fan, rear-mounted on the sheet; 1.20 + 1.00 gives the 4.40 m radiator width.
+        {{-3.30, -1.20, 0.0}, 1.00},
+        // Starboard radiator fan.
+        {{-3.30, 1.20, 0.0}, 1.00},
     }};
 };
 
