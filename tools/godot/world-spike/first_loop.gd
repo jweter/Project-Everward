@@ -441,7 +441,11 @@ func hud_lines() -> String:
 		if kg > 0.0:
 			cargo += "  %s %.1f kg" % [dd["name"], kg]
 	if panel_open:
-		return panel_lines() + "\n" + message
+		# #384: the panel is the one place that answers "what can I do right now, and why not that", so the
+		# systems list is followed by the action registry's live account. The registry only describes.
+		var reg = m.actions()
+		var discovery: String = "" if reg == null else "\n" + String(reg.panel_lines())
+		return panel_lines() + discovery + "\n" + message
 	return "TARGET %s\nARM %s %s  tool %s%s%s\nCARGO%s  storage %.1f / %.0f kg\n%s\n%s" % [
 		target, ARM_NAMES[selected_arm], arm_state, "on" if st["tool_attached"] else "off",
 		# the operation's own arm is named: it can differ from the selected arm shown on this line (selecting another arm

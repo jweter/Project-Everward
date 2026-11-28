@@ -91,8 +91,11 @@ const ProbeMark1 = preload("res://probe_mark1.gd")
 const InputTest = preload("res://input_test.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
+const ActionsTest = preload("res://actions_test.gd")
+const ActionRegistry = preload("res://action_registry.gd")
 var first_loop = null
 var probe_sockets := {}   # named attachment points on the probe, so gameplay never reaches into mesh internals
+var action_registry = null       # #384: one source for what the probe can do right now, and why not
 var firstloop_test := false      # --firstloop: headless acceptance run of the whole loop
 var powertest := false           # --powertest: headless run of the G09 sensor-power drop and recovery
 var hudtest := false             # --hudtest: headless run of the G11 systems panel selection
@@ -104,6 +107,7 @@ var inputtest := false            # --inputtest: is the key mapping actually con
 var soaktest := false             # --soaktest: a long session, judged on drift in memory, nodes and frame rate
 var soak_minutes := 2.0
 var controltest := false          # --controltest: every control pressed, with the effect each one must have
+var actionstest := false          # --actionstest: the action registry's account of what is possible, against reality
 var explore_seed := 1
 var explore_steps := 12
 # G04/G12: the acceptance runs write report.json (exact build, timed events, checks, PASS/FAIL/INCONCLUSIVE).
@@ -129,6 +133,7 @@ func _ready() -> void:
 	inputtest = "--inputtest" in args
 	soaktest = "--soaktest" in args
 	controltest = "--controltest" in args
+	actionstest = "--actionstest" in args
 	for la in args:
 		if la.begins_with("--minutes="):
 			soak_minutes = maxf(0.0, la.substr(10).to_float())
@@ -187,6 +192,8 @@ func _ready() -> void:
 		_run_soaktest.call_deferred()
 	elif controltest:
 		_run_controltest.call_deferred()
+	elif actionstest:
+		_run_actionstest.call_deferred()
 	elif exploretest:
 		_run_exploretest.call_deferred()
 	elif contacttest:
@@ -329,7 +336,7 @@ func _build_clouds() -> void:
 
 func _scripted() -> bool:
 	# Any scripted run: no manual flight, no player input (they would move the camera between captures)
-	return autotest or explore or lookshots or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or inputtest or soaktest
+	return autotest or explore or lookshots or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or inputtest or soaktest or actionstest
 
 func _apply_look() -> void:
 	# Design tokens -> scene: sky, fog, sun, clouds, terrain. Trees get theirs when they are created.
@@ -683,6 +690,19 @@ func _run_controltest() -> void:
 func _run_inputtest() -> void:
 	# The remapping system has existed in the core since the Unreal audit and no engine had called it.
 	await InputTest.new(self).run()
+
+# The registry describing the live first loop. Rebuilt when the loop is replaced, so it can never answer for a
+# simulation that no longer exists.
+func actions() :
+	if first_loop == null:
+		return null
+	if action_registry == null or action_registry.fl != first_loop:
+		action_registry = ActionRegistry.new(self, first_loop)
+	return action_registry
+
+func _run_actionstest() -> void:
+	# #384 slice 2: the registry says what the probe can do and why not; this holds that account against the handler.
+	await ActionsTest.new(self).run()
 
 func _run_exploretest() -> void:
 	# G3 exploratory player: command trace and invariants are bound to an exact build and seed.
