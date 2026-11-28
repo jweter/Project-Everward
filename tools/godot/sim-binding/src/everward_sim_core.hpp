@@ -9,6 +9,7 @@
 // twice.) Every operation that can see bad input returns a failure instead of throwing into the engine.
 
 #include "everward/simulation/first_loop_controls.hpp"
+#include "everward/simulation/input_binding.hpp"
 #include "everward/simulation/compound_contact.hpp"
 #include "everward/simulation/fix_it.hpp"
 #include "everward/simulation/manipulator_hull_contact.hpp"
@@ -703,7 +704,175 @@ public:
         }
     }
 
+    // ------------------------------------------------------------------ configurable input (owner, 2026-11-28)
+    // input_binding.hpp already carries the whole remapping system -- a semantic action catalog, two binding
+    // slots per action, conflict detection, fail-closed clearing of essential-navigation actions, and versioned
+    // JSON persistence -- and no engine has ever called it. The Godot path hardcodes keys in a GDScript match
+    // statement instead, so nothing is configurable, and the two layouts have silently diverged: the core's
+    // default table is the Unreal audit, where R is camera righting, Y toggles the autopilot and T selects a
+    // target, while the Godot first loop uses those same three for scan, tool and arm. Exposing the real system
+    // is what makes the mapping configurable; a Godot-shaped default on top of it is what stops the Unreal
+    // layout being inherited by surprise.
+    [[nodiscard]] bool input_load(const std::string& json_text) {
+        // load_or_default() is documented as fail-closed, but malformed JSON still reaches a parser that can
+        // throw, and a crash here would lose the player's whole binding set rather than falling back to it.
+        try {
+            bindings_ = everward::simulation::BindingPreferences::load_or_default(json_text);
+            return !json_text.empty();
+        } catch (const std::exception&) {
+            bindings_ = everward::simulation::default_binding_preferences();
+            return false;
+        }
+    }
+
+    [[nodiscard]] std::string input_dump() const { return bindings_.dump(); }
+
+    // "" when nothing is bound to that input in that context. An unbound key must read as inert rather than be
+    // guessed at, which is what keeps it harmless.
+    [[nodiscard]] std::string input_resolve(const std::string& context_id,
+                                           const std::string& device_id,
+                                           const std::string& identifier) const {
+        const auto context = input_context_from_id(context_id);
+        if (!context) {
+            return {};
+        }
+        const auto device = input_device_or_none(device_id);
+        if (!device) {
+            return {};   // an unparseable device is not bound to anything, and must not be a crash
+        }
+        const everward::simulation::PhysicalBinding binding{*device, identifier};
+        const auto action = bindings_.resolve(*context, binding);
+        return action ? everward::simulation::action_id(*action) : std::string{};
+    }
+
+    [[nodiscard]] std::vector<std::string> input_bindings_for(const std::string& action_id) const {
+        std::vector<std::string> out;
+        const auto action = input_action_or_none(action_id);
+        if (!action) {
+            return out;
+        }
+        for (const auto& binding : bindings_.bindings_for(*action)) {
+            out.push_back(everward::simulation::device_kind_id(binding.device) + ":" + binding.identifier);
+        }
+        return out;
+    }
+
+    // Returns the outcome and, on a conflict, which action already holds that input, so a remapping screen can
+    // say what it collides with instead of refusing without explanation.
+    [[nodiscard]] std::pair<std::string, std::string> input_rebind(const std::string& action_id,
+                                                                  int slot,
+                                                                  const std::string& device_id,
+                                                                  const std::string& identifier) {
+        if (slot < 0) {
+            return {"invalid_slot", {}};
+        }
+        const auto action = input_action_or_none(action_id);
+        const auto device = input_device_or_none(device_id);
+        if (!action) {
+            return {"unknown_action", {}};
+        }
+        if (!device) {
+            return {"unknown_device", {}};
+        }
+        const everward::simulation::PhysicalBinding binding{*device, identifier};
+        const auto outcome = bindings_.rebind(*action, static_cast<std::size_t>(slot), binding);
+        switch (outcome.result) {
+            case everward::simulation::RebindResult::Applied:
+                return {"applied", {}};
+            case everward::simulation::RebindResult::InvalidSlot:
+                return {"invalid_slot", {}};
+            case everward::simulation::RebindResult::Conflict:
+                return {"conflict", outcome.conflicting_action
+                                        ? everward::simulation::action_id(*outcome.conflicting_action)
+                                        : std::string{}};
+        }
+        return {"invalid_slot", {}};
+    }
+
+    [[nodiscard]] std::string input_clear(const std::string& action_id, int slot) {
+        if (slot < 0) {
+            return "invalid_slot";
+        }
+        const auto action = input_action_or_none(action_id);
+        if (!action) {
+            return "unknown_action";
+        }
+        switch (bindings_.clear_binding(*action, static_cast<std::size_t>(slot))) {
+            case everward::simulation::ClearResult::Applied:
+                return "applied";
+            case everward::simulation::ClearResult::RefusedEssentialNavigation:
+                return "refused_essential_navigation";
+            case everward::simulation::ClearResult::InvalidSlot:
+                return "invalid_slot";
+        }
+        return "invalid_slot";
+    }
+
+    // Everything a controls screen needs, straight from the catalog: the action, its context, the player-legible
+    // description that holds whatever key happens to be bound, and whether a remapping UI may leave it unbound.
+    [[nodiscard]] std::vector<std::array<std::string, 4>> input_catalog() const {
+        std::vector<std::array<std::string, 4>> out;
+        for (const auto& descriptor : everward::simulation::semantic_action_catalog()) {
+            out.push_back({everward::simulation::action_id(descriptor.action),
+                           input_context_id(descriptor.context),
+                           descriptor.description,
+                           descriptor.essential_navigation ? "essential" : "optional"});
+        }
+        return out;
+    }
+
 private:
+    [[nodiscard]] static std::optional<everward::simulation::DeviceKind> input_device_or_none(
+        const std::string& id) {
+        // input_binding.hpp's device_kind_from_id() throws on anything it does not recognise, and an exception
+        // crossing into Godot kills the process rather than failing the call. It is also case-sensitive
+        // ("Keyboard", not "keyboard"), which is exactly the kind of mismatch a remapping screen will produce.
+        // So: parse here, accept either case, and report the failure as a value.
+        std::string lowered;
+        lowered.reserve(id.size());
+        for (const char c : id) {
+            lowered.push_back(static_cast<char>(
+                c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+        }
+        if (lowered == "keyboard") return everward::simulation::DeviceKind::Keyboard;
+        if (lowered == "mousebutton") return everward::simulation::DeviceKind::MouseButton;
+        if (lowered == "gamepadbutton") return everward::simulation::DeviceKind::GamepadButton;
+        if (lowered == "gamepadaxis") return everward::simulation::DeviceKind::GamepadAxis;
+        return std::nullopt;
+    }
+
+    [[nodiscard]] static std::optional<everward::simulation::SemanticAction> input_action_or_none(
+        const std::string& id) {
+        // Same reasoning: action_from_id() throws on an unknown id.
+        try {
+            return everward::simulation::action_from_id(id);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    [[nodiscard]] static std::string input_context_id(everward::simulation::MappingContext context) {
+        switch (context) {
+            case everward::simulation::MappingContext::Gameplay: return "gameplay";
+            case everward::simulation::MappingContext::Manipulator: return "manipulator";
+            case everward::simulation::MappingContext::UI: return "ui";
+            case everward::simulation::MappingContext::Development: return "development";
+        }
+        return "gameplay";
+    }
+
+    [[nodiscard]] static std::optional<everward::simulation::MappingContext> input_context_from_id(
+        const std::string& id) {
+        if (id == "gameplay") return everward::simulation::MappingContext::Gameplay;
+        if (id == "manipulator") return everward::simulation::MappingContext::Manipulator;
+        if (id == "ui") return everward::simulation::MappingContext::UI;
+        if (id == "development") return everward::simulation::MappingContext::Development;
+        return std::nullopt;
+    }
+
+    everward::simulation::BindingPreferences bindings_ =
+        everward::simulation::default_binding_preferences();
+
     // Hull self-collision plus the registered bodies around the probe, as the Unreal adapter builds it.
     [[nodiscard]] ManipulatorRig::SelfCollisionGuard collision_guard() const {
         return make_combined_collision_guard(
