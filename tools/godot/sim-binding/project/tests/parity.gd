@@ -253,4 +253,26 @@ func _init() -> void:
 		g07_mv.advance_ticks(16667)
 		g07_contacts += g07_mv.drain_contact_events()
 	print("g07 nose %.3f %.3f %.3f r %.2f vel %d unknown %d contacts %d probe-vy %.3f" % [g07_hull[0], g07_hull[1], g07_hull[2], g07_hull[3], g07_vel_ok, g07_vel_unknown, g07_contacts, g07_mv.get_velocity()[1]])
+	var input_sim = ClassDB.instantiate("EverwardSim")
+	var default_bindings: String = input_sim.input_dump()
+	var rejected: Dictionary = input_sim.input_rebind("ToggleSystemsPanel", 0, "Keyboard", "")
+	if rejected["result"] != "invalid_identifier" or input_sim.input_dump() != default_bindings:
+		print("PARITY_ERROR empty input identifier changed bindings")
+		quit(10)
+		return
+	if input_sim.input_rebind("ToggleSystemsPanel", 0, "Keyboard", "F13")["result"] != "applied":
+		print("PARITY_ERROR valid input rebind failed")
+		quit(10)
+		return
+	var customized: String = input_sim.input_dump()
+	if customized == default_bindings or not input_sim.input_load(customized) or input_sim.input_dump() != customized:
+		print("PARITY_ERROR customized preferences did not round trip")
+		quit(10)
+		return
+	for invalid in ["not json", '{"schema_version":999,"actions":[]}', ""]:
+		if not input_sim.input_load(customized) or input_sim.input_load(invalid) or input_sim.input_dump() != default_bindings:
+			print("PARITY_ERROR invalid preferences did not report fallback")
+			quit(10)
+			return
+	print("input preferences regression PASS")
 	quit(0)
