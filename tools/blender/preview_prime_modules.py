@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 import bpy
 from mathutils import Vector
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import everward_build as eb
 
 def pt(z,a,r):
