@@ -15,10 +15,10 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
         cls.compound_contact = COMPOUND_CONTACT.read_text(encoding="utf-8")
         cls.runtime = RUNTIME.read_text(encoding="utf-8")
 
-    def test_prime_contact_shape_has_five_engine_independent_samples(self) -> None:
+    def test_prime_contact_shape_has_ten_engine_independent_samples(self) -> None:
         self.assertIn("struct ProbeCollisionSphereSample", self.types)
         self.assertIn("struct ProbeCompoundCollisionEnvelope", self.types)
-        self.assertIn("static constexpr std::size_t SampleCount = 5", self.types)
+        self.assertIn("static constexpr std::size_t SampleCount = 10", self.types)
         self.assertIn("ProbeCompoundCollisionEnvelope compound_collision_envelope", self.types)
 
     def test_shape_covers_canonical_hull_and_both_radiator_regions(self) -> None:
@@ -28,6 +28,11 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
             "{{-6.40, 0.0, 0.0}, 1.50}",
             "{{-3.30, -1.20, 0.0}, 1.00}",
             "{{-3.30, 1.20, 0.0}, 1.00}",
+            "{{2.20, 0.0, 0.0}, 0.90}",
+            "{{3.30, 0.0, 0.0}, 0.90}",
+            "{{4.40, 0.0, 0.0}, 0.90}",
+            "{{-2.20, 0.0, 0.0}, 1.35}",
+            "{{-4.40, 0.0, 0.0}, 1.35}",
         ):
             self.assertIn(token, self.types)
 
@@ -43,7 +48,7 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
     def test_compound_envelope_solver_is_wired_into_probe_runtime(self) -> None:
         # This is the actual migration off the single bounding sphere: the
         # authoritative swept-contact solver in ProbeRuntime must consume the
-        # five-sample compound envelope (rotated by attitude) rather than the
+        # ten-sample compound envelope (rotated by attitude) rather than the
         # legacy collision_envelope_radius_m scalar.
         self.assertIn("sweep_compound_probe_against_body", self.runtime)
         self.assertIn("resolve_compound_contact", self.runtime)
