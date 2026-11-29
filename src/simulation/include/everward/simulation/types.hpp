@@ -68,7 +68,7 @@ struct ProbeCollisionSphereSample {
 };
 
 struct ProbeCompoundCollisionEnvelope {
-    static constexpr std::size_t SampleCount = 9;
+    static constexpr std::size_t SampleCount = 10;
 
     std::array<ProbeCollisionSphereSample, SampleCount> samples{{
         // Forward optics and computation section; 6.55 + 1.35 puts the nose at 7.90 m.
@@ -83,8 +83,11 @@ struct ProbeCompoundCollisionEnvelope {
         {{-3.30, 1.20, 0.0}, 1.00},
         // Overlapping axial samples bridge the solid module stack without
         // extending the canonical nose, tail or radiator bounds.
-        {{2.20, 0.0, 0.0}, 1.35},
-        {{4.40, 0.0, 0.0}, 1.35},
+        // Narrow forward spine: preserve clearance around the deployed arm
+        // pivots while overlapping along the longitudinal axis.
+        {{2.20, 0.0, 0.0}, 0.90},
+        {{3.30, 0.0, 0.0}, 0.90},
+        {{4.40, 0.0, 0.0}, 0.90},
         {{-2.20, 0.0, 0.0}, 1.35},
         {{-4.40, 0.0, 0.0}, 1.35},
     }};
