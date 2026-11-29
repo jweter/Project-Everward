@@ -36,6 +36,29 @@ A player-built storage shed is a deliberate *world modification*, not a generate
 - Added: explicit v2 -> v3 migration preserving already charted/modified regions, chained v1 -> v2 -> v3.
 - Added: generated-body chart counts, distinct from physical changes, and save/reload/leave/return round-trip tests.
 
+### Next implementation slice — authoritative shed construction
+
+`home_construction.hpp` now defines an engine-independent `HomeConstructionSystem`
+building a first `storage_shed`, using the existing probe runtime and
+`ManipulatorRig`. It requires **12 kg structural_alloy, 800 kJ stored energy,
+120 simulation seconds, and an attached tool on a fully deployed arm**.
+The proposed site must be **6–30 m from the probe** in an explicitly shared
+region-local coordinate frame and cannot overlap remaining generated rock or
+another saved structure. Construction is committed only on completion after
+rechecking material, battery, arm and site conditions; interruptions do not
+partially debit resources. The 250 kg-capacity shed receives a stable regional
+ID and can transfer named material to/from probe cargo only within 8 m.
+Over-capacity, out-of-range, invalid and insufficient transfers fail closed.
+
+A C++ test covers starting construction, advancing the actual simulation clock,
+debiting resources, transferring cargo, traveling away, loading a campaign save,
+returning and withdrawing the exact saved materials. This is not yet an
+in-game Godot construction/visual interaction or a globally valid
+planetary/site coordinate frame: those are the next acceptance gates.
+**In-progress construction jobs are not yet save-resumable**; only completed
+structures are persistent. Do not treat 120 seconds elapsed in a C++ test as
+proof that building is enjoyable or controllable in gameplay.
+
 ### Not implemented by this foundation
 
 No actual galaxy or star-system generator, planets with rendered mountains or oceans, celestial orbits, multi-resolution surface tiling, player-facing full-chart map, object construction command, construction cost enforcement, Godot storage-shed mesh, long-distance home navigation or high-fidelity visual tests yet. Those require further integrated gameplay slices, not one enormous generation PR.
