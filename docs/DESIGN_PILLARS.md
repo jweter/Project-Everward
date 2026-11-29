@@ -90,7 +90,7 @@ See `AUTONOMY_AND_CONTINUITY.md` for the full design contract.
 
 ## 9. Begin Clumsy, Earn Transcendence
 
-Generation 1 should feel like a crude but functional prototype: conscious, self-aware, underpowered, awkward, computationally limited, difficult to maneuver, and full of engineering compromises. It must still be fully usable and capable of bootstrapping its own future.
+Generation 1 is a failed, cobbled-together launch experiment, not a successful working prototype. It crashed on an unplanned planet or moon and was abandoned. Its solar collectors and improvised Fix_It program enabled survival where the original hardware should not have worked; patched sensors and mining arms make bootstrapping possible even before full mobility returns. Later repairs regain basic functionality, while **every upgrade must surpass the capabilities or engineering standard of this failed starting machine**. Energy, materials and fabrication eventually permit a serviceable reactor, storage infrastructure, worker bots, improved probes and autonomous successors.
 
 The onboard computer core is a first-class evolutionary system. Better computation should increase planning depth, concurrent processes, memory, sensor fusion, scientific analysis, simulation, automation, fault diagnosis, and engineering throughput. A stronger computer should make the game feel easier because the probe has genuinely become better at thinking and acting, not because difficulty is secretly reduced.
 
