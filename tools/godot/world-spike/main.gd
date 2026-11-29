@@ -38,6 +38,8 @@ const TreeBuilder = preload("res://tree_builder.gd")
 
 var autotest := false
 var lookshots := false
+var probeshot := false           # --probeshot: the sheet's own six views of the probe, for comparison against the drawing
+var spaceshot := false           # --spaceshot: the probe on station, with stars and a lit body
 var look: Dictionary = {}
 var look_name := ""
 var env_ref: Environment
@@ -91,8 +93,11 @@ const ProbeMark1 = preload("res://probe_mark1.gd")
 const InputTest = preload("res://input_test.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
+const ActionsTest = preload("res://actions_test.gd")
+const ActionRegistry = preload("res://action_registry.gd")
 var first_loop = null
 var probe_sockets := {}   # named attachment points on the probe, so gameplay never reaches into mesh internals
+var action_registry = null       # #384: one source for what the probe can do right now, and why not
 var firstloop_test := false      # --firstloop: headless acceptance run of the whole loop
 var powertest := false           # --powertest: headless run of the G09 sensor-power drop and recovery
 var hudtest := false             # --hudtest: headless run of the G11 systems panel selection
@@ -104,6 +109,7 @@ var inputtest := false            # --inputtest: is the key mapping actually con
 var soaktest := false             # --soaktest: a long session, judged on drift in memory, nodes and frame rate
 var soak_minutes := 2.0
 var controltest := false          # --controltest: every control pressed, with the effect each one must have
+var actionstest := false          # --actionstest: the action registry's account of what is possible, against reality
 var explore_seed := 1
 var explore_steps := 12
 # G04/G12: the acceptance runs write report.json (exact build, timed events, checks, PASS/FAIL/INCONCLUSIVE).
@@ -116,6 +122,8 @@ func _ready() -> void:
 	autotest = "--autotest" in args
 	explore = "--explore" in args
 	lookshots = "--lookshots" in args
+	probeshot = "--probeshot" in args
+	spaceshot = "--spaceshot" in args
 	simflight = "--simflight" in args
 	sim_manual = "--sim" in args
 	selftest_sim = "--selftest-sim" in args
@@ -129,6 +137,7 @@ func _ready() -> void:
 	inputtest = "--inputtest" in args
 	soaktest = "--soaktest" in args
 	controltest = "--controltest" in args
+	actionstest = "--actionstest" in args
 	for la in args:
 		if la.begins_with("--minutes="):
 			soak_minutes = maxf(0.0, la.substr(10).to_float())
@@ -187,6 +196,8 @@ func _ready() -> void:
 		_run_soaktest.call_deferred()
 	elif controltest:
 		_run_controltest.call_deferred()
+	elif actionstest:
+		_run_actionstest.call_deferred()
 	elif exploretest:
 		_run_exploretest.call_deferred()
 	elif contacttest:
@@ -201,6 +212,10 @@ func _ready() -> void:
 		_run_firstloop.call_deferred()
 	elif simflight:
 		_run_simflight.call_deferred()
+	elif probeshot:
+		_run_probeshot.call_deferred()
+	elif spaceshot:
+		_run_spaceshot.call_deferred()
 	elif lookshots:
 		seed(20261127)   # same trees and framings for every look, so they compare like for like
 		_run_lookshots.call_deferred()
@@ -329,7 +344,7 @@ func _build_clouds() -> void:
 
 func _scripted() -> bool:
 	# Any scripted run: no manual flight, no player input (they would move the camera between captures)
-	return autotest or explore or lookshots or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or inputtest or soaktest
+	return autotest or explore or lookshots or probeshot or spaceshot or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or inputtest or soaktest or actionstest
 
 func _apply_look() -> void:
 	# Design tokens -> scene: sky, fog, sun, clouds, terrain. Trees get theirs when they are created.
@@ -363,6 +378,241 @@ func _apply_tree_look(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("trunk_color", look["trunk"])
 	mat.set_shader_parameter("autumn_color", look["autumn"])
 	mat.set_shader_parameter("autumn_mix", look["autumn_mix"])
+
+# The six views the owner's sheet itself uses, plus the hero three-quarter, framed on the probe alone against
+# a flat backdrop. "Does it look like the drawing?" is a question only a human can answer, and before this
+# there was no way to ASK it: the chase camera sits astern, so every rendered frame showed the probe end-on
+# and a wrong model could pass unnoticed. These shots are laid out to be put beside
+# canonical/02_orthographic_six_view.jpeg and compared panel for panel.
+# The probe where it actually lives: hard sunlight, no atmosphere, stars, and a lit body nearby. This is a
+# different test from --probeshot, which is a drawing comparison under studio light. In vacuum there is one
+# light source and no fill, so the shadow side goes genuinely black and the silhouette has to carry the
+# read -- which is the honest check of whether the shape works.
+func _run_spaceshot() -> void:
+	_begin_evidence("spaceshot")
+	_place_ship(Vector3(0, 900, 0), Vector3(0, 900, -100))
+	if terrain != null:
+		terrain.visible = false
+	if cam != null:
+		for child in cam.get_children():
+			if child is MeshInstance3D:
+				child.visible = false
+	if env_ref != null:
+		env_ref.background_mode = Environment.BG_COLOR
+		env_ref.background_color = Color(0.004, 0.005, 0.012)
+		env_ref.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		# Not zero. A real vacuum has starlight and bounce from the nearby body, and a true black shadow side
+		# reads as a hole in the picture rather than as unlit metal.
+		env_ref.ambient_light_color = Color(0.26, 0.31, 0.46)
+		env_ref.ambient_light_energy = 0.30
+		env_ref.fog_enabled = false
+		env_ref.glow_enabled = true
+
+	var centre: Vector3 = ship.global_position
+
+	# Starfield: one MultiMesh rather than thousands of nodes. Deterministic, so every run frames the same sky.
+	var star_mesh := SphereMesh.new()
+	star_mesh.radius = 1.0
+	star_mesh.height = 2.0
+	star_mesh.radial_segments = 4
+	star_mesh.rings = 2
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = star_mesh
+	var star_count: int = 1400
+	mm.instance_count = star_count
+	var h: int = 20261128
+	for i in star_count:
+		h = (h * 1103515245 + 12345) & 0x7fffffff
+		var u: float = float(h % 10000) / 10000.0
+		h = (h * 1103515245 + 12345) & 0x7fffffff
+		var v: float = float(h % 10000) / 10000.0
+		h = (h * 1103515245 + 12345) & 0x7fffffff
+		var mag: float = float(h % 10000) / 10000.0
+		var theta: float = u * TAU
+		var phi: float = acos(2.0 * v - 1.0)
+		var r: float = 5200.0
+		var pos := Vector3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta)) * r
+		# A few bright stars among many faint ones, so the sky is not an even dusting.
+		var scale: float = 1.4 + pow(mag, 7.0) * 9.0
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(scale, scale, scale)), centre + pos))
+	var stars := MultiMeshInstance3D.new()
+	stars.multimesh = mm
+	var star_mat := StandardMaterial3D.new()
+	star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	star_mat.albedo_color = Color(0.92, 0.94, 1.0)
+	stars.material_override = star_mat
+	add_child(stars)
+
+	# A nearby body, lit from the same direction as the probe so the scene reads as one place.
+	var moon := MeshInstance3D.new()
+	var moon_mesh := SphereMesh.new()
+	moon_mesh.radius = 640.0
+	moon_mesh.height = 1280.0
+	moon_mesh.radial_segments = 48
+	moon_mesh.rings = 32
+	moon.mesh = moon_mesh
+	var moon_mat := StandardMaterial3D.new()
+	# Regolith is dark -- about 0.13 reflectance. At 0.34 under a 3.4-energy sun it blew out to flat white and
+	# lost its terminator, which is the one thing that makes a lit body read as a sphere.
+	moon_mat.albedo_color = Color(0.145, 0.138, 0.128)
+	moon_mat.roughness = 0.96
+	moon_mat.metallic = 0.0
+	moon.material_override = moon_mat
+	# Placed on the bodyrise camera's actual sightline. An earlier guess put it far off-axis and simply out of
+	# frame -- and the bright crescent I took for the body in that shot was the sunlit engine bell.
+	moon.position = centre + Vector3(540.0, -540.0, -2950.0)
+	add_child(moon)
+
+	# One hard sun. No fill: that is what makes it look like vacuum rather than a studio.
+	var sun_light := DirectionalLight3D.new()
+	sun_light.rotation_degrees = Vector3(-18.0, 46.0, 0.0)
+	sun_light.light_energy = 3.4
+	sun_light.light_color = Color(1.0, 0.97, 0.92)
+	add_child(sun_light)
+
+	var shot_cam := Camera3D.new()
+	shot_cam.fov = 38.0
+	shot_cam.far = 12000.0
+	add_child(shot_cam)
+	shot_cam.current = true
+
+	var d: float = 30.0
+	var views := [
+		["beauty", Vector3(-d * 0.78, d * 0.26, d * 0.52)],
+		["sunlit", Vector3(d * 0.70, d * 0.30, -d * 0.62)],
+		["bodyrise", Vector3(-d * 0.42, -d * 0.16, d * 0.88)],
+	]
+	for v in views:
+		shot_cam.global_position = centre + (v[1] as Vector3)
+		shot_cam.look_at(centre, Vector3.UP)
+		await _shot("space_%s" % String(v[0]))
+	# Same rule as probeshot: headless cannot render, so that is a precondition and the run is
+	# INCONCLUSIVE rather than a pass with no pictures; the images themselves are a check (Codex #472).
+	evidence.precondition("renderer", DisplayServer.get_name() != "headless",
+		"display server '%s'" % DisplayServer.get_name())
+	var shot_names: Array = []
+	for v in views:
+		shot_names.append("space_%s" % String(v[0]))
+	var written: Array = _shots_written(shot_names)
+	var missing: Array = written[1]
+	evidence.check("views_captured", missing.is_empty(), "%d/%d images written%s"
+		% [written[0], shot_names.size(),
+		"" if missing.is_empty() else "; missing " + ", ".join(missing)])
+	_finish_evidence("SPACESHOT", 21)
+
+
+func _run_probeshot() -> void:
+	_begin_evidence("probeshot")
+	_place_ship(Vector3(0, 900, 0), Vector3(0, 900, -100))
+	# A plain dark backdrop: the terrain and sky are not what is being judged here.
+	# Replace the world's own environment in place. Adding a second WorldEnvironment does nothing: the first
+	# one still wins, which is why an earlier attempt at this left the probe floating against clouds.
+	if env_ref != null:
+		env_ref.background_mode = Environment.BG_COLOR
+		# A studio grey, not black. Reflections here are sourced from the background, so against pure black a
+		# metal has NOTHING to reflect and renders black whatever the lights do -- which is what made earlier
+		# passes look unlit and sent me chasing light energies that were never the problem. Sheet 07's probe
+		# is almost entirely metal, so the backdrop has to give it something to pick up.
+		env_ref.background_color = Color(0.125, 0.130, 0.145)
+		env_ref.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env_ref.ambient_light_color = Color(0.60, 0.64, 0.74)
+		env_ref.ambient_light_energy = 0.95
+		env_ref.fog_enabled = false
+	# The terrain is not what is being judged, and it lights the underside with bounced haze.
+	if terrain != null:
+		terrain.visible = false
+	# The raymarched cloud layer is a quad parented to the CHASE camera, so it travels with the ship and
+	# lands in frame even though these shots use their own camera. Hide it, or the probe is photographed
+	# through weather.
+	if cam != null:
+		for child in cam.get_children():
+			if child is MeshInstance3D:
+				child.visible = false
+	# The lights travel with the camera. A fixed sun lights one view well and leaves the other six as
+	# silhouettes, which is how an earlier pass produced a "dark" probe that was really just backlit -- and
+	# a shot you cannot read is no better as evidence than no shot at all.
+	var key := DirectionalLight3D.new()
+	key.light_energy = 2.3
+	key.light_color = Color(1.0, 0.95, 0.88)
+	add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.light_energy = 0.7
+	fill.light_color = Color(0.55, 0.66, 1.0)
+	add_child(fill)
+
+	# Detach a free camera: the chase camera is parented to the ship and cannot orbit it.
+	var shot_cam := Camera3D.new()
+	shot_cam.fov = 32.0            # long lens, so the orthographic sheet views are not distorted by perspective
+	shot_cam.far = 400.0
+	add_child(shot_cam)
+	shot_cam.current = true
+
+	var centre: Vector3 = ship.global_position
+	var d: float = 34.0            # far enough that a 15.80 m probe fills the frame at 32 degrees
+	var views := [
+		["top", Vector3(0.0, d, 0.0), Vector3(0, 0, -1)],
+		["bottom", Vector3(0.0, -d, 0.0), Vector3(0, 0, 1)],
+		["front", Vector3(0.0, 0.0, -d), Vector3.UP],
+		["rear", Vector3(0.0, 0.0, d), Vector3.UP],
+		["left", Vector3(-d, 0.0, 0.0), Vector3.UP],
+		["right", Vector3(d, 0.0, 0.0), Vector3.UP],
+		["hero", Vector3(-d * 0.82, d * 0.30, d * 0.48), Vector3.UP],
+	]
+	for v in views:
+		shot_cam.global_position = centre + (v[1] as Vector3)
+		shot_cam.look_at(centre, v[2] as Vector3)
+		# A directional light shines along its own -Z, so copying the camera's transform aims it where the
+		# camera looks; the offsets then pull it off-axis into a three-quarter key and an opposing fill, which
+		# is what gives machined metal its form instead of a flat front-lit wash.
+		key.global_transform = shot_cam.global_transform
+		key.rotate_object_local(Vector3.UP, deg_to_rad(34.0))
+		key.rotate_object_local(Vector3.RIGHT, deg_to_rad(-26.0))
+		fill.global_transform = shot_cam.global_transform
+		fill.rotate_object_local(Vector3.UP, deg_to_rad(-58.0))
+		fill.rotate_object_local(Vector3.RIGHT, deg_to_rad(12.0))
+		await _shot("probe_%s" % String(v[0]))
+	# Preconditions describe the harness, not the game: unmet, the run claims nothing and exits
+	# INCONCLUSIVE (11). Headless has no renderer, so _save_shot writes nothing at all -- which this mode
+	# used to announce as a successful capture (Codex #472).
+	evidence.precondition("renderer", DisplayServer.get_name() != "headless",
+		"display server '%s'" % DisplayServer.get_name())
+	evidence.precondition("backdrop", env_ref != null,
+		"world environment replaced" if env_ref != null
+		else "MISSING: no WorldEnvironment, probe photographed against the sky")
+
+	var shot_names: Array = []
+	for v in views:
+		shot_names.append("probe_%s" % String(v[0]))
+	var written: Array = _shots_written(shot_names)
+	var missing: Array = written[1]
+	evidence.check("views_captured", missing.is_empty(), "%d/%d images written%s"
+		% [written[0], shot_names.size(),
+		"" if missing.is_empty() else "; missing " + ", ".join(missing)])
+
+	var extent: Dictionary = ProbeMark1.measured_extent()
+	metrics.append("probe length=%.2f m body=%.2f m deployed=%.2f m height=%.2f m"
+		% [extent["length_m"], extent["body_width_m"], extent["deployed_width_m"], extent["height_m"]])
+	# The sheet's length is the one number the whole build is pinned to, so a shot run is also the cheapest
+	# place to notice the model drifting away from it.
+	evidence.check("probe_length", absf(float(extent["length_m"]) - ProbeMark1.LENGTH_M) <= 0.35,
+		"measured %.2f m against canon %.2f m" % [extent["length_m"], ProbeMark1.LENGTH_M])
+
+	# Which parts are real art and which are still primitives. A rendered shot cannot tell you, and that
+	# difference is the whole point of the import work, so every run records it.
+	var parts: Dictionary = preload("res://probe_parts.gd").manifest()
+	var ignored: Array = parts["ignored"]
+	metrics.append("probe parts modelled=%d/%d modelled=[%s] procedural=[%s] ignored=[%s]"
+		% [parts["modelled_count"], parts["total"], ", ".join(parts["modelled"]),
+		", ".join(parts["procedural"]), ", ".join(ignored)])
+	# A part file sitting in parts/ that the builder never instances is a defect, not a modelled part: the
+	# documented drop-in does nothing and the evidence would have called it art.
+	evidence.check("parts_routed", ignored.is_empty(), "every present part file was instanced"
+		if ignored.is_empty()
+		else "present but never instanced, so not in the build: " + ", ".join(ignored))
+	evidence.report["probe_parts"] = parts
+	_finish_evidence("PROBESHOT", 20)
+
 
 func _run_lookshots() -> void:
 	# Same three framings for any --look, so presets can be compared side by side.
@@ -683,6 +933,19 @@ func _run_controltest() -> void:
 func _run_inputtest() -> void:
 	# The remapping system has existed in the core since the Unreal audit and no engine had called it.
 	await InputTest.new(self).run()
+
+# The registry describing the live first loop. Rebuilt when the loop is replaced, so it can never answer for a
+# simulation that no longer exists.
+func actions() :
+	if first_loop == null:
+		return null
+	if action_registry == null or action_registry.fl != first_loop:
+		action_registry = ActionRegistry.new(self, first_loop)
+	return action_registry
+
+func _run_actionstest() -> void:
+	# #384 slice 2: the registry says what the probe can do and why not; this holds that account against the handler.
+	await ActionsTest.new(self).run()
 
 func _run_exploretest() -> void:
 	# G3 exploratory player: command trace and invariants are bound to an exact build and seed.
@@ -1549,6 +1812,25 @@ func _place_trees(count: int = 700, area: float = 420.0, center: Vector3 = Vecto
 	return transforms.size()
 
 # ---------------------------------------------------------------------------------------- autotest
+# Did the images this mode promises actually land on disk? A capture mode's entire claim is its pictures,
+# so "I took seven views" has to be checked against the filesystem rather than asserted (Codex #472).
+# Returns [written_count, missing_names].
+func _shots_written(names: Array) -> Array:
+	var missing: Array[String] = []
+	for n in names:
+		var path: String = OUT_DIR.path_join("%s.png" % String(n))
+		if not FileAccess.file_exists(path):
+			missing.append(String(n))
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		var size: int = f.get_length() if f != null else 0
+		if f != null:
+			f.close()
+		if size <= 0:
+			missing.append(String(n))
+	return [names.size() - missing.size(), missing]
+
+
 func _save_shot(name: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return   # no renderer in headless runs (used while the owner is at the laptop); logic checks still run

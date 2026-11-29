@@ -36,6 +36,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("plan_staging", "arm", "target_id"), &EverwardSim::plan_staging);
     ClassDB::bind_method(D_METHOD("plan_arm_path", "arm", "shoulder", "elbow", "wrist"), &EverwardSim::plan_arm_path);
     ClassDB::bind_method(D_METHOD("mine_deposit", "target_id"), &EverwardSim::mine_deposit);
+    ClassDB::bind_method(D_METHOD("evaluate_mine", "target_id"), &EverwardSim::evaluate_mine);
+    ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
     ClassDB::bind_method(D_METHOD("get_integrity"), &EverwardSim::get_integrity);
@@ -189,6 +191,23 @@ Dictionary EverwardSim::plan_arm_path(int64_t arm, double shoulder, double elbow
     }
     d["ok"] = path.has_value();
     d["waypoints"] = waypoints;
+    return d;
+}
+Dictionary EverwardSim::arm_toggle_plan(int arm) const {
+    const auto p = core_.arm_toggle_plan(arm);
+    Dictionary d;
+    d["deploying"] = p.deploying;
+    d["refusal"] = String::utf8(p.refusal.c_str());
+    return d;
+}
+Dictionary EverwardSim::evaluate_mine(const String& target_id) const {
+    const auto r = core_.evaluate_mine(to_std(target_id));
+    Dictionary d;
+    d["ready"] = r.accepted;   // the dry run's "would be accepted"
+    d["remaining_kg"] = r.remaining_kg;
+    d["tool_gap_m"] = r.tool_gap_m;
+    d["arm"] = r.arm;
+    d["reason"] = String::utf8(r.reason.c_str());
     return d;
 }
 Dictionary EverwardSim::mine_deposit(const String& target_id) {

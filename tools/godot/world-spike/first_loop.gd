@@ -216,19 +216,41 @@ func approach_speed_mps() -> float:
 	return APPROACH_SPEED * propulsion_effectiveness()
 
 
+# Test seam. The registry/game disagreement this guards appears at EXACTLY zero propulsion, and nothing
+# reachable from GDScript puts the probe there: get_integrity() is read-only in the binding and Fix_It's
+# damaged awakening seeds propulsion at 40%. actions_test.gd sets this to walk every action in the stranded
+# state, which is the only way to prove the registry stops advertising auto-approach (Codex #472).
+var force_zero_propulsion := false
+
+
 func propulsion_effectiveness() -> float:
+	if force_zero_propulsion:
+		return 0.0
 	return clampf(float(m.sim.get_integrity()["propulsion"]), 0.0, 1.0)
+
+
+# The ONE place the propulsion gate on auto-approach is expressed. toggle_approach() applies it and
+# action_registry.gd quotes it rather than restating it: a registry that re-derives a game rule drifts from
+# it, which is exactly what happened here -- the registry asserted in a comment that auto-approach does not
+# need propulsion, which had been true once, and went on advertising the action to a stranded player whose
+# keypress the game refuses (Codex #472).
+#
+# José was added because flying by hand was hard; it was never meant to be a way around a wrecked drive. With
+# no propulsion left there is nothing for it to fly with, and the player is stranded either way -- Fix_It is
+# the way out, not the autopilot.
+func approach_propulsion_refusal() -> String:
+	if propulsion_effectiveness() > 0.0:
+		return ""
+	return "auto-approach unavailable: propulsion offline. Repair it with Fix_It before flying"
 
 
 func toggle_approach() -> void:
 	if approaching:
 		cancel_approach("mining auto-approach cancelled")
 		return
-	# José was added because flying by hand was hard; it was never meant to be a way around a wrecked drive. With
-	# no propulsion left there is nothing for it to fly with, and the player is stranded either way -- Fix_It is
-	# the way out, not the autopilot.
-	if propulsion_effectiveness() <= 0.0:
-		say("auto-approach unavailable: propulsion offline. Repair it with Fix_It before flying")
+	var propulsion_refusal := approach_propulsion_refusal()
+	if propulsion_refusal != "":
+		say(propulsion_refusal)
 		return
 	var d := nearest_deposit()
 	if d.is_empty():
@@ -441,7 +463,11 @@ func hud_lines() -> String:
 		if kg > 0.0:
 			cargo += "  %s %.1f kg" % [dd["name"], kg]
 	if panel_open:
-		return panel_lines() + "\n" + message
+		# #384: the panel is the one place that answers "what can I do right now, and why not that", so the
+		# systems list is followed by the action registry's live account. The registry only describes.
+		var reg = m.actions()
+		var discovery: String = "" if reg == null else "\n" + String(reg.panel_lines())
+		return panel_lines() + discovery + "\n" + message
 	return "TARGET %s\nARM %s %s  tool %s%s%s\nCARGO%s  storage %.1f / %.0f kg\n%s\n%s" % [
 		target, ARM_NAMES[selected_arm], arm_state, "on" if st["tool_attached"] else "off",
 		# the operation's own arm is named: it can differ from the selected arm shown on this line (selecting another arm

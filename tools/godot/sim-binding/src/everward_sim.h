@@ -65,6 +65,8 @@ public:
     Dictionary plan_staging(int64_t arm, const String& target_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);
+    Dictionary evaluate_mine(const String& target_id) const;
+    Dictionary arm_toggle_plan(int arm) const;
     void enable_fix_it(bool seed_damaged_awakening);
     Dictionary get_fix_it_status() const;
     Dictionary get_integrity() const;
