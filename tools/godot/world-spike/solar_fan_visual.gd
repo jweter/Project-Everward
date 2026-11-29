@@ -1,61 +1,99 @@
 extends RefCounted
-## Visual-only adapter for the two independently replaceable Prime solar fans.
+## Visual-only receiver for Claude's authoritative two-axis SolarArray state.
 ##
-## The simulation is authoritative for gimbal_rad (solar_power.hpp; PR #488).
-## This adapter NEVER computes sunlight, changes energy, requests thrust, or
-## changes the hull pose. Missing/unapproved GLBs are deliberately tolerated.
+## C++ simulation (PRs #488 and #491) owns gimbal_rad and tilt_rad. This
+## adapter never computes sunlight, changes energy, commands thrusters, or
+## rotates the probe hull. The shipping model is not staged by this script.
 ##
-## Right-handed coordinate mapping at the interop boundary:
-## simulation +X (hull forward) -> Godot -Z (hull forward)
-## simulation +Y (panel zero normal) -> Godot +X
+## Right-handed basis conversion from simulation-local to Godot-local:
+## simulation +X (forward) -> Godot -Z (forward)
+## simulation +Y (tilt axis) -> Godot +X
 ## simulation +Z -> Godot -Y
-## Therefore a positive angle about simulation +X maps to a positive local
-## rotation about Godot -Z. This mapping needs parity verification with actual
-## GDExtension simulation attitude/angle exposure before live hookup.
+## Thus rotate around Godot -Z for gimbal, THEN Godot +X for tilt
+## (R(-Z,gimbal)*R(+X,tilt)); C++ uses R(+X,gimbal)*R(+Y,tilt).
+## This sign convention requires live GDExtension parity verification.
 
 const SIDES: Array[String] = ["dorsal", "ventral"]
-const PIVOT_NAME := "solar_tracker_roll"
-const GODOT_FORWARD_AXIS := Vector3.FORWARD
+const ROLL_NODE := "solar_tracker_roll"
+const TILT_NODE := "solar_tracker_tilt"
+const GODOT_LONGITUDINAL_AXIS := Vector3.FORWARD
+const GODOT_TILT_AXIS := Vector3.RIGHT
 
-var _rotors: Dictionary = {}
-var _zero_basis: Dictionary = {}
+var _rolls: Dictionary = {}
+var _roll_zeros: Dictionary = {}
+var _tilts: Dictionary = {}
+var _tilt_zeros: Dictionary = {}
 
 
 func bind_fan(side: String, part: Node3D) -> bool:
 	if not SIDES.has(side) or part == null or not is_instance_valid(part):
 		return false
-	var motor := part.find_child(PIVOT_NAME, true, false)
+	var motor := part.find_child(ROLL_NODE, true, false)
 	if not (motor is Node3D):
 		return false
-	var rotor := motor as Node3D
-	_rotors[side] = rotor
-	_zero_basis[side] = rotor.transform.basis
+	var roll := motor as Node3D
+	# Rebinding the same, already-rotated hardware must not silently change
+	# its zero datum. Only actual replacement refreshes the reference basis.
+	if has_fan(side) and _rolls[side] == roll:
+		return true
+	_rolls[side] = roll
+	_roll_zeros[side] = roll.transform.basis
+	var tilt := roll.find_child(TILT_NODE, true, false)
+	if tilt is Node3D:
+		_tilts[side] = tilt
+		_tilt_zeros[side] = (tilt as Node3D).transform.basis
+	else:
+		_tilts.erase(side)
+		_tilt_zeros.erase(side)
 	return true
 
 
 func has_fan(side: String) -> bool:
-	return _rotors.has(side) and is_instance_valid(_rotors[side])
+	return _rolls.has(side) and is_instance_valid(_rolls[side])
 
 
-func apply_authoritative_angle(side: String, simulation_gimbal_rad: float) -> bool:
-	# Only the exact simulation angle is accepted, never an estimated render
-	# angle that could diverge from the physical power and damage state.
-	if not has_fan(side) or not is_finite(simulation_gimbal_rad):
+func has_independent_tilt_joint(side: String) -> bool:
+	return _tilts.has(side) and is_instance_valid(_tilts[side])
+
+
+func apply_authoritative_pose(side: String, simulation_gimbal_rad: float,
+		simulation_tilt_rad: float) -> bool:
+	if not has_fan(side) or not is_finite(simulation_gimbal_rad) or not is_finite(simulation_tilt_rad):
 		return false
-	var rotor := _rotors[side] as Node3D
-	var reference := _zero_basis[side] as Basis
-	var radians := wrapf(simulation_gimbal_rad, -PI, PI)
-	# Applying repeatedly is absolute (from zero), not additive each frame.
-	rotor.transform.basis = reference * Basis(GODOT_FORWARD_AXIS, radians)
+	var roll := _rolls[side] as Node3D
+	var roll_zero := _roll_zeros[side] as Basis
+	var roll_rotation := Basis(GODOT_LONGITUDINAL_AXIS, wrapf(simulation_gimbal_rad, -PI, PI))
+	var tilt_rotation := Basis(GODOT_TILT_AXIS, wrapf(simulation_tilt_rad, -PI, PI))
+	if has_independent_tilt_joint(side):
+		# Hardware's two serial pivots: roll about the hull's spine,
+		# then tilt around the array's own transverse hinge.
+		var tilt := _tilts[side] as Node3D
+		roll.transform.basis = roll_zero * roll_rotation
+		tilt.transform.basis = (_tilt_zeros[side] as Basis) * tilt_rotation
+	else:
+		# Existing #489 source GLB has only the roll pivot. This produces
+		# the correct two-angle FINAL VISUAL ORIENTATION, but the geometry
+		# is not yet a physically independent replaceable tilt-bearing.
+		# Do not treat this fallback as finished mechanical artwork.
+		roll.transform.basis = roll_zero * roll_rotation * tilt_rotation
 	return true
 
 
+func apply_authoritative_angle(side: String, simulation_gimbal_rad: float) -> bool:
+	# Compatibility for PR #488's one-axis state; new code should supply
+	# both angles from the authoritative PR #491 runtime bridge.
+	return apply_authoritative_pose(side, simulation_gimbal_rad, 0.0)
+
+
 func unbind_fan(side: String) -> void:
-	# Hardware can be replaced at runtime; any future bind uses the new source.
-	_rotors.erase(side)
-	_zero_basis.erase(side)
+	_rolls.erase(side)
+	_roll_zeros.erase(side)
+	_tilts.erase(side)
+	_tilt_zeros.erase(side)
 
 
 func clear() -> void:
-	_rotors.clear()
-	_zero_basis.clear()
+	_rolls.clear()
+	_roll_zeros.clear()
+	_tilts.clear()
+	_tilt_zeros.clear()

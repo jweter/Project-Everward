@@ -99,5 +99,68 @@ func _run() -> void:
 	if not ship.global_transform.is_equal_approx(hull_before):
 		_fail("upgrading a fan altered probe transform")
 		return
-	print("SOLAR_FAN_VISUAL_PASS independent=2 parity=+X_to_-Z repeat=stable replace=yes hull_motion=none")
+	# Claude's PR #491 adds fore/aft tilt after longitudinal roll.
+	# The current source GLB has no separate tilt joint, so check the
+	# mathematically equivalent preview composite on its roll node.
+	var roll_rad := PI / 3.0
+	var tilt_rad := PI / 6.0
+	if not controls.apply_authoritative_pose("dorsal", roll_rad, tilt_rad):
+		_fail("two-axis composite preview rejected")
+		return
+	var combined := Basis(Vector3.FORWARD, roll_rad) * Basis(Vector3.RIGHT, tilt_rad)
+	if not (replacement["rotor"] as Node3D).transform.basis.is_equal_approx(combined):
+		_fail("two-axis basis composition disagrees with Claude simulation order")
+		return
+	# C++ normal at rest: sim +Z -> Godot -Y. C++ Ry(tilt) then
+	# Rx(gimbal), mapped to Godot R(-Z,gimbal)*R(+X,tilt).
+	var actual_normal := combined * Vector3.DOWN
+	var expected_normal := Vector3(
+		-cos(tilt_rad) * sin(roll_rad),
+		-cos(tilt_rad) * cos(roll_rad),
+		-sin(tilt_rad)
+	)
+	if not actual_normal.is_equal_approx(expected_normal):
+		_fail("two-axis local-normal parity failed")
+		return
+	# Rebinding the SAME already rotated part must preserve its zero datum.
+	if not controls.bind_fan("dorsal", replacement["module"]):
+		_fail("repeat bind refused")
+		return
+	if not controls.apply_authoritative_pose("dorsal", roll_rad, tilt_rad):
+		_fail("repeat two-axis update refused")
+		return
+	if not (replacement["rotor"] as Node3D).transform.basis.is_equal_approx(combined):
+		_fail("repeat bind rewrote baseline and accumulated angles")
+		return
+
+	# Future upgraded hardware may expose a true second nested hinge. Drive
+	# each motor independently rather than composing both on the roll pivot.
+	var serial := _fixture(ship, "ventral_serial_gimbal")
+	var hinge := Node3D.new()
+	hinge.name = "solar_tracker_tilt"
+	(serial["rotor"] as Node3D).add_child(hinge)
+	var tip := Node3D.new()
+	tip.position = Vector3(0, 0, 2)
+	hinge.add_child(tip)
+	controls.unbind_fan("ventral")
+	if not controls.bind_fan("ventral", serial["module"]):
+		_fail("nested tilt hinge not bindable")
+		return
+	if not controls.has_independent_tilt_joint("ventral"):
+		_fail("nested tilt hinge not detected")
+		return
+	if not controls.apply_authoritative_pose("ventral", roll_rad, tilt_rad):
+		_fail("nested gimbal drive refused")
+		return
+	if not (serial["rotor"] as Node3D).transform.basis.is_equal_approx(
+			Basis(Vector3.FORWARD, roll_rad)):
+		_fail("roll motor incorrectly absorbed tilt")
+		return
+	if not hinge.transform.basis.is_equal_approx(Basis(Vector3.RIGHT, tilt_rad)):
+		_fail("tilt motor did not receive independent tilt")
+		return
+	if not ship.global_transform.is_equal_approx(hull_before):
+		_fail("two-axis tracking changed hull pose")
+		return
+	print("SOLAR_FAN_VISUAL_PASS independent=2 two_axis=parity+serial+fallback repeat=stable replace=yes hull_motion=none")
 	quit(0)
