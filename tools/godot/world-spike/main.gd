@@ -87,10 +87,12 @@ const TERRAIN_PROXY_IDS := ["terrain-down", "terrain-velocity", "terrain-nose"]
 # G3: the first gameplay loop (scan, survey, approach, arm, mine) on the simulation; see first_loop.gd.
 const FirstLoop = preload("res://first_loop.gd")
 const ExploreTest = preload("res://explore_test.gd")
+const ProbeMark1 = preload("res://probe_mark1.gd")
 const InputTest = preload("res://input_test.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
 var first_loop = null
+var probe_sockets := {}   # named attachment points on the probe, so gameplay never reaches into mesh internals
 var firstloop_test := false      # --firstloop: headless acceptance run of the whole loop
 var powertest := false           # --powertest: headless run of the G09 sensor-power drop and recovery
 var hudtest := false             # --hudtest: headless run of the G11 systems panel selection
@@ -277,25 +279,11 @@ func _build_ship() -> void:
 	ship.name = "Ship"
 	ship.position = Vector3(0, 260, 380)
 	add_child(ship)
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.9
-	cap.height = 4.6
-	body.mesh = cap
-	body.rotation_degrees = Vector3(90, 0, 0)
-	var hull := StandardMaterial3D.new()
-	hull.albedo_color = Color(0.7, 0.72, 0.78)
-	hull.metallic = 0.8
-	hull.roughness = 0.35
-	body.material_override = hull
-	ship.add_child(body)
-	var wing := MeshInstance3D.new()
-	var wb := BoxMesh.new()
-	wb.size = Vector3(6.4, 0.16, 1.7)
-	wing.mesh = wb
-	wing.position = Vector3(0, 0, 0.6)
-	wing.material_override = hull
-	ship.add_child(wing)
+	# The Generation-1 Prime Probe, built to the canonical dimensions sheet rather than the capsule-and-wing
+	# placeholder that stood here (owner: "we need the probe to look like the design photo"). The sheet is
+	# assets/reference/probe/gen1-prime/canonical/03_dimensions_and_scale.jpeg; probe_mark1.gd carries its
+	# numbers and names, so a reviewer can check the model against the drawing line by line.
+	probe_sockets = ProbeMark1.build(ship)
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(0.5, 0.75, 1.0)
 	glow.light_energy = 2.0

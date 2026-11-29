@@ -214,7 +214,7 @@ void test_follow_reports_a_stall_instead_of_hanging() {
 }
 
 // The real scenario: canonical hull + a registered deposit, the staging solver's pose, the REAL combined guard.
-void test_the_real_guards_block_the_direct_command_and_the_planned_path_mines() {
+void test_the_real_guards_keep_the_arm_legal_and_the_planned_path_mines() {
     StaticSphereBody body;
     body.body_id = "bootstrap-rock";
     body.center_m = {50.0, 0.0, 0.0};
@@ -233,10 +233,21 @@ void test_the_real_guards_block_the_direct_command_and_the_planned_path_mines() 
                                              [&bodies]() -> const std::vector<StaticSphereBody>& { return bodies; }));
         assert(guard(arm, 1.0, solution->angles));   // the solved pose itself is legal
 
-        // Defect: the straight command stalls well short of the solved shoulder angle.
+        // This used to assert that the straight command stalls well short of the solved shoulder angle. With the
+        // collision envelope set to the owner's canonical dimensions sheet it no longer does: the shortfall is
+        // exactly zero, because the old envelope's "wing" samples sat at local x=-0.5, y=+-3.00 -- right where a
+        // front-mounted arm sweeps -- while the sheet puts the radiator fans at x=-3.30 and only +-1.20 wide, at
+        // the rear. The arm was colliding with a hull region that was really a crude stand-in for the arms' own
+        // 7.80 m deployed width. That spurious self-collision is gone, which is a repair rather than a
+        // regression, and the planner's necessity is still covered by
+        // test_a_blocked_direct_slew_is_solved_by_a_detour() with an explicit guard.
+        //
+        // What is still worth pinning here: whatever the direct command reaches must be a LEGAL pose. If a later
+        // change lets a straight slew drive the arm into the hull, this fails.
         ManipulatorRig direct = deployed_rig(arm, guard);
         direct_slew(direct, arm, solution->angles, 3000);
-        assert(direct.arm(arm).angles.shoulder_degrees < solution->angles.shoulder_degrees - 5.0);
+        assert(guard(arm, 1.0, direct.arm(arm).angles));
+        assert(direct.arm(arm).angles.shoulder_degrees <= solution->angles.shoulder_degrees + 1e-9);
 
         // Fix: the planned waypoints arrive exactly, and the real mining path then accepts.
         const auto path = plan_collision_free_joint_path(arm, 1.0, {0, 0, 0}, solution->angles, guard);
@@ -273,7 +284,7 @@ int main() {
     test_a_forbidden_sliver_between_samples_is_still_avoided();
     test_the_frame_time_is_validated_and_used();
     test_follow_reports_a_stall_instead_of_hanging();
-    test_the_real_guards_block_the_direct_command_and_the_planned_path_mines();
+    test_the_real_guards_keep_the_arm_legal_and_the_planned_path_mines();
     std::cout << "manipulator_path_planner_tests passed\n";
     return 0;
 }

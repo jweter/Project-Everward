@@ -55,39 +55,10 @@ var selected_capability := 0
 var unbounded_selection_for_test := false   # --hudtest --selftest-fail=unbounded: the old unclamped rule, must fail
 var arm_meshes: Array = [[], []]        # per arm: 3 link cylinders + tool tip
 var scan_beam: MeshInstance3D
-var arm_mat: StandardMaterial3D
-var tip_mat: StandardMaterial3D
 
 func _init(main_node) -> void:
 	m = main_node
-	arm_mat = StandardMaterial3D.new()
-	arm_mat.albedo_color = Color(0.86, 0.66, 0.2)
-	arm_mat.metallic = 0.7
-	arm_mat.roughness = 0.4
-	tip_mat = StandardMaterial3D.new()
-	tip_mat.albedo_color = Color(1.0, 0.45, 0.15)
-	tip_mat.emission_enabled = true
-	tip_mat.emission = Color(1.0, 0.4, 0.1)
-	tip_mat.emission_energy_multiplier = 2.0
-	for arm in 2:
-		for i in 3:
-			var link := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.12
-			cyl.bottom_radius = 0.12
-			cyl.height = 1.0
-			link.mesh = cyl
-			link.material_override = arm_mat
-			m.add_child(link)
-			arm_meshes[arm].append(link)
-		var tip := MeshInstance3D.new()
-		var ts := SphereMesh.new()
-		ts.radius = 0.16
-		ts.height = 0.32
-		tip.mesh = ts
-		tip.material_override = tip_mat
-		m.add_child(tip)
-		arm_meshes[arm].append(tip)
+	arm_meshes = preload("res://probe_mark1.gd").build_manipulators(m)
 	scan_beam = MeshInstance3D.new()
 	var beam := CylinderMesh.new()
 	beam.top_radius = 0.05

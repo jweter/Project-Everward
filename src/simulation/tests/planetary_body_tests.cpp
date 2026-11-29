@@ -261,18 +261,20 @@ void test_compound_envelope_sweep_stops_at_off_center_sample() {
     const auto resolution = resolve_compound_swept_surface_contact(
         {50.0, 12.0, 0.0}, {-50.0, 12.0, 0.0}, {-100.0, 0.0, 0.0}, EulerAttitudeDegrees{}, envelope, body);
     assert(resolution.corrected);
-    assert(nearly_equal(resolution.resolved_probe_root.x, 6.824555, 1e-5));
+    assert(nearly_equal(resolution.resolved_probe_root.x, 5.388061, 1e-5));
     assert(nearly_equal(resolution.resolved_probe_root.y, 12.0, 1e-5));
     // Tangential (Y) speed is preserved; only the inward normal component is
     // removed, and the normal is not purely radial-from-the-probe -- this
-    // wing sample's own local offset tilts it, so the incoming pure -X
-    // velocity is redirected rather than simply zeroed.
+    // radiator sample's own local offset tilts it, so the incoming pure -X
+    // velocity is redirected rather than simply zeroed. The fan sits closer to
+    // the centreline since the envelope was set to the canonical sheet, so the
+    // normal is steeper and less of the -X speed is turned than before.
     assert(resolution.resolved_velocity.x < 0.0);
     assert(resolution.resolved_velocity.y > 0.0);
     assert(nearly_equal(
         resolution.resolved_velocity.x * resolution.resolved_velocity.x +
             resolution.resolved_velocity.y * resolution.resolved_velocity.y,
-        66.942149 * 66.942149 + 47.042147 * 47.042147,
+        96.396694 * 96.396694 + 18.637241 * 18.637241,
         1.0));
 }
 
