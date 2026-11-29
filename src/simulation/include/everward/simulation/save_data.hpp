@@ -21,6 +21,9 @@
 // docs/SAVE_FORMAT.md's "unknown or unsupported ... fail clearly" rule and
 // this codebase's existing fail-closed conventions.
 //
+// Schema version 3 preserves player-built storage sheds as region-local,
+// stable-identity infrastructure rather than regenerating them as terrain.
+// The v2 -> v3 migration adds an empty structures array to all older regions.
 // Schema version 2 (issue #270) adds generated_regions: the persisted
 // observation/modification delta for procedurally-identified regions, per
 // generated_region.hpp's LoadedRegion rule. Every prior addition to this
@@ -58,7 +61,7 @@
 
 namespace everward::simulation {
 
-inline constexpr int kSaveFormatVersion = 2;
+inline constexpr int kSaveFormatVersion = 3;
 
 // Issue #378 G08 (Godot path G3): a mineable deposit placed in the world, beyond the single bootstrap deposit. Its
 // body (position, radius, material) is already persisted in static_bodies; this record carries the resource state
@@ -192,6 +195,8 @@ struct SaveGameV1 {
     // not read as "empty" implicitly -- it is migrated explicitly by
     // migrate_v1_generated_regions_to_v2 below, so this field is always
     // present (possibly empty) by the time save_game_from_json returns.
+    // Schema v3 additionally requires each region's structures array,
+    // explicitly migrated from empty v2 infrastructure for old saves.
     std::vector<GeneratedRegionRecord> generated_regions{};
 };
 
@@ -822,6 +827,34 @@ namespace detail {
     return modification;
 }
 
+[[nodiscard]] inline JsonValue region_structure_to_json(const RegionStructureRecord& structure) {
+    JsonValue object = JsonValue::make_object();
+    object.set("structure_id", JsonValue(structure.structure_id));
+    object.set("kind", JsonValue(structure.kind));
+    object.set("local_position_m", vector3d_to_json(structure.local_position_m));
+    object.set("storage_capacity_kg", JsonValue(structure.storage_capacity_kg));
+    JsonValue materials = JsonValue::make_object();
+    for (const auto& [material_id, kilograms] : structure.stored_material_kg) {
+        materials.set(material_id, JsonValue(kilograms));
+    }
+    object.set("stored_material_kg", std::move(materials));
+    return object;
+}
+
+[[nodiscard]] inline RegionStructureRecord region_structure_from_json(const JsonValue& value) {
+    RegionStructureRecord structure;
+    structure.structure_id = value.require("structure_id").as_string();
+    structure.kind = value.require("kind").as_string();
+    structure.local_position_m = vector3d_from_json(value.require("local_position_m"));
+    structure.storage_capacity_kg = value.require("storage_capacity_kg").as_double();
+    for (const auto& [material_id, kilograms] : value.require("stored_material_kg").as_object()) {
+        if (!structure.stored_material_kg.emplace(material_id, kilograms.as_double()).second) {
+            throw std::runtime_error("duplicate structure material: " + material_id);
+        }
+    }
+    return structure;
+}
+
 [[nodiscard]] inline JsonValue generated_region_record_to_json(const GeneratedRegionRecord& region) {
     JsonValue object = JsonValue::make_object();
     object.set("region_id", JsonValue(region.region_id));
@@ -836,6 +869,11 @@ namespace detail {
         modifications.push_back(region_modification_to_json(modification));
     }
     object.set("modifications", std::move(modifications));
+    JsonValue structures = JsonValue::make_array();
+    for (const auto& structure : region.structures) {
+        structures.push_back(region_structure_to_json(structure));
+    }
+    object.set("structures", std::move(structures));
     return object;
 }
 
@@ -848,6 +886,9 @@ namespace detail {
     }
     for (const auto& modification_value : value.require("modifications").as_array()) {
         region.modifications.push_back(region_modification_from_json(modification_value));
+    }
+    for (const auto& structure_value : value.require("structures").as_array()) {
+        region.structures.push_back(region_structure_from_json(structure_value));
     }
     return region;
 }
@@ -1085,11 +1126,11 @@ namespace detail {
         validate_probe_lineages(save.lineages, probe_ids);
     }
 
-    // Schema version 2 field (see this file's and SaveGameV1's header
-    // comments): always present by this point, since migrate_save_json_to_
-    // current has already run migrate_v1_generated_regions_to_v2 on any
+    // Version 2 generated_regions and version 3 per-region structures:
+    // always present by this point, since migrate_save_json_to_current
+    // has already applied both explicit migrations to any
     // legacy save that lacked it. Required (not absent-tolerant) so a
-    // save_version 2 file that is missing it fails clearly rather than
+    // current-version file that is missing it fails clearly rather than
     // silently losing region state.
     for (const auto& region_value : value.require("generated_regions").as_array()) {
         save.generated_regions.push_back(detail::generated_region_record_from_json(region_value));
@@ -1103,9 +1144,10 @@ namespace detail {
 }
 
 // Ordered migration boundary for campaign saves. v1 was the first persisted
-// schema, with an empty production registry; v2 (issue #270, see
-// migrate_v1_generated_regions_to_v2 below) is the first schema bump to
-// actually use it. Future schema bumps register their own explicit,
+// schema, with an empty production registry; v2 (issue #270) added
+// generated regions and v3 adds player-built structure records to each
+// region with an explicit no-loss v2->v3 migration. Later schema bumps
+// register their own explicit,
 // deterministic, contiguous vN -> vN+1 transforms with fixture coverage
 // rather than teaching the normal parser to silently accept historical
 // shapes.
@@ -1219,9 +1261,30 @@ struct SaveMigrationResult {
     return migrated;
 }
 
+// v2 -> v3: introduced region-local player construction records. Old
+// generated_regions are not discarded/reseeded: append an empty structures
+// array to each existing region, retaining every observation, extraction
+// delta and stable region_id. A malformed v2 regions field still fails
+// closed rather than being silently replaced by an empty list.
+[[nodiscard]] inline JsonValue migrate_v2_structures_to_v3(const JsonValue& source) {
+    JsonValue migrated = source;
+    migrated.replace("save_version", JsonValue(static_cast<std::int64_t>(3)));
+    JsonValue regions = JsonValue::make_array();
+    for (const auto& original : source.require("generated_regions").as_array()) {
+        JsonValue region = original;
+        if (region.find("structures") == nullptr) {
+            region.set("structures", JsonValue::make_array());
+        }
+        regions.push_back(std::move(region));
+    }
+    migrated.replace("generated_regions", std::move(regions));
+    return migrated;
+}
+
 [[nodiscard]] inline const std::vector<SaveMigrationStep>& registered_save_migrations() {
     static const std::vector<SaveMigrationStep> kRegisteredMigrations{
         SaveMigrationStep{1, 2, &migrate_v1_generated_regions_to_v2},
+        SaveMigrationStep{2, 3, &migrate_v2_structures_to_v3},
     };
     return kRegisteredMigrations;
 }

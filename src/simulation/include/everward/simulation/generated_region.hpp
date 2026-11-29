@@ -20,6 +20,7 @@
 #include "everward/simulation/science_knowledge.hpp"
 #include "everward/simulation/types.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -173,12 +174,69 @@ struct RegionEntityModificationRecord {
 // same player-retained-knowledge model a probe's own scan targets already
 // use) keyed by the generated body_id it describes, rather than inventing a
 // second knowledge representation.
+// Player-created infrastructure is a PERSISTED DELTA, never a generated
+// asteroid or transient engine node. Its position is in the parent region's
+// local metres. A stable region-prefixed ID survives unloading, return visits
+// and save/reload. The structure is inert until an authoritative construction
+// command validates material, time, power and placement costs.
+struct RegionStructureRecord {
+    std::string structure_id{};
+    std::string kind{"storage_shed"};
+    Vector3d local_position_m{};
+    double storage_capacity_kg{0.0};
+    std::unordered_map<std::string, double> stored_material_kg{};
+};
+
+[[nodiscard]] inline std::string derive_region_structure_id(
+        const RegionCoordinate& coordinate, const std::string& persistent_token) {
+    if (persistent_token.empty() ||
+        persistent_token.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") !=
+            std::string::npos) {
+        throw std::invalid_argument("structure identity token must be nonempty alphanumeric, _ or -");
+    }
+    return derive_region_id(coordinate) + "#structure:" + persistent_token;
+}
+
 struct GeneratedRegionRecord {
     RegionCoordinate coordinate{};
     std::string region_id{};
     std::unordered_map<std::string, TargetKnowledgeState> observations{};
     std::vector<RegionEntityModificationRecord> modifications{};
+    std::vector<RegionStructureRecord> structures{}; // save v3: never regenerate player-built homes
 };
+
+// Charting does not create the underlying physical world. This currently
+// measures the minor-body catalogue only: geological terrain, rivers, oceans,
+// and planet-wide survey grids require their own spatial-resolution contract.
+struct RegionChartProgress {
+    std::size_t known_bodies{0};
+    std::size_t characterized_bodies{0};
+    std::size_t total_bodies{0};
+    [[nodiscard]] bool fully_charted() const noexcept {
+        return total_bodies > 0 && characterized_bodies == total_bodies;
+    }
+};
+
+[[nodiscard]] inline RegionChartProgress chart_generated_region(
+        std::int64_t universe_seed,
+        int generation_algorithm_version,
+        const GeneratedRegionRecord& region) {
+    const auto baseline = generate_region_baseline(
+        universe_seed, region.coordinate, generation_algorithm_version);
+    RegionChartProgress progress{};
+    progress.total_bodies = baseline.size();
+    for (const auto& body : baseline) {
+        const auto it = region.observations.find(body.body_id);
+        if (it == region.observations.end() || it->second.level == KnowledgeLevel::Unknown) {
+            continue;
+        }
+        ++progress.known_bodies;
+        if (it->second.level == KnowledgeLevel::Characterized) {
+            ++progress.characterized_bodies;
+        }
+    }
+    return progress;
+}
 
 // Fails closed on exactly the tamper/corruption classes a hand-edited save
 // could introduce: a region_id inconsistent with its own coordinate, a
@@ -223,6 +281,44 @@ inline void validate_generated_regions(
             if (knowledge.target_id != entity_id) {
                 throw std::runtime_error(
                     "region observation target_id must match its own map key: " + entity_id);
+            }
+        }
+
+        // Persisted built infrastructure must never vanish or change position
+        // when an unvisited region's deterministic baseline is regenerated.
+        // Reject malformed records here, at the same untrusted-save boundary
+        // that validates generated entity observations and modifications.
+        std::unordered_set<std::string> structure_ids;
+        const std::string structure_prefix = region.region_id + "#structure:";
+        for (const auto& structure : region.structures) {
+            if (!structure.structure_id.starts_with(structure_prefix) ||
+                structure.structure_id.size() == structure_prefix.size() ||
+                !structure_ids.insert(structure.structure_id).second) {
+                throw std::runtime_error("invalid or duplicate persisted structure_id: " +
+                    structure.structure_id);
+            }
+            if (structure.kind != "storage_shed") {
+                throw std::runtime_error("unsupported persisted structure kind: " + structure.kind);
+            }
+            if (!std::isfinite(structure.local_position_m.x) ||
+                !std::isfinite(structure.local_position_m.y) ||
+                !std::isfinite(structure.local_position_m.z)) {
+                throw std::runtime_error("structure position must be finite");
+            }
+            if (!std::isfinite(structure.storage_capacity_kg) ||
+                structure.storage_capacity_kg <= 0.0) {
+                throw std::runtime_error("structure storage capacity must be positive and finite");
+            }
+            double stored_total = 0.0;
+            for (const auto& [material, kilograms] : structure.stored_material_kg) {
+                if (material.empty() || !std::isfinite(kilograms) || kilograms <= 0.0) {
+                    throw std::runtime_error("invalid structure inventory material or mass");
+                }
+                stored_total += kilograms;
+            }
+            if (!std::isfinite(stored_total) ||
+                stored_total > structure.storage_capacity_kg + 1e-9) {
+                throw std::runtime_error("structure inventory exceeds storage capacity");
             }
         }
 
