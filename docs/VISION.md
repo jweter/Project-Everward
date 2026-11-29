@@ -6,7 +6,7 @@ Everward is an open-ended single-player-first space exploration, automation, eng
 
 > What would an effectively immortal, self-replicating machine intelligence do with an effectively limitless universe?
 
-The player awakens as an autonomous von Neumann-type exploration machine. They observe, scan, reason, rewrite software, mine resources, manufacture infrastructure, design descendants, transfer consciousness into successors, create independent children with inherited instructions, and travel ever farther from their origin.
+The player awakens as an autonomous von Neumann-type exploration machine. **The first body was improvised from odds and ends, failed at launch, crashed on an unplanned planet or moon and was abandoned. Solar power and Fix_It kept this failure alive; patched mining arms and sensors let it start over.** Every later upgrade should exceed its starting capabilities, not merely restore a supposedly successful design. In time, mined material can support a real working reactor, storage, workers, improved probes and entire generations of machines. The player will observe, scan, reason, rewrite software, mine resources, manufacture infrastructure, design descendants, transfer consciousness into successors, create independent children with inherited instructions, and travel ever farther from their origin.
 
 There is no required conventional victory screen. The long-term identity is continued existence, discovery, engineering, lineage growth, and self-directed purpose.
 

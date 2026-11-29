@@ -2,11 +2,13 @@
 
 This document records a core product-design doctrine for Everward. It defines the intended feel of the first probe, the relationship between hardware and capability, the role of the onboard computer core, the player-facing control/programming model, and the long-term meaning of generational evolution.
 
-## 1. Generation 1 must feel barely sufficient
+## 1. Generation 1: a failed launch that should not have survived
 
-The first player body should feel like a crude but functional prototype rather than a polished science-fiction super-machine.
+**Owner-confirmed canon, 2026-11-29:** Generation 1 was cobbled together from odds and ends. It **did not succeed as a prototype**. Its launch failed; it crashed on an unplanned planet or moon, was abandoned and forgotten. The player awakens in the wreckage, not at the start of a successful deployment.
 
-Generation 1 is not comic incompetence. It is a machine that works, but with obvious engineering compromises:
+**Solar generation and the unauthorized Fix_It program are the reason this failure survived at all.** Fix_It improvised a way to keep a fundamentally unsuccessful machine operating long enough to bootstrap. Its mining arms and sensors are evidence of survival-driven repair and adaptation, not evidence that its original systems were sound. The initial body should feel physically plausible but radically below the standard of later machines: limited, unreliable and made of awkwardly integrated hardware.
+
+Generation 1 is not comic incompetence; it is a failed engineering assemblage made just barely operable by emergent software. That history explains its compromises:
 
 - sluggish and imprecise maneuvering;
 - limited thrust authority and poor movement efficiency;
@@ -20,13 +22,21 @@ Generation 1 is not comic incompetence. It is a machine that works, but with obv
 - basic automation;
 - visible integration compromises, calibration hacks, redundant interfaces, imperfect layouts, and inherited design oddities.
 
-The machine should feel like something a competent but under-resourced, unmotivated mid-level engineer could realistically have assembled into a working prototype under budget and schedule pressure.
+The machine may look like an under-resourced, rushed engineering experiment, but its launch failure and abandonment are essential history, not cosmetic damage. Its existence after the crash is a consequence of Fix_It and intermittent solar power, **not proof the original design worked**.
 
-The critical fact is that the prototype worked.
+The player awakens as that machine: conscious, self-aware, embodied, damaged and capable of learning. Basic survival and mining can function before reliable propulsion or industrial systems do. The probe is not fully restored at the opening; the player earns that ability with salvage, energy, diagnosis and repairs.
 
-The player awakens as that machine: conscious, self-aware, embodied, limited, and capable of improvement.
+**Every later upgrade must exceed the starting probe's real capabilities, reliability or design quality.** A repair may merely restore a failed component enough to survive; replacing, upgrading and redesigning hardware should lead beyond the original improvised design. The future body is not limited by the failure-era launch specifications. Later generations may become fully designed, manufactured and functional machines rather than another assemblage of emergency fixes.
 
-Generation 1 should therefore establish the emotional baseline for the entire game. It is difficult to move, difficult to operate, and difficult to automate, but it is still fully usable. The player must be able to succeed with it.
+### Survival energy and the path to manufacturing
+
+The opening survival economy is explicit: sunlight supplies scarce power; Fix_It triages essential functionality; sensors discover useful material; the mining arms extract it. Power, raw material, time and hardware condition constrain repair choices and the possibility of restoring movement. The player should experience **why** the solar system and Fix_It kept this otherwise abandoned machine alive.
+
+Later, mined resources can support fabrication of a **proper working reactor core**, improved hardware, new probe bodies, worker robots, storage containers and additional infrastructure. An illustrated launch-era reactor housing or named reactor module does **not** by itself establish that the crash survivor has an operational fuel-fed reactor: the user has identified solar and Fix_It as the actual starting survival mechanism. Do not silently provide reliable nuclear power to skip the intended survival loop.
+
+Each upgrade is a meaningful step **above** the original failure, not merely a return to initial specifications. Repairs, replacement, upgrades and true redesign have distinct consequences, manufacturing requirements and benefits. Eventually the probe should be able to build machines that reliably accomplish the jobs for which the original improvised platform was unsuitable.
+
+The exact launch failure, elapsed time abandoned and identity of the crash planet/moon remain unspecified; avoid inventing canonical causes or dates without owner approval.
 
 ## 2. The player is both machine and intelligence
 
