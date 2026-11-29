@@ -118,6 +118,20 @@ struct ProbeCompoundCollisionEnvelope {
     // array does not change how big it is.
     //
     // A gimbal of zero leaves them top and bottom, which is the rest pose on the sheet.
+    // AGREED CROSS-AGENT OBSERVABLE, settled with the Godot side on 2026-11-29 (mailbox seq 1047/1049):
+    //
+    //     at gimbal 0      the dorsal array is ABOVE the hull (+z) and the ventral BELOW (-z)
+    //     at gimbal +pi/2  the dorsal array is to PORT
+    //
+    // Port is -y in this frame. The renderer measured the same thing on the real GLB -- dorsal hub
+    // (0, +1.15, 0) moving to (-1.15, 0, 0) -- and the two agree, which is the point of stating it as an
+    // observable rather than as a matrix.
+    //
+    // It is stated this way because the frames are related by a REFLECTION, not a rotation. The game's
+    // _sim_to_godot(x, y, z) = (y, z, -x) has determinant -1, so a positive rotation here is a NEGATIVE
+    // visual rotation there, and a matrix agreed in a document would not have caught that. Both sides
+    // now test this one observable, so an inverted adapter fails on both sides at once instead of
+    // looking correct on each side separately.
     void set_array_gimbals(double dorsal_rad, double ventral_rad) noexcept {
         // Two motors, two angles. The arrays are independently replaceable hardware, so one can be
         // jammed, unpowered or removed while the other keeps tracking -- a single shared angle would
