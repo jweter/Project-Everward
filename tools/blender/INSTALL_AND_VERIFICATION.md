@@ -132,6 +132,16 @@ is showing real art or the fallback, but `modelled=1/12 modelled=[radiator_fan]`
 
 ## Reproducing the whole pipeline
 
+One command does all four steps below, and is the route to prefer:
+
+```powershell
+python tools/blender/run_pipeline.py --parts radio_dish --stage --accept
+```
+
+The stages are spelled out here because each one is separately verifiable, and because the radiator
+generator used for the measurements above (`build_radiator.py`) belongs to #473 and is **not on this
+branch** -- substitute any generator in `tools/blender/`.
+
 ```powershell
 $BL = "C:\IronGod\Tools\blender-4.5.17-windows-x64\blender.exe"
 $GODOT = "C:\IronGod\TestTemp\godot-spike\godot-voxel\godot.windows.editor.x86_64.exe"
@@ -139,10 +149,10 @@ $SPIKE = "tools/godot/world-spike"
 
 # 1. Generate
 & $BL --background --factory-startup --python-exit-code 1 `
-     --python tools/blender/build_radiator.py -- --output ./asset-preview
+     --python tools/blender/build_radio_dish.py -- --output ./asset-preview
 
 # 2. Stage (only after review -- see #473's acceptance gates)
-Copy-Item ./asset-preview/radiator_fan.glb "$SPIKE/parts/radiator_fan.glb"
+Copy-Item ./asset-preview/radio_dish.glb "$SPIKE/parts/radio_dish.glb"
 
 # 3. Import -- REQUIRED, see above
 & $GODOT --headless --path $SPIKE --import
@@ -170,12 +180,13 @@ Check `metrics.txt` for the `probe parts modelled=` line to confirm the asset ac
 4. **Material values will need the same lift #472 documents.** This project has no reflection probe, so
    near-pure metal values render black in Godot. `probe_mark1.gd` records the adjusted figures and why.
 
-## Not done, and why
+## Blender MCP
 
-**Blender MCP is not installed.** The common implementation (`blender-mcp`) requires a third-party PyPI
-package plus a Blender addon, and it drives a **running GUI Blender instance** over a socket. That is the
-wrong shape for this objective: an autonomous pipeline cannot depend on a human-launched interactive
-Blender, and the headless `--background --python` route already provides create, modify, inspect, export and
-render with no GUI, no extra dependency and no third-party code in the trust boundary. Recommend MCP only
-if interactive authoring by an agent is wanted later; it is not needed for asset production, and it should
-be a separate owner decision since it adds an external dependency.
+**Installed, not started.** The owner directed on 2026-11-29 that MCP be set up alongside the headless
+pipeline; `tools/blender/MCP_SETUP.md` records what is installed, the audit of its eight external asset
+services (all off by default, three of them paid), and the one command left for the owner to run.
+
+It does not replace the headless route and the pipeline does not depend on it: the addon is a socket server
+inside a **running GUI Blender**, so an agent can only use it while someone has Blender open. Unattended
+production uses `blender --background --python`, which needs no GUI, no socket, no third-party package and
+no network.

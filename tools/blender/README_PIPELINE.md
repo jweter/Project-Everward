@@ -6,6 +6,11 @@ One command takes a part from Python source to rendered evidence in the running 
 python tools/blender/run_pipeline.py --parts radio_dish --stage --accept
 ```
 
+**Status:** every stage is verified individually (see `INSTALL_AND_VERIFICATION.md`), but the combined
+single-command run has not yet completed a full pass -- the one attempt was stopped partway through the
+Godot acceptance stage when the machine ran low on memory, so no `pipeline_report.json` exists yet. Run it
+once on a quiet machine and record the report before relying on it unattended.
+
 It is built so that **adding a part is adding one file**. Drop `build_<part>.py` into `tools/blender/` and
 the pipeline discovers it, generates it, validates it, stages it, imports it and accepts it with everything
 else.
