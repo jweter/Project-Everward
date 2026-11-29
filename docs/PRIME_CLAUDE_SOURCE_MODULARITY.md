@@ -31,9 +31,11 @@ The game loader's `ProbeParts.sockets_of` converts even **nested** mount/socket 
 
 ## Physics separation
 
-**The authoritative C++ solar tracker is being developed separately in [PR #488](https://github.com/jweter/Project-Everward/pull/488)** by Claude Code. This Blender-source PR intentionally does **not** duplicate or replace the core solar physics. Claude's simulation tracks a gimbal around the **simulation-local +X** hull axis; the Blender-to-Godot candidate uses a motor named `solar_tracker_roll` around its **Godot-local longitudinal Z** axis. The integration must explicitly map these coordinate systems and rotation signs before feeding C++ tracker state into visual motor orientation. Nothing here provides thrust, torque or a spacecraft attitude command.
+**The authoritative C++ solar gimbal physics was merged in [PR #488](https://github.com/jweter/Project-Everward/pull/488)** by Claude Code. The Blender/Godot visual work does **not** duplicate or replace the core solar physics. Claude's simulation tracks a gimbal around the **simulation-local +X** hull axis; the Blender-to-Godot candidate uses a motor named `solar_tracker_roll` around its **Godot-local longitudinal Z** axis. The integration must explicitly map these coordinate systems and rotation signs before feeding C++ tracker state into visual motor orientation. Nothing here provides thrust, torque or a spacecraft attitude command.
 
-**Not yet coupled:** Godot scene animation driven from the core's live sun direction and gimbal state, motor electrical draw, persistence of motor angles/damage, shadow/occlusion and dynamic collision envelopes. A mechanically moving imported GLB is **not** proof that the runtime's energy generation follows it. A real longitudinal solar bearing cannot face a star located directly on the roll axis; a second articulation would be an independent upgrade.
+**Visual adapter slice:** `tools/godot/world-spike/solar_fan_visual.gd` receives already-authoritative `SolarArray.gimbal_rad` values and applies them as absolute local rotations to the imported dorsal/ventral `solar_tracker_roll` nodes. Mapping is a proper right-handed change of basis: simulation +X (forward) → Godot −Z (forward), simulation +Y → Godot +X, simulation +Z → Godot −Y. Accordingly, a positive simulation +X angle is a positive Godot rotation around `Vector3.FORWARD` (−Z). This adapter does not calculate sunlight, allocate motor power or change ship attitude. Godot test `test_solar_fan_visual.gd` checks basis parity, two independent motors, invalid input, idempotent updates, replacement/rebinding and a stationary hull. A separate isolated test on Azathoth imported both real GLBs into Godot 4.7.2 and confirmed their individual motor rotors moved geometry without moving the hull. **The C++→Godot runtime angle bridge is not yet implemented**; there is deliberately no live `main.gd` call and no production GLB staging.
+
+**Not yet coupled:** Actual Godot scene animation driven by GDExtension's exposed per-fan gimbal state, motor electrical draw, persistence of motor angles/damage, shadow/occlusion and dynamic collision envelopes. A mechanically moving imported GLB is **not** proof that the runtime's energy generation follows it. A real longitudinal solar bearing cannot face a star located directly on the roll axis; a second articulation would be an independent upgrade.
 
 ## Verified evidence versus remaining gates
 
@@ -50,6 +52,7 @@ python tools/blender/test_claude_prime_parts.py -v
 # Solar tracking physics is maintained in PR #488; do not duplicate its solver.
 # Godot editor:
 godot --headless --path tools/godot/world-spike --script res://test_component_sockets.gd
+godot --headless --path tools/godot/world-spike --script res://test_solar_fan_visual.gd
 ```
 
 Shipping a large module, a solar fan, or a single actuator should all use the same replaceable-component model; this source-level contract is the foundation, not a claim that gameplay replacement is complete.
