@@ -69,6 +69,9 @@ func _initialize() -> void:
 	state["stored_kg"] = 3.0
 	state["energy_j"] = 50.0
 	check(Guide.plan(state), "CHARGE", "repair material present but battery insufficient")
+	checks += 1
+	if not String(Guide.plan(state)["hint"]).contains("Think. Wait."):
+		failures.append("low energy narrative must explain waiting without claiming restoration")
 	state["energy_j"] = 900.0
 	state["fix"]["state"] = "repairing"
 	check(Guide.plan(state), "REPAIR", "core repair already running")
