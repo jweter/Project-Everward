@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -27,6 +28,64 @@ using everward::simulation::TargetSelectionStatus;
 
 static bool nearly_equal_local(double a, double b, double eps = 1e-6) {
     return std::fabs(a - b) <= eps;
+}
+
+// Independent, analytic first-contact oracle for an axis-aligned descent
+// through a collection of spherical probe samples. A downward ray meets the
+// TOP of each Minkowski-expanded target sphere at:
+//
+//   root_z = body_z - sample.local_z + sqrt((body_r + sample_r)^2 - lateral_offset^2)
+//
+// The largest root_z wins because it is encountered FIRST during descent.
+// Unlike a hard-coded 101.6 m central-hull expectation, this also works when
+// replaceable arrays move above/below the central hull. It deliberately does
+// not call the production compound-contact solver under test.
+struct AxialContactExpectation {
+    double root_z{-std::numeric_limits<double>::infinity()};
+    double normal_z{0.0};
+};
+
+static AxialContactExpectation first_downward_contact(
+    const ProbeStateSnapshot& snapshot, double body_z, double body_radius_m) {
+    AxialContactExpectation first{};
+    // These fixtures all use zero attitude and move exactly along world -Z.
+    assert(nearly_equal_local(snapshot.attitude_degrees.yaw, 0.0));
+    assert(nearly_equal_local(snapshot.attitude_degrees.pitch, 0.0));
+    assert(nearly_equal_local(snapshot.attitude_degrees.roll, 0.0));
+
+    for (const auto& sample : snapshot.compound_collision_envelope.samples) {
+        const double combined_radius = body_radius_m + sample.radius_m;
+        const double lateral_sq =
+            sample.local_center_m.x * sample.local_center_m.x +
+            sample.local_center_m.y * sample.local_center_m.y;
+        if (lateral_sq > combined_radius * combined_radius) {
+            continue;  // no possible intercept on this vertical path
+        }
+        const double hit_z = std::sqrt(combined_radius * combined_radius - lateral_sq);
+        const double candidate_root_z = body_z - sample.local_center_m.z + hit_z;
+        if (candidate_root_z > first.root_z) {
+            first.root_z = candidate_root_z;
+            first.normal_z = hit_z / combined_radius;
+        }
+    }
+    assert(std::isfinite(first.root_z));
+    return first;
+}
+
+// With an offset contact sample, only the velocity component INTO the
+// surface is removed: a tangential slide is legitimate. Requiring world
+// velocity.z == 0 would reject the correct oblique collision solution and
+// conceal the fact that modular hardware changes the point of first contact.
+static void assert_no_inward_motion_or_speed_gain(
+    const ProbeStateSnapshot& snapshot, double approach_speed_mps) {
+    assert(snapshot.has_contact_history);
+    const auto& v = snapshot.velocity_mps;
+    const auto& normal = snapshot.last_contact_surface_normal;
+    const double residual_inward =
+        v.x * normal.x + v.y * normal.y + v.z * normal.z;
+    const double speed_sq = v.x * v.x + v.y * v.y + v.z * v.z;
+    assert(residual_inward >= -1e-5);
+    assert(speed_sq <= approach_speed_mps * approach_speed_mps + 1e-4);
 }
 
 static bool has_event(const std::vector<DomainEvent>& events, DomainEventType type) {
@@ -300,12 +359,12 @@ int main() {
     // reference sphere in one fixed step is instead stopped exactly at the
     // surface with its inward velocity removed, the same authoritative
     // resolve_contact() mutation point resolve_static_contacts already uses.
-    // The compound-hull follow-up sweeps all five hull samples, not a zero-
-    // clearance point: for a purely vertical descent at x=y=0, the central
-    // hull sample (local offset {0,0,0}, radius 1.60 m) has the largest
-    // radius among samples whose offset does not push them off-axis, so it
-    // is the first sample to touch and the probe root stops at
-    // 100.0 + 1.60 = 101.6 m instead of exactly on the reference surface.
+    // The compound-hull follow-up sweeps all samples, not a zero-clearance
+    // point. The first point to touch depends on mounted hardware: old
+    // lateral fans made the central hull (r = 1.60 m) win at 101.6 m;
+    // new dorsal/ventral fans can contact first at a greater root altitude.
+    // first_downward_contact() independently derives the expected collision
+    // for either layout and prevents a false pass if the probe tunnels.
     {
         ProbeRuntime runtime;
         assert(!runtime.planetary_body().has_value());
@@ -327,10 +386,11 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -200.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
+        const auto expected_moon_contact = first_downward_contact(runtime.snapshot(), 0.0, 100.0);
+        assert(nearly_equal_local(runtime.snapshot().position_m.z, expected_moon_contact.root_z));
         assert(nearly_equal_local(runtime.snapshot().position_m.x, 0.0));
         assert(nearly_equal_local(runtime.snapshot().position_m.y, 0.0));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        assert_no_inward_motion_or_speed_gain(runtime.snapshot(), 200.0);
         assert(runtime.snapshot().has_contact_history);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
 
@@ -366,8 +426,9 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        const auto expected_moon_contact = first_downward_contact(runtime.snapshot(), 0.0, 100.0);
+        assert(nearly_equal_local(runtime.snapshot().position_m.z, expected_moon_contact.root_z));
+        assert_no_inward_motion_or_speed_gain(runtime.snapshot(), 400.0);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
     }
 
@@ -382,23 +443,25 @@ int main() {
 
         const SphericalPlanetaryBody moon{"test-moon", {0.0, 0.0, 0.0}, 100.0, {}, 0.0};
         runtime.set_planetary_body(moon);
-        // Combined radius against the central hull sample (local origin,
-        // 1.60 m) is 3.0 + 1.60 = 4.60 m, so the probe root stops at
-        // 150.0 + 4.60 = 154.6 m -- comfortably above the moon's surface.
+        // The earliest sample against this nearby rock stops the probe
+        // before planetary contact. The winning sphere may be a deployed
+        // fan rather than the central 1.60 m hull, so derive the intercept
+        // independently from the envelope instead of assuming 154.6 m.
         runtime.add_static_sphere_body(StaticSphereBody{"near-rock", {0.0, 0.0, 150.0}, 3.0});
 
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 154.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        const auto expected_rock_contact = first_downward_contact(runtime.snapshot(), 150.0, 3.0);
+        assert(nearly_equal_local(runtime.snapshot().position_m.z, expected_rock_contact.root_z));
+        assert_no_inward_motion_or_speed_gain(runtime.snapshot(), 400.0);
         assert(runtime.snapshot().last_contact_body_id == "near-rock");
     }
 
     // A static body registered beyond (below) the planetary surface must not
     // let the probe tunnel through the planet to reach it: the static-only
-    // resolution alone would stop the probe at 50.0 + 4.60 = 54.6 m, inside
-    // the moon's 100 m reference surface. The planetary sweep must catch
+    // resolution alone would stop the probe well below the moon's 100 m
+    // reference surface. The planetary sweep must catch
     // that remaining crossing on the shortened segment and win. Critically,
     // the recorded contact speed must reflect the true ~400 m/s planetary
     // impact, not 0 -- resolve_static_contacts already zeroed the probe's
@@ -419,10 +482,15 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        const auto expected_moon_contact = first_downward_contact(runtime.snapshot(), 0.0, 100.0);
+        assert(nearly_equal_local(runtime.snapshot().position_m.z, expected_moon_contact.root_z));
+        assert_no_inward_motion_or_speed_gain(runtime.snapshot(), 400.0);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
-        assert(nearly_equal_local(runtime.snapshot().last_contact_normal_speed_mps, 400.0));
+        // Off-axis array contact projects the -Z descent onto the actual
+        // curved surface normal. Preserve the *physical* normal speed,
+        // instead of incorrectly insisting on exactly 400 m/s.
+        assert(nearly_equal_local(runtime.snapshot().last_contact_normal_speed_mps,
+                                  400.0 * expected_moon_contact.normal_z));
     }
 
     // Slice 11 composition/classification: reveal_full_confidence_target_
