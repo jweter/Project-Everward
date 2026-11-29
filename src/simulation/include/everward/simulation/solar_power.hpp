@@ -31,8 +31,19 @@ struct SolarArray {
     double area_m2{0.0};        // total illuminated area with the panels deployed
     double efficiency{0.0};     // 0..1 fraction of incident power converted
     double integrity{1.0};      // 0..1 damage state, repaired like any other component
-    Vector3d local_normal{0.0, 0.0, 1.0};   // the face the panels present, in the probe's own frame (+z is up)
+    Vector3d local_normal{0.0, 0.0, 1.0};   // the face the panels present at gimbal zero, in the probe's frame
     bool deployed{false};       // stowed panels catch nothing
+
+    // The arrays turn about the probe's LONG axis to follow the star, so the panels can be aimed without
+    // turning the hull (owner direction 2026-11-29: "the solar fans should rotate around the probe to
+    // catch the solar power. But not affect the propulsion, that's what all of the thrusters do").
+    //
+    // That last clause is a deliberate design decision, not an oversight. A real gimbal spinning this much
+    // mass would put a reaction torque into the hull; here it does not, and nothing in this header returns
+    // a force or a torque to anyone. Attitude belongs to the thrusters alone, so aiming the panels can
+    // never become a way to steer -- and the player can never lose attitude by chasing the sun.
+    double gimbal_rad{0.0};     // rotation about +x; 0 presents local_normal unchanged
+    bool gimbal_tracking{false};   // true when the drive is holding the array at its best angle
 };
 
 struct SolarEnvironment {
@@ -56,6 +67,54 @@ inline constexpr double kSolarConstantWPerM2 = 1361.0;   // at 1 AU
     return array;
 }
 
+// The panel face after the gimbal has turned it, still in the probe's own frame. Rotation is about +x,
+// the probe's long axis, which is the axis the arrays ring in the reference sheets.
+[[nodiscard]] inline Vector3d gimballed_local_normal(const SolarArray& array) noexcept {
+    const Vector3d n = array.local_normal;
+    if (!std::isfinite(array.gimbal_rad)) {
+        return n;
+    }
+    const double c = std::cos(array.gimbal_rad);
+    const double s = std::sin(array.gimbal_rad);
+    return Vector3d{n.x, n.y * c - n.z * s, n.y * s + n.z * c};
+}
+
+
+// The gimbal angle that presents the most panel to the star right now, for a tracking drive to seek.
+//
+// Analytic rather than swept. Writing n(a) = P + cos(a) Q + sin(a) S, where P is the component on the
+// rotation axis and Q, S span the circle the normal travels, the world-space incidence is
+// (RP.s) + cos(a)(RQ.s) + sin(a)(RS.s) -- so the maximum is at atan2(RS.s, RQ.s) and no search is needed.
+// Returns the array's current angle when the star is exactly on the rotation axis, where every angle is
+// equally good and seeking a "best" one would make the arrays hunt back and forth for nothing.
+[[nodiscard]] inline double best_gimbal_rad(
+    const SolarArray& array,
+    const SolarEnvironment& environment,
+    EulerAttitudeDegrees attitude) noexcept {
+    const Vector3d n = array.local_normal;
+    const Vector3d s = environment.sun_direction;
+    if (!std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z) ||
+        !std::isfinite(s.x) || !std::isfinite(s.y) || !std::isfinite(s.z) ||
+        !std::isfinite(attitude.yaw) || !std::isfinite(attitude.pitch) || !std::isfinite(attitude.roll)) {
+        return array.gimbal_rad;
+    }
+    const double sun_length = std::sqrt(contact_dot(s, s));
+    if (sun_length <= 1e-12) {
+        return array.gimbal_rad;
+    }
+    const Vector3d sun = contact_scale(s, 1.0 / sun_length);
+    const Vector3d q = rotate_local_contact_offset(Vector3d{0.0, n.y, n.z}, attitude);
+    const Vector3d r = rotate_local_contact_offset(Vector3d{0.0, -n.z, n.y}, attitude);
+    const double a = contact_dot(q, sun);
+    const double b = contact_dot(r, sun);
+    if (std::sqrt(a * a + b * b) <= 1e-12) {
+        return array.gimbal_rad;
+    }
+    const double best = std::atan2(b, a);
+    return std::isfinite(best) ? best : array.gimbal_rad;
+}
+
+
 // Cosine of the angle between the panel face and the star, in world space; 0 when the panels face away.
 // Returns 0 rather than a negative number: a panel presented edge-on or backwards generates nothing, it does not
 // consume. Non-finite inputs also give 0, because inventing power from bad data is the one unsafe failure here.
@@ -63,7 +122,7 @@ inline constexpr double kSolarConstantWPerM2 = 1361.0;   // at 1 AU
     const SolarArray& array,
     const SolarEnvironment& environment,
     EulerAttitudeDegrees attitude) noexcept {
-    const Vector3d n = array.local_normal;
+    const Vector3d n = gimballed_local_normal(array);
     const Vector3d s = environment.sun_direction;
     if (!std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z) ||
         !std::isfinite(s.x) || !std::isfinite(s.y) || !std::isfinite(s.z) ||
