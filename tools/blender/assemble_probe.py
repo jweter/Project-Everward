@@ -234,9 +234,14 @@ def _frame_box(tag: str, z: float, length: float, half: float, family: str,
 def _radiator_faces(tag: str, z: float, length: float, radius: float, fins: int = 14) -> None:
     """Gen-1 heat rejection: finned panels on a module's PORT and STARBOARD faces.
 
-    Deliberately NOT a named part at this tier (owner direction 2026-11-29): the first radiator is
-    plumbing bonded to the hull, not a unit you can unbolt. It becomes its own replaceable part when the
-    upgrade arrives, which is the point -- "you now have a dedicated radiator unit, not just a cheap one".
+    Not a separately addressable MODULE at this tier (owner direction 2026-11-29): the first radiator is
+    plumbing run across the structure rather than a unit with its own mounting and socket. It becomes one
+    when the upgrade arrives -- "you now have a dedicated radiator unit, not just a cheap one".
+
+    That is a statement about Gen-1 packaging, NOT about permanence. Owner canon is that every component
+    is repairable, replaceable and upgradable at some point, fittings and plumbing included. An earlier
+    version of this comment said the panels were bonded to the hull and could not be unbolted, which
+    overstated it and contradicted that rule.
 
     Why these faces. A radiator wants the shortest fluid run from the heat source, a view of cold space,
     and above all to be EDGE-ON to the sun, because a sun-facing radiator absorbs more than it emits. The

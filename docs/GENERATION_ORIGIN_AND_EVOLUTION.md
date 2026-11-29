@@ -28,6 +28,26 @@ The player awakens as that machine: conscious, self-aware, embodied, damaged and
 
 **Every later upgrade must exceed the starting probe's real capabilities, reliability or design quality.** A repair may merely restore a failed component enough to survive; replacing, upgrading and redesigning hardware should lead beyond the original improvised design. The future body is not limited by the failure-era launch specifications. Later generations may become fully designed, manufactured and functional machines rather than another assemblage of emergency fixes.
 
+## The reference sheets versus this canon
+
+The DSRP-01 reference sheets draw a clean, uniform, JPL-style spacecraft: matched modules, consistent
+plating, nothing improvised. This document describes a failed assemblage held together by Fix_It. Both
+cannot be literally true of the same object at the same moment, and the difference decides what the
+player actually sees at the opening.
+
+Two readings, neither yet chosen by the owner:
+
+1. **The sheets are the AS-DESIGNED probe** -- the one whose launch failed. The in-game Generation 1 is
+   that design, damaged, patched and incomplete, and the drawing becomes a target the player works back
+   up to and then exceeds. Under this reading the Blender reference assembly built so far is the CLEAN
+   version, and a separate battered pass is still missing.
+2. **The sheets are the AS-IS probe**, and the improvisation is internal rather than outward.
+
+Reading 1 fits "every upgrade must exceed the starting probe" more naturally, because it gives the
+player a visible gap to close. It is not decided. Do not assume either in new art or geometry work, and
+in particular do not stage Generation-1 art on the assumption that the imported clean hardware is the
+starting state.
+
 ### Survival energy and the path to manufacturing
 
 The opening survival economy is explicit: sunlight supplies scarce power; Fix_It triages essential functionality; sensors discover useful material; the mining arms extract it. Power, raw material, time and hardware condition constrain repair choices and the possibility of restoring movement. The player should experience **why** the solar system and Fix_It kept this otherwise abandoned machine alive.
