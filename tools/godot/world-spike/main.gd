@@ -95,11 +95,13 @@ const SolarFanVisual = preload("res://solar_fan_visual.gd")
 const SolarRuntimeBridge = preload("res://solar_runtime_bridge.gd")
 const InputTest = preload("res://input_test.gd")
 const GamepadControls = preload("res://gamepad_controls.gd")
+const AwakeningGuide = preload("res://awakening_guide.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
 const ActionsTest = preload("res://actions_test.gd")
 const ActionRegistry = preload("res://action_registry.gd")
 var first_loop = null
+var awakening_guide = null   # presentation-only first eye + contextual objective, interactive --sim only
 var probe_sockets := {}   # named attachment points on the probe, so gameplay never reaches into mesh internals
 var solar_visual = SolarFanVisual.new()  # visual receiver, not a second simulation
 var action_registry = null       # #384: one source for what the probe can do right now, and why not
@@ -1593,6 +1595,8 @@ func _process(delta: float) -> void:
 	hud.text = "FPS %d   alt %d m   speed %d m/s   debris %d" % [Engine.get_frames_per_second(), int(ship.global_position.y), int(speed), debris.size()]
 	if first_loop != null:
 		hud.text += "\n" + first_loop.hud_lines()
+	if awakening_guide != null:
+		awakening_guide.update(delta, self)
 
 func _push_trail_uniform() -> void:
 	var arr := PackedVector4Array()
@@ -2018,7 +2022,11 @@ func _start_interactive() -> void:
 			_sim_add_rock("rock-a", ship.global_position + fwd * 90.0 + Vector3(-12, -4, 0), 7.0)
 			_sim_add_rock("rock-b", ship.global_position + fwd * 160.0 + Vector3(20, 6, 0), 10.0)
 			first_loop = FirstLoop.new(self)
-			sim.enable_fix_it(not ("--no-awakening" in OS.get_cmdline_user_args()))
+			var damaged_awakening: bool = AwakeningGuide.should_show_opening(OS.get_cmdline_user_args())
+			sim.enable_fix_it(damaged_awakening)
+			if damaged_awakening:
+				awakening_guide = AwakeningGuide.new()
+				awakening_guide.mount(self)
 			var ground = terrain.get_voxel_tool().raycast(ship.global_position + fwd * 120.0 + Vector3(0, 200, 0), Vector3.DOWN, 900.0)
 			if ground != null:
 				first_loop.add_deposit("ore-1", Vector3(ground.position) + Vector3(0, 1.8, 0), 3.0, "iron_bearing_silicate_regolith", "Iron-bearing regolith", 120.0)
