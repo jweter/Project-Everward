@@ -20,6 +20,31 @@ def ring(n,z,r,t,f):
     for i in range(24):
         rod(n,pt(z,i*math.tau/24,r),pt(z,(i+1)*math.tau/24,r),t,f,8)
 
+def hollow_sleeve_geometry(z0,z1,outer_radius,inner_radius,sides=32):
+    """Four annular walls; the forward aperture contains no solid end cap."""
+    if not (z0 < z1 and 0 < inner_radius < outer_radius and sides >= 8):
+        raise ValueError("Invalid hollow sleeve dimensions")
+    rings=((z0,outer_radius),(z1,outer_radius),(z0,inner_radius),(z1,inner_radius))
+    verts=[pt(z,i*math.tau/sides,r) for z,r in rings for i in range(sides)]
+    faces=[]
+    # Outside, inside, front annulus, aft annulus. None crosses the central opening.
+    for a,b in ((0,1),(3,2),(2,0),(1,3)):
+        for i in range(sides):
+            j=(i+1)%sides
+            faces.append((a*sides+i,a*sides+j,b*sides+j,b*sides+i))
+    return verts,faces
+
+def hollow_sleeve(n,z0,z1,outer_radius,inner_radius,f):
+    verts,faces=hollow_sleeve_geometry(z0,z1,outer_radius,inner_radius)
+    mesh=bpy.data.meshes.new(n)
+    mesh.from_pydata(verts,[],faces)
+    mesh.validate()
+    mesh.update()
+    obj=bpy.data.objects.new(n,mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(eb.material(f))
+    return obj
+
 def barrel(name,L,R):
     axial("inner_housing",.08,L-.08,R*.79,"composite")
     for z in (.07,L/2,L-.07):
@@ -48,7 +73,9 @@ def barrel(name,L,R):
 
 def telescope():
     axial("optical_barrel",.12,2.7,.38,"machined_alloy")
-    axial("objective_shroud",0,.32,.60,"machined_alloy")
+    # The glass sits inside an annular shroud. A capped cylinder hid the
+    # objective completely from the forward camera, despite valid GLB export.
+    hollow_sleeve("objective_shroud",0,.32,.60,.50,"machined_alloy")
     axial("lens",.025,.065,.46,"optics")
     for z in (.35,1.0,1.8,2.57):
         axial("coupling",z-.065,z+.065,.48,"steel_joint")
