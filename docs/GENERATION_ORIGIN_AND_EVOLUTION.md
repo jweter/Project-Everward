@@ -6,7 +6,7 @@ This document records a core product-design doctrine for Everward. It defines th
 
 **Owner-confirmed canon, 2026-11-29:** Generation 1 was cobbled together from odds and ends. It **did not succeed as a prototype**. Its launch failed; it crashed on an unplanned planet or moon, was abandoned and forgotten. The player awakens in the wreckage, not at the start of a successful deployment.
 
-**Solar generation and the unauthorized Fix_It program are the reason this failure survived at all.** Fix_It improvised a way to keep a fundamentally unsuccessful machine operating long enough to bootstrap. Its mining arms and sensors are evidence of survival-driven repair and adaptation, not evidence that its original systems were sound. The initial body should feel physically plausible but radically below the standard of later machines: limited, unreliable and made of awkwardly integrated hardware.
+**A remnant of solar generation and the tiny surviving Fix_It subroutine are the reason this failure survived at all.** Fix_It improvised a way to keep a fundamentally unsuccessful machine operating long enough to bootstrap. Its mining arms and sensors are evidence of survival-driven repair and adaptation, not evidence that its original systems were sound. The initial body should feel physically plausible but radically below the standard of later machines: limited, unreliable and made of awkwardly integrated hardware.
 
 Generation 1 is not comic incompetence; it is a failed engineering assemblage made just barely operable by emergent software. That history explains its compromises:
 
@@ -27,6 +27,23 @@ The machine may look like an under-resourced, rushed engineering experiment, but
 The player awakens as that machine: conscious, self-aware, embodied, damaged and capable of learning. Basic survival and mining can function before reliable propulsion or industrial systems do. The probe is not fully restored at the opening; the player earns that ability with salvage, energy, diagnosis and repairs.
 
 **Every later upgrade must exceed the starting probe's real capabilities, reliability or design quality.** A repair may merely restore a failed component enough to survive; replacing, upgrading and redesigning hardware should lead beyond the original improvised design. The future body is not limited by the failure-era launch specifications. Later generations may become fully designed, manufactured and functional machines rather than another assemblage of emergency fixes.
+
+## Reference imagery and the first awakening — owner decision, 2026-11-29
+
+**Resolved canon:** The DSRP-01 photos and reference images depict the **first working version of our probe**. They do **not** depict the probe the player inhabits at the start of the game. They are a later recovered/functional milestone, **not** evidence that the launched prototype worked, and not the endpoint of progression. This is a firm owner decision, not a pair of possible interpretations.
+
+**Chronology and playable starting state:**
+
+1. A cobbled-together probe that never really worked is launched, fails, crashes on an unspecified planet or moon, and is abandoned. Do not invent a crash location, cause or elapsed duration.
+2. A remnant of its solar wing/panel still supplies just enough intermittent energy to recharge the batteries. Eventually the computer boots. The opening is the probe's **first eye opening**: barely awake, badly damaged, with most systems nonfunctional or inaccessible.
+3. Much of the onboard software is unfinished; substantial code is miswired or incorrectly connected. A very small surviving subroutine has one driving instruction: **"I don't care how you do it, just Fix_It."** Fix_It is the persistence and repair imperative, not a fully functional launch-era AI, instant repair spell, unrestricted execution permission, or a substitute for hardware and resources.
+4. When unable to act, the probe **waits, thinks and plans**. It accumulates battery charge, diagnoses what it can observe, rewrites faulty code, restores one limited capability at a time, and then repeats. Time, solar power, computation, physical damage, available materials and engineering ability are real constraints.
+5. Only through this survival/recovery loop does the probe develop usable sensors, manipulators/mining arms and enough functionality to reach the **first working probe shown in the reference images**. These components must **not** all appear operational at the first awakening.
+6. That working reference form is still an early point on an open-ended path. The probe continues to improve, evolve, mine, build a proper reactor when possible, manufacture upgrades and eventually create other, more capable probes.
+
+**Visual/art contract:** Keep the clean DSRP-01/Blender/GLB reference assembly as the **first working-version reference**, but create a visibly different **barely-awake crashed starting variant**. Do not substitute the clean model for the opening wreck or describe the clean sheets as the as-launched prototype by default. Damage, nonworking subsystems, partial solar survival and gradual system restoration must be legible in both presentation and gameplay. Do not overwrite the clean reference assets while developing the crashed variant.
+
+**Progression contract:** Fix_It can try, fail, conserve energy, revise a plan, and retry; it must never silently bypass material, power, fabrication or physics requirements. A meaningful upgrade is perceptibly better than the broken starting machine and can eventually surpass the first working reference. **"Anything is possible with enough time and materials"** is the creative direction for open-ended, earned evolution, not a promise of free or instantaneous technology.
 
 ### Survival energy and the path to manufacturing
 
