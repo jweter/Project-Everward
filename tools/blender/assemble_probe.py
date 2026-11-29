@@ -306,28 +306,37 @@ def build(canon: dict | None = None) -> dict:
     dish_base = g(0.0, 1.05, nose + 3.4)
     eb.rod("dish_mast", dish_base, (dish_base[0], dish_base[1], dish_base[2] + 1.35), 0.055,
            "machined_alloy")
-    # A stack of shrinking discs, so the dish is a paraboloid in silhouette rather than a coin on a stick.
+    # A REFLECTOR, which is a bowl: narrow at the vertex, widening to the rim, opening upward. The first
+    # version had the radii the other way round -- widest at the bottom, closing to a point at the top --
+    # which is a parasol, not an antenna. It is an easy sign error to make and an obvious one to see.
     dish_r = canon["DISH_DIAMETER_M"] * 0.5
-    # Enough rings that the steps disappear. Six read as a wedding cake, which is what a coarse stack of
-    # discs always does -- the silhouette has to be a curve, not a staircase.
+    dish_depth = 0.46
+    vertex_z = dish_base[2] + 1.34
+    # Enough rings that the steps disappear. A coarse stack reads as a staircase; the silhouette has to
+    # be a curve. r proportional to sqrt(depth) is the parabola, so the rings crowd near the rim.
     rings = 18
     for i in range(rings):
         t = i / float(rings - 1)
-        eb.disc("dish_ring_%02d" % i, (dish_base[0], dish_base[1], dish_base[2] + 1.34 + t * 0.46),
-                dish_r * math.sqrt(max(0.0, 1.0 - t)) , 0.028, "blasted_panel", sides=28)
-    # Tripod feed and rim struts. The sheet's antenna is a framed dish on a braced mount; a bare disc on
-    # a pole is the part that most made the first pass read as a toy.
-    feed = (dish_base[0], dish_base[1], dish_base[2] + 2.18)
-    eb.rod("dish_feed_mast", (dish_base[0], dish_base[1], dish_base[2] + 1.70), feed, 0.030,
-           "bronze_accent", sides=6)
-    eb.disc("dish_feed_horn", feed, 0.11, 0.18, "bronze_accent", sides=10)
+        eb.disc("dish_ring_%02d" % i, (dish_base[0], dish_base[1], vertex_z + t * dish_depth),
+                dish_r * math.sqrt(t), 0.028, "blasted_panel", sides=28)
+
+    # The feed horn sits at the FOCUS, above the mouth of the bowl, on a tripod off the rim -- which is
+    # what makes it read as a receiving antenna rather than a decorated plate. For a paraboloid,
+    # f = D^2 / (16 * depth), measured up from the vertex.
+    focal = (canon["DISH_DIAMETER_M"] ** 2) / (16.0 * dish_depth)
+    feed = (dish_base[0], dish_base[1], vertex_z + focal)
+    eb.disc("dish_feed_horn", feed, 0.12, 0.20, "bronze_accent", sides=10)
+    eb.disc("dish_vertex_hub", (dish_base[0], dish_base[1], vertex_z - 0.04), 0.18, 0.12, "steel_joint")
+    rim_z = vertex_z + dish_depth
     for i in range(3):
         a = math.tau * i / 3.0
-        rim = (dish_base[0] + math.cos(a) * dish_r * 0.92,
-               dish_base[1] + math.sin(a) * dish_r * 0.92,
-               dish_base[2] + 1.36)
+        rim = (dish_base[0] + math.cos(a) * dish_r * 0.94,
+               dish_base[1] + math.sin(a) * dish_r * 0.94,
+               rim_z)
         eb.rod("dish_strut_%d" % i, rim, feed, 0.022, "machined_alloy", sides=4)
-        eb.rod("dish_brace_%d" % i, rim, (dish_base[0], dish_base[1], dish_base[2] + 1.10), 0.022,
+        # A rib from the rim down to the vertex hub, on the back of the dish, carrying the load into the
+        # mast rather than leaving the reflector floating on its edge.
+        eb.rod("dish_rib_%d" % i, rim, (dish_base[0], dish_base[1], vertex_z - 0.04), 0.020,
                "machined_alloy", sides=4)
 
     # Radiators. The sheet shows a petalled fan standing proud of the hull in BOTH the side and the top
