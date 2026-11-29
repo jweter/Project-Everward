@@ -10,6 +10,11 @@ if(BUILD_TESTING)
     add_executable(everward_simulation_tests tests/simulation_core_tests.cpp)
     target_link_libraries(everward_simulation_tests PRIVATE everward_simulation)
     add_test(NAME everward_simulation_tests COMMAND everward_simulation_tests)
+    # This verifies the SAME engine-independent SimCore owned by Godot's
+    # native extension; it runs without a GPU or editor in CI.
+    add_executable(everward_godot_region_save_bridge_tests tests/godot_region_save_bridge_tests.cpp)
+    target_link_libraries(everward_godot_region_save_bridge_tests PRIVATE everward_simulation)
+    add_test(NAME everward_godot_region_save_bridge_tests COMMAND everward_godot_region_save_bridge_tests)
     add_executable(everward_attitude_control_tests tests/attitude_control_tests.cpp)
     target_link_libraries(everward_attitude_control_tests PRIVATE everward_simulation)
     add_test(NAME everward_attitude_control_tests COMMAND everward_attitude_control_tests)
