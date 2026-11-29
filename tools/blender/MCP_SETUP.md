@@ -38,8 +38,25 @@ is the case the rule exists for. The owner issued the command.
 placed at:
 
 ```
-C:/IronGod/Tools/blender-4.5.17-windows-x64/4.5/scripts/addons/blender_mcp_addon.py
+C:/Users/jerem/AppData/Roaming/Blender Foundation/Blender/4.5/scripts/addons/blender_mcp_addon.py
 ```
+
+**Not** in the portable install's `4.5/scripts/addons`. That was tried first and **silently does not work on
+4.5**: Blender 4.2+ moved its bundled addons to `scripts/addons_core` and no longer scans `scripts/addons`
+under the installation directory. The file sits there looking correctly installed and Preferences lists
+nothing, which is indistinguishable from a corrupt download.
+
+Verify a placement instead of trusting it — this needs no GUI and no clicking:
+
+```powershell
+blender.exe --background --python-expr "import addon_utils; print([m.__name__ for m in addon_utils.modules() if 'mcp' in m.__name__.lower()]); print(addon_utils.enable('blender_mcp_addon', default_set=False))"
+```
+
+A module name and a module object mean Blender can find and register it. An empty list means it is in a
+directory Blender does not read.
+
+The cost of the working location: the addon lives in the user profile, so it does not travel with the
+portable Blender folder and a config reset removes it.
 
 **MCP server** — `mcp-for-blender` 2.3.4 on PyPI. Dependencies are just `mcp` and `httpx`. Note that the
 older `blender-mcp` package is now only a shim that redirects here; pin the real name.
