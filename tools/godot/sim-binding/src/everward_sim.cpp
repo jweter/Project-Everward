@@ -282,7 +282,7 @@ void EverwardSim::fit_mark1_solar_arrays() { core_.fit_mark1_solar_arrays(); }
 
 void EverwardSim::set_solar_star(Vector3 direction, double irradiance_w_per_m2, double occlusion) {
     core_.set_solar_star(
-        Vector3d{static_cast<double>(direction.x), static_cast<double>(direction.y),
+        everward::simulation::Vector3d{static_cast<double>(direction.x), static_cast<double>(direction.y),
                  static_cast<double>(direction.z)},
         irradiance_w_per_m2, occlusion);
 }
