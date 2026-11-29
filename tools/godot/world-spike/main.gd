@@ -94,6 +94,7 @@ const ProbeMark1 = preload("res://probe_mark1.gd")
 const SolarFanVisual = preload("res://solar_fan_visual.gd")
 const SolarRuntimeBridge = preload("res://solar_runtime_bridge.gd")
 const InputTest = preload("res://input_test.gd")
+const GamepadControls = preload("res://gamepad_controls.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
 const ActionsTest = preload("res://actions_test.gd")
@@ -778,11 +779,12 @@ func _sim_terrain_proxies() -> void:
 		sim.move_sphere_body(TERRAIN_PROXY_IDS[i], s.x, s.y, s.z)
 
 func _sim_manual_flight(delta: float) -> void:
+	var pad_device := GamepadControls.primary_device()
 	if first_loop != null and first_loop.busy():
-		if Input.is_key_pressed(KEY_SPACE) and first_loop.approaching:
+		if (Input.is_key_pressed(KEY_SPACE) or GamepadControls.brake_pressed(pad_device)) and first_loop.approaching:
 			first_loop.cancel_approach("mining auto-approach cancelled")
 		return
-	var boost := 2.5 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+	var boost := 2.5 if Input.is_key_pressed(KEY_SHIFT) or GamepadControls.boost_pressed(pad_device) else 1.0
 	var accel := 18.0 * boost * delta
 	var dv := Vector3.ZERO   # simulation frame: x forward, y right, z up
 	if Input.is_key_pressed(KEY_W): dv.x += accel
@@ -791,9 +793,10 @@ func _sim_manual_flight(delta: float) -> void:
 	if Input.is_key_pressed(KEY_A): dv.y -= accel
 	if Input.is_key_pressed(KEY_E): dv.z += accel
 	if Input.is_key_pressed(KEY_Q): dv.z -= accel
+	dv += GamepadControls.read_motion(pad_device) * accel
 	if dv != Vector3.ZERO:
 		sim.adjust_local_velocity(dv.x, dv.y, dv.z)
-	if Input.is_key_pressed(KEY_SPACE):
+	if Input.is_key_pressed(KEY_SPACE) or GamepadControls.brake_pressed(pad_device):
 		sim.set_velocity(0.0, 0.0, 0.0)
 	speed = _sim_velocity_godot().length()
 	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_F):
@@ -1617,17 +1620,38 @@ func _push_trail_uniform() -> void:
 	else:
 		cloud_mat.set_shader_parameter("trail_bound", Vector4(0, -99999.0, 0, 0))
 
+func _apply_gamepad_look(delta: float, pad_device: int) -> void:
+	var look_axes: Vector2 = GamepadControls.read_look(pad_device)
+	if look_axes == Vector2.ZERO:
+		return
+	if sim_active:
+		# Do not disturb the solved attitude during scans/automatic staging.
+		if first_loop != null and first_loop.busy():
+			return
+		sim.adjust_attitude(look_axes.x * GamepadControls.LOOK_DEGREES_PER_SECOND * delta,
+			-look_axes.y * GamepadControls.LOOK_DEGREES_PER_SECOND * delta, 0.0)
+	else:
+		yaw -= deg_to_rad(look_axes.x * GamepadControls.LOOK_DEGREES_PER_SECOND * delta)
+		pitch = clampf(pitch - deg_to_rad(look_axes.y * GamepadControls.LOOK_DEGREES_PER_SECOND * delta), -1.4, 1.4)
+
 func _manual_flight(delta: float) -> void:
 	if not is_instance_valid(terrain):
 		return   # shutting down
+	var pad_device := GamepadControls.primary_device()
+	_apply_gamepad_look(delta, pad_device)
 	if sim_active:
 		_sim_manual_flight(delta)
 		return
 	var thrust := 0.0
 	if Input.is_key_pressed(KEY_W): thrust += 1.0
 	if Input.is_key_pressed(KEY_S): thrust -= 0.6
-	var boost := 2.6 if Input.is_key_pressed(KEY_SHIFT) else 1.0
+	var pad_motion: Vector3 = GamepadControls.read_motion(pad_device)
+	thrust += pad_motion.x if pad_motion.x >= 0.0 else pad_motion.x * 0.6
+	thrust = clampf(thrust, -1.0, 1.0)
+	var boost := 2.6 if Input.is_key_pressed(KEY_SHIFT) or GamepadControls.boost_pressed(pad_device) else 1.0
 	speed = lerpf(speed, thrust * 48.0 * boost, clampf(delta * 1.6, 0.0, 1.0))
+	if GamepadControls.brake_pressed(pad_device):
+		speed = 0.0
 	ship.rotation = Vector3(pitch, yaw, 0.0)
 	var fwd := -ship.global_transform.basis.z
 	var right := ship.global_transform.basis.x
@@ -1636,15 +1660,26 @@ func _manual_flight(delta: float) -> void:
 	if Input.is_key_pressed(KEY_A): vel -= right * 26.0
 	if Input.is_key_pressed(KEY_E): vel += Vector3.UP * 26.0
 	if Input.is_key_pressed(KEY_Q): vel -= Vector3.UP * 26.0
+	vel += right * (26.0 * pad_motion.y) + Vector3.UP * (26.0 * pad_motion.z)
+	if GamepadControls.brake_pressed(pad_device):
+		vel = Vector3.ZERO
 	var next := ship.global_position + vel * delta
 	var t: VoxelTool = terrain.get_voxel_tool()
 	var hit = t.raycast(ship.global_position, vel.normalized() if vel.length() > 0.1 else fwd, maxf(vel.length() * delta, 0.0) + 3.5)
 	if hit == null:
 		ship.global_position = next
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_F):
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_F) or (pad_device >= 0 and Input.is_joy_button_pressed(pad_device, JOY_BUTTON_A)):
 		_drill_step()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		# Do not inject gamepad commands into deterministic screenshot/playtest runs.
+		if _scripted() or not event.pressed or event.device != GamepadControls.primary_device():
+			return
+		var keycode: int = GamepadControls.action_key(event.button_index)
+		if keycode != KEY_NONE and first_loop != null:
+			first_loop.handle_key(keycode)
+		return
 	if first_loop != null and event is InputEventKey and event.pressed and not event.echo:
 		if first_loop.handle_key(event.keycode):
 			return

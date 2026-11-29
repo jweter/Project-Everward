@@ -20,6 +20,53 @@ Needs a Godot 4.7.x **with the Voxel Tools module compiled in**, for example `go
     #   left mouse or F drill, H hollow out ahead, F12 screenshot,
     #   Esc releases the mouse (Esc again, or a click in the window, recaptures it)
 
+### USB controller / gamepad (Xbox layout; PlayStation face buttons use the same positions)
+
+Connect a **USB Xbox-compatible or PlayStation controller** to Windows, and verify Windows sees it with
+`Win+R` → `joy.cpl`. Godot reads recognized standard joypads automatically and supports
+**hot-plugging** (connect before or after starting the world). No controller is required;
+keyboard/mouse inputs remain intact. The first recognized joypad is used.
+
+For **the actual simulation-owned probe and Fix_It loop**, launch:
+
+```powershell
+& "C:/IronGod/TestTemp/godot-spike/godot-voxel/godot.windows.editor.x86_64.exe" --path tools/godot/world-spike -- --sim
+```
+
+Run the command from the repository root. The game's `EverwardSim` extension must be compiled and load successfully; otherwise the
+existing non-simulation terrain-flight fallback runs. This development command uses the
+existing verified Godot binary location on Azathoth, not a general release installer.
+
+| Controller | Action |
+|---|---|
+| Left stick | Forward/reverse and strafe, analog, drift deadzone |
+| Right stick | Turn (yaw) and raise/lower nose (pitch) |
+| LT / L2 and RT / R2 | Translate down and up with analog pressure |
+| Press left stick (L3) | Boost while held |
+| B / Circle | Stop/brake; cancels José's approach when active |
+| X / Square | Scan / cancel scan |
+| Y / Triangle | José auto-approach / cancel |
+| A / Cross | Mine selected reachable deposit (**hold** to drill in terrain-only demo) |
+| D-pad left/right | Choose port/starboard mining arm |
+| LB / L1 | Deploy/stow selected arm |
+| RB / R1 | Attach/detach arm tool |
+| D-pad up/down | Select next/previous systems capability |
+| Start / Options | Show/hide systems panel |
+
+These buttons call the **existing** `FirstLoop.handle_key` command logic; they do
+not bypass real mining reach, material inventory, power or Fix_It refusal conditions.
+Controller motion calls the authoritative C++ simulation in `--sim`, with manual
+movement suppressed while scripted mining/approach is in progress. Joystick
+deadzones and sensitivity are defined in `gamepad_controls.gd`. Disconnecting
+the gamepad produces zero new pad input. The mapping is a working first pass,
+not yet a configurable remapping UI or a physical-device acceptance certificate.
+
+Unattended adapter regression (requires the voxel-enabled Godot binary):
+```powershell
+& "C:/IronGod/TestTemp/godot-spike/godot-voxel/godot.windows.editor.x86_64.exe" --headless --path tools/godot/world-spike --script res://test_gamepad_controls.gd
+# GAMEPAD_CONTROLS_PASS (synthetic input math + real main.gd parse)
+```
+
 Looks: add `--look=ember_dusk|moonrise|storm_ridge|autumn_mist` to any run to apply a palette from the owner's references (`looks.gd`; see `docs/LOOK_DEVELOPMENT.md`). `-- --lookshots --look=NAME --out=FOLDER` renders the same three framings for comparison and exits 0.
 
 Simulation-driven flight (Godot path G2): `-- --simflight` makes the Everward simulation move the ship through the `EverwardSim` extension from `tools/godot/sim-binding` (build it first; `everward_sim.gdextension` here points at its DLL, and a fresh checkout needs one `--headless --import` to register it, which hits the known first-import crash after finishing). Rocks are registered in both Godot and the simulation; contact comes only from the simulation. The run passes (exit 0) only if exactly one contact is reported on the boulder flown into, the ship's Godot position equals the simulated position (mapped from the simulation's x-forward, y-right, z-up frame), and after a 90-degree turn the ship moves where its nose points, and after a +90-degree roll, thrust toward the probe's right moves the ship along its displayed right; otherwise it exits 6 (5 if the extension did not load). Measured headless on the dev laptop: 1 contact at 14 m/s, 0.000000 m position error, heading match 1.0000; with the yaw sign deliberately flipped the run fails (heading -1.0000, exit 6). **Terrain contact.** The simulation only knows spheres, so three large proxy spheres follow the voxel ground around the ship: straight down, along the flight direction and along the nose. Each is placed so its surface touches the ground where that ray hits it, and the simulation decides terrain contact like any other. The sim-flight run adds a nose-down dive that must produce a terrain contact and leave the ship above the ground. Measured: contact after 8.75 s, 3.26 m clearance. With the proxies disabled as a negative control, the ship ended 98.79 m inside the mountain and the run failed. This is an approximation (three spheres of 40 m radius, refreshed every frame), not true terrain collision.
