@@ -161,6 +161,18 @@ def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
+def _ring(name: str, gz: float, thickness: float, radius: float, family: str, sides: int = 24) -> None:
+    """A ring/plate whose axis runs ALONG THE BODY.
+
+    eb.disc builds a cylinder with its axis on Blender Z, i.e. vertical. Stacking those along the body
+    gives horizontal plates threaded on a skewer, not rings facing aft -- the engine bell came out as a
+    pile of saucers and the module collars as flat frisbees around the hull. eb.rod orients between two
+    points, so a short rod along the axis is the honest way to say "ring".
+    """
+    eb.rod(name, g(0.0, 0.0, gz - thickness * 0.5), g(0.0, 0.0, gz + thickness * 0.5), radius,
+           family, sides=sides)
+
+
 def _mesh_from(name: str, verts: list, faces: list, family: str):
     """Build one object from explicit geometry, with a sheet-07 material on it.
 
@@ -210,7 +222,7 @@ def _solar_wing(canon: dict, tag: str, origin, outward, rows: int = 4, cols: int
 
     root = tuple(origin[k] + out[k] * 0.35 for k in range(3))
     eb.rod("%s_boom" % tag, origin, root, 0.11, "machined_alloy", sides=8)
-    eb.disc("%s_hub" % tag, root, 0.30, 0.30, "steel_joint")
+    eb.sphere("%s_hub" % tag, root, 0.26, "steel_joint")
 
     arc = math.radians(168.0)
     inner = 0.17            # fraction of reach where the panelled area starts, clear of the hub
@@ -268,11 +280,11 @@ def _manipulator(canon: dict, tag: str, station_ang: float, arm_z: float, hull_r
     wrist_g = (ca * (hull_r + seg * 1.24), sa * (hull_r + seg * 1.24), arm_z - seg * 0.98)
 
     shoulder, elbow, wrist = g(*shoulder_g), g(*elbow_g), g(*wrist_g)
-    eb.disc("%s_yoke" % tag, shoulder, 0.30 * scale, 0.28 * scale, "steel_joint")
+    eb.sphere("%s_yoke" % tag, shoulder, 0.26 * scale, "steel_joint")
     eb.rod("%s_upper" % tag, shoulder, elbow, 0.105 * scale, "machined_alloy", sides=8)
-    eb.disc("%s_elbow" % tag, elbow, 0.19 * scale, 0.22 * scale, "steel_joint")
+    eb.sphere("%s_elbow" % tag, elbow, 0.17 * scale, "steel_joint")
     eb.rod("%s_fore" % tag, elbow, wrist, 0.082 * scale, "machined_alloy", sides=8)
-    eb.disc("%s_wrist" % tag, wrist, 0.13 * scale, 0.16 * scale, "steel_joint")
+    eb.sphere("%s_wrist" % tag, wrist, 0.12 * scale, "steel_joint")
     # Actuator running alongside the upper arm: the sheet's arms are mechanisms, not pipes.
     eb.rod("%s_ram" % tag, g(ca * (hull_r + 0.22), sa * (hull_r + 0.22), arm_z - 0.10),
            g(ca * (hull_r + seg * 0.58), sa * (hull_r + seg * 0.58), arm_z - seg * 0.40),
@@ -306,8 +318,7 @@ def build(canon: dict | None = None) -> dict:
             # probe read as one smooth tube. The sheet's probe is visibly see-through along this section.
             for ring in range(6):
                 rz = z + length * (ring + 0.5) / 6.0
-                eb.disc("%s_ring_%d" % (mod["name"], ring), g(0.0, 0.0, rz), radius * 0.92, 0.07,
-                        "machined_alloy")
+                _ring("%s_ring_%d" % (mod["name"], ring), rz, 0.07, radius * 0.92, "machined_alloy")
             for spar in range(8):
                 ang = math.tau * spar / 8.0
                 ox, oy = math.cos(ang) * radius * 0.86, math.sin(ang) * radius * 0.86
@@ -322,8 +333,8 @@ def build(canon: dict | None = None) -> dict:
             eb.rod(mod["name"], a, b, radius, family, sides=20)
             _greeble(mod["name"], z, length, radius)
         # A collar at every joint: the sheet's probe is a stack of segments, not a single extrusion.
-        eb.disc("%s_collar" % mod["name"], g(0.0, 0.0, z + length - overlap * 0.5), radius * 1.10, 0.16,
-                "steel_joint")
+        _ring("%s_collar" % mod["name"], z + length - overlap * 0.5, 0.16, radius * 1.10,
+              "steel_joint")
         z += length - overlap
 
     # Radio dish on its mast, above the computation core.
@@ -395,18 +406,68 @@ def build(canon: dict | None = None) -> dict:
                  scale=canon["SAMPLE_ARM_M"] / canon["ARM_SEGMENT_M"])
 
     # Forward optics: the sheet's nose is a large coated aperture, not a blank cap.
-    eb.disc("telescope_aperture", g(0.0, 0.0, nose + 0.06), 0.52, 0.10, "optics", sides=28)
-    eb.disc("telescope_shroud", g(0.0, 0.0, nose + 0.20), 0.66, 0.22, "machined_alloy", sides=28)
+    _ring("telescope_aperture", nose + 0.06, 0.10, 0.52, "optics", sides=28)
+    _ring("telescope_shroud", nose + 0.20, 0.22, 0.66, "machined_alloy", sides=28)
 
     boom_root = g(-0.55, 0.45, nose + 0.6)
     boom_tip = g(-1.95, 1.30, nose - 3.60)
     eb.rod("particle_boom", boom_root, boom_tip, 0.035, "machined_alloy", sides=6)
-    eb.disc("particle_sensor", boom_tip, 0.09, 0.26, "bronze_accent")
+    eb.sphere("particle_sensor", boom_tip, 0.11, "bronze_accent")
 
-    # Engine bell.
-    bell_z = canon["TAIL_Z"] - 0.55
-    eb.rod("engine_bell", g(0.0, 0.0, bell_z - 0.55), g(0.0, 0.0, bell_z + 0.55),
-           canon["ENGINE_DIAMETER_M"] * 0.5, "engine_metal", sides=22)
+    # Primary engine, sheet DSRP-01 item 10: a bell nozzle 1.60 m across the exit plane, not the plain
+    # cylinder that stood here. A rocket engine's silhouette is the flare -- chamber, a hard pinch at the
+    # throat, then a bell that opens fast and straightens. A tube of constant radius reads as a tank.
+    exit_r = canon["ENGINE_DIAMETER_M"] * 0.5
+    throat_r = exit_r * 0.26
+    chamber_r = exit_r * 0.44
+    mount_z = hull_end - 0.10
+    chamber_len, bell_len = 0.52, 1.18
+    throat_z = mount_z + chamber_len
+
+    # The aft skirt, tapering the 2.10 m hull down to the chamber. Without it the bell sits flush against
+    # a full-width tube and reads as a stub however correct its own diameter is -- an engine reads by
+    # CONTRAST with what it is bolted to, which is why the sheet necks the propulsion module down first.
+    skirt_len = 0.46
+    skirt_steps = 7
+    for i in range(skirt_steps):
+        t = i / float(skirt_steps - 1)
+        _ring("engine_skirt_%d" % i, mount_z - skirt_len + t * skirt_len,
+              skirt_len / skirt_steps * 1.4, 1.05 + (chamber_r * 1.30 - 1.05) * t,
+              "machined_alloy", sides=24)
+
+    eb.rod("engine_chamber", g(0.0, 0.0, mount_z), g(0.0, 0.0, throat_z), chamber_r,
+           "machined_alloy", sides=20)
+    _ring("engine_injector_flange", mount_z + 0.05, 0.11, chamber_r * 1.28, "steel_joint")
+    _ring("engine_throat", throat_z, 0.10, throat_r * 1.18, "engine_metal", sides=24)
+
+    # The flare. r grows as t**0.55, so most of the opening happens just past the throat and the last
+    # third is nearly parallel -- which is what makes a bell look like a bell rather than a cone.
+    steps = 22
+    for i in range(steps):
+        t = (i + 1) / float(steps)
+        r = throat_r + (exit_r - throat_r) * (t ** 0.55)
+        _ring("engine_bell_%02d" % i, throat_z + t * bell_len, bell_len / steps * 1.35, r,
+              "engine_metal", sides=28)
+    _ring("engine_exit_lip", throat_z + bell_len, 0.08, exit_r * 1.05, "steel_joint", sides=28)
+    # Cooling hoops banding the bell, as the drawing shows: a bare cone has no scale, a banded one does.
+    for pct in (28, 52, 78):
+        t = pct / 100.0
+        r = throat_r + (exit_r - throat_r) * (t ** 0.55)
+        _ring("engine_hoop_%d" % pct, throat_z + t * bell_len, 0.05, r * 1.06, "bronze_accent",
+              sides=28)
+
+    # Thrust structure carrying the chamber into the propulsion module, and the attitude thruster ring.
+    for i in range(6):
+        a = math.tau * i / 6.0
+        eb.rod("engine_thrust_strut_%d" % i,
+               g(math.cos(a) * 0.88, math.sin(a) * 0.88, mount_z - 0.52),
+               g(math.cos(a) * chamber_r * 0.92, math.sin(a) * chamber_r * 0.92, mount_z + 0.22),
+               0.05, "machined_alloy", sides=4)
+        b = a + 0.52
+        eb.rod("engine_rcs_%d" % i,
+               g(math.cos(b) * 1.00, math.sin(b) * 1.00, mount_z - 0.82),
+               g(math.cos(b) * 1.20, math.sin(b) * 1.20, mount_z - 0.66),
+               0.075, "bronze_accent", sides=6)
 
     measured = measure()
     measured["palette_drift"] = drift
