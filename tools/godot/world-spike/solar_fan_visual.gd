@@ -5,13 +5,15 @@ extends RefCounted
 ## adapter never computes sunlight, changes energy, commands thrusters, or
 ## rotates the probe hull. The shipping model is not staged by this script.
 ##
-## Right-handed basis conversion from simulation-local to Godot-local:
+## IMPORTANT: use the *existing* main.gd::_sim_to_godot convention:
+## sim (x,y,z) -> Godot (y,z,-x). Its determinant is -1, so it is a
+## reflection, NOT a proper right-handed basis rotation. Angular signs invert.
 ## simulation +X (forward) -> Godot -Z (forward)
 ## simulation +Y (tilt axis) -> Godot +X
-## simulation +Z -> Godot -Y
-## Thus rotate around Godot -Z for gimbal, THEN Godot +X for tilt
-## (R(-Z,gimbal)*R(+X,tilt)); C++ uses R(+X,gimbal)*R(+Y,tilt).
-## This sign convention requires live GDExtension parity verification.
+## simulation +Z -> Godot +Y
+## Thus C++ Rx(gimbal)*Ry(tilt) -> Godot R(-Z,-gimbal)*R(+X,-tilt).
+## The dorsal hub must move from ABOVE to PORT (-Godot X) at gimbal +90 deg.
+## Tests use that observable against the owner's actual imported GLBs.
 
 const SIDES: Array[String] = ["dorsal", "ventral"]
 const ROLL_NODE := "solar_tracker_roll"
@@ -62,8 +64,8 @@ func apply_authoritative_pose(side: String, simulation_gimbal_rad: float,
 		return false
 	var roll := _rolls[side] as Node3D
 	var roll_zero := _roll_zeros[side] as Basis
-	var roll_rotation := Basis(GODOT_LONGITUDINAL_AXIS, wrapf(simulation_gimbal_rad, -PI, PI))
-	var tilt_rotation := Basis(GODOT_TILT_AXIS, wrapf(simulation_tilt_rad, -PI, PI))
+	var roll_rotation := Basis(GODOT_LONGITUDINAL_AXIS, -wrapf(simulation_gimbal_rad, -PI, PI))
+	var tilt_rotation := Basis(GODOT_TILT_AXIS, -wrapf(simulation_tilt_rad, -PI, PI))
 	if has_independent_tilt_joint(side):
 		# Hardware's two serial pivots: roll about the hull's spine,
 		# then tilt around the array's own transverse hinge.
