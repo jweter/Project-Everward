@@ -1,0 +1,9 @@
+Modelled parts go here as <part_name>.glb. See docs/PROBE_MODEL_IMPORT.md.
+
+A .glb dropped in here is INVISIBLE to the game until Godot imports it:
+
+    godot --headless --path tools/godot/world-spike --import
+
+Without that step probe_parts.gd reports the part missing, the procedural
+fallback is used, and every acceptance run passes while testing the fallback.
+Check the "probe parts modelled=" line in a run's metrics.txt to confirm.
