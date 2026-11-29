@@ -53,6 +53,16 @@ func _initialize() -> void:
 		_check(Pad.action_key(int(button)) == int(binding[button]),
 			"wrong action mapping for gamepad button %d" % int(button))
 	_check(Pad.action_key(9999) == KEY_NONE, "unrecognized button must be inert")
+	_check(Pad.input_allowed(false, false, false, false),
+		"ordinary interactive flight enables controller input")
+	_check(not Pad.input_allowed(true, false, false, false),
+		"scripted benchmarks cannot accept live controller input")
+	_check(not Pad.input_allowed(false, true, false, false),
+		"controltest must ignore an attached gamepad while driving synthetic keys")
+	_check(not Pad.input_allowed(false, false, true, false),
+		"selftest-sim must ignore analogue controller thrust and look")
+	_check(not Pad.input_allowed(false, false, false, true),
+		"selftest-input must ignore live controller events")
 	_check(Pad.read_motion(-1) == Vector3.ZERO and Pad.read_look(-1) == Vector2.ZERO,
 		"absent controller may never generate phantom flight")
 	_check(not Pad.brake_pressed(-1) and not Pad.boost_pressed(-1),

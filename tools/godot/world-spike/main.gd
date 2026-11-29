@@ -779,7 +779,7 @@ func _sim_terrain_proxies() -> void:
 		sim.move_sphere_body(TERRAIN_PROXY_IDS[i], s.x, s.y, s.z)
 
 func _sim_manual_flight(delta: float) -> void:
-	var pad_device := GamepadControls.primary_device()
+	var pad_device := _gamepad_device()
 	if first_loop != null and first_loop.busy():
 		if (Input.is_key_pressed(KEY_SPACE) or GamepadControls.brake_pressed(pad_device)) and first_loop.approaching:
 			first_loop.cancel_approach("mining auto-approach cancelled")
@@ -1620,6 +1620,11 @@ func _push_trail_uniform() -> void:
 	else:
 		cloud_mat.set_shader_parameter("trail_bound", Vector4(0, -99999.0, 0, 0))
 
+func _gamepad_device() -> int:
+	if not GamepadControls.input_allowed(_scripted(), controltest, selftest_sim, selftest_input):
+		return -1
+	return GamepadControls.primary_device()
+
 func _apply_gamepad_look(delta: float, pad_device: int) -> void:
 	var look_axes: Vector2 = GamepadControls.read_look(pad_device)
 	if look_axes == Vector2.ZERO:
@@ -1637,7 +1642,7 @@ func _apply_gamepad_look(delta: float, pad_device: int) -> void:
 func _manual_flight(delta: float) -> void:
 	if not is_instance_valid(terrain):
 		return   # shutting down
-	var pad_device := GamepadControls.primary_device()
+	var pad_device := _gamepad_device()
 	_apply_gamepad_look(delta, pad_device)
 	if sim_active:
 		_sim_manual_flight(delta)
@@ -1674,7 +1679,8 @@ func _manual_flight(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton:
 		# Do not inject gamepad commands into deterministic screenshot/playtest runs.
-		if _scripted() or not event.pressed or event.device != GamepadControls.primary_device():
+		var pad_device := _gamepad_device()
+		if pad_device < 0 or not event.pressed or event.device != pad_device:
 			return
 		var keycode: int = GamepadControls.action_key(event.button_index)
 		if keycode != KEY_NONE and first_loop != null:

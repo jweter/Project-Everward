@@ -6,6 +6,13 @@ const DEADZONE := 0.18
 const TRIGGER_DEADZONE := 0.08
 const LOOK_DEGREES_PER_SECOND := 95.0
 
+static func input_allowed(scripted: bool, controltest: bool,
+		selftest_sim: bool, selftest_input: bool) -> bool:
+	# Control-test and selftest modes deliberately run the real manual loop
+	# with synthetic keyboard/mouse events. A connected physical gamepad must
+	# not contaminate their deterministic expectations.
+	return not (scripted or controltest or selftest_sim or selftest_input)
+
 static func primary_device() -> int:
 	var ids: Array[int] = Input.get_connected_joypads()
 	return ids[0] if not ids.is_empty() else -1
