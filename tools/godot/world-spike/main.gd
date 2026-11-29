@@ -593,10 +593,14 @@ func _run_probeshot() -> void:
 	var extent: Dictionary = ProbeMark1.measured_extent()
 	metrics.append("probe length=%.2f m body=%.2f m deployed=%.2f m height=%.2f m"
 		% [extent["length_m"], extent["body_width_m"], extent["deployed_width_m"], extent["height_m"]])
-	# The sheet's length is the one number the whole build is pinned to, so a shot run is also the cheapest
-	# place to notice the model drifting away from it.
-	evidence.check("probe_length", absf(float(extent["length_m"]) - ProbeMark1.LENGTH_M) <= 0.35,
-		"measured %.2f m against canon %.2f m" % [extent["length_m"], ProbeMark1.LENGTH_M])
+	# The sheet's length is the one number the whole build is pinned to, so a shot run is the cheapest place
+	# to notice the model drifting away from it. Held against the length the BUILD laid out, not against
+	# measured_extent(), which returns the constants -- that would compare LENGTH_M to itself and pass
+	# forever (Codex #472, caught while fixing the other findings here).
+	var hull_m: float = float(probe_sockets.get("hull_length_m", -1.0))
+	evidence.check("hull_length", hull_m > 0.0 and absf(hull_m - ProbeMark1.LENGTH_M) <= 0.35,
+		"module chain laid out %.2f m against canon %.2f m" % [hull_m, ProbeMark1.LENGTH_M]
+		if hull_m > 0.0 else "the build reported no hull_length_m")
 
 	# Which parts are real art and which are still primitives. A rendered shot cannot tell you, and that
 	# difference is the whole point of the import work, so every run records it.

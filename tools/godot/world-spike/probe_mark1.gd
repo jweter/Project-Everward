@@ -51,11 +51,15 @@ const TAIL_Z := LENGTH_M * 0.5
 # only draws primitives when no .glb is there, so art can land one file at a time.
 const ProbeParts = preload("res://probe_parts.gd")
 
+# Order is the exploded view's, sheet DSRP-01: telescope, computation core, REACTOR, instrument payload
+# truss, material storage, propulsion, engine. The reactor used to sit AFT of the truss here, which put
+# the truss amidships instead of behind the reactor and therefore put the radiator arrays -- which key
+# design note 2 mounts to the central truss -- in the wrong place along the body.
 const MODULES := [
 	{"name": "optical_telescope", "length": 2.70, "radius": 0.60, "kind": "barrel"},
 	{"name": "computation_core", "length": 2.10, "radius": 1.10, "kind": "drum"},
-	{"name": "instrument_payload", "length": 4.20, "radius": 1.05, "kind": "lattice"},
 	{"name": "reactor_module", "length": 2.30, "radius": 1.10, "kind": "drum"},
+	{"name": "instrument_payload", "length": 4.20, "radius": 1.05, "kind": "lattice"},
 	{"name": "material_storage", "length": 2.40, "radius": 1.05, "kind": "drum"},
 	{"name": "propulsion_module", "length": 2.80, "radius": 1.05, "kind": "engine"},
 ]
@@ -372,10 +376,15 @@ static func build(parent: Node3D) -> Dictionary:
 	var overlap: float = 0.12
 	var idx: int = 0
 
+	# Where the module chain actually ends, accumulated as it is laid out. measured_extent() below returns
+	# the canon constants and measures nothing -- comparing those to themselves is a check that cannot fail,
+	# so the capture modes need a number that comes from the build itself (Codex #472).
+	var hull_end: float = z
 	for m in MODULES:
 		var length: float = float(m["length"])
 		var radius: float = float(m["radius"])
 		var centre := Vector3(0, 0, z + length * 0.5)
+		hull_end = z + length
 		var module_name: String = String(m["name"])
 		# A modelled module's origin sits on its forward mating face (docs/PROBE_MODEL_IMPORT.md), so it is
 		# placed at the joint rather than at the centre the primitives use.
@@ -470,11 +479,17 @@ static func build(parent: Node3D) -> Dictionary:
 			_put(parent, _cyl_mesh(0.10, 0.30, 8),
 				Vector3(cos(a4) * 1.18, sin(a4) * 1.18, TAIL_Z - 1.45), "bronze_accent", Vector3(90, 0, 0))
 	sockets["engine"] = Vector3(0, 0, TAIL_Z)
+	# Laid-out length of the module chain, for acceptance to hold against LENGTH_M. Not the probe's full
+	# extent: the sensor boom reaches well forward of the nose, which is why this is the hull specifically.
+	sockets["hull_length_m"] = hull_end - NOSE_Z
 
 	return sockets
 
 
 # What the built probe measures, for the visual test to hold against the sheet.
+# The CANON figures, not measurements -- the name is historical. Acceptance must not compare these against
+# LENGTH_M and call it a check: that compares a constant to itself. Use sockets["hull_length_m"], which the
+# build produces, for anything that is meant to be able to fail.
 static func measured_extent() -> Dictionary:
 	return {
 		"length_m": LENGTH_M,
