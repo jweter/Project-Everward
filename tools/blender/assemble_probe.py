@@ -239,15 +239,25 @@ def _solar_wing(canon: dict, tag: str, origin, outward, rows: int = 4, cols: int
     faces: list = []
     gap_r = 0.012           # hairline gaps, so the cells read as separate panels rather than one slab
     gap_a = math.radians(0.9)
+    # Each cell is a thin SLAB, not a single-sided quad. A zero-thickness sail is invisible edge-on, so
+    # the arrays disappeared completely in a top view -- measured 0.00 m across. Panels have a back.
+    half_t = 0.022
+    off = tuple(normal[k] * half_t for k in range(3))
     for r in range(rows):
         r0 = inner + (1.0 - inner) * r / rows + gap_r
         r1 = inner + (1.0 - inner) * (r + 1) / rows - gap_r
         for c in range(cols):
             a0 = -arc * 0.5 + arc * c / cols + gap_a
             a1 = -arc * 0.5 + arc * (c + 1) / cols - gap_a
-            base = len(verts)
-            verts.extend([point(r0, a0), point(r1, a0), point(r1, a1), point(r0, a1)])
-            faces.append((base, base + 1, base + 2, base + 3))
+            corners = [point(r0, a0), point(r1, a0), point(r1, a1), point(r0, a1)]
+            b = len(verts)
+            verts.extend([tuple(p[k] + off[k] for k in range(3)) for p in corners])
+            verts.extend([tuple(p[k] - off[k] for k in range(3)) for p in corners])
+            faces.append((b, b + 1, b + 2, b + 3))
+            faces.append((b + 7, b + 6, b + 5, b + 4))
+            for i in range(4):
+                j = (i + 1) % 4
+                faces.append((b + i, b + 4 + i, b + 4 + j, b + j))
     _mesh_from("%s_sail" % tag, verts, faces, "composite")
 
     # A spar along each edge and a rim across the tips: the frame the sail is stretched on. Without it
