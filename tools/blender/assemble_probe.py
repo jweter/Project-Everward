@@ -131,25 +131,48 @@ def _palette_into_helpers(families: dict) -> list:
     return drift
 
 
-def _greeble(tag: str, z: float, length: float, radius: float, count: int = 9) -> None:
-    """Surface clutter around a module: tanks, conduit and boxes.
+def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) -> None:
+    """Surface detail around a module: panel seams, conduit runs, tanks, boxes, hatches and bosses.
 
     Not decoration. A bare cylinder carries no scale cues and reads as a toy whatever size it is, because
-    the eye judges how big a machine is from the small parts bolted to it.
+    the eye judges how big a machine is from the small parts bolted to it. The reference sheet's probe is
+    covered in this, and its absence was the largest remaining difference from the drawing.
     """
+    # Panel seams. Two per module and hairline: at four per module and 0.022 thick these stopped reading
+    # as plating and turned the hull into a corrugated drum -- a ribbed hose, not a spacecraft. The
+    # reference's hull has fine lines between large plates, so the detail has to come from the hatches
+    # and boxes below, with the seams only hinting at the divisions.
+    for k in range(2):
+        _hoop("%s_seam_%d" % (tag, k), z + length * (k + 1) / 3.0, radius * 1.002, 0.010,
+              "blasted_panel", segments=24)
+
+    # Conduit runs down the length of the module.
+    for k in range(3):
+        a = math.tau * k / 3.0 + 0.37
+        ox, oy = math.cos(a) * radius * 1.035, math.sin(a) * radius * 1.035
+        eb.rod("%s_run_%d" % (tag, k), g(ox, oy, z + 0.16), g(ox, oy, z + length - 0.16), 0.032,
+               "bronze_accent", sides=4)
+
     for i in range(count):
         ang = math.tau * i / count + 0.21 * (i % 3)
-        frac = 0.18 + 0.64 * ((i * 7) % count) / count
+        frac = 0.12 + 0.76 * ((i * 7) % count) / count
         gz = z + length * frac
         ox, oy = math.cos(ang) * radius, math.sin(ang) * radius
-        if i % 3 == 0:
+        kind = i % 5
+        if kind == 0:
             eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), (0.20, 0.16, 0.26), "composite")
-        elif i % 3 == 1:
+        elif kind == 1:
             eb.rod("%s_tank_%02d" % (tag, i), g(ox * 1.04, oy * 1.04, gz - 0.22),
                    g(ox * 1.04, oy * 1.04, gz + 0.22), 0.11, "blasted_panel", sides=8)
+        elif kind == 2:
+            eb.rod("%s_pipe_%02d" % (tag, i), g(ox * 1.01, oy * 1.01, gz - 0.42),
+                   g(ox * 1.01, oy * 1.01, gz + 0.42), 0.042, "bronze_accent", sides=6)
+        elif kind == 3:
+            # A hatch: shallow and flush, small enough that an axis-aligned box sits fine on the curve.
+            eb.box("%s_hatch_%02d" % (tag, i), g(ox * 1.012, oy * 1.012, gz), (0.26, 0.26, 0.05),
+                   "machined_alloy")
         else:
-            eb.rod("%s_conduit_%02d" % (tag, i), g(ox * 1.01, oy * 1.01, gz - 0.45),
-                   g(ox * 1.01, oy * 1.01, gz + 0.45), 0.045, "bronze_accent", sides=6)
+            eb.sphere("%s_boss_%02d" % (tag, i), g(ox * 1.03, oy * 1.03, gz), 0.075, "steel_joint")
 
 
 def _unit(v):
