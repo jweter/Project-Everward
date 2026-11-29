@@ -121,6 +121,9 @@ public:
         fix_it_last_decision_.reset();
         fix_it_last_event_.clear();
         fix_it_events_.clear();
+        universe_seed_ = 0;
+        generation_algorithm_version_ = 1;
+        generated_regions_.clear();
     }
 
     // Commands return false for input the simulation rejects; no exception ever leaves this class.
@@ -746,6 +749,11 @@ public:
     [[nodiscard]] std::string save_json() const {
         SaveGameV1 save;
         save.simulation_tick = runtime_.tick();
+        // Save format v3's world facts must survive Godot's native bridge,
+        // not vanish when the player uses the actual in-game F5/F6 path.
+        save.universe_seed = universe_seed_;
+        save.generation_algorithm_version = generation_algorithm_version_;
+        save.generated_regions = generated_regions_;
         ProbeSaveData data = capture_probe_save_data(runtime_, rig_);
         data.bootstrap_resource_surveyed = has_deposit_;
         if (has_deposit_) {
@@ -767,6 +775,10 @@ public:
         try {
             const SaveGameV1 loaded = deserialize_save_game(json);
             if (loaded.probes.empty()) return false;
+            // Prepare every v3 campaign region in a temporary BEFORE
+            // mutating the live Godot runtime; malformed regions already
+            // failed closed in deserialize_save_game().
+            std::vector<GeneratedRegionRecord> new_regions = loaded.generated_regions;
             const ProbeSaveData& data = loaded.probes.at(0);
             DamageAwareProbeRuntime new_runtime(restore_probe_runtime(data, loaded.simulation_tick));
             ManipulatorRig new_rig = restore_manipulator_rig(data, collision_guard());
@@ -796,6 +808,9 @@ public:
             deposit_remaining_kg_ = new_remaining;
             extracted_kg_ = new_extracted;
             deposits_ = std::move(new_deposits);
+            universe_seed_ = loaded.universe_seed;
+            generation_algorithm_version_ = loaded.generation_algorithm_version;
+            generated_regions_ = std::move(new_regions);
             pending_contacts_ = 0;
             // In-progress Fix_It operations are intentionally not persisted yet. A load replaces
             // the authoritative world state, so no executor decision/progress from the old world
@@ -1136,6 +1151,12 @@ private:
     }
 
     static constexpr const char* kTarget = "bootstrap-rock";
+    // Engine-independent save-v3 world facts. The Godot presentation layer
+    // never owns a second mutable atlas. Region activation and construction
+    // commands will be exposed as separately tested gameplay actions.
+    std::int64_t universe_seed_{0};
+    int generation_algorithm_version_{1};
+    std::vector<GeneratedRegionRecord> generated_regions_{};
     DamageAwareProbeRuntime runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
     ManipulatorRig rig_;
     double deposit_remaining_kg_{0.0};
