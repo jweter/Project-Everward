@@ -6,10 +6,22 @@ One command takes a part from Python source to rendered evidence in the running 
 python tools/blender/run_pipeline.py --parts radio_dish --stage --accept
 ```
 
-**Status:** every stage is verified individually (see `INSTALL_AND_VERIFICATION.md`), but the combined
-single-command run has not yet completed a full pass -- the one attempt was stopped partway through the
-Godot acceptance stage when the machine ran low on memory, so no `pipeline_report.json` exists yet. Run it
-once on a quiet machine and record the report before relying on it unattended.
+**Status: verified end to end on 2026-11-29**, once main carried both the probe rebuild (#472) and this
+pipeline (#474) -- the earlier attempt ran on a branch that had the generators but not the parts loader, so
+Godot did not know `--probeshot`, fell through to a default scene and drew the pre-rebuild probe.
+
+```
+[generate] ASSET_BUILT radio_dish triangles=3420 sockets=socket_boresight,socket_mount
+[validate] materials=bronze_accent,ceramic_tile,machined_alloy,optics
+           godot extent x=2.625 y=2.780 z=2.625
+[stage]    radio_dish.glb -> world-spike/parts
+[import]   godot --headless --import
+[accept]   --probeshot  exit=0  modelled=1/12 ['radio_dish']
+PIPELINE OK: 1 part(s)
+```
+
+`modelled=1/12 ['radio_dish']` is the line to read. The exit code alone would say the same thing if the
+game had quietly drawn the procedural fallback instead.
 
 It is built so that **adding a part is adding one file**. Drop `build_<part>.py` into `tools/blender/` and
 the pipeline discovers it, generates it, validates it, stages it, imports it and accepts it with everything
