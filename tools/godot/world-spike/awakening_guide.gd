@@ -39,7 +39,7 @@ static func plan(s: Dictionary) -> Dictionary:
 	# unnecessarily when the only present obstacle is insufficient charge.
 	if requirement > 0.0 and stored >= requirement and energy < energy_required:
 		return {"phase": "CHARGE", "objective": "Preserve the remaining power",
-			"hint": "Not enough power. Think. Wait. Let the remaining solar generation charge the battery, or reduce competing loads."}
+			"hint": "Not enough power. Think. Wait. If charging is available, conserve power and let the battery charge, or reduce competing loads."}
 	if bool(s.get("scanning", false)):
 		return {"phase": "OBSERVE", "objective": "Optical survey in progress",
 			"hint": "Keep the sensors powered. The damaged scanner needs time."}
