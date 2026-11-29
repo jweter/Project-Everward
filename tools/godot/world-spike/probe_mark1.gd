@@ -51,11 +51,15 @@ const TAIL_Z := LENGTH_M * 0.5
 # only draws primitives when no .glb is there, so art can land one file at a time.
 const ProbeParts = preload("res://probe_parts.gd")
 
+# Order is the exploded view's, sheet DSRP-01: telescope, computation core, REACTOR, instrument payload
+# truss, material storage, propulsion, engine. The reactor used to sit AFT of the truss here, which put
+# the truss amidships instead of behind the reactor and therefore put the radiator arrays -- which key
+# design note 2 mounts to the central truss -- in the wrong place along the body.
 const MODULES := [
 	{"name": "optical_telescope", "length": 2.70, "radius": 0.60, "kind": "barrel"},
 	{"name": "computation_core", "length": 2.10, "radius": 1.10, "kind": "drum"},
-	{"name": "instrument_payload", "length": 4.20, "radius": 1.05, "kind": "lattice"},
 	{"name": "reactor_module", "length": 2.30, "radius": 1.10, "kind": "drum"},
+	{"name": "instrument_payload", "length": 4.20, "radius": 1.05, "kind": "lattice"},
 	{"name": "material_storage", "length": 2.40, "radius": 1.05, "kind": "drum"},
 	{"name": "propulsion_module", "length": 2.80, "radius": 1.05, "kind": "engine"},
 ]

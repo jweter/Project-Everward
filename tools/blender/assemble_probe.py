@@ -173,6 +173,20 @@ def _ring(name: str, gz: float, thickness: float, radius: float, family: str, si
            family, sides=sides)
 
 
+def _hoop(name: str, gz: float, radius: float, tube: float, family: str, segments: int = 16) -> None:
+    """An OPEN ring at a station along the body -- a hoop with a hole, not a filled plate.
+
+    _ring() draws a short rod of the ring's full radius, which is a solid disc. That is right for a
+    collar and wrong for a truss frame: filled rings leave opaque cross-sections and the bay stops being
+    see-through, which is the whole point of drawing a truss (Codex #475).
+    """
+    pts = [(math.cos(math.tau * i / segments) * radius, math.sin(math.tau * i / segments) * radius)
+           for i in range(segments)]
+    for i in range(segments):
+        a, b = pts[i], pts[(i + 1) % segments]
+        eb.rod("%s_%02d" % (name, i), g(a[0], a[1], gz), g(b[0], b[1], gz), tube, family, sides=4)
+
+
 def _mesh_from(name: str, verts: list, faces: list, family: str):
     """Build one object from explicit geometry, with a sheet-07 material on it.
 
@@ -330,7 +344,8 @@ def build(canon: dict | None = None) -> dict:
             # probe read as one smooth tube. The sheet's probe is visibly see-through along this section.
             for ring in range(6):
                 rz = z + length * (ring + 0.5) / 6.0
-                _ring("%s_ring_%d" % (mod["name"], ring), rz, 0.07, radius * 0.92, "machined_alloy")
+                _hoop("%s_ring_%d" % (mod["name"], ring), rz, radius * 0.92, 0.045,
+                      "machined_alloy")
             for spar in range(8):
                 ang = math.tau * spar / 8.0
                 ox, oy = math.cos(ang) * radius * 0.86, math.sin(ang) * radius * 0.86
