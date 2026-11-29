@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 namespace {
 
@@ -220,39 +221,68 @@ void test_surface_approach_detects_clearance_violation() {
     assert(classify_surface_approach({100.5, 0.0, 0.0}, {0.0, 0.0, 0.0}, body, envelope) == SurfaceApproachState::SurfacePenetration);
 }
 
-// Slice 9 compound-hull follow-up: a straight-down descent at x=y=0 is
-// caught by the central hull sample (local offset {0,0,0}, radius 1.60 m,
-// the largest single-sample radius with no off-axis correction), matching
-// the exact combined-radius arithmetic a zero-clearance point sweep would
-// only get right by accident of that sample's zero offset.
-void test_compound_envelope_sweep_stops_at_central_sample() {
+// A straight descent along world -Y must contact the FIRST of ALL installed
+// hull and appendage spheres. Restoring the independently fixed port thermal
+// radiator changes that first contact: its Y offset reaches the moon before
+// the central hull, even though its sphere radius is smaller. Calculate an
+// independent analytic oracle, rather than reusing the production sweep or
+// hardcoding one sample index or one old 101.6 m root altitude.
+void test_compound_envelope_sweep_stops_at_first_installed_sample() {
     const ProbeCompoundCollisionEnvelope envelope{};
     const SphericalPlanetaryBody moon{"moon", {0.0, 0.0, 0.0}, 100.0, {}, 0.0};
 
-    // Approached along Y, not Z. The deployable arrays rest top and bottom now, so a probe descending
-    // on the Z axis meets the lower ARRAY before the hull -- correctly, since the array hangs below it.
-    // Laterally the arrays sit on the centreline, so the central hull is still the widest thing there,
-    // which is what this test is about.
+    std::size_t expected_index = envelope.samples.size();
+    double expected_root_y = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < envelope.samples.size(); ++i) {
+        const auto& sample = envelope.samples[i];
+        const double combined = moon.radius_m + sample.radius_m;
+        const double transverse_sq =
+            sample.local_center_m.x * sample.local_center_m.x +
+            sample.local_center_m.z * sample.local_center_m.z;
+        if (transverse_sq > combined * combined) {
+            continue;  // A vertical sweep at x=z=0 cannot hit this sphere.
+        }
+        const double root_y =
+            std::sqrt(combined * combined - transverse_sq) - sample.local_center_m.y;
+        if (root_y > expected_root_y) {
+            expected_root_y = root_y;
+            expected_index = i;
+        }
+    }
+    assert(expected_index < envelope.samples.size());
+    // A separate fixed radiator wins in this configuration; otherwise the
+    // original regression still would not protect the newly restored part.
+    assert(expected_index == envelope.kThermalRadiatorPortSample);
+
     const auto candidate = sweep_compound_envelope_against_surface(
         {0.0, 200.0, 0.0}, {0.0, 50.0, 0.0}, EulerAttitudeDegrees{}, envelope, moon);
     assert(candidate.hit);
-    assert(candidate.sample_index == 1);
-    assert(nearly_equal(candidate.contact_point_m.y, 101.6, 1e-5));
+    assert(candidate.sample_index == expected_index);
+    const auto& winning_sample = envelope.samples[expected_index];
+    assert(nearly_equal(
+        candidate.contact_point_m.y,
+        expected_root_y + winning_sample.local_center_m.y, 1e-5));
 
     const auto resolution = resolve_compound_swept_surface_contact(
-        {0.0, 200.0, 0.0}, {0.0, 50.0, 0.0}, {0.0, -400.0, 0.0}, EulerAttitudeDegrees{}, envelope, moon);
+        {0.0, 200.0, 0.0}, {0.0, 50.0, 0.0}, {0.0, -400.0, 0.0},
+        EulerAttitudeDegrees{}, envelope, moon);
     assert(resolution.corrected);
-    assert(nearly_equal(resolution.resolved_probe_root.y, 101.6, 1e-5));
-    assert(nearly_equal(resolution.surface_point.y, 100.0, 1e-5));
-    assert(std::fabs(resolution.resolved_velocity.y) < 1e-6);
+    assert(nearly_equal(resolution.resolved_probe_root.y, expected_root_y, 1e-5));
+    // The contact point is on the sphere's surface, but an off-axis sample
+    // does not touch exactly at its north pole (surface_point.y != 100).
+    assert(nearly_equal(magnitude(resolution.surface_point), moon.radius_m, 1e-5));
+
+    // Only inward velocity is cancelled. A radiator contacts obliquely, so
+    // legitimate tangential sliding remains; never assert world v.y == 0.
+    assert(dot(resolution.resolved_velocity, resolution.normal) >= -1e-6);
+    assert(magnitude(resolution.resolved_velocity) <= 400.0 + 1e-6);
 }
 
-// A lateral pass that never brings the probe's own center hull sample
-// within reach of a small body must still be caught by whichever hull
-// sample actually reaches it -- here the port wing sample (local offset
-// {-0.5, -3.0, 0.0}, radius 1.00 m), which a zero-clearance point sweep
-// (or a sweep that only ever tested the central sample) would miss
-// entirely, letting the wing silently clip through the body.
+// A lateral pass that never brings the central hull sample within reach
+// of a small body must still be caught by an off-centre installed sample:
+// here the ventral solar collector (local offset {-0.94,0,-2.35}, radius
+// 1.00 m). Its independent contact model must prevent tunnelling even
+// though the central hull passes clear.
 void test_compound_envelope_sweep_stops_at_off_center_sample() {
     const ProbeCompoundCollisionEnvelope envelope{};
     const SphericalPlanetaryBody body{"small-moon", {0.0, 0.0, 0.0}, 10.0, {}, 0.0};
@@ -323,7 +353,7 @@ int main() {
     test_surface_approach_rejects_excessive_descent_rate();
     test_surface_approach_rejects_excessive_tangential_rate();
     test_surface_approach_detects_clearance_violation();
-    test_compound_envelope_sweep_stops_at_central_sample();
+    test_compound_envelope_sweep_stops_at_first_installed_sample();
     test_compound_envelope_sweep_stops_at_off_center_sample();
     test_compound_envelope_sweep_reports_no_hit_when_clear();
 
