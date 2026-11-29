@@ -68,7 +68,7 @@ struct ProbeCollisionSphereSample {
 };
 
 struct ProbeCompoundCollisionEnvelope {
-    static constexpr std::size_t SampleCount = 5;
+    static constexpr std::size_t SampleCount = 9;
 
     std::array<ProbeCollisionSphereSample, SampleCount> samples{{
         // Forward optics and computation section; 6.55 + 1.35 puts the nose at 7.90 m.
@@ -81,6 +81,12 @@ struct ProbeCompoundCollisionEnvelope {
         {{-3.30, -1.20, 0.0}, 1.00},
         // Starboard radiator fan.
         {{-3.30, 1.20, 0.0}, 1.00},
+        // Overlapping axial samples bridge the solid module stack without
+        // extending the canonical nose, tail or radiator bounds.
+        {{2.20, 0.0, 0.0}, 1.35},
+        {{4.40, 0.0, 0.0}, 1.35},
+        {{-2.20, 0.0, 0.0}, 1.35},
+        {{-4.40, 0.0, 0.0}, 1.35},
     }};
 };
 
@@ -97,7 +103,7 @@ struct ProbeStateSnapshot {
     double mass_kg{2500.0};
 
     // Authoritative shape description. ProbeRuntime's swept-contact solver
-    // (see software_policy.hpp) sweeps these five local-space samples,
+    // (see software_policy.hpp) sweeps these local-space samples,
     // rotated by attitude_degrees, against physical bodies instead of one
     // oversized bounding sphere.
     ProbeCompoundCollisionEnvelope compound_collision_envelope{};
