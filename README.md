@@ -6,6 +6,10 @@ Everward is a commercial single-player-first space exploration, automation, engi
 
 The player is not an external empire controller. **The player is the probe.** Progress is earned by observing, scanning, mining, manufacturing, researching, rewriting software, designing successor bodies, replicating, and traveling physically into the unknown.
 
+## The story behind Everward
+
+[**The Little Machine That Refused to Die**](docs/ORIGIN_STORY.md) tells the game's origin as a magazine-style narrative: a failed probe awakens after a forgotten crash, guided only by the tiny `Fix_It` imperative. It is editorial storytelling; the [Generation-1 origin doctrine](docs/GENERATION_ORIGIN_AND_EVOLUTION.md) remains the authoritative design canon.
+
 ## Current project stage
 
 **Phase 2 — One Probe: ACTIVE.** Phase 1 technical proofs are complete. **Godot is the owner-approved production development direction as of November 27, 2026**, superseding the earlier Unreal-first decision (see ADR-0014 in `docs/DECISION_LOG.md`). Unreal feature development is frozen; the existing Unreal project remains historical/reference work until Godot acceptance gates justify its retirement.
