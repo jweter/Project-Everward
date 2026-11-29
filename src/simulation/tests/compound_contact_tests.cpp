@@ -118,6 +118,14 @@ int main() {
         assert(nearly_equal(hit.probe_root_at_contact.y, 10.10, 1e-5));
     }
 
+    // Small debris must not tunnel through the axial module stack.
+    for (const double x : {5.0, 3.3, 1.8, -1.8, -3.3, -5.0}) {
+        const StaticSphereBody body{"module-target", {x, 0.0, 0.0}, 0.1};
+        const auto hit = sweep_compound_probe_against_body(
+            {0.0, -5.0, 0.0}, {0.0, 5.0, 0.0}, {}, envelope, body);
+        assert(hit.hit);
+    }
+
     std::cout << "Compound contact geometry tests passed\n";
     return 0;
 }
