@@ -2,6 +2,10 @@
 
 These are Everward's governing product principles. Features that conflict with them require an explicit design decision rather than quiet drift.
 
+## Owner-resolved opening canon (2026-11-29)
+
+**The player begins at the first awakening of a crashed, failed and forgotten probe—not in the clean DSRP-01 reference model.** Residual solar-panel output slowly charges batteries until the computer can turn on. Systems barely work; much of the software is incomplete or incorrectly wired. The tiny **Fix_It** routine drives the machine to diagnose, wait, think, plan, rewrite code, repair, and evolve within real energy/material constraints. The clean photos/reference images depict the **first working version reached later**, after survival-driven recovery; they are not the launch-success model or the opening playable body. Sensors, mining tools and other capabilities must be earned/restored, not assumed operational at first sight. More capable future generations follow. This owner decision supersedes earlier "reference interpretation undecided" language. See [Generation-1 Origin and Open-Ended Evolution Doctrine](GENERATION_ORIGIN_AND_EVOLUTION.md).
+
 ## 1. You Are the Probe
 
 Everward must fundamentally feel like inhabiting an autonomous machine intelligence, not administering a conventional space empire. The player experiences the universe through embodiment: sensors, telemetry, communications, engineering, software, navigation, and scientific instruments.
