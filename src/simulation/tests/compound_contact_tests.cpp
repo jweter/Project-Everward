@@ -66,10 +66,13 @@ int main() {
         assert(nearly_equal(hit.probe_root_at_contact.y, -7.40, 1e-5));
     }
 
-    // A body outboard of a radiator fan still contacts that fan, which is the behaviour the old single 8 m
-    // sphere could not represent honestly.
+    // A body level with a deployable array still contacts that array, which is the behaviour the old
+    // single 8 m sphere could not represent honestly. The arrays rest TOP AND BOTTOM on the central truss
+    // (sheet DSRP-01 item 6), so the body that reaches one is offset in z; it was offset laterally while
+    // the envelope had them port and starboard. Turn the gimbal and this body would miss, which is the
+    // whole reason the samples move.
     {
-        const StaticSphereBody body{"port-radiator-target", {-3.30, -10.0, 0.0}, 1.0};
+        const StaticSphereBody body{"dorsal-array-target", {-0.94, -10.0, 2.35}, 1.0};
         const auto hit = sweep_compound_probe_against_body(
             {0.0, 0.0, 0.0},
             {0.0, -12.0, 0.0},
@@ -77,8 +80,8 @@ int main() {
             envelope,
             body);
         assert(hit.hit);
-        assert(hit.sample_index == 3);   // port radiator
-        assert(nearly_equal(hit.probe_root_at_contact.y, -6.80, 1e-5));
+        assert(hit.sample_index == 3);   // dorsal array
+        assert(nearly_equal(hit.probe_root_at_contact.y, -8.00, 1e-5));
 
         const auto resolution = resolve_compound_contact(
             hit,
@@ -124,6 +127,98 @@ int main() {
         const auto hit = sweep_compound_probe_against_body(
             {0.0, -5.0, 0.0}, {0.0, 5.0, 0.0}, {}, envelope, body);
         assert(hit.hit);
+    }
+
+    // The agreed cross-agent observable (mailbox seq 1047/1049, 2026-11-29). The renderer measured the
+    // same rotation independently on the imported GLB; this asserts the simulation half, so that an
+    // adapter which inverts the sense fails on BOTH sides at once rather than looking right on each.
+    {
+        ProbeCompoundCollisionEnvelope envelope{};
+        constexpr double pi = 3.14159265358979323846;
+
+        // At rest: dorsal above, ventral below.
+        const auto& rest_a = envelope.samples[envelope.kArraySampleA].local_center_m;
+        const auto& rest_b = envelope.samples[envelope.kArraySampleB].local_center_m;
+        assert(nearly_equal(rest_a.z, envelope.kArrayOffsetM, 1e-9));
+        assert(nearly_equal(rest_b.z, -envelope.kArrayOffsetM, 1e-9));
+        assert(nearly_equal(rest_a.y, 0.0, 1e-9));
+
+        // At +pi/2 the dorsal array is to PORT, which is -y here. Port, not starboard: the sign is the
+        // whole contract, and getting it backwards is invisible until something collides on the wrong
+        // side of the probe.
+        envelope.set_array_gimbals(pi / 2.0, pi / 2.0);
+        const auto& turned_a = envelope.samples[envelope.kArraySampleA].local_center_m;
+        const auto& turned_b = envelope.samples[envelope.kArraySampleB].local_center_m;
+        assert(nearly_equal(turned_a.y, -envelope.kArrayOffsetM, 1e-9));   // dorsal -> port
+        assert(nearly_equal(turned_a.z, 0.0, 1e-9));
+        assert(nearly_equal(turned_b.y, envelope.kArrayOffsetM, 1e-9));    // ventral -> starboard
+        assert(nearly_equal(turned_b.z, 0.0, 1e-9));
+
+        // Independent motors: moving one array must not move the other.
+        ProbeCompoundCollisionEnvelope split{};
+        split.set_array_gimbals(pi / 2.0, 0.0);
+        assert(nearly_equal(split.samples[split.kArraySampleA].local_center_m.y,
+                            -split.kArrayOffsetM, 1e-9));
+        assert(nearly_equal(split.samples[split.kArraySampleB].local_center_m.z,
+                            -split.kArrayOffsetM, 1e-9));   // ventral still at rest, below
+
+        // Turning an array never resizes it, and the station never moves along the body.
+        for (int i = 0; i < 16; ++i) {
+            ProbeCompoundCollisionEnvelope e{};
+            e.set_array_gimbals(static_cast<double>(i) * pi / 8.0, static_cast<double>(i) * pi / 8.0);
+            for (const std::size_t idx : {e.kArraySampleA, e.kArraySampleB}) {
+                const auto& c = e.samples[idx].local_center_m;
+                assert(nearly_equal(std::sqrt(c.y * c.y + c.z * c.z), e.kArrayOffsetM, 1e-9));
+                assert(nearly_equal(c.x, e.kArrayStationM, 1e-9));
+                assert(nearly_equal(e.samples[idx].radius_m, 1.00, 1e-9));
+            }
+        }
+    }
+
+    // Thermal radiator collision protection must coexist with the moving
+    // dorsal/ventral SOLAR samples. Each hull-bonded radiator keeps its own
+    // fixed sphere at the existing Godot renderer's port/starboard hub.
+    // Previously the solar upgrade repurposed the two thermal sample slots
+    // and silently left both visible thermal fans without collision.
+    {
+        ProbeCompoundCollisionEnvelope envelope{};
+        assert(envelope.samples.size() == 12);
+        const auto port_idx = envelope.kThermalRadiatorPortSample;
+        const auto star_idx = envelope.kThermalRadiatorStarboardSample;
+        const auto port_at_rest = envelope.samples[port_idx].local_center_m;
+        const auto star_at_rest = envelope.samples[star_idx].local_center_m;
+        assert(nearly_equal(port_at_rest.x, -3.30, 1e-9));
+        assert(nearly_equal(port_at_rest.y, -1.20, 1e-9));
+        assert(nearly_equal(star_at_rest.x, -3.30, 1e-9));
+        assert(nearly_equal(star_at_rest.y, 1.20, 1e-9));
+
+        constexpr double pi = 3.14159265358979323846;
+        for (int i = 0; i < 16; ++i) {
+            envelope.set_array_gimbals(static_cast<double>(i) * pi / 8.0,
+                                        -static_cast<double>(i) * pi / 8.0);
+            const auto p = envelope.samples[port_idx].local_center_m;
+            const auto s = envelope.samples[star_idx].local_center_m;
+            assert(nearly_equal(p.x, port_at_rest.x, 1e-9));
+            assert(nearly_equal(p.y, port_at_rest.y, 1e-9));
+            assert(nearly_equal(p.z, port_at_rest.z, 1e-9));
+            assert(nearly_equal(s.x, star_at_rest.x, 1e-9));
+            assert(nearly_equal(s.y, star_at_rest.y, 1e-9));
+            assert(nearly_equal(s.z, star_at_rest.z, 1e-9));
+        }
+
+        // Off-centre debris hits the actual port and starboard radiator
+        // hubs; neither should rely on the solar tracker being at rest.
+        const StaticSphereBody port_body{"thermal-port-target", {-3.30, -3.00, 0.0}, 0.10};
+        const auto hit_port = sweep_compound_probe_against_body(
+            {0.0, 5.0, 0.0}, {0.0, -5.0, 0.0}, {}, envelope, port_body);
+        assert(hit_port.hit);
+        assert(hit_port.sample_index == port_idx);
+
+        const StaticSphereBody star_body{"thermal-star-target", {-3.30, 3.00, 0.0}, 0.10};
+        const auto hit_star = sweep_compound_probe_against_body(
+            {0.0, -5.0, 0.0}, {0.0, 5.0, 0.0}, {}, envelope, star_body);
+        assert(hit_star.hit);
+        assert(hit_star.sample_index == star_idx);
     }
 
     std::cout << "Compound contact geometry tests passed\n";

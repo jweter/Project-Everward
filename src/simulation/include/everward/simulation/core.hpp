@@ -3,6 +3,7 @@
 #include "everward/simulation/clock.hpp"
 #include "everward/simulation/material_consumption.hpp"
 #include "everward/simulation/planetary_body.hpp"
+#include "everward/simulation/solar_power.hpp"
 #include "everward/simulation/types.hpp"
 
 #include <cmath>
@@ -167,6 +168,9 @@ public:
         const double seconds = ticks_to_seconds(wall_ticks);
         integrate_gravity(seconds);
         integrate_probe(seconds);
+        // After the probe has moved, so the arrays aim from where it actually is, and before the energy
+        // balance, so the watts spent this step are the watts the arrays are making this step.
+        integrate_solar_tracking(seconds);
         integrate_scan(seconds);
         integrate_energy_balance(seconds);
         integrate_thermal_load(seconds);
@@ -594,6 +598,56 @@ public:
                probe_.power_allocated_computation_w + probe_.power_allocated_thermal_w;
     }
 
+    // --- Deployable solar arrays -------------------------------------------------------------
+    //
+    // Authoritative state lives HERE, not in the renderer. Godot reads these angles and applies them;
+    // it never computes a tracking angle of its own, or the two would disagree the moment damage,
+    // occlusion or a jammed motor entered the picture.
+    //
+    // Two arrays, because they are independently replaceable hardware with their own motors. Inert by
+    // default -- no area, not deployed, no star -- so a bare core keeps its exact generation-free
+    // baseline and every existing timing test is untouched. Fitting panels is something a scenario does.
+
+    void fit_solar_arrays(const SolarArray& dorsal, const SolarArray& ventral) noexcept {
+        solar_dorsal_ = dorsal;
+        solar_ventral_ = ventral;
+        sync_array_envelope();
+    }
+
+    void set_solar_environment(const SolarEnvironment& environment) noexcept {
+        solar_environment_ = environment;
+    }
+
+    [[nodiscard]] const SolarArray& solar_array_dorsal() const noexcept { return solar_dorsal_; }
+    [[nodiscard]] const SolarArray& solar_array_ventral() const noexcept { return solar_ventral_; }
+    [[nodiscard]] const SolarEnvironment& solar_environment() const noexcept { return solar_environment_; }
+    [[nodiscard]] double solar_generation_w() const noexcept { return solar_generation_w_; }
+
+    void sync_array_envelope() noexcept {
+        // The collision samples follow the arrays. An envelope that described a fixed pose would guard
+        // empty space the moment the panels turned, and let the arrays themselves clip through whatever
+        // was beside the probe.
+        probe_.compound_collision_envelope.set_array_gimbals(
+            solar_dorsal_.gimbal_rad, solar_ventral_.gimbal_rad);
+    }
+
+    void integrate_solar_tracking(double seconds) {
+        if (seconds <= 0.0) {
+            return;
+        }
+        solar_dorsal_ = track_sun(solar_dorsal_, solar_environment_, probe_.attitude_degrees, seconds);
+        solar_ventral_ = track_sun(solar_ventral_, solar_environment_, probe_.attitude_degrees, seconds);
+        // Fully qualified: the accessor of the same name below would otherwise hide the free function
+        // and the call would not compile -- which is the compiler catching a genuinely confusing pair
+        // of names rather than a nuisance.
+        solar_generation_w_ =
+            ::everward::simulation::solar_generation_w(
+                solar_dorsal_, solar_environment_, probe_.attitude_degrees) +
+            ::everward::simulation::solar_generation_w(
+                solar_ventral_, solar_environment_, probe_.attitude_degrees);
+        sync_array_envelope();
+    }
+
 private:
     static constexpr double kDegreesToRadians =
         3.141592653589793238462643383279502884 / 180.0;
@@ -769,7 +823,10 @@ private:
     }
 
     void integrate_energy_balance(double seconds) {
-        const double net_rate_w = probe_.energy_generation_w - total_power_allocated_w();
+        // Solar ADDS to whatever baseline generation a scenario fitted, rather than replacing it: a
+        // probe can carry both an RTG and panels, and overwriting the field would silently delete one.
+        const double net_rate_w =
+            probe_.energy_generation_w + solar_generation_w_ - total_power_allocated_w();
         if (net_rate_w == 0.0 || seconds <= 0.0) {
             return;
         }
@@ -837,6 +894,10 @@ private:
 
     SimulationClock clock_{};
     ProbeStateSnapshot probe_{};
+    SolarArray solar_dorsal_{};
+    SolarArray solar_ventral_{};
+    SolarEnvironment solar_environment_{};
+    double solar_generation_w_{0.0};
     std::vector<DomainEvent> events_{};
     std::optional<SphericalPlanetaryBody> planetary_body_{};
 };

@@ -291,6 +291,61 @@ static func _fan_radiator(parent: Node3D, hub: Vector3, sweep_deg: float, roll_d
 				0.014, "bronze_accent")
 
 
+# Solar collectors are NOT the thermal radiator fans. These two separate
+# replaceable assemblies share the simulation's collision centres, which the
+# existing coordinate bridge maps from sim (-0.94,0,+/-2.35) to Godot
+# (0,+/-2.35,+0.94). The collar rotates around the PROBE axis, not the
+# collector centre; otherwise the rendered panel would stay in place as its
+# authoritative collision sphere orbits the hull.
+#
+# This is a deliberately compact procedural BLOCKOUT: real art and a complete
+# panel-shaped collision envelope remain independent acceptance gates. Each
+# panel section, roll motor and tilt motor has its own socket for upgrades.
+static func _solar_collector(parent: Node3D, side: String, radial_y: float) -> Node3D:
+	var module := Node3D.new()
+	module.name = "solar_array_" + side
+	module.position = Vector3(0, 0, 0.94)
+	parent.add_child(module)
+
+	var roll := Node3D.new()
+	roll.name = "solar_tracker_roll"
+	module.add_child(roll)
+	var roll_socket := Node3D.new()
+	roll_socket.name = "socket_roll_motor"
+	roll.add_child(roll_socket)
+
+	var tilt := Node3D.new()
+	tilt.name = "solar_tracker_tilt"
+	tilt.position = Vector3(0.0, radial_y, 0.0)
+	roll.add_child(tilt)
+	var tilt_socket := Node3D.new()
+	tilt_socket.name = "socket_tilt_motor"
+	tilt.add_child(tilt_socket)
+
+	# This sparse collector fits approximately within each current 1 m
+	# collision sample. Area and silhouette remain preliminary; the solver's
+	# effective solar area is not inferred from these display primitives.
+	_put(tilt, _cyl_mesh(0.16, 0.20, 12), Vector3.ZERO,
+		"steel_joint", Vector3(90, 0, 0))
+	for i in 4:
+		var section := Node3D.new()
+		section.name = "solar_panel_section_%02d" % i
+		section.position = Vector3(-0.57 + 0.38 * float(i), 0.0, 0.0)
+		tilt.add_child(section)
+		var socket := Node3D.new()
+		socket.name = "socket_component_panel_%02d" % i
+		section.add_child(socket)
+		_put(section, _box_mesh(Vector3(0.34, 0.025, 1.25)),
+			Vector3.ZERO, "ceramic_tile")
+		_put(section, _box_mesh(Vector3(0.035, 0.038, 1.28)),
+			Vector3(0.0, 0.02, 0.0), "bronze_accent")
+	_strut(tilt, Vector3(-0.76, 0, -0.67), Vector3(0.76, 0, -0.67),
+		0.025, "machined_alloy")
+	_strut(tilt, Vector3(-0.76, 0, 0.67), Vector3(0.76, 0, 0.67),
+		0.025, "machined_alloy")
+	return module
+
+
 # A parabolic mesh dish on a mast, with a feed horn on a tripod (sheet 01, "RADIO ANTENNA").
 static func _dish(parent: Node3D, base: Vector3) -> Vector3:
 	var r: float = DISH_DIAMETER_M * 0.5
@@ -453,6 +508,16 @@ static func build(parent: Node3D) -> Dictionary:
 			Vector3(0.0, -25.0, -48.0)) == null:
 		_fan_radiator(parent, Vector3(1.20, -0.10, rad_z), -25.0, -48.0)
 	sockets["radiator_hub"] = Vector3(0, 0, rad_z)
+
+	# Independent SOLAR collectors, not aliases of the thermal radiators
+	# above. These centres agree with #491's simulated top/bottom array
+	# collision spheres at rest after (sim x,y,z)->Godot(y,z,-x).
+	# Each module has a hull-spine roll bearing, an independently replaceable
+	# tilt bearing and four replaceable collector section sockets.
+	_solar_collector(parent, "dorsal", 2.35)
+	_solar_collector(parent, "ventral", -2.35)
+	sockets["solar_dorsal"] = Vector3(0, 2.35, 0.94)
+	sockets["solar_ventral"] = Vector3(0, -2.35, 0.94)
 
 	# The sheet shows four manipulator stations. The simulation owns TWO of them -- Port and Starboard -- and
 	# draws those from its own joint solution every frame (build_manipulators below), so nothing static may be

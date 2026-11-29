@@ -12,6 +12,7 @@
 #include "everward/simulation/input_binding.hpp"
 #include "everward/simulation/compound_contact.hpp"
 #include "everward/simulation/fix_it.hpp"
+#include "everward/simulation/solar_power.hpp"
 #include "everward/simulation/manipulator_hull_contact.hpp"
 #include "everward/simulation/manipulator_path_planner.hpp"
 #include "everward/simulation/mining.hpp"
@@ -458,6 +459,54 @@ public:
             fix_it_event("Fix_It active: Gen-1 startup integrity COMPUTATION 18%, THERMAL 22%, SENSORS 35%, PROPULSION 40%.");
         }
     }
+    // --- Deployable solar arrays ---------------------------------------------------------------
+    //
+    // The simulation is the source of truth for where the arrays point. Godot reads these angles and
+    // applies them to the visual pivots; it must never compute a tracking angle itself, or the two
+    // would disagree the moment damage, occlusion or a jammed motor entered the picture.
+    void fit_mark1_solar_arrays() {
+        SolarArray dorsal = mark1_solar_array();
+        dorsal.local_normal = {0.0, 0.0, 1.0};
+        SolarArray ventral = dorsal;
+        runtime_.fit_solar_arrays(dorsal, ventral);
+    }
+
+    void set_solar_star(Vector3d direction, double irradiance_w_per_m2, double occlusion) {
+        SolarEnvironment env{};
+        env.sun_direction = direction;
+        env.irradiance_w_per_m2 = irradiance_w_per_m2;
+        env.occlusion = occlusion;
+        runtime_.set_solar_environment(env);
+    }
+
+    struct SolarReadout {
+        double dorsal_gimbal_rad{0.0};
+        double dorsal_tilt_rad{0.0};
+        bool dorsal_tracking{false};
+        bool dorsal_deployed{false};
+        double ventral_gimbal_rad{0.0};
+        double ventral_tilt_rad{0.0};
+        bool ventral_tracking{false};
+        bool ventral_deployed{false};
+        double generation_w{0.0};
+    };
+
+    [[nodiscard]] SolarReadout solar_readout() const {
+        const SolarArray& d = runtime_.solar_array_dorsal();
+        const SolarArray& v = runtime_.solar_array_ventral();
+        SolarReadout out;
+        out.dorsal_gimbal_rad = d.gimbal_rad;
+        out.dorsal_tilt_rad = d.tilt_rad;
+        out.dorsal_tracking = d.gimbal_tracking;
+        out.dorsal_deployed = d.deployed;
+        out.ventral_gimbal_rad = v.gimbal_rad;
+        out.ventral_tilt_rad = v.tilt_rad;
+        out.ventral_tracking = v.gimbal_tracking;
+        out.ventral_deployed = v.deployed;
+        out.generation_w = runtime_.solar_generation_w();
+        return out;
+    }
+
     [[nodiscard]] ComponentIntegritySnapshot integrity() const { return runtime_.component_integrity(); }
     [[nodiscard]] double stored_energy_j() const { return runtime_.snapshot().stored_energy_j; }
     [[nodiscard]] FixItInfo fix_it_info() const {

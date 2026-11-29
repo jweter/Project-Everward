@@ -108,6 +108,24 @@ public:
     [[nodiscard]] const ProbeStateSnapshot& snapshot() const noexcept { return core_.snapshot(); }
     [[nodiscard]] std::int64_t tick() const noexcept { return core_.tick(); }
 
+    // The deployable solar arrays live in SimulationCore; these forward them so the layers above, and
+    // ultimately Godot, can read where the arrays actually point. Nothing recomputes an angle on the
+    // way out: one source of truth, passed along unchanged.
+    void fit_solar_arrays(const SolarArray& dorsal, const SolarArray& ventral) noexcept {
+        core_.fit_solar_arrays(dorsal, ventral);
+    }
+    void set_solar_environment(const SolarEnvironment& environment) noexcept {
+        core_.set_solar_environment(environment);
+    }
+    [[nodiscard]] const SolarArray& solar_array_dorsal() const noexcept {
+        return core_.solar_array_dorsal();
+    }
+    [[nodiscard]] const SolarArray& solar_array_ventral() const noexcept {
+        return core_.solar_array_ventral();
+    }
+    [[nodiscard]] double solar_generation_w() const noexcept { return core_.solar_generation_w(); }
+
+
     void advance_wall_ticks(std::int64_t wall_ticks) {
         const Vector3d start_position = core_.snapshot().position_m;
         core_.advance_wall_ticks(wall_ticks);

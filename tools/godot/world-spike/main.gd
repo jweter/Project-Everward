@@ -79,6 +79,7 @@ var sim_origin := Vector3.ZERO
 var sim_contacts := 0
 var simflight := false
 var sim_manual := false          # --sim: fly it yourself on the simulation
+var solar_demo := false          # --solar-demo: opt-in 1 AU star to test live solar power/tracking
 var selftest_sim := false        # --selftest-sim: drive the real controls with synthetic input, headless-safe
 var sim_contact_log: Array[String] = []
 # Terrain proxies: the simulation only knows spheres, so three large spheres follow the voxel ground around the
@@ -90,6 +91,8 @@ const TERRAIN_PROXY_IDS := ["terrain-down", "terrain-velocity", "terrain-nose"]
 const FirstLoop = preload("res://first_loop.gd")
 const ExploreTest = preload("res://explore_test.gd")
 const ProbeMark1 = preload("res://probe_mark1.gd")
+const SolarFanVisual = preload("res://solar_fan_visual.gd")
+const SolarRuntimeBridge = preload("res://solar_runtime_bridge.gd")
 const InputTest = preload("res://input_test.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
@@ -97,6 +100,7 @@ const ActionsTest = preload("res://actions_test.gd")
 const ActionRegistry = preload("res://action_registry.gd")
 var first_loop = null
 var probe_sockets := {}   # named attachment points on the probe, so gameplay never reaches into mesh internals
+var solar_visual = SolarFanVisual.new()  # visual receiver, not a second simulation
 var action_registry = null       # #384: one source for what the probe can do right now, and why not
 var firstloop_test := false      # --firstloop: headless acceptance run of the whole loop
 var powertest := false           # --powertest: headless run of the G09 sensor-power drop and recovery
@@ -126,6 +130,7 @@ func _ready() -> void:
 	spaceshot = "--spaceshot" in args
 	simflight = "--simflight" in args
 	sim_manual = "--sim" in args
+	solar_demo = "--solar-demo" in args
 	selftest_sim = "--selftest-sim" in args
 	firstloop_test = "--firstloop" in args
 	powertest = "--powertest" in args
@@ -299,6 +304,13 @@ func _build_ship() -> void:
 	# assets/reference/probe/gen1-prime/canonical/03_dimensions_and_scale.jpeg; probe_mark1.gd carries its
 	# numbers and names, so a reviewer can check the model against the drawing line by line.
 	probe_sockets = ProbeMark1.build(ship)
+	# Two solar collector modules (NOT the thermal radiator fans) with
+	# independent roll/tilt joints anchored at the hull's longitudinal axis.
+	# They are present even when the native simulation extension is unavailable.
+	for side in ["dorsal", "ventral"]:
+		var part := ship.get_node_or_null("solar_array_" + side) as Node3D
+		if part != null:
+			solar_visual.bind_fan(side, part)
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(0.5, 0.75, 1.0)
 	glow.light_energy = 2.0
@@ -685,6 +697,11 @@ func _sim_start(origin: Vector3) -> bool:
 	if not ClassDB.class_exists("EverwardSim"):
 		return false
 	sim = ClassDB.instantiate("EverwardSim")
+	# Explicit optical/physics demo only: ordinary survival tests keep their
+	# previous energy baseline. The real runtime supplies the angles, and
+	# this scenario supplies only a temporary 1 AU star environment.
+	if solar_demo and is_instance_valid(sun_ref):
+		SolarRuntimeBridge.configure_solar_demo(sim, sun_ref.global_transform.basis.z)
 	sim_origin = origin
 	sim_active = true
 	for id in TERRAIN_PROXY_IDS:
@@ -725,6 +742,9 @@ func _sim_step(delta: float) -> void:
 	_sim_terrain_proxies()
 	sim.advance_ticks(int(round(delta * 1000000.0)))
 	_sim_place_ship()
+	# Read both authoritative hardware motor states independently after the
+	# simulation step; never guess an angle from the display sun or steer.
+	SolarRuntimeBridge.sync_from_sim(sim, solar_visual)
 	var n: int = sim.drain_contact_events()
 	if n > 0:
 		sim_contacts += n

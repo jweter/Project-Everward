@@ -70,6 +70,9 @@ public:
     void enable_fix_it(bool seed_damaged_awakening);
     Dictionary get_fix_it_status() const;
     Dictionary get_integrity() const;
+    Dictionary get_solar_state() const;
+    void fit_mark1_solar_arrays();
+    void set_solar_star(Vector3 direction, double irradiance_w_per_m2, double occlusion);
     double get_stored_energy_j() const;
     PackedStringArray drain_fix_it_events();
     String get_last_scan_refusal() const;
