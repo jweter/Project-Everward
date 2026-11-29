@@ -25,6 +25,9 @@ using everward::simulation::ProbeSaveData;
 using everward::simulation::ProbeStateSnapshot;
 using everward::simulation::RegionCoordinate;
 using everward::simulation::RegionEntityModificationRecord;
+using everward::simulation::RegionStructureRecord;
+using everward::simulation::derive_region_structure_id;
+using everward::simulation::chart_generated_region;
 using everward::simulation::SaveGameV1;
 using everward::simulation::SaveMigrationResult;
 using everward::simulation::SaveMigrationStep;
@@ -1234,7 +1237,7 @@ void test_generated_region_does_not_serialize_full_baseline() {
     assert(reconstructed.size() == baseline.size());
 }
 
-void test_legacy_v1_save_migrates_generated_regions_to_v2() {
+void test_legacy_v1_save_migrates_regions_and_structures_to_v3() {
     // A genuine save captured before issue #270 existed: no
     // "generated_regions" key at all, matching exactly what this build's
     // own pre-#270 writer would have produced.
@@ -1244,7 +1247,7 @@ void test_legacy_v1_save_migrates_generated_regions_to_v2() {
     const SaveMigrationResult migrated = migrate_save_json_to_current(legacy_v1_save);
     assert(migrated.source_version == 1);
     assert(migrated.target_version == kSaveFormatVersion);
-    assert((migrated.applied_target_versions == std::vector<int>{2}));
+    assert((migrated.applied_target_versions == std::vector<int>{2, 3}));
 
     const SaveGameV1 parsed = deserialize_save_game(legacy_v1_save);
     assert(parsed.save_version == kSaveFormatVersion);
@@ -1361,6 +1364,129 @@ void test_completed_scan_receipt_and_archived_knowledge_survive_round_trip() {
     assert(!Older.bootstrap_resource_surveyed);
 }
 
+void test_storage_shed_and_charted_home_survive_save_and_return() {
+    const ProbeSaveData data = capture_probe_save_data(
+        DamageAwareProbeRuntime::make_canonical_ev0001());
+    constexpr std::int64_t seed = 27590;
+    const RegionCoordinate home_coord{7, -2, 5};
+    const auto original_baseline = generate_region_baseline(seed, home_coord, 1);
+    GeneratedRegionRecord home;
+    home.coordinate = home_coord;
+    home.region_id = derive_region_id(home_coord);
+    // The fully charted minor-body atlas is retained, not regenerated as
+    // "unknown" when the player leaves this region and later comes back.
+    for (const auto& body : original_baseline) {
+        auto knowledge = make_unknown_target_knowledge(body.body_id);
+        knowledge.level = everward::simulation::KnowledgeLevel::Characterized;
+        knowledge.classification = "spectral-mapped";
+        knowledge.active_scan_s = 30.0;
+        knowledge.confidence = 0.95;
+        knowledge.best_instrument_resolution = 0.9;
+        home.observations.emplace(body.body_id, std::move(knowledge));
+    }
+    RegionStructureRecord shack;
+    shack.structure_id = derive_region_structure_id(home_coord, "home-001");
+    shack.kind = "storage_shed";
+    shack.local_position_m = {12.25, -2.5, 87.0};
+    shack.storage_capacity_kg = 220.0;
+    shack.stored_material_kg = {
+        {"iron_bearing_silicate_regolith", 41.5},
+        {"carbonaceous_regolith", 20.0}};
+    home.structures.push_back(shack);
+    SaveGameV1 campaign{kSaveFormatVersion, 100, seed, 1, {data}};
+    campaign.generated_regions.push_back(home);
+    const auto saved = serialize_save_game(campaign);
+    const SaveGameV1 restored = deserialize_save_game(saved);
+    assert(restored.save_version == 3);
+    assert(restored.generated_regions.size() == 1);
+    const auto& returned_home = restored.generated_regions.front();
+    assert(returned_home.coordinate == home_coord);
+    assert(returned_home.region_id == home.region_id);
+    assert(returned_home.structures.size() == 1);
+    const auto& returned_shed = returned_home.structures.front();
+    assert(returned_shed.structure_id == shack.structure_id);
+    assert(returned_shed.kind == "storage_shed");
+    assert(vectors_equal(returned_shed.local_position_m, shack.local_position_m));
+    assert(returned_shed.storage_capacity_kg == 220.0);
+    assert(returned_shed.stored_material_kg == shack.stored_material_kg);
+    assert(returned_home.observations.size() == original_baseline.size());
+    const auto chart = chart_generated_region(seed, 1, returned_home);
+    assert(chart.known_bodies == original_baseline.size());
+    assert(chart.characterized_bodies == original_baseline.size());
+    assert(chart.fully_charted());
+    const auto regenerated = reconstruct_region_entities(seed, 1, returned_home);
+    assert(regenerated.size() == original_baseline.size());
+    for (std::size_t i = 0; i < regenerated.size(); ++i) {
+        assert(regenerated[i].body_id == original_baseline[i].body_id);
+        assert(vectors_equal(regenerated[i].center_m, original_baseline[i].center_m));
+    }
+    // Travel to a different region, regenerate it, return and reload. The
+    // home is saved as player-created world state, not as a random rock.
+    const auto away = generate_region_baseline(seed, RegionCoordinate{-20, 5, 1}, 1);
+    assert(!away.empty() && away.front().body_id != regenerated.front().body_id);
+    const auto twice_restored = deserialize_save_game(serialize_save_game(restored));
+    assert(twice_restored.generated_regions.front().structures.front().structure_id == shack.structure_id);
+}
+
+void test_v2_save_migrates_prior_regions_without_losing_observations() {
+    // Reproduce a genuine v2 representation: a region with observations
+    // but no structures property. The migration must keep its observations
+    // and generated identity rather than resetting the entire atlas.
+    const RegionCoordinate coord{-4, 0, 9};
+    const auto baseline = generate_region_baseline(42, coord, 1);
+    GeneratedRegionRecord region;
+    region.coordinate = coord;
+    region.region_id = derive_region_id(coord);
+    region.observations.emplace(
+        baseline.front().body_id, make_unknown_target_knowledge(baseline.front().body_id));
+    SaveGameV1 source{kSaveFormatVersion, 0, 42, 1, {}};
+    source.generated_regions = {region};
+    JsonValue v2 = everward::simulation::save_game_to_json(source);
+    v2.replace("save_version", JsonValue(static_cast<std::int64_t>(2)));
+    JsonValue old_regions = JsonValue::make_array();
+    for (const auto& current_region : v2.require("generated_regions").as_array()) {
+        JsonValue old_region = JsonValue::make_object();
+        for (const auto& [key, value] : current_region.as_object()) {
+            if (key != "structures") old_region.set(key, value);
+        }
+        old_regions.push_back(std::move(old_region));
+    }
+    v2.replace("generated_regions", std::move(old_regions));
+    const auto migration = migrate_save_json_to_current(v2.dump());
+    assert(migration.source_version == 2);
+    assert(migration.target_version == 3);
+    assert((migration.applied_target_versions == std::vector<int>{3}));
+    const auto restored = deserialize_save_game(v2.dump());
+    assert(restored.generated_regions.size() == 1);
+    assert(restored.generated_regions.front().region_id == region.region_id);
+    assert(restored.generated_regions.front().observations.size() == 1);
+    assert(restored.generated_regions.front().structures.empty());
+}
+
+void test_current_v3_region_missing_structures_fails_closed() {
+    SaveGameV1 source{kSaveFormatVersion, 0, 7, 1, {}};
+    GeneratedRegionRecord region;
+    region.coordinate = {1, 2, 3};
+    region.region_id = derive_region_id(region.coordinate);
+    source.generated_regions.push_back(region);
+    JsonValue current = everward::simulation::save_game_to_json(source);
+    JsonValue damaged_regions = JsonValue::make_array();
+    for (const auto& current_region : current.require("generated_regions").as_array()) {
+        JsonValue damaged = JsonValue::make_object();
+        for (const auto& [key, value] : current_region.as_object()) {
+            if (key != "structures") damaged.set(key, value);
+        }
+        damaged_regions.push_back(std::move(damaged));
+    }
+    current.replace("generated_regions", std::move(damaged_regions));
+    bool rejected = false;
+    try { (void)deserialize_save_game(current.dump()); }
+    catch (const std::runtime_error& error) {
+        rejected = std::string(error.what()).find("missing required field: structures") != std::string::npos;
+    }
+    assert(rejected);
+}
+
 } // namespace
 
 int main() {
@@ -1408,10 +1534,13 @@ int main() {
     test_lineage_referencing_unpersisted_probe_fails_closed();
     test_generated_region_round_trips_losslessly();
     test_generated_region_does_not_serialize_full_baseline();
-    test_legacy_v1_save_migrates_generated_regions_to_v2();
+    test_legacy_v1_save_migrates_regions_and_structures_to_v3();
     test_generated_regions_field_required_at_current_version();
     test_generated_region_id_mismatched_with_coordinate_fails_closed();
     test_generated_region_unknown_modification_entity_fails_closed();
+    test_storage_shed_and_charted_home_survive_save_and_return();
+    test_v2_save_migrates_prior_regions_without_losing_observations();
+    test_current_v3_region_missing_structures_fails_closed();
 
     std::puts("save_data_tests: all tests passed");
     return 0;

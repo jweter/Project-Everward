@@ -3,6 +3,7 @@
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -13,6 +14,12 @@ namespace {
 using everward::simulation::GeneratedRegionRecord;
 using everward::simulation::RegionCoordinate;
 using everward::simulation::RegionEntityModificationRecord;
+using everward::simulation::RegionStructureRecord;
+using everward::simulation::ObservationEvidence;
+using everward::simulation::ObservationMode;
+using everward::simulation::apply_observation;
+using everward::simulation::chart_generated_region;
+using everward::simulation::derive_region_structure_id;
 using everward::simulation::StaticSphereBody;
 using everward::simulation::TargetKnowledgeState;
 using everward::simulation::derive_region_id;
@@ -316,6 +323,96 @@ void test_validate_rejects_remaining_mass_out_of_range() {
     }
 }
 
+void test_charting_reveals_existing_world_without_changing_it() {
+    const RegionCoordinate coordinate{15, -22, 3};
+    constexpr std::int64_t seed = 1980;
+    const auto original = generate_region_baseline(seed, coordinate, 1);
+    GeneratedRegionRecord region;
+    region.coordinate = coordinate;
+    region.region_id = derive_region_id(coordinate);
+
+    auto chart = chart_generated_region(seed, 1, region);
+    assert(chart.total_bodies == original.size());
+    assert(chart.known_bodies == 0 && chart.characterized_bodies == 0);
+    assert(!chart.fully_charted());
+
+    auto passive = make_unknown_target_knowledge(original.front().body_id);
+    apply_observation(passive, ObservationEvidence{ObservationMode::Passive, 2.0, 0.2, 0.4, ""});
+    region.observations.emplace(passive.target_id, passive);
+    chart = chart_generated_region(seed, 1, region);
+    assert(chart.known_bodies == 1 && chart.characterized_bodies == 0);
+    assert(!chart.fully_charted());
+
+    for (const auto& body : original) {
+        auto& observation = region.observations.try_emplace(
+            body.body_id, make_unknown_target_knowledge(body.body_id)).first->second;
+        apply_observation(observation, ObservationEvidence{
+            ObservationMode::ActiveScan, 2.0, 0.9, 0.8, "mineral-surveyed"});
+    }
+    chart = chart_generated_region(seed, 1, region);
+    assert(chart.known_bodies == original.size());
+    assert(chart.characterized_bodies == original.size());
+    assert(chart.fully_charted());
+    assert(baselines_equal(original, generate_region_baseline(seed, coordinate, 1)));
+    assert(baselines_equal(original, reconstruct_region_entities(seed, 1, region)));
+}
+
+void test_storage_shed_placement_validation_fail_closed() {
+    const RegionCoordinate coordinate{3, 7, -19};
+    GeneratedRegionRecord region;
+    region.coordinate = coordinate;
+    region.region_id = derive_region_id(coordinate);
+    RegionStructureRecord home;
+    home.structure_id = derive_region_structure_id(coordinate, "home-001");
+    home.kind = "storage_shed";
+    home.local_position_m = {16.0, 3.0, -24.0};
+    home.storage_capacity_kg = 500.0;
+    home.stored_material_kg = {{"iron_bearing_silicate_regolith", 42.5}};
+    region.structures.push_back(home);
+    validate_generated_regions({region}, 17, 1);
+
+    {
+        auto invalid = region;
+        invalid.structures.push_back(home);
+        bool rejected = false;
+        try { validate_generated_regions({invalid}, 17, 1); }
+        catch (const std::runtime_error& error) {
+            rejected = std::string(error.what()).find("duplicate persisted structure_id") != std::string::npos;
+        }
+        assert(rejected);
+    }
+    {
+        auto invalid = region;
+        invalid.structures[0].storage_capacity_kg = 10.0;
+        bool rejected = false;
+        try { validate_generated_regions({invalid}, 17, 1); }
+        catch (const std::runtime_error& error) {
+            rejected = std::string(error.what()).find("exceeds storage capacity") != std::string::npos;
+        }
+        assert(rejected);
+    }
+    {
+        auto invalid = region;
+        invalid.structures[0].local_position_m.y = std::numeric_limits<double>::quiet_NaN();
+        bool rejected = false;
+        try { validate_generated_regions({invalid}, 17, 1); }
+        catch (const std::runtime_error& error) {
+            rejected = std::string(error.what()).find("position must be finite") != std::string::npos;
+        }
+        assert(rejected);
+    }
+    {
+        auto invalid = region;
+        invalid.structures[0].structure_id = "region:other#structure:stolen";
+        bool rejected = false;
+        try { validate_generated_regions({invalid}, 17, 1); }
+        catch (const std::runtime_error& error) {
+            rejected = std::string(error.what()).find("invalid or duplicate") != std::string::npos;
+        }
+        assert(rejected);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -336,6 +433,8 @@ int main() {
     test_validate_rejects_modification_referencing_unknown_entity();
     test_validate_rejects_duplicate_modification();
     test_validate_rejects_remaining_mass_out_of_range();
+    test_charting_reveals_existing_world_without_changing_it();
+    test_storage_shed_placement_validation_fail_closed();
 
     std::puts("generated_region_tests: all tests passed");
     return 0;
