@@ -21,13 +21,13 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
         self.assertIn("static constexpr std::size_t SampleCount = 5", self.types)
         self.assertIn("ProbeCompoundCollisionEnvelope compound_collision_envelope", self.types)
 
-    def test_shape_covers_long_hull_and_both_wing_regions(self) -> None:
+    def test_shape_covers_canonical_hull_and_both_radiator_regions(self) -> None:
         for token in (
-            "{{5.0, 0.0, 0.0}, 1.35}",
+            "{{6.55, 0.0, 0.0}, 1.35}",
             "{{0.0, 0.0, 0.0}, 1.60}",
-            "{{-5.0, 0.0, 0.0}, 1.50}",
-            "{{-0.5, -3.0, 0.0}, 1.00}",
-            "{{-0.5, 3.0, 0.0}, 1.00}",
+            "{{-6.40, 0.0, 0.0}, 1.50}",
+            "{{-3.30, -1.20, 0.0}, 1.00}",
+            "{{-3.30, 1.20, 0.0}, 1.00}",
         ):
             self.assertIn(token, self.types)
 
