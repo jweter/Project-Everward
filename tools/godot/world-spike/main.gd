@@ -88,6 +88,7 @@ const TERRAIN_PROXY_IDS := ["terrain-down", "terrain-velocity", "terrain-nose"]
 const FirstLoop = preload("res://first_loop.gd")
 const ExploreTest = preload("res://explore_test.gd")
 const ProbeMark1 = preload("res://probe_mark1.gd")
+const InputTest = preload("res://input_test.gd")
 const SoakTest = preload("res://soak_test.gd")
 const ControlTest = preload("res://control_test.gd")
 var first_loop = null
@@ -99,6 +100,7 @@ var approachtest := false        # --approachtest: headless run of the G10 auto-
 var contacttest := false         # --contacttest: headless run of the G07 compound-hull contact cases
 var visualtest := false           # --visualtest: RENDERED run; checks real frames, drawn-vs-simulated geometry, HUD, performance
 var exploretest := false          # --exploretest: seeded, real-key-command exploratory gameplay acceptance
+var inputtest := false            # --inputtest: is the key mapping actually configurable (read, rebind, conflict, persist)
 var soaktest := false             # --soaktest: a long session, judged on drift in memory, nodes and frame rate
 var soak_minutes := 2.0
 var controltest := false          # --controltest: every control pressed, with the effect each one must have
@@ -124,6 +126,7 @@ func _ready() -> void:
 	contacttest = "--contacttest" in args
 	visualtest = "--visualtest" in args
 	exploretest = "--exploretest" in args
+	inputtest = "--inputtest" in args
 	soaktest = "--soaktest" in args
 	controltest = "--controltest" in args
 	for la in args:
@@ -178,6 +181,8 @@ func _ready() -> void:
 	dust_mat.albedo_texture = puff
 	if visualtest:
 		_run_visualtest.call_deferred()
+	elif inputtest:
+		_run_inputtest.call_deferred()
 	elif soaktest:
 		_run_soaktest.call_deferred()
 	elif controltest:
@@ -324,7 +329,7 @@ func _build_clouds() -> void:
 
 func _scripted() -> bool:
 	# Any scripted run: no manual flight, no player input (they would move the camera between captures)
-	return autotest or explore or lookshots or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or soaktest
+	return autotest or explore or lookshots or simflight or firstloop_test or powertest or hudtest or approachtest or contacttest or visualtest or exploretest or inputtest or soaktest
 
 func _apply_look() -> void:
 	# Design tokens -> scene: sky, fog, sun, clouds, terrain. Trees get theirs when they are created.
@@ -674,6 +679,10 @@ func _run_controltest() -> void:
 	# Every control, with the effect it must have. Deliberately NOT a _scripted() mode: scripted runs switch manual
 	# flight off, and a flight control cannot be tested with flight off.
 	await ControlTest.new(self).run()
+
+func _run_inputtest() -> void:
+	# The remapping system has existed in the core since the Unreal audit and no engine had called it.
+	await InputTest.new(self).run()
 
 func _run_exploretest() -> void:
 	# G3 exploratory player: command trace and invariants are bound to an exact build and seed.

@@ -83,6 +83,18 @@ public:
     Dictionary get_scan_power_guidance() const;
     int64_t bounded_selection(int64_t index, int64_t delta, int64_t count) const;
 
+    // Configurable key mapping (owner direction 2026-11-28: "the key mapping should be completely
+    // configurable"). The engine-independent system already exists in input_binding.hpp; these are the
+    // first calls any engine has made to it.
+    bool input_load(const String& json_text);
+    String input_dump() const;
+    String input_resolve(const String& context_id, const String& device_id, const String& identifier) const;
+    PackedStringArray input_bindings_for(const String& action_id) const;
+    Dictionary input_rebind(const String& action_id, int64_t slot, const String& device_id,
+                            const String& identifier);
+    String input_clear(const String& action_id, int64_t slot);
+    Array input_catalog() const;
+
 private:
     everward::binding::SimCore core_;
 };

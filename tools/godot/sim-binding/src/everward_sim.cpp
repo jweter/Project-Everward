@@ -53,6 +53,13 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_policy_status"), &EverwardSim::get_policy_status);
     ClassDB::bind_method(D_METHOD("get_scan_power_guidance"), &EverwardSim::get_scan_power_guidance);
     ClassDB::bind_method(D_METHOD("bounded_selection", "index", "delta", "count"), &EverwardSim::bounded_selection);
+    ClassDB::bind_method(D_METHOD("input_load", "json_text"), &EverwardSim::input_load);
+    ClassDB::bind_method(D_METHOD("input_dump"), &EverwardSim::input_dump);
+    ClassDB::bind_method(D_METHOD("input_resolve", "context_id", "device_id", "identifier"), &EverwardSim::input_resolve);
+    ClassDB::bind_method(D_METHOD("input_bindings_for", "action_id"), &EverwardSim::input_bindings_for);
+    ClassDB::bind_method(D_METHOD("input_rebind", "action_id", "slot", "device_id", "identifier"), &EverwardSim::input_rebind);
+    ClassDB::bind_method(D_METHOD("input_clear", "action_id", "slot"), &EverwardSim::input_clear);
+    ClassDB::bind_method(D_METHOD("input_catalog"), &EverwardSim::input_catalog);
     ClassDB::bind_method(D_METHOD("get_last_contact"), &EverwardSim::get_last_contact);
     ClassDB::bind_method(D_METHOD("drain_contact_events"), &EverwardSim::drain_contact_events);
     ClassDB::bind_method(D_METHOD("setup_bootstrap_deposit", "remaining_kg"), &EverwardSim::setup_bootstrap_deposit);
@@ -323,5 +330,50 @@ double EverwardSim::get_storage_capacity_kg() const { return core_.storage_capac
 bool EverwardSim::has_deposit() const { return core_.has_deposit(); }
 String EverwardSim::save_json() const { return String::utf8(core_.save_json().c_str()); }
 bool EverwardSim::load_json(const String& json) { return core_.load_json(std::string(json.utf8().get_data())); }
+
+// ------------------------------------------------------------------------- configurable key mapping
+bool EverwardSim::input_load(const String& json_text) { return core_.input_load(to_std(json_text)); }
+
+String EverwardSim::input_dump() const { return String(core_.input_dump().c_str()); }
+
+String EverwardSim::input_resolve(const String& context_id, const String& device_id,
+                                  const String& identifier) const {
+    return String(core_.input_resolve(to_std(context_id), to_std(device_id), to_std(identifier)).c_str());
+}
+
+PackedStringArray EverwardSim::input_bindings_for(const String& action_id) const {
+    PackedStringArray out;
+    for (const auto& entry : core_.input_bindings_for(to_std(action_id))) {
+        out.push_back(String(entry.c_str()));
+    }
+    return out;
+}
+
+Dictionary EverwardSim::input_rebind(const String& action_id, int64_t slot, const String& device_id,
+                                     const String& identifier) {
+    const auto outcome = core_.input_rebind(to_std(action_id), static_cast<int>(slot), to_std(device_id),
+                                            to_std(identifier));
+    Dictionary d;
+    d["result"] = String(outcome.first.c_str());
+    d["conflicts_with"] = String(outcome.second.c_str());
+    return d;
+}
+
+String EverwardSim::input_clear(const String& action_id, int64_t slot) {
+    return String(core_.input_clear(to_std(action_id), static_cast<int>(slot)).c_str());
+}
+
+Array EverwardSim::input_catalog() const {
+    Array out;
+    for (const auto& row : core_.input_catalog()) {
+        Dictionary d;
+        d["action"] = String(row[0].c_str());
+        d["context"] = String(row[1].c_str());
+        d["description"] = String(row[2].c_str());
+        d["essential"] = row[3] == "essential";
+        out.push_back(d);
+    }
+    return out;
+}
 
 }  // namespace godot
