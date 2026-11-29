@@ -54,8 +54,8 @@ struct CompoundContactResolution {
     EulerAttitudeDegrees attitude) noexcept {
     constexpr double Pi = 3.14159265358979323846;
     const double yaw = attitude.yaw * Pi / 180.0;
-    const double pitch = attitude.pitch * Pi / 180.0;
-    const double roll = attitude.roll * Pi / 180.0;
+    const double pitch = -attitude.pitch * Pi / 180.0;
+    const double roll = -attitude.roll * Pi / 180.0;
 
     const double cy = std::cos(yaw);
     const double sy = std::sin(yaw);
@@ -64,8 +64,13 @@ struct CompoundContactResolution {
     const double cr = std::cos(roll);
     const double sr = std::sin(roll);
 
-    // Intrinsic roll(X), pitch(Y), yaw(Z), matching the Generation-1
-    // yaw/pitch/roll convention used by the probe attitude read model.
+    // Match SimulationCore::rotate_local_to_world (the authoritative thrust
+    // and displayed probe frame): +yaw is +Z, while positive pitch lifts
+    // local +X toward +Z and positive roll sends local +Y toward -Z.
+    // In this intrinsic X/Y/Z rotation formula those signs require negative
+    // pitch and roll radians. Positive angles here moved asymmetric arm and
+    // thermal collision proxies opposite their actual flight direction
+    // (issue #441). Never maintain an independent opposing convention.
     const Vector3d rolled{
         local.x,
         local.y * cr - local.z * sr,
