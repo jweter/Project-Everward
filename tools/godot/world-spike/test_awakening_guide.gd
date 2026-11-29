@@ -21,6 +21,11 @@ func _initialize() -> void:
 		"has_deposit": true, "surveyed": false, "scanning": false,
 		"approaching": false, "stored_kg": 0.0, "energy_j": 900.0,
 	}
+	checks += 2
+	if not Guide.should_show_opening(PackedStringArray(["--sim"])):
+		failures.append("damaged --sim must show the first eye")
+	if Guide.should_show_opening(PackedStringArray(["--sim", "--no-awakening"])):
+		failures.append("--no-awakening must not mount the first-eye overlay")
 	check(Guide.plan(state), "OBSERVE", "scan is the first available objective")
 	var scan_hint: String = Guide.plan(state)["hint"]
 	checks += 1
@@ -33,6 +38,22 @@ func _initialize() -> void:
 	check(Guide.plan(state), "POWER", "sensor power is actionable before a blocked scan")
 	state["actions"]["restore_sensor_power"] = "policy blocks power"
 	check(Guide.plan(state), "BLOCKED", "never advertise an action that registry refuses")
+	state["actions"]["restore_sensor_power"] = ""
+	state["policy_installed"] = true
+	state["scan_guidance"] = "Clear policy; raise power; scan"
+	state["actions"]["clear_policy"] = ""
+	check(Guide.plan(state), "POLICY", "policy must be cleared before allocating scanner power")
+	checks += 1
+	var recovery_hint: String = Guide.plan(state)["hint"]
+	if not (recovery_hint.contains("L") and recovery_hint.contains("O") and recovery_hint.contains("R")):
+		failures.append("power-policy recovery must guide L -> O -> R")
+	state["actions"]["clear_policy"] = "cannot clear policy"
+	check(Guide.plan(state), "BLOCKED", "never pretend policy can be cleared if registry refuses")
+	checks += 1
+	if not String(Guide.plan(state)["hint"]).contains("Clear policy"):
+		failures.append("policy blocker must quote authoritative scan power guidance")
+	state["policy_installed"] = false
+	check(Guide.plan(state), "POWER", "after policy is clear O becomes the next action")
 	state["actions"]["scan"] = ""
 	state["surveyed"] = true
 	check(Guide.plan(state), "REACH", "a surveyed deposit needs an available arm")

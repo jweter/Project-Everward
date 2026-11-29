@@ -2022,8 +2022,9 @@ func _start_interactive() -> void:
 			_sim_add_rock("rock-a", ship.global_position + fwd * 90.0 + Vector3(-12, -4, 0), 7.0)
 			_sim_add_rock("rock-b", ship.global_position + fwd * 160.0 + Vector3(20, 6, 0), 10.0)
 			first_loop = FirstLoop.new(self)
-			sim.enable_fix_it(not ("--no-awakening" in OS.get_cmdline_user_args()))
-			if bool(sim.get_fix_it_status()["enabled"]):
+			var damaged_awakening: bool = AwakeningGuide.should_show_opening(OS.get_cmdline_user_args())
+			sim.enable_fix_it(damaged_awakening)
+			if damaged_awakening:
 				awakening_guide = AwakeningGuide.new()
 				awakening_guide.mount(self)
 			var ground = terrain.get_voxel_tool().raycast(ship.global_position + fwd * 120.0 + Vector3(0, 200, 0), Vector3.DOWN, 900.0)

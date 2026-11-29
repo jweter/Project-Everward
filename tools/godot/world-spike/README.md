@@ -37,13 +37,13 @@ For **the actual simulation-owned probe and Fix_It loop**, launch:
 
 The interactive `--sim` session now starts with a seven-second, non-blocking optical boot reveal: **An eye opened.** / **MOST SYSTEMS UNRESPONSIVE** / **Fix_It // RETRY**. A compact bottom-left objective stays visible afterward. It guides the player through scanning, sensor-power restoration, arm deployment, tool attachment, approach, mining, and energy/material-dependent Fix_It repair. Every advertised control is derived from the same `ActionRegistry` blockers the real key handler uses; the guide reads simulation state but never grants an ability, alters inventory, rewrites damage, or initiates a repair itself.
 
-The opening is enabled **only** for interactive `--sim` with a loaded `EverwardSim` and the damaged-awakening flag. `--no-awakening` disables it. Scripted acceptance routes retain their existing camera, HUD and reproducibility. The surrounding world scene and current 40%-integrity propulsion are still an **in-progress first-loop fixture**, not the owner's final stranded, immobile crash survivor or an artistically accepted opening scene. Keep clean Prime reference assets intact.
+The opening is enabled **only** for interactive `--sim` with a loaded `EverwardSim` and the damaged-awakening flag. `--no-awakening` disables the opening overlay and crash-damage seed; the underlying C++ `enable_fix_it(false)` still enables the repair service, and its `enabled` status is **not** a reliable indicator that a damaged opening was requested. Scripted acceptance routes retain their existing camera, HUD and reproducibility. The surrounding world scene and current 40%-integrity propulsion are still an **in-progress first-loop fixture**, not the owner's final stranded, immobile crash survivor or an artistically accepted opening scene. Keep clean Prime reference assets intact.
 
 Headless regression (pure context reducer + real Godot GUI nodes + main scene parse):
 
 ```powershell
 & "C:/IronGod/TestTemp/godot-spike/godot-voxel/godot.windows.editor.x86_64.exe" --headless --path tools/godot/world-spike --script res://test_awakening_guide.gd
-# AWAKENING_GUIDE_PASS checks=19 main=parse
+# AWAKENING_GUIDE_PASS checks=26 main=parse
 ```
 
 A passing headless test is **not** a rendered visual acceptance or a full G3 gameplay certificate. The next integration check is an actual game launch with a current compiled GDExtension, rendered capture, and end-to-end save/reload evidence.

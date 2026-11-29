@@ -6,6 +6,11 @@ extends RefCounted
 const INTRO_SECONDS := 7.0
 const CUE_REFRESH_SECONDS := 0.2
 
+# The Fix_It enabled flag is not the awakening switch: enable_fix_it(false)
+# leaves the repair service active but deliberately does NOT seed crash damage.
+static func should_show_opening(args: PackedStringArray) -> bool:
+	return not args.has("--no-awakening")
+
 var elapsed := 0.0
 var cue_clock := 0.0
 var layer: CanvasLayer
@@ -45,6 +50,14 @@ static func plan(s: Dictionary) -> Dictionary:
 		if String(actions.get("scan", "not ready")) == "":
 			return {"phase": "OBSERVE", "objective": "Identify the nearby material",
 				"hint": "R  Scan the resource body."}
+		# A GEN1 BASIC SURVIVAL policy can shed sensors right after O allocates
+		# power. The canonical recovery is L -> O -> R, not endless O retries.
+		if bool(s.get("policy_installed", false)):
+			if String(actions.get("clear_policy", "not ready")) == "":
+				return {"phase": "POLICY", "objective": "Release the scanner power constraint",
+					"hint": "L  Clear policy, then O restore sensor power, then R scan."}
+			return {"phase": "BLOCKED", "objective": "The power policy holds the sensors offline",
+				"hint": String(s.get("scan_guidance", actions.get("scan", "Inspect the systems panel with Tab.")))}
 		if String(actions.get("restore_sensor_power", "not ready")) == "":
 			return {"phase": "POWER", "objective": "Restore sensor power",
 				"hint": "O  Allocate the minimum scanner power, then scan with R."}
@@ -89,6 +102,8 @@ static func snapshot(game: Node3D) -> Dictionary:
 		"has_deposit": not target.is_empty(),
 		"surveyed": not target.is_empty() and sim.is_surveyed(String(target["id"])),
 		"scanning": sim.is_scanning(),
+		"policy_installed": bool(sim.get_policy_status()["installed"]),
+		"scan_guidance": String(sim.get_scan_power_guidance().get("compact", "")),
 		"approaching": fl.approaching or fl.waypoint_index >= 0,
 		"stored_kg": sim.get_storage_used_kg(),
 		"energy_j": sim.get_stored_energy_j(),
