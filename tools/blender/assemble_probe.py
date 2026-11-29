@@ -180,6 +180,47 @@ def _greeble_box(tag: str, z: float, length: float, half: float, count: int = 22
             eb.sphere("%s_boss_%02d" % (tag, i), at, 0.07, "steel_joint")
 
 
+def _frame_box(tag: str, z: float, length: float, half: float, family: str,
+               bays: int = 3, tube: float = 0.055) -> None:
+    """A boxy module as an OPEN PIPE FRAME around an inset equipment core.
+
+    Owner direction 2026-11-29: make the box a frame of little pipes rather than a solid box. It reads
+    far better and it is also more honest about the machine -- a solid slab says "milled from billet",
+    a frame says serviceable hardware with its guts reachable, which is what the modularity rule is
+    about. The sheet's midsection is visibly structure-and-panel, not a smooth block.
+
+    Four longerons at the corners, a square ring at every bay division, and diagonal bracing on each
+    bay: a ladder of parallel rings reads as a crate, a braced bay reads as a frame that carries load.
+    The equipment core is inset so the frame stands proud of it and you can see past it.
+    """
+    corners = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))
+
+    # Longerons: the four edges that run the length of the module.
+    for i, (cx, cy) in enumerate(corners):
+        eb.rod("%s_longeron_%d" % (tag, i), g(cx * half, cy * half, z),
+               g(cx * half, cy * half, z + length), tube, "machined_alloy", sides=6)
+
+    # Square rings at each bay division, plus a diagonal across one face of every bay.
+    for b in range(bays + 1):
+        rz = z + length * b / bays
+        for i, (cx, cy) in enumerate(corners):
+            nx, ny = corners[(i + 1) % 4]
+            eb.rod("%s_ring_%d_%d" % (tag, b, i), g(cx * half, cy * half, rz),
+                   g(nx * half, ny * half, rz), tube * 0.85, "machined_alloy", sides=4)
+        if b < bays:
+            nz = z + length * (b + 1) / bays
+            for i, (cx, cy) in enumerate(corners):
+                nx, ny = corners[(i + 1) % 4]
+                eb.rod("%s_brace_%d_%d" % (tag, b, i), g(cx * half, cy * half, rz),
+                       g(nx * half, ny * half, nz), tube * 0.6, "machined_alloy", sides=4)
+
+    # The equipment inside the frame, inset so the frame reads as a frame.
+    core = half * 0.70
+    eb.box("%s_core" % tag, g(0.0, 0.0, z + length * 0.5),
+           (core * 2.0, core * 2.0, length * 0.94), family)
+    _greeble_box("%s_core" % tag, z, length, core)
+
+
 def _radiator_faces(tag: str, z: float, length: float, radius: float, fins: int = 14) -> None:
     """Gen-1 heat rejection: finned panels on a module's PORT and STARBOARD faces.
 
@@ -470,9 +511,7 @@ def build(canon: dict | None = None) -> dict:
             #
             # It matters beyond silhouette: flat faces are what body-mounted radiators mount on, and the
             # boxy modules are precisely the heat producers and their neighbours.
-            eb.box(mod["name"], g(0.0, 0.0, z + length * 0.5), (radius * 2.0, radius * 2.0, length),
-                   family)
-            _greeble_box(mod["name"], z, length, radius)
+            _frame_box(mod["name"], z, length, radius, family)
             if mod["name"] in ("reactor_module", "computation_core"):
                 _radiator_faces(mod["name"], z, length, radius)
         else:
