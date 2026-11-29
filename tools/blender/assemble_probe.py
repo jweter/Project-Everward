@@ -38,8 +38,9 @@ import everward_build as eb  # noqa: E402
 PROBE_GD = Path(__file__).resolve().parents[2] / "tools" / "godot" / "world-spike" / "probe_mark1.gd"
 
 SCALARS = (
-    "LENGTH_M", "BODY_DIAMETER_M", "MAX_BODY_WIDTH_M", "ENGINE_DIAMETER_M",
-    "DISH_DIAMETER_M", "RADIATOR_LENGTH_M", "RADIATOR_WIDTH_M", "ARM_SEGMENT_M", "SAMPLE_ARM_M",
+    "LENGTH_M", "BODY_DIAMETER_M", "MAX_BODY_WIDTH_M", "MAX_HEIGHT_M", "DEPLOYED_WIDTH_M",
+    "ENGINE_DIAMETER_M", "DISH_DIAMETER_M", "RADIATOR_LENGTH_M", "RADIATOR_WIDTH_M",
+    "ARM_SEGMENT_M", "ARM_REACH_M", "SAMPLE_ARM_M",
 )
 
 
@@ -160,8 +161,11 @@ def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def _fan(canon: dict, tag: str, origin, side: float, vanes: int = 22) -> None:
-    """One umbrella radiator: a half-cone of blades opening aft and outboard, tied by a rim.
+def _fan(canon: dict, tag: str, origin, outward, vanes: int = 26) -> None:
+    """One petalled radiator: a fan of blades opening away from the hull and raked aft, with a ribbed rim.
+
+    `outward` is the radial direction in BLENDER space (no aft component; the aft lean is added here).
+    That lets a fan sit at any station around the hull rather than only port and starboard.
 
     Built in Blender's frame throughout. The first attempt took the game's yaw and roll in DEGREES and
     applied them to Blender axes, but `origin` had already been through g() -- so the angles referred to
@@ -170,33 +174,90 @@ def _fan(canon: dict, tag: str, origin, side: float, vanes: int = 22) -> None:
     """
     length = canon["RADIATOR_LENGTH_M"]
     width = canon["RADIATOR_WIDTH_M"]
-    reach = length * 0.5
+    out = _unit(outward)
+
+    # The sheet gives the radiator TWO dimensions, 4.90 m long and 4.40 m across, and they are not the
+    # same axis: length runs along the body, across runs radially. Treating 4.90 m as a radius made a
+    # circular fan that blew the 6.70 m height envelope by a metre. So the reach is anisotropic -- aft
+    # from the half-length, radial from rather less than the half-width, since the root already stands
+    # 1.4 m off the centreline and the envelope is a ceiling on the total.
+    aft_reach = length * 0.5
+    radial_reach = width * 0.44
 
     # Blender +Y is the game's +Z, which is aft. Heat rejection goes BEHIND the reactor, never in front
-    # of it, so the fan's axis leans aft and outboard with a little lift.
-    axis = _unit((0.46 * side, 0.86, 0.24))
-    u = _unit(_cross(axis, (0.0, 0.0, 1.0)))
+    # of it, so every fan leans aft as well as outboard.
+    axis = _unit((out[0] * 0.78, 0.62, out[2] * 0.78))
+    helper = (0.0, 1.0, 0.0) if abs(axis[1]) < 0.9 else (1.0, 0.0, 0.0)
+    u = _unit(_cross(axis, helper))
     v = _unit(_cross(axis, u))
 
-    eb.disc("%s_hub" % tag, origin, 0.34, 0.26, "machined_alloy")
-    half = math.radians(56.0)    # how wide the cone opens
-    arc = math.radians(215.0)    # an umbrella, not a full cone: open on the hull side
+    # The boom carrying the fan clear of the hull, as the sheet shows: the petals do not sprout from the
+    # skin, they stand off on a short arm with a hinge drum at the root.
+    root = tuple(origin[k] + out[k] * 0.35 for k in range(3))
+    eb.rod("%s_boom" % tag, origin, root, 0.11, "machined_alloy", sides=8)
+    eb.disc("%s_hub" % tag, root, 0.30, 0.30, "steel_joint")
+
+    half = math.radians(52.0)    # how wide the fan opens; set by the 6.70 m height envelope
+    arc = math.radians(188.0)    # a fan, not a cone: closed on the hull side
     tips = []
     for i in range(vanes):
         theta = -arc * 0.5 + arc * i / max(1, vanes - 1)
         d = tuple(math.cos(half) * axis[k]
                   + math.sin(half) * (math.cos(theta) * u[k] + math.sin(theta) * v[k])
                   for k in range(3))
-        tip = tuple(origin[k] + d[k] * reach for k in range(3))
+        # Blender Y is aft, X and Z are radial: stretch them separately so the petal is long along the
+        # body and shorter across it, which is what the two dimensions on the sheet describe.
+        tip = (root[0] + d[0] * radial_reach,
+               root[1] + d[1] * aft_reach,
+               root[2] + d[2] * radial_reach)
         tips.append(tip)
         # Blades only. eb.box is axis-aligned and cannot be turned to lie along a vane, so one box per
         # vane scattered unrotated slabs through the fan and read as crumpled foil. Area comes from
         # packing the blades densely instead, which is what the drawing shows anyway.
-        eb.rod("%s_vane_%02d" % (tag, i), origin, tip, width * 0.038, "radiator_mesh", sides=4)
-    # A rim tying the tips together: this is what makes the array read as one umbrella rather than as a
-    # scatter of unrelated spikes.
+        eb.rod("%s_vane_%02d" % (tag, i), root, tip, width * 0.030, "radiator_mesh", sides=4)
+    # Rim and a mid-span rib. The sheet's radiators are panelled, not spoked: the chords across the blades
+    # are what close the silhouette into one petalled surface.
     for i in range(len(tips) - 1):
-        eb.rod("%s_rim_%02d" % (tag, i), tips[i], tips[i + 1], width * 0.016, "machined_alloy", sides=4)
+        eb.rod("%s_rim_%02d" % (tag, i), tips[i], tips[i + 1], width * 0.018, "machined_alloy", sides=4)
+        m0 = tuple(root[k] + (tips[i][k] - root[k]) * 0.55 for k in range(3))
+        m1 = tuple(root[k] + (tips[i + 1][k] - root[k]) * 0.55 for k in range(3))
+        eb.rod("%s_rib_%02d" % (tag, i), m0, m1, width * 0.013, "radiator_mesh", sides=4)
+
+
+def _manipulator(canon: dict, tag: str, station_ang: float, arm_z: float, hull_r: float,
+                 scale: float = 1.0) -> None:
+    """One segmented manipulator: yoke, upper arm, elbow, forearm, wrist and a two-finger gripper.
+
+    The sheet shows four of these clustered forward, splayed out and AHEAD of the nose, which is what
+    gives the probe its spider silhouette in the front view. Two straight tubes stuck on the flank, which
+    is what the first pass drew, reads as an afterthought and loses that read entirely.
+    """
+    seg = canon["ARM_SEGMENT_M"] * scale
+    ca, sa = math.cos(station_ang), math.sin(station_ang)
+
+    # Proportioned to the sheet's 7.80 m DEPLOYED WIDTH, not to whatever looked right: at these 45-degree
+    # stations the tips have to stand about 3.9 m off the centreline for the front view to read. The first
+    # pass spent the arm's length going forward instead of outboard and spanned 5.15 m, so the spider
+    # silhouette simply was not there.
+    shoulder_g = (ca * hull_r, sa * hull_r, arm_z)
+    elbow_g = (ca * (hull_r + seg * 0.70), sa * (hull_r + seg * 0.70), arm_z - seg * 0.46)
+    wrist_g = (ca * (hull_r + seg * 1.24), sa * (hull_r + seg * 1.24), arm_z - seg * 0.98)
+
+    shoulder, elbow, wrist = g(*shoulder_g), g(*elbow_g), g(*wrist_g)
+    eb.disc("%s_yoke" % tag, shoulder, 0.30 * scale, 0.28 * scale, "steel_joint")
+    eb.rod("%s_upper" % tag, shoulder, elbow, 0.105 * scale, "machined_alloy", sides=8)
+    eb.disc("%s_elbow" % tag, elbow, 0.19 * scale, 0.22 * scale, "steel_joint")
+    eb.rod("%s_fore" % tag, elbow, wrist, 0.082 * scale, "machined_alloy", sides=8)
+    eb.disc("%s_wrist" % tag, wrist, 0.13 * scale, 0.16 * scale, "steel_joint")
+    # Actuator running alongside the upper arm: the sheet's arms are mechanisms, not pipes.
+    eb.rod("%s_ram" % tag, g(ca * (hull_r + 0.22), sa * (hull_r + 0.22), arm_z - 0.10),
+           g(ca * (hull_r + seg * 0.58), sa * (hull_r + seg * 0.58), arm_z - seg * 0.40),
+           0.045 * scale, "bronze_accent", sides=6)
+    for k in (-1.0, 1.0):
+        tip_g = (wrist_g[0] + ca * 0.16 - sa * 0.10 * k,
+                 wrist_g[1] + sa * 0.16 + ca * 0.10 * k,
+                 wrist_g[2] - seg * 0.26)
+        eb.rod("%s_finger_%+d" % (tag, int(k)), wrist, g(*tip_g), 0.038 * scale, "bronze_accent", sides=6)
 
 
 def build(canon: dict | None = None) -> dict:
@@ -254,23 +315,52 @@ def build(canon: dict | None = None) -> dict:
         t = i / float(rings - 1)
         eb.disc("dish_ring_%02d" % i, (dish_base[0], dish_base[1], dish_base[2] + 1.34 + t * 0.46),
                 dish_r * math.sqrt(max(0.0, 1.0 - t)) , 0.028, "blasted_panel", sides=28)
-    eb.rod("dish_feed", (dish_base[0], dish_base[1], dish_base[2] + 1.40),
-           (dish_base[0], dish_base[1], dish_base[2] + 2.05), 0.035, "bronze_accent", sides=6)
+    # Tripod feed and rim struts. The sheet's antenna is a framed dish on a braced mount; a bare disc on
+    # a pole is the part that most made the first pass read as a toy.
+    feed = (dish_base[0], dish_base[1], dish_base[2] + 2.18)
+    eb.rod("dish_feed_mast", (dish_base[0], dish_base[1], dish_base[2] + 1.70), feed, 0.030,
+           "bronze_accent", sides=6)
+    eb.disc("dish_feed_horn", feed, 0.11, 0.18, "bronze_accent", sides=10)
+    for i in range(3):
+        a = math.tau * i / 3.0
+        rim = (dish_base[0] + math.cos(a) * dish_r * 0.92,
+               dish_base[1] + math.sin(a) * dish_r * 0.92,
+               dish_base[2] + 1.36)
+        eb.rod("dish_strut_%d" % i, rim, feed, 0.022, "machined_alloy", sides=4)
+        eb.rod("dish_brace_%d" % i, rim, (dish_base[0], dish_base[1], dish_base[2] + 1.10), 0.022,
+               "machined_alloy", sides=4)
 
-    # The two umbrella radiators, rear-mounted and swept BACKWARD, standing where the collision envelope's
-    # radiator samples sit in types.hpp so the picture and the physics describe one machine.
+    # Radiators. The sheet shows a petalled fan standing proud of the hull in BOTH the side and the top
+    # view, which only works if there are four of them in a cross -- two mounted laterally would appear
+    # edge-on from above and vanish. Drawn as four here to match the drawing.
+    #
+    # NOTE, and this is a question for the owner, not something a reference assembly should decide: the
+    # game builds TWO, and the collision envelope in types.hpp carries two radiator spheres at +/-1.20
+    # spanning the 4.40 m width. So the sheet and the simulation disagree about how many radiators this
+    # probe has. Changing that is a gameplay and collision decision.
     rad_z = 3.30
-    _fan(canon, "radiator_port", g(-1.20, -0.10, rad_z), -1.0)
-    _fan(canon, "radiator_starboard", g(1.20, -0.10, rad_z), 1.0)
+    for tag, gx, gy, out in (("radiator_port", -1.05, 0.0, (-1.0, 0.0, 0.0)),
+                             ("radiator_starboard", 1.05, 0.0, (1.0, 0.0, 0.0)),
+                             ("radiator_dorsal", 0.0, 1.05, (0.0, 0.0, 1.0)),
+                             ("radiator_ventral", 0.0, -1.05, (0.0, 0.0, -1.0))):
+        _fan(canon, tag, g(gx, gy, rad_z), out)
 
-    # Manipulator stations and the long particle sensor boom.
+    # Four manipulators clustered forward and splayed ahead of the nose -- the spider silhouette in the
+    # sheet's front view -- plus the shorter sample acquisition arm beneath them.
     arm_z = nose + 2.9
-    for side, sx in (("port", -1.0), ("starboard", 1.0)):
-        mount = g(sx * 0.95, -0.25, arm_z)
-        eb.disc("arm_mount_%s" % side, mount, 0.34, 0.22, "steel_joint")
-        elbow = g(sx * 1.9, -0.95, arm_z + 1.3)
-        eb.rod("arm_%s_upper" % side, mount, elbow, 0.12, "machined_alloy")
-        eb.rod("arm_%s_fore" % side, elbow, g(sx * 2.4, -1.5, arm_z + 3.0), 0.10, "machined_alloy")
+    hull_r = 1.05
+    # Stations at 35 degrees off horizontal, not 45. The sheet's probe is 7.80 m across the arms but only
+    # 6.70 m tall, so the splay has to be wide and shallow; at 45 degrees an arm adds as much height as
+    # width and the envelope cannot hold both.
+    for name, deg in (("port_upper", 145.0), ("starboard_upper", 35.0),
+                      ("starboard_lower", 325.0), ("port_lower", 215.0)):
+        _manipulator(canon, "arm_%s" % name, math.radians(deg), arm_z, hull_r)
+    _manipulator(canon, "sample_arm", math.radians(270.0), arm_z + 0.9, hull_r * 0.92,
+                 scale=canon["SAMPLE_ARM_M"] / canon["ARM_SEGMENT_M"])
+
+    # Forward optics: the sheet's nose is a large coated aperture, not a blank cap.
+    eb.disc("telescope_aperture", g(0.0, 0.0, nose + 0.06), 0.52, 0.10, "optics", sides=28)
+    eb.disc("telescope_shroud", g(0.0, 0.0, nose + 0.20), 0.66, 0.22, "machined_alloy", sides=28)
 
     boom_root = g(-0.55, 0.45, nose + 0.6)
     boom_tip = g(-1.95, 1.30, nose - 3.60)
@@ -347,11 +437,24 @@ def main() -> int:
     for line in measured["palette_drift"]:
         print("PALETTE_DRIFT %s" % line)
 
-    # A reference assembly that silently stops matching the game is worse than none, so say so loudly.
-    slack = 0.35
-    if abs(measured["hull_length_m"] - canon["LENGTH_M"]) > slack:
-        print("MISMATCH: assembled hull %.2f m against canon %.2f m (slack %.2f)"
-              % (measured["hull_length_m"], canon["LENGTH_M"], slack))
+    # A reference assembly that silently stops matching the sheet is worse than none, so every dimension
+    # the sheet actually calls out is checked, not just the length. Height was 8.15 m against a stated
+    # 6.70 m envelope before this existed, and nothing said so -- it just looked plausible.
+    #
+    # The envelope is a CEILING: a part may sit inside it, but nothing may stick out past it.
+    envelope = (
+        ("hull length", measured["hull_length_m"], canon["LENGTH_M"], 0.35, "about"),
+        ("height", measured["height_m"], canon["MAX_HEIGHT_M"], 0.30, "ceiling"),
+        ("deployed width", measured["width_m"], canon["DEPLOYED_WIDTH_M"], 0.30, "ceiling"),
+    )
+    failed = []
+    for name, got, want, slack, kind in envelope:
+        over = (got - want) > slack if kind == "ceiling" else abs(got - want) > slack
+        print("%-15s %6.2f m   canon %5.2f m   %s" % (name, got, want, "OVER" if over else "ok"))
+        if over:
+            failed.append("%s %.2f m against %.2f m" % (name, got, want))
+    if failed:
+        print("MISMATCH: " + "; ".join(failed))
         return 1
 
     out.mkdir(parents=True, exist_ok=True)
