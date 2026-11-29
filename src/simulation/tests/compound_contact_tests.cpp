@@ -66,10 +66,13 @@ int main() {
         assert(nearly_equal(hit.probe_root_at_contact.y, -7.40, 1e-5));
     }
 
-    // A body outboard of a radiator fan still contacts that fan, which is the behaviour the old single 8 m
-    // sphere could not represent honestly.
+    // A body level with a deployable array still contacts that array, which is the behaviour the old
+    // single 8 m sphere could not represent honestly. The arrays rest TOP AND BOTTOM on the central truss
+    // (sheet DSRP-01 item 6), so the body that reaches one is offset in z; it was offset laterally while
+    // the envelope had them port and starboard. Turn the gimbal and this body would miss, which is the
+    // whole reason the samples move.
     {
-        const StaticSphereBody body{"port-radiator-target", {-3.30, -10.0, 0.0}, 1.0};
+        const StaticSphereBody body{"dorsal-array-target", {-0.94, -10.0, 2.35}, 1.0};
         const auto hit = sweep_compound_probe_against_body(
             {0.0, 0.0, 0.0},
             {0.0, -12.0, 0.0},
@@ -77,8 +80,8 @@ int main() {
             envelope,
             body);
         assert(hit.hit);
-        assert(hit.sample_index == 3);   // port radiator
-        assert(nearly_equal(hit.probe_root_at_contact.y, -6.80, 1e-5));
+        assert(hit.sample_index == 3);   // dorsal array
+        assert(nearly_equal(hit.probe_root_at_contact.y, -8.00, 1e-5));
 
         const auto resolution = resolve_compound_contact(
             hit,
