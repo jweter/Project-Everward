@@ -143,14 +143,23 @@ func _detach_blocker() -> String:
 	return "" if bool(_arm()["tool_attached"]) else "no tool on the %s arm" % _arm_name()
 
 
-# The three refusals toggle_approach actually applies, each asked of the simulation through a read-only query
-# (plan_staging and get_approach_blocker are both const). An earlier version of this also claimed auto-approach
-# needs powered propulsion, which read plausibly and was simply untrue -- the game allows it, the agreement test
-# caught the invented rule, and it is gone. Whether the game SHOULD require propulsion is a question for #384,
-# not something a registry may decide by describing it.
+# The refusals toggle_approach actually applies, each asked of the simulation through a read-only query
+# (plan_staging and get_approach_blocker are both const) or quoted from the game itself.
+#
+# This comment used to say auto-approach does NOT need powered propulsion, and that a previous claim to the
+# contrary had been an invented rule. The game disagrees: first_loop.gd::toggle_approach() refuses the
+# keypress outright at zero propulsion. So the registry advertised an action a stranded player cannot take,
+# and withheld the one piece of advice that would help them -- repair the drive (Codex #472).
+#
+# The fix is to QUOTE the gate, not to restate it. approach_propulsion_refusal() lives in first_loop.gd
+# beside the code that acts on it; a copy here is what drifted in the first place.
 func _approach_blocker() -> String:
 	if fl.approaching:
 		return "already approaching"
+	# Typed explicitly: fl is untyped here, so := cannot infer the return type and the script will not parse.
+	var propulsion: String = fl.approach_propulsion_refusal()
+	if propulsion != "":
+		return propulsion
 	var d := _target()
 	if d.is_empty():
 		return "no resource body in range for auto-approach"

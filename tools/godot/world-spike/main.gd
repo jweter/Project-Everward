@@ -487,8 +487,19 @@ func _run_spaceshot() -> void:
 		shot_cam.global_position = centre + (v[1] as Vector3)
 		shot_cam.look_at(centre, Vector3.UP)
 		await _shot("space_%s" % String(v[0]))
-	print("SPACESHOT PASS %d views" % views.size())
-	_finish_evidence("PASS", 0)
+	# Same rule as probeshot: headless cannot render, so that is a precondition and the run is
+	# INCONCLUSIVE rather than a pass with no pictures; the images themselves are a check (Codex #472).
+	evidence.precondition("renderer", DisplayServer.get_name() != "headless",
+		"display server '%s'" % DisplayServer.get_name())
+	var shot_names: Array = []
+	for v in views:
+		shot_names.append("space_%s" % String(v[0]))
+	var written: Array = _shots_written(shot_names)
+	var missing: Array = written[1]
+	evidence.check("views_captured", missing.is_empty(), "%d/%d images written%s"
+		% [written[0], shot_names.size(),
+		"" if missing.is_empty() else "; missing " + ", ".join(missing)])
+	_finish_evidence("SPACESHOT", 21)
 
 
 func _run_probeshot() -> void:
@@ -561,18 +572,46 @@ func _run_probeshot() -> void:
 		fill.rotate_object_local(Vector3.UP, deg_to_rad(-58.0))
 		fill.rotate_object_local(Vector3.RIGHT, deg_to_rad(12.0))
 		await _shot("probe_%s" % String(v[0]))
+	# Preconditions describe the harness, not the game: unmet, the run claims nothing and exits
+	# INCONCLUSIVE (11). Headless has no renderer, so _save_shot writes nothing at all -- which this mode
+	# used to announce as a successful capture (Codex #472).
+	evidence.precondition("renderer", DisplayServer.get_name() != "headless",
+		"display server '%s'" % DisplayServer.get_name())
+	evidence.precondition("backdrop", env_ref != null,
+		"world environment replaced" if env_ref != null
+		else "MISSING: no WorldEnvironment, probe photographed against the sky")
+
+	var shot_names: Array = []
+	for v in views:
+		shot_names.append("probe_%s" % String(v[0]))
+	var written: Array = _shots_written(shot_names)
+	var missing: Array = written[1]
+	evidence.check("views_captured", missing.is_empty(), "%d/%d images written%s"
+		% [written[0], shot_names.size(),
+		"" if missing.is_empty() else "; missing " + ", ".join(missing)])
+
 	var extent: Dictionary = ProbeMark1.measured_extent()
 	metrics.append("probe length=%.2f m body=%.2f m deployed=%.2f m height=%.2f m"
 		% [extent["length_m"], extent["body_width_m"], extent["deployed_width_m"], extent["height_m"]])
+	# The sheet's length is the one number the whole build is pinned to, so a shot run is also the cheapest
+	# place to notice the model drifting away from it.
+	evidence.check("probe_length", absf(float(extent["length_m"]) - ProbeMark1.LENGTH_M) <= 0.35,
+		"measured %.2f m against canon %.2f m" % [extent["length_m"], ProbeMark1.LENGTH_M])
+
 	# Which parts are real art and which are still primitives. A rendered shot cannot tell you, and that
 	# difference is the whole point of the import work, so every run records it.
 	var parts: Dictionary = preload("res://probe_parts.gd").manifest()
-	metrics.append("probe parts modelled=%d/%d modelled=[%s] procedural=[%s]"
+	var ignored: Array = parts["ignored"]
+	metrics.append("probe parts modelled=%d/%d modelled=[%s] procedural=[%s] ignored=[%s]"
 		% [parts["modelled_count"], parts["total"], ", ".join(parts["modelled"]),
-		", ".join(parts["procedural"])])
+		", ".join(parts["procedural"]), ", ".join(ignored)])
+	# A part file sitting in parts/ that the builder never instances is a defect, not a modelled part: the
+	# documented drop-in does nothing and the evidence would have called it art.
+	evidence.check("parts_routed", ignored.is_empty(), "every present part file was instanced"
+		if ignored.is_empty()
+		else "present but never instanced, so not in the build: " + ", ".join(ignored))
 	evidence.report["probe_parts"] = parts
-	print("PROBESHOT PASS %d views" % views.size())
-	_finish_evidence("PASS", 0)
+	_finish_evidence("PROBESHOT", 20)
 
 
 func _run_lookshots() -> void:
@@ -1773,6 +1812,25 @@ func _place_trees(count: int = 700, area: float = 420.0, center: Vector3 = Vecto
 	return transforms.size()
 
 # ---------------------------------------------------------------------------------------- autotest
+# Did the images this mode promises actually land on disk? A capture mode's entire claim is its pictures,
+# so "I took seven views" has to be checked against the filesystem rather than asserted (Codex #472).
+# Returns [written_count, missing_names].
+func _shots_written(names: Array) -> Array:
+	var missing: Array[String] = []
+	for n in names:
+		var path: String = OUT_DIR.path_join("%s.png" % String(n))
+		if not FileAccess.file_exists(path):
+			missing.append(String(n))
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		var size: int = f.get_length() if f != null else 0
+		if f != null:
+			f.close()
+		if size <= 0:
+			missing.append(String(n))
+	return [names.size() - missing.size(), missing]
+
+
 func _save_shot(name: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return   # no renderer in headless runs (used while the owner is at the laptop); logic checks still run

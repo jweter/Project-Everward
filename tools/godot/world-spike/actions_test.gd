@@ -235,6 +235,32 @@ func run() -> void:
 		fl.aligned, m.sim.get_arm_state(0)["tool_attached"]])
 	await _walk("ready")
 
+	# 4. Stranded: propulsion at zero. toggle_approach() refuses that keypress outright, and the registry
+	#    went on advertising auto-approach as available -- so a player with a wrecked drive was invited to
+	#    press P instead of being told to repair the drive, which is the one thing that would help
+	#    (Codex #472). Walked last because it leaves the probe unable to fly.
+	if fl.approaching:
+		fl.cancel_approach("stranded pass: starting from a clean state")
+		await m._sim_run(0.2)
+	fl.force_zero_propulsion = true
+	await m._sim_run(0.2)
+	m.evidence.precondition("the stranded pass really has no propulsion",
+		fl.propulsion_effectiveness() == 0.0,
+		"propulsion effectiveness %.2f" % fl.propulsion_effectiveness())
+	var stranded_refusal: String = fl.approach_propulsion_refusal()
+	var stranded_blocker := ""
+	for a in reg.actions():
+		if String(a["id"]) == "approach":
+			stranded_blocker = String((a["blocker"] as Callable).call())
+	# Quoted, not merely non-empty: a registry that invents its own wording for this rule is a registry that
+	# can drift from it again.
+	m.evidence.check("with propulsion gone the registry quotes the game's own refusal",
+		stranded_refusal != "" and stranded_blocker == stranded_refusal,
+		"game refuses with '%s'; registry says '%s'" % [stranded_refusal, stranded_blocker])
+	checks_run += 1
+	await _walk("stranded")
+	fl.force_zero_propulsion = false
+
 	m.evidence.report["actions"] = {"checked": checks_run, "disagreements": disagreements,
 		"registry_size": reg.actions().size()}
 	print("ACTIONSTEST %d checks, %d disagreements" % [checks_run, disagreements])

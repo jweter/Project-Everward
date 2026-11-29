@@ -365,6 +365,8 @@ static func build_manipulators(parent: Node3D) -> Array:
 # Builds the probe under `parent` and returns named sockets, so gameplay attaches to a socket rather than
 # reaching into the node tree.
 static func build(parent: Node3D) -> Dictionary:
+	# The manifest reports what this build instanced, so the record starts empty for every build.
+	ProbeParts.begin_build()
 	var sockets: Dictionary = {}
 	var z: float = NOSE_Z
 	var overlap: float = 0.12
@@ -410,9 +412,15 @@ static func build(parent: Node3D) -> Dictionary:
 	sockets["optics"] = Vector3(0, 0, NOSE_Z)
 	_put(parent, _cyl_mesh(0.26, 0.40, 12), Vector3(0.42, 0.34, NOSE_Z + 0.9), "optics", Vector3(90, 0, 0))
 	_put(parent, _cyl_mesh(0.20, 0.34, 12), Vector3(-0.44, 0.30, NOSE_Z + 1.1), "optics", Vector3(90, 0, 0))
+	var boom_root := Vector3(-0.55, 0.45, NOSE_Z + 0.6)
 	var boom_tip := Vector3(-1.95, 1.30, NOSE_Z - 3.60)
-	_strut(parent, Vector3(-0.55, 0.45, NOSE_Z + 0.6), boom_tip, 0.035, "machined_alloy")
-	_put(parent, _cyl_mesh(0.09, 0.26, 8), boom_tip, "bronze_accent")
+	# docs/PROBE_MODEL_IMPORT.md advertises parts/particle_boom.glb as a drop-in replacement, and until now
+	# nothing read it: the boom was always the two primitives below (Codex #472). A modelled boom is placed
+	# at its ROOT, where it meets the hull, not at the tip -- the tip is where the sensor ends up, which is
+	# a consequence of the part's own length, not a mounting point.
+	if ProbeParts.instance_part(parent, "particle_boom", boom_root) == null:
+		_strut(parent, boom_root, boom_tip, 0.035, "machined_alloy")
+		_put(parent, _cyl_mesh(0.09, 0.26, 8), boom_tip, "bronze_accent")
 	sockets["particle_boom"] = boom_tip
 
 	# Radio dish on its mast, above the computation core.

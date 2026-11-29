@@ -216,19 +216,41 @@ func approach_speed_mps() -> float:
 	return APPROACH_SPEED * propulsion_effectiveness()
 
 
+# Test seam. The registry/game disagreement this guards appears at EXACTLY zero propulsion, and nothing
+# reachable from GDScript puts the probe there: get_integrity() is read-only in the binding and Fix_It's
+# damaged awakening seeds propulsion at 40%. actions_test.gd sets this to walk every action in the stranded
+# state, which is the only way to prove the registry stops advertising auto-approach (Codex #472).
+var force_zero_propulsion := false
+
+
 func propulsion_effectiveness() -> float:
+	if force_zero_propulsion:
+		return 0.0
 	return clampf(float(m.sim.get_integrity()["propulsion"]), 0.0, 1.0)
+
+
+# The ONE place the propulsion gate on auto-approach is expressed. toggle_approach() applies it and
+# action_registry.gd quotes it rather than restating it: a registry that re-derives a game rule drifts from
+# it, which is exactly what happened here -- the registry asserted in a comment that auto-approach does not
+# need propulsion, which had been true once, and went on advertising the action to a stranded player whose
+# keypress the game refuses (Codex #472).
+#
+# José was added because flying by hand was hard; it was never meant to be a way around a wrecked drive. With
+# no propulsion left there is nothing for it to fly with, and the player is stranded either way -- Fix_It is
+# the way out, not the autopilot.
+func approach_propulsion_refusal() -> String:
+	if propulsion_effectiveness() > 0.0:
+		return ""
+	return "auto-approach unavailable: propulsion offline. Repair it with Fix_It before flying"
 
 
 func toggle_approach() -> void:
 	if approaching:
 		cancel_approach("mining auto-approach cancelled")
 		return
-	# José was added because flying by hand was hard; it was never meant to be a way around a wrecked drive. With
-	# no propulsion left there is nothing for it to fly with, and the player is stranded either way -- Fix_It is
-	# the way out, not the autopilot.
-	if propulsion_effectiveness() <= 0.0:
-		say("auto-approach unavailable: propulsion offline. Repair it with Fix_It before flying")
+	var propulsion_refusal := approach_propulsion_refusal()
+	if propulsion_refusal != "":
+		say(propulsion_refusal)
 		return
 	var d := nearest_deposit()
 	if d.is_empty():

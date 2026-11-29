@@ -21,6 +21,19 @@ extends RefCounted
 
 const PARTS_DIR := "res://parts"
 
+# Which parts the CURRENT build actually instanced. The manifest used to infer this from the file being
+# present and loadable, which is a different question: three names in PART_NAMES (manipulator_arm,
+# particle_boom, solar_array) had no call to instance_part anywhere, so dropping a file in for one of them
+# did nothing at all while the manifest announced it as modelled. Evidence that reports geometry the build
+# never drew is worse than no evidence, because it is trusted (Codex #472). Recorded at the moment of
+# instancing instead, so the manifest can only ever describe what was built.
+static var _instanced: Dictionary = {}
+
+
+# Called once at the start of a probe build, so a rebuild does not inherit the previous build's parts.
+static func begin_build() -> void:
+	_instanced.clear()
+
 # Every part the probe is made of. The name is both the file stem and the key gameplay uses.
 const PART_NAMES := [
 	"optical_telescope",
@@ -73,6 +86,7 @@ static func instance_part(parent: Node3D, part_name: String, origin: Vector3,
 	if rotation_deg != Vector3.ZERO:
 		part.rotation_degrees = rotation_deg
 	parent.add_child(part)
+	_instanced[part_name] = true
 	return part
 
 
@@ -102,14 +116,22 @@ static func sockets_of(part: Node3D) -> Dictionary:
 static func manifest() -> Dictionary:
 	var modelled: Array = []
 	var procedural: Array = []
+	var ignored: Array = []
 	for part_name in PART_NAMES:
-		if has_part(String(part_name)):
-			modelled.append(part_name)
+		var n: String = String(part_name)
+		if _instanced.has(n):
+			modelled.append(n)
+		elif has_part(n):
+			# The file is there and loads, and the build never asked for it. That is not a modelled part,
+			# it is a part the builder has no route for -- the state that made this manifest lie before.
+			ignored.append(n)
 		else:
-			procedural.append(part_name)
+			procedural.append(n)
 	return {
 		"modelled": modelled,
 		"procedural": procedural,
+		"ignored": ignored,
 		"modelled_count": modelled.size(),
+		"ignored_count": ignored.size(),
 		"total": PART_NAMES.size(),
 	}
