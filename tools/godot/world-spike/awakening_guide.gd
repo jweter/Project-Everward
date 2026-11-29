@@ -1,0 +1,174 @@
+extends RefCounted
+# The first eye: a presentation-only, non-blocking opening and a contextual recovery cue.
+# Simulation, FirstLoop, and ActionRegistry decide what works. This file may only observe.
+# It deliberately does not create resources, set integrity, auto-execute repairs, or move the probe.
+
+const INTRO_SECONDS := 7.0
+const CUE_REFRESH_SECONDS := 0.2
+
+var elapsed := 0.0
+var cue_clock := 0.0
+var layer: CanvasLayer
+var curtain: ColorRect
+var intro: Label
+var cue: Label
+
+# Pure reducer for headless acceptance tests. "actions" maps the registry's exact
+# action IDs to blocker text: the empty string means the existing key really can act.
+static func plan(s: Dictionary) -> Dictionary:
+	if not bool(s.get("sim_ready", false)):
+		return {"phase": "OFFLINE", "objective": "No simulation link", "hint": "The probe cannot claim a recovery."}
+	var fix: Dictionary = s.get("fix", {})
+	if not bool(fix.get("enabled", false)):
+		return {"phase": "STANDBY", "objective": "Recovery program inactive",
+			"hint": "Start the damaged-awakening session to test Fix_It."}
+	var actions: Dictionary = s.get("actions", {})
+	if String(fix.get("state", "")) == "repairing":
+		return {"phase": "REPAIR", "objective": "Fix_It is rebuilding " + String(fix.get("subsystem", "a subsystem")),
+			"hint": "Material, stored energy and simulation time are being consumed."}
+	var requirement: float = float(fix.get("material_required_kg", 0.0))
+	var stored: float = float(s.get("stored_kg", 0.0))
+	var energy_required: float = float(fix.get("energy_required_j", 0.0))
+	var energy: float = float(s.get("energy_j", 0.0))
+	# Fix_It can wait for energy as well as ore. Never send a player mining
+	# unnecessarily when the only present obstacle is insufficient charge.
+	if requirement > 0.0 and stored >= requirement and energy < energy_required:
+		return {"phase": "CHARGE", "objective": "Preserve the remaining power",
+			"hint": "Fix_It needs stored energy. Wait for generation or reduce competing loads."}
+	if bool(s.get("scanning", false)):
+		return {"phase": "OBSERVE", "objective": "Optical survey in progress",
+			"hint": "Keep the sensors powered. The damaged scanner needs time."}
+	if not bool(s.get("has_deposit", false)):
+		return {"phase": "SEARCH", "objective": "Find material within sensor range",
+			"hint": "Look around with the optical feed; no reachable deposit is registered."}
+	if not bool(s.get("surveyed", false)):
+		if String(actions.get("scan", "not ready")) == "":
+			return {"phase": "OBSERVE", "objective": "Identify the nearby material",
+				"hint": "R  Scan the resource body."}
+		if String(actions.get("restore_sensor_power", "not ready")) == "":
+			return {"phase": "POWER", "objective": "Restore sensor power",
+				"hint": "O  Allocate the minimum scanner power, then scan with R."}
+		return {"phase": "BLOCKED", "objective": "The scanner cannot begin",
+			"hint": String(actions.get("scan", "Inspect the systems panel with Tab."))}
+	if String(actions.get("mine", "not ready")) == "":
+		return {"phase": "GATHER", "objective": "Extract usable material",
+			"hint": "G  Mine with the selected, reachable arm."}
+	if bool(s.get("approaching", false)):
+		return {"phase": "ALIGN", "objective": "Aligning the mining arm",
+			"hint": "Allow the simulation-guided approach to finish; Space cancels."}
+	if String(actions.get("deploy_arm", "not ready")) == "":
+		return {"phase": "REACH", "objective": "Wake the manipulator",
+			"hint": "T  Deploy the selected mining arm."}
+	if String(actions.get("attach_tool", "not ready")) == "":
+		return {"phase": "TOOL", "objective": "Attach the mining tool",
+			"hint": "Y  Attach the selected arm's tool."}
+	if String(actions.get("approach", "not ready")) == "":
+		return {"phase": "APPROACH", "objective": "Reach the surveyed deposit",
+			"hint": "P  Begin a collision-aware approach."}
+	if requirement > 0.0 and stored >= requirement:
+		return {"phase": "WAIT", "objective": "Fix_It has the required material",
+			"hint": "Leave enough energy and simulation time for the repair."}
+	return {"phase": "BLOCKED", "objective": "Reassess the damaged mechanisms",
+		"hint": String(actions.get("mine", "Open Tab for system and action details."))}
+
+# Only one point gathers state from the authoritative runtime and existing
+# action registry. The pure plan above never invents its own simulation rules.
+static func snapshot(game: Node3D) -> Dictionary:
+	var fl = game.first_loop
+	var sim = game.sim
+	var action_state := {}
+	var registry = game.actions()
+	if registry != null:
+		for action in registry.actions():
+			action_state[String(action["id"])] = String((action["blocker"] as Callable).call())
+	var target: Dictionary = fl.nearest_deposit()
+	return {
+		"sim_ready": game.sim_active,
+		"fix": sim.get_fix_it_status(),
+		"actions": action_state,
+		"has_deposit": not target.is_empty(),
+		"surveyed": not target.is_empty() and sim.is_surveyed(String(target["id"])),
+		"scanning": sim.is_scanning(),
+		"approaching": fl.approaching or fl.waypoint_index >= 0,
+		"stored_kg": sim.get_storage_used_kg(),
+		"energy_j": sim.get_stored_energy_j(),
+	}
+
+func mount(game: Node3D) -> void:
+	layer = CanvasLayer.new()
+	layer.name = "FirstAwakening"
+	layer.layer = 10
+	game.add_child(layer)
+
+	var panel := PanelContainer.new()
+	panel.name = "RecoveryCue"
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = 14.0
+	panel.offset_right = 605.0
+	panel.offset_top = -126.0
+	panel.offset_bottom = -18.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.018, 0.028, 0.038, 0.86)
+	style.border_color = Color(0.38, 0.46, 0.47, 0.85)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 12.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 8.0
+	panel.add_theme_stylebox_override("panel", style)
+	cue = Label.new()
+	cue.name = "CurrentObjective"
+	cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cue.add_theme_color_override("font_color", Color(0.87, 0.93, 0.92))
+	cue.add_theme_font_size_override("font_size", 17)
+	cue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(cue)
+	layer.add_child(panel)
+
+	curtain = ColorRect.new()
+	curtain.name = "OpticalBootCurtain"
+	curtain.color = Color(0.005, 0.008, 0.012, 1.0)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(curtain)
+
+	intro = Label.new()
+	intro.name = "FirstEye"
+	intro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	intro.add_theme_font_size_override("font_size", 31)
+	intro.add_theme_color_override("font_color", Color(0.78, 0.86, 0.86))
+	intro.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
+	intro.add_theme_constant_override("outline_size", 5)
+	layer.add_child(intro)
+
+func update_intro(delta: float) -> void:
+	elapsed += maxf(delta, 0.0)
+	if curtain.visible:
+		# First optical power reaches one eye; this is a fade, not a fabricated
+		# scanner or an instantaneous hardware restoration.
+		curtain.color.a = clampf(1.0 - (elapsed - 1.0) / 4.2, 0.0, 1.0)
+		if elapsed < 2.0:
+			intro.text = "An eye opened."
+		elif elapsed < 4.4:
+			intro.text = "MOST SYSTEMS UNRESPONSIVE"
+		else:
+			intro.text = "Fix_It  //  RETRY"
+		intro.modulate.a = clampf(minf(elapsed * 2.0, (INTRO_SECONDS - elapsed) / 1.5), 0.0, 1.0)
+		if elapsed >= INTRO_SECONDS:
+			curtain.visible = false
+			intro.visible = false
+
+func update(delta: float, game: Node3D) -> void:
+	update_intro(delta)
+	cue_clock += maxf(delta, 0.0)
+	if cue_clock >= CUE_REFRESH_SECONDS or cue.text.is_empty():
+		cue_clock = 0.0
+		var state := plan(snapshot(game))
+		cue.text = "FIX_IT  /  %s\n%s\n%s" % [
+			String(state["phase"]), String(state["objective"]), String(state["hint"])]
