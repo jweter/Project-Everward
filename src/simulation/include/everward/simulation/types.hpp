@@ -3,6 +3,7 @@
 #include "everward/simulation/science_knowledge.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -70,6 +71,12 @@ struct ProbeCollisionSphereSample {
 struct ProbeCompoundCollisionEnvelope {
     static constexpr std::size_t SampleCount = 10;
 
+    // Where the deployable arrays ride, and which two samples represent them.
+    static constexpr double kArrayStationM = -0.94;   // centre of the instrument payload truss
+    static constexpr double kArrayOffsetM = 2.35;     // 2.35 + 1.00 radius = the sheet's 6.70 m height
+    static constexpr std::size_t kArraySampleA = 3;
+    static constexpr std::size_t kArraySampleB = 4;
+
     std::array<ProbeCollisionSphereSample, SampleCount> samples{{
         // Forward optics and computation section; 6.55 + 1.35 puts the nose at 7.90 m.
         {{6.55, 0.0, 0.0}, 1.35},
@@ -77,10 +84,21 @@ struct ProbeCompoundCollisionEnvelope {
         {{0.0, 0.0, 0.0}, 1.60},
         // Aft propulsion section and engine; -6.40 - 1.50 puts the tail at -7.90 m, for 15.80 m overall.
         {{-6.40, 0.0, 0.0}, 1.50},
-        // Port radiator fan, rear-mounted on the sheet; 1.20 + 1.00 gives the 4.40 m radiator width.
-        {{-3.30, -1.20, 0.0}, 1.00},
-        // Starboard radiator fan.
-        {{-3.30, 1.20, 0.0}, 1.00},
+        // The two deployable arrays, AT REST. These two samples are the only ones that move: the arrays
+        // turn about the long axis to follow the star, so set_array_gimbal() below rewrites them from the
+        // live angle. At rest the arrays are top and bottom, per sheet DSRP-01 item 6 "RADIATOR ARRAY
+        // ASSEMBLIES (x2) ... (TOP AND BOTTOM)" and key design note 2, which mounts them to the central
+        // truss.
+        //
+        // They used to sit port and starboard, which was wrong twice over: the wrong axis, and fixed at
+        // all. A probe whose arrays turn cannot be described by a fixed pair -- rotate them a quarter
+        // turn and the envelope guards empty space while the arrays clip through whatever is beside the
+        // probe.
+        //
+        // Station -0.94 m is the centre of the instrument payload truss in this frame (simulation +x is
+        // the game's -z). 2.35 + 1.00 gives the sheet's 6.70 m maximum height, which IS the array span.
+        {{kArrayStationM, 0.0, kArrayOffsetM}, 1.00},
+        {{kArrayStationM, 0.0, -kArrayOffsetM}, 1.00},
         // Overlapping axial samples bridge the solid module stack without
         // extending the canonical nose, tail or radiator bounds.
         // Narrow forward spine: preserve clearance around the deployed arm
@@ -91,6 +109,47 @@ struct ProbeCompoundCollisionEnvelope {
         {{-2.20, 0.0, 0.0}, 1.35},
         {{-4.40, 0.0, 0.0}, 1.35},
     }};
+
+    // Put the array samples where the arrays actually are.
+    //
+    // Only the POSITIONS move. The arrays ride a collar that turns about the long axis, so the gimbal
+    // angle carries them round the hull; the tilt axis pitches each panel on its own mount and barely
+    // shifts its centre, so a sphere approximation ignores it. The spheres stay the same size: turning an
+    // array does not change how big it is.
+    //
+    // A gimbal of zero leaves them top and bottom, which is the rest pose on the sheet.
+    // AGREED CROSS-AGENT OBSERVABLE, settled with the Godot side on 2026-11-29 (mailbox seq 1047/1049):
+    //
+    //     at gimbal 0      the dorsal array is ABOVE the hull (+z) and the ventral BELOW (-z)
+    //     at gimbal +pi/2  the dorsal array is to PORT
+    //
+    // Port is -y in this frame. The renderer measured the same thing on the real GLB -- dorsal hub
+    // (0, +1.15, 0) moving to (-1.15, 0, 0) -- and the two agree, which is the point of stating it as an
+    // observable rather than as a matrix.
+    //
+    // It is stated this way because the frames are related by a REFLECTION, not a rotation. The game's
+    // _sim_to_godot(x, y, z) = (y, z, -x) has determinant -1, so a positive rotation here is a NEGATIVE
+    // visual rotation there, and a matrix agreed in a document would not have caught that. Both sides
+    // now test this one observable, so an inverted adapter fails on both sides at once instead of
+    // looking correct on each side separately.
+    void set_array_gimbals(double dorsal_rad, double ventral_rad) noexcept {
+        // Two motors, two angles. The arrays are independently replaceable hardware, so one can be
+        // jammed, unpowered or removed while the other keeps tracking -- a single shared angle would
+        // quietly hide that, and the collision samples would describe a probe that does not exist.
+        if (std::isfinite(dorsal_rad)) {
+            samples[kArraySampleA].local_center_m = {
+                kArrayStationM, -std::sin(dorsal_rad) * kArrayOffsetM,
+                std::cos(dorsal_rad) * kArrayOffsetM};
+        }
+        if (std::isfinite(ventral_rad)) {
+            // The ventral array rests at the opposite pole, so its own zero is half a turn round.
+            samples[kArraySampleB].local_center_m = {
+                kArrayStationM, std::sin(ventral_rad) * kArrayOffsetM,
+                -std::cos(ventral_rad) * kArrayOffsetM};
+        }
+    }
+
+    void set_array_gimbal(double gimbal_rad) noexcept { set_array_gimbals(gimbal_rad, gimbal_rad); }
 };
 
 struct ProbeStateSnapshot {

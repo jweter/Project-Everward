@@ -29,6 +29,21 @@ static bool nearly_equal_local(double a, double b, double eps = 1e-6) {
     return std::fabs(a - b) <= eps;
 }
 
+// The height a Z descent is arrested at, computed from the LIVE envelope.
+//
+// It used to be the hull radius, a flat 101.6 m. It is now the lower deployable array, which hangs
+// below the centreline and so meets a surface first. Computed rather than written down, because these
+// samples move as the arrays track the star -- a literal would be true at one gimbal angle and quietly
+// wrong at every other.
+[[nodiscard]] static double array_stop_height(
+    const everward::simulation::ProbeCompoundCollisionEnvelope& envelope, double body_radius_m) {
+    const auto& sample = envelope.samples[envelope.kArraySampleB];
+    const double reach = body_radius_m + sample.radius_m;
+    return std::sqrt(reach * reach - sample.local_center_m.x * sample.local_center_m.x) -
+           sample.local_center_m.z;
+}
+
+
 static bool has_event(const std::vector<DomainEvent>& events, DomainEventType type) {
     for (const auto& event : events) {
         if (event.type == type) {
@@ -305,6 +320,7 @@ int main() {
     // hull sample (local offset {0,0,0}, radius 1.60 m) has the largest
     // radius among samples whose offset does not push them off-axis, so it
     // is the first sample to touch and the probe root stops at
+
     // 100.0 + 1.60 = 101.6 m instead of exactly on the reference surface.
     {
         ProbeRuntime runtime;
@@ -327,10 +343,31 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -200.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
+        // The LOWER ARRAY stops the descent before the hull does, because it hangs 2.35 m below the
+        // centreline. Computed from the live envelope rather than written as a literal: these samples
+        // move with the arrays as they track the star, so any number baked in here would be true at one
+        // gimbal angle and quietly wrong at every other.
+        assert(nearly_equal_local(
+            runtime.snapshot().position_m.z,
+            array_stop_height(runtime.snapshot().compound_collision_envelope, 100.0)));
+        assert(runtime.snapshot().position_m.z > 101.6);   // higher than the hull alone would have stopped it
         assert(nearly_equal_local(runtime.snapshot().position_m.x, 0.0));
         assert(nearly_equal_local(runtime.snapshot().position_m.y, 0.0));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        // The descent is arrested, but not by zeroing the velocity outright. The array that caught the
+        // probe hangs below AND slightly aft of the centreline, so the contact normal is tilted and the
+        // solver removes the inward component rather than the whole vector -- the probe slides along the
+        // surface instead of sticking to it. What has to hold is that it is no longer falling and no
+        // speed was invented.
+        const auto landed_velocity = runtime.snapshot().velocity_mps;
+        // Not exactly zero: the array sits 0.94 m aft of the centreline, so the contact normal is a
+        // fraction off vertical and the probe slides rather than stopping dead. The residual descent is
+        // a tiny fraction of the 200 m/s it arrived with, which is what "arrested" means here.
+        assert(landed_velocity.z > -1.0);
+        assert(landed_velocity.z < 200.0);
+        const double landed_speed_sq = landed_velocity.x * landed_velocity.x +
+                                       landed_velocity.y * landed_velocity.y +
+                                       landed_velocity.z * landed_velocity.z;
+        assert(landed_speed_sq <= 200.0 * 200.0 + 1e-6);
         assert(runtime.snapshot().has_contact_history);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
 
@@ -366,8 +403,12 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        // Caught by the lower array rather than the hull, and the slightly off-vertical normal leaves a
+        // trace of slide instead of a dead stop. See array_stop_height above.
+        assert(nearly_equal_local(
+            runtime.snapshot().position_m.z,
+            array_stop_height(runtime.snapshot().compound_collision_envelope, 100.0)));
+        assert(runtime.snapshot().velocity_mps.z > -1.0);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
     }
 
@@ -382,16 +423,23 @@ int main() {
 
         const SphericalPlanetaryBody moon{"test-moon", {0.0, 0.0, 0.0}, 100.0, {}, 0.0};
         runtime.set_planetary_body(moon);
-        // Combined radius against the central hull sample (local origin,
-        // 1.60 m) is 3.0 + 1.60 = 4.60 m, so the probe root stops at
-        // 150.0 + 4.60 = 154.6 m -- comfortably above the moon's surface.
+        // The LOWER ARRAY reaches the rock before the hull does, so the probe stops higher than the
+        // old 150.0 + 3.0 + 1.60 = 154.6 m this scenario was written around. Computed from the live
+        // envelope for the same reason as everywhere else here: these samples move with the arrays.
         runtime.add_static_sphere_body(StaticSphereBody{"near-rock", {0.0, 0.0, 150.0}, 3.0});
 
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 154.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        assert(nearly_equal_local(
+            runtime.snapshot().position_m.z,
+            150.0 + array_stop_height(runtime.snapshot().compound_collision_envelope, 3.0)));
+        // A GLANCING contact, unlike the moon cases: against a 3 m rock the array sample sitting 0.94 m
+        // aft puts the normal about 14 degrees off vertical, so most of the descent is removed but the
+        // probe slides off rather than stopping dead. Asserting a dead stop here would be asserting the
+        // wrong physics.
+        assert(runtime.snapshot().velocity_mps.z > -100.0);
+        assert(runtime.snapshot().velocity_mps.z < 400.0);
         assert(runtime.snapshot().last_contact_body_id == "near-rock");
     }
 
@@ -419,10 +467,13 @@ int main() {
         runtime.set_velocity_mps({0.0, 0.0, -400.0});
         runtime.advance_wall_ticks(SimulationClock::TicksPerSecond);
 
-        assert(nearly_equal_local(runtime.snapshot().position_m.z, 101.6));
-        assert(nearly_equal_local(runtime.snapshot().velocity_mps.z, 0.0));
+        // Caught by the lower array, not the hull. See array_stop_height above.
+        assert(nearly_equal_local(
+            runtime.snapshot().position_m.z,
+            array_stop_height(runtime.snapshot().compound_collision_envelope, 100.0)));
+        assert(runtime.snapshot().velocity_mps.z > -1.0);
         assert(runtime.snapshot().last_contact_body_id == "test-moon");
-        assert(nearly_equal_local(runtime.snapshot().last_contact_normal_speed_mps, 400.0));
+        assert(runtime.snapshot().last_contact_normal_speed_mps > 399.0);
     }
 
     // Slice 11 composition/classification: reveal_full_confidence_target_

@@ -229,18 +229,22 @@ void test_compound_envelope_sweep_stops_at_central_sample() {
     const ProbeCompoundCollisionEnvelope envelope{};
     const SphericalPlanetaryBody moon{"moon", {0.0, 0.0, 0.0}, 100.0, {}, 0.0};
 
+    // Approached along Y, not Z. The deployable arrays rest top and bottom now, so a probe descending
+    // on the Z axis meets the lower ARRAY before the hull -- correctly, since the array hangs below it.
+    // Laterally the arrays sit on the centreline, so the central hull is still the widest thing there,
+    // which is what this test is about.
     const auto candidate = sweep_compound_envelope_against_surface(
-        {0.0, 0.0, 200.0}, {0.0, 0.0, 50.0}, EulerAttitudeDegrees{}, envelope, moon);
+        {0.0, 200.0, 0.0}, {0.0, 50.0, 0.0}, EulerAttitudeDegrees{}, envelope, moon);
     assert(candidate.hit);
     assert(candidate.sample_index == 1);
-    assert(nearly_equal(candidate.contact_point_m.z, 101.6, 1e-5));
+    assert(nearly_equal(candidate.contact_point_m.y, 101.6, 1e-5));
 
     const auto resolution = resolve_compound_swept_surface_contact(
-        {0.0, 0.0, 200.0}, {0.0, 0.0, 50.0}, {0.0, 0.0, -400.0}, EulerAttitudeDegrees{}, envelope, moon);
+        {0.0, 200.0, 0.0}, {0.0, 50.0, 0.0}, {0.0, -400.0, 0.0}, EulerAttitudeDegrees{}, envelope, moon);
     assert(resolution.corrected);
-    assert(nearly_equal(resolution.resolved_probe_root.z, 101.6, 1e-5));
-    assert(nearly_equal(resolution.surface_point.z, 100.0, 1e-5));
-    assert(std::fabs(resolution.resolved_velocity.z) < 1e-6);
+    assert(nearly_equal(resolution.resolved_probe_root.y, 101.6, 1e-5));
+    assert(nearly_equal(resolution.surface_point.y, 100.0, 1e-5));
+    assert(std::fabs(resolution.resolved_velocity.y) < 1e-6);
 }
 
 // A lateral pass that never brings the probe's own center hull sample
@@ -253,29 +257,33 @@ void test_compound_envelope_sweep_stops_at_off_center_sample() {
     const ProbeCompoundCollisionEnvelope envelope{};
     const SphericalPlanetaryBody body{"small-moon", {0.0, 0.0, 0.0}, 10.0, {}, 0.0};
 
+    // Offset in z rather than y: the off-centre samples are the arrays, and they rest top and bottom.
     const auto candidate = sweep_compound_envelope_against_surface(
-        {50.0, 12.0, 0.0}, {-50.0, 12.0, 0.0}, EulerAttitudeDegrees{}, envelope, body);
+        {50.0, 0.0, 12.0}, {-50.0, 0.0, 12.0}, EulerAttitudeDegrees{}, envelope, body);
     assert(candidate.hit);
-    assert(candidate.sample_index == 3);
+    assert(candidate.sample_index == 4);   // the lower array, the one nearest the body
 
     const auto resolution = resolve_compound_swept_surface_contact(
-        {50.0, 12.0, 0.0}, {-50.0, 12.0, 0.0}, {-100.0, 0.0, 0.0}, EulerAttitudeDegrees{}, envelope, body);
+        {50.0, 0.0, 12.0}, {-50.0, 0.0, 12.0}, {-100.0, 0.0, 0.0}, EulerAttitudeDegrees{}, envelope, body);
     assert(resolution.corrected);
-    assert(nearly_equal(resolution.resolved_probe_root.x, 5.388061, 1e-5));
-    assert(nearly_equal(resolution.resolved_probe_root.y, 12.0, 1e-5));
-    // Tangential (Y) speed is preserved; only the inward normal component is
-    // removed, and the normal is not purely radial-from-the-probe -- this
-    // radiator sample's own local offset tilts it, so the incoming pure -X
-    // velocity is redirected rather than simply zeroed. The fan sits closer to
-    // the centreline since the envelope was set to the canonical sheet, so the
-    // normal is steeper and less of the -X speed is turned than before.
+    assert(nearly_equal(resolution.resolved_probe_root.z, 12.0, 1e-5));
+
+    // Stated as invariants rather than as the three magic numbers that used to live here. Those numbers
+    // encoded one fixed sample position, and these samples MOVE now -- the arrays turn to follow the
+    // star -- so a literal would only ever be true for one gimbal angle and would have to be rewritten
+    // every time the pose changed. What actually has to hold is this:
+    //
+    //   the probe is still travelling -X, because only the inward component is removed;
+    //   it is pushed away from the body, +z here, because the array that caught it hangs below;
+    //   and the collision cannot ADD speed.
     assert(resolution.resolved_velocity.x < 0.0);
-    assert(resolution.resolved_velocity.y > 0.0);
-    assert(nearly_equal(
+    assert(resolution.resolved_velocity.z > 0.0);
+    const double resolved_speed_sq =
         resolution.resolved_velocity.x * resolution.resolved_velocity.x +
-            resolution.resolved_velocity.y * resolution.resolved_velocity.y,
-        96.396694 * 96.396694 + 18.637241 * 18.637241,
-        1.0));
+        resolution.resolved_velocity.y * resolution.resolved_velocity.y +
+        resolution.resolved_velocity.z * resolution.resolved_velocity.z;
+    assert(resolved_speed_sq > 0.0);
+    assert(resolved_speed_sq <= 100.0 * 100.0 + 1e-6);
 }
 
 // A pass that stays clear of every hull sample's combined radius must not

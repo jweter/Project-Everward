@@ -21,13 +21,13 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
         self.assertIn("static constexpr std::size_t SampleCount = 10", self.types)
         self.assertIn("ProbeCompoundCollisionEnvelope compound_collision_envelope", self.types)
 
-    def test_shape_covers_canonical_hull_and_both_radiator_regions(self) -> None:
+    def test_shape_covers_canonical_hull_and_the_array_rest_pose(self) -> None:
         for token in (
             "{{6.55, 0.0, 0.0}, 1.35}",
             "{{0.0, 0.0, 0.0}, 1.60}",
             "{{-6.40, 0.0, 0.0}, 1.50}",
-            "{{-3.30, -1.20, 0.0}, 1.00}",
-            "{{-3.30, 1.20, 0.0}, 1.00}",
+            "{{kArrayStationM, 0.0, kArrayOffsetM}, 1.00}",
+            "{{kArrayStationM, 0.0, -kArrayOffsetM}, 1.00}",
             "{{2.20, 0.0, 0.0}, 0.90}",
             "{{3.30, 0.0, 0.0}, 0.90}",
             "{{4.40, 0.0, 0.0}, 0.90}",
@@ -36,6 +36,13 @@ class Phase2CompoundContactEnvelopeSurfaceTests(unittest.TestCase):
         ):
             self.assertIn(token, self.types)
 
+
+    def test_array_samples_follow_the_live_gimbal(self) -> None:
+        # The arrays turn to follow the star, so the two samples that represent them are rewritten from
+        # the live angle instead of being fixed. A constant pair can only ever be right at one angle.
+        self.assertIn("void set_array_gimbal(double gimbal_rad) noexcept", self.types)
+        self.assertIn("kArrayStationM = -0.94", self.types)
+        self.assertIn("kArrayOffsetM = 2.35", self.types)
     def test_legacy_eight_meter_sphere_is_now_diagnostic_only(self) -> None:
         # The compound-envelope solver has landed (see the wiring test below),
         # so the single 8 m radius is no longer the swept-collision input; it

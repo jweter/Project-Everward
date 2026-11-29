@@ -42,7 +42,12 @@ struct SolarArray {
     // mass would put a reaction torque into the hull; here it does not, and nothing in this header returns
     // a force or a torque to anyone. Attitude belongs to the thrusters alone, so aiming the panels can
     // never become a way to steer -- and the player can never lose attitude by chasing the sun.
-    double gimbal_rad{0.0};     // rotation about +x; 0 presents local_normal unchanged
+    double gimbal_rad{0.0};     // rotation about +x, the long axis; 0 presents local_normal unchanged
+    // ... and TILT fore and aft, so the panels can face a star ahead of or behind the probe rather than
+    // only around it (owner direction 2026-11-29: "panels that rotate around the probe but also tilt
+    // forward and backward to catch the most energy"). Rotation about the array's own lateral axis,
+    // applied BEFORE the gimbal. Together the two axes reach anywhere on the sphere.
+    double tilt_rad{0.0};
     bool gimbal_tracking{false};   // true when the drive is holding the array at its best angle
 };
 
@@ -69,14 +74,147 @@ inline constexpr double kSolarConstantWPerM2 = 1361.0;   // at 1 AU
 
 // The panel face after the gimbal has turned it, still in the probe's own frame. Rotation is about +x,
 // the probe's long axis, which is the axis the arrays ring in the reference sheets.
-[[nodiscard]] inline Vector3d gimballed_local_normal(const SolarArray& array) noexcept {
+[[nodiscard]] inline Vector3d tilted_local_normal(const SolarArray& array) noexcept {
     const Vector3d n = array.local_normal;
+    if (!std::isfinite(array.tilt_rad)) {
+        return n;
+    }
+    // About the array's lateral axis (+y): the panel face pitches fore and aft.
+    const double c = std::cos(array.tilt_rad);
+    const double s = std::sin(array.tilt_rad);
+    return Vector3d{n.x * c + n.z * s, n.y, -n.x * s + n.z * c};
+}
+
+
+[[nodiscard]] inline Vector3d gimballed_local_normal(const SolarArray& array) noexcept {
+    const Vector3d n = tilted_local_normal(array);
     if (!std::isfinite(array.gimbal_rad)) {
         return n;
     }
     const double c = std::cos(array.gimbal_rad);
     const double s = std::sin(array.gimbal_rad);
     return Vector3d{n.x, n.y * c - n.z * s, n.y * s + n.z * c};
+}
+
+
+// The star's direction expressed in the probe's own frame.
+//
+// Only a local-to-world rotation helper exists, so the inverse is taken a component at a time: the world
+// images of the local basis vectors, each dotted with the sun, give that local component. Exact, and it
+// avoids a second rotation helper that could drift out of agreement with the first.
+[[nodiscard]] inline Vector3d sun_in_probe_frame(
+    const SolarEnvironment& environment,
+    EulerAttitudeDegrees attitude) noexcept {
+    const Vector3d s = environment.sun_direction;
+    const double length = std::sqrt(contact_dot(s, s));
+    if (length <= 1e-12) {
+        return Vector3d{0.0, 0.0, 0.0};
+    }
+    const Vector3d unit = contact_scale(s, 1.0 / length);
+    return Vector3d{
+        contact_dot(rotate_local_contact_offset(Vector3d{1.0, 0.0, 0.0}, attitude), unit),
+        contact_dot(rotate_local_contact_offset(Vector3d{0.0, 1.0, 0.0}, attitude), unit),
+        contact_dot(rotate_local_contact_offset(Vector3d{0.0, 0.0, 1.0}, attitude), unit)};
+}
+
+
+// Where the drive should put the array to face the star squarely.
+struct SolarAim {
+    double gimbal_rad{0.0};
+    double tilt_rad{0.0};
+};
+
+
+// The pair of angles that point the panel face straight at the star.
+//
+// With both axes the face reaches anywhere on the sphere, so the best aim is not a compromise between
+// them -- it is simply "normal = sun", solved rather than searched. Writing the rest normal as
+// (sin f0, 0, cos f0) and u = f0 + tilt, the gimballed normal is (sin u, -cos u sin a, cos u cos a), so
+// matching it to the star in the probe's frame gives u = asin(sun.x) and a = atan2(-sun.y, sun.z).
+//
+// Two cases hold the current angles rather than seeking, because in both every angle is equally good and
+// a drive chasing a "best" one would hunt back and forth forever: a star straight down the gimbal axis,
+// and a mount whose rest normal has a lateral component, which these two axes cannot fully aim.
+[[nodiscard]] inline SolarAim best_solar_aim(
+    const SolarArray& array,
+    const SolarEnvironment& environment,
+    EulerAttitudeDegrees attitude) noexcept {
+    const SolarAim held{array.gimbal_rad, array.tilt_rad};
+    const Vector3d n = array.local_normal;
+    if (!std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z) ||
+        !std::isfinite(attitude.yaw) || !std::isfinite(attitude.pitch) || !std::isfinite(attitude.roll) ||
+        !std::isfinite(array.gimbal_rad) || !std::isfinite(array.tilt_rad)) {
+        return held;
+    }
+    const double n_length = std::sqrt(contact_dot(n, n));
+    if (n_length <= 1e-12 || std::fabs(n.y) > 1e-9) {
+        return held;
+    }
+    const Vector3d sun = sun_in_probe_frame(environment, attitude);
+    if (std::sqrt(contact_dot(sun, sun)) <= 1e-12) {
+        return held;
+    }
+    const double f0 = std::atan2(n.x / n_length, n.z / n_length);
+    const double u = std::asin(std::clamp(sun.x, -1.0, 1.0));
+    SolarAim aim{};
+    aim.tilt_rad = u - f0;
+    if (std::sqrt(sun.y * sun.y + sun.z * sun.z) <= 1e-12) {
+        aim.gimbal_rad = array.gimbal_rad;   // star down the gimbal axis: the tilt alone squares it
+    } else {
+        aim.gimbal_rad = std::atan2(-sun.y, sun.z);
+    }
+    if (!std::isfinite(aim.gimbal_rad) || !std::isfinite(aim.tilt_rad)) {
+        return held;
+    }
+    return aim;
+}
+
+
+// Advance an angle toward a target by at most `limit`, the short way round.
+[[nodiscard]] inline double slew_toward(double current, double target, double limit) noexcept {
+    if (!std::isfinite(current) || !std::isfinite(target) || !std::isfinite(limit) || limit <= 0.0) {
+        return current;
+    }
+    constexpr double tau = 6.28318530717958647692;
+    double delta = std::fmod(target - current, tau);
+    if (delta > tau * 0.5) {
+        delta -= tau;
+    } else if (delta < -tau * 0.5) {
+        delta += tau;
+    }
+    return current + std::clamp(delta, -limit, limit);
+}
+
+
+// How fast the drive turns the arrays: slow enough to read as a mechanism rather than a teleport, fast
+// enough that a manoeuvre does not leave the probe in the dark for long.
+inline constexpr double kSolarSlewRadPerS = 0.35;
+
+
+// The tracking drive, one step.
+//
+// The player never aims the panels (owner direction 2026-11-29: "That's automatically facing, the player
+// doesn't need to control that"), so this runs itself and returns the array as it now stands.
+//
+// Rate limited on purpose: the arrays MOVE to a new aim rather than snapping to it, so a manoeuvre costs
+// a moment of reduced power and the mechanism is something you can watch. It still returns no force, no
+// torque and no attitude, so tracking the star can never fly the probe.
+[[nodiscard]] inline SolarArray track_sun(
+    SolarArray array,
+    const SolarEnvironment& environment,
+    EulerAttitudeDegrees attitude,
+    double dt_s,
+    double slew_rad_per_s = kSolarSlewRadPerS) noexcept {
+    if (!array.deployed || !std::isfinite(dt_s) || dt_s <= 0.0) {
+        array.gimbal_tracking = false;
+        return array;
+    }
+    const SolarAim aim = best_solar_aim(array, environment, attitude);
+    const double limit = std::max(0.0, slew_rad_per_s) * dt_s;
+    array.gimbal_rad = slew_toward(array.gimbal_rad, aim.gimbal_rad, limit);
+    array.tilt_rad = slew_toward(array.tilt_rad, aim.tilt_rad, limit);
+    array.gimbal_tracking = true;
+    return array;
 }
 
 

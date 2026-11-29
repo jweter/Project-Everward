@@ -1478,5 +1478,75 @@ int main() {
         assert(knowledge->classification.empty());
     }
 
+    // The deployable arrays, as the RUNTIME drives them. Everything above proves the maths; this proves
+    // the probe actually uses it.
+    {
+        using everward::simulation::SolarArray;
+        using everward::simulation::SolarEnvironment;
+        using everward::simulation::mark1_solar_array;
+
+        SimulationCore core;
+
+        // Inert until fitted: a bare core must keep its exact generation-free baseline, which every
+        // existing timing test depends on.
+        assert(core.solar_generation_w() == 0.0);
+        const auto rest = core.snapshot().compound_collision_envelope;
+        assert(rest.samples[rest.kArraySampleA].local_center_m.z > 2.3);    // dorsal, top
+        assert(rest.samples[rest.kArraySampleB].local_center_m.z < -2.3);   // ventral, bottom
+
+        SolarArray dorsal = mark1_solar_array();
+        dorsal.local_normal = {0.0, 0.0, 1.0};
+        SolarArray ventral = mark1_solar_array();
+        ventral.local_normal = {0.0, 0.0, 1.0};
+        core.fit_solar_arrays(dorsal, ventral);
+
+        SolarEnvironment env{};
+        env.irradiance_w_per_m2 = everward::simulation::kSolarConstantWPerM2;
+        env.sun_direction = {0.0, 1.0, 0.0};   // off the beam: the arrays must turn to reach it
+        core.set_solar_environment(env);
+
+        // Fitted but not yet advanced, the panels are still edge-on and make nothing.
+        assert(core.solar_generation_w() == 0.0);
+
+        for (int i = 0; i < 600; ++i) {
+            core.advance_wall_ticks(SimulationClock::TicksPerSecond / 60);
+        }
+
+        // They turned, they are making power, and both motors ran.
+        assert(core.solar_generation_w() > 0.0);
+        assert(core.solar_array_dorsal().gimbal_tracking);
+        assert(core.solar_array_ventral().gimbal_tracking);
+
+        // The collision samples went with them. This is the whole point of a dynamic envelope: the
+        // arrays are no longer top and bottom, so neither are the spheres that guard them.
+        const auto turned = core.snapshot().compound_collision_envelope;
+        const auto& a = turned.samples[turned.kArraySampleA].local_center_m;
+        assert(std::fabs(a.y) > 2.0);    // swung onto the lateral axis, following the star
+        assert(std::fabs(a.z) < 1.0);
+        // Still the same distance from the axis: turning an array does not resize it.
+        assert(std::fabs(std::sqrt(a.y * a.y + a.z * a.z) - turned.kArrayOffsetM) < 1e-9);
+
+        // Tracking moved the panels and NOTHING else. Attitude belongs to the thrusters alone, so a
+        // probe that spent ten seconds chasing the sun has not drifted a millimetre.
+        assert(core.snapshot().attitude_degrees.yaw == 0.0);
+        assert(core.snapshot().attitude_degrees.pitch == 0.0);
+        assert(core.snapshot().attitude_degrees.roll == 0.0);
+        assert(core.snapshot().velocity_mps.x == 0.0);
+        assert(core.snapshot().velocity_mps.y == 0.0);
+        assert(core.snapshot().velocity_mps.z == 0.0);
+
+        // Stowing one array halves nothing silently: the other keeps working, and the stowed one stops
+        // reporting itself as tracking. Independently replaceable hardware behaves independently.
+        SolarArray stowed = dorsal;
+        stowed.deployed = false;
+        core.fit_solar_arrays(stowed, core.solar_array_ventral());
+        for (int i = 0; i < 60; ++i) {
+            core.advance_wall_ticks(SimulationClock::TicksPerSecond / 60);
+        }
+        assert(!core.solar_array_dorsal().gimbal_tracking);
+        assert(core.solar_array_ventral().gimbal_tracking);
+        assert(core.solar_generation_w() > 0.0);
+    }
+
     return 0;
 }
