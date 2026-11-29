@@ -6,24 +6,30 @@ This gives an agent an **interactive** Blender session — inspect the live scen
 objects, take viewport screenshots — as opposed to the headless generators, which build an asset from
 source and exit. The two serve different jobs and neither replaces the other.
 
-## State: addon installed, server registration left to you
+## State
 
 | Step | State |
 |---|---|
 | Blender addon installed | **done** — see below |
 | External asset services audited | **done** — all eight default to off |
 | MCP server package identified and pinned | **done** — `mcp-for-blender@2.3.4` |
-| Server launched and connected | **not done — needs your action.** See "Why" below. |
+| Server registered and connecting | **done** — user scope, on owner instruction 2026-11-29 |
+| Addon enabled and connected inside Blender | **not done — needs a GUI Blender.** See "Turning it on". |
 
-### Why I stopped short of launching it
+`claude mcp list` reports `blender: uvx mcp-for-blender@2.3.4 - ✔ Connected`, which confirms `uvx` resolves
+the pinned version and the server handshake works. It does **not** mean Blender is reachable: the server
+connects happily with no Blender running and a scene query then times out rather than failing clearly.
 
-Starting a third-party MCP server adds tools to the agent's own surface, and the sandbox correctly refused
-to let me execute `uvx mcp-for-blender` on my own say-so. That is the oversight boundary working as
-intended, and it is not something to route around: a model installing its own new capabilities without the
-owner seeing it is exactly the case the rule exists for.
+Registered at **user** scope deliberately. The server points at a Blender installation, not at a
+repository, and this project has many checkouts — project scope would mean repeating the registration in
+each one.
 
-So the addon is in place, the package is identified and pinned, and the one command that changes your
-tooling is left for you to run deliberately.
+### Why the agent did not launch it itself
+
+Starting a third-party MCP server adds tools to the agent's own surface, and the sandbox refused `uvx
+mcp-for-blender` on the agent's own say-so. That is the oversight boundary working as intended and was left
+standing rather than routed around: a model installing its own new capabilities without the owner seeing it
+is the case the rule exists for. The owner issued the command.
 
 ## What is installed
 
@@ -63,10 +69,10 @@ them, and switching one on is a spending decision, not a technical one.
 Then in the 3D viewport press `N` for the sidebar, open the **BlenderMCP** tab, leave every external
 service unticked, and press **Connect to MCP server**. It listens on `localhost:9876`.
 
-**2. Register the server with Claude Code:**
+**2. The server is already registered** — this was run on 2026-11-29:
 
 ```powershell
-claude mcp add blender -- uvx mcp-for-blender@2.3.4
+claude mcp add -s user blender -- uvx mcp-for-blender@2.3.4
 ```
 
 Pin the version. An unpinned `uvx` fetches whatever is newest at launch, which means the tools available to
@@ -90,5 +96,5 @@ a `build_<part>.py` so it is reproducible.
 
 ## Removing it
 
-Delete `blender_mcp_addon.py` from the addons directory and run `claude mcp remove blender`. Nothing else
+Delete `blender_mcp_addon.py` from the addons directory and run `claude mcp remove blender -s user`. Nothing else
 was installed; `uvx` caches the package under its own cache directory and never writes to the Blender tree.
