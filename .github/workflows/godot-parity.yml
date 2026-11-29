@@ -85,3 +85,9 @@ jobs:
 
       - name: Run the parity scenario (native vs headless Godot)
         run: python tools/godot/sim-binding/check_parity.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --native ./native_parity
+
+      # The original parity transcript predates per-array solar hardware.
+      # Exercise the *real compiled GDExtension* motor/energy API separately,
+      # not just a fake Dictionary provider in world-spike unit tests.
+      - name: Verify native solar motor state and energy through Godot
+        run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/solar_native_smoke.gd"
