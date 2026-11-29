@@ -1,4 +1,13 @@
-"""Add mechanical mounting detail to the refined radiator preview."""
+"""Add mechanical mounting detail to a prepared radiator candidate.
+
+Run in an isolated Blender process, never on the live MCP scene:
+    blender --background --factory-startup --threads 1 --python-exit-code 1 \
+      --python tools/blender/detail_radiator_mount.py -- \
+      --input <refined/radiator_fan.blend> --output <separate/candidate_dir>
+
+The input .blend is never modified. The output .blend stays editable; only the
+export copy is material-batched. This is a preview stage, not game acceptance.
+"""
 import argparse
 import math
 from pathlib import Path
@@ -8,8 +17,25 @@ from mathutils import Vector
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--output",required=True,type=Path)
-    out=p.parse_args(sys.argv[sys.argv.index("--")+1:]).output.resolve()
+    p.add_argument("--input", required=True, type=Path, help="Refined radiator .blend candidate")
+    p.add_argument("--output", required=True, type=Path, help="Separate preview output directory")
+    args=p.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
+    source=args.input.resolve()
+    out=args.output.resolve()
+    if not source.is_file() or source.suffix.lower() != ".blend":
+        raise FileNotFoundError(f"A source .blend is required: {source}")
+    if source == out / "radiator_fan.blend":
+        raise ValueError("Output would overwrite the source .blend; use a separate directory")
+    outputs=(out / "radiator_fan.blend", out / "radiator_fan.glb")
+    if any(path.exists() for path in outputs):
+        raise FileExistsError(f"Candidate output exists: {[str(p) for p in outputs if p.exists()]}")
+    bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False)
+    socket=bpy.context.scene.objects.get("socket_mount")
+    if socket is None or socket.type != "EMPTY":
+        raise RuntimeError("Input radiator must preserve an EMPTY socket_mount")
+    expected={"machined_alloy", "bronze_accent", "radiator_mesh"}
+    if not expected.issubset(bpy.data.materials.keys()):
+        raise RuntimeError(f"Input radiator missing materials: {sorted(expected - set(bpy.data.materials.keys()))}")
     out.mkdir(parents=True,exist_ok=True)
     def rod(name,a,b,r,material,sides=12):
         a,b=Vector(a),Vector(b)
@@ -30,7 +56,6 @@ def main():
             rod("deployment_brace",(-.62,sign*.085,z),(.28,sign*.30,z),.027,"machined_alloy")
         rod("coolant_feed",(-.85,sign*.09,.10),(-.28,sign*.13,.10),.024,"bronze_accent")
         rod("coolant_elbow",(-.28,sign*.13,.10),(.25,sign*.24,.025),.024,"bronze_accent")
-    assert bpy.context.scene.objects.get("socket_mount")
     bpy.ops.wm.save_as_mainfile(filepath=str(out/"radiator_fan.blend"))
     # Triangulate and batch on export only, retaining editable source.
     meshes=[o for o in bpy.context.scene.objects if o.type=="MESH"]
