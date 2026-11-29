@@ -175,6 +175,52 @@ int main() {
         }
     }
 
+    // Thermal radiator collision protection must coexist with the moving
+    // dorsal/ventral SOLAR samples. Each hull-bonded radiator keeps its own
+    // fixed sphere at the existing Godot renderer's port/starboard hub.
+    // Previously the solar upgrade repurposed the two thermal sample slots
+    // and silently left both visible thermal fans without collision.
+    {
+        ProbeCompoundCollisionEnvelope envelope{};
+        assert(envelope.samples.size() == 12);
+        const auto port_idx = envelope.kThermalRadiatorPortSample;
+        const auto star_idx = envelope.kThermalRadiatorStarboardSample;
+        const auto port_at_rest = envelope.samples[port_idx].local_center_m;
+        const auto star_at_rest = envelope.samples[star_idx].local_center_m;
+        assert(nearly_equal(port_at_rest.x, -3.30, 1e-9));
+        assert(nearly_equal(port_at_rest.y, -1.20, 1e-9));
+        assert(nearly_equal(star_at_rest.x, -3.30, 1e-9));
+        assert(nearly_equal(star_at_rest.y, 1.20, 1e-9));
+
+        constexpr double pi = 3.14159265358979323846;
+        for (int i = 0; i < 16; ++i) {
+            envelope.set_array_gimbals(static_cast<double>(i) * pi / 8.0,
+                                        -static_cast<double>(i) * pi / 8.0);
+            const auto p = envelope.samples[port_idx].local_center_m;
+            const auto s = envelope.samples[star_idx].local_center_m;
+            assert(nearly_equal(p.x, port_at_rest.x, 1e-9));
+            assert(nearly_equal(p.y, port_at_rest.y, 1e-9));
+            assert(nearly_equal(p.z, port_at_rest.z, 1e-9));
+            assert(nearly_equal(s.x, star_at_rest.x, 1e-9));
+            assert(nearly_equal(s.y, star_at_rest.y, 1e-9));
+            assert(nearly_equal(s.z, star_at_rest.z, 1e-9));
+        }
+
+        // Off-centre debris hits the actual port and starboard radiator
+        // hubs; neither should rely on the solar tracker being at rest.
+        const StaticSphereBody port_body{"thermal-port-target", {-3.30, -3.00, 0.0}, 0.10};
+        const auto hit_port = sweep_compound_probe_against_body(
+            {0.0, 5.0, 0.0}, {0.0, -5.0, 0.0}, {}, envelope, port_body);
+        assert(hit_port.hit);
+        assert(hit_port.sample_index == port_idx);
+
+        const StaticSphereBody star_body{"thermal-star-target", {-3.30, 3.00, 0.0}, 0.10};
+        const auto hit_star = sweep_compound_probe_against_body(
+            {0.0, -5.0, 0.0}, {0.0, 5.0, 0.0}, {}, envelope, star_body);
+        assert(hit_star.hit);
+        assert(hit_star.sample_index == star_idx);
+    }
+
     std::cout << "Compound contact geometry tests passed\n";
     return 0;
 }
