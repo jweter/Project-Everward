@@ -212,7 +212,7 @@ def _solar_wing(canon: dict, tag: str, origin, outward, rows: int = 4, cols: int
     # the body, across runs radially. Treating 4.90 m as a radius made a circular fan that blew the
     # 6.70 m height envelope by a metre, so the reach is anisotropic.
     aft_reach = length * 0.5
-    radial_reach = width * 0.44
+    radial_reach = width * 0.5
 
     # In-plane basis. Blender +Y is the game's +Z, which is aft, so the sail's bisector leans aft as well
     # as outboard and the wing sweeps back rather than standing square to the hull.
@@ -220,7 +220,7 @@ def _solar_wing(canon: dict, tag: str, origin, outward, rows: int = 4, cols: int
     normal = _unit(_cross(out, (0.0, 1.0, 0.0)))
     across = _unit(_cross(normal, bisector))
 
-    root = tuple(origin[k] + out[k] * 0.35 for k in range(3))
+    root = tuple(origin[k] + out[k] * 0.10 for k in range(3))
     eb.rod("%s_boom" % tag, origin, root, 0.11, "machined_alloy", sides=8)
     eb.sphere("%s_hub" % tag, root, 0.26, "steel_joint")
 
@@ -306,6 +306,7 @@ def build(canon: dict | None = None) -> dict:
     z = nose
     overlap = 0.12
     hull_end = nose
+    truss_span = None
     for mod in canon["MODULES"]:
         length, radius = mod["length"], mod["radius"]
         hull_end = z + length
@@ -313,6 +314,7 @@ def build(canon: dict | None = None) -> dict:
         b = g(0.0, 0.0, z + length)
         family = {"barrel": "ceramic_tile", "engine": "engine_metal"}.get(mod["kind"], "machined_alloy")
         if mod["kind"] == "lattice":
+            truss_span = (z, z + length)
             # The open truss amidships: rings and longerons and NO skin. The first pass drew the solid
             # hull here as well, which buried the structure inside a closed cylinder and made the whole
             # probe read as one smooth tube. The sheet's probe is visibly see-through along this section.
@@ -374,23 +376,22 @@ def build(canon: dict | None = None) -> dict:
         eb.rod("dish_rib_%d" % i, rim, (dish_base[0], dish_base[1], vertex_z - 0.04), 0.020,
                "machined_alloy", sides=4)
 
-    # Solar wings, four in a cross -- owner confirmed both the count and that these read as sails rather
-    # than fans. Each is flat and lies in the plane containing its own radial direction and the body
-    # axis, which is also what explains the sheet: the port and starboard pair are broad from above and
-    # edge-on from the side, the dorsal and ventral pair the other way round. A wing standing proud in
-    # BOTH views can only be four of them.
+    # TWO arrays, top and bottom, mounted on the central truss. Sheet DSRP-01 item 6 is explicit:
+    # "RADIATOR ARRAY ASSEMBLIES (x2) ... FOLDING SEGMENT ARRAY (TOP AND BOTTOM)", and key design note 2
+    # says they mount to the central truss and deploy after launch.
     #
-    # NAMING, worth flagging: the canon constants are RADIATOR_LENGTH_M and RADIATOR_WIDTH_M, and
-    # probe_parts.gd lists both radiator_fan and solar_array as parts. The dimensions used here are the
-    # radiator ones because they are the only figures the sheet gives for this structure. Whether these
-    # four are solar wings, radiators, or solar wings that an upgrade replaces with radiators is a
-    # gameplay question, not one a reference assembly should answer by picking a name.
-    rad_z = 3.30
-    for tag, gx, gy, out in (("solar_wing_port", -1.05, 0.0, (-1.0, 0.0, 0.0)),
-                             ("solar_wing_starboard", 1.05, 0.0, (1.0, 0.0, 0.0)),
-                             ("solar_wing_dorsal", 0.0, 1.05, (0.0, 0.0, 1.0)),
-                             ("solar_wing_ventral", 0.0, -1.05, (0.0, 0.0, -1.0))):
-        _solar_wing(canon, tag, g(gx, gy, rad_z), out)
+    # Two, vertically, is also the only arrangement whose arithmetic closes. Each array lies in the plane
+    # containing the body axis and its own mount direction, so it stands up and aft from a short pylon.
+    # The hull is 1.05 m in radius, the pylon 0.10 m, and the array's half-width is 4.40 / 2 = 2.20 m:
+    #
+    #     (1.05 + 0.10 + 2.20) * 2  =  6.70 m   exactly the sheet's MAXIMUM HEIGHT
+    #
+    # So the 6.70 m figure IS the radiator span, which means the arrays reach it, which means they are
+    # vertical. A horizontal pair would come nowhere near it. That is the drawing checking itself.
+    truss_z = (truss_span[0] + truss_span[1]) * 0.5 if truss_span else 0.0
+    for tag, gy, out in (("solar_wing_dorsal", 1.05, (0.0, 0.0, 1.0)),
+                         ("solar_wing_ventral", -1.05, (0.0, 0.0, -1.0))):
+        _solar_wing(canon, tag, g(0.0, gy, truss_z), out)
 
     # Four manipulators clustered forward and splayed ahead of the nose -- the spider silhouette in the
     # sheet's front view -- plus the shorter sample acquisition arm beneath them.
