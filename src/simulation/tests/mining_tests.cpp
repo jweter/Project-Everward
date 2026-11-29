@@ -113,5 +113,73 @@ int main() {
         assert(std::fabs(result.stored_material_kg - 2.0) < 1e-9);
     }
 
+    // The dry run and the real attempt must never disagree. The interface asks evaluate_mine() what is
+    // available and shows the player that answer; mine_once() then decides what actually happens. If those two
+    // could differ, the player would be told "blocked" by one authority and have the very same key accepted by
+    // the other -- which is exactly the defect this split was built to remove (#384). Checked over every
+    // refusal the gate can produce, not just the happy path.
+    {
+        struct Case {
+            const char* name;
+            bool surveyed;
+            bool deploy_arm;
+            double existing_storage_kg;
+            double capacity_kg;
+            bool expect_ready;
+        };
+        const Case cases[] = {
+            {"unsurveyed", false, true, 0.0, 500.0, false},
+            {"no arm deployed", true, false, 0.0, 500.0, false},
+            {"storage full", true, true, 500.0, 500.0, false},
+            {"ready to mine", true, true, 0.0, 500.0, true},
+        };
+        for (const Case& c : cases) {
+            ManipulatorRig rig = c.deploy_arm ? ready_rig_with_port_tool() : ManipulatorRig{};
+            MiningSystem mining;
+            mining.add_deposit(deposit_near_port_tool_tip(ready_rig_with_port_tool()));
+            if (c.surveyed) {
+                mining.mark_surveyed("test-rock");
+            }
+            const ProbeWorldPose pose{};
+            const MiningAttemptResult dry = mining.evaluate_mine(
+                "test-rock", rig, pose, c.existing_storage_kg, c.capacity_kg);
+            const MiningAttemptResult real = mining.mine_once(
+                "test-rock", rig, pose, c.existing_storage_kg, c.capacity_kg);
+
+            assert(dry.ready == c.expect_ready);
+            // A dry run never extracts, whatever it reports.
+            assert(!dry.accepted);
+            assert(std::fabs(dry.extracted_kg) < 1e-12);
+            // The two agree on whether it is possible...
+            assert(dry.ready == real.ready);
+            assert(dry.ready == real.accepted);
+            // ...and a refusal gives the player the SAME words either way.
+            if (!c.expect_ready) {
+                assert(dry.detail == real.detail);
+                assert(!dry.detail.empty());
+            }
+        }
+    }
+
+    // A dry run leaves the deposit untouched, so an interface may ask as often as it likes -- once a frame, for
+    // every arm, while drawing a menu -- without quietly consuming the world.
+    {
+        ManipulatorRig rig = ready_rig_with_port_tool();
+        MiningSystem mining;
+        mining.add_deposit(deposit_near_port_tool_tip(rig));
+        mining.mark_surveyed("test-rock");
+        const double before = mining.remaining_deposit_kg("test-rock");
+        for (int i = 0; i < 50; ++i) {
+            const MiningAttemptResult probe = mining.evaluate_mine(
+                "test-rock", rig, ProbeWorldPose{}, 0.0, 500.0);
+            assert(probe.ready);
+            assert(!probe.accepted);
+        }
+        assert(std::fabs(mining.remaining_deposit_kg("test-rock") - before) < 1e-12);
+        // And the real attempt still works afterwards.
+        assert(mining.mine_once("test-rock", rig, ProbeWorldPose{}, 0.0, 500.0).accepted);
+        assert(mining.remaining_deposit_kg("test-rock") < before);
+    }
+
     return 0;
 }

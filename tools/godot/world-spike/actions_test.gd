@@ -67,12 +67,15 @@ func _happened(id: String, before: Dictionary, after: Dictionary) -> bool:
 			return int(after["selected_arm"]) == 0
 		"select_starboard":
 			return int(after["selected_arm"]) == 1
+		# Travel is observed through deployment_fraction, not only the deploying/stowing flags. An arm caught
+		# mid-deploy and then told to stow REVERSES, and that reversal could finish inside one sample window:
+		# the flags then read false afterwards and the arm was never fully deployed, so a flag-only test
+		# concluded the key "did not do it" while the game had plainly just said "STARBOARD arm stowing".
+		# The fraction moves whichever way the arm travelled, so it sees the reversal either way.
 		"deploy_arm":
-			return bool(after["arm"][sel]["deploying"]) or (
-				bool(after["arm"][sel]["deployed"]) and not bool(before["arm"][sel]["deployed"]))
+			return bool(after["arm"][sel]["deploying"]) 				or float(after["arm"][sel]["deployment_fraction"]) > float(before["arm"][sel]["deployment_fraction"]) + 1e-9 				or (bool(after["arm"][sel]["deployed"]) and not bool(before["arm"][sel]["deployed"]))
 		"stow_arm":
-			return bool(after["arm"][sel]["stowing"]) or (
-				bool(before["arm"][sel]["deployed"]) and not bool(after["arm"][sel]["deployed"]))
+			return bool(after["arm"][sel]["stowing"]) 				or float(after["arm"][sel]["deployment_fraction"]) < float(before["arm"][sel]["deployment_fraction"]) - 1e-9 				or (bool(before["arm"][sel]["deployed"]) and not bool(after["arm"][sel]["deployed"]))
 		"attach_tool":
 			return bool(after["arm"][sel]["tool_attached"]) and not bool(before["arm"][sel]["tool_attached"])
 		"detach_tool":
@@ -212,12 +215,24 @@ func run() -> void:
 	if not bool(m.sim.get_arm_state(0)["tool_attached"]):
 		m._press(KEY_Y)
 		await m._sim_run(0.3)
-	if not m.first_loop.aligned:
+	# Derive the alignment budget from the speed the probe can actually fly, never a flat number. A damaged probe
+	# approaches at a fraction of the nominal speed, so a constant that is ample at full propulsion silently
+	# becomes too short and the run reports INCONCLUSIVE for a reason that has nothing to do with the registry.
+	# This is #468's lesson, which controltest already learned; the same flat wait was still sitting here.
+	var fl = m.first_loop
+	var target: Dictionary = fl.nearest_deposit()
+	var gap: float = 40.0
+	if not target.is_empty():
+		gap = maxf(1.0, m.ship.global_position.distance_to(target["center"]))
+	var align_budget: float = gap / maxf(0.1, fl.approach_speed_mps()) + 25.0
+	if not fl.aligned:
 		m._press(KEY_P)
-		await m._until(func() -> bool: return m.first_loop.aligned, 30.0)
+		await m._until(func() -> bool: return fl.aligned, align_budget)
 	m.evidence.precondition("the probe is aligned and tooled for the third pass",
-		m.first_loop.aligned and bool(m.sim.get_arm_state(0)["tool_attached"]),
-		"aligned=%s tool=%s" % [m.first_loop.aligned, m.sim.get_arm_state(0)["tool_attached"]])
+		fl.aligned and bool(m.sim.get_arm_state(0)["tool_attached"]),
+		"%.1f m to the target at %.2f m/s (%d%% propulsion) allowed %.0f s; aligned=%s tool=%s"
+		% [gap, fl.approach_speed_mps(), int(round(fl.propulsion_effectiveness() * 100.0)), align_budget,
+		fl.aligned, m.sim.get_arm_state(0)["tool_attached"]])
 	await _walk("ready")
 
 	m.evidence.report["actions"] = {"checked": checks_run, "disagreements": disagreements,

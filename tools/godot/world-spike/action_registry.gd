@@ -105,21 +105,31 @@ func _arm_name() -> String:
 	return FirstLoop.ARM_NAMES[fl.selected_arm]
 
 
+# Deploy and stow are one key. The simulation decides both what that key would do and whether it would be
+# refused, by running the real rule on a throwaway copy of the rig; these two only add which DIRECTION each
+# listed action means. The hand-written version here claimed "the arm is already moving" and refused, while
+# the same keypress was accepted and stowed the arm (--actionstest, 1 disagreement) -- the rig allows a
+# reversal mid-travel and the copy here did not know that.
 func _deploy_blocker() -> String:
-	var st := _arm()
-	if bool(st["deploying"]) or bool(st["stowing"]):
-		return "the %s arm is already moving" % _arm_name()
-	return "the %s arm is already deployed" % _arm_name() if bool(st["deployed"]) else ""
+	var plan: Dictionary = m.sim.arm_toggle_plan(fl.selected_arm)
+	var refusal: String = String(plan["refusal"])
+	if not refusal.is_empty():
+		return refusal
+	if bool(plan["deploying"]):
+		return ""
+	return "the %s arm is already %s" % [_arm_name(), "deploying" if bool(_arm()["deploying"]) else "deployed"]
 
 
 func _stow_blocker() -> String:
-	var st := _arm()
-	if bool(st["deploying"]) or bool(st["stowing"]):
-		return "the %s arm is already moving" % _arm_name()
-	if not bool(st["deployed"]):
-		return "the %s arm is already stowed" % _arm_name()
-	# The handler's own rule: a tool has to come off before the arm folds away.
-	return "detach the tool before stowing" if bool(st["tool_attached"]) else ""
+	var plan: Dictionary = m.sim.arm_toggle_plan(fl.selected_arm)
+	var refusal: String = String(plan["refusal"])
+	if not refusal.is_empty():
+		return refusal
+	if bool(plan["deploying"]):
+		return "the %s arm is already %s" % [_arm_name(), "stowing" if bool(_arm()["stowing"]) else "stowed"]
+	# The handler's own rule: a tool has to come off before the arm folds away. toggle_arm() returns false for
+	# this, which the handler reports in exactly these words.
+	return "detach the tool before stowing" if bool(_arm()["tool_attached"]) else ""
 
 
 func _attach_blocker() -> String:
@@ -174,16 +184,16 @@ func _mine_blocker() -> String:
 	var capacity: float = m.sim.get_storage_capacity_kg()
 	if used >= capacity:
 		return "storage full: %.1f / %.0f kg" % [used, capacity]
-	var ready := false
-	for arm in 2:
-		var st: Dictionary = m.sim.get_arm_state(arm)
-		if bool(st["deployed"]) and bool(st["tool_attached"]) and not bool(st["stowing"]):
-			ready = true
-	if not ready:
-		return "no arm is deployed with its tool attached"
-	if not fl.aligned:
-		return "the arm is not aligned with the target; approach with P first"
-	return ""
+	# Ask the simulation, never guess. This used to end with `if not fl.aligned: return "...approach with P
+	# first"`, a Godot-side proxy for a rule the core actually decides by tool-tip reach. The two disagreed:
+	# the registry told the player mining was blocked while the very same G keypress mined 5.0 kg at a tool gap
+	# of 0.46 m (--actionstest, 1 disagreement). evaluate_mine() runs the identical gate mine_deposit() runs and
+	# changes nothing, so the account the player reads and the rule the key obeys cannot drift apart.
+	var verdict: Dictionary = m.sim.evaluate_mine(String(d["id"]))
+	if bool(verdict["ready"]):
+		return ""
+	var why: String = String(verdict["reason"])
+	return why if not why.is_empty() else "the simulation will not accept extraction right now"
 
 
 func _sensor_power_blocker() -> String:

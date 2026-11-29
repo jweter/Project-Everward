@@ -28,7 +28,12 @@ struct ResourceDeposit {
 };
 
 struct MiningAttemptResult {
+    // Something was actually extracted. Only a real attempt ever sets this.
     bool accepted{false};
+    // Every gate passed, so an attempt made right now would be accepted. A dry run sets this and leaves
+    // accepted false; a real attempt sets both. This exists so callers can ASK the simulation whether mining
+    // is available instead of reimplementing its rules and drifting from them (#384).
+    bool ready{false};
     ManipulatorArmId arm{ManipulatorArmId::Port};
     double extracted_kg{0.0};
     double stored_material_kg{0.0};
@@ -115,12 +120,16 @@ public:
             whole_kilograms(deposit.remaining_kg) + " kg estimated extractable // MINING UNLOCKED";
     }
 
-    [[nodiscard]] MiningAttemptResult mine_once(
+    // Would mining be accepted right now, and if not, why? Runs every gate a real attempt runs and changes
+    // nothing. The interface quotes the reason this returns rather than reproducing these rules in engine
+    // script: a hand-written copy drifts, and the player is then told "blocked" by one authority while the
+    // other accepts the very same key (#384).
+    [[nodiscard]] MiningAttemptResult evaluate_mine(
         const std::string& body_id,
         const ManipulatorRig& rig,
         ProbeWorldPose probe_pose,
         double existing_storage_kg,
-        double storage_capacity_kg) {
+        double storage_capacity_kg) const {
         MiningAttemptResult result;
 
         auto it = deposits_.find(body_id);
@@ -128,7 +137,7 @@ public:
             result.detail = "target has no registered resource deposit";
             return result;
         }
-        DepositState& state = it->second;
+        const DepositState& state = it->second;
         result.remaining_deposit_kg = state.deposit.remaining_kg;
 
         if (!state.surveyed) {
@@ -198,16 +207,38 @@ public:
             result.detail = "mining tool geometry is penetrating the target; back out before extraction";
             return result;
         }
+        if (std::min({state.deposit.extraction_kg_per_cycle, state.deposit.remaining_kg, free_storage}) <= 0.0) {
+            result.detail = "no material could be extracted";
+            return result;
+        }
 
+        result.ready = true;
+        return result;
+    }
+
+    [[nodiscard]] MiningAttemptResult mine_once(
+        const std::string& body_id,
+        const ManipulatorRig& rig,
+        ProbeWorldPose probe_pose,
+        double existing_storage_kg,
+        double storage_capacity_kg) {
+        // Every refusal comes from the dry run, so the reason a player is shown before pressing the key is
+        // byte-identical to the reason they get after pressing it. They cannot disagree because there is only
+        // one copy of the rules.
+        MiningAttemptResult result = evaluate_mine(
+            body_id, rig, probe_pose, existing_storage_kg, storage_capacity_kg);
+        if (!result.ready) {
+            return result;
+        }
+
+        DepositState& state = deposits_.find(body_id)->second;
+        const double total_stored = existing_storage_kg + stored_material_kg_;
+        const double free_storage = std::max(0.0, storage_capacity_kg - total_stored);
         const double extracted = std::min({
             state.deposit.extraction_kg_per_cycle,
             state.deposit.remaining_kg,
             free_storage,
         });
-        if (extracted <= 0.0) {
-            result.detail = "no material could be extracted";
-            return result;
-        }
 
         state.deposit.remaining_kg -= extracted;
         stored_material_kg_ += extracted;

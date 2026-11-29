@@ -352,6 +352,35 @@ public:
     [[nodiscard]] std::string scan_target() const { return runtime_.snapshot().active_scan_target_id; }
 
     // Arms: 0 = port, 1 = starboard. One key toggles an arm; first_loop_controls decides the direction (G06).
+    // What pressing the arm key would do, and why it would be refused -- decided by running the identical
+    // code path on a COPY of the rig. A hand-written predicate beside the real rule drifts from it; this
+    // cannot, because it is the same rule. The copy is discarded, so nothing moves (#384).
+    struct ArmTogglePlan {
+        bool deploying{false};   // true: the key deploys. false: the key stows.
+        std::string refusal;     // empty when the key would be accepted.
+    };
+
+    [[nodiscard]] ArmTogglePlan arm_toggle_plan(int arm) const {
+        ArmTogglePlan plan;
+        const auto id = arm_id(arm);
+        if (!id) {
+            plan.refusal = "no such arm";
+            return plan;
+        }
+        try {
+            ManipulatorRig probe = rig_;
+            plan.deploying = arm_toggle_command(probe.arm(*id)) == ArmToggleCommand::Deploy;
+            if (plan.deploying) {
+                probe.begin_deploy(*id);
+            } else {
+                probe.begin_stow(*id);
+            }
+        } catch (const std::exception& e) {
+            plan.refusal = e.what();
+        }
+        return plan;
+    }
+
     bool toggle_arm(int arm) {
         const auto id = arm_id(arm);
         if (!id) return false;
@@ -542,6 +571,38 @@ public:
 
     // Mines a world deposit from the probe's real pose with whichever ready arm is closest. MiningSystem judges
     // survey, reach, storage and the deposit; a fresh one is built per attempt as in ProbeMiningBridge.
+    // Ask whether mining would be accepted right now, without doing it. Shares every rule with
+    // mine_deposit() because both come from the same MiningSystem gate, so the interface can never tell the
+    // player something the simulation will contradict a keypress later (#384).
+    [[nodiscard]] MineResult evaluate_mine(const std::string& target_id) const {
+        MineResult out;
+        const auto it = deposits_.find(target_id);
+        if (it == deposits_.end()) {
+            out.reason = "target has no registered resource deposit";
+            return out;
+        }
+        const WorldDeposit& d = it->second;
+        try {
+            MiningSystem mining;
+            ResourceDeposit current = d.deposit;
+            if (const auto body = find_body(target_id)) current.body.center_m = body->center_m;
+            mining.add_deposit(current);
+            if (d.surveyed) mining.mark_surveyed(target_id);
+            const auto& snap = runtime_.snapshot();
+            const auto r = mining.evaluate_mine(
+                target_id, rig_, ProbeWorldPose{snap.position_m, snap.attitude_degrees},
+                snap.storage_used_kg, snap.storage_capacity_kg);
+            out.accepted = r.ready;   // "would be accepted"; nothing was extracted
+            out.remaining_kg = r.remaining_deposit_kg;
+            out.tool_gap_m = r.tool_surface_gap_m;
+            out.arm = r.arm == ManipulatorArmId::Starboard ? 1 : 0;
+            out.reason = r.detail;
+        } catch (const std::exception& e) {
+            out.reason = std::string("rejected: ") + e.what();
+        }
+        return out;
+    }
+
     MineResult mine_deposit(const std::string& target_id) {
         MineResult out;
         const auto it = deposits_.find(target_id);
