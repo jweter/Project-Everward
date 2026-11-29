@@ -1,11 +1,17 @@
 #include "everward/simulation/compound_contact.hpp"
+#include "everward/simulation/core.hpp"
 
 #undef NDEBUG
 #include <cassert>
+#include <array>
 #include <cmath>
 #include <iostream>
 
 using everward::simulation::EulerAttitudeDegrees;
+using everward::simulation::SimulationCore;
+using everward::simulation::ProbeCollisionSphereSample;
+using everward::simulation::CompoundContactCandidate;
+using everward::simulation::sweep_compound_probe_sample_against_body;
 using everward::simulation::ProbeCompoundCollisionEnvelope;
 using everward::simulation::StaticSphereBody;
 using everward::simulation::Vector3d;
@@ -19,6 +25,57 @@ static bool nearly_equal(double a, double b, double eps = 1e-6) {
 
 int main() {
     const ProbeCompoundCollisionEnvelope envelope{};
+
+    // Issue #441: the contact envelope MUST use the same local->world
+    // attitude rotation as actual local-space thrust. Checking only yaw
+    // misses the opposite roll/pitch sign bug on asymmetric hardware.
+    {
+        const Vector3d off_axis{0.45, 2.10, -0.75};
+        const std::array<EulerAttitudeDegrees, 6> attitudes{{
+            {0.0, 0.0, 0.0},
+            {0.0, 0.0, 90.0},
+            {0.0, 90.0, 0.0},
+            {47.0, 23.0, -31.0},
+            {-75.0, -35.0, 66.0},
+            {130.0, 15.0, -110.0},
+        }};
+        for (const auto& attitude : attitudes) {
+            SimulationCore core;
+            core.adjust_attitude_degrees(attitude);
+            core.adjust_local_velocity_mps(off_axis);
+            const Vector3d world_thrust = core.snapshot().velocity_mps;
+            const Vector3d world_contact = rotate_local_contact_offset(off_axis, attitude);
+            assert(nearly_equal(world_thrust.x, world_contact.x, 1e-9));
+            assert(nearly_equal(world_thrust.y, world_contact.y, 1e-9));
+            assert(nearly_equal(world_thrust.z, world_contact.z, 1e-9));
+        }
+
+        // +90 roll sends local right DOWN in the established thrust/display
+        // frame; +90 pitch raises the nose. Do not silently flip the
+        // authoritative thruster convention to repair contact visuals.
+        const Vector3d rolled = rotate_local_contact_offset(
+            {0.0, 1.0, 0.0}, {0.0, 0.0, 90.0});
+        assert(nearly_equal(rolled.x, 0.0));
+        assert(nearly_equal(rolled.y, 0.0));
+        assert(nearly_equal(rolled.z, -1.0));
+        const Vector3d pitched = rotate_local_contact_offset(
+            {1.0, 0.0, 0.0}, {0.0, 90.0, 0.0});
+        assert(nearly_equal(pitched.x, 0.0));
+        assert(nearly_equal(pitched.z, 1.0));
+
+        // A right-hand antenna/arm offset must collide DOWNWARD when the
+        // probe rolls +90. Prior contact rotation put the sample ABOVE
+        // the hull and missed this physical obstacle entirely.
+        const ProbeCollisionSphereSample arm_segment{{0.0, 3.0, 0.0}, 0.5};
+        const StaticSphereBody target{"rolled-arm-contact", {0.0, 0.0, -3.0}, 0.75};
+        CompoundContactCandidate hit{};
+        const bool struck = sweep_compound_probe_sample_against_body(
+            {-5.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, {0.0, 0.0, 90.0},
+            arm_segment, 4, target, hit);
+        assert(struck);
+        assert(hit.hit && hit.sample_index == 4);
+        assert(nearly_equal(hit.sample_center_at_contact.z, -3.0, 1e-9));
+    }
 
     // Nose-first travel should hit with the forward hull sample rather than an
     // oversized center sphere. A body centered at x=20 with radius 2 should be
