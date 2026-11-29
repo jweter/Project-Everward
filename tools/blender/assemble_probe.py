@@ -130,23 +130,73 @@ def _palette_into_helpers(families: dict) -> list:
     return drift
 
 
-def _fan(canon: dict, tag: str, origin, yaw_deg: float, roll_deg: float, vanes: int = 11) -> None:
-    """One umbrella radiator: vanes swept from a hub, rolled out of plane so it reads from the side."""
+def _greeble(tag: str, z: float, length: float, radius: float, count: int = 9) -> None:
+    """Surface clutter around a module: tanks, conduit and boxes.
+
+    Not decoration. A bare cylinder carries no scale cues and reads as a toy whatever size it is, because
+    the eye judges how big a machine is from the small parts bolted to it.
+    """
+    for i in range(count):
+        ang = math.tau * i / count + 0.21 * (i % 3)
+        frac = 0.18 + 0.64 * ((i * 7) % count) / count
+        gz = z + length * frac
+        ox, oy = math.cos(ang) * radius, math.sin(ang) * radius
+        if i % 3 == 0:
+            eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), (0.20, 0.16, 0.26), "composite")
+        elif i % 3 == 1:
+            eb.rod("%s_tank_%02d" % (tag, i), g(ox * 1.04, oy * 1.04, gz - 0.22),
+                   g(ox * 1.04, oy * 1.04, gz + 0.22), 0.11, "blasted_panel", sides=8)
+        else:
+            eb.rod("%s_conduit_%02d" % (tag, i), g(ox * 1.01, oy * 1.01, gz - 0.45),
+                   g(ox * 1.01, oy * 1.01, gz + 0.45), 0.045, "bronze_accent", sides=6)
+
+
+def _unit(v):
+    n = math.sqrt(sum(c * c for c in v)) or 1.0
+    return tuple(c / n for c in v)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _fan(canon: dict, tag: str, origin, side: float, vanes: int = 22) -> None:
+    """One umbrella radiator: a half-cone of blades opening aft and outboard, tied by a rim.
+
+    Built in Blender's frame throughout. The first attempt took the game's yaw and roll in DEGREES and
+    applied them to Blender axes, but `origin` had already been through g() -- so the angles referred to
+    one frame and the arithmetic to another, and 205 degrees that rakes the fan AFT in the game raked it
+    forward here. Mixed frames do not announce themselves; they just quietly produce the wrong machine.
+    """
     length = canon["RADIATOR_LENGTH_M"]
     width = canon["RADIATOR_WIDTH_M"]
-    yaw = math.radians(yaw_deg)
-    roll = math.radians(roll_deg)
-    eb.disc("%s_hub" % tag, origin, 0.28, 0.18, "machined_alloy")
+    reach = length * 0.5
+
+    # Blender +Y is the game's +Z, which is aft. Heat rejection goes BEHIND the reactor, never in front
+    # of it, so the fan's axis leans aft and outboard with a little lift.
+    axis = _unit((0.46 * side, 0.86, 0.24))
+    u = _unit(_cross(axis, (0.0, 0.0, 1.0)))
+    v = _unit(_cross(axis, u))
+
+    eb.disc("%s_hub" % tag, origin, 0.34, 0.26, "machined_alloy")
+    half = math.radians(56.0)    # how wide the cone opens
+    arc = math.radians(215.0)    # an umbrella, not a full cone: open on the hull side
+    tips = []
     for i in range(vanes):
-        # Fanned across the sweep, then rolled: flat fans are broad from above and invisible from the side,
-        # which is how an earlier pass produced radiators you could not see in six of seven views.
-        spread = (i / max(1, vanes - 1) - 0.5) * math.radians(118.0)
-        a = yaw + spread
-        reach = length * 0.5
-        tip = (origin[0] + math.sin(a) * reach * math.cos(roll),
-               origin[1] + math.cos(a) * reach,
-               origin[2] + math.sin(roll) * reach * 0.42 + math.sin(spread) * 0.10)
-        eb.rod("%s_vane_%02d" % (tag, i), origin, tip, width * 0.016, "radiator_mesh", sides=4)
+        theta = -arc * 0.5 + arc * i / max(1, vanes - 1)
+        d = tuple(math.cos(half) * axis[k]
+                  + math.sin(half) * (math.cos(theta) * u[k] + math.sin(theta) * v[k])
+                  for k in range(3))
+        tip = tuple(origin[k] + d[k] * reach for k in range(3))
+        tips.append(tip)
+        # Blades only. eb.box is axis-aligned and cannot be turned to lie along a vane, so one box per
+        # vane scattered unrotated slabs through the fan and read as crumpled foil. Area comes from
+        # packing the blades densely instead, which is what the drawing shows anyway.
+        eb.rod("%s_vane_%02d" % (tag, i), origin, tip, width * 0.038, "radiator_mesh", sides=4)
+    # A rim tying the tips together: this is what makes the array read as one umbrella rather than as a
+    # scatter of unrelated spikes.
+    for i in range(len(tips) - 1):
+        eb.rod("%s_rim_%02d" % (tag, i), tips[i], tips[i + 1], width * 0.016, "machined_alloy", sides=4)
 
 
 def build(canon: dict | None = None) -> dict:
@@ -165,34 +215,53 @@ def build(canon: dict | None = None) -> dict:
         a = g(0.0, 0.0, z)
         b = g(0.0, 0.0, z + length)
         family = {"barrel": "ceramic_tile", "engine": "engine_metal"}.get(mod["kind"], "machined_alloy")
-        eb.rod(mod["name"], a, b, radius, family, sides=20)
         if mod["kind"] == "lattice":
-            # The open truss amidships. Drawn as rings and longerons rather than a solid tube, because the
-            # sheet's probe is visibly see-through here and a closed cylinder is what made the first
-            # attempt read as a smooth toy.
-            for ring in range(5):
-                rz = z + length * (ring + 0.5) / 5.0
-                eb.disc("%s_ring_%d" % (mod["name"], ring), g(0.0, 0.0, rz), radius * 0.98, 0.05,
+            # The open truss amidships: rings and longerons and NO skin. The first pass drew the solid
+            # hull here as well, which buried the structure inside a closed cylinder and made the whole
+            # probe read as one smooth tube. The sheet's probe is visibly see-through along this section.
+            for ring in range(6):
+                rz = z + length * (ring + 0.5) / 6.0
+                eb.disc("%s_ring_%d" % (mod["name"], ring), g(0.0, 0.0, rz), radius * 0.92, 0.07,
                         "machined_alloy")
-            for spar in range(6):
-                ang = math.tau * spar / 6.0
-                ox, oy = math.cos(ang) * radius * 0.92, math.sin(ang) * radius * 0.92
-                eb.rod("%s_spar_%d" % (mod["name"], spar), g(ox, oy, z), g(ox, oy, z + length), 0.045,
+            for spar in range(8):
+                ang = math.tau * spar / 8.0
+                ox, oy = math.cos(ang) * radius * 0.86, math.sin(ang) * radius * 0.86
+                nx = math.cos(ang + math.tau / 8.0) * radius * 0.86
+                ny = math.sin(ang + math.tau / 8.0) * radius * 0.86
+                eb.rod("%s_spar_%d" % (mod["name"], spar), g(ox, oy, z), g(ox, oy, z + length), 0.05,
                        "machined_alloy", sides=6)
+                # Diagonal bracing. Parallel rings alone read as a drum; a braced bay reads as a truss.
+                eb.rod("%s_brace_%d" % (mod["name"], spar), g(ox, oy, z + 0.10),
+                       g(nx, ny, z + length - 0.10), 0.028, "machined_alloy", sides=4)
+        else:
+            eb.rod(mod["name"], a, b, radius, family, sides=20)
+            _greeble(mod["name"], z, length, radius)
+        # A collar at every joint: the sheet's probe is a stack of segments, not a single extrusion.
+        eb.disc("%s_collar" % mod["name"], g(0.0, 0.0, z + length - overlap * 0.5), radius * 1.10, 0.16,
+                "steel_joint")
         z += length - overlap
 
     # Radio dish on its mast, above the computation core.
     dish_base = g(0.0, 1.05, nose + 3.4)
     eb.rod("dish_mast", dish_base, (dish_base[0], dish_base[1], dish_base[2] + 1.35), 0.055,
            "machined_alloy")
-    eb.disc("dish", (dish_base[0], dish_base[1], dish_base[2] + 1.40), canon["DISH_DIAMETER_M"] * 0.5,
-            0.10, "blasted_panel", sides=24)
+    # A stack of shrinking discs, so the dish is a paraboloid in silhouette rather than a coin on a stick.
+    dish_r = canon["DISH_DIAMETER_M"] * 0.5
+    # Enough rings that the steps disappear. Six read as a wedding cake, which is what a coarse stack of
+    # discs always does -- the silhouette has to be a curve, not a staircase.
+    rings = 18
+    for i in range(rings):
+        t = i / float(rings - 1)
+        eb.disc("dish_ring_%02d" % i, (dish_base[0], dish_base[1], dish_base[2] + 1.34 + t * 0.46),
+                dish_r * math.sqrt(max(0.0, 1.0 - t)) , 0.028, "blasted_panel", sides=28)
+    eb.rod("dish_feed", (dish_base[0], dish_base[1], dish_base[2] + 1.40),
+           (dish_base[0], dish_base[1], dish_base[2] + 2.05), 0.035, "bronze_accent", sides=6)
 
     # The two umbrella radiators, rear-mounted and swept BACKWARD, standing where the collision envelope's
     # radiator samples sit in types.hpp so the picture and the physics describe one machine.
     rad_z = 3.30
-    _fan(canon, "radiator_port", g(-1.20, -0.10, rad_z), 205.0, 48.0)
-    _fan(canon, "radiator_starboard", g(1.20, -0.10, rad_z), -25.0, -48.0)
+    _fan(canon, "radiator_port", g(-1.20, -0.10, rad_z), -1.0)
+    _fan(canon, "radiator_starboard", g(1.20, -0.10, rad_z), 1.0)
 
     # Manipulator stations and the long particle sensor boom.
     arm_z = nose + 2.9
