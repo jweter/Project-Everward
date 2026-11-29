@@ -69,13 +69,17 @@ struct ProbeCollisionSphereSample {
 };
 
 struct ProbeCompoundCollisionEnvelope {
-    static constexpr std::size_t SampleCount = 10;
+    static constexpr std::size_t SampleCount = 12;
 
     // Where the deployable arrays ride, and which two samples represent them.
     static constexpr double kArrayStationM = -0.94;   // centre of the instrument payload truss
     static constexpr double kArrayOffsetM = 2.35;     // 2.35 + 1.00 radius = the sheet's 6.70 m height
     static constexpr std::size_t kArraySampleA = 3;
     static constexpr std::size_t kArraySampleB = 4;
+    // Fixed, hull-bonded thermal radiators are distinct from solar collectors.
+    // Keep their coarse collision spheres static while the solar motors move.
+    static constexpr std::size_t kThermalRadiatorPortSample = 10;
+    static constexpr std::size_t kThermalRadiatorStarboardSample = 11;
 
     std::array<ProbeCollisionSphereSample, SampleCount> samples{{
         // Forward optics and computation section; 6.55 + 1.35 puts the nose at 7.90 m.
@@ -90,10 +94,9 @@ struct ProbeCompoundCollisionEnvelope {
         // ASSEMBLIES (x2) ... (TOP AND BOTTOM)" and key design note 2, which mounts them to the central
         // truss.
         //
-        // They used to sit port and starboard, which was wrong twice over: the wrong axis, and fixed at
-        // all. A probe whose arrays turn cannot be described by a fixed pair -- rotate them a quarter
-        // turn and the envelope guards empty space while the arrays clip through whatever is beside the
-        // probe.
+        // The former port/starboard sphere samples now represent fixed THERMAL radiator hardware at
+        // separate indices below; they must not be repurposed as moving solar panels. A probe whose
+        // solar collectors turn needs their collision samples to turn too.
         //
         // Station -0.94 m is the centre of the instrument payload truss in this frame (simulation +x is
         // the game's -z). 2.35 + 1.00 gives the sheet's 6.70 m maximum height, which IS the array span.
@@ -108,6 +111,15 @@ struct ProbeCompoundCollisionEnvelope {
         {{4.40, 0.0, 0.0}, 0.90},
         {{-2.20, 0.0, 0.0}, 1.35},
         {{-4.40, 0.0, 0.0}, 1.35},
+        // The Gen-1 THERMAL radiator fans stay fixed on port and starboard
+        // faces, separate from the dorsal/ventral SOLAR collectors. Restore
+        // their original collision protection instead of repurposing those
+        // spheres for moving solar panels. `_sim_to_godot(x,y,z)=(y,z,-x)`
+        // maps these to Godot (-1.20,0,3.30) and (+1.20,0,3.30), within
+        // 0.10 m of the fallback fan pivots in probe_mark1.gd. These are
+        // coarse hub spheres, not a final swept collision mesh for fan fins.
+        {{-3.30, -1.20, 0.0}, 1.00},
+        {{-3.30, 1.20, 0.0}, 1.00},
     }};
 
     // Put the array samples where the arrays actually are.
