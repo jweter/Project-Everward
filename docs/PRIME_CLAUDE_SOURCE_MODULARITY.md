@@ -1,0 +1,55 @@
+# Claude Prime source → replaceable hardware and independent solar tracking
+
+**Status:** Implementation candidate, not owner visual approval or finished gameplay integration.
+**Source:** `assets/prime_gen1/source/probe001cl.blend` — Claude's owner-selected original file, preserved without edits. SHA-256 `260f0a348e41ec2cc71393c2b8bc0b37c664a05db108c70ab36b92a16f9651fa`.
+**Design baseline:** [Prime Probe acceptance](PRIME_PROBE_ACCEPTANCE.md). This is not a NASA/JPL-affiliated asset.
+
+## Invariants
+
+1. **Everything is replaceable and upgradeable**, from whole axial modules to panels, clamps, joints, actuators, optics, antenna elements, cooling/solar segments, fittings and individual mesh hardware. A material-only batch must never destroy a replacement boundary.
+2. Every source mesh receives a stable identity `prime/<module>/<source_mesh>` and a stable `socket_component_<hash>` with a child `component_<hash>` and its original mesh. That is a real, selectable Blender / glTF object hierarchy, not a list of proposed future parts.
+3. Solar arrays are **separately replaceable appendages** with `socket_tracking_axis`, `solar_tracker_roll` and motor hardware slots. Their pivots lie on the central longitudinal probe axis, rather than at a detached fan tip. Tracking **rotates the array around the probe** to face a star; it never applies thrust or changes the probe's attitude. Propulsion and attitude remain governed by thrusters.
+4. Powered tracking is rate-limited; a jammed or unpowered motor stays at its last angle. Solar generation remains `irradiance × area × efficiency × integrity × incidence × (1 - occlusion)`. The one-axis roll has a real singularity when the star lies on the body axis; a later upgraded tilt gimbal could solve that without steering the ship.
+5. The source itself has **635 meshes** in 16 exportable categories (six axial modules, engine, dish, two fans, four primary arms, optional sample arm, sensor boom). The sample arm is **optional**, not an automatic fifth primary manipulator. The baseline contains no named component sockets or arm rig; the derived candidate adds hardware slots but does not invent articulated joint kinematics.
+6. Every upgrade must retain a stable slot identity and verified mating transform. Changes to source mesh names, IDs, counts or material interfaces must be treated as explicit migrations, not silently reconciled.
+
+## Non-destructive exporter
+
+Run Blender 4.5.17 LTS with a **new output directory** for each module. The source checksum and exact expected mesh count are enforced; no source or shipping Godot assets are overwritten:
+
+```powershell
+$blender = 'C:\IronGod\Tools\blender-4.5.17-windows-x64\blender.exe'
+$source = 'assets/prime_gen1/source/probe001cl.blend'
+& $blender --background --factory-startup --threads 1 --python-exit-code 1 `
+  $source --python tools/blender/claude_prime_parts.py -- `
+  --part radiator_dorsal --output 'C:/IronGod/TestTemp/prime-solar-dorsal-candidate'
+```
+
+The result is an editable `.blend`, an importable `.glb`, `metadata.json` and `components.json`. The exported glTF carries `prime_<module>`, component sockets and (for either fan) `solar_tracker_roll`. Nodes under the roll joint follow the motor without changing the hull. Each leaf source mesh remains in the scene, so source fidelity can be compared.
+
+The game loader's `ProbeParts.sockets_of` converts even **nested** mount/socket transforms back into part-local coordinates. A component mounted under a rotating fan will therefore have an accurate world transform when the parent joint moves.
+
+## Physics separation
+
+**The authoritative C++ solar tracker is being developed separately in [PR #488](https://github.com/jweter/Project-Everward/pull/488)** by Claude Code. This Blender-source PR intentionally does **not** duplicate or replace the core solar physics. Claude's simulation tracks a gimbal around the **simulation-local +X** hull axis; the Blender-to-Godot candidate uses a motor named `solar_tracker_roll` around its **Godot-local longitudinal Z** axis. The integration must explicitly map these coordinate systems and rotation signs before feeding C++ tracker state into visual motor orientation. Nothing here provides thrust, torque or a spacecraft attitude command.
+
+**Not yet coupled:** Godot scene animation driven from the core's live sun direction and gimbal state, motor electrical draw, persistence of motor angles/damage, shadow/occlusion and dynamic collision envelopes. A mechanically moving imported GLB is **not** proof that the runtime's energy generation follows it. A real longitudinal solar bearing cannot face a star located directly on the roll axis; a second articulation would be an independent upgrade.
+
+## Verified evidence versus remaining gates
+
+- **Verified on Azathoth, 2026-11-29:** original Blender source copied with identical SHA-256; 635 source meshes classified into 16 candidate groups; Python catalog tests; original source headless render; independent Blender GLB reimports, Godot nested socket tests and an **actual imported solar-fan GLB** whose rotor moved 19 component mounts without moving the hull. Solar C++ testing belongs to separate PR #488.
+- **Separate checks before production:** compare world geometry and materials against the original, validate no rendering regressions, reconcile the original reference's radiator-versus-solar terminology, define safe rotation clearance and collision envelopes, validate physical motor power draw and permanent damage/repair, replace/upgrade through Fix_It and save/reload, and prove actual `modelled` entries in the Godot parts manifest. Do not stage these unapproved preview assets directly into `world-spike/parts/`.
+- **Known geometric conflicts:** the original Claude assembled mesh measures roughly 7.646 m × 21.25 m × 6.809 m along Blender X/Y/Z; the exploded reference labels 15.80 m nominal assembled length. This PR preserves Claude's original source proportions rather than silently shortening or stretching it.
+- **Tracking geometry:** current arrays each have a single independent longitudinal roll axis. A second degree of freedom or spaceflight-stabilized gimbal will need its own physical joint, space envelope and energy cost if later introduced.
+- **Original geometry exception:** Claude's `dish_ring_00` is a zero-face mesh. Its **replacement socket remains**, but the GLB importer legitimately exposes **26 renderable dish meshes for 27 source objects**. This exception is recorded in `metadata.json` as `source_non_renderable_meshes`, never silently counted as renderable geometry.
+
+## Tests
+
+```powershell
+python tools/blender/test_claude_prime_parts.py -v
+# Solar tracking physics is maintained in PR #488; do not duplicate its solver.
+# Godot editor:
+godot --headless --path tools/godot/world-spike --script res://test_component_sockets.gd
+```
+
+Shipping a large module, a solar fan, or a single actuator should all use the same replaceable-component model; this source-level contract is the foundation, not a claim that gameplay replacement is complete.

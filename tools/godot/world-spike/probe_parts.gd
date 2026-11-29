@@ -106,7 +106,11 @@ static func sockets_of(part: Node3D) -> Dictionary:
 			continue
 		var n: String = String(node.name)
 		if n.begins_with("socket_") and node is Node3D:
-			found[n.substr(7)] = (node as Node3D).position
+			# Blender's nested modular hierarchy is root -> tracking rotor ->
+			# replaceable-slot -> component -> mesh. A socket's own .position
+			# is only its PARENT-local offset, not its mating point relative
+			# to the probe part. Return consistent PART-local coordinates.
+			found[n.substr(7)] = part.to_local((node as Node3D).global_position)
 	return found
 
 

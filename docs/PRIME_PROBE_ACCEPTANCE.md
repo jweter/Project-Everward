@@ -3,6 +3,8 @@
 **Status:** Working design/acceptance contract; **not** a release certificate or approved production art.
 **Reference baseline:** 2026-11-29 user-supplied *Deep Space Research Probe — Exploded View*, Configuration A (Science / Research).
 **Canonical implementation:** [Project Everward](https://github.com/jweter/Project-Everward), Godot presentation plus engine-independent simulation.
+
+**Claude 3D source and hardware-level modularity:** [owner-selected Blender source conversion and independent solar tracking](PRIME_CLAUDE_SOURCE_MODULARITY.md). It adds stable replacement slots below each major module and two independently rotating solar fan pivots; it does **not** certify finished in-game power/repair integration.
 **Existing pipeline:** [Blender README](../tools/blender/README_PIPELINE.md) and [probe import contract](PROBE_MODEL_IMPORT.md).
 
 ## Reference ownership and interpretation
