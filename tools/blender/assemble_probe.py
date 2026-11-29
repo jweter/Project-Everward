@@ -113,6 +113,16 @@ def g(gx: float, gy: float, gz: float):
     return (gx, gz, gy)
 
 
+def g_size(sx: float, sy: float, sz: float):
+    """Convert a Godot X/Y/Z box extent into Blender X/Y/Z axes.
+
+    eb.box() takes Blender-local dimensions; placing its centre with g()
+    without also permuting its size silently exchanges longitudinal and
+    transverse extents, creating overlapping fins rather than corrugation.
+    """
+    return (sx, sz, sy)
+
+
 def _palette_into_helpers(families: dict) -> list:
     """Point everward_build's materials at the game's palette, and report any that disagreed.
 
@@ -152,10 +162,10 @@ def _greeble_box(tag: str, z: float, length: float, half: float, count: int = 22
         for name, (fx, fy) in faces:
             if fx != 0.0:
                 eb.box("%s_seam_%s_%d" % (tag, name, k), g(fx * half * 1.01, 0.0, sz),
-                       (0.03, half * 2.0, 0.05), "blasted_panel")
+                       g_size(0.03, half * 2.0, 0.05), "blasted_panel")
             else:
                 eb.box("%s_seam_%s_%d" % (tag, name, k), g(0.0, fy * half * 1.01, sz),
-                       (half * 2.0, 0.03, 0.05), "blasted_panel")
+                       g_size(half * 2.0, 0.03, 0.05), "blasted_panel")
 
     for i in range(count):
         name, (fx, fy) = faces[i % len(faces)]
@@ -171,9 +181,9 @@ def _greeble_box(tag: str, z: float, length: float, half: float, count: int = 22
             pipe_a, pipe_b = g(across, fy * half * 1.03, gz - 0.30), g(across, fy * half * 1.03, gz + 0.30)
         kind = i % 4
         if kind == 0:
-            eb.box("%s_hatch_%02d" % (tag, i), at, (0.24, 0.24, 0.05), "machined_alloy")
+            eb.box("%s_hatch_%02d" % (tag, i), at, g_size(0.24, 0.24, 0.05), "machined_alloy")
         elif kind == 1:
-            eb.box("%s_box_%02d" % (tag, i), at, (0.18, 0.15, 0.22), "composite")
+            eb.box("%s_box_%02d" % (tag, i), at, g_size(0.18, 0.15, 0.22), "composite")
         elif kind == 2:
             eb.rod("%s_pipe_%02d" % (tag, i), pipe_a, pipe_b, 0.04, "bronze_accent", sides=6)
         else:
@@ -217,7 +227,7 @@ def _frame_box(tag: str, z: float, length: float, half: float, family: str,
     # The equipment inside the frame, inset so the frame reads as a frame.
     core = half * 0.70
     eb.box("%s_core" % tag, g(0.0, 0.0, z + length * 0.5),
-           (core * 2.0, core * 2.0, length * 0.94), family)
+           g_size(core * 2.0, core * 2.0, length * 0.94), family)
     _greeble_box("%s_core" % tag, z, length, core)
 
 
@@ -241,13 +251,13 @@ def _radiator_faces(tag: str, z: float, length: float, radius: float, fins: int 
         # copper plating bolted to the hull. The eye needs the fine corrugation to carry the colour,
         # because that is the surface actually doing the radiating.
         eb.box("%s_radiator_%s" % (tag, "port" if side < 0 else "stbd"),
-               g(x, 0.0, z + length * 0.5), (0.04, radius * 1.5, length * 0.82), "ceramic_tile")
+               g(x, 0.0, z + length * 0.5), g_size(0.04, radius * 1.5, length * 0.82), "ceramic_tile")
         # Fins. Fine, closely spaced, and the reason a radiator reads as a radiator rather than a plate:
         # the area that does the work is in the corrugation, not the backing.
         for i in range(fins):
             fz = z + length * (0.12 + 0.76 * i / max(1, fins - 1))
             eb.box("%s_fin_%s_%02d" % (tag, "port" if side < 0 else "stbd", i),
-                   g(side * radius * 1.075, 0.0, fz), (0.11, radius * 1.42, 0.045), "radiator_mesh")
+                   g(side * radius * 1.075, 0.0, fz), g_size(0.11, radius * 1.42, 0.045), "radiator_mesh")
         # Header pipes top and bottom of the panel: fluid in one end, out the other.
         for end in (-1.0, 1.0):
             eb.rod("%s_header_%s_%d" % (tag, "port" if side < 0 else "stbd", int(end)),
@@ -284,7 +294,7 @@ def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) 
         ox, oy = math.cos(ang) * radius, math.sin(ang) * radius
         kind = i % 5
         if kind == 0:
-            eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), (0.20, 0.16, 0.26), "composite")
+            eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), g_size(0.20, 0.16, 0.26), "composite")
         elif kind == 1:
             eb.rod("%s_tank_%02d" % (tag, i), g(ox * 1.04, oy * 1.04, gz - 0.22),
                    g(ox * 1.04, oy * 1.04, gz + 0.22), 0.11, "blasted_panel", sides=8)
@@ -293,7 +303,7 @@ def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) 
                    g(ox * 1.01, oy * 1.01, gz + 0.42), 0.042, "bronze_accent", sides=6)
         elif kind == 3:
             # A hatch: shallow and flush, small enough that an axis-aligned box sits fine on the curve.
-            eb.box("%s_hatch_%02d" % (tag, i), g(ox * 1.012, oy * 1.012, gz), (0.26, 0.26, 0.05),
+            eb.box("%s_hatch_%02d" % (tag, i), g(ox * 1.012, oy * 1.012, gz), g_size(0.26, 0.26, 0.05),
                    "machined_alloy")
         else:
             eb.sphere("%s_boss_%02d" % (tag, i), g(ox * 1.03, oy * 1.03, gz), 0.075, "steel_joint")
