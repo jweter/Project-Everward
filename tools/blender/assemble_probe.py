@@ -161,67 +161,91 @@ def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def _fan(canon: dict, tag: str, origin, outward, vanes: int = 26) -> None:
-    """One petalled radiator: a fan of blades opening away from the hull and raked aft, with a ribbed rim.
+def _mesh_from(name: str, verts: list, faces: list, family: str):
+    """Build one object from explicit geometry, with a sheet-07 material on it.
 
-    `outward` is the radial direction in BLENDER space (no aft component; the aft lean is added here).
-    That lets a fan sit at any station around the hull rather than only port and starboard.
+    everward_build's helpers cover rods, discs, boxes and spheres, and none of those can make an
+    arbitrarily oriented flat quad: eb.box is axis-aligned. That limitation is what forced the solar
+    wings to be built from spokes, and spokes with gaps between them are a hand fan, not a sail.
+    """
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.validate()
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(eb.material(family))
+    return obj
 
-    Built in Blender's frame throughout. The first attempt took the game's yaw and roll in DEGREES and
-    applied them to Blender axes, but `origin` had already been through g() -- so the angles referred to
-    one frame and the arithmetic to another, and 205 degrees that rakes the fan AFT in the game raked it
-    forward here. Mixed frames do not announce themselves; they just quietly produce the wrong machine.
+
+def _solar_wing(canon: dict, tag: str, origin, outward, rows: int = 4, cols: int = 14) -> None:
+    """One solar wing: a flat panelled sail on a boom, not a bladed fan.
+
+    Owner direction: "less of a Chinese air fan, more like a solar sail". The difference is continuous
+    SURFACE versus radiating spokes. This lays a grid of flat cells over a sector, each cell its own quad
+    with a hairline gap, which is what gives a sail its panelled read instead of a spoked one.
+
+    The sail is FLAT, lying in the plane that contains its own radial direction and the body axis. That
+    is also what explains the dimension sheet: the port and starboard wings lie in the horizontal plane,
+    so they are broad from above and edge-on from the side, while the dorsal and ventral pair are the
+    other way round. A fan standing proud in BOTH views can only be four wings in a cross.
+
+    `outward` is the radial direction in BLENDER space; the aft rake is added here.
     """
     length = canon["RADIATOR_LENGTH_M"]
     width = canon["RADIATOR_WIDTH_M"]
     out = _unit(outward)
 
-    # The sheet gives the radiator TWO dimensions, 4.90 m long and 4.40 m across, and they are not the
-    # same axis: length runs along the body, across runs radially. Treating 4.90 m as a radius made a
-    # circular fan that blew the 6.70 m height envelope by a metre. So the reach is anisotropic -- aft
-    # from the half-length, radial from rather less than the half-width, since the root already stands
-    # 1.4 m off the centreline and the envelope is a ceiling on the total.
+    # The sheet gives two dimensions, 4.90 m long and 4.40 m across, on DIFFERENT axes: length runs along
+    # the body, across runs radially. Treating 4.90 m as a radius made a circular fan that blew the
+    # 6.70 m height envelope by a metre, so the reach is anisotropic.
     aft_reach = length * 0.5
     radial_reach = width * 0.44
 
-    # Blender +Y is the game's +Z, which is aft. Heat rejection goes BEHIND the reactor, never in front
-    # of it, so every fan leans aft as well as outboard.
-    axis = _unit((out[0] * 0.78, 0.62, out[2] * 0.78))
-    helper = (0.0, 1.0, 0.0) if abs(axis[1]) < 0.9 else (1.0, 0.0, 0.0)
-    u = _unit(_cross(axis, helper))
-    v = _unit(_cross(axis, u))
+    # In-plane basis. Blender +Y is the game's +Z, which is aft, so the sail's bisector leans aft as well
+    # as outboard and the wing sweeps back rather than standing square to the hull.
+    bisector = _unit((out[0] * 0.78, 0.62, out[2] * 0.78))
+    normal = _unit(_cross(out, (0.0, 1.0, 0.0)))
+    across = _unit(_cross(normal, bisector))
 
-    # The boom carrying the fan clear of the hull, as the sheet shows: the petals do not sprout from the
-    # skin, they stand off on a short arm with a hinge drum at the root.
     root = tuple(origin[k] + out[k] * 0.35 for k in range(3))
     eb.rod("%s_boom" % tag, origin, root, 0.11, "machined_alloy", sides=8)
     eb.disc("%s_hub" % tag, root, 0.30, 0.30, "steel_joint")
 
-    half = math.radians(52.0)    # how wide the fan opens; set by the 6.70 m height envelope
-    arc = math.radians(188.0)    # a fan, not a cone: closed on the hull side
-    tips = []
-    for i in range(vanes):
-        theta = -arc * 0.5 + arc * i / max(1, vanes - 1)
-        d = tuple(math.cos(half) * axis[k]
-                  + math.sin(half) * (math.cos(theta) * u[k] + math.sin(theta) * v[k])
-                  for k in range(3))
-        # Blender Y is aft, X and Z are radial: stretch them separately so the petal is long along the
-        # body and shorter across it, which is what the two dimensions on the sheet describe.
-        tip = (root[0] + d[0] * radial_reach,
-               root[1] + d[1] * aft_reach,
-               root[2] + d[2] * radial_reach)
-        tips.append(tip)
-        # Blades only. eb.box is axis-aligned and cannot be turned to lie along a vane, so one box per
-        # vane scattered unrotated slabs through the fan and read as crumpled foil. Area comes from
-        # packing the blades densely instead, which is what the drawing shows anyway.
-        eb.rod("%s_vane_%02d" % (tag, i), root, tip, width * 0.030, "radiator_mesh", sides=4)
-    # Rim and a mid-span rib. The sheet's radiators are panelled, not spoked: the chords across the blades
-    # are what close the silhouette into one petalled surface.
-    for i in range(len(tips) - 1):
-        eb.rod("%s_rim_%02d" % (tag, i), tips[i], tips[i + 1], width * 0.018, "machined_alloy", sides=4)
-        m0 = tuple(root[k] + (tips[i][k] - root[k]) * 0.55 for k in range(3))
-        m1 = tuple(root[k] + (tips[i + 1][k] - root[k]) * 0.55 for k in range(3))
-        eb.rod("%s_rib_%02d" % (tag, i), m0, m1, width * 0.013, "radiator_mesh", sides=4)
+    arc = math.radians(168.0)
+    inner = 0.17            # fraction of reach where the panelled area starts, clear of the hub
+
+    def point(rho: float, phi: float):
+        d = tuple(math.cos(phi) * bisector[k] + math.sin(phi) * across[k] for k in range(3))
+        # X and Z are radial, Y is aft: stretch them separately so the wing is long along the body and
+        # shorter across it, as the two sheet dimensions describe.
+        return (root[0] + d[0] * rho * radial_reach,
+                root[1] + d[1] * rho * aft_reach,
+                root[2] + d[2] * rho * radial_reach)
+
+    verts: list = []
+    faces: list = []
+    gap_r = 0.012           # hairline gaps, so the cells read as separate panels rather than one slab
+    gap_a = math.radians(0.9)
+    for r in range(rows):
+        r0 = inner + (1.0 - inner) * r / rows + gap_r
+        r1 = inner + (1.0 - inner) * (r + 1) / rows - gap_r
+        for c in range(cols):
+            a0 = -arc * 0.5 + arc * c / cols + gap_a
+            a1 = -arc * 0.5 + arc * (c + 1) / cols - gap_a
+            base = len(verts)
+            verts.extend([point(r0, a0), point(r1, a0), point(r1, a1), point(r0, a1)])
+            faces.append((base, base + 1, base + 2, base + 3))
+    _mesh_from("%s_sail" % tag, verts, faces, "composite")
+
+    # A spar along each edge and a rim across the tips: the frame the sail is stretched on. Without it
+    # the panels float with nothing holding them, which is the other half of why spokes looked wrong.
+    for phi in (-arc * 0.5, arc * 0.5):
+        eb.rod("%s_spar_%d" % (tag, int(math.degrees(phi))), root, point(1.0, phi), width * 0.016,
+               "machined_alloy", sides=4)
+    rim = [point(1.0, -arc * 0.5 + arc * c / cols) for c in range(cols + 1)]
+    for i in range(len(rim) - 1):
+        eb.rod("%s_rim_%02d" % (tag, i), rim[i], rim[i + 1], width * 0.012, "machined_alloy", sides=4)
 
 
 def _manipulator(canon: dict, tag: str, station_ang: float, arm_z: float, hull_r: float,
@@ -339,20 +363,23 @@ def build(canon: dict | None = None) -> dict:
         eb.rod("dish_rib_%d" % i, rim, (dish_base[0], dish_base[1], vertex_z - 0.04), 0.020,
                "machined_alloy", sides=4)
 
-    # Radiators. The sheet shows a petalled fan standing proud of the hull in BOTH the side and the top
-    # view, which only works if there are four of them in a cross -- two mounted laterally would appear
-    # edge-on from above and vanish. Drawn as four here to match the drawing.
+    # Solar wings, four in a cross -- owner confirmed both the count and that these read as sails rather
+    # than fans. Each is flat and lies in the plane containing its own radial direction and the body
+    # axis, which is also what explains the sheet: the port and starboard pair are broad from above and
+    # edge-on from the side, the dorsal and ventral pair the other way round. A wing standing proud in
+    # BOTH views can only be four of them.
     #
-    # NOTE, and this is a question for the owner, not something a reference assembly should decide: the
-    # game builds TWO, and the collision envelope in types.hpp carries two radiator spheres at +/-1.20
-    # spanning the 4.40 m width. So the sheet and the simulation disagree about how many radiators this
-    # probe has. Changing that is a gameplay and collision decision.
+    # NAMING, worth flagging: the canon constants are RADIATOR_LENGTH_M and RADIATOR_WIDTH_M, and
+    # probe_parts.gd lists both radiator_fan and solar_array as parts. The dimensions used here are the
+    # radiator ones because they are the only figures the sheet gives for this structure. Whether these
+    # four are solar wings, radiators, or solar wings that an upgrade replaces with radiators is a
+    # gameplay question, not one a reference assembly should answer by picking a name.
     rad_z = 3.30
-    for tag, gx, gy, out in (("radiator_port", -1.05, 0.0, (-1.0, 0.0, 0.0)),
-                             ("radiator_starboard", 1.05, 0.0, (1.0, 0.0, 0.0)),
-                             ("radiator_dorsal", 0.0, 1.05, (0.0, 0.0, 1.0)),
-                             ("radiator_ventral", 0.0, -1.05, (0.0, 0.0, -1.0))):
-        _fan(canon, tag, g(gx, gy, rad_z), out)
+    for tag, gx, gy, out in (("solar_wing_port", -1.05, 0.0, (-1.0, 0.0, 0.0)),
+                             ("solar_wing_starboard", 1.05, 0.0, (1.0, 0.0, 0.0)),
+                             ("solar_wing_dorsal", 0.0, 1.05, (0.0, 0.0, 1.0)),
+                             ("solar_wing_ventral", 0.0, -1.05, (0.0, 0.0, -1.0))):
+        _solar_wing(canon, tag, g(gx, gy, rad_z), out)
 
     # Four manipulators clustered forward and splayed ahead of the nose -- the spider silhouette in the
     # sheet's front view -- plus the shorter sample acquisition arm beneath them.
