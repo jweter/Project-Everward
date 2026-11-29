@@ -65,9 +65,16 @@ them, and switching one on is a spending decision, not a technical one.
 
 ## Turning it on
 
-**1. Enable the addon.** Launch Blender, `Edit > Preferences > Add-ons`, search `BlenderMCP`, tick it.
-Then in the 3D viewport press `N` for the sidebar, open the **BlenderMCP** tab, leave every external
-service unticked, and press **Connect to MCP server**. It listens on `localhost:9876`.
+**1. Enable the addon.** Launch Blender, `Edit > Preferences > Add-ons`, search **`MCP`**, tick
+**MCP for Blender**. Then in the 3D viewport press `N` for the sidebar, open the **MCP for Blender** tab,
+leave every external service unticked, and press **Connect to MCP server**. It listens on `localhost:9876`.
+
+The addon registers itself as **"MCP for Blender"** (category Interface) — *not* "BlenderMCP", which is the
+project's old name and still the name of the PyPI shim. Searching for `BlenderMCP` in Preferences finds
+nothing and looks exactly like a failed install. Search `MCP`.
+
+If Blender was open when the file was placed it will not be listed yet: restart Blender, or use the dropdown
+at the top of the Add-ons panel and press **Refresh**.
 
 **2. The server is already registered** — this was run on 2026-11-29:
 
