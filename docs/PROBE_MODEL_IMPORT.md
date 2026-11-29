@@ -1,5 +1,7 @@
 # Importing probe models
 
+> **2026-11-29 update:** This page records the original procedural-to-GLB import contract and includes historical statements about the asset backlog. For the current Prime Probe A visual specification, **four** manipulator assemblies, **two** dorsal/ventral radiator assemblies, dimensional conflicts, and release gates, see [Prime Probe engineering acceptance](PRIME_PROBE_ACCEPTANCE.md). Check current PRs and Godot manifests before interpreting older statements such as "There is no file today" or "the probe places two" arms as live facts. The owner-supplied reference image stays outside this public repository.
+
 Owner question, 2026-11-28: *"What types of file is the probe 3d object? I hope it can be modular so we can
 upgrade and build new bits and replace bits easy."*
 
