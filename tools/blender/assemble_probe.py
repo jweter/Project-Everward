@@ -113,6 +113,16 @@ def g(gx: float, gy: float, gz: float):
     return (gx, gz, gy)
 
 
+def g_size(sx: float, sy: float, sz: float):
+    """Convert a Godot X/Y/Z box extent into Blender X/Y/Z axes.
+
+    eb.box() takes Blender-local dimensions; placing its centre with g()
+    without also permuting its size silently exchanges longitudinal and
+    transverse extents, creating overlapping fins rather than corrugation.
+    """
+    return (sx, sz, sy)
+
+
 def _palette_into_helpers(families: dict) -> list:
     """Point everward_build's materials at the game's palette, and report any that disagreed.
 
@@ -129,6 +139,130 @@ def _palette_into_helpers(families: dict) -> list:
                 drift.append("%s albedo %s in the generators, %s in the game" % (name, was, now))
         eb.FAMILIES[name] = spec
     return drift
+
+
+def _greeble_box(tag: str, z: float, length: float, half: float, count: int = 22) -> None:
+    """Surface detail for a BOXY module.
+
+    _greeble() places fittings round a circle of radius r. On a cylinder every one of those lands on the
+    skin; on a box only four of them do and the rest are buried inside the faces, which is why the boxy
+    modules came out bare. A flat face needs its clutter placed IN THE PLANE of that face.
+
+    The dorsal and ventral faces get the most, because port and starboard carry the radiators.
+    """
+    faces = (
+        ("port", (-1.0, 0.0)),
+        ("stbd", (1.0, 0.0)),
+        ("top", (0.0, 1.0)),
+        ("bot", (0.0, -1.0)),
+    )
+    # Seams run round the box as four straight members rather than a hoop.
+    for k in range(2):
+        sz = z + length * (k + 1) / 3.0
+        for name, (fx, fy) in faces:
+            if fx != 0.0:
+                eb.box("%s_seam_%s_%d" % (tag, name, k), g(fx * half * 1.01, 0.0, sz),
+                       g_size(0.03, half * 2.0, 0.05), "blasted_panel")
+            else:
+                eb.box("%s_seam_%s_%d" % (tag, name, k), g(0.0, fy * half * 1.01, sz),
+                       g_size(half * 2.0, 0.03, 0.05), "blasted_panel")
+
+    for i in range(count):
+        name, (fx, fy) = faces[i % len(faces)]
+        # Position across the face, and along the module.
+        across = (-0.55 + 1.10 * (((i * 5) % 7) / 6.0)) * half
+        frac = 0.12 + 0.76 * (((i * 3) % count) / count)
+        gz = z + length * frac
+        if fx != 0.0:
+            at = g(fx * half * 1.02, across, gz)
+            pipe_a, pipe_b = g(fx * half * 1.03, across, gz - 0.30), g(fx * half * 1.03, across, gz + 0.30)
+        else:
+            at = g(across, fy * half * 1.02, gz)
+            pipe_a, pipe_b = g(across, fy * half * 1.03, gz - 0.30), g(across, fy * half * 1.03, gz + 0.30)
+        kind = i % 4
+        if kind == 0:
+            eb.box("%s_hatch_%02d" % (tag, i), at, g_size(0.24, 0.24, 0.05), "machined_alloy")
+        elif kind == 1:
+            eb.box("%s_box_%02d" % (tag, i), at, g_size(0.18, 0.15, 0.22), "composite")
+        elif kind == 2:
+            eb.rod("%s_pipe_%02d" % (tag, i), pipe_a, pipe_b, 0.04, "bronze_accent", sides=6)
+        else:
+            eb.sphere("%s_boss_%02d" % (tag, i), at, 0.07, "steel_joint")
+
+
+def _frame_box(tag: str, z: float, length: float, half: float, family: str,
+               bays: int = 3, tube: float = 0.055) -> None:
+    """A boxy module as an OPEN PIPE FRAME around an inset equipment core.
+
+    Owner direction 2026-11-29: make the box a frame of little pipes rather than a solid box. It reads
+    far better and it is also more honest about the machine -- a solid slab says "milled from billet",
+    a frame says serviceable hardware with its guts reachable, which is what the modularity rule is
+    about. The sheet's midsection is visibly structure-and-panel, not a smooth block.
+
+    Four longerons at the corners, a square ring at every bay division, and diagonal bracing on each
+    bay: a ladder of parallel rings reads as a crate, a braced bay reads as a frame that carries load.
+    The equipment core is inset so the frame stands proud of it and you can see past it.
+    """
+    corners = ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))
+
+    # Longerons: the four edges that run the length of the module.
+    for i, (cx, cy) in enumerate(corners):
+        eb.rod("%s_longeron_%d" % (tag, i), g(cx * half, cy * half, z),
+               g(cx * half, cy * half, z + length), tube, "machined_alloy", sides=6)
+
+    # Square rings at each bay division, plus a diagonal across one face of every bay.
+    for b in range(bays + 1):
+        rz = z + length * b / bays
+        for i, (cx, cy) in enumerate(corners):
+            nx, ny = corners[(i + 1) % 4]
+            eb.rod("%s_ring_%d_%d" % (tag, b, i), g(cx * half, cy * half, rz),
+                   g(nx * half, ny * half, rz), tube * 0.85, "machined_alloy", sides=4)
+        if b < bays:
+            nz = z + length * (b + 1) / bays
+            for i, (cx, cy) in enumerate(corners):
+                nx, ny = corners[(i + 1) % 4]
+                eb.rod("%s_brace_%d_%d" % (tag, b, i), g(cx * half, cy * half, rz),
+                       g(nx * half, ny * half, nz), tube * 0.6, "machined_alloy", sides=4)
+
+    # The equipment inside the frame, inset so the frame reads as a frame.
+    core = half * 0.70
+    eb.box("%s_core" % tag, g(0.0, 0.0, z + length * 0.5),
+           g_size(core * 2.0, core * 2.0, length * 0.94), family)
+    _greeble_box("%s_core" % tag, z, length, core)
+
+
+def _radiator_faces(tag: str, z: float, length: float, radius: float, fins: int = 14) -> None:
+    """Gen-1 heat rejection: finned panels on a module's PORT and STARBOARD faces.
+
+    Deliberately NOT a named part at this tier (owner direction 2026-11-29): the first radiator is
+    plumbing bonded to the hull, not a unit you can unbolt. It becomes its own replaceable part when the
+    upgrade arrives, which is the point -- "you now have a dedicated radiator unit, not just a cheap one".
+
+    Why these faces. A radiator wants the shortest fluid run from the heat source, a view of cold space,
+    and above all to be EDGE-ON to the sun, because a sun-facing radiator absorbs more than it emits. The
+    flanks give all three: the reactor and computation core are the heat, and the solar arrays swing
+    through the dorsal and ventral positions on the truss collar, so panels there would be shadowed by
+    the arrays and would radiate into their backs.
+    """
+    for side in (-1.0, 1.0):
+        x = side * radius * 1.015
+        # The panel itself: thin, flush, spanning most of the face.
+        # Dark backing, copper FINS. The first pass had it the other way round and the panel read as
+        # copper plating bolted to the hull. The eye needs the fine corrugation to carry the colour,
+        # because that is the surface actually doing the radiating.
+        eb.box("%s_radiator_%s" % (tag, "port" if side < 0 else "stbd"),
+               g(x, 0.0, z + length * 0.5), g_size(0.04, radius * 1.5, length * 0.82), "ceramic_tile")
+        # Fins. Fine, closely spaced, and the reason a radiator reads as a radiator rather than a plate:
+        # the area that does the work is in the corrugation, not the backing.
+        for i in range(fins):
+            fz = z + length * (0.12 + 0.76 * i / max(1, fins - 1))
+            eb.box("%s_fin_%s_%02d" % (tag, "port" if side < 0 else "stbd", i),
+                   g(side * radius * 1.075, 0.0, fz), g_size(0.11, radius * 1.42, 0.045), "radiator_mesh")
+        # Header pipes top and bottom of the panel: fluid in one end, out the other.
+        for end in (-1.0, 1.0):
+            eb.rod("%s_header_%s_%d" % (tag, "port" if side < 0 else "stbd", int(end)),
+                   g(x, end * radius * 0.78, z + length * 0.10),
+                   g(x, end * radius * 0.78, z + length * 0.90), 0.045, "bronze_accent", sides=6)
 
 
 def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) -> None:
@@ -160,7 +294,7 @@ def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) 
         ox, oy = math.cos(ang) * radius, math.sin(ang) * radius
         kind = i % 5
         if kind == 0:
-            eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), (0.20, 0.16, 0.26), "composite")
+            eb.box("%s_box_%02d" % (tag, i), g(ox * 1.02, oy * 1.02, gz), g_size(0.20, 0.16, 0.26), "composite")
         elif kind == 1:
             eb.rod("%s_tank_%02d" % (tag, i), g(ox * 1.04, oy * 1.04, gz - 0.22),
                    g(ox * 1.04, oy * 1.04, gz + 0.22), 0.11, "blasted_panel", sides=8)
@@ -169,7 +303,7 @@ def _greeble(tag: str, z: float, length: float, radius: float, count: int = 20) 
                    g(ox * 1.01, oy * 1.01, gz + 0.42), 0.042, "bronze_accent", sides=6)
         elif kind == 3:
             # A hatch: shallow and flush, small enough that an axis-aligned box sits fine on the curve.
-            eb.box("%s_hatch_%02d" % (tag, i), g(ox * 1.012, oy * 1.012, gz), (0.26, 0.26, 0.05),
+            eb.box("%s_hatch_%02d" % (tag, i), g(ox * 1.012, oy * 1.012, gz), g_size(0.26, 0.26, 0.05),
                    "machined_alloy")
         else:
             eb.sphere("%s_boss_%02d" % (tag, i), g(ox * 1.03, oy * 1.03, gz), 0.075, "steel_joint")
@@ -379,6 +513,17 @@ def build(canon: dict | None = None) -> dict:
                 # Diagonal bracing. Parallel rings alone read as a drum; a braced bay reads as a truss.
                 eb.rod("%s_brace_%d" % (mod["name"], spar), g(ox, oy, z + 0.10),
                        g(nx, ny, z + length - 0.10), 0.028, "machined_alloy", sides=4)
+        elif mod["kind"] == "drum":
+            # BOXY, not cylindrical. The sheet's dimension table gives these modules a W and an H where
+            # the fore and aft ones get a diameter: computation core and reactor are 2.20 x 2.20,
+            # payload and storage 2.10 x 2.10. Those are exactly twice the canon radii, so the shape was
+            # always implied by the data -- the model simply drew every module as a tube.
+            #
+            # It matters beyond silhouette: flat faces are what body-mounted radiators mount on, and the
+            # boxy modules are precisely the heat producers and their neighbours.
+            _frame_box(mod["name"], z, length, radius, family)
+            if mod["name"] in ("reactor_module", "computation_core"):
+                _radiator_faces(mod["name"], z, length, radius)
         else:
             eb.rod(mod["name"], a, b, radius, family, sides=20)
             _greeble(mod["name"], z, length, radius)
