@@ -110,27 +110,20 @@ static func _radiator(parent: Node3D, where: Vector3, yaw_deg: float, vanes := 9
 	return fan
 
 
-# One manipulator arm: shoulder, upper, elbow, fore-arm, wrist. Pivot positions matter more than looks here,
-# because the arms are riggable hardware and the simulation already decides where the joints go.
-static func _arm(parent: Node3D, shoulder: Vector3, out_deg: float, down_deg: float) -> Node3D:
-	var root := Node3D.new()
-	root.position = shoulder
-	root.rotation_degrees = Vector3(down_deg, out_deg, 0)
-	parent.add_child(root)
-	var seg := ARM_SEGMENT_M * 0.5
-	_mesh(root, _cylinder(0.16, 0.30, 10), Vector3.ZERO, "bronze_accent", Vector3(90, 0, 0))
-	_mesh(root, _cylinder(0.10, seg, 8), Vector3(0, 0, -seg * 0.5), "machined_alloy", Vector3(90, 0, 0))
-	var elbow := Node3D.new()
-	elbow.position = Vector3(0, 0, -seg)
-	elbow.rotation_degrees = Vector3(-35, 0, 0)
-	root.add_child(elbow)
-	_mesh(elbow, _cylinder(0.13, 0.26, 10), Vector3.ZERO, "bronze_accent", Vector3(90, 0, 0))
-	_mesh(elbow, _cylinder(0.08, seg, 8), Vector3(0, 0, -seg * 0.5), "machined_alloy", Vector3(90, 0, 0))
-	var wrist := Node3D.new()
-	wrist.position = Vector3(0, 0, -seg)
-	elbow.add_child(wrist)
-	_mesh(wrist, _box(Vector3(0.20, 0.20, 0.28)), Vector3.ZERO, "blasted_panel")
-	return root
+# Build only the currently simulated manipulators; FirstLoop positions these meshes
+# directly from authoritative world-space joint points. Canonical four-arm hardware
+# requires additional simulation channels before it can be represented honestly.
+static func build_manipulators(parent: Node3D) -> Array:
+	var arms: Array = [[], []]
+	for arm in 2:
+		for i in 3:
+			arms[arm].append(_mesh(parent, _cylinder(0.12 if i == 0 else 0.09, 1.0, 10),
+				Vector3.ZERO, "machined_alloy"))
+		var tip := SphereMesh.new()
+		tip.radius = 0.16
+		tip.height = 0.32
+		arms[arm].append(_mesh(parent, tip, Vector3.ZERO, "bronze_accent"))
+	return arms
 
 
 # Build the probe under `parent`, nose along -Z to match the spike's convention, and return the named sockets the
@@ -178,15 +171,7 @@ static func build(parent: Node3D) -> Dictionary:
 	dish.name = "radio_dish"
 	sockets["radio_dish"] = Vector3(0, 1.70, mast_z)
 
-	# Four manipulator arms around the forward hull, splayed like the front view, plus the shorter sample arm.
-	var arm_z := nose_z + 1.9
-	var arms := []
-	arms.append(_arm(parent, Vector3(0.85, 0.45, arm_z), 38.0, -18.0))
-	arms.append(_arm(parent, Vector3(-0.85, 0.45, arm_z), -38.0, -18.0))
-	arms.append(_arm(parent, Vector3(0.85, -0.45, arm_z), 52.0, 26.0))
-	arms.append(_arm(parent, Vector3(-0.85, -0.45, arm_z), -52.0, 26.0))
-	for i in arms.size():
-		sockets["manipulator_%d" % i] = (arms[i] as Node3D).position
+	# Gameplay manipulators are built separately from simulation state.
 	_mesh(parent, _cylinder(0.05, SAMPLE_ARM_M, 6), Vector3(0, -0.75, nose_z + 0.9), "machined_alloy",
 		Vector3(70, 0, 0))
 
