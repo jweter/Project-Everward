@@ -102,19 +102,37 @@ def accept(godot: Path, out_dir: Path, modes: list[str]) -> tuple[bool, dict]:
         if mode_out.exists():
             shutil.rmtree(mode_out)
         mode_out.mkdir(parents=True, exist_ok=True)
-        proc = run([godot, "--path", SPIKE, "--", "--%s" % mode, "--out", mode_out.as_posix(),
+        # main.gd parses ONLY "--out=<dir>" (main.gd: `if a.begins_with("--out=")`). A split
+        # "--out <dir>" is accepted by no one, silently ignored, and the run writes its evidence to the
+        # default user://spike_out instead -- leaving this function reading an empty directory.
+        proc = run([godot, "--path", SPIKE, "--", "--%s" % mode, "--out=%s" % mode_out.as_posix(),
                     "--seed=1"], "accept --%s" % mode, cwd=REPO)
         results[mode] = {"exit": proc.returncode}
         if proc.returncode != 0:
             ok = False
         metrics = mode_out / "metrics.txt"
-        if metrics.exists():
-            text = metrics.read_text(encoding="utf-8", errors="replace")
-            found = re.search(r"probe parts modelled=(\d+)/(\d+) modelled=\[([^\]]*)\]", text)
-            if found:
-                results[mode]["modelled"] = int(found.group(1))
-                results[mode]["total"] = int(found.group(2))
-                results[mode]["parts"] = [p.strip() for p in found.group(3).split(",") if p.strip()]
+        if not metrics.exists():
+            # No evidence is a failure, not a thing to skip past. Reading nothing and returning ok is the
+            # precise shape of the silent success this pipeline exists to prevent.
+            results[mode]["error"] = "no metrics.txt written to %s" % mode_out
+            ok = False
+            continue
+        text = metrics.read_text(encoding="utf-8", errors="replace")
+        found = re.search(r"probe parts modelled=(\d+)/(\d+) modelled=\[([^\]]*)\]", text)
+        if found:
+            results[mode]["modelled"] = int(found.group(1))
+            results[mode]["total"] = int(found.group(2))
+            results[mode]["parts"] = [p.strip() for p in found.group(3).split(",") if p.strip()]
+            # A part file the builder has no route for is reported separately by probe_parts.manifest():
+            # it loads, so it looks modelled, and the build never instances it. Staging one is a silent
+            # no-op, which is the failure this whole pipeline exists to make loud.
+            ignored = re.search(r"ignored=\[([^\]]*)\]", text)
+            if ignored:
+                results[mode]["ignored"] = [p.strip() for p in ignored.group(1).split(",") if p.strip()]
+        else:
+            # Not every mode reports the manifest -- visualtest does not. Record its absence explicitly so
+            # the caller can tell "this mode does not report parts" from "the manifest said zero".
+            results[mode]["manifest"] = "absent"
     return ok, results
 
 
@@ -210,17 +228,38 @@ def main() -> int:
         print("\n[accept] %s" % ", ".join(args.modes))
         ok, results = accept(args.godot, workspace / "accept", args.modes)
         report["accept"] = results
+        reported_manifest = False
         for mode, info in results.items():
             manifest = ""
             if "modelled" in info:
                 manifest = "  modelled=%d/%d %s" % (info["modelled"], info["total"],
                                                     info.get("parts") or "[]")
+            elif info.get("manifest") == "absent":
+                manifest = "  (mode reports no parts manifest)"
             print("  --%-12s exit=%d%s" % (mode, info["exit"], manifest))
+            if "error" in info:
+                print("    FAILED: %s" % info["error"])
             # Staging without the manifest moving is the exact failure this pipeline exists to catch.
-            if staged_any and info.get("modelled", 0) == 0:
-                print("    WARNING: parts were staged but the manifest reports none loaded -- the game is"
-                      " still drawing the procedural fallback.")
-                ok = False
+            # Only modes that actually report a manifest can answer this: visualtest never prints one, and
+            # treating its silence as "zero parts loaded" made --stage fail against a perfectly good build.
+            if "modelled" in info:
+                reported_manifest = True
+                if staged_any and info["modelled"] == 0:
+                    print("    WARNING: parts were staged but the manifest reports none loaded -- the game"
+                          " is still drawing the procedural fallback.")
+                    ok = False
+                if info.get("ignored"):
+                    print("    FAILED: the game loaded these part files but never instanced them, so they"
+                          " are not in the build: %s" % ", ".join(info["ignored"]))
+                    print("            The part needs a route in probe_mark1.gd; staging it alone does"
+                          " nothing.")
+                    ok = False
+        if staged_any and not reported_manifest:
+            # Every mode stayed silent about parts, so nothing here checked whether the staged asset
+            # actually loaded. That is not a pass; it is an untested run.
+            print("    FAILED: parts were staged but no mode reported a parts manifest -- nothing verified"
+                  " that the asset loaded. Include a mode that prints it, such as probeshot.")
+            ok = False
         if not ok:
             failed.append("acceptance")
 

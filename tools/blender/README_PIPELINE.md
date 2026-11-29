@@ -25,6 +25,11 @@ else.
 | **4. Import** | `godot --headless --import`. **Not optional** — see below. |
 | **5. Accept** | Runs the game's own modes and reads the parts manifest back out of the evidence. |
 
+**The accept stage needs PR #472.** `probe_parts.gd`, the `--probeshot` mode and the parts manifest all
+arrive with the probe rebuild. On a branch without them Godot does not recognise `--probeshot`, falls
+through to a default scene, draws the pre-rebuild probe, and nothing loads the staged `.glb` at all. Stages
+1-4 work anywhere; stage 5 does not.
+
 Exit code is non-zero if any requested stage fails, so this is safe to call from automation.
 
 ## The step that hides its own absence

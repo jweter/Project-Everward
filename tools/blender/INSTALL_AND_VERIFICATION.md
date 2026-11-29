@@ -158,12 +158,18 @@ Copy-Item ./asset-preview/radio_dish.glb "$SPIKE/parts/radio_dish.glb"
 & $GODOT --headless --path $SPIKE --import
 
 # 4. Accept
-& $GODOT --path $SPIKE -- --probeshot  --out <dir>
-& $GODOT --path $SPIKE -- --spaceshot  --out <dir>
-& $GODOT --path $SPIKE -- --visualtest --out <dir>
+& $GODOT --path $SPIKE -- --probeshot  --out=<dir>
+& $GODOT --path $SPIKE -- --spaceshot  --out=<dir>
+& $GODOT --path $SPIKE -- --visualtest --out=<dir>
 ```
 
-Check `metrics.txt` for the `probe parts modelled=` line to confirm the asset actually loaded.
+**`--out=<dir>`, joined by the equals sign.** `main.gd` matches `a.begins_with("--out=")` and nothing else, so
+a split `--out <dir>` is ignored without complaint and the run writes to the default `user://spike_out`.
+Anything then reading the directory you asked for finds it empty, or finds a previous run's results and
+reports them as this one's.
+
+Check `metrics.txt` for the `probe parts modelled=` line to confirm the asset actually loaded. Note that
+`--visualtest` does not print that line; `--probeshot` does.
 
 ## Findings for PR #473
 
