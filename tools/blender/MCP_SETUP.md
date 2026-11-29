@@ -102,8 +102,35 @@ claude mcp add -s user blender -- uvx mcp-for-blender@2.3.4
 Pin the version. An unpinned `uvx` fetches whatever is newest at launch, which means the tools available to
 an agent can change under it without any change in this repository.
 
-**3. Check it.** With Blender open and connected, ask for the scene contents. If it answers, it is working;
-if it times out, Blender is not running, the addon is not connected, or the port is taken.
+**3. Check it without guessing.** Three things fail independently -- the addon can be enabled while its
+server is not started, and the server can listen while the protocol is broken. Check them in order.
+
+Is the socket up?
+
+```powershell
+Get-NetTCPConnection -LocalPort 9876 -State Listen | Select-Object LocalAddress, OwningProcess
+```
+
+Expect `127.0.0.1` owned by the `blender` process. Loopback only -- if it ever binds `0.0.0.0`, the port is
+reachable from the network and should be shut off. Nothing listening means the addon is enabled but
+**Connect to MCP server** has not been pressed; those are two separate actions and the Add-ons tick does not
+start the server.
+
+Does the protocol answer?
+
+```python
+import socket, json
+s = socket.create_connection(("127.0.0.1", 9876), timeout=15)
+s.sendall(json.dumps({"type": "get_scene_info", "params": {}}).encode())
+print(s.recv(65536).decode())
+```
+
+A `{"status": "success", ...}` with the scene's objects proves the whole chain. Verified 2026-11-29 against
+the default startup scene (Cube/Light/Camera, `object_count: 3`).
+
+Note that this path needs no MCP server at all -- it is the addon's own socket. So a working check here does
+**not** mean an agent has the MCP tools: those appear only after the client restarts, since server
+registration is read at startup.
 
 ## What this does not do
 
