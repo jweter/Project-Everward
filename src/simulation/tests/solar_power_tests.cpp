@@ -13,6 +13,8 @@ using everward::simulation::mark1_solar_array;
 using everward::simulation::solar_capacity_w;
 using everward::simulation::solar_generation_w;
 using everward::simulation::solar_incidence_cosine;
+using everward::simulation::best_gimbal_rad;
+using everward::simulation::gimballed_local_normal;
 
 // A fitted probe under a star: what a scenario configures, never a default.
 static SolarEnvironment lit() {
@@ -127,6 +129,65 @@ int main() {
         bad_env = lit();
         bad_env.irradiance_w_per_m2 = std::nan("");
         assert(nearly(solar_generation_w(healthy, bad_env, level), 0.0));
+    }
+
+    // The arrays turn about the probe's long axis to follow the star without the hull moving (owner
+    // direction 2026-11-29). Everything below is about that gimbal.
+    {
+        const EulerAttitudeDegrees level{};
+        const double pi = 3.14159265358979323846;
+        SolarEnvironment env = lit();
+
+        // A star off the beam, with panels presenting +z at rest: edge-on, so nothing.
+        env.sun_direction = {0.0, 1.0, 0.0};
+        SolarArray array = mark1_solar_array();
+        array.local_normal = {0.0, 0.0, 1.0};
+        assert(nearly(solar_generation_w(array, env, level), 0.0));
+
+        // Turn the array a quarter turn and the same probe, in the same attitude, is at full output.
+        // That is the whole point of the gimbal: power without manoeuvring.
+        array.gimbal_rad = -pi / 2.0;
+        const double turned = solar_generation_w(array, env, level);
+        assert(turned > 0.0);
+        assert(nearly(turned, solar_capacity_w(array, env), 1e-6));
+
+        // best_gimbal_rad finds that angle, so a tracking drive does not have to guess it.
+        SolarArray seeking = mark1_solar_array();
+        seeking.local_normal = {0.0, 0.0, 1.0};
+        seeking.gimbal_rad = best_gimbal_rad(seeking, env, level);
+        const double best = solar_generation_w(seeking, env, level);
+        assert(nearly(best, solar_capacity_w(seeking, env), 1e-6));
+
+        // ... and it is a true maximum, not merely an improvement: no other angle beats it.
+        for (int i = 0; i < 360; ++i) {
+            SolarArray swept = seeking;
+            swept.gimbal_rad = static_cast<double>(i) * pi / 180.0;
+            assert(solar_generation_w(swept, env, level) <= best + 1e-9);
+        }
+
+        // Turning the array is not a way to steer. The gimbal changes watts and nothing else -- no force,
+        // torque or attitude appears anywhere in this header's outputs -- so chasing the sun can never
+        // gain or lose the probe its attitude. That belongs to the thrusters alone.
+        SolarArray spun = seeking;
+        spun.gimbal_rad += 2.0;
+        assert(solar_generation_w(spun, env, level) <= best + 1e-9);
+        assert(nearly(solar_capacity_w(spun, env), solar_capacity_w(seeking, env), 1e-9));
+
+        // With the star straight down the rotation axis, every angle is equally poor. A tracking drive
+        // must hold still there rather than hunt back and forth forever.
+        SolarEnvironment axial = lit();
+        axial.sun_direction = {1.0, 0.0, 0.0};
+        SolarArray held = mark1_solar_array();
+        held.local_normal = {0.0, 0.0, 1.0};
+        held.gimbal_rad = 0.77;
+        assert(nearly(best_gimbal_rad(held, axial, level), 0.77, 1e-12));
+
+        // A non-finite angle presents the unrotated face rather than poisoning the normal with NaN.
+        SolarArray broken = mark1_solar_array();
+        broken.local_normal = {0.0, 0.0, 1.0};
+        broken.gimbal_rad = std::nan("");
+        const auto n = gimballed_local_normal(broken);
+        assert(nearly(n.z, 1.0) && nearly(n.y, 0.0));
     }
 
     std::cout << "Solar power tests passed\n";
