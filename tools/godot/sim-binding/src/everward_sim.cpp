@@ -41,6 +41,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
     ClassDB::bind_method(D_METHOD("get_integrity"), &EverwardSim::get_integrity);
+    ClassDB::bind_method(D_METHOD("get_solar_state"), &EverwardSim::get_solar_state);
+    ClassDB::bind_method(D_METHOD("fit_mark1_solar_arrays"), &EverwardSim::fit_mark1_solar_arrays);
+    ClassDB::bind_method(
+        D_METHOD("set_solar_star", "direction", "irradiance_w_per_m2", "occlusion"),
+        &EverwardSim::set_solar_star);
     ClassDB::bind_method(D_METHOD("get_stored_energy_j"), &EverwardSim::get_stored_energy_j);
     ClassDB::bind_method(D_METHOD("drain_fix_it_events"), &EverwardSim::drain_fix_it_events);
     ClassDB::bind_method(D_METHOD("get_last_scan_refusal"), &EverwardSim::get_last_scan_refusal);
@@ -243,6 +248,45 @@ Dictionary EverwardSim::get_fix_it_status() const {
     d["last_event"] = String::utf8(f.last_event.c_str());
     return d;
 }
+// The arrays, for the visual adapter to follow.
+//
+// AXIS CONTRACT, so the renderer and the solver cannot silently disagree:
+//   * gimbal_rad turns about the SIMULATION +X axis, which is the probe's long axis.
+//   * The sign is right-handed about +X, y toward z.
+//   * tilt_rad turns about the array's lateral axis and is applied BEFORE the gimbal.
+//   * At both angles zero the arrays rest TOP AND BOTTOM, per sheet DSRP-01 item 6.
+//   * Simulation +X is the game's -Z, which is recorded in types.hpp.
+// The adapter owns the frame conversion; this method reports simulation angles unconverted, so there is
+// exactly one place where the mapping lives and one place to fix if it is ever wrong.
+Dictionary EverwardSim::get_solar_state() const {
+    const auto s = core_.solar_readout();
+    Dictionary d;
+    Dictionary dorsal;
+    dorsal["gimbal_rad"] = s.dorsal_gimbal_rad;
+    dorsal["tilt_rad"] = s.dorsal_tilt_rad;
+    dorsal["tracking"] = s.dorsal_tracking;
+    dorsal["deployed"] = s.dorsal_deployed;
+    Dictionary ventral;
+    ventral["gimbal_rad"] = s.ventral_gimbal_rad;
+    ventral["tilt_rad"] = s.ventral_tilt_rad;
+    ventral["tracking"] = s.ventral_tracking;
+    ventral["deployed"] = s.ventral_deployed;
+    d["dorsal"] = dorsal;
+    d["ventral"] = ventral;
+    d["generation_w"] = s.generation_w;
+    d["axis"] = "gimbal about simulation +X, right-handed, y toward z; sim +X is godot -Z";
+    return d;
+}
+
+void EverwardSim::fit_mark1_solar_arrays() { core_.fit_mark1_solar_arrays(); }
+
+void EverwardSim::set_solar_star(Vector3 direction, double irradiance_w_per_m2, double occlusion) {
+    core_.set_solar_star(
+        Vector3d{static_cast<double>(direction.x), static_cast<double>(direction.y),
+                 static_cast<double>(direction.z)},
+        irradiance_w_per_m2, occlusion);
+}
+
 Dictionary EverwardSim::get_integrity() const {
     const auto i = core_.integrity();
     Dictionary d;

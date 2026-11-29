@@ -118,15 +118,24 @@ struct ProbeCompoundCollisionEnvelope {
     // array does not change how big it is.
     //
     // A gimbal of zero leaves them top and bottom, which is the rest pose on the sheet.
-    void set_array_gimbal(double gimbal_rad) noexcept {
-        if (!std::isfinite(gimbal_rad)) {
-            return;
+    void set_array_gimbals(double dorsal_rad, double ventral_rad) noexcept {
+        // Two motors, two angles. The arrays are independently replaceable hardware, so one can be
+        // jammed, unpowered or removed while the other keeps tracking -- a single shared angle would
+        // quietly hide that, and the collision samples would describe a probe that does not exist.
+        if (std::isfinite(dorsal_rad)) {
+            samples[kArraySampleA].local_center_m = {
+                kArrayStationM, -std::sin(dorsal_rad) * kArrayOffsetM,
+                std::cos(dorsal_rad) * kArrayOffsetM};
         }
-        const double c = std::cos(gimbal_rad);
-        const double s = std::sin(gimbal_rad);
-        samples[kArraySampleA].local_center_m = {kArrayStationM, -s * kArrayOffsetM, c * kArrayOffsetM};
-        samples[kArraySampleB].local_center_m = {kArrayStationM, s * kArrayOffsetM, -c * kArrayOffsetM};
+        if (std::isfinite(ventral_rad)) {
+            // The ventral array rests at the opposite pole, so its own zero is half a turn round.
+            samples[kArraySampleB].local_center_m = {
+                kArrayStationM, std::sin(ventral_rad) * kArrayOffsetM,
+                -std::cos(ventral_rad) * kArrayOffsetM};
+        }
     }
+
+    void set_array_gimbal(double gimbal_rad) noexcept { set_array_gimbals(gimbal_rad, gimbal_rad); }
 };
 
 struct ProbeStateSnapshot {
