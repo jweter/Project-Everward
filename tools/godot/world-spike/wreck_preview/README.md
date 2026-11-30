@@ -7,3 +7,11 @@ The exact generated asset hashes and attachment measurements are in assets/prime
 Run the actual Godot binary import and transform test:
 godot --headless --path tools/godot/world-spike --script res://wreck_preview/test_wreck_rig.gd
 Azathoth / Blender 4.5.17 LTS: WRECK_RIG_PASS, exit 0. Godot 4.7.2 custom build: WRECK_GODOT_PASS checks=33 meshes=11, exit 0. Source/BLEND/GLB hashes verified. No main scene replacement, collision certification, arm IK/limits, battery, electrical simulation, or full gameplay acceptance. Next: map these pivots to authoritative simulation, verify starter power and actual arm control before selecting the wreck in player gameplay.
+
+## Stage 08: surviving battery and power harness
+The optional --power-pack generator mode extends the same stage 07 pipeline with an independently replaceable battery housing, mounting plate/bands, and two visually distinct cable paths (solar hub to pack, pack to CPU side box). This is provisional mechanical presentation geometry, not an electrical schematic, real connector, capacity/voltage, fault isolation, or functioning energy system. No original geometry rescaled. Cable junctions and endpoints are checked for triangle-surface overlap, not conductivity or insulation clearance. The physical scale of the source remains uncalibrated.
+Reproduce separately (never overwrite prior stages):
+blender -b assets/prime_gen1/source/awakening_wreck/06_damage_shader.blend -t 2 --python-exit-code 1 --python tools/blender/rig_awakening_wreck.py -- NEW_OUTPUT --power-pack
+godot --headless --path tools/godot/world-spike --script res://wreck_preview/test_wreck_rig.gd -- --power-pack
+Blender: 39 editable meshes, 13 batched GLB meshes, 28 new surface intersections and 5 original attachment intersections, source hash unchanged. Three inspection renders and power_manifest.json accompany the BLEND. Godot actual import: 43 checks passed including independent battery removal/reattachment and arm motion isolation. Stage 07 regression: 34 checks passed and regenerated GLB byte-identical to merged #517. No player scene change.
+Next: simulation-owned starter configuration with calibrated geometry and actual energy accounting; this asset cannot establish any gameplay capability.
