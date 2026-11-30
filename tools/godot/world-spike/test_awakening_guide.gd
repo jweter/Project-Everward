@@ -85,6 +85,32 @@ func _initialize() -> void:
 	state["has_deposit"] = false
 	state["stored_kg"] = 0.0
 	check(Guide.plan(state), "SEARCH", "no deposit cannot recommend imaginary scanning")
+	# Diagnostic output is derived from actual runtime fields, never estimated.
+	var telemetry := {"sim_ready": true, "energy_j": 7500.0, "stored_kg": 0.25,
+		"solar": {"generation_w": 0.0},
+		"integrity": {"computation": 0.18, "sensors": 0.35, "propulsion": 0.40, "thermal": 0.22},
+		"fix": {"enabled": true, "state": "waiting", "material_required_kg": 2.0,
+			"energy_required_j": 300.0}}
+	var diagnostic: String = Guide.diagnostics(telemetry)
+	checks += 5
+	if not diagnostic.contains("BAT 7.50 kJ") or not diagnostic.contains("SOLAR 0.00 W"):
+		failures.append("battery units or measured zero solar generation incorrect")
+	if not diagnostic.contains("CORE 18.00%") or not diagnostic.contains("OPTICS 35.00%"):
+		failures.append("integrity must reflect observed subsystem values")
+	if not diagnostic.contains("NEXT REPAIR COST 2.00 kg + 0.30 kJ"):
+		failures.append("next repair cost must come from Fix_It")
+	telemetry["solar"] = {}
+	if not Guide.diagnostics(telemetry).contains("SOLAR ?"):
+		failures.append("missing solar telemetry must not be reported as zero")
+	telemetry["fix"] = {"enabled": true, "state": "repairing", "progress": 0.4,
+		"material_consumed_kg": 0.8, "energy_consumed_j": 120.0}
+	if not Guide.diagnostics(telemetry).contains("REPAIR 40.00% | 0.80 kg material used | 0.12 kJ energy used"):
+		failures.append("repair progress must be the actual observed transaction")
+	checks += 2
+	if Guide.diagnostics({"sim_ready": false}) != "TELEMETRY // unavailable":
+		failures.append("offline telemetry must be unavailable")
+	if Guide.measured(NAN, 1.0, " W") != "?" or Guide.measured(-1.0, 1.0, " W") != "?":
+		failures.append("invalid numeric telemetry must be unknown")
 	# Exercise the real CanvasLayer/Label/ColorRect nodes headlessly, not just string logic.
 	var holder := Node3D.new()
 	get_root().add_child(holder)
