@@ -3,6 +3,89 @@ extends RefCounted
 # Simulation, FirstLoop, and ActionRegistry decide what works. This file may only observe.
 # It deliberately does not create resources, set integrity, auto-execute repairs, or move the probe.
 
+# Human Maintenance is presentation only: elapsed time never changes simulation
+# resources, capability thresholds or rewards. No activity/health data is collected.
+const WELLNESS_INTERVALS := [900.0, 1800.0, 3600.0]
+const WELLNESS_CONFIG := "user://human_maintenance.cfg"
+var wellness_enabled := true
+var wellness_interval := 1800.0
+var wellness_elapsed := 0.0
+var wellness_pending := false
+var wellness_label: Label
+
+func load_wellness_preferences(path: String = WELLNESS_CONFIG) -> void:
+	var config := ConfigFile.new()
+	if config.load(path) == OK:
+		wellness_enabled = bool(config.get_value("wellness", "enabled", true))
+		var interval = config.get_value("wellness", "interval_seconds", 1800.0)
+		if (interval is int or interval is float) and float(interval) in WELLNESS_INTERVALS:
+			wellness_interval = float(interval)
+
+func save_wellness_preferences(path: String = WELLNESS_CONFIG) -> Error:
+	var config := ConfigFile.new()
+	config.set_value("wellness", "enabled", wellness_enabled)
+	config.set_value("wellness", "interval_seconds", wellness_interval)
+	return config.save(path)
+
+func advance_wellness(delta: float, active: bool, safe: bool) -> bool:
+	if not wellness_enabled:
+		return false
+	if active:
+		wellness_elapsed = minf(wellness_interval, wellness_elapsed + maxf(delta, 0.0))
+	if wellness_elapsed >= wellness_interval and safe:
+		wellness_pending = true
+	return wellness_pending
+
+func dismiss_wellness() -> void:
+	wellness_elapsed = 0.0
+	wellness_pending = false
+	if wellness_label != null:
+		wellness_label.hide()
+
+func wellness_key(key: int) -> bool:
+	match key:
+		KEY_F8:
+			var index := WELLNESS_INTERVALS.find(wellness_interval)
+			wellness_interval = WELLNESS_INTERVALS[(index + 1) % WELLNESS_INTERVALS.size()]
+			dismiss_wellness()
+		KEY_F9:
+			wellness_enabled = not wellness_enabled
+			dismiss_wellness()
+		KEY_F10:
+			if not wellness_pending:
+				return false
+			dismiss_wellness()
+			return true
+		_:
+			return false
+	var result := save_wellness_preferences()
+	if result != OK:
+		push_warning("Human Maintenance preference could not be saved.")
+	return true
+
+func mount_wellness() -> void:
+	wellness_label = Label.new()
+	wellness_label.name = "HumanMaintenance"
+	wellness_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	wellness_label.offset_left = -240
+	wellness_label.offset_right = 240
+	wellness_label.offset_top = 22
+	wellness_label.offset_bottom = 165
+	wellness_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wellness_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wellness_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wellness_label.add_theme_font_size_override("font_size", 16)
+	wellness_label.add_theme_color_override("font_color", Color(0.80, 1.0, 0.89))
+	wellness_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	wellness_label.add_theme_constant_override("outline_size", 8)
+	wellness_label.text = "FIX_IT // HUMAN MAINTENANCE\nEven your systems need maintenance.\nAt a safe stopping point, rest your eyes, drink water, walk or stretch. Optional: squats, push-ups or jumping jacks if comfortable and able.\nF10 Dismiss  |  F9 Disable  |  F8 Change interval\nFull game save/resume is not available in this build."
+	wellness_label.hide()
+	layer.add_child(wellness_label)
+
+func update_wellness(delta: float, active: bool, safe: bool) -> void:
+	if wellness_label != null:
+		wellness_label.visible = advance_wellness(delta, active, safe)
+
 const INTRO_SECONDS := 7.0
 const CUE_REFRESH_SECONDS := 0.2
 
@@ -114,6 +197,7 @@ func mount(game: Node3D) -> void:
 	layer.name = "FirstAwakening"
 	layer.layer = 10
 	game.add_child(layer)
+	load_wellness_preferences()
 
 	var panel := PanelContainer.new()
 	panel.name = "RecoveryCue"
@@ -161,6 +245,7 @@ func mount(game: Node3D) -> void:
 	intro.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
 	intro.add_theme_constant_override("outline_size", 5)
 	layer.add_child(intro)
+	mount_wellness()
 
 func update_intro(delta: float) -> void:
 	elapsed += maxf(delta, 0.0)

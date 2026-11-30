@@ -101,6 +101,34 @@ func _initialize() -> void:
 	checks += 1
 	if guide.curtain.visible or guide.intro.visible or not guide.cue.visible:
 		failures.append("intro must clear without hiding persistent gameplay guidance")
+	# Deterministic elapsed-time tests: no real-world waiting and no health data.
+	var reminder = Guide.new()
+	var settings_path := "user://human_maintenance_test_%d.cfg" % Time.get_ticks_usec()
+	checks += 9
+	if reminder.advance_wellness(1799.0, true, true):
+		failures.append("reminder appeared before interval")
+	if reminder.advance_wellness(60.0, false, true):
+		failures.append("unfocused time counted")
+	if reminder.advance_wellness(1.0, true, false):
+		failures.append("reminder interrupted an unsafe operation")
+	if not reminder.advance_wellness(0.0, true, true):
+		failures.append("due reminder did not appear at safe point")
+	reminder.dismiss_wellness()
+	if reminder.advance_wellness(0.0, true, true):
+		failures.append("dismissal did not reset interval")
+	reminder.wellness_enabled = false
+	if reminder.advance_wellness(9999.0, true, true):
+		failures.append("disabled reminder appeared")
+	reminder.wellness_interval = 900.0
+	if reminder.save_wellness_preferences(settings_path) != OK:
+		failures.append("preference write failed")
+	var restored = Guide.new()
+	restored.load_wellness_preferences(settings_path)
+	if restored.wellness_enabled or restored.wellness_interval != 900.0:
+		failures.append("preferences did not round trip")
+	if guide.wellness_label == null or guide.wellness_label.visible:
+		failures.append("reminder must start hidden in mounted UI")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings_path))
 	holder.queue_free()
 	var entry: Variant = load("res://main.gd")
 	checks += 1
