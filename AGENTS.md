@@ -78,6 +78,10 @@ For every **owner-chosen Aura** playtest, the engineering preparation should fir
 
 **Agents must use owner-provided completed Aura results for development.** Read existing local sanitized evidence when authorized, record run provenance/estimated cost, classify reproduced defects separately from speculation and test-harness errors, file/update concise issue and measurable roadmap slices, implement fixes, and verify with *non-Aura* deterministic C++/Godot tests and existing free local workers. Ordinary engineering progress must not depend on another Aura run. See `docs/integrations/OWNER_RUN_AURA_REPORT_TO_ROADMAP.md` and current playtest findings [#372](https://github.com/jweter/Project-Everward/issues/372).
 
+## Studio development and lived narrative
+
+Read `docs/AI_GAME_STUDIO_STANDARD.md` for all substantial work. For opening gameplay, also read `docs/LIVED_AWAKENING_PLAN.md` and `docs/NARRATIVE_BIBLE.md`; distinguish owner-confirmed canon from proposed connective tissue. These supplement existing gates, not replace them.
+
 ## Core engineering invariants
 
 Preserve deterministic simulation ownership of game truth, player agency, evolution/probe extensibility, documented design pillars, and the separation between simulation correctness and Godot presentation.

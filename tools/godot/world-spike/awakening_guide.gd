@@ -30,7 +30,7 @@ static func plan(s: Dictionary) -> Dictionary:
 	var actions: Dictionary = s.get("actions", {})
 	if String(fix.get("state", "")) == "repairing":
 		return {"phase": "REPAIR", "objective": "Fix_It is rebuilding " + String(fix.get("subsystem", "a subsystem")),
-			"hint": "Material, stored energy and simulation time are being consumed."}
+			"hint": "One fault at a time. Material, stored energy and simulation time are being consumed."}
 	var requirement: float = float(fix.get("material_required_kg", 0.0))
 	var stored: float = float(s.get("stored_kg", 0.0))
 	var energy_required: float = float(fix.get("energy_required_j", 0.0))
@@ -39,7 +39,7 @@ static func plan(s: Dictionary) -> Dictionary:
 	# unnecessarily when the only present obstacle is insufficient charge.
 	if requirement > 0.0 and stored >= requirement and energy < energy_required:
 		return {"phase": "CHARGE", "objective": "Preserve the remaining power",
-			"hint": "Fix_It needs stored energy. Wait for generation or reduce competing loads."}
+			"hint": "Not enough power. Think. Wait. If charging is available, conserve power and let the battery charge, or reduce competing loads."}
 	if bool(s.get("scanning", false)):
 		return {"phase": "OBSERVE", "objective": "Optical survey in progress",
 			"hint": "Keep the sensors powered. The damaged scanner needs time."}
