@@ -1,0 +1,17 @@
+# MAPS intake socket preview — native reach and isolated import proof
+
+Base: merged #525. This is a new modular hardware candidate, not canonical art or an installed flight component. The current native rig models two arms, whereas the working-probe visual reference has four; no existing arm or hull geometry is modified.
+
+Fixed capture centres in simulation-local metres: port (1.8198, -1.4422, -1.8230), starboard (1.8198, 1.4422, -1.8230). Capture radius 0.16 m; delivery pose shoulder 40, elbow 140, wrist 0 degrees. The native test drives both actual rigs through collision-checked waypoints from their deployed starting pose and tests socket clearance against the baseline compound hull. The planner accepts a live guard and refuses uninstalled, empty, or blocked delivery. It does not yet plan around the full intake mesh or the carried specimen envelope.
+
+The standalone chamber preview is an original provisional design, with a 0.38 m internal bore and open mouth, bronze fasteners, replaceable mount and internal-transport interface. Origin is the capture centre; Blender +Z maps to Godot +Y. Instance placement would map simulation (x,y,z) to Godot (y,z,-x). A structural bracket, exact arm-to-mouth clearance, actual internal transport, and installation into the probe still require engineering validation. The exact owner exploded JPEG was not available by filename in Git; no fidelity comparison or approval is asserted. No changes to production assets.
+
+Reproduce from repository root with Blender 4.5.17:
+    blender --background --factory-startup --threads 2 --python-exit-code 1 --python tools/blender/preview_material_intake.py -- --output <isolated-output>
+    blender --background --factory-startup --python-exit-code 1 --python tools/blender/validate_part.py -- --glb <isolated-output>/material_intake_preview.glb
+    godot --headless --path tools/godot/intake-preview --import
+    godot --headless --path tools/godot/intake-preview --script res://verify_intake.gd
+
+Evidence on Azathoth: MSVC collection tests exit 0; Blender build and clean GLB reimport: 900 triangles, one static mesh, three sockets, five canonical material families, no validation problems. Godot 4.7.2 custom build: INTAKE_IMPORT_PASS sockets=3 mesh_batches=1, exit 0. Hero and mouth renders are stored alongside the editable BLEND and inspected; they show the isolated chamber, not a complete probe. The preview generator intentionally is not named build_* so the existing production pipeline cannot automatically stage it. No production gameplay acceptance is implied.
+
+Next: bind fixed sockets to the actual player probe, account for installed geometry and payload clearance, animate acquisition and delivery, then register delivered research lots.
