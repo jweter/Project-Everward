@@ -1,7 +1,17 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
-const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge"]
+const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research"]
 var host: Node
+var research_body: VBoxContainer
+var sample_picker: OptionButton
+var question_picker: ItemList
+var research_info: Label
+var research_journal: Label
+var research_run: Button
+var research_lot := ""
+var research_id := ""
+var research_rows: Array = []
+var research_message := ""
 var module_tabs: HBoxContainer
 var engineering_body: HBoxContainer
 var data_scroll: ScrollContainer
@@ -102,6 +112,45 @@ func mount(eye: Node) -> void:
 	data_label.add_theme_font_size_override("font_size", 18)
 	data_scroll.add_child(data_label)
 	data_scroll.hide()
+	research_body = VBoxContainer.new()
+	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(research_body)
+	var sample_row := HBoxContainer.new()
+	research_body.add_child(sample_row)
+	var sample_title := Label.new()
+	sample_title.text = "Sample:"
+	sample_row.add_child(sample_title)
+	sample_picker = OptionButton.new()
+	sample_picker.item_selected.connect(pick_sample)
+	sample_row.add_child(sample_picker)
+	var research_split := HBoxContainer.new()
+	research_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	research_body.add_child(research_split)
+	question_picker = ItemList.new()
+	question_picker.custom_minimum_size.x = 280
+	question_picker.item_selected.connect(pick_question)
+	research_split.add_child(question_picker)
+	var research_right := VBoxContainer.new()
+	research_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	research_split.add_child(research_right)
+	var info_scroll := ScrollContainer.new()
+	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	research_right.add_child(info_scroll)
+	var info_box := VBoxContainer.new()
+	info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_scroll.add_child(info_box)
+	research_info = Label.new()
+	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(research_info)
+	research_journal = Label.new()
+	research_journal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(research_journal)
+	research_run = Button.new()
+	research_run.text = "Run selected experiment"
+	research_run.disabled = true
+	research_run.pressed.connect(run_research)
+	research_right.add_child(research_run)
+	research_body.hide()
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(selected_label)
@@ -171,14 +220,85 @@ func show_module(module: String) -> void:
 		return
 	active_module = module
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering"
+	data_scroll.visible = module != "Engineering" and module != "Research"
+	research_body.visible = module == "Research"
 	for button in module_tabs.get_children():
 		button.set_pressed_no_signal(button.text == module)
 	refresh_module()
 
 func refresh_module() -> void:
-	if active_module != "Engineering":
+	if active_module == "Research":
+		refresh_research()
+	elif active_module != "Engineering":
 		data_label.text = module_text(active_module, latest_snapshot)
+
+func research_available() -> bool:
+	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")
+
+func refresh_research() -> void:
+	sample_picker.clear()
+	question_picker.clear()
+	research_rows.clear()
+	research_run.disabled = true
+	research_journal.text = ""
+	if not research_available():
+		research_info.text = "Native research interface unavailable."
+		return
+	var samples: PackedStringArray = host.sim.get_research_samples()
+	if samples.is_empty():
+		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Physical acquisition is not yet integrated."
+		return
+	var selected := samples.find(research_lot)
+	if selected < 0:
+		selected = 0
+		research_lot = samples[0]
+		research_id = ""
+	for lot in samples:
+		sample_picker.add_item(lot)
+	sample_picker.select(selected)
+	research_rows = host.sim.get_research_questions(research_lot)
+	var selected_question := -1
+	for i in research_rows.size():
+		var q: Dictionary = research_rows[i]
+		question_picker.add_item("%s [%s]" % [q["question"],q["state"]])
+		if q["id"] == research_id:
+			selected_question = i
+	if selected_question < 0 and not research_rows.is_empty():
+		selected_question = 0
+	if selected_question >= 0:
+		question_picker.select(selected_question)
+		pick_question(selected_question)
+	else:
+		research_info.text = "No research questions for this sample."
+	var entries_text: Array[String] = ["EXPERIMENT JOURNAL (session only)"]
+	for o in host.sim.get_research_observations():
+		if o["lot"] == research_lot:
+			var force := (" | %.0f N" % o["force_n"]) if o.has("force_n") else ""
+			entries_text.append("%s: %s%s | %.0f J | %.3f kg\n%s" % [o["test"],o["outcome"],force,o["energy_j"],o["mass_kg"],o["detail"]])
+	research_journal.text = "\n\n".join(entries_text)
+
+func pick_sample(index: int) -> void:
+	if index < 0 or index >= sample_picker.item_count:
+		return
+	research_lot = sample_picker.get_item_text(index)
+	research_id = ""
+	research_message = ""
+	refresh_research()
+
+func pick_question(index: int) -> void:
+	if index < 0 or index >= research_rows.size():
+		return
+	var q: Dictionary = research_rows[index]
+	research_id = q["id"]
+	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
+	research_run.disabled = q["state"] != "ready"
+
+func run_research() -> void:
+	if active_module != "Research" or not research_available() or research_run.disabled:
+		return
+	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
+	research_message = "Recorded: " + String(result["observation"]["detail"]) if result["accepted"] else "Refused: " + String(result["refusal"])
+	refresh()
 
 func module_text(module: String, s: Dictionary) -> String:
 	var integrity: Dictionary = s.get("integrity", {})

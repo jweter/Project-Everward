@@ -22,6 +22,12 @@ protected:
 
 public:
     void reset();
+    bool setup_research_bench();
+    bool is_research_bench() const;
+    PackedStringArray get_research_samples() const;
+    Array get_research_questions(const String& lot) const;
+    Dictionary run_research_question(const String& lot,const String& id);
+    Array get_research_observations() const;
     bool advance_ticks(int64_t wall_ticks);
     int64_t get_tick() const;
     bool set_velocity(double x, double y, double z);

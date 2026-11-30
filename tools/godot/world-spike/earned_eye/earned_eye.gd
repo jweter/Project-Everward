@@ -19,6 +19,7 @@ var ready_for_boot := false
 var running := true
 var last_command := "O: route power to the damaged optical head. X: disconnect optics."
 var eye_online := false
+var research_demo := "--research-demo" in OS.get_cmdline_user_args()
 
 func _ready() -> void:
 	# Build the opaque interface before importing geometry or starting simulation.
@@ -39,7 +40,13 @@ func _ready() -> void:
 			sim = null
 			_refresh()
 			return
-	sim.enable_fix_it(true)
+	if research_demo:
+		if not sim.has_method("setup_research_bench") or not sim.setup_research_bench():
+			last_command = "Research bench initialization refused."
+			_refresh()
+			return
+	else:
+		sim.enable_fix_it(true)
 	# Existing test runtime is not the final wreck configuration. Do not enable
 	# its propulsion, full solar arrays, or any movement input in this scene.
 	var optics_off: bool = sim.allocate_power(0, 0.0)
