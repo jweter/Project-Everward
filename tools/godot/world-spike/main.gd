@@ -1758,8 +1758,14 @@ func hollow(center: Vector3, radius: float) -> void:
 func _crumble(center: Vector3, radius: float) -> void:
 	# Progressive collapse: the cavity ceiling lets go in pieces over a few seconds. Each piece is a real
 	# voxel removal (the roof gets higher) plus falling rigid-body rubble and a dust puff.
+	var original_terrain = terrain
 	for k in 12:
 		await get_tree().create_timer(0.35 + randf() * 0.25).timeout
+		# A pending timer can resume after clean shutdown frees the voxel terrain.
+		if not is_inside_tree() or not is_instance_valid(original_terrain) or not is_instance_valid(terrain):
+			return
+		if terrain != original_terrain or terrain.is_queued_for_deletion():
+			return
 		var base := center + Vector3(randf_range(-0.8, 0.8) * radius, 0.0, randf_range(-0.8, 0.8) * radius)
 		var hit = terrain.get_voxel_tool().raycast(base, Vector3.UP, radius * 3.0)
 		if hit == null:
