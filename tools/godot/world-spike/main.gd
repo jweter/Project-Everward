@@ -1226,7 +1226,7 @@ func _run_approachtest() -> void:
 	check.call("turn after alignment withdraws it", g_aligned and not first_loop.aligned and first_loop.message.contains("no longer aligned"), "aligned before the turn=%s, after=%s; %s" % [g_aligned, first_loop.aligned, first_loop.message])
 	_finish_evidence("APPROACHTEST", 12)
 
-# How far the probe's compound hull (the simulation's own five spheres) reaches into a body: > 0 is penetration.
+# How far the probe's compound hull (the simulation's own compound samples) reaches into a body: > 0 is penetration.
 func _hull_penetration(body_id: String, body_radius: float) -> Dictionary:
 	var c: PackedFloat64Array = sim.get_body_center(body_id)
 	var body := Vector3(c[0], c[1], c[2])
@@ -1436,9 +1436,9 @@ func _tick_seconds() -> float:
 	return get_process_delta_time()
 
 func _run_contacttest() -> void:
-	# G3 evidence for #378 G07: contact is decided by the probe's compound hull (five spheres: nose 0, centre 1, tail 2,
-	# port wing 3, starboard wing 4), not a coarse sphere; it turns with the probe; moving bodies are swept; the hull
-	# never ends up inside a body; impacts are reported with their speed.
+	# G3 evidence for #378 G07: the authoritative compound hull has 12 samples.
+	# Solar collectors 3/4 rest dorsal/ventral; fixed thermal radiators 10/11
+	# are separate hardware. Moving bodies are swept and impacts report speed.
 	_begin_evidence("contacttest")
 	_place_ship(Vector3(0, 300, 0), Vector3(0, 0, -100))
 	await _wait_stream()
@@ -1448,8 +1448,18 @@ func _run_contacttest() -> void:
 	var check := func(name: String, ok: bool, detail: String) -> void: evidence.check(name, ok, detail)
 	var miss: Dictionary = await _contact_case(Vector3(10, 5.3, 0), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
 	check.call("near miss inside an 8 m sphere: no contact", miss["contacts"] == 0 and miss["closest_centre"] < 8.0 and miss["deepest"] < 0.0, _contact_summary(miss))
-	var wing: Dictionary = await _contact_case(Vector3(10, 4.5, 0), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
-	check.call("starboard wing alone touches", wing["contacts"] >= 1 and wing["sample"] == 4 and wing["deepest"] <= 0.01, _contact_summary(wing))
+	# At z=+/-3.5 the target clears every axial sphere but intersects
+	# the corresponding solar collector (centre z=+/-2.35, radius 1).
+	var dorsal: Dictionary = await _contact_case(Vector3(10, 0, 3.5), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
+	check.call("dorsal solar collector alone touches", dorsal["contacts"] >= 1 and dorsal["sample"] == 3 and dorsal["deepest"] <= 0.01, _contact_summary(dorsal))
+	var ventral: Dictionary = await _contact_case(Vector3(10, 0, -3.5), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
+	check.call("ventral solar collector alone touches", ventral["contacts"] >= 1 and ventral["sample"] == 4 and ventral["deepest"] <= 0.01, _contact_summary(ventral))
+	# At y=+/-2.8 the target clears the central hull plus target radius,
+	# but intersects the separate thermal radiator hub at y=+/-1.2.
+	var port: Dictionary = await _contact_case(Vector3(10, -2.8, 0), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
+	check.call("port thermal radiator alone touches", port["contacts"] >= 1 and port["sample"] == 10 and port["deepest"] <= 0.01, _contact_summary(port))
+	var starboard: Dictionary = await _contact_case(Vector3(10, 2.8, 0), 1.0, 0.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
+	check.call("starboard thermal radiator alone touches", starboard["contacts"] >= 1 and starboard["sample"] == 11 and starboard["deepest"] <= 0.01, _contact_summary(starboard))
 	var turned: Dictionary = await _contact_case(Vector3(10, 5.3, 0), 1.0, 90.0, Vector3(2, 0, 0), Vector3.ZERO, 10.0)
 	check.call("the hull turns with the probe", turned["contacts"] >= 1 and turned["sample"] == 0 and turned["deepest"] <= 0.01, _contact_summary(turned))
 	var mover: Dictionary = await _contact_case(Vector3(0, 12, 0), 1.0, 0.0, Vector3.ZERO, Vector3(0, -3, 0), 8.0)
