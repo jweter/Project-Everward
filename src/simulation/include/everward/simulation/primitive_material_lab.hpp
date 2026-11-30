@@ -80,22 +80,52 @@ public:
         return observations_;
     }
 
-    [[nodiscard]] PrimitiveTestResult run(const std::string& lot_id, PrimitiveTest test,
-        DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
-        const PrimitiveTestEquipment& equipment) {
+    // Public readiness is deliberately limited to the blocker, not the
+    // predicted observation. All checks here depend on observed equipment
+    // state and inventory, never on the hidden fracture threshold.
+    [[nodiscard]] std::string blocker(const std::string& lot_id, PrimitiveTest test,
+        const DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
+        const PrimitiveTestEquipment& equipment) const {
+        if (test != PrimitiveTest::Inspect && test != PrimitiveTest::Crush)
+            return "unknown experiment";
         const auto found = profiles_.find(lot_id);
-        if (found == profiles_.end()) return refuse("unknown sample");
-        const auto& profile = found->second;
+        if (found == profiles_.end()) return "unknown sample";
         const auto& state = runtime.snapshot();
         const auto stored = state.material_inventory_kg.find(lot_id);
         if (stored == state.material_inventory_kg.end() || stored->second <= 1e-9)
-            return refuse("sample not in inventory");
+            return "sample not in inventory";
         if (!state.computation_operational ||
             state.power_allocated_computation_w < minimum_cpu_w)
-            return refuse("computation unavailable");
-        const double mass = stored->second;
+            return "computation unavailable";
         const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : crush_energy_j;
-        if (state.stored_energy_j < energy) return refuse("insufficient stored energy");
+        if (state.stored_energy_j < energy) return "insufficient stored energy";
+        if (test == PrimitiveTest::Inspect) {
+            if (!equipment.visible_in_optics || !state.sensors_operational ||
+                state.power_allocated_sensors_w < minimum_optics_w)
+                return "powered optics and sample visibility required";
+        } else {
+            const auto& arm = rig.arm(ManipulatorArmId::Port);
+            if (!equipment.secured_in_crusher || !arm.is_deployed || arm.is_deploying ||
+                arm.is_stowing || !arm.tool_attached || !std::isfinite(equipment.crusher_force_n) ||
+                equipment.crusher_force_n <= 0.0)
+                return "working port tool and secured sample required";
+            // Reserve the output identity before testing either kind of
+            // specimen. A conditional blocker would leak its hidden strength.
+            if (state.material_inventory_kg.contains(found->second.fragments_lot_id))
+                return "fragment lot identity already occupied";
+        }
+        return {};
+    }
+
+    [[nodiscard]] PrimitiveTestResult run(const std::string& lot_id, PrimitiveTest test,
+        DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
+        const PrimitiveTestEquipment& equipment) {
+        auto reason = blocker(lot_id, test, runtime, rig, equipment);
+        if (!reason.empty()) return refuse(std::move(reason));
+        const auto& profile = profiles_.at(lot_id);
+        const auto& state = runtime.snapshot();
+        const double mass = state.material_inventory_kg.at(lot_id);
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : crush_energy_j;
         PrimitiveObservation observation;
         observation.lot_id = lot_id;
         observation.test = test;
@@ -104,21 +134,11 @@ public:
         observation.energy_used_j = energy;
         observation.resulting_lot_id = lot_id;
         if (test == PrimitiveTest::Inspect) {
-            if (!equipment.visible_in_optics || !state.sensors_operational ||
-                state.power_allocated_sensors_w < minimum_optics_w)
-                return refuse("powered optics and sample visibility required");
             observation.outcome = PrimitiveOutcome::Observed;
             observation.detail = profile.appearance + "; composition unknown";
-        } else if (test == PrimitiveTest::Crush) {
-            const auto& arm = rig.arm(ManipulatorArmId::Port);
-            if (!equipment.secured_in_crusher || !arm.is_deployed || arm.is_deploying ||
-                arm.is_stowing || !arm.tool_attached || !std::isfinite(equipment.crusher_force_n) ||
-                equipment.crusher_force_n <= 0.0)
-                return refuse("working port tool and secured sample required");
+        } else {
             observation.applied_force_n = equipment.crusher_force_n;
             if (equipment.crusher_force_n >= profile.fracture_force_n) {
-                if (state.material_inventory_kg.contains(profile.fragments_lot_id))
-                    return refuse("fragment lot identity already occupied");
                 observation.outcome = PrimitiveOutcome::Fractured;
                 observation.detail = "Fractured under applied load; composition and hardness unknown";
                 observation.resulting_lot_id = profile.fragments_lot_id;
@@ -126,8 +146,6 @@ public:
                 observation.outcome = PrimitiveOutcome::NoFracture;
                 observation.detail = "No fracture observed at applied load; higher loads untested";
             }
-        } else {
-            return refuse("unknown experiment");
         }
 
         // Stage both debits and the resulting lot credit through existing
