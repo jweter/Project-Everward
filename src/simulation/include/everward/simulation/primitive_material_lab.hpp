@@ -1,0 +1,158 @@
+#pragma once
+
+#include "everward/simulation/impact_damage.hpp"
+#include "everward/simulation/manipulator.hpp"
+
+#include <cmath>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace everward::simulation {
+
+// Trusted world-generation/collection input. Inventory IDs must be unique opaque
+// lot IDs; no material name, composition, or fracture threshold is returned to
+// the player. Registration is metadata only, never a source of inventory mass.
+struct PrimitiveSampleProfile {
+    std::string lot_id;
+    std::string fragments_lot_id;
+    std::string appearance;
+    double fracture_force_n{};
+};
+
+enum class PrimitiveTest { Inspect, Crush };
+enum class PrimitiveOutcome { Observed, Fractured, NoFracture };
+
+// Trusted hardware/placement readback, not player-provided parameters.
+// The adapter must establish visibility or a sample held in the test fixture;
+// deployment alone does not establish contact or actual calibrated force.
+struct PrimitiveTestEquipment {
+    bool visible_in_optics{};
+    bool secured_in_crusher{};
+    double crusher_force_n{};
+};
+
+struct PrimitiveObservation {
+    std::string lot_id;
+    PrimitiveTest test{};
+    PrimitiveOutcome outcome{};
+    std::int64_t tick{};
+    double sample_kg{};
+    double energy_used_j{};
+    std::optional<double> applied_force_n;
+    std::string detail;
+    std::string resulting_lot_id;
+};
+
+struct PrimitiveTestResult {
+    bool accepted{};
+    std::string refusal;
+    std::optional<PrimitiveObservation> observation;
+};
+
+class PrimitiveMaterialLab {
+public:
+    // Provisional gameplay tuning, not experimentally calibrated power costs.
+    static constexpr double inspect_energy_j = 10.0;
+    static constexpr double crush_energy_j = 100.0;
+    static constexpr double minimum_cpu_w = 25.0;
+    static constexpr double minimum_optics_w = 50.0;
+
+    void register_sample(PrimitiveSampleProfile profile) {
+        if (profile.lot_id.empty() || profile.fragments_lot_id.empty() ||
+            profile.lot_id == profile.fragments_lot_id || profile.appearance.empty() ||
+            !std::isfinite(profile.fracture_force_n) || profile.fracture_force_n <= 0.0)
+            throw std::invalid_argument("invalid sample profile");
+        for (const auto& [id, existing] : profiles_) {
+            if (id == profile.lot_id || id == profile.fragments_lot_id ||
+                existing.fragments_lot_id == profile.lot_id ||
+                existing.fragments_lot_id == profile.fragments_lot_id)
+                throw std::invalid_argument("duplicate sample lot identity");
+        }
+        const auto id = profile.lot_id;
+        profiles_.emplace(id, std::move(profile));
+    }
+
+    [[nodiscard]] const std::vector<PrimitiveObservation>& observations() const noexcept {
+        return observations_;
+    }
+
+    [[nodiscard]] PrimitiveTestResult run(const std::string& lot_id, PrimitiveTest test,
+        DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
+        const PrimitiveTestEquipment& equipment) {
+        const auto found = profiles_.find(lot_id);
+        if (found == profiles_.end()) return refuse("unknown sample");
+        const auto& profile = found->second;
+        const auto& state = runtime.snapshot();
+        const auto stored = state.material_inventory_kg.find(lot_id);
+        if (stored == state.material_inventory_kg.end() || stored->second <= 1e-9)
+            return refuse("sample not in inventory");
+        if (!state.computation_operational ||
+            state.power_allocated_computation_w < minimum_cpu_w)
+            return refuse("computation unavailable");
+        const double mass = stored->second;
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : crush_energy_j;
+        if (state.stored_energy_j < energy) return refuse("insufficient stored energy");
+        PrimitiveObservation observation;
+        observation.lot_id = lot_id;
+        observation.test = test;
+        observation.tick = runtime.tick();
+        observation.sample_kg = mass;
+        observation.energy_used_j = energy;
+        observation.resulting_lot_id = lot_id;
+        if (test == PrimitiveTest::Inspect) {
+            if (!equipment.visible_in_optics || !state.sensors_operational ||
+                state.power_allocated_sensors_w < minimum_optics_w)
+                return refuse("powered optics and sample visibility required");
+            observation.outcome = PrimitiveOutcome::Observed;
+            observation.detail = profile.appearance + "; composition unknown";
+        } else if (test == PrimitiveTest::Crush) {
+            const auto& arm = rig.arm(ManipulatorArmId::Port);
+            if (!equipment.secured_in_crusher || !arm.is_deployed || arm.is_deploying ||
+                arm.is_stowing || !arm.tool_attached || !std::isfinite(equipment.crusher_force_n) ||
+                equipment.crusher_force_n <= 0.0)
+                return refuse("working port tool and secured sample required");
+            observation.applied_force_n = equipment.crusher_force_n;
+            if (equipment.crusher_force_n >= profile.fracture_force_n) {
+                if (state.material_inventory_kg.contains(profile.fragments_lot_id))
+                    return refuse("fragment lot identity already occupied");
+                observation.outcome = PrimitiveOutcome::Fractured;
+                observation.detail = "Fractured under applied load; composition and hardness unknown";
+                observation.resulting_lot_id = profile.fragments_lot_id;
+            } else {
+                observation.outcome = PrimitiveOutcome::NoFracture;
+                observation.detail = "No fracture observed at applied load; higher loads untested";
+            }
+        } else {
+            return refuse("unknown experiment");
+        }
+
+        // Stage both debits and the resulting lot credit through existing
+        // runtime mutators. A refused experiment never becomes evidence;
+        // a completed negative result does spend energy.
+        auto staged = runtime;
+        if (observation.outcome == PrimitiveOutcome::Fractured) {
+            staged.consume_stored_material_kg(lot_id, mass);
+            staged.add_stored_material_kg(mass, observation.resulting_lot_id);
+        }
+        staged.consume_stored_energy_j(energy);
+        auto next_log = observations_;
+        next_log.push_back(observation);
+        PrimitiveTestResult result{true, {}, observation};
+        runtime = std::move(staged);
+        observations_ = std::move(next_log);
+        return result;
+    }
+
+private:
+    [[nodiscard]] static PrimitiveTestResult refuse(std::string reason) {
+        return {false, std::move(reason), std::nullopt};
+    }
+    std::map<std::string, PrimitiveSampleProfile> profiles_;
+    std::vector<PrimitiveObservation> observations_;
+};
+
+} // namespace everward::simulation
