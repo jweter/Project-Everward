@@ -6,6 +6,12 @@ namespace godot {
 
 void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("reset"), &EverwardSim::reset);
+    ClassDB::bind_method(D_METHOD("setup_research_bench"), &EverwardSim::setup_research_bench);
+    ClassDB::bind_method(D_METHOD("is_research_bench"), &EverwardSim::is_research_bench);
+    ClassDB::bind_method(D_METHOD("get_research_samples"), &EverwardSim::get_research_samples);
+    ClassDB::bind_method(D_METHOD("get_research_questions", "lot"), &EverwardSim::get_research_questions);
+    ClassDB::bind_method(D_METHOD("run_research_question", "lot", "id"), &EverwardSim::run_research_question);
+    ClassDB::bind_method(D_METHOD("get_research_observations"), &EverwardSim::get_research_observations);
     ClassDB::bind_method(D_METHOD("advance_ticks", "wall_ticks"), &EverwardSim::advance_ticks);
     ClassDB::bind_method(D_METHOD("get_tick"), &EverwardSim::get_tick);
     ClassDB::bind_method(D_METHOD("set_velocity", "x", "y", "z"), &EverwardSim::set_velocity);
@@ -82,6 +88,55 @@ void EverwardSim::_bind_methods() {
 }
 
 void EverwardSim::reset() { core_.reset(); }
+bool EverwardSim::setup_research_bench() { return core_.setup_research_bench(); }
+bool EverwardSim::is_research_bench() const { return core_.research_bench_active(); }
+PackedStringArray EverwardSim::get_research_samples() const {
+    PackedStringArray out;
+    for (const auto& id : core_.research_samples()) out.push_back(String(id.c_str()));
+    return out;
+}
+Array EverwardSim::get_research_questions(const String& lot) const {
+    Array out;
+    for (const auto& q : core_.research_questions(lot.utf8().get_data())) {
+        Dictionary d;
+        d["id"] = String(q.id.c_str());
+        d["question"] = String(q.question.c_str());
+        d["state"] = q.state == everward::simulation::ResearchQuestionState::Ready ? "ready" :
+            q.state == everward::simulation::ResearchQuestionState::Investigated ? "investigated" :
+            q.state == everward::simulation::ResearchQuestionState::FutureInstrument ? "future instrument" : "blocked";
+        d["explanation"] = String(q.explanation.c_str());
+        if (q.observed_force_n) d["observed_force_n"] = *q.observed_force_n;
+        out.push_back(d);
+    }
+    return out;
+}
+static Dictionary research_observation(const everward::simulation::PrimitiveObservation& o) {
+    Dictionary d;
+    d["lot"] = String(o.lot_id.c_str());
+    d["resulting_lot"] = String(o.resulting_lot_id.c_str());
+    d["test"] = o.test == everward::simulation::PrimitiveTest::Inspect ? "inspect" : "crush";
+    d["outcome"] = o.outcome == everward::simulation::PrimitiveOutcome::Observed ? "observed" :
+        o.outcome == everward::simulation::PrimitiveOutcome::Fractured ? "fractured" : "no fracture";
+    d["tick"] = o.tick;
+    d["mass_kg"] = o.sample_kg;
+    d["energy_j"] = o.energy_used_j;
+    if (o.applied_force_n) d["force_n"] = *o.applied_force_n;
+    d["detail"] = String(o.detail.c_str());
+    return d;
+}
+Dictionary EverwardSim::run_research_question(const String& lot,const String& id) {
+    const auto result = core_.run_research_question(lot.utf8().get_data(),id.utf8().get_data());
+    Dictionary d;
+    d["accepted"] = result.accepted;
+    d["refusal"] = String(result.refusal.c_str());
+    if (result.observation) d["observation"] = research_observation(*result.observation);
+    return d;
+}
+Array EverwardSim::get_research_observations() const {
+    Array out;
+    for (const auto& o : core_.research_observations()) out.push_back(research_observation(o));
+    return out;
+}
 bool EverwardSim::advance_ticks(int64_t wall_ticks) { return core_.advance_ticks(wall_ticks); }
 int64_t EverwardSim::get_tick() const { return core_.tick(); }
 bool EverwardSim::set_velocity(double x, double y, double z) { return core_.set_velocity(x, y, z); }

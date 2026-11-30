@@ -16,6 +16,7 @@
 #include "everward/simulation/manipulator_hull_contact.hpp"
 #include "everward/simulation/manipulator_path_planner.hpp"
 #include "everward/simulation/mining.hpp"
+#include "everward/simulation/material_research_questions.hpp"
 #include "everward/simulation/mining_staging.hpp"
 #include "everward/simulation/save_data.hpp"
 
@@ -113,6 +114,8 @@ public:
         pending_contacts_ = 0;
         accumulator_ticks_ = 0;
         fix_it_enabled_ = false;
+        research_lab_ = PrimitiveMaterialLab{};
+        research_bench_ = false;
         fix_it_running_ = false;
         fix_it_waiting_ = false;
         fix_it_repair_ = FixItRepairExecutor{};
@@ -735,6 +738,58 @@ public:
         return out;
     }
 
+    // Explicit developer bench, not an acquisition action. No production caller
+    // can supply hidden properties, free sample mass or arbitrary test forces.
+    bool setup_research_bench() {
+        if (research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
+            fix_it_enabled_ || has_deposit_ || !deposits_.empty() ||
+            runtime_.snapshot().storage_used_kg != 0.0) return false;
+        try {
+            auto staged = runtime_;
+            PrimitiveMaterialLab lab;
+            lab.register_sample({"MAT-0001","MAT-0001-F","Irregular opaque solid",500.0});
+            lab.register_sample({"MAT-0002","MAT-0002-F","Smooth opaque solid",2000.0});
+            staged.add_stored_material_kg(0.5,"MAT-0001");
+            staged.add_stored_material_kg(0.75,"MAT-0002");
+            ManipulatorArmState port;
+            port.is_deployed = true;
+            port.deployment_fraction = 1.0;
+            port.tool_attached = true;
+            auto bench_rig = ManipulatorRig::restore_from_snapshot(
+                port, ManipulatorArmState{}, collision_guard());
+            runtime_ = std::move(staged);
+            rig_ = std::move(bench_rig);
+            research_lab_ = std::move(lab);
+            research_bench_ = true;
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+    [[nodiscard]] bool research_bench_active() const { return research_bench_; }
+    [[nodiscard]] std::vector<std::string> research_samples() const {
+        if (!research_bench_) return {};
+        // Retain original lot IDs in the menu for historical observations.
+        return {"MAT-0001","MAT-0002"};
+    }
+    [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
+        if (!research_bench_ || (lot != "MAT-0001" && lot != "MAT-0002")) return {};
+        return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
+    }
+    [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
+        try {
+            for (const auto& question : research_questions(lot)) {
+                if (question.id != id) continue;
+                if (question.state != ResearchQuestionState::Ready || !question.test)
+                    return {false, "Question not ready: " + question.explanation, std::nullopt};
+                return research_lab_.run(lot,*question.test,runtime_,rig_,bench_equipment());
+            }
+            return {false,"Unknown research question",std::nullopt};
+        } catch (const std::exception&) { return {false,"Experiment failed",std::nullopt}; }
+    }
+    [[nodiscard]] const std::vector<PrimitiveObservation>& research_observations() const {
+        return research_lab_.observations();
+    }
+
     [[nodiscard]] double inventory_kg(const std::string& material) const {
         const auto& inv = runtime_.snapshot().material_inventory_kg;
         const auto it = inv.find(material);
@@ -747,6 +802,7 @@ public:
     [[nodiscard]] bool has_deposit() const { return has_deposit_; }
 
     [[nodiscard]] std::string save_json() const {
+        if (research_bench_) return {}; // no silent export of synthetic cargo
         SaveGameV1 save;
         save.simulation_tick = runtime_.tick();
         // Save format v3's world facts must survive Godot's native bridge,
@@ -772,6 +828,7 @@ public:
     // temporaries first; if anything fails, nothing changes and false is returned (never an exception).
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
+        if (research_bench_) return false; // bench journal is not a campaign save
         try {
             const SaveGameV1 loaded = deserialize_save_game(json);
             if (loaded.probes.empty()) return false;
@@ -1157,6 +1214,13 @@ private:
     std::int64_t universe_seed_{0};
     int generation_algorithm_version_{1};
     std::vector<GeneratedRegionRecord> generated_regions_{};
+    // Synthetic placement and force are confined to this explicit bench.
+    // Production acquisition/contact/visibility integration is still required.
+    [[nodiscard]] PrimitiveTestEquipment bench_equipment() const {
+        return {research_bench_, research_bench_, 1000.0};
+    }
+    PrimitiveMaterialLab research_lab_;
+    bool research_bench_{false};
     DamageAwareProbeRuntime runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
     ManipulatorRig rig_;
     double deposit_remaining_kg_{0.0};
