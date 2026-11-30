@@ -1,0 +1,217 @@
+extends Node3D
+## Opt-in, stationary first-eye vertical slice. Uses real native energy and
+## allocations; never creates energy, repairs, motion or environmental readings.
+## The legacy sensor scan floor is a provisional optical power proxy.
+
+const SENSOR_W := 50.0
+const COMPUTATION_W := 25.0
+const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
+
+var sim: Object
+var feed: SubViewport
+var image: TextureRect
+var blackout: ColorRect
+var status: Label
+var camera: Camera3D
+var ready_for_boot := false
+var running := true
+var last_command := "O: route power to the damaged optical head. X: disconnect optics."
+var eye_online := false
+
+func _ready() -> void:
+	# Build the opaque interface before importing geometry or starting simulation.
+	_build_interface()
+	if not ClassDB.class_exists("EverwardSim"):
+		last_command = "Native simulation unavailable. Optical boot refused."
+		_refresh()
+		return
+	sim = ClassDB.instantiate("EverwardSim")
+	if sim == null:
+		_refresh()
+		return
+	for method in ["enable_fix_it", "allocate_power", "get_power_allocations",
+			"get_integrity", "get_stored_energy_j", "advance_ticks"]:
+		if not sim.has_method(method):
+			last_command = "Native capability unavailable: " + method
+			sim = null
+			_refresh()
+			return
+	sim.enable_fix_it(true)
+	# Existing test runtime is not the final wreck configuration. Do not enable
+	# its propulsion, full solar arrays, or any movement input in this scene.
+	var optics_off: bool = sim.allocate_power(0, 0.0)
+	var drive_off: bool = sim.allocate_power(1, 0.0)
+	if not (optics_off and drive_off):
+		last_command = "Initial power isolation refused."
+		_refresh()
+		return
+	ready_for_boot = _build_world()
+	if not ready_for_boot:
+		last_command = "Optical housing or camera unavailable. Boot refused."
+	_refresh()
+
+func _build_interface() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	blackout = ColorRect.new()
+	blackout.color = Color.BLACK
+	blackout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(blackout)
+	blackout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	feed = SubViewport.new()
+	feed.name = "OpticalSensorFeed"
+	feed.size = Vector2i(160, 90)
+	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	feed.world_3d = get_world_3d()
+	add_child(feed)
+	image = TextureRect.new()
+	image.texture = feed.get_texture()
+	image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_SCALE
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader := Shader.new()
+	shader.code = "shader_type canvas_item; void fragment() { vec3 c = texture(TEXTURE, UV).rgb; float y = dot(c, vec3(0.2126, 0.7152, 0.0722)); COLOR = vec4(vec3(y), 1.0); }"
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	image.material = mat
+	layer.add_child(image)
+	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	image.hide()
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.015, 0.025, 0.03, 0.92)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", style)
+	layer.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	panel.offset_top = -146
+	status = Label.new()
+	status.add_theme_color_override("font_color", Color(0.67, 0.90, 0.78))
+	status.add_theme_font_size_override("font_size", 18)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(status)
+
+func _build_world() -> bool:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(WRECK), state) != OK:
+		return false
+	var wreck := doc.generate_scene(state)
+	if wreck == null:
+		return false
+	add_child(wreck)
+	var eye := wreck.find_child("OpticsSocket", true, false) as Node3D
+	var core := wreck.find_child("CoreSocket", true, false) as Node3D
+	if eye == null or core == null:
+		return false
+	var facing := eye.global_position - core.global_position
+	if facing.length_squared() < 0.01:
+		return false
+	facing = facing.normalized()
+	# Actual model socket, not a third-person camera. A provisional low-res
+	# sensor points outward along the core-to-optics axis.
+	camera = Camera3D.new()
+	camera.fov = 53.0
+	camera.near = 0.05
+	camera.far = 100.0
+	feed.add_child(camera)
+	camera.global_position = eye.global_position + facing * 0.4
+	camera.look_at(camera.global_position + facing - Vector3.UP * 0.15)
+	camera.current = true
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.34, 0.37, 0.41)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.65, 0.68, 0.73)
+	env.environment.ambient_light_energy = 0.65
+	add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35, -35, 0)
+	sun.light_energy = 1.2
+	add_child(sun)
+	var floor_mesh := BoxMesh.new()
+	floor_mesh.size = Vector3(80, 0.4, 80)
+	_surface(floor_mesh, Vector3(0, -1.2, 0), Color(0.39, 0.33, 0.27))
+	# Local placeholder terrain: not a claim about the canonical crash world.
+	var lateral := facing.cross(Vector3.UP).normalized()
+	for i in range(9):
+		var rock := SphereMesh.new()
+		rock.radial_segments = 7
+		rock.rings = 4
+		rock.radius = 0.35 + float(i % 3) * 0.3
+		rock.height = rock.radius * 1.5
+		var pos := eye.global_position + facing * (3.5 + float(i) * 1.7) + lateral * (float(i % 3) - 1.0) * 2.3
+		pos.y = -1.0 + rock.height * 0.5
+		_surface(rock, pos, Color(0.24 + float(i % 3) * 0.08, 0.23, 0.22))
+	return true
+
+func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 1.0
+	instance.material_override = mat
+	add_child(instance)
+	instance.position = pos
+
+func _process(delta: float) -> void:
+	if running:
+		step(delta)
+
+func step(delta: float) -> void:
+	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
+		if not sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0))):
+			ready_for_boot = false
+			last_command = "Native simulation tick refused. Optical feed disabled."
+	_refresh()
+
+func route_optical_power(enable: bool) -> bool:
+	if not ready_for_boot or sim == null:
+		return false
+	var accepted: bool = sim.allocate_power(0, SENSOR_W if enable else 0.0)
+	last_command = ("Optical power request accepted." if accepted else "Native runtime refused optical power.") if enable else ("Optical power disconnected." if accepted else "Power disconnect refused.")
+	_refresh()
+	return accepted
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_O:
+			route_optical_power(true)
+		elif event.keycode == KEY_X:
+			route_optical_power(false)
+
+static func eligible(energy: Variant, allocations: Variant, integrity: Variant) -> bool:
+	if not (energy is float or energy is int) or not is_finite(float(energy)) or float(energy) <= 0.0:
+		return false
+	if not allocations is PackedFloat64Array or allocations.size() != 4:
+		return false
+	if not integrity is Dictionary:
+		return false
+	for value in [allocations[0], allocations[2], integrity.get("sensors"), integrity.get("computation")]:
+		if not (value is float or value is int) or not is_finite(float(value)) or float(value) <= 0:
+			return false
+	# A scan-floor proxy until the native runtime has dedicated camera hardware.
+	return allocations[0] >= SENSOR_W and allocations[2] >= COMPUTATION_W
+
+func _refresh() -> void:
+	var energy: Variant = null
+	var allocation: Variant = null
+	var integrity: Variant = null
+	if sim != null and ready_for_boot:
+		energy = sim.get_stored_energy_j()
+		allocation = sim.get_power_allocations()
+		integrity = sim.get_integrity()
+	eye_online = ready_for_boot and eligible(energy, allocation, integrity)
+	image.visible = eye_online
+	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
+	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
+	if allocation is PackedFloat64Array and allocation.size() == 4 and energy is float:
+		telemetry = "TEST FIXTURE | BAT %.2f kJ | SENSORS %.0f W | CPU %.0f W" % [energy / 1000.0, allocation[0], allocation[2]]
+	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nO: energize optics   X: disconnect optics"
