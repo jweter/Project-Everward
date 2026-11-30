@@ -7,6 +7,8 @@ const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
+const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
+var terminal: CanvasLayer
 var sim: Object
 var feed: SubViewport
 var image: TextureRect
@@ -21,6 +23,7 @@ var eye_online := false
 func _ready() -> void:
 	# Build the opaque interface before importing geometry or starting simulation.
 	_build_interface()
+	_mount_terminal()
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -49,6 +52,12 @@ func _ready() -> void:
 	if not ready_for_boot:
 		last_command = "Optical housing or camera unavailable. Boot refused."
 	_refresh()
+	terminal.refresh()
+
+func _mount_terminal() -> void:
+	terminal = EngineeringTerminal.new()
+	add_child(terminal)
+	terminal.mount(self)
 
 func _build_interface() -> void:
 	var layer := CanvasLayer.new()
