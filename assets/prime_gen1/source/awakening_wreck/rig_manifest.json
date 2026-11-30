@@ -1,0 +1,33 @@
+{
+  "source_sha256": "cf9a17471fe1ba9a269c04bee029ec4898c75b3343a9e07e11878b912b7c5315",
+  "blend_sha256": "53cb46e4f86473a1408e24f7539f39cd6852696ae4d5e1a3eb57ecbbaca0ab27",
+  "glb_sha256": "456e246ce94b27685ac1ee28a035a1b260ce5db0ff80a596d32f7b1b9c31fac1",
+  "editable_mesh_count": 17,
+  "export_mesh_count": 11,
+  "attachment_surface_intersections": [
+    [
+      "SolarMountRepair",
+      "computation_core_core"
+    ],
+    [
+      "SolarMountRepair",
+      "solar_wing_dorsal_boom"
+    ],
+    [
+      "SolarFragmentStrut",
+      "solar_wing_dorsal_hub"
+    ],
+    [
+      "SolarFragmentStrut",
+      "solar_wing_dorsal_sail"
+    ],
+    [
+      "arm_port_upper_yoke",
+      "computation_core_core"
+    ]
+  ],
+  "unbridged_core_boom_gap_m": 0.019999921321868896,
+  "hub_to_nearest_sail_m": 0.39896053075790405,
+  "rig_motion_checks": "PASS",
+  "status": "editable structural and transform-rig candidate; simplified GLB PBR, no gameplay or load-bearing approval"
+}
