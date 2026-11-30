@@ -1,0 +1,9 @@
+# Awakening wreck rig — structural import candidate
+Derived from the merged 06_damage_shader.blend (PR #516), not the clean first-working probe. Retains one wing fragment, one arm, CPU and eye. Two new provisional mount pieces close the measured core/boom separation and connect the surviving sail to its hub. No original geometry is rescaled. Blender verifies original world-space vertices after parenting and triangle-surface intersections at five attachment interfaces. These do not prove load-bearing strength.
+The editable 07_mounted_rig.blend retains 17 mesh objects, with nested shoulder, elbow and wrist transforms. The exported GLB is centered on the core, follows the working-probe preview axis convention, and combines static parts within CoreSocket, OpticsSocket and SolarSocket only: 11 mesh instances total, including eight separate arm meshes. GLB PBR is a simplified approximation; Blender procedural damage is not baked.
+Reproduce in a new output directory from repository root:
+blender -b assets/prime_gen1/source/awakening_wreck/06_damage_shader.blend -t 2 --python-exit-code 1 --python tools/blender/rig_awakening_wreck.py -- OUTPUT
+The exact generated asset hashes and attachment measurements are in assets/prime_gen1/source/awakening_wreck/rig_manifest.json. The two PNGs show structural inspection views, not shader equivalence.
+Run the actual Godot binary import and transform test:
+godot --headless --path tools/godot/world-spike --script res://wreck_preview/test_wreck_rig.gd
+Azathoth / Blender 4.5.17 LTS: WRECK_RIG_PASS, exit 0. Godot 4.7.2 custom build: WRECK_GODOT_PASS checks=33 meshes=11, exit 0. Source/BLEND/GLB hashes verified. No main scene replacement, collision certification, arm IK/limits, battery, electrical simulation, or full gameplay acceptance. Next: map these pivots to authoritative simulation, verify starter power and actual arm control before selecting the wreck in player gameplay.
