@@ -1,0 +1,231 @@
+{
+    "status":  "working-probe visual preview only; not starting wreck or approved flight geometry",
+    "source_sha256":  "335fdb7908521707507370e2f0a8711d29075ef23eeefcb79fc31ba0ebeb640b",
+    "source_mesh_objects":  676,
+    "modules":  [
+                    {
+                        "name":  "optical_telescope",
+                        "mesh_objects":  75,
+                        "godot_position":  [
+                                               6.9063997898410889E-07,
+                                               0.0,
+                                               -7.90000057220459
+                                           ],
+                        "sha256":  "ee8e97b7aa43344dcc5c39b5fc7769134d82cab35993473796f97e0ab1c7263a",
+                        "renderable_meshes":  75,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "computation_core",
+                        "mesh_objects":  98,
+                        "godot_position":  [
+                                               4.6917620011299732E-07,
+                                               0.0,
+                                               -5.366750240325928
+                                           ],
+                        "sha256":  "2a667b49b7cdb1082958b4d86208c1adf4cd6a1543b28a949eebcd2d749faedb",
+                        "renderable_meshes":  98,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "reactor_module",
+                        "mesh_objects":  98,
+                        "godot_position":  [
+                                               2.960790936867852E-07,
+                                               0.0,
+                                               -3.3867499828338623
+                                           ],
+                        "sha256":  "32d605825a1e8a06989b1b46b60d7fe4482e94fdf969f512ccbce92b7307ab1c",
+                        "renderable_meshes":  98,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "instrument_payload",
+                        "mesh_objects":  113,
+                        "godot_position":  [
+                                               1.0141042139366618E-07,
+                                               0.0,
+                                               -1.159999966621399
+                                           ],
+                        "sha256":  "7396fcd23e2c2376b899908e86427dae8a9fa5b43322e01df41bcdf33f5c1eac",
+                        "renderable_meshes":  113,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "material_storage",
+                        "mesh_objects":  64,
+                        "godot_position":  [
+                                               -2.5118748681052239E-07,
+                                               0.0,
+                                               2.8732500076293945
+                                           ],
+                        "sha256":  "04e475982779ed781429fd8b1cc4e27b25af5e1e6dde0832f61b92803bd4d1bc",
+                        "renderable_meshes":  64,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "propulsion_module",
+                        "mesh_objects":  73,
+                        "godot_position":  [
+                                               -4.545984211290488E-07,
+                                               0.0,
+                                               5.199999809265137
+                                           ],
+                        "sha256":  "0f84d59f64af0bd60fc384417ae9a79ad7be8407e5583fb91f210f629cf9038d",
+                        "renderable_meshes":  73,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "engine_bell",
+                        "mesh_objects":  48,
+                        "godot_position":  [
+                                               -6.1303637721721316E-07,
+                                               0.0,
+                                               7.012319087982178
+                                           ],
+                        "sha256":  "836c16ccf97c1b6ec8275279a6f956be69ae8bcca3b5edd59f2903fb5cd5cff8",
+                        "renderable_meshes":  48,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "radio_dish",
+                        "mesh_objects":  27,
+                        "godot_position":  [
+                                               3.9340250168606872E-07,
+                                               2.3499999046325684,
+                                               -4.5
+                                           ],
+                        "sha256":  "989c512e977bd837096ae84829956ab43743d9bbf6975295a18f34261857dff6",
+                        "renderable_meshes":  26,
+                        "nonrenderable_objects":  [
+                                                      "dish_ring_00"
+                                                  ]
+                    },
+                    {
+                        "name":  "solar_dorsal",
+                        "mesh_objects":  19,
+                        "godot_position":  [
+                                               -8.2177407989547646E-08,
+                                               1.149999976158142,
+                                               0.9399999976158142
+                                           ],
+                        "sha256":  "ee9edf0f9ff7ccff496f334d63bb0fa1a203392b092dabe4d1bd630bcf70bf4d",
+                        "renderable_meshes":  19,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "solar_ventral",
+                        "mesh_objects":  19,
+                        "godot_position":  [
+                                               -8.2177407989547646E-08,
+                                               -1.149999976158142,
+                                               0.9399999976158142
+                                           ],
+                        "sha256":  "2cf49d30e9088789e20f21d24441bd5a37af08636f9ecee04f043eb641d07910",
+                        "renderable_meshes":  19,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "arm_port_upper",
+                        "mesh_objects":  8,
+                        "godot_position":  [
+                                               0.8601100444793701,
+                                               0.6022552847862244,
+                                               -5.0
+                                           ],
+                        "sha256":  "6da097dfc501027eebccab511f91a3e8f3512cb6e6843da779d37f82882e71dc",
+                        "renderable_meshes":  8,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "arm_port_lower",
+                        "mesh_objects":  8,
+                        "godot_position":  [
+                                               0.8601100444793701,
+                                               -0.6022552847862244,
+                                               -5.0
+                                           ],
+                        "sha256":  "a5b7a9266d8854deb979e219b43b02178a9abea736a915e9f6ddb1b22b07ca7b",
+                        "renderable_meshes":  8,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "arm_starboard_upper",
+                        "mesh_objects":  8,
+                        "godot_position":  [
+                                               -0.8601092100143433,
+                                               0.6022552847862244,
+                                               -5.0
+                                           ],
+                        "sha256":  "48469fa84d36d79e146245e25d5978882884bc17dfdfffb836858eb80ea428fd",
+                        "renderable_meshes":  8,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "arm_starboard_lower",
+                        "mesh_objects":  8,
+                        "godot_position":  [
+                                               -0.8601092100143433,
+                                               -0.6022552847862244,
+                                               -5.0
+                                           ],
+                        "sha256":  "218401544bb5ed94604e969b641e8b71786c6af04624933e9d0334e77d84b1d4",
+                        "renderable_meshes":  8,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "sample_arm_optional",
+                        "mesh_objects":  8,
+                        "godot_position":  [
+                                               3.5843336831931083E-07,
+                                               -0.9660000205039978,
+                                               -4.099999904632568
+                                           ],
+                        "sha256":  "c2f82bc94a0c268438ce491221ff38f290a57cf46b83e86195a2c4c3d6d28686",
+                        "renderable_meshes":  8,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    },
+                    {
+                        "name":  "sensor_boom",
+                        "mesh_objects":  2,
+                        "godot_position":  [
+                                               1.2895795106887817,
+                                               0.9128140807151794,
+                                               -9.447076797485352
+                                           ],
+                        "sha256":  "eeba788df5092548f705fd0ec197d935d7deb5de75005d67d13749500b6dc91e",
+                        "renderable_meshes":  2,
+                        "nonrenderable_objects":  [
+
+                                                  ]
+                    }
+                ]
+}

@@ -1,0 +1,94 @@
+[gd_scene load_steps=18 format=3]
+
+[ext_resource type="PackedScene" path="res://prime_preview/optical_telescope.glb" id="1"]
+[ext_resource type="PackedScene" path="res://prime_preview/computation_core.glb" id="2"]
+[ext_resource type="PackedScene" path="res://prime_preview/reactor_module.glb" id="3"]
+[ext_resource type="PackedScene" path="res://prime_preview/instrument_payload.glb" id="4"]
+[ext_resource type="PackedScene" path="res://prime_preview/material_storage.glb" id="5"]
+[ext_resource type="PackedScene" path="res://prime_preview/propulsion_module.glb" id="6"]
+[ext_resource type="PackedScene" path="res://prime_preview/engine_bell.glb" id="7"]
+[ext_resource type="PackedScene" path="res://prime_preview/radio_dish.glb" id="8"]
+[ext_resource type="PackedScene" path="res://prime_preview/solar_dorsal.glb" id="9"]
+[ext_resource type="PackedScene" path="res://prime_preview/solar_ventral.glb" id="10"]
+[ext_resource type="PackedScene" path="res://prime_preview/arm_port_upper.glb" id="11"]
+[ext_resource type="PackedScene" path="res://prime_preview/arm_port_lower.glb" id="12"]
+[ext_resource type="PackedScene" path="res://prime_preview/arm_starboard_upper.glb" id="13"]
+[ext_resource type="PackedScene" path="res://prime_preview/arm_starboard_lower.glb" id="14"]
+[ext_resource type="PackedScene" path="res://prime_preview/sample_arm_optional.glb" id="15"]
+[ext_resource type="PackedScene" path="res://prime_preview/sensor_boom.glb" id="16"]
+
+[sub_resource type="Environment" id="Environment_preview"]
+background_mode = 1
+background_color = Color(0.025, 0.035, 0.06, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.7, 0.75, 0.85, 1)
+ambient_light_energy = 0.8
+
+[node name="WorkingProbePreview" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_preview")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(26, 15, 25)
+rotation_degrees = Vector3(-23, 46, 0)
+current = true
+fov = 50.0
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-35, -40, 0)
+light_energy = 2.5
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-25, 140, 0)
+light_energy = 1.5
+
+[node name="Modules" type="Node3D" parent="."]
+
+[node name="optical_telescope" parent="Modules" instance=ExtResource("1")]
+position = Vector3(0.00000069, 0.00000000, -7.90000057)
+
+[node name="computation_core" parent="Modules" instance=ExtResource("2")]
+position = Vector3(0.00000047, 0.00000000, -5.36675024)
+
+[node name="reactor_module" parent="Modules" instance=ExtResource("3")]
+position = Vector3(0.00000030, 0.00000000, -3.38674998)
+
+[node name="instrument_payload" parent="Modules" instance=ExtResource("4")]
+position = Vector3(0.00000010, 0.00000000, -1.15999997)
+
+[node name="material_storage" parent="Modules" instance=ExtResource("5")]
+position = Vector3(-0.00000025, 0.00000000, 2.87325001)
+
+[node name="propulsion_module" parent="Modules" instance=ExtResource("6")]
+position = Vector3(-0.00000045, 0.00000000, 5.19999981)
+
+[node name="engine_bell" parent="Modules" instance=ExtResource("7")]
+position = Vector3(-0.00000061, 0.00000000, 7.01231909)
+
+[node name="radio_dish" parent="Modules" instance=ExtResource("8")]
+position = Vector3(0.00000039, 2.34999990, -4.50000000)
+
+[node name="solar_dorsal" parent="Modules" instance=ExtResource("9")]
+position = Vector3(-0.00000008, 1.14999998, 0.94000000)
+
+[node name="solar_ventral" parent="Modules" instance=ExtResource("10")]
+position = Vector3(-0.00000008, -1.14999998, 0.94000000)
+
+[node name="arm_port_upper" parent="Modules" instance=ExtResource("11")]
+position = Vector3(0.86011004, 0.60225528, -5.00000000)
+
+[node name="arm_port_lower" parent="Modules" instance=ExtResource("12")]
+position = Vector3(0.86011004, -0.60225528, -5.00000000)
+
+[node name="arm_starboard_upper" parent="Modules" instance=ExtResource("13")]
+position = Vector3(-0.86010921, 0.60225528, -5.00000000)
+
+[node name="arm_starboard_lower" parent="Modules" instance=ExtResource("14")]
+position = Vector3(-0.86010921, -0.60225528, -5.00000000)
+
+[node name="sample_arm_optional" parent="Modules" instance=ExtResource("15")]
+position = Vector3(0.00000036, -0.96600002, -4.09999990)
+
+[node name="sensor_boom" parent="Modules" instance=ExtResource("16")]
+position = Vector3(1.28957951, 0.91281408, -9.44707680)
