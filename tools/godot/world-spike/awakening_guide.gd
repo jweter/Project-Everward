@@ -167,6 +167,46 @@ static func plan(s: Dictionary) -> Dictionary:
 	return {"phase": "BLOCKED", "objective": "Reassess the damaged mechanisms",
 		"hint": String(actions.get("mine", "Open Tab for system and action details."))}
 
+# Read-only engineering telemetry: unknown is not zero and a zero generation
+# reading is not evidence of a broken array or of positive battery balance.
+static func measured(value: Variant, scale: float, suffix: String) -> String:
+	if not (value is float or value is int):
+		return "?"
+	var number := float(value)
+	if not is_finite(number) or number < 0.0:
+		return "?"
+	return "%.2f%s" % [number * scale, suffix]
+
+
+static func diagnostics(s: Dictionary) -> String:
+	if not bool(s.get("sim_ready", false)):
+		return "TELEMETRY // unavailable"
+	var fix: Dictionary = s.get("fix", {})
+	var solar: Dictionary = s.get("solar", {})
+	var integrity: Dictionary = s.get("integrity", {})
+	var power := "BAT %s | SOLAR %s | ORE %s" % [
+		measured(s.get("energy_j"), 0.001, " kJ"),
+		measured(solar.get("generation_w"), 1.0, " W"),
+		measured(s.get("stored_kg"), 1.0, " kg")]
+	var health := "CORE %s | OPTICS %s | DRIVE %s | THERMAL %s" % [
+		measured(integrity.get("computation"), 100.0, "%"),
+		measured(integrity.get("sensors"), 100.0, "%"),
+		measured(integrity.get("propulsion"), 100.0, "%"),
+		measured(integrity.get("thermal"), 100.0, "%")]
+	var repair := ""
+	if bool(fix.get("enabled", false)):
+		if String(fix.get("state", "")) == "repairing":
+			repair = "\nREPAIR %s | %s material used | %s energy used" % [
+				measured(fix.get("progress"), 100.0, "%"),
+				measured(fix.get("material_consumed_kg"), 1.0, " kg"),
+				measured(fix.get("energy_consumed_j"), 0.001, " kJ")]
+		elif float(fix.get("material_required_kg", 0.0)) > 0.0 or float(fix.get("energy_required_j", 0.0)) > 0.0:
+			repair = "\nNEXT REPAIR COST %s + %s" % [
+				measured(fix.get("material_required_kg"), 1.0, " kg"),
+				measured(fix.get("energy_required_j"), 0.001, " kJ")]
+	return power + "\n" + health + repair
+
+
 # Only one point gathers state from the authoritative runtime and existing
 # action registry. The pure plan above never invents its own simulation rules.
 static func snapshot(game: Node3D) -> Dictionary:
@@ -190,6 +230,8 @@ static func snapshot(game: Node3D) -> Dictionary:
 		"approaching": fl.approaching or fl.waypoint_index >= 0,
 		"stored_kg": sim.get_storage_used_kg(),
 		"energy_j": sim.get_stored_energy_j(),
+		"solar": sim.get_solar_state() if sim.has_method("get_solar_state") else {},
+		"integrity": sim.get_integrity(),
 	}
 
 func mount(game: Node3D) -> void:
@@ -205,7 +247,7 @@ func mount(game: Node3D) -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = 14.0
 	panel.offset_right = 605.0
-	panel.offset_top = -126.0
+	panel.offset_top = -208.0
 	panel.offset_bottom = -18.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
@@ -269,6 +311,8 @@ func update(delta: float, game: Node3D) -> void:
 	cue_clock += maxf(delta, 0.0)
 	if cue_clock >= CUE_REFRESH_SECONDS or cue.text.is_empty():
 		cue_clock = 0.0
-		var state := plan(snapshot(game))
+		var observed := snapshot(game)
+		var state := plan(observed)
 		cue.text = "FIX_IT  /  %s\n%s\n%s" % [
 			String(state["phase"]), String(state["objective"]), String(state["hint"])]
+		cue.text += "\n" + diagnostics(observed)
