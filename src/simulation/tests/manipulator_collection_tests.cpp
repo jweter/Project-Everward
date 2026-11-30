@@ -1,4 +1,5 @@
 #include "everward/simulation/manipulator_collection.hpp"
+#include "everward/simulation/material_intake.hpp"
 
 #include "everward/simulation/manipulator_grasp.hpp"
 
