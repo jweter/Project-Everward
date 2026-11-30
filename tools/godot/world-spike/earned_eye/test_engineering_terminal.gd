@@ -1,0 +1,80 @@
+extends SceneTree
+const Scene = preload("res://earned_eye/earned_eye.tscn")
+const Planner = preload("res://earned_eye/engineering_planner.gd")
+var checks := 0
+var failures := 0
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("TERMINAL_FAIL " + label)
+func index_for(t: CanvasLayer, id: String) -> int:
+	for i in t.entries.size():
+		if t.entries[i]["id"] == id:
+			return i
+	return -1
+func _initialize() -> void:
+	call_deferred("run")
+func run() -> void:
+	var eye = Scene.instantiate()
+	eye.running = false
+	get_root().add_child(eye)
+	var t: CanvasLayer = eye.terminal
+	check(eye.ready_for_boot and t != null, "native scene and terminal mounted")
+	if not eye.ready_for_boot or t == null:
+		quit(1)
+		return
+	t.refresh()
+	check(t.menu.visible and not eye.image.visible, "usable before first eye")
+	check(t.entries.size() == 6 and t.projects.item_count == 6, "six selectable projects")
+	check(t.entries[0]["id"] == "optics", "blind start prioritizes perception")
+	check(t.chosen_id.is_empty(), "recommendation does not auto-select")
+	var before: String = eye.sim.save_json()
+	t.inspect_index(index_for(t,"battery"))
+	t.select_button.pressed.emit()
+	check(t.chosen_id == "battery" and t.selected_label.text.contains("Additional battery"), "player selects battery")
+	check(t.detail.text.contains("No recipe available"), "missing recipe explicitly shown")
+	check(eye.sim.save_json() == before, "selection does not change native state")
+	check(not t.power_button.visible, "battery cannot execute optical test")
+	t.inspect_index(index_for(t,"propulsion"))
+	check(t.detail.text.contains("PREREQUISITES MISSING"), "absent thruster is blocked")
+	t.refresh()
+	check(t.inspected_id == "propulsion" and t.chosen_id == "battery", "refresh preserves independent selection")
+	t.inspect_index(index_for(t,"optics"))
+	check(t.power_button.visible and not t.power_button.disabled, "optical test available")
+	t.power_button.pressed.emit()
+	check(eye.eye_online and eye.sim.get_power_allocations()[0] == 50.0, "button uses native power route")
+	check(t.chosen_id == "battery", "power test does not override chosen project")
+	check(t.entries[0]["id"] == "arm", "recommendation adapts after seeing")
+	check(t.power_button.disabled, "already active optical test not advertised")
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	t._input(tab)
+	check(not t.menu.visible and eye.image.visible, "Tab closes terminal and shows actual camera")
+	t.toggle()
+	check(t.menu.visible and t.chosen_id == "battery", "reopen preserves plan")
+	eye.route_optical_power(false)
+	t.refresh()
+	check(not eye.eye_online and t.entries[0]["id"] == "optics", "power loss restores optical priority")
+	check(t.chosen_id == "battery", "player choice survives changed recommendation")
+	var observed: Dictionary = t.snapshot()
+	observed["eye_online"] = true
+	observed["energy_delta_j"] = -10.0
+	var ranked := Planner.recommend(observed)
+	check(ranked[0]["id"] == "solar" and ranked[1]["id"] == "battery", "observed deficit prioritizes generation and storage")
+	var unknown := Planner.recommend({})
+	check(unknown[0]["state"] == "DIAGNOSE", "unknown telemetry does not grant action")
+	check(t.number_text(null, 1.0, "W") == "unknown", "missing data distinguished from zero")
+	check(t.telemetry.text.contains("unverified"), "fixture limitations visible")
+	t.refresh(true)
+	check(eye.sim.allocate_power(0, 100.0), "native higher load accepted")
+	eye.step(0.25)
+	t.refresh(true)
+	check(t.observed_delta < 0.0, "measured battery decline comes from native ticks")
+	var measured_delta: float = t.observed_delta
+	t.refresh()
+	check(t.observed_delta == measured_delta, "UI refresh does not erase sampled trend")
+	eye.queue_free()
+	print("ENGINEERING_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
+	quit(0 if failures == 0 else 1)
