@@ -1,5 +1,6 @@
 #include "everward/simulation/manipulator_collection.hpp"
 #include "everward/simulation/material_intake_layout.hpp"
+#include "everward/simulation/carried_sample.hpp"
 
 #include "everward/simulation/manipulator_grasp.hpp"
 
@@ -216,6 +217,68 @@ void test_preview_intake_layout() {
     }
 }
 
+
+void test_carried_sample_path() {
+    using namespace everward::simulation;
+    for (auto id : {ManipulatorArmId::Port,ManipulatorArmId::Starboard}) {
+        auto runtime = DamageAwareProbeRuntime::make_canonical_ev0001();
+        ManipulatorRig rig;
+        rig = ManipulatorRig(make_preview_payload_guard(runtime,rig));
+        rig.begin_deploy(id);
+        rig.advance(ManipulatorRig::kDeployStowDurationS);
+        const auto initial = manipulator_arm_contact_samples(id,1,{}).wrist.center_m;
+        const auto world = contact_add(runtime.snapshot().position_m,initial);
+        runtime.add_static_sphere_body({"carried",world,0.06,"opaque-lot",0.42});
+        runtime.select_target("carried");
+        assert(attempt_grasp_selected_target(rig,runtime,id));
+        assert(sync_carried_sample(runtime,rig,id));
+        const auto guard = make_preview_payload_guard(runtime,rig);
+        const auto socket = preview_intake_socket(id,true);
+        const auto goal = contact_add(runtime.snapshot().position_m,socket.local_center_m);
+        assert(preview_chamber_clear(socket.local_center_m,0.16,socket.local_center_m));
+        assert(!preview_chamber_clear(contact_add(socket.local_center_m,{0.22,0,0.18}),0.01,socket.local_center_m));
+        assert(!preview_chamber_clear(contact_add(socket.local_center_m,{0,0,0.39}),0.01,socket.local_center_m));
+        runtime.add_static_sphere_body({"obstacle",goal,0.08,"",0});
+        assert(!plan_preview_intake_delivery(id,rig.arm(id),guard,true));
+        assert(runtime.material_inventory_kg().empty());
+        assert(runtime.remove_static_sphere_body("obstacle"));
+        // A specimen larger than the wrist must not get a free clearance pass.
+        assert(runtime.remove_static_sphere_body("carried"));
+        runtime.add_static_sphere_body({"carried",world,0.15,"opaque-lot",0.42});
+        runtime.add_static_sphere_body({"edge",contact_add(goal,{0,0,-0.22}),0.08,"",0});
+        assert(!manipulator_pose_intersects_environment(id,1,kIntakeDeliveryPose,
+            ProbeWorldPose{runtime.snapshot().position_m,runtime.snapshot().attitude_degrees},
+            {runtime.static_bodies().back()}));
+        assert(!carried_sample_pose_clear(runtime,rig,id,1,kIntakeDeliveryPose));
+        assert(runtime.remove_static_sphere_body("edge"));
+        assert(runtime.remove_static_sphere_body("carried"));
+        runtime.add_static_sphere_body({"carried",world,0.06,"opaque-lot",0.42});
+        const auto path = plan_preview_intake_delivery(id,rig.arm(id),guard,true);
+        assert(path && !path->empty());
+        assert(!deliver_grasped_sample_to_intake(rig,runtime,id,socket));
+        for (const auto& a : *path) {
+            rig.command_joint_target_degrees(id,ManipulatorJoint::Shoulder,a.shoulder_degrees);
+            rig.command_joint_target_degrees(id,ManipulatorJoint::Elbow,a.elbow_degrees);
+            rig.command_joint_target_degrees(id,ManipulatorJoint::Wrist,a.wrist_degrees);
+            for (int i=0;i<600;++i) {
+                rig.advance(1.0/60.0);
+                assert(guard(id,1,rig.arm(id).angles));
+                assert(sync_carried_sample(runtime,rig,id));
+                assert(runtime.material_inventory_kg().empty());
+            }
+        }
+        const auto p = grasped_target_position(runtime,id,rig.arm(id));
+        assert(p);
+        const auto d = contact_subtract(runtime.static_bodies().front().center_m,p->world_position_m);
+        assert(contact_dot(d,d)<1e-12);
+        auto receipt = deliver_grasped_sample_to_intake(rig,runtime,id,socket);
+        assert(receipt && receipt->mass_kg == 0.42);
+        assert(runtime.material_inventory_kg().at("opaque-lot")==0.42);
+        assert(runtime.static_bodies().empty());
+        assert(!sync_carried_sample(runtime,rig,id));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -227,6 +290,7 @@ int main() {
     test_runtime_overload_matches_free_function();
     test_physical_intake_transfer();
     test_preview_intake_layout();
+    test_carried_sample_path();
 
     std::puts("manipulator_collection_tests: all tests passed");
     return 0;

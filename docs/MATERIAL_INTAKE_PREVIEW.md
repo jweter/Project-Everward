@@ -15,3 +15,12 @@ Reproduce from repository root with Blender 4.5.17:
 Evidence on Azathoth: MSVC collection tests exit 0; Blender build and clean GLB reimport: 900 triangles, one static mesh, three sockets, five canonical material families, no validation problems. Godot 4.7.2 custom build: INTAKE_IMPORT_PASS sockets=3 mesh_batches=1, exit 0. Hero and mouth renders are stored alongside the editable BLEND and inspected; they show the isolated chamber, not a complete probe. The preview generator intentionally is not named build_* so the existing production pipeline cannot automatically stage it. No production gameplay acceptance is implied.
 
 Next: bind fixed sockets to the actual player probe, account for installed geometry and payload clearance, animate acquisition and delivery, then register delivered research lots.
+
+
+## Carried-specimen transport proof (2026-11-30)
+
+The native carried_sample.hpp guard consumes the actual registered specimen radius, live hull envelope, environment bodies and current arm state. The held body is not treated as its own obstacle. Wrist/elbow and payload clearance are checked at planned and followed joint poses, with the registered specimen centre synchronized to the wrist on every successful proof step. No mass is credited until the existing intake transfer transaction succeeds.
+
+For the preview configuration, both receiving chamber shells, rear caps and mount flanges use finite annular-cylinder collision approximations matching the nominal Blender dimensions. The proof is opt-in and does not silently install or activate hardware. Both mirrored arms carry an actual 0.42 kg, 60 mm radius registered specimen through the guarded path into storage; every fixed step checks clearance and zero premature inventory. A larger 150 mm radius sample is rejected by an obstacle that clears the bare wrist. Occupied intake, premature delivery and chamber wall/cap penetration are also refused. The same guard drives planning and following.
+
+MSVC C++20 collection tests on Azathoth: PASS, exit 0. Scope excludes chamber exterior fittings, structural mounting brackets, continuous mesh sweeps, probe translation while carrying, and Godot player command/animation integration. Native sampled envelope evidence is not full hardware collision certification or visual acceptance. The exact exploded reference is not available for direct comparison in this slice; no production model changes are made.
