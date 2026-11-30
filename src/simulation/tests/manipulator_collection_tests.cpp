@@ -1,5 +1,5 @@
 #include "everward/simulation/manipulator_collection.hpp"
-#include "everward/simulation/material_intake.hpp"
+#include "everward/simulation/material_intake_layout.hpp"
 
 #include "everward/simulation/manipulator_grasp.hpp"
 
@@ -180,6 +180,42 @@ void test_physical_intake_transfer() {
     assert(runtime.snapshot().storage_used_kg == 2.0);
 }
 
+
+void test_preview_intake_layout() {
+    using namespace everward::simulation;
+    const auto guard = make_hull_self_collision_guard();
+    for (auto id : {ManipulatorArmId::Port, ManipulatorArmId::Starboard}) {
+        const auto socket = preview_intake_socket(id, true);
+        auto rig = ManipulatorRig(guard);
+        rig.begin_deploy(id);
+        rig.advance(ManipulatorRig::kDeployStowDurationS);
+        assert(rig.arm(id).is_deployed);
+        assert(!plan_preview_intake_delivery(id, rig.arm(id), guard, true));
+        rig.begin_grasp(id, "sample");
+        assert(!plan_preview_intake_delivery(id, rig.arm(id), guard, false));
+        const auto path = plan_preview_intake_delivery(id, rig.arm(id), guard, true);
+        assert(path && !path->empty());
+        for (const auto& a : *path) {
+            rig.command_joint_target_degrees(id, ManipulatorJoint::Shoulder, a.shoulder_degrees);
+            rig.command_joint_target_degrees(id, ManipulatorJoint::Elbow, a.elbow_degrees);
+            rig.command_joint_target_degrees(id, ManipulatorJoint::Wrist, a.wrist_degrees);
+            for (int i = 0; i < 600; ++i) rig.advance(1.0 / 60.0);
+        }
+        const auto wrist = manipulator_arm_contact_samples(id, 1.0, rig.arm(id).angles).wrist.center_m;
+        const auto delta = contact_subtract(wrist, socket.local_center_m);
+        assert(contact_dot(delta, delta) < 1e-6);
+        assert(guard(id, 1.0, rig.arm(id).angles));
+        for (const auto& h : ProbeCompoundCollisionEnvelope{}.samples) {
+            const auto d = contact_subtract(socket.local_center_m, h.local_center_m);
+            const double clearance = h.radius_m + socket.capture_radius_m;
+            assert(contact_dot(d,d) > clearance * clearance);
+        }
+        const ManipulatorRig::SelfCollisionGuard blocked =
+            [](ManipulatorArmId, double, ManipulatorArmAngles) { return false; };
+        assert(!plan_preview_intake_delivery(id, rig.arm(id), blocked, true));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -190,6 +226,7 @@ int main() {
     test_collect_gate_stays_scoped_to_the_queried_arm();
     test_runtime_overload_matches_free_function();
     test_physical_intake_transfer();
+    test_preview_intake_layout();
 
     std::puts("manipulator_collection_tests: all tests passed");
     return 0;

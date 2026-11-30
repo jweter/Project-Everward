@@ -1,0 +1,5 @@
+config_version=5
+[application]
+config/name="Everward Intake Preview Proof"
+[rendering]
+renderer/rendering_method="gl_compatibility"
