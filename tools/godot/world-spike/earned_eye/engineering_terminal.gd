@@ -1,6 +1,13 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge"]
 var host: Node
+var module_tabs: HBoxContainer
+var engineering_body: HBoxContainer
+var data_scroll: ScrollContainer
+var data_label: Label
+var active_module := "Engineering"
+var latest_snapshot: Dictionary = {}
 var menu: PanelContainer
 var projects: ItemList
 var detail: Label
@@ -39,7 +46,7 @@ func mount(eye: Node) -> void:
 	var header := HBoxContainer.new()
 	layout.add_child(header)
 	var title := Label.new()
-	title.text = "FIX_IT // ENGINEERING TERMINAL"
+	title.text = "FIX_IT // ONBOARD COMPUTER"
 	title.add_theme_font_size_override("font_size", 23)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -50,7 +57,17 @@ func mount(eye: Node) -> void:
 	telemetry = Label.new()
 	telemetry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(telemetry)
+	module_tabs = HBoxContainer.new()
+	layout.add_child(module_tabs)
+	for module in MODULES:
+		var button := Button.new()
+		button.text = module
+		button.toggle_mode = true
+		button.button_pressed = module == active_module
+		button.pressed.connect(show_module.bind(module))
+		module_tabs.add_child(button)
 	var body := HBoxContainer.new()
+	engineering_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(body)
 	projects = ItemList.new()
@@ -76,6 +93,15 @@ func mount(eye: Node) -> void:
 	power_button.text = "Run optical power test"
 	power_button.pressed.connect(run_optical_test)
 	right.add_child(power_button)
+	data_scroll = ScrollContainer.new()
+	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(data_scroll)
+	data_label = Label.new()
+	data_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	data_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	data_label.add_theme_font_size_override("font_size", 18)
+	data_scroll.add_child(data_label)
+	data_scroll.hide()
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(selected_label)
@@ -106,6 +132,8 @@ func snapshot() -> Dictionary:
 		s["allocations"] = host.sim.get_power_allocations()
 		if host.sim.has_method("get_storage_used_kg"):
 			s["stored_kg"] = host.sim.get_storage_used_kg()
+		if host.sim.has_method("get_storage_capacity_kg"):
+			s["storage_capacity_kg"] = host.sim.get_storage_capacity_kg()
 	return s
 
 func number_text(value: Variant, scale: float, unit: String) -> String:
@@ -121,6 +149,7 @@ func refresh(sample_energy: bool = false) -> void:
 		observed_delta = float(energy) - float(last_energy) if Planner.known_number(last_energy) else null
 		last_energy = energy
 	s["energy_delta_j"] = observed_delta
+	latest_snapshot = s
 	telemetry.text = "BATTERY %s | STORED MATERIAL %s | OPTICS %s\nCapacity / solar fragment output: unverified | Environment: unidentified" % [
 		number_text(energy,0.001,"kJ"),number_text(s.get("stored_kg"),1.0,"kg"),"FEED ACTIVE" if host.eye_online else "OFFLINE"]
 	entries = Planner.recommend(s)
@@ -135,6 +164,47 @@ func refresh(sample_energy: bool = false) -> void:
 	projects.select(selected)
 	inspect_index(selected)
 	update_active()
+	refresh_module()
+
+func show_module(module: String) -> void:
+	if not module in MODULES:
+		return
+	active_module = module
+	engineering_body.visible = module == "Engineering"
+	data_scroll.visible = module != "Engineering"
+	for button in module_tabs.get_children():
+		button.set_pressed_no_signal(button.text == module)
+	refresh_module()
+
+func refresh_module() -> void:
+	if active_module != "Engineering":
+		data_label.text = module_text(active_module, latest_snapshot)
+
+func module_text(module: String, s: Dictionary) -> String:
+	var integrity: Dictionary = s.get("integrity", {})
+	match module:
+		"Power":
+			var lines: Array[String] = ["POWER DISTRIBUTION", "",
+				"Stored battery energy: " + number_text(s.get("energy_j"), 0.001, "kJ")]
+			var allocations: Variant = s.get("allocations")
+			if allocations is PackedFloat64Array and allocations.size() == 4:
+				for i in range(4):
+					lines.append(["Sensors", "Propulsion circuit", "CPU", "Thermal"][i] + ": " + number_text(allocations[i], 1.0, "W"))
+			else:
+				lines.append("Circuit allocations: unknown")
+			lines.append_array(["", "Battery capacity: unverified", "Surviving solar fragment output: unverified", "Legacy simulation baseline; not a calibrated wreck energy model."])
+			return "\n".join(lines)
+		"Materials":
+			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition, available recipes and fabrication capability remain unverified. Stored mass alone is not a construction-ready inventory." % [
+				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg")]
+		"Diagnostics":
+			return "SYSTEM DIAGNOSTICS\n\nCPU integrity: %s\nSensor integrity: %s\nThermal integrity: %s\nOptical feed: %s\nPropulsion hardware: absent in opening wreck\n\nLegacy native drive integrity is not evidence of installed hardware. No thrust commands exposed in this scene." % [
+				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),
+				number_text(integrity.get("thermal"), 100.0, "%"), "active" if s.get("eye_online", false) else "offline"]
+		"Knowledge":
+			return "KNOWLEDGE / OBSERVATION\n\nLocation: unidentified\nVisual observation: %s\nEnvironmental composition: unknown\nAtmosphere: unknown\nResource deposits: unverified\n\nAn optical feed is not chemical analysis or a mapped world. Future scientific observations will populate this module." % [
+				"live feed available" if s.get("eye_online", false) else "not currently available"]
+	return ""
 
 func inspect_index(index: int) -> void:
 	if index < 0 or index >= entries.size():
