@@ -1,0 +1,147 @@
+{
+  "source_sha256": "cf9a17471fe1ba9a269c04bee029ec4898c75b3343a9e07e11878b912b7c5315",
+  "blend_sha256": "eb0058c23478515d13acc706daed3f2a94342ba1c788b54374557adaf743f0f6",
+  "glb_sha256": "9b9c5a703ca88bf1a4af564604a02174d84d3a2f9dc2108df117cb8b478f559b",
+  "editable_mesh_count": 39,
+  "export_mesh_count": 13,
+  "power_interfaces": [
+    [
+      "BatteryMountPlate",
+      "computation_core_core"
+    ],
+    [
+      "BatteryMountPlate",
+      "BatteryHousing"
+    ],
+    [
+      "BatteryBand0",
+      "BatteryHousing"
+    ],
+    [
+      "BatteryBand0",
+      "BatteryMountPlate"
+    ],
+    [
+      "BatteryBand1",
+      "BatteryHousing"
+    ],
+    [
+      "BatteryBand1",
+      "BatteryMountPlate"
+    ],
+    [
+      "SolarTerminal0",
+      "BatteryHousing"
+    ],
+    [
+      "SolarLead0_0",
+      "SolarLead0_1"
+    ],
+    [
+      "SolarLead0_1",
+      "SolarLead0_2"
+    ],
+    [
+      "SolarLead0_2",
+      "SolarLead0_3"
+    ],
+    [
+      "SolarLead0_0",
+      "SolarTerminal0"
+    ],
+    [
+      "SolarLead0_3",
+      "solar_wing_dorsal_hub"
+    ],
+    [
+      "SolarTerminal1",
+      "BatteryHousing"
+    ],
+    [
+      "SolarLead1_0",
+      "SolarLead1_1"
+    ],
+    [
+      "SolarLead1_1",
+      "SolarLead1_2"
+    ],
+    [
+      "SolarLead1_2",
+      "SolarLead1_3"
+    ],
+    [
+      "SolarLead1_0",
+      "SolarTerminal1"
+    ],
+    [
+      "SolarLead1_3",
+      "solar_wing_dorsal_hub"
+    ],
+    [
+      "CoreTerminal0",
+      "BatteryHousing"
+    ],
+    [
+      "CoreLead0_0",
+      "CoreLead0_1"
+    ],
+    [
+      "CoreLead0_1",
+      "CoreLead0_2"
+    ],
+    [
+      "CoreLead0_0",
+      "CoreTerminal0"
+    ],
+    [
+      "CoreLead0_2",
+      "computation_core_core_box_01"
+    ],
+    [
+      "CoreTerminal1",
+      "BatteryHousing"
+    ],
+    [
+      "CoreLead1_0",
+      "CoreLead1_1"
+    ],
+    [
+      "CoreLead1_1",
+      "CoreLead1_2"
+    ],
+    [
+      "CoreLead1_0",
+      "CoreTerminal1"
+    ],
+    [
+      "CoreLead1_2",
+      "computation_core_core_box_01"
+    ]
+  ],
+  "attachment_surface_intersections": [
+    [
+      "SolarMountRepair",
+      "computation_core_core"
+    ],
+    [
+      "SolarMountRepair",
+      "solar_wing_dorsal_boom"
+    ],
+    [
+      "SolarFragmentStrut",
+      "solar_wing_dorsal_hub"
+    ],
+    [
+      "SolarFragmentStrut",
+      "solar_wing_dorsal_sail"
+    ],
+    [
+      "arm_port_upper_yoke",
+      "computation_core_core"
+    ]
+  ],
+  "unbridged_core_boom_gap_m": 0.019999921321868896,
+  "hub_to_nearest_sail_m": 0.39896053075790405,
+  "rig_motion_checks": "PASS",
+  "status": "editable structural and transform-rig candidate; simplified GLB PBR, no gameplay or load-bearing approval"
+}

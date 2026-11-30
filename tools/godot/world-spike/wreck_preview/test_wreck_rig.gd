@@ -12,7 +12,9 @@ func _initialize() -> void:
 func run() -> void:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
-	var path := ProjectSettings.globalize_path("res://wreck_preview/awakening_wreck_rig.glb")
+	var power_pack := "--power-pack" in OS.get_cmdline_user_args()
+	var filename := "awakening_wreck_power.glb" if power_pack else "awakening_wreck_rig.glb"
+	var path := ProjectSettings.globalize_path("res://wreck_preview/" + filename)
 	var err := doc.append_from_file(path, state)
 	check(err == OK, "actual GLB parsed")
 	if err != OK:
@@ -41,7 +43,28 @@ func run() -> void:
 	check(root.is_ancestor_of(shoulder) and shoulder.is_ancestor_of(elbow) and elbow.is_ancestor_of(wrist), "arm has nested joint transforms")
 	check(root.is_ancestor_of(core) and root.is_ancestor_of(solar) and root.is_ancestor_of(optics), "independent module sockets")
 	var meshes := imported.find_children("*", "MeshInstance3D", true, false)
-	check(meshes.size() == 11, "three batched modules and eight independent arm meshes imported")
+	check(meshes.size() == (13 if power_pack else 11), "batched static modules and eight independent arm meshes imported")
+	var battery := imported.find_child("BatterySocket", true, false) as Node3D
+	var harness := imported.find_child("PowerHarnessSocket", true, false) as Node3D
+	if power_pack:
+		check(battery != null and harness != null, "separate battery and harness sockets")
+		if battery != null and harness != null:
+			check(root.is_ancestor_of(battery) and root.is_ancestor_of(harness), "power modules belong to wreck")
+			check(not battery.is_ancestor_of(harness) and not harness.is_ancestor_of(battery), "power modules separately replaceable")
+			check(battery.find_children("*", "MeshInstance3D", true, false).size() == 1, "battery statics batched")
+			check(harness.find_children("*", "MeshInstance3D", true, false).size() == 1, "harness statics batched")
+			var power_pose := battery.global_transform
+			var harness_pose := harness.global_transform
+			shoulder.rotate_y(0.25)
+			check(battery.global_transform.is_equal_approx(power_pose) and harness.global_transform.is_equal_approx(harness_pose), "arm motion cannot move battery or harness")
+			shoulder.rotate_y(-0.25)
+			var parent := battery.get_parent()
+			parent.remove_child(battery)
+			check(is_instance_valid(harness) and root.is_ancestor_of(harness) and root.is_ancestor_of(core), "battery removal preserves harness and core")
+			parent.add_child(battery)
+			check(battery.global_transform.is_equal_approx(power_pose), "battery reattachment restores position")
+	else:
+		check(battery == null and harness == null, "stage 07 has no new power geometry")
 	for node in meshes:
 		var mesh_node := node as MeshInstance3D
 		check(mesh_node.mesh != null and mesh_node.mesh.get_surface_count() > 0, "renderable mesh: " + String(node.name))
