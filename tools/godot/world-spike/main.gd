@@ -1607,6 +1607,7 @@ func _process(delta: float) -> void:
 		hud.text += "\n" + first_loop.hud_lines()
 	if awakening_guide != null:
 		awakening_guide.update(delta, self)
+		awakening_guide.update_wellness(delta, get_window().has_focus(), not first_loop.busy() and not sim.is_scanning())
 
 func _push_trail_uniform() -> void:
 	var arr := PackedVector4Array()
@@ -1691,6 +1692,10 @@ func _manual_flight(delta: float) -> void:
 		_drill_step()
 
 func _input(event: InputEvent) -> void:
+	if awakening_guide != null and event is InputEventKey and event.pressed and not event.echo:
+		if awakening_guide.wellness_key(event.keycode):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventJoypadButton:
 		# Do not inject gamepad commands into deterministic screenshot/playtest runs.
 		var pad_device := _gamepad_device()
