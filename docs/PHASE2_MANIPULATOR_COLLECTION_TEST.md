@@ -162,3 +162,10 @@ sampleable body with a distinct material identity (Slice 12 follow-up)".
 
 Implemented in the parallel-safe lane; Product Reality pending. Does not by
 itself advance Slice 12's completion gate.
+
+
+## Physical intake transfer — native acceptance boundary (2026-11-30)
+
+The native collection path now exposes an explicit intake transfer gate using the existing grasp, wrist kinematics, registered sample body and authoritative runtime storage. The installed intake supplies a probe-local capture sphere and operational state; the complete sample must fit, both its registered centre and the held wrist must be in the capture region, the other arm cannot hold the same sample, and storage must have capacity. Successful delivery removes the sample body, releases the grasp and credits its existing material/lot ID once. Refusal leaves the sample and cargo unchanged. No gravity-dependent transport or duplicate inventory is introduced.
+
+This is a native contract, not an installed production intake. The test uses a synthetic socket at the current wrist, not a validated Prime geometry. Godot acquisition commands, socket attachment geometry and reachable collision-free delivery paths, rendering, processing, research lot registration and persistence remain subsequent integration work. The legacy collection entry point is unchanged; do not interpret this slice as completed player-facing physical mining.

@@ -1,10 +1,12 @@
 #include "everward/simulation/manipulator_collection.hpp"
+#include "everward/simulation/material_intake.hpp"
 
 #include "everward/simulation/manipulator_grasp.hpp"
 
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -125,6 +127,59 @@ void test_runtime_overload_matches_free_function() {
     assert(runtime.material_inventory_kg().empty());
 }
 
+
+void test_physical_intake_transfer() {
+    using namespace everward::simulation;
+    auto runtime = DamageAwareProbeRuntime::make_canonical_ev0001();
+    auto rig = deployed_rig(ManipulatorArmId::Port);
+    const auto id = ManipulatorArmId::Port;
+    const auto wrist = manipulator_arm_contact_samples(id, 1.0, {}).wrist.center_m;
+    const auto world = contact_add(runtime.snapshot().position_m, wrist);
+    runtime.add_static_sphere_body({"lot-opaque-01", world, 0.05, "lot-opaque-01", 2.0});
+    runtime.select_target("lot-opaque-01");
+    assert(attempt_grasp_selected_target(rig, runtime, id));
+    MaterialIntakeSocket intake{wrist, 0.10, true};
+    auto unchanged = [&] {
+        assert(runtime.snapshot().storage_used_kg == 0.0);
+        assert(runtime.static_bodies().size() == 1);
+        assert(rig.arm(id).grasped_target_body_id == "lot-opaque-01");
+    };
+    rig.begin_deploy(ManipulatorArmId::Starboard);
+    rig.advance(ManipulatorRig::kDeployStowDurationS);
+    rig.begin_grasp(ManipulatorArmId::Starboard, "lot-opaque-01");
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, intake)); unchanged();
+    rig.release_grasp(ManipulatorArmId::Starboard);
+    auto closed = intake;
+    closed.operational = false;
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, closed)); unchanged();
+    auto far = intake;
+    far.local_center_m.x += 1.0;
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, far)); unchanged();
+    auto small = intake;
+    small.capture_radius_m = 0.04;
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, small)); unchanged();
+    auto bad = intake;
+    bad.capture_radius_m = std::numeric_limits<double>::quiet_NaN();
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, bad)); unchanged();
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, ManipulatorArmId::Starboard, intake)); unchanged();
+    runtime.update_static_sphere_body_position("lot-opaque-01", contact_add(world, {0, 0, 1}));
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, intake)); unchanged();
+    runtime.update_static_sphere_body_position("lot-opaque-01", world);
+    runtime.add_stored_material_kg(runtime.snapshot().storage_capacity_kg - 1, "existing");
+    const auto before = runtime.snapshot().storage_used_kg;
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, intake));
+    assert(runtime.snapshot().storage_used_kg == before && runtime.static_bodies().size() == 1);
+    assert(rig.arm(id).grasped_target_body_id == "lot-opaque-01");
+    runtime.consume_stored_material_kg("existing", before);
+    const auto receipt = deliver_grasped_sample_to_intake(rig, runtime, id, intake);
+    assert(receipt && receipt->mass_kg == 2.0 && receipt->material_id == "lot-opaque-01");
+    assert(runtime.snapshot().storage_used_kg == 2.0);
+    assert(runtime.material_inventory_kg().at("lot-opaque-01") == 2.0);
+    assert(runtime.static_bodies().empty() && rig.arm(id).grasped_target_body_id.empty());
+    assert(!deliver_grasped_sample_to_intake(rig, runtime, id, intake));
+    assert(runtime.snapshot().storage_used_kg == 2.0);
+}
+
 } // namespace
 
 int main() {
@@ -134,6 +189,7 @@ int main() {
     test_collect_sample_succeeds_and_releases_grasp();
     test_collect_gate_stays_scoped_to_the_queried_arm();
     test_runtime_overload_matches_free_function();
+    test_physical_intake_transfer();
 
     std::puts("manipulator_collection_tests: all tests passed");
     return 0;
