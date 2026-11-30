@@ -77,8 +77,26 @@ jobs:
         run: |
           base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
           zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          curl -fsSL --retry 3 -o "$zip" "$base/$zip"
-          curl -fsSL --retry 3 -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          # Release redirects carry expiring signatures; HTTP 618 is not
+          # covered by curl's default transient HTTP retry set. Request a
+          # fresh redirect on each bounded attempt, never reuse a partial file.
+          download_release_asset() {
+            local asset="$1" attempt
+            for attempt in 1 2 3 4; do
+              if curl -fsSL --connect-timeout 20 --max-time 180 \
+                  -H 'Cache-Control: no-cache' -o "$asset.part" \
+                  "$base/$asset?ci=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt"; then
+                mv -- "$asset.part" "$asset"
+                return 0
+              fi
+              rm -f -- "$asset.part"
+              echo "Download failed for $asset (attempt $attempt/4)" >&2
+              if [ "$attempt" -lt 4 ]; then sleep "$((attempt * 2))"; fi
+            done
+            return 1
+          }
+          download_release_asset "$zip"
+          download_release_asset SHA512-SUMS.txt
           grep " ${zip}\$" SHA512-SUMS.txt | sha512sum -c -
           unzip -q "$zip"
           chmod +x "Godot_v${GODOT_VERSION}_linux.x86_64"
