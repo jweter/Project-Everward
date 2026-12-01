@@ -23,6 +23,8 @@ protected:
 public:
     void reset();
     bool add_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass);
+    bool begin_specimen_acquisition(int64_t arm, const String& target);
+    bool cancel_specimen_acquisition(int64_t arm);
     bool grasp_specimen(int64_t arm, const String& target);
     String get_held_specimen(int64_t arm) const;
     Dictionary plan_specimen_delivery(int64_t arm) const;
