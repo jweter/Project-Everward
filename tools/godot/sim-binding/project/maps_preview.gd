@@ -1,0 +1,276 @@
+extends Node3D
+## Stationary MAPS demonstration. No campaign state, inventory or physics in GDScript.
+const SAMPLE := "preview-specimen"
+const LOT := "opaque-preview-lot"
+const CAPTURE_POSE := Vector3(20, 20, 20)
+const TICK := 16667
+const WAYPOINT_LIMIT := 600
+
+var sim: Object
+var arm := 0
+var state := "idle"
+var links: Array[MeshInstance3D] = []
+var sample_mesh: MeshInstance3D
+var status: Label
+var buttons: Dictionary = {}
+var path: Array = []
+var waypoint := 0
+var elapsed := 0
+var accumulator := 0.0
+var messages := ""
+
+func _ready() -> void:
+	var camera := Camera3D.new()
+	add_child(camera)
+	camera.position = Vector3(8, 5, 8)
+	camera.look_at(Vector3(0, -0.5, -1.0))
+	camera.current = true
+	var light := DirectionalLight3D.new()
+	add_child(light)
+	light.rotation_degrees = Vector3(-45, -30, 0)
+	light.light_energy = 1.8
+	var fill := OmniLight3D.new()
+	add_child(fill)
+	fill.position = Vector3(-5, 3, -4)
+	fill.light_energy = 2.0
+	fill.omni_range = 25.0
+	var hull := BoxMesh.new()
+	hull.size = Vector3(2.2, 2.2, 11.0)
+	_mesh(hull, Color(0.25, 0.29, 0.34), Vector3.ZERO)
+	for side in [-1.0, 1.0]:
+		var chamber := CylinderMesh.new()
+		chamber.top_radius = 0.25
+		chamber.bottom_radius = 0.25
+		chamber.height = 0.45
+		_mesh(chamber, Color(0.48, 0.33, 0.16), Vector3(side*1.4422, -1.598, -1.8198))
+	for i in range(2):
+		var link := CylinderMesh.new()
+		link.top_radius = 0.085
+		link.bottom_radius = 0.085
+		link.height = 1.0
+		links.append(_mesh(link, Color(0.65, 0.68, 0.72), Vector3.ZERO))
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.06
+	sphere.height = 0.12
+	sample_mesh = _mesh(sphere, Color(0.95, 0.63, 0.18), Vector3.ZERO)
+	sample_mesh.scale = Vector3.ONE
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var panel := PanelContainer.new()
+	layer.add_child(panel)
+	panel.position = Vector2(12, 12)
+	panel.custom_minimum_size = Vector2(350, 0)
+	var column := VBoxContainer.new()
+	panel.add_child(column)
+	var heading := Label.new()
+	heading.text = "MAPS | Stationary engineering preview"
+	column.add_child(heading)
+	status = Label.new()
+	status.custom_minimum_size = Vector2(340, 96)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(status)
+	_add_button(column, "port", "Reset / port arm", func(): reset_preview(0))
+	_add_button(column, "starboard", "Reset / starboard arm", func(): reset_preview(1))
+	_add_button(column, "deploy", "Deploy manipulator", deploy)
+	_add_button(column, "approach", "Select specimen and approach", approach)
+	_add_button(column, "grasp", "Grasp aligned specimen", grasp)
+	_add_button(column, "transport", "Transport to intake", transport)
+	_add_button(column, "deliver", "Deliver into storage", deliver)
+	_add_button(column, "cancel", "Cancel approach / release", cancel)
+	reset_preview(0)
+
+func _mesh(mesh: Mesh, color: Color, centre: Vector3) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.7
+	node.material_override = mat
+	add_child(node)
+	node.position = centre
+	return node
+
+func _add_button(parent: VBoxContainer, key: String, title: String, cb: Callable) -> void:
+	var b := Button.new()
+	b.text = title
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	buttons[key] = b
+
+func _point(p: PackedFloat64Array) -> Vector3:
+	return Vector3(p[1], p[2], -p[0])
+
+func reset_preview(which: int) -> void:
+	path.clear()
+	accumulator = 0.0
+	arm = which
+	state = "error"
+	if not ClassDB.class_exists("EverwardSim"):
+		_report("Native extension is missing.")
+		return
+	# Author a deterministic reachable fixture in a separate simulation.
+	# The collecting rig remains stowed and never authors its own target.
+	var reference: Object = ClassDB.instantiate("EverwardSim")
+	if not reference.toggle_arm(arm) or not reference.advance_ticks(5000000) or not reference.set_joint_targets(arm, 20.0, 20.0, 20.0) or not reference.advance_ticks(10000000):
+		_report("Fixture could not be prepared.")
+		return
+	var target: PackedFloat64Array = reference.get_arm_points(arm)[2]
+	sim = ClassDB.instantiate("EverwardSim")
+	if not sim.add_specimen(SAMPLE, target[0], target[1], target[2], 0.06, LOT, 0.42):
+		_report("Native specimen registration failed.")
+		return
+	state = "idle"
+	_report("Deploy the selected arm. Specimen is already registered in the world.")
+	_draw()
+
+func _report(message: String) -> void:
+	messages = message
+	var mass: float = sim.get_inventory_kg(LOT) if sim != null else 0.0
+	status.text = "%s | %s\n%s\nStorage: %.2f kg" % ["PORT" if arm == 0 else "STARBOARD", state.to_upper(), message, mass]
+	for key in buttons:
+		buttons[key].disabled = not (
+			key in ["port", "starboard"] or
+			(key == "deploy" and state == "idle") or
+			(key == "approach" and state == "deployed") or
+			(key == "grasp" and state == "aligned") or
+			(key == "transport" and state == "held") or
+			(key == "deliver" and state == "at_intake") or
+			(key == "cancel" and state in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"])
+		)
+
+func deploy() -> void:
+	if state != "idle" or not sim.toggle_arm(arm):
+		return
+	state = "deploying"
+	_report("Deploying under native control.")
+
+func approach() -> void:
+	if state != "deployed":
+		return
+	if not sim.begin_specimen_acquisition(arm, SAMPLE):
+		_report("Native acquisition refused.")
+		return
+	_start_path(sim.plan_arm_path(arm, CAPTURE_POSE.x, CAPTURE_POSE.y, CAPTURE_POSE.z), "approaching")
+
+func grasp() -> void:
+	if state != "aligned":
+		return
+	if sim.grasp_specimen(arm, SAMPLE):
+		state = "held"
+		_report("Specimen captured. Storage unchanged.")
+	else:
+		_report("Native grasp refused.")
+
+func transport() -> void:
+	if state == "held":
+		_start_path(sim.plan_specimen_delivery(arm), "transporting")
+
+func deliver() -> void:
+	if state != "at_intake":
+		return
+	if sim.deliver_specimen(arm):
+		state = "delivered"
+		_report("Intake accepted the physical specimen.")
+		_draw()
+	else:
+		_report("Native intake refused delivery.")
+
+func cancel() -> void:
+	if state not in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"]:
+		return
+	path.clear()
+	var a: PackedFloat64Array = sim.get_arm_state(arm)["angles"]
+	sim.set_joint_targets(arm, a[0], a[1], a[2])
+	if sim.get_held_specimen(arm) != "":
+		sim.release_specimen(arm)
+	else:
+		sim.cancel_specimen_acquisition(arm)
+	state = "cancelled"
+	_report("Cancelled; specimen stays in world. Reset preview to retry.")
+
+func _start_path(result: Dictionary, phase: String) -> void:
+	if not result.get("ok", false):
+		state = "blocked"
+		_report("Native planner found no safe path. Cancel or reset.")
+		return
+	path = result["waypoints"]
+	waypoint = 0
+	elapsed = 0
+	state = phase
+	if path.is_empty():
+		_finish_path()
+		return
+	if not _command():
+		state = "blocked"
+		path.clear()
+	_report("Following native joint waypoints." if state != "blocked" else "Native joint command refused.")
+
+func _command() -> bool:
+	var a: PackedFloat64Array = path[waypoint]
+	return sim.set_joint_targets(arm, a[0], a[1], a[2])
+
+func _finish_path() -> void:
+	path.clear()
+	state = "aligned" if state == "approaching" else "at_intake"
+	_report("Aligned. Confirm grasp." if state == "aligned" else "At intake. Confirm delivery.")
+
+func step() -> void:
+	if sim == null or state in ["error", "cancelled", "delivered"]:
+		return
+	if not sim.advance_ticks(TICK):
+		state = "blocked"
+		path.clear()
+		_report("Native step failed.")
+		return
+	if state == "deploying" and sim.get_arm_state(arm)["deployed"]:
+		state = "deployed"
+		_report("Arm deployed. Select the specimen.")
+	if state == "transporting" and sim.get_held_specimen(arm) != SAMPLE:
+		state = "blocked"
+		path.clear()
+		_report("Native transport lost its grasp. Cancel or reset.")
+	if not path.is_empty():
+		var a: PackedFloat64Array = sim.get_arm_state(arm)["angles"]
+		var target: PackedFloat64Array = path[waypoint]
+		elapsed += 1
+		if abs(a[0]-target[0])+abs(a[1]-target[1])+abs(a[2]-target[2]) < 0.001:
+			waypoint += 1
+			elapsed = 0
+			if waypoint == path.size():
+				_finish_path()
+			elif not _command():
+				state = "blocked"
+				path.clear()
+				_report("Native waypoint refused.")
+		elif elapsed >= WAYPOINT_LIMIT:
+			state = "blocked"
+			path.clear()
+			_report("Waypoint blocked or timed out. Cancel or reset.")
+	_draw()
+
+func _process(delta: float) -> void:
+	accumulator += minf(delta, 0.1)
+	while accumulator >= 1.0 / 60.0:
+		accumulator -= 1.0 / 60.0
+		step()
+
+func _draw() -> void:
+	if sim == null:
+		return
+	var points: Array = sim.get_arm_points(arm)
+	for i in range(2):
+		var a := _point(points[i])
+		var b := _point(points[i+1])
+		var direction := b-a
+		if direction.length() > 0.0001:
+			var up := direction.normalized()
+			var right := up.cross(Vector3.FORWARD)
+			if right.length() < 0.001:
+				right = up.cross(Vector3.RIGHT)
+			right = right.normalized()
+			var forward := right.cross(up).normalized()
+			links[i].transform = Transform3D(Basis(right, up*direction.length(), forward), (a+b)*0.5)
+	var p: PackedFloat64Array = sim.get_body_center(SAMPLE)
+	sample_mesh.visible = p.size() == 3
+	if sample_mesh.visible:
+		sample_mesh.position = _point(p)
