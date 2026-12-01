@@ -21,6 +21,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("adjust_attitude", "yaw", "pitch", "roll"), &EverwardSim::adjust_attitude);
     ClassDB::bind_method(D_METHOD("adjust_local_velocity", "x", "y", "z"), &EverwardSim::adjust_local_velocity);
     ClassDB::bind_method(D_METHOD("add_specimen","id","x","y","z","radius","lot","mass"), &EverwardSim::add_specimen);
+    ClassDB::bind_method(D_METHOD("begin_specimen_acquisition","arm","target"), &EverwardSim::begin_specimen_acquisition);
+    ClassDB::bind_method(D_METHOD("cancel_specimen_acquisition","arm"), &EverwardSim::cancel_specimen_acquisition);
     ClassDB::bind_method(D_METHOD("grasp_specimen","arm","target"), &EverwardSim::grasp_specimen);
     ClassDB::bind_method(D_METHOD("get_held_specimen","arm"), &EverwardSim::get_held_specimen);
     ClassDB::bind_method(D_METHOD("plan_specimen_delivery","arm"), &EverwardSim::plan_specimen_delivery);
@@ -201,6 +203,12 @@ static PackedFloat64Array angles3(const everward::simulation::ManipulatorArmAngl
 
 bool EverwardSim::add_specimen(const String& id,double x,double y,double z,double radius,const String& lot,double mass) {
     return core_.add_specimen(to_std(id),x,y,z,radius,to_std(lot),mass);
+}
+bool EverwardSim::begin_specimen_acquisition(int64_t arm,const String& target) {
+    return arm >= 0 && arm < 2 && core_.begin_specimen_acquisition(static_cast<int>(arm),to_std(target));
+}
+bool EverwardSim::cancel_specimen_acquisition(int64_t arm) {
+    return arm >= 0 && arm < 2 && core_.cancel_specimen_acquisition(static_cast<int>(arm));
 }
 bool EverwardSim::grasp_specimen(int64_t arm,const String& target) {
     return arm >= 0 && arm < 2 && core_.grasp_specimen(static_cast<int>(arm),to_std(target));

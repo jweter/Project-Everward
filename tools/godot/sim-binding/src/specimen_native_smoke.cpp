@@ -90,5 +90,74 @@ int main() {
         const auto after=contact_subtract(sim.arm_points(arm).at(2),w);
         assert(std::sqrt(contact_dot(after,after))>=.18-1e-9);
     }
+    for (int arm : {0,1}) {
+        // Author the specimen at a separate, reachable pose before moving
+        // the actual collecting arm. No registration at the collecting wrist.
+        SimCore reference;
+        assert(reference.toggle_arm(arm));
+        assert(reference.advance_ticks(5000000));
+        assert(reference.set_joint_targets(arm,20,20,20));
+        assert(reference.advance_ticks(10000000));
+        const auto target=reference.arm_points(arm).at(2);
+        SimCore sim;
+        assert(sim.add_specimen("world-sample",target.x,target.y,target.z,.06,"lot",.42));
+        assert(sim.toggle_arm(arm));
+        assert(sim.advance_ticks(5000000));
+        const auto start=sim.arm_points(arm).at(2);
+        assert(std::hypot(start.x-target.x,start.y-target.y,start.z-target.z)>.5);
+        assert(!sim.grasp_specimen(arm,"world-sample"));
+        assert(sim.set_joint_targets(arm,20,20,20));
+        assert(sim.advance_ticks(10000000));
+        assert(!sim.grasp_specimen(arm,"world-sample"));
+        assert(!sim.begin_specimen_acquisition(arm,"missing"));
+        assert(sim.begin_specimen_acquisition(arm,"world-sample"));
+        assert(!sim.attach_tool(arm));
+        assert(!sim.cancel_specimen_acquisition(1-arm));
+        // A different body at the capture point must still prevent arrival.
+        assert(sim.add_sphere_body("obstacle",target.x,target.y,target.z,.06));
+        assert(!sim.plan_arm_path(arm,20,20,20));
+        assert(sim.move_sphere_body("obstacle",target.x+20,target.y,target.z));
+        assert(!sim.begin_specimen_acquisition(1-arm,"world-sample"));
+        assert(!sim.toggle_arm(arm));
+        assert(!sim.set_velocity(1,0,0));
+        assert(!sim.move_sphere_body("world-sample",0,0,0));
+        assert(sim.save_json().empty());
+        auto approach=sim.plan_arm_path(arm,20,20,20);
+        assert(approach && !approach->empty());
+        for (const auto& a:*approach) {
+            assert(sim.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(sim.advance_ticks(10000000));
+        }
+        const auto p=sim.body_center("world-sample");
+        assert(p && contact_dot(contact_subtract(*p,target),contact_subtract(*p,target))<1e-12);
+        assert(sim.storage_used_kg()==0);
+        assert(sim.grasp_specimen(arm,"world-sample"));
+        assert(!sim.deliver_specimen(arm));
+        const auto delivery=sim.plan_specimen_delivery(arm);
+        assert(delivery && !delivery->empty());
+        for (const auto& a:*delivery) {
+            assert(sim.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(sim.advance_ticks(10000000));
+        }
+        assert(sim.deliver_specimen(arm));
+        assert(sim.inventory_kg("lot")==.42);
+
+        // Cancellation at the aligned aperture must not trap the wrist.
+        SimCore cancel;
+        assert(cancel.add_specimen("cancel",target.x,target.y,target.z,.06,"lot",.42));
+        assert(cancel.toggle_arm(arm));
+        assert(cancel.advance_ticks(5000000));
+        assert(cancel.begin_specimen_acquisition(arm,"cancel"));
+        assert(cancel.set_joint_targets(arm,20,20,20));
+        assert(cancel.advance_ticks(10000000));
+        assert(cancel.cancel_specimen_acquisition(arm));
+        assert(!cancel.toggle_arm(arm));
+        assert(cancel.set_joint_targets(arm,0,0,0));
+        assert(cancel.advance_ticks(10000000));
+        assert(!cancel.save_json().empty());
+        assert(cancel.storage_used_kg()==0);
+        const auto cp=cancel.body_center("cancel");
+        assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
+    }
     std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass");
 }
