@@ -107,6 +107,7 @@ public:
     SimCore& operator=(const SimCore&) = delete;
 
     void reset() {
+        released_specimen_.clear();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
         deposit_remaining_kg_ = 0.0;
@@ -144,9 +145,10 @@ public:
                         (!make_preview_payload_guard(runtime_,rig_)(id,rig_.arm(id).deployment_fraction,rig_.arm(id).angles) ||
                          !sync_carried_sample(runtime_,rig_,id))) {
                         // Leave the specimen at its last valid registered position.
-                        rig_.release_grasp(id);
+                        begin_specimen_withdrawal(id);
                     }
                 }
+                finish_specimen_withdrawal();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -158,7 +160,7 @@ public:
     }
     [[nodiscard]] std::int64_t tick() const { return runtime_.tick(); }
     bool set_velocity(double x, double y, double z) {
-        if (holding_specimen() && (x != 0 || y != 0 || z != 0)) return false;
+        if ((holding_specimen() || !released_specimen_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
             runtime_.set_velocity_mps({x, y, z});
@@ -173,7 +175,7 @@ public:
 
     // G2 flight: turn the probe, and change velocity in the probe's own frame (x forward, y right, z up).
     bool adjust_attitude(double yaw, double pitch, double roll) {
-        if (holding_specimen() && (yaw != 0 || pitch != 0 || roll != 0)) return false;
+        if ((holding_specimen() || !released_specimen_.empty()) && (yaw != 0 || pitch != 0 || roll != 0)) return false;
         if (!std::isfinite(yaw) || !std::isfinite(pitch) || !std::isfinite(roll)) return false;
         try {
             runtime_.adjust_attitude_degrees({yaw, pitch, roll});
@@ -183,7 +185,7 @@ public:
         }
     }
     bool adjust_local_velocity(double x, double y, double z) {
-        if (holding_specimen() && (x != 0 || y != 0 || z != 0)) return false;
+        if ((holding_specimen() || !released_specimen_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
             runtime_.adjust_local_velocity_mps({x, y, z});
@@ -217,7 +219,7 @@ public:
         const auto id = arm_id(arm);
         const auto b = find_body(target);
         if (!id || !b || research_bench_ || b->sample_mass_kg <= 0 ||
-            b->radius_m > kIntakeCaptureRadiusM || !held_specimen(0).empty() ||
+            b->radius_m > kIntakeCaptureRadiusM || !released_specimen_.empty() || !held_specimen(0).empty() ||
             !held_specimen(1).empty()) return false;
         const auto& state = rig_.arm(*id);
         if (!state.is_deployed || state.is_deploying || state.is_stowing ||
@@ -271,7 +273,7 @@ public:
     bool release_specimen(int arm) {
         const auto id = arm_id(arm);
         if (!id || held_specimen(arm).empty()) return false;
-        try { rig_.release_grasp(*id); return true; }
+        try { begin_specimen_withdrawal(*id); return true; }
         catch (const std::exception&) { return false; }
     }
 
@@ -291,11 +293,11 @@ public:
             return false;
         }
     }
-    void clear_bodies() noexcept { if (!holding_specimen()) runtime_.clear_static_bodies(); }
+    void clear_bodies() noexcept { if (!holding_specimen() && released_specimen_.empty()) runtime_.clear_static_bodies(); }
     // G07: a body that moves by itself (a tractor target, debris). The simulation advances it every step and sweeps it
     // against the probe, unlike move_sphere_body, which teleports it between steps.
     bool set_sphere_body_velocity(const std::string& id, double x, double y, double z) {
-        if (holding_specimen() && (id == held_specimen(0) || id == held_specimen(1))) return false;
+        if ((!released_specimen_.empty() && id == released_specimen_) || (holding_specimen() && (id == held_specimen(0) || id == held_specimen(1)))) return false;
         if (id.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !find_body(id)) return false;
         try {
             runtime_.update_static_sphere_body_velocity(id, {x, y, z});
@@ -321,7 +323,7 @@ public:
     }
     // Moves a registered body (used for terrain proxy spheres that follow the ground under the probe).
     bool move_sphere_body(const std::string& id, double x, double y, double z) {
-        if (holding_specimen() && (id == held_specimen(0) || id == held_specimen(1))) return false;
+        if ((!released_specimen_.empty() && id == released_specimen_) || (holding_specimen() && (id == held_specimen(0) || id == held_specimen(1)))) return false;
         if (id.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         bool known = false;  // the simulation ignores unknown ids silently; report them instead
         for (const StaticSphereBody& body : runtime_.static_bodies()) known = known || body.body_id == id;
@@ -476,6 +478,7 @@ public:
             if (plan.deploying) {
                 probe.begin_deploy(*id);
             } else {
+                require_clear_withdrawal(*id);
                 probe.begin_stow(*id);
             }
         } catch (const std::exception& e) {
@@ -491,6 +494,7 @@ public:
             if (arm_toggle_command(rig_.arm(*id)) == ArmToggleCommand::Deploy) {
                 rig_.begin_deploy(*id);
             } else {
+                require_clear_withdrawal(*id);
                 rig_.begin_stow(*id);
             }
             return true;
@@ -707,6 +711,7 @@ public:
     [[nodiscard]] std::optional<std::vector<ManipulatorArmAngles>> plan_arm_path(int arm, double shoulder, double elbow,
                                                                                 double wrist) const {
         const auto id = arm_id(arm);
+        if (!released_specimen_.empty()) return std::nullopt;
         if (!id) return std::nullopt;
         try {
             const ManipulatorArmState& s = rig_.arm(*id);
@@ -794,7 +799,7 @@ public:
     // Deploy the port arm, attach its tool and register a surveyed deposit just beyond the tool tip (the same
     // setup the native save/deposit regression test uses).
     bool setup_bootstrap_deposit(double remaining_kg) {
-        if (holding_specimen()) return false;
+        if (holding_specimen() || !released_specimen_.empty()) return false;
         if (!std::isfinite(remaining_kg) || remaining_kg < 0.0) return false;
         rig_ = ManipulatorRig(collision_guard());
         rig_.begin_deploy(ManipulatorArmId::Port);
@@ -838,7 +843,7 @@ public:
     // Explicit developer bench, not an acquisition action. No production caller
     // can supply hidden properties, free sample mass or arbitrary test forces.
     bool setup_research_bench() {
-        if (holding_specimen()) return false;
+        if (holding_specimen() || !released_specimen_.empty()) return false;
         if (research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
             fix_it_enabled_ || has_deposit_ || !deposits_.empty() ||
             runtime_.snapshot().storage_used_kg != 0.0) return false;
@@ -900,7 +905,7 @@ public:
     [[nodiscard]] bool has_deposit() const { return has_deposit_; }
 
     [[nodiscard]] std::string save_json() const {
-        if (holding_specimen()) return {}; // preview carry is not campaign-persistent
+        if (holding_specimen() || !released_specimen_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_) return {}; // no silent export of synthetic cargo
         SaveGameV1 save;
         save.simulation_tick = runtime_.tick();
@@ -927,7 +932,7 @@ public:
     // temporaries first; if anything fails, nothing changes and false is returned (never an exception).
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
-        if (holding_specimen()) return false;
+        if (holding_specimen() || !released_specimen_.empty()) return false;
         if (research_bench_) return false; // bench journal is not a campaign save
         try {
             const SaveGameV1 loaded = deserialize_save_game(json);
@@ -1161,6 +1166,32 @@ private:
         everward::simulation::default_binding_preferences();
 
     // Hull self-collision plus the registered bodies around the probe, as the Unreal adapter builds it.
+    void require_clear_withdrawal(ManipulatorArmId id) const {
+        if (!released_specimen_.empty() && id == released_arm_)
+            throw std::runtime_error("withdraw wrist from released specimen before stowing");
+    }
+
+    void begin_specimen_withdrawal(ManipulatorArmId id) {
+        const auto held=rig_.arm(id).grasped_target_body_id;
+        rig_.release_grasp(id);
+        released_arm_=id;
+        released_specimen_=held;
+        finish_specimen_withdrawal();
+    }
+
+    void finish_specimen_withdrawal() {
+        if (released_specimen_.empty()) return;
+        const auto body=find_body(released_specimen_);
+        if (!body) { released_specimen_.clear(); return; }
+        const auto& a=rig_.arm(released_arm_);
+        const auto wrist=manipulator_arm_contact_samples(released_arm_,a.deployment_fraction,a.angles).wrist;
+        const auto& snap=runtime_.snapshot();
+        const auto centre=contact_add(snap.position_m,rotate_local_contact_offset(wrist.center_m,snap.attitude_degrees));
+        const auto delta=contact_subtract(centre,body->center_m);
+        if (std::hypot(delta.x,delta.y,delta.z) >= wrist.radius_m+body->radius_m)
+            released_specimen_.clear();
+    }
+
     [[nodiscard]] bool holding_specimen() const {
         return !rig_.arm(ManipulatorArmId::Port).grasped_target_body_id.empty() ||
                !rig_.arm(ManipulatorArmId::Starboard).grasped_target_body_id.empty();
@@ -1171,9 +1202,33 @@ private:
             if (!rig_.arm(id).grasped_target_body_id.empty())
                 return make_preview_payload_guard(runtime_,rig_)(id,fraction,a);
             const auto& snap = runtime_.snapshot();
-            return !manipulator_pose_intersects_hull(id,fraction,a,ProbeCompoundCollisionEnvelope{}) &&
-                   !manipulator_pose_intersects_environment(id,fraction,a,
-                       ProbeWorldPose{snap.position_m,snap.attitude_degrees},runtime_.static_bodies());
+            if (manipulator_pose_intersects_hull(id,fraction,a,ProbeCompoundCollisionEnvelope{}))
+                return false;
+            if (released_specimen_.empty() || id != released_arm_)
+                return !manipulator_pose_intersects_environment(id,fraction,a,
+                    ProbeWorldPose{snap.position_m,snap.attitude_degrees},runtime_.static_bodies());
+            const auto world = [&](Vector3d p) {
+                return contact_add(snap.position_m,rotate_local_contact_offset(p,snap.attitude_degrees));
+            };
+            const auto& state = rig_.arm(id);
+            const auto before = manipulator_arm_contact_samples(id,state.deployment_fraction,state.angles);
+            const auto next = manipulator_arm_contact_samples(id,fraction,a);
+            const auto distance = [&](Vector3d p,const StaticSphereBody& b) {
+                const auto delta=contact_subtract(world(p),b.center_m);
+                return std::hypot(delta.x,delta.y,delta.z);
+            };
+            for (const auto& b : runtime_.static_bodies()) {
+                if (distance(next.elbow.center_m,b) < next.elbow.radius_m+b.radius_m) return false;
+                const double d=distance(next.wrist.center_m,b);
+                const double limit=next.wrist.radius_m+b.radius_m;
+                if (d >= limit) continue;
+                // Only the releasing wrist may leave its existing overlap,
+                // and never move deeper or re-enter after clearing contact.
+                const double previous=distance(before.wrist.center_m,b);
+                if (b.body_id != released_specimen_ || !std::isfinite(d) ||
+                    previous >= limit || !(d > previous)) return false;
+            }
+            return true;
         };
     }
 
@@ -1330,6 +1385,8 @@ private:
     bool research_bench_{false};
     DamageAwareProbeRuntime runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
     ManipulatorRig rig_;
+    std::string released_specimen_;
+    ManipulatorArmId released_arm_{ManipulatorArmId::Port};
     double deposit_remaining_kg_{0.0};
     double extracted_kg_{0.0};
     bool has_deposit_{false};
