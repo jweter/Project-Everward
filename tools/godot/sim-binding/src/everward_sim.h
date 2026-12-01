@@ -31,6 +31,7 @@ public:
     bool deliver_specimen(int64_t arm);
     bool release_specimen(int64_t arm);
     bool setup_research_bench();
+    bool setup_specimen_research_preview(double x, double y, double z);
     bool is_research_bench() const;
     PackedStringArray get_research_samples() const;
     Array get_research_questions(const String& lot) const;
