@@ -117,3 +117,6 @@ jobs:
 
       - name: Verify specimen commands through Godot
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/specimen_native_smoke.gd"
+
+      - name: Verify interactive MAPS preview through native simulation
+        run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
