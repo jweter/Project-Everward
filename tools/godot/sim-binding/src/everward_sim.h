@@ -22,6 +22,12 @@ protected:
 
 public:
     void reset();
+    bool add_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass);
+    bool grasp_specimen(int64_t arm, const String& target);
+    String get_held_specimen(int64_t arm) const;
+    Dictionary plan_specimen_delivery(int64_t arm) const;
+    bool deliver_specimen(int64_t arm);
+    bool release_specimen(int64_t arm);
     bool setup_research_bench();
     bool is_research_bench() const;
     PackedStringArray get_research_samples() const;

@@ -109,3 +109,11 @@ jobs:
       # not just a fake Dictionary provider in world-spike unit tests.
       - name: Verify native solar motor state and energy through Godot
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/solar_native_smoke.gd"
+
+      - name: Verify native specimen transport and save roundtrip
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/specimen_native_smoke.cpp -o specimen_native_smoke
+          ./specimen_native_smoke
+
+      - name: Verify specimen commands through Godot
+        run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/specimen_native_smoke.gd"
