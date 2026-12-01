@@ -20,6 +20,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_attitude"), &EverwardSim::get_attitude);
     ClassDB::bind_method(D_METHOD("adjust_attitude", "yaw", "pitch", "roll"), &EverwardSim::adjust_attitude);
     ClassDB::bind_method(D_METHOD("adjust_local_velocity", "x", "y", "z"), &EverwardSim::adjust_local_velocity);
+    ClassDB::bind_method(D_METHOD("add_specimen","id","x","y","z","radius","lot","mass"), &EverwardSim::add_specimen);
+    ClassDB::bind_method(D_METHOD("grasp_specimen","arm","target"), &EverwardSim::grasp_specimen);
+    ClassDB::bind_method(D_METHOD("get_held_specimen","arm"), &EverwardSim::get_held_specimen);
+    ClassDB::bind_method(D_METHOD("plan_specimen_delivery","arm"), &EverwardSim::plan_specimen_delivery);
+    ClassDB::bind_method(D_METHOD("deliver_specimen","arm"), &EverwardSim::deliver_specimen);
+    ClassDB::bind_method(D_METHOD("release_specimen","arm"), &EverwardSim::release_specimen);
     ClassDB::bind_method(D_METHOD("add_sphere_body", "id", "x", "y", "z", "radius"), &EverwardSim::add_sphere_body);
     ClassDB::bind_method(D_METHOD("clear_bodies"), &EverwardSim::clear_bodies);
     ClassDB::bind_method(D_METHOD("move_sphere_body", "id", "x", "y", "z"), &EverwardSim::move_sphere_body);
@@ -193,6 +199,31 @@ static PackedFloat64Array angles3(const everward::simulation::ManipulatorArmAngl
     return triple(a.shoulder_degrees, a.elbow_degrees, a.wrist_degrees);
 }
 
+bool EverwardSim::add_specimen(const String& id,double x,double y,double z,double radius,const String& lot,double mass) {
+    return core_.add_specimen(to_std(id),x,y,z,radius,to_std(lot),mass);
+}
+bool EverwardSim::grasp_specimen(int64_t arm,const String& target) {
+    return arm >= 0 && arm < 2 && core_.grasp_specimen(static_cast<int>(arm),to_std(target));
+}
+String EverwardSim::get_held_specimen(int64_t arm) const {
+    if (arm < 0 || arm > 1) return {};
+    return String::utf8(core_.held_specimen(static_cast<int>(arm)).c_str());
+}
+Dictionary EverwardSim::plan_specimen_delivery(int64_t arm) const {
+    Dictionary d;
+    Array waypoints;
+    const auto path = arm >= 0 && arm < 2 ? core_.plan_specimen_delivery(static_cast<int>(arm)) : std::nullopt;
+    if (path) for (const auto& w : *path) waypoints.push_back(angles3(w));
+    d["ok"] = path.has_value();
+    d["waypoints"] = waypoints;
+    return d;
+}
+bool EverwardSim::deliver_specimen(int64_t arm) {
+    return arm >= 0 && arm < 2 && core_.deliver_specimen(static_cast<int>(arm));
+}
+bool EverwardSim::release_specimen(int64_t arm) {
+    return arm >= 0 && arm < 2 && core_.release_specimen(static_cast<int>(arm));
+}
 bool EverwardSim::add_deposit(const String& id, double x, double y, double z, double radius, const String& material_id,
                               const String& display_name, double remaining_kg, double kg_per_cycle) {
     return core_.add_deposit(to_std(id), x, y, z, radius, to_std(material_id), to_std(display_name), remaining_kg,
