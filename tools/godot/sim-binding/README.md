@@ -80,3 +80,9 @@ Saves (#378 G08): `save_json` writes every world deposit (material, display name
 ## Not covered yet
 
 Fix_It replacement and fabrication, tractor field, sensor power policy (G09) and the remaining adapter surface (`docs/GODOT_PATH_PLAN.md`).
+
+## MAPS collection-to-research preview
+
+Run `res://maps_preview.tscn` in the binding project. Select either arm, deploy, approach, grasp, transport, deliver, then choose **What does it look like?**. The specimen begins outside the probe; the existing native intake transfers its 0.42 kg to inventory before the research catalog exposes it. The existing `PrimitiveMaterialLab` records one optical observation for 10 J, requires powered optics and computation, and leaves the mass unchanged. Repeated or premature tests are refused. Crushing remains blocked without a secured crusher; burn and melt require future instruments.
+
+This is a deterministic stationary diagnostic fixture, not campaign hardware acceptance: intake visibility is a trusted preview proxy, the specimen profile is authored, and the journal is not persisted. Save/load is deliberately disabled for this mode. The ordinary specimen transport save roundtrip and standalone research bench remain separate. Production optical placement, crusher mechanics, journal persistence and Fix_It use are still open. The existing `specimen_native_smoke.cpp` and `res://tests/maps_preview_smoke.gd` CI paths verify the integration for both arms.

@@ -76,6 +76,7 @@ func _ready() -> void:
 	_add_button(column, "grasp", "Grasp aligned specimen", grasp)
 	_add_button(column, "transport", "Transport to intake", transport)
 	_add_button(column, "deliver", "Deliver into storage", deliver)
+	_add_button(column, "inspect", "What does it look like?", inspect_sample)
 	_add_button(column, "cancel", "Cancel approach / release", cancel)
 	reset_preview(0)
 
@@ -116,7 +117,7 @@ func reset_preview(which: int) -> void:
 		return
 	var target: PackedFloat64Array = reference.get_arm_points(arm)[2]
 	sim = ClassDB.instantiate("EverwardSim")
-	if not sim.add_specimen(SAMPLE, target[0], target[1], target[2], 0.06, LOT, 0.42):
+	if not sim.setup_specimen_research_preview(target[0], target[1], target[2]):
 		_report("Native specimen registration failed.")
 		return
 	state = "idle"
@@ -135,6 +136,7 @@ func _report(message: String) -> void:
 			(key == "grasp" and state == "aligned") or
 			(key == "transport" and state == "held") or
 			(key == "deliver" and state == "at_intake") or
+			(key == "inspect" and state == "delivered" and sim.get_research_observations().is_empty()) or
 			(key == "cancel" and state in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"])
 		)
 
@@ -174,6 +176,16 @@ func deliver() -> void:
 		_draw()
 	else:
 		_report("Native intake refused delivery.")
+
+func inspect_sample() -> void:
+	if state != "delivered":
+		return
+	var result: Dictionary = sim.run_research_question(LOT, "inspect")
+	if result.get("accepted", false):
+		var observation: Dictionary = result["observation"]
+		_report("%s | %.0f J. Crushing requires a secured fixture." % [observation["detail"], observation["energy_j"]])
+	else:
+		_report(str(result.get("refusal", "Inspection refused.")))
 
 func cancel() -> void:
 	if state not in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"]:

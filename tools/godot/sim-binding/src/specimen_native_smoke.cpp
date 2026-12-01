@@ -100,27 +100,31 @@ int main() {
         assert(reference.advance_ticks(10000000));
         const auto target=reference.arm_points(arm).at(2);
         SimCore sim;
-        assert(sim.add_specimen("world-sample",target.x,target.y,target.z,.06,"lot",.42));
+        assert(sim.setup_specimen_research_preview(target.x,target.y,target.z));
+        assert(!sim.setup_research_bench());
+        assert(!sim.add_specimen("duplicate",target.x,target.y,target.z,.06,"opaque-preview-lot",.42));
+        assert(sim.research_samples().empty());
+        assert(!sim.run_research_question("opaque-preview-lot","inspect").accepted);
         assert(sim.toggle_arm(arm));
         assert(sim.advance_ticks(5000000));
         const auto start=sim.arm_points(arm).at(2);
         assert(std::hypot(start.x-target.x,start.y-target.y,start.z-target.z)>.5);
-        assert(!sim.grasp_specimen(arm,"world-sample"));
+        assert(!sim.grasp_specimen(arm,"preview-specimen"));
         assert(sim.set_joint_targets(arm,20,20,20));
         assert(sim.advance_ticks(10000000));
-        assert(!sim.grasp_specimen(arm,"world-sample"));
+        assert(!sim.grasp_specimen(arm,"preview-specimen"));
         assert(!sim.begin_specimen_acquisition(arm,"missing"));
-        assert(sim.begin_specimen_acquisition(arm,"world-sample"));
+        assert(sim.begin_specimen_acquisition(arm,"preview-specimen"));
         assert(!sim.attach_tool(arm));
         assert(!sim.cancel_specimen_acquisition(1-arm));
         // A different body at the capture point must still prevent arrival.
         assert(sim.add_sphere_body("obstacle",target.x,target.y,target.z,.06));
         assert(!sim.plan_arm_path(arm,20,20,20));
         assert(sim.move_sphere_body("obstacle",target.x+20,target.y,target.z));
-        assert(!sim.begin_specimen_acquisition(1-arm,"world-sample"));
+        assert(!sim.begin_specimen_acquisition(1-arm,"preview-specimen"));
         assert(!sim.toggle_arm(arm));
         assert(!sim.set_velocity(1,0,0));
-        assert(!sim.move_sphere_body("world-sample",0,0,0));
+        assert(!sim.move_sphere_body("preview-specimen",0,0,0));
         assert(sim.save_json().empty());
         auto approach=sim.plan_arm_path(arm,20,20,20);
         assert(approach && !approach->empty());
@@ -128,10 +132,10 @@ int main() {
             assert(sim.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
             assert(sim.advance_ticks(10000000));
         }
-        const auto p=sim.body_center("world-sample");
+        const auto p=sim.body_center("preview-specimen");
         assert(p && contact_dot(contact_subtract(*p,target),contact_subtract(*p,target))<1e-12);
         assert(sim.storage_used_kg()==0);
-        assert(sim.grasp_specimen(arm,"world-sample"));
+        assert(sim.grasp_specimen(arm,"preview-specimen"));
         assert(!sim.deliver_specimen(arm));
         const auto delivery=sim.plan_specimen_delivery(arm);
         assert(delivery && !delivery->empty());
@@ -140,7 +144,25 @@ int main() {
             assert(sim.advance_ticks(10000000));
         }
         assert(sim.deliver_specimen(arm));
-        assert(sim.inventory_kg("lot")==.42);
+        assert(sim.inventory_kg("opaque-preview-lot")==.42);
+        assert(sim.research_samples() == std::vector<std::string>{"opaque-preview-lot"});
+        const auto energy = sim.stored_energy_j();
+        const auto optics = sim.power_allocations().at(0);
+        assert(sim.allocate_power(0,0));
+        assert(!sim.run_research_question("opaque-preview-lot","inspect").accepted);
+        assert(sim.research_observations().empty() && sim.stored_energy_j() == energy);
+        assert(sim.allocate_power(0,optics));
+        assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
+        assert(sim.stored_energy_j() == energy);
+        const auto observation = sim.run_research_question("opaque-preview-lot","inspect");
+        assert(observation.accepted && observation.observation && observation.observation->sample_kg == .42);
+        assert(sim.stored_energy_j() == energy - 10.0);
+        assert(!sim.run_research_question("opaque-preview-lot","inspect").accepted);
+        assert(sim.research_observations().size() == 1);
+        assert(sim.inventory_kg("opaque-preview-lot") == .42);
+        assert(sim.save_json().empty());
+        sim.reset();
+        assert(sim.research_samples().empty() && sim.research_observations().empty());
 
         // Cancellation at the aligned aperture must not trap the wrist.
         SimCore cancel;

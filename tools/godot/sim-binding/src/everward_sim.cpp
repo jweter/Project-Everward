@@ -7,6 +7,7 @@ namespace godot {
 void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("reset"), &EverwardSim::reset);
     ClassDB::bind_method(D_METHOD("setup_research_bench"), &EverwardSim::setup_research_bench);
+    ClassDB::bind_method(D_METHOD("setup_specimen_research_preview", "x", "y", "z"), &EverwardSim::setup_specimen_research_preview);
     ClassDB::bind_method(D_METHOD("is_research_bench"), &EverwardSim::is_research_bench);
     ClassDB::bind_method(D_METHOD("get_research_samples"), &EverwardSim::get_research_samples);
     ClassDB::bind_method(D_METHOD("get_research_questions", "lot"), &EverwardSim::get_research_questions);
@@ -97,6 +98,7 @@ void EverwardSim::_bind_methods() {
 
 void EverwardSim::reset() { core_.reset(); }
 bool EverwardSim::setup_research_bench() { return core_.setup_research_bench(); }
+bool EverwardSim::setup_specimen_research_preview(double x,double y,double z) { return core_.setup_specimen_research_preview(x,y,z); }
 bool EverwardSim::is_research_bench() const { return core_.research_bench_active(); }
 PackedStringArray EverwardSim::get_research_samples() const {
     PackedStringArray out;

@@ -25,6 +25,8 @@ func _run() -> void:
 		scene.buttons["port" if arm == 0 else "starboard"].pressed.emit()
 		if not _check(scene.state == "idle", "fixture: " + str(scene.messages)):
 			return
+		if not _check(scene.sim.get_research_samples().is_empty() and not scene.sim.run_research_question(scene.LOT, "inspect").accepted, "no inspection before collection"):
+			return
 		var initial: Vector3 = scene.sample_mesh.position
 		scene.buttons["deploy"].pressed.emit()
 		if not _check(_until(scene, "deployed"), "deploy"):
@@ -49,6 +51,15 @@ func _run() -> void:
 		scene.deliver()
 		if not _check(is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42), "duplicate credit"):
 			return
-	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42")
+		if not _check(scene.sim.get_research_samples().has(scene.LOT), "delivered sample is researchable"):
+			return
+		var energy: float = scene.sim.get_stored_energy_j()
+		scene.buttons["inspect"].pressed.emit()
+		var observations: Array = scene.sim.get_research_observations()
+		if not _check(observations.size() == 1 and observations[0].outcome == "observed" and is_equal_approx(observations[0].mass_kg, 0.42) and is_equal_approx(energy - scene.sim.get_stored_energy_j(), 10.0), "native inspection and energy debit"):
+			return
+		if not _check(not scene.sim.run_research_question(scene.LOT, "crush").accepted and not scene.sim.run_research_question(scene.LOT, "inspect").accepted and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42), "no invented crusher or duplicate inspection"):
+			return
+	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass")
 	scene.queue_free()
 	quit(0)

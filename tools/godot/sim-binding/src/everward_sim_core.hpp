@@ -120,6 +120,8 @@ public:
         fix_it_enabled_ = false;
         research_lab_ = PrimitiveMaterialLab{};
         research_bench_ = false;
+        specimen_research_preview_ = false;
+        preview_sample_delivered_ = false;
         fix_it_running_ = false;
         fix_it_waiting_ = false;
         fix_it_repair_ = FixItRepairExecutor{};
@@ -201,6 +203,7 @@ public:
     // A held sample is authoritative runtime state, never a GDScript inventory.
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
+        if (specimen_research_preview_ && (id == "preview-specimen" || lot == "opaque-preview-lot" || lot == "opaque-preview-lot-F")) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -301,8 +304,11 @@ public:
         const auto& a = rig_.arm(*id);
         if (!make_preview_payload_guard(runtime_,rig_)(*id,a.deployment_fraction,a.angles))
             return false;
-        return deliver_grasped_sample_to_intake(rig_,runtime_,*id,
+        const bool research_sample = specimen_research_preview_ && held_specimen(arm) == "preview-specimen";
+        const bool delivered = deliver_grasped_sample_to_intake(rig_,runtime_,*id,
             preview_intake_socket(*id,true)).has_value();
+        if (delivered && research_sample) preview_sample_delivered_ = true;
+        return delivered;
     }
 
     bool release_specimen(int arm) {
@@ -396,6 +402,7 @@ public:
     // A deposit in the world: a static body the probe collides with, and the resource it holds.
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
+        if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
             return false;
@@ -878,9 +885,25 @@ public:
 
     // Explicit developer bench, not an acquisition action. No production caller
     // can supply hidden properties, free sample mass or arbitrary test forces.
+    // Explicit diagnostic fixture: sample starts in the world, not in storage.
+    // The intake observation proxy is scoped to this preview, never campaign hardware.
+    bool setup_specimen_research_preview(double x, double y, double z) {
+        if (specimen_research_preview_ || research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
+            fix_it_enabled_ || has_deposit_ || !deposits_.empty() || !runtime_.static_bodies().empty() ||
+            runtime_.snapshot().storage_used_kg != 0.0) return false;
+        try {
+            PrimitiveMaterialLab lab;
+            lab.register_sample({"opaque-preview-lot", "opaque-preview-lot-F", "Opaque solid", 500.0});
+            if (!add_specimen("preview-specimen",x,y,z,.06,"opaque-preview-lot",.42)) return false;
+            research_lab_ = std::move(lab);
+            specimen_research_preview_ = true;
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
     bool setup_research_bench() {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
-        if (research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
+        if (specimen_research_preview_ || research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
             fix_it_enabled_ || has_deposit_ || !deposits_.empty() ||
             runtime_.snapshot().storage_used_kg != 0.0) return false;
         try {
@@ -906,12 +929,15 @@ public:
 
     [[nodiscard]] bool research_bench_active() const { return research_bench_; }
     [[nodiscard]] std::vector<std::string> research_samples() const {
+        if (specimen_research_preview_) return preview_sample_delivered_ ? std::vector<std::string>{"opaque-preview-lot"} : std::vector<std::string>{};
         if (!research_bench_) return {};
         // Retain original lot IDs in the menu for historical observations.
         return {"MAT-0001","MAT-0002"};
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
-        if (!research_bench_ || (lot != "MAT-0001" && lot != "MAT-0002")) return {};
+        if (specimen_research_preview_) {
+            if (!preview_sample_delivered_ || lot != "opaque-preview-lot") return {};
+        } else if (!research_bench_ || (lot != "MAT-0001" && lot != "MAT-0002")) return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
     }
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
@@ -942,7 +968,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
-        if (research_bench_) return {}; // no silent export of synthetic cargo
+        if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
         SaveGameV1 save;
         save.simulation_tick = runtime_.tick();
         // Save format v3's world facts must survive Godot's native bridge,
@@ -969,7 +995,7 @@ public:
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
-        if (research_bench_) return false; // bench journal is not a campaign save
+        if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
         try {
             const SaveGameV1 loaded = deserialize_save_game(json);
             if (loaded.probes.empty()) return false;
@@ -1441,10 +1467,13 @@ private:
     // Synthetic placement and force are confined to this explicit bench.
     // Production acquisition/contact/visibility integration is still required.
     [[nodiscard]] PrimitiveTestEquipment bench_equipment() const {
+        if (specimen_research_preview_) return {preview_sample_delivered_, false, 0.0};
         return {research_bench_, research_bench_, 1000.0};
     }
     PrimitiveMaterialLab research_lab_;
     bool research_bench_{false};
+    bool specimen_research_preview_{false};
+    bool preview_sample_delivered_{false};
     DamageAwareProbeRuntime runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
     ManipulatorRig rig_;
     std::string acquisition_target_;
