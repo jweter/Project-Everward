@@ -93,7 +93,19 @@ struct SpecimenProvenance {
     std::optional<double> source_radius_m;
     std::optional<std::int64_t> optical_inspection_tick;
     std::optional<double> optical_inspected_mass_kg;
+    // Versioned fictional mechanical response, not an identified material.
+    int mechanical_model_version{};
+    struct CrushTrial { std::int64_t tick{}; double force_n{}; bool fractured{}; };
+    std::vector<CrushTrial> crush_trials;
 };
+inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
+inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
+inline double campaign_fracture_threshold_v1(const std::string& source) {
+    // Stable across platforms and reloads; unsigned arithmetic is intentional.
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : source) { h ^= c; h *= 16777619u; }
+    return 350.0 + static_cast<double>(h % 651u);
+}
 
 // A single probe's persisted state. Grouped separately from the top-level
 // SaveGameV1 envelope so it can be captured from / restored onto a
@@ -967,6 +979,18 @@ namespace detail {
             if (r.source_radius_m) e.set("source_radius_m",JsonValue(*r.source_radius_m));
             if (r.optical_inspection_tick) e.set("optical_inspection_tick",detail::int64_to_json(*r.optical_inspection_tick));
             if (r.optical_inspected_mass_kg) e.set("optical_inspected_mass_kg",JsonValue(*r.optical_inspected_mass_kg));
+            if (r.mechanical_model_version) {
+                e.set("mechanical_model_version",JsonValue(static_cast<double>(r.mechanical_model_version)));
+                JsonValue trials = JsonValue::make_array();
+                for (const auto& t : r.crush_trials) {
+                    JsonValue trial = JsonValue::make_object();
+                    trial.set("tick",detail::int64_to_json(t.tick));
+                    trial.set("force_n",JsonValue(t.force_n));
+                    trial.set("fractured",JsonValue(t.fractured));
+                    trials.push_back(std::move(trial));
+                }
+                e.set("crush_trials",std::move(trials));
+            }
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1091,6 +1115,38 @@ namespace detail {
                   !std::isfinite(*r.optical_inspected_mass_kg) || *r.optical_inspected_mass_kg <= 0 ||
                   *r.optical_inspected_mass_kg != r.collected_mass_kg)))
                 throw std::runtime_error("invalid specimen optical evidence");
+            if (const auto* model = e.find("mechanical_model_version")) {
+                if (model->as_double() != 1.0 || !r.source_radius_m ||
+                    r.lot_id.starts_with("campaign-fragments:"))
+                    throw std::runtime_error("invalid mechanical model");
+                r.mechanical_model_version = 1;
+                double previous_force = 0.0;
+                auto previous_tick = r.optical_inspection_tick.value_or(r.delivery_tick);
+                bool fractured = false;
+                for (const auto& t : e.require("crush_trials").as_array()) {
+                    SpecimenProvenance::CrushTrial trial{detail::int64_from_json(t.require("tick")),
+                        t.require("force_n").as_double(),t.require("fractured").as_bool()};
+                    if (!r.optical_inspection_tick || fractured || trial.tick < previous_tick ||
+                        (trial.force_n != campaign_crusher_force_n(1) && trial.force_n != campaign_crusher_force_n(2)) ||
+                        trial.force_n <= previous_force ||
+                        trial.fractured != (trial.force_n >= campaign_fracture_threshold_v1(r.source_body_id)))
+                        throw std::runtime_error("invalid specimen crush evidence");
+                    previous_force = trial.force_n;
+                    previous_tick = trial.tick;
+                    fractured = trial.fractured;
+                    r.crush_trials.push_back(trial);
+                }
+                const auto fragment = campaign_fragment_lot(r.lot_id);
+                const auto& inv = data.probe.material_inventory_kg;
+                auto mass = [&](const std::string& key) { auto it = inv.find(key); return it == inv.end() ? 0.0 : it->second; };
+                if (fractured ? (mass(r.lot_id) != 0.0 || mass(fragment) > r.collected_mass_kg) : mass(fragment) != 0.0)
+                    throw std::runtime_error("invalid specimen fragment inventory");
+                for (const auto& b : data.static_bodies)
+                    if (b.sample_mass_kg > 0 && b.material_id == fragment)
+                        throw std::runtime_error("fragment lot collides with world body");
+                for (const auto& d : data.world_deposits)
+                    if (d.material_id == fragment) throw std::runtime_error("fragment lot collides with deposit");
+            } else if (e.find("crush_trials")) throw std::runtime_error("mechanical evidence without model");
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1102,6 +1158,9 @@ namespace detail {
                 throw std::runtime_error("specimen inventory exceeds collected mass");
             data.specimen_provenance.push_back(std::move(r));
         }
+        for (const auto& r : data.specimen_provenance)
+            if (r.mechanical_model_version && lots.contains(campaign_fragment_lot(r.lot_id)))
+                throw std::runtime_error("fragment lot collides with specimen");
     }
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
@@ -1191,10 +1250,13 @@ namespace detail {
             throw std::runtime_error(
                 "duplicate persisted probe_id: " + probe.probe.probe_id);
         }
-        for (const auto& r : probe.specimen_provenance)
+        for (const auto& r : probe.specimen_provenance) {
             if (r.delivery_tick > save.simulation_tick ||
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
                 throw std::runtime_error("future specimen receipt or observation");
+            for (const auto& t : r.crush_trials)
+                if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
+        }
         save.probes.push_back(std::move(probe));
     }
 

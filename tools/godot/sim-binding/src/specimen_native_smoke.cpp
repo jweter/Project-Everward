@@ -150,6 +150,58 @@ int main() {
         assert(both.specimen_provenance("unknown-lot")->source_body_id == "sample");
         assert(both.research_observations().size() == 2);
         assert(both.save_json() == loaded.save_json());
+        assert(!both.seat_campaign_crusher("unknown-lot")); // no port tool
+        if (arm == 1) {
+            assert(both.toggle_arm(0));
+            assert(both.advance_ticks(5000000));
+        }
+        assert(both.attach_tool(0));
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(!both.seat_campaign_crusher("lot-second"));
+        assert(!both.set_velocity(1,0,0) && !both.toggle_arm(0));
+        assert(!both.set_joint_targets(0,0,0,0));
+        assert(both.save_json().empty());
+        assert(!both.run_research_question("unknown-lot","crush").accepted);
+        assert(both.set_campaign_crusher_load(1));
+        const auto before = both.stored_energy_j();
+        auto low = both.run_research_question("unknown-lot","crush");
+        assert(low.accepted && low.observation->outcome == PrimitiveOutcome::NoFracture);
+        assert(both.stored_energy_j() == before-100.0);
+        assert(both.inventory_kg("unknown-lot") == .42);
+        assert(!both.run_research_question("unknown-lot","higher_load").accepted);
+        assert(!both.run_research_question("lot-second","crush").accepted);
+        assert(both.release_campaign_crusher());
+        const auto negative = both.save_json();
+        SimCore resumed;
+        assert(resumed.load_json(negative));
+        assert(resumed.save_json() == negative);
+        assert(resumed.research_observations().size() == 3);
+        assert(resumed.seat_campaign_crusher("unknown-lot"));
+        assert(resumed.set_campaign_crusher_load(2));
+        assert(resumed.detach_tool(0));
+        assert(resumed.campaign_crusher_lot().empty());
+        assert(!resumed.run_research_question("unknown-lot","higher_load").accepted);
+        assert(resumed.attach_tool(0) && resumed.seat_campaign_crusher("unknown-lot"));
+        assert(resumed.set_campaign_crusher_load(2));
+        const auto high = resumed.run_research_question("unknown-lot","higher_load");
+        assert(high.accepted && high.observation->outcome == PrimitiveOutcome::Fractured);
+        assert(resumed.campaign_crusher_lot().empty());
+        assert(resumed.inventory_kg("unknown-lot") == 0.0);
+        assert(resumed.inventory_kg(campaign_fragment_lot("unknown-lot")) == .42);
+        assert(resumed.inventory_kg("lot-second") == .31);
+        assert(std::abs(resumed.storage_used_kg()-.73)<1e-9);
+        assert(resumed.stored_energy_j() == before-200.0);
+        assert(!resumed.add_specimen("duplicate-fragment",0,0,0,.06,campaign_fragment_lot("unknown-lot"),.1));
+        const auto final_save = resumed.save_json();
+        SimCore final_core;
+        assert(final_core.load_json(final_save));
+        assert(final_core.save_json() == final_save);
+        assert(final_core.research_observations().size() == 4);
+        auto invalid_crush = deserialize_save_game(final_save);
+        for (auto& r : invalid_crush.probes[0].specimen_provenance)
+            if (r.lot_id == "unknown-lot") r.crush_trials.back().fractured = false;
+        assert(!final_core.load_json(serialize_save_game(invalid_crush)));
+        assert(final_core.save_json() == final_save);
     }
     for (int arm : {0,1}) {
         SimCore sim;
@@ -363,5 +415,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass");
 }

@@ -45,6 +45,12 @@ public:
     Array get_research_observations() const;
     Array get_research_knowledge() const;
     bool stage_campaign_optics(const String& lot);
+    bool can_seat_campaign_crusher(const String& lot) const;
+    bool seat_campaign_crusher(const String& lot);
+    bool set_campaign_crusher_load(int64_t step);
+    bool release_campaign_crusher();
+    String get_campaign_crusher_lot() const;
+    double get_campaign_crusher_load_n() const;
     bool can_stage_campaign_optics(const String& lot) const;
     bool advance_ticks(int64_t wall_ticks);
     int64_t get_tick() const;
