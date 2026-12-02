@@ -130,8 +130,8 @@ int main() {
         assert(loaded.set_joint_targets(arm,0,0,0));
         assert(loaded.advance_ticks(10000000));
         const auto second = loaded.arm_points(arm).at(2);
-        assert(loaded.add_specimen("second",second.x,second.y,second.z,.06,"lot-second",.31));
-        assert(loaded.grasp_specimen(arm,"second"));
+        assert(loaded.add_specimen("second-low",second.x,second.y,second.z,.06,"lot-second",.31));
+        assert(loaded.grasp_specimen(arm,"second-low"));
         auto second_path = loaded.plan_specimen_delivery(arm);
         assert(second_path && !second_path->empty());
         for (const auto& a : *second_path) {
@@ -146,7 +146,7 @@ int main() {
         assert(std::abs(loaded.storage_used_kg()-.73)<1e-9);
         SimCore both;
         assert(both.load_json(loaded.save_json()));
-        assert(both.specimen_provenance("lot-second")->source_body_id == "second");
+        assert(both.specimen_provenance("lot-second")->source_body_id == "second-low");
         assert(both.specimen_provenance("unknown-lot")->source_body_id == "sample");
         assert(both.research_observations().size() == 2);
         assert(both.save_json() == loaded.save_json());
@@ -156,6 +156,22 @@ int main() {
             assert(both.advance_ticks(5000000));
         }
         assert(both.attach_tool(0));
+        assert(!both.run_research_question("unknown-lot","electrical").accepted);
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(!both.run_research_question("lot-second","electrical").accepted);
+        assert(both.set_campaign_crusher_load(1));
+        assert(!both.run_research_question("unknown-lot","electrical").accepted);
+        assert(both.set_campaign_crusher_load(0));
+        const auto before_electrical = both.stored_energy_j();
+        auto electrical = both.run_research_question("unknown-lot","electrical");
+        assert(electrical.accepted && electrical.observation->measured_resistance_ohm);
+        assert(both.stored_energy_j() == before_electrical-5.0);
+        assert(both.inventory_kg("unknown-lot") == .42);
+        assert(!both.run_research_question("unknown-lot","electrical").accepted);
+        assert(both.seat_campaign_crusher("lot-second"));
+        auto electrical2 = both.run_research_question("lot-second","electrical");
+        assert(electrical2.accepted && electrical2.observation->measured_resistance_ohm == 84.0);
+        assert(electrical.observation->measured_resistance_ohm == 883494.0);
         assert(both.seat_campaign_crusher("unknown-lot"));
         assert(!both.seat_campaign_crusher("lot-second"));
         assert(!both.set_velocity(1,0,0) && !both.toggle_arm(0));
@@ -175,7 +191,7 @@ int main() {
         SimCore resumed;
         assert(resumed.load_json(negative));
         assert(resumed.save_json() == negative);
-        assert(resumed.research_observations().size() == 3);
+        assert(resumed.research_observations().size() == 5);
         assert(resumed.seat_campaign_crusher("unknown-lot"));
         assert(resumed.set_campaign_crusher_load(2));
         assert(resumed.detach_tool(0));
@@ -196,7 +212,11 @@ int main() {
         SimCore final_core;
         assert(final_core.load_json(final_save));
         assert(final_core.save_json() == final_save);
-        assert(final_core.research_observations().size() == 4);
+        assert(final_core.research_observations().size() == 6);
+        auto invalid_electrical = deserialize_save_game(final_save);
+        invalid_electrical.probes[0].specimen_provenance[0].electrical_resistance_ohm = 12345.0;
+        assert(!final_core.load_json(serialize_save_game(invalid_electrical)));
+        assert(final_core.save_json() == final_save);
         auto invalid_crush = deserialize_save_game(final_save);
         for (auto& r : invalid_crush.probes[0].specimen_provenance)
             if (r.lot_id == "unknown-lot") r.crush_trials.back().fractured = false;
@@ -415,5 +435,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass");
 }
