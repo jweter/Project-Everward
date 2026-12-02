@@ -1,0 +1,112 @@
+extends RefCounted
+## Read-only prerequisite DAG. A recorded observation is not material qualification.
+## Each node has a stable ID, dependencies, an evidence state and an explanation.
+static func node(id: String, title: String, deps: Array, state: String, reason: String, action: Dictionary = {}) -> Dictionary:
+	return {"id":id,"title":title,"deps":deps,"state":state,"reason":reason,"action":action}
+
+static func positive(v: Variant) -> bool:
+	return (v is int or v is float) and is_finite(float(v)) and float(v) > 0.0
+
+static func question_action(record: Dictionary, id: String) -> Dictionary:
+	for q in record.get("questions", []):
+		if q.get("id") == id and q.get("state") in ["ready","blocked"]:
+			return {"lot":record["lot"],"question_id":id,"state":q["state"],"reason":q.get("explanation","")}
+	return {}
+
+static func catalog(s: Dictionary) -> Dictionary:
+	var graph := {}
+	var records: Array = []
+	for r in s.get("campaign_research", []):
+		if r.get("provenance") == "physical intake receipt" and not String(r.get("lot","")).is_empty() and (positive(r.get("intact_mass_kg")) or positive(r.get("fragment_mass_kg"))):
+			records.append(r)
+	# Stable selection: prefer an already characterized candidate, then a ready
+	# experiment, then lexical lot ID. Never pool different lots into one claim.
+	records.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var a_rank := candidate_rank(a)
+		var b_rank := candidate_rank(b)
+		return a_rank > b_rank if a_rank != b_rank else String(a["lot"]) < String(b["lot"]))
+	var candidate: Dictionary = records[0] if not records.is_empty() else {}
+	var lot := String(candidate.get("lot",""))
+	var optical := candidate.has("optical_observation") and not String(candidate.get("optical_observation","")).is_empty()
+	var mechanical := optical and (positive(candidate.get("fracture_at_n")) or positive(candidate.get("no_fracture_at_n")))
+	var delta: Variant = s.get("energy_delta_j")
+	var measured := (delta is int or delta is float) and is_finite(float(delta))
+	graph["power_trend"] = node("power_trend","Observe net energy change",[],"EVIDENCE RECORDED" if measured else "MISSING EVIDENCE",
+		"Native interval: %.2f J; not a calibrated capacity or generation test." % float(delta) if measured else "Observe battery change over a real simulation interval.")
+	graph["sample"] = node("sample","Acquire candidate specimen",[],"EVIDENCE RECORDED" if not lot.is_empty() else "MISSING EVIDENCE",
+		"Available physical lot: " + lot if not lot.is_empty() else "Collect a physical sample; no usable lot is recorded.")
+	graph["optical"] = node("optical","Optically characterize candidate",["sample"],"EVIDENCE RECORDED" if optical else "MISSING EVIDENCE",
+		"Recorded optical evidence for " + lot if optical else "Characterize the selected physical candidate; composition remains unknown.",question_action(candidate,"inspect"))
+	graph["mechanical"] = node("mechanical","Record initial mechanical response",["optical"],"EVIDENCE RECORDED" if mechanical else "MISSING EVIDENCE",
+		"Bounded mechanical observation for " + lot + "; not strength qualification." if mechanical else "Record at least one controlled load outcome for the same candidate.",question_action(candidate,"crush"))
+	graph["conductivity"] = node("conductivity","Electrical conductivity test",["optical"],"INSTRUMENT REQUIRED","No verified conductivity instrument or measurement exists.")
+	graph["structure"] = node("structure","Qualify structural material",["mechanical"],"INSTRUMENT REQUIRED","A fracture trial cannot certify structural suitability; validated stress, geometry and load requirements are missing.")
+	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["optical"],"INSTRUMENT REQUIRED","Composition, electrochemical response, electrodes and electrolyte compatibility remain unknown.")
+	graph["generation"] = node("generation","Measure collector output",["power_trend"],"INSTRUMENT REQUIRED","Net battery change alone does not isolate solar generation or illumination.")
+	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
+	graph["transducer"] = node("transducer","Qualify vibration transducer",["conductivity","mechanical"],"INSTRUMENT REQUIRED","No measured transduction response or electronics design.")
+	graph["fabrication"] = node("fabrication","Validate fabrication process",["structure"],"INSTRUMENT REQUIRED","No approved process, manufacturing equipment or material recipe.")
+	graph["battery_design"] = node("battery_design","Validate battery design and installation",["power_trend","conductivity","chemistry","fabrication"],"INSTRUMENT REQUIRED","Capacity, safe operating limits, recipe and mounting are unverified.")
+	graph["solar_design"] = node("solar_design","Validate collector design",["generation","photovoltaic","fabrication"],"INSTRUMENT REQUIRED","Output model, recipe and installation are unverified.")
+	graph["acoustic_design"] = node("acoustic_design","Validate vibration sensor design",["transducer","fabrication"],"INSTRUMENT REQUIRED","Sensor response, electronics and integration remain unverified.")
+	graph["propulsion_design"] = node("propulsion_design","Validate propulsion system",["conductivity","fabrication","power_trend"],"INSTRUMENT REQUIRED","Energy source, thrust physics, propellant or reaction method and hardware are unverified.")
+	return graph
+
+static func candidate_rank(r: Dictionary) -> int:
+	var rank := 0
+	if r.has("optical_observation"):
+		rank += 4
+		if positive(r.get("fracture_at_n")) or positive(r.get("no_fracture_at_n")):
+			rank += 4
+	for q in r.get("questions", []):
+		if q.get("id") in ["inspect","crush"] and q.get("state") == "ready":
+			rank += 1
+			break
+	return rank
+
+## DFS emits prerequisites in dependency order once. Unknown IDs/cycles fail
+## closed; no node can claim completion while its dependencies remain unmet.
+static func visit(id: String, graph: Dictionary, visiting: Dictionary, done: Dictionary, rows: Array[Dictionary]) -> bool:
+	if visiting.has(id) or not graph.has(id):
+		return false
+	if done.has(id):
+		return true
+	visiting[id] = true
+	var row: Dictionary = graph[id].duplicate(true)
+	var waiting: Array[String] = []
+	for dep in row["deps"]:
+		if not visit(dep,graph,visiting,done,rows):
+			return false
+		if done[dep] != "EVIDENCE RECORDED":
+			waiting.append(dep)
+	if not waiting.is_empty():
+		row["state"] = "BLOCKED BY PREREQUISITES"
+		row["reason"] += " Waiting for: " + ", ".join(waiting)
+		row["action"] = {}
+	elif row["state"] == "MISSING EVIDENCE" and not row["action"].is_empty():
+		row["state"] = "EXPERIMENT AVAILABLE" if row["action"]["state"] == "ready" else "RESEARCH BLOCKED"
+		row["reason"] += " Native gate: " + String(row["action"]["reason"])
+	visiting.erase(id)
+	done[id] = row["state"]
+	rows.append(row)
+	return true
+
+static func resolve(root: String, graph: Dictionary) -> Dictionary:
+	var rows: Array[Dictionary] = []
+	if not visit(root,graph,{}, {},rows):
+		return {"valid":false,"rows":[],"recorded":0,"total":0,"next":{}}
+	var recorded := 0
+	var next := {}
+	for row in rows:
+		if row["state"] == "EVIDENCE RECORDED":
+			recorded += 1
+		elif not row["action"].is_empty():
+			if next.is_empty() or (next["state"] != "ready" and row["action"]["state"] == "ready"):
+				next = row["action"]
+	return {"valid":true,"rows":rows,"recorded":recorded,"total":rows.size(),"next":next}
+
+static func for_project(id: String, s: Dictionary) -> Dictionary:
+	var roots := {"battery":"battery_design","solar":"solar_design","acoustics":"acoustic_design","propulsion":"propulsion_design"}
+	if not roots.has(id):
+		return {}
+	return resolve(roots[id],catalog(s))

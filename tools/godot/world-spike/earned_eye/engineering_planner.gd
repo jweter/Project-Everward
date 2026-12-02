@@ -1,4 +1,5 @@
 extends RefCounted
+const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 ## Read-only planning. Scores rank investigation opportunities, not build permission.
 static func known_number(value: Variant) -> bool:
 	return (value is float or value is int) and is_finite(float(value)) and float(value) >= 0.0
@@ -113,5 +114,9 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		var next := research_project(record, record.get("questions", []))
 		if not next.is_empty():
 			result.append(next)
+	for entry in result:
+		var dependency := Dependencies.for_project(entry["id"],s)
+		if not dependency.is_empty():
+			entry["dependencies"] = dependency
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]) if a["score"] != b["score"] else String(a["id"]) < String(b["id"]))
 	return result

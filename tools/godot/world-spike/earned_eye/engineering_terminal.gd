@@ -426,13 +426,26 @@ func inspect_index(index: int) -> void:
 	detail.text = "%s\n\n%s\n\nREASON\n%s\n\nPREREQUISITES\n%s\n\nSelection records intent only. No materials consumed and no hardware granted." % [item["title"],item["state"],item["why"],item["requirements"]]
 	power_button.visible = inspected_id == "optics"
 	power_button.disabled = item["state"] != "POWER TEST AVAILABLE"
-	research_link.visible = item.has("lot") and item.has("question_id")
+	var dependency: Dictionary = item.get("dependencies",{})
+	if not dependency.is_empty():
+		if not dependency.get("valid",false):
+			detail.text += "\n\nDEPENDENCY GRAPH INVALID — planning blocked."
+		else:
+			var lines: Array[String] = ["", "PREREQUISITE EVIDENCE: %d/%d recorded (not construction readiness)" % [dependency["recorded"],dependency["total"]]]
+			for row in dependency["rows"]:
+				lines.append("[%s] %s" % [row["state"],row["title"]])
+				lines.append("  " + row["reason"])
+			detail.text += "\n" + "\n".join(lines)
+	research_link.visible = (item.has("lot") and item.has("question_id")) or not dependency.get("next",{}).is_empty()
 
 func open_related_research() -> void:
 	for item in entries:
-		if item["id"] == inspected_id and item.has("lot") and item.has("question_id"):
-			research_lot = item["lot"]
-			research_id = item["question_id"]
+		if item["id"] != inspected_id:
+			continue
+		var target: Dictionary = item if item.has("lot") and item.has("question_id") else item.get("dependencies",{}).get("next",{})
+		if target.has("lot") and target.has("question_id"):
+			research_lot = target["lot"]
+			research_id = target["question_id"]
 			research_message = ""
 			show_module("Research")
 			return

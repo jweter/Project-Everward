@@ -18,6 +18,18 @@ func recommendation(t: CanvasLayer, lot: String) -> Dictionary:
 			return entry
 	return {}
 
+func project_dependency(t: CanvasLayer, id: String) -> Dictionary:
+	for entry in t.entries:
+		if entry["id"] == id:
+			return entry.get("dependencies",{})
+	return {}
+
+func dependency_state(dep: Dictionary, id: String) -> String:
+	for row in dep.get("rows",[]):
+		if row["id"] == id:
+			return row["state"]
+	return ""
+
 func same_evidence_advice(a: Dictionary, b: Dictionary) -> bool:
 	if a.is_empty() or b.is_empty():
 		return false
@@ -123,6 +135,20 @@ func run() -> void:
 	var initial := recommendation(t,"terminal-lot")
 	check(initial.get("question_id") == "inspect", "acquisition recommends optical investigation")
 	check(initial.get("state") == "RESEARCH BLOCKED", "staging required")
+	var battery := project_dependency(t,"battery")
+	check(dependency_state(battery,"sample") == "EVIDENCE RECORDED", "acquisition satisfies candidate prerequisite")
+	check(battery["next"].get("lot") == "terminal-lot" and battery["next"].get("question_id") == "inspect", "battery routes to missing optical evidence")
+	check(dependency_state(battery,"battery_design") == "BLOCKED BY PREREQUISITES", "battery cannot be built from acquired mass")
+	t.show_module("Engineering")
+	for i in t.entries.size():
+		if t.entries[i]["id"] == "battery":
+			t.inspect_index(i)
+			break
+	check(t.research_link.visible, "battery links to prerequisite investigation")
+	var before_dependency: String = eye.sim.save_json()
+	t.research_link.pressed.emit()
+	check(t.active_module == "Research" and t.research_id == "inspect", "battery opens exact prerequisite question")
+	check(eye.sim.save_json() == before_dependency, "dependency navigation does not mutate native state")
 	check(t.entries[0]["id"] == "optics" or t.entries[0]["id"] == "arm" or t.entries[0]["id"] == "solar", "survival priorities preserved")
 	var plan_before: String = eye.sim.save_json()
 	t.show_module("Engineering")
@@ -151,6 +177,10 @@ func run() -> void:
 	check(t.research_journal.text.contains("0.120000 m") and t.research_run.disabled, "measured proxy evidence recorded")
 	check(eye.sim.get_inventory_kg("terminal-lot") == 0.42, "optical inspection preserves material")
 	check(recommendation(t,"terminal-lot").get("question_id") == "crush", "optical evidence changes engineering advice")
+	battery = project_dependency(t,"battery")
+	check(dependency_state(battery,"optical") == "EVIDENCE RECORDED", "optical prerequisite satisfied")
+	check(battery["next"].get("question_id") == "crush", "battery next research changes to mechanical test")
+	check(dependency_state(battery,"conductivity") == "INSTRUMENT REQUIRED", "optics does not establish electrical properties")
 	var campaign_save: String = eye.sim.save_json()
 	check(not campaign_save.is_empty() and eye.sim.load_json(campaign_save), "ordinary campaign save reload")
 	t.refresh()
@@ -170,6 +200,11 @@ func run() -> void:
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j() == before_crush-100.0, "negative trial consumes energy")
 	check(recommendation(t,"terminal-lot").get("question_id") == "higher_load", "negative evidence changes next investigation")
+	battery = project_dependency(t,"battery")
+	check(dependency_state(battery,"mechanical") == "EVIDENCE RECORDED", "bounded trial satisfies observation only")
+	check(dependency_state(battery,"structure") == "INSTRUMENT REQUIRED", "negative trial does not qualify structural material")
+	check(dependency_state(battery,"fabrication") == "BLOCKED BY PREREQUISITES", "fabrication remains blocked")
+	check(dependency_state(battery,"battery_design") == "BLOCKED BY PREREQUISITES", "battery remains blocked after experiment")
 	check(recommendation(t,"terminal-lot").get("state") == "RESEARCH BLOCKED", "higher force not yet applied")
 	t.crusher_high.pressed.emit()
 	check(recommendation(t,"terminal-lot").get("state") == "EXPERIMENT AVAILABLE", "native readiness updates recommendation")
@@ -208,6 +243,10 @@ func run() -> void:
 	check(eye.sim.load_json(final_save), "reload both knowledge records")
 	t.refresh()
 	check(same_evidence_advice(recommendation(t,"fracture-lot"), separation) and same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "distinct advice survives reload")
+	var reloaded := project_dependency(t,"battery")
+	check(dependency_state(reloaded,"mechanical") == "EVIDENCE RECORDED" and dependency_state(reloaded,"structure") == "INSTRUMENT REQUIRED", "dependency reasoning reconstructed after reload")
+	check(dependency_state(project_dependency(t,"solar"),"photovoltaic") == "BLOCKED BY PREREQUISITES", "solar not inferred from mechanical evidence")
+	check(dependency_state(project_dependency(t,"propulsion"),"propulsion_design") == "BLOCKED BY PREREQUISITES", "propulsion remains unbuilt")
 	eye.queue_free()
 	print("RESEARCH_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
