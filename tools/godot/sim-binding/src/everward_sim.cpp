@@ -12,6 +12,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_preview_crusher_load", "step"), &EverwardSim::set_preview_crusher_load);
     ClassDB::bind_method(D_METHOD("release_preview_crusher"), &EverwardSim::release_preview_crusher);
     ClassDB::bind_method(D_METHOD("get_preview_crusher_force_n"), &EverwardSim::get_preview_crusher_force_n);
+    ClassDB::bind_method(D_METHOD("get_preview_crusher_travel_m"), &EverwardSim::get_preview_crusher_travel_m);
     ClassDB::bind_method(D_METHOD("is_preview_crusher_seated"), &EverwardSim::is_preview_crusher_seated);
     ClassDB::bind_method(D_METHOD("is_research_bench"), &EverwardSim::is_research_bench);
     ClassDB::bind_method(D_METHOD("get_research_samples"), &EverwardSim::get_research_samples);
@@ -108,6 +109,7 @@ bool EverwardSim::seat_preview_crusher() { return core_.seat_preview_crusher(); 
 bool EverwardSim::set_preview_crusher_load(int64_t step) { return step >= 0 && step <= 2 && core_.set_preview_crusher_load(static_cast<int>(step)); }
 bool EverwardSim::release_preview_crusher() { return core_.release_preview_crusher(); }
 double EverwardSim::get_preview_crusher_force_n() const { return core_.preview_crusher_force_n(); }
+double EverwardSim::get_preview_crusher_travel_m() const { return core_.preview_crusher_travel_m(); }
 bool EverwardSim::is_preview_crusher_seated() const { return core_.preview_crusher_seated(); }
 bool EverwardSim::is_research_bench() const { return core_.research_bench_active(); }
 PackedStringArray EverwardSim::get_research_samples() const {

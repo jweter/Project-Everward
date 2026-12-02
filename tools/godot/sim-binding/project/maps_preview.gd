@@ -11,6 +11,17 @@ var arm := 0
 var state := "idle"
 var links: Array[MeshInstance3D] = []
 var sample_mesh: MeshInstance3D
+var fixture: Node3D
+var fixture_jaw: MeshInstance3D
+var fixture_ram: MeshInstance3D
+var fixture_sample: MeshInstance3D
+var fixture_fragments: Array[MeshInstance3D] = []
+var fixture_readout: Label3D
+var preview_camera: Camera3D
+var closeup := false
+const FIXTURE_CENTRE := Vector3(-1.85, -1.6, -1.82)
+const JAW_OPEN_Y := 0.22
+const JAW_SEATED_Y := 0.08
 var status: Label
 var buttons: Dictionary = {}
 var path: Array = []
@@ -20,11 +31,10 @@ var accumulator := 0.0
 var messages := ""
 
 func _ready() -> void:
-	var camera := Camera3D.new()
-	add_child(camera)
-	camera.position = Vector3(8, 5, 8)
-	camera.look_at(Vector3(0, -0.5, -1.0))
-	camera.current = true
+	preview_camera = Camera3D.new()
+	add_child(preview_camera)
+	_set_camera(false)
+	preview_camera.current = true
 	var light := DirectionalLight3D.new()
 	add_child(light)
 	light.rotation_degrees = Vector3(-45, -30, 0)
@@ -43,7 +53,7 @@ func _ready() -> void:
 		chamber.bottom_radius = 0.25
 		chamber.height = 0.45
 		_mesh(chamber, Color(0.48, 0.33, 0.16), Vector3(side*1.4422, -1.598, -1.8198))
-	for i in range(2):
+	for i in range(4):
 		var link := CylinderMesh.new()
 		link.top_radius = 0.085
 		link.bottom_radius = 0.085
@@ -54,6 +64,7 @@ func _ready() -> void:
 	sphere.height = 0.12
 	sample_mesh = _mesh(sphere, Color(0.95, 0.63, 0.18), Vector3.ZERO)
 	sample_mesh.scale = Vector3.ONE
+	_build_fixture()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var panel := PanelContainer.new()
@@ -84,6 +95,7 @@ func _ready() -> void:
 	_add_button(column, "higher_load", "Can I apply more force?", func(): experiment("higher_load"))
 	_add_button(column, "unseat", "Release fixture", release_crusher)
 	_add_button(column, "cancel", "Cancel approach / release", cancel)
+	_add_button(column, "camera", "Toggle fixture close-up", func(): _set_camera(not closeup))
 	reset_preview(0)
 
 func _mesh(mesh: Mesh, color: Color, centre: Vector3) -> MeshInstance3D:
@@ -96,6 +108,74 @@ func _mesh(mesh: Mesh, color: Color, centre: Vector3) -> MeshInstance3D:
 	add_child(node)
 	node.position = centre
 	return node
+
+func _fixture_box(dim: Vector3, centre: Vector3, tint: Color) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = dim
+	var part := _mesh(mesh, tint, Vector3.ZERO)
+	part.reparent(fixture, false)
+	part.position = centre
+	return part
+
+func _build_fixture() -> void:
+	# Diagnostic geometry, not the accepted DSRP-01 production asset.
+	fixture = Node3D.new()
+	add_child(fixture)
+	fixture.position = FIXTURE_CENTRE
+	var steel := Color(0.30, 0.35, 0.40)
+	var bronze := Color(0.60, 0.40, 0.19)
+	_fixture_box(Vector3(0.50, 0.06, 0.38), Vector3(0, -0.10, 0), steel)
+	for x in [-0.20, 0.20]:
+		_fixture_box(Vector3(0.05, 0.40, 0.05), Vector3(x, 0.12, -0.12), steel)
+	_fixture_box(Vector3(0.50, 0.06, 0.10), Vector3(0, 0.35, -0.12), steel)
+	_fixture_box(Vector3(0.20, 0.02, 0.20), Vector3(0, -0.07, 0), bronze)
+	fixture_jaw = _fixture_box(Vector3(0.19, 0.04, 0.19), Vector3(0, JAW_OPEN_Y, 0), bronze)
+	fixture_ram = _fixture_box(Vector3(0.09, 0.06, 0.09), Vector3(0, 0.29, 0), steel)
+	var specimen := SphereMesh.new()
+	specimen.radius = 0.06
+	specimen.height = 0.12
+	fixture_sample = _mesh(specimen, Color(0.95, 0.63, 0.18), Vector3.ZERO)
+	fixture_sample.reparent(fixture, false)
+	fixture_sample.visible = false
+	for i in range(4):
+		var fragment := _fixture_box(Vector3(0.036, 0.027, 0.035), Vector3(-0.045 + 0.03 * i, -0.045, 0.02 * (-1 if i % 2 else 1)), Color(0.95, 0.63, 0.18))
+		fragment.rotation_degrees = Vector3(11 * i, 33 * i, 19 * i)
+		fragment.visible = false
+		fixture_fragments.append(fragment)
+	fixture_readout = Label3D.new()
+	fixture.add_child(fixture_readout)
+	fixture_readout.position = Vector3(0, 0.46, 0)
+	fixture_readout.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	fixture_readout.font_size = 42
+	fixture_readout.pixel_size = 0.0018
+	fixture_readout.modulate = Color(0.85, 0.93, 1.0)
+
+func _set_camera(near_fixture: bool) -> void:
+	closeup = near_fixture
+	if closeup:
+		preview_camera.position = FIXTURE_CENTRE + Vector3(-1.12, 0.68, 0.86)
+		preview_camera.look_at(FIXTURE_CENTRE + Vector3(0.25, 0.10, 0))
+		preview_camera.fov = 48.0
+	else:
+		preview_camera.position = Vector3(8, 5, 8)
+		preview_camera.look_at(Vector3(0, -0.5, -1.0))
+		preview_camera.fov = 75.0
+
+func _draw_fixture() -> void:
+	# Only native state decides whether a lot or load exists. The specimen
+	# representation in the tray is not a second physical body or inventory.
+	var seated: bool = sim.is_preview_crusher_seated()
+	var travel: float = sim.get_preview_crusher_travel_m()
+	var force: float = sim.get_preview_crusher_force_n()
+	var intact: bool = sim.get_inventory_kg(LOT) > 0.0
+	var fractured: bool = sim.get_inventory_kg(LOT + "-F") > 0.0
+	fixture_jaw.position.y = JAW_SEATED_Y if seated else JAW_OPEN_Y
+	# Spring compression moves the ram, not through the intact specimen.
+	fixture_ram.position.y = 0.29 - travel
+	fixture_sample.visible = intact
+	for fragment in fixture_fragments:
+		fragment.visible = fractured
+	fixture_readout.text = "%.0f N | %.0f mm" % [force, travel * 1000.0] if seated else ("FRAGMENTS" if fractured else ("INTAKE READY" if intact else "EMPTY"))
 
 func _add_button(parent: VBoxContainer, key: String, title: String, cb: Callable) -> void:
 	var b := Button.new()
@@ -110,6 +190,7 @@ func _point(p: PackedFloat64Array) -> Vector3:
 func reset_preview(which: int) -> void:
 	path.clear()
 	accumulator = 0.0
+	_set_camera(false)
 	arm = which
 	state = "error"
 	if not ClassDB.class_exists("EverwardSim"):
@@ -138,7 +219,7 @@ func _report(message: String) -> void:
 	status.text = "%s | %s\n%s\nIntact: %.2f kg | Fragments: %.2f kg | Load: %.0f N" % ["PORT" if arm == 0 else "STARBOARD", state.to_upper(), message, mass, fragments, force]
 	for key in buttons:
 		buttons[key].disabled = not (
-			key in ["port", "starboard"] or
+			key in ["port", "starboard", "camera"] or
 			(key == "deploy" and state == "idle") or
 			(key == "approach" and state == "deployed") or
 			(key == "grasp" and state == "aligned") or
@@ -149,6 +230,8 @@ func _report(message: String) -> void:
 			(key in ["low", "high", "unseat"] and state == "delivered" and sim.is_preview_crusher_seated()) or
 			(key == "cancel" and state in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"])
 		)
+	if sim != null:
+		_draw()
 
 func deploy() -> void:
 	if state != "idle" or not sim.toggle_arm(arm):
@@ -182,6 +265,7 @@ func deliver() -> void:
 		return
 	if sim.deliver_specimen(arm):
 		state = "delivered"
+		_set_camera(true)
 		_report("Intake accepted the physical specimen.")
 		_draw()
 	else:
@@ -282,7 +366,10 @@ func _finish_path() -> void:
 	_report("Aligned. Confirm grasp." if state == "aligned" else "At intake. Confirm delivery.")
 
 func step() -> void:
-	if sim == null or state in ["error", "cancelled", "delivered"]:
+	if sim == null or state in ["error", "cancelled"]:
+		return
+	if state == "delivered":
+		_draw_fixture()
 		return
 	if not sim.advance_ticks(TICK):
 		state = "blocked"
@@ -326,19 +413,24 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if sim == null:
 		return
-	var points: Array = sim.get_arm_points(arm)
-	for i in range(2):
-		var a := _point(points[i])
-		var b := _point(points[i+1])
-		var direction := b-a
-		if direction.length() > 0.0001:
-			var up := direction.normalized()
-			var right := up.cross(Vector3.FORWARD)
-			if right.length() < 0.001:
-				right = up.cross(Vector3.RIGHT)
-			right = right.normalized()
-			var forward := right.cross(up).normalized()
-			links[i].transform = Transform3D(Basis(right, up*direction.length(), forward), (a+b)*0.5)
+	for side in [0, 1]:
+		var points: Array = sim.get_arm_points(side)
+		var arm_state: Dictionary = sim.get_arm_state(side)
+		for i in range(2):
+			var link := links[side * 2 + i]
+			link.visible = arm_state["deployment_fraction"] > 0.0
+			var a := _point(points[i])
+			var b := _point(points[i+1])
+			var direction := b-a
+			if direction.length() > 0.0001:
+				var up := direction.normalized()
+				var right := up.cross(Vector3.FORWARD)
+				if right.length() < 0.001:
+					right = up.cross(Vector3.RIGHT)
+				right = right.normalized()
+				var forward := right.cross(up).normalized()
+				link.transform = Transform3D(Basis(right, up*direction.length(), forward), (a+b)*0.5)
+	_draw_fixture()
 	var p: PackedFloat64Array = sim.get_body_center(SAMPLE)
 	sample_mesh.visible = p.size() == 3
 	if sample_mesh.visible:

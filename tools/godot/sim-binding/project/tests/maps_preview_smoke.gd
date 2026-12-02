@@ -27,6 +27,8 @@ func _run() -> void:
 			return
 		if not _check(scene.sim.get_research_samples().is_empty() and not scene.sim.run_research_question(scene.LOT, "inspect").accepted, "no inspection before collection"):
 			return
+		if not _check(not scene.fixture_sample.visible and not scene.fixture_fragments[0].visible and not scene.closeup, "empty fixture on reset"):
+			return
 		var initial: Vector3 = scene.sample_mesh.position
 		scene.buttons["deploy"].pressed.emit()
 		if not _check(_until(scene, "deployed"), "deploy"):
@@ -48,6 +50,8 @@ func _run() -> void:
 		scene.buttons["deliver"].pressed.emit()
 		if not _check(scene.state == "delivered" and not scene.sample_mesh.visible and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42), "delivery"):
 			return
+		if not _check(scene.fixture_sample.visible and scene.closeup and not scene.fixture_fragments[0].visible, "intake representation and close-up"):
+			return
 		scene.deliver()
 		if not _check(is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42), "duplicate credit"):
 			return
@@ -63,18 +67,34 @@ func _run() -> void:
 		scene.buttons["seat"].pressed.emit()
 		if not _check(_until(scene, "delivered") and scene.sim.is_preview_crusher_seated(), "restraint"):
 			return
+		if not _check(is_equal_approx(scene.fixture_jaw.position.y, scene.JAW_SEATED_Y) and scene.links[0].visible, "native restraint closes jaw and port arm visible"):
+			return
 		var before: float = scene.sim.get_stored_energy_j()
 		scene.buttons["low"].pressed.emit()
+		if not _check(is_equal_approx(scene.fixture_ram.position.y, 0.28) and is_equal_approx(scene.sim.get_preview_crusher_travel_m(), 0.01), "low load travel"):
+			return
 		scene.buttons["crush"].pressed.emit()
 		var journal: Array = scene.sim.get_research_observations()
 		if not _check(journal.size() == 2 and journal[1].outcome == "no fracture" and journal[1].force_n == 250.0 and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42) and is_equal_approx(before - scene.sim.get_stored_energy_j(), 100.0) and scene.buttons["higher_load"].disabled, "bounded negative result"):
 			return
+		if not _check(scene.fixture_sample.visible and not scene.fixture_fragments[0].visible, "negative result leaves specimen intact"):
+			return
 		scene.buttons["high"].pressed.emit()
+		if not _check(is_equal_approx(scene.fixture_ram.position.y, 0.26) and is_equal_approx(scene.sim.get_preview_crusher_travel_m(), 0.03), "high load travel"):
+			return
 		if not _check(not scene.buttons["higher_load"].disabled, "higher load unlocked"):
 			return
 		scene.buttons["higher_load"].pressed.emit()
 		if not _check(scene.sim.get_research_observations().size() == 3 and scene.sim.get_research_observations()[2].outcome == "fractured" and scene.sim.get_research_observations()[2].force_n == 750.0 and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT + "-F"), 0.42) and scene.sim.get_inventory_kg(scene.LOT) == 0.0 and is_equal_approx(before - scene.sim.get_stored_energy_j(), 200.0) and not scene.sim.is_preview_crusher_seated(), "fracture and mass conservation"):
 			return
-	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass crush=pass")
+		if not _check(not scene.fixture_sample.visible and is_equal_approx(scene.fixture_jaw.position.y, scene.JAW_OPEN_Y) and scene.sim.get_preview_crusher_travel_m() == 0.0, "fracture opens fixture"):
+			return
+		for fragment in scene.fixture_fragments:
+			if not _check(fragment.visible, "native fragment lot shown"):
+				return
+		scene.buttons["camera"].pressed.emit()
+		if not _check(not scene.closeup, "return to overview"):
+			return
+	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass crush=pass fixture_visual=pass")
 	scene.queue_free()
 	quit(0)
