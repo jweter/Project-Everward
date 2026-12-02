@@ -163,6 +163,19 @@ Array EverwardSim::get_research_knowledge() const {
         Dictionary d;
         d["lot"] = String(k.lot_id.c_str());
         d["provenance"] = core_.research_bench_active() ? "developer bench (authored specimen)" : "MAPS diagnostic intake (collected specimen)";
+        if (const auto r = core_.specimen_provenance(k.lot_id)) {
+            d["provenance"] = "physical intake receipt";
+            d["source_body_id"] = String(r->source_body_id.c_str());
+            PackedFloat64Array location;
+            location.push_back(r->collection_position_m.x);
+            location.push_back(r->collection_position_m.y);
+            location.push_back(r->collection_position_m.z);
+            d["collection_position_m"] = location;
+            d["grasp_tick"] = r->grasp_tick;
+            d["delivery_tick"] = r->delivery_tick;
+            d["collection_arm"] = r->arm;
+            d["collected_mass_kg"] = r->collected_mass_kg;
+        }
         d["observation_count"] = static_cast<int64_t>(k.observation_count);
         d["experiment_energy_j"] = k.experiment_energy_j;
         d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);

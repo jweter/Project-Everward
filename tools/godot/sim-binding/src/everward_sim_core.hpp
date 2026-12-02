@@ -109,6 +109,8 @@ public:
     void reset() {
         acquisition_target_.clear();
         released_specimen_.clear();
+        specimen_receipts_.clear();
+        pending_specimen_receipt_.reset();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
         deposit_remaining_kg_ = 0.0;
@@ -208,7 +210,8 @@ public:
     // A held sample is authoritative runtime state, never a GDScript inventory.
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
-        if (specimen_research_preview_ && (id == "preview-specimen" || lot == "opaque-preview-lot" || lot == "opaque-preview-lot-F")) return false;
+        if (specimen_research_preview_ || research_bench_) return false;
+        if (specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -281,9 +284,16 @@ public:
                     runtime_.static_bodies(),target)) return false;
             const auto guard = make_preview_payload_guard(runtime_,staged);
             if (!guard(*id,state.deployment_fraction,state.angles)) return false;
+            // Capture the source before the gripper moves the world body.
+            std::optional<SpecimenProvenance> receipt;
+            if (!specimen_research_preview_) {
+                if (specimen_identity_used(target,b->material_id,true)) return false;
+                receipt = SpecimenProvenance{b->material_id,target,b->center_m,runtime_.tick(),0,arm,b->sample_mass_kg};
+            }
             runtime_.update_static_sphere_body_velocity(target,{});
             runtime_.update_static_sphere_body_position(target,w);
             rig_ = std::move(staged);
+            pending_specimen_receipt_ = std::move(receipt);
             acquisition_target_.clear();
             return true;
         } catch (const std::exception&) { return false; }
@@ -310,10 +320,24 @@ public:
         if (!make_preview_payload_guard(runtime_,rig_)(*id,a.deployment_fraction,a.angles))
             return false;
         const bool research_sample = specimen_research_preview_ && held_specimen(arm) == "preview-specimen";
-        const bool delivered = deliver_grasped_sample_to_intake(rig_,runtime_,*id,
-            preview_intake_socket(*id,true)).has_value();
-        if (delivered && research_sample) preview_sample_delivered_ = true;
-        return delivered;
+        try {
+            auto next = specimen_receipts_;
+            if (!specimen_research_preview_) {
+                if (!pending_specimen_receipt_ || pending_specimen_receipt_->source_body_id != held_specimen(arm) ||
+                    pending_specimen_receipt_->arm != arm ||
+                    specimen_identity_used(held_specimen(arm),pending_specimen_receipt_->lot_id,true)) return false;
+                auto receipt = *pending_specimen_receipt_;
+                receipt.delivery_tick = runtime_.tick();
+                if (!next.emplace(receipt.lot_id,receipt).second) return false;
+            }
+            const bool delivered = deliver_grasped_sample_to_intake(rig_,runtime_,*id,
+                preview_intake_socket(*id,true)).has_value();
+            if (!delivered) return false;
+            specimen_receipts_ = std::move(next);
+            pending_specimen_receipt_.reset();
+            if (research_sample) preview_sample_delivered_ = true;
+            return true;
+        } catch (const std::exception&) { return false; }
     }
 
     bool release_specimen(int arm) {
@@ -324,6 +348,7 @@ public:
     }
 
     bool add_sphere_body(const std::string& id, double x, double y, double z, double radius) {
+        for (const auto& [lot,r] : specimen_receipts_) if (r.source_body_id == id) return false;
         if (id.empty() || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(radius) ||
             radius <= 0.0) {
             return false;
@@ -408,6 +433,8 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
+        if (specimen_receipts_.contains(material_id)) return false;
+        for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
             return false;
@@ -969,14 +996,24 @@ public:
     [[nodiscard]] bool research_bench_active() const { return research_bench_; }
     [[nodiscard]] std::vector<std::string> research_samples() const {
         if (specimen_research_preview_) return preview_sample_delivered_ ? std::vector<std::string>{"opaque-preview-lot"} : std::vector<std::string>{};
-        if (!research_bench_) return {};
+        if (!research_bench_) {
+            std::vector<std::string> lots;
+            for (const auto& [lot,receipt] : specimen_receipts_) lots.push_back(lot);
+            return lots;
+        }
         // Retain original lot IDs in the menu for historical observations.
         return {"MAT-0001","MAT-0002"};
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
         if (specimen_research_preview_) {
             if (!preview_sample_delivered_ || lot != "opaque-preview-lot") return {};
-        } else if (!research_bench_ || (lot != "MAT-0001" && lot != "MAT-0002")) return {};
+        } else if (!research_bench_) {
+            if (!specimen_receipts_.contains(lot)) return {};
+            return {{"inspect","What does it look like?",ResearchQuestionState::Blocked,
+                PrimitiveTest::Inspect,"Collected specimen; campaign optical test hardware not integrated.",std::nullopt},
+                {"crush","Can I crush it?",ResearchQuestionState::Blocked,PrimitiveTest::Crush,
+                "Collected specimen; campaign crusher and material response not integrated.",std::nullopt}};
+        } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
     }
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
@@ -995,6 +1032,11 @@ public:
             return {false,"Unknown research question",std::nullopt};
         } catch (const std::exception&) { return {false,"Experiment failed",std::nullopt}; }
     }
+    [[nodiscard]] std::optional<SpecimenProvenance> specimen_provenance(const std::string& lot) const {
+        const auto it = specimen_receipts_.find(lot);
+        return it == specimen_receipts_.end() ? std::nullopt : std::optional<SpecimenProvenance>(it->second);
+    }
+
     [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {
         std::vector<ScientificKnowledge> records;
         for (const auto& lot : research_samples()) records.push_back(research_lab_.knowledge(lot));
@@ -1073,7 +1115,7 @@ public:
             if (saved.probes.size() != 1 || saved.simulation_tick < 0 ||
                 !saved.generated_regions.empty() || !saved.lineages.empty()) return false;
             const auto& data = saved.probes.front();
-            if (!data.world_deposits.empty() || data.bootstrap_resource_surveyed ||
+            if (!data.specimen_provenance.empty() || !data.world_deposits.empty() || data.bootstrap_resource_surveyed ||
                 data.bootstrap_deposit_remaining_kg || data.bootstrap_extracted_kg) return false;
             for (const auto& b : data.static_bodies)
                 if (b.body_id == "preview-specimen" || b.material_id == "opaque-preview-lot" ||
@@ -1152,6 +1194,7 @@ private:
         save.generation_algorithm_version = generation_algorithm_version_;
         save.generated_regions = generated_regions_;
         ProbeSaveData data = capture_probe_save_data(runtime_, rig_);
+        for (const auto& [lot,r] : specimen_receipts_) data.specimen_provenance.push_back(r);
         data.bootstrap_resource_surveyed = has_deposit_;
         if (has_deposit_) {
             data.bootstrap_deposit_remaining_kg = deposit_remaining_kg_;
@@ -1209,8 +1252,12 @@ private:
                 d.surveyed = w.surveyed;
                 new_deposits.emplace(w.body_id, d);
             }
+            std::map<std::string,SpecimenProvenance> new_receipts;
+            for (const auto& r : data.specimen_provenance) new_receipts.emplace(r.lot_id,r);
             runtime_ = std::move(new_runtime);
             rig_ = std::move(new_rig);
+            specimen_receipts_ = std::move(new_receipts);
+            pending_specimen_receipt_.reset();
             has_deposit_ = new_has_deposit;
             deposit_remaining_kg_ = new_remaining;
             extracted_kg_ = new_extracted;
@@ -1419,6 +1466,7 @@ private:
 
     void begin_specimen_withdrawal(ManipulatorArmId id) {
         const auto held=rig_.arm(id).grasped_target_body_id;
+        pending_specimen_receipt_.reset();
         rig_.release_grasp(id);
         released_arm_=id;
         released_specimen_=held;
@@ -1651,6 +1699,16 @@ private:
     [[nodiscard]] PrimitiveTestEquipment bench_equipment() const {
         if (specimen_research_preview_) return {preview_sample_delivered_, preview_crusher_seated(), preview_crusher_force_n()};
         return {research_bench_, research_bench_, 1000.0};
+    }
+    std::map<std::string,SpecimenProvenance> specimen_receipts_;
+    std::optional<SpecimenProvenance> pending_specimen_receipt_;
+    [[nodiscard]] bool specimen_identity_used(const std::string& id,const std::string& lot,bool ignore_self=false) const {
+        if (specimen_receipts_.contains(lot) || inventory_kg(lot) > 0) return true;
+        for (const auto& [key,r] : specimen_receipts_) if (r.source_body_id == id) return true;
+        for (const auto& [key,d] : deposits_) if (d.deposit.material_id == lot) return true;
+        for (const auto& b : runtime_.static_bodies())
+            if (b.sample_mass_kg > 0 && b.material_id == lot && (!ignore_self || b.body_id != id)) return true;
+        return false;
     }
     PrimitiveMaterialLab research_lab_;
     bool research_bench_{false};
