@@ -53,6 +53,17 @@ struct PrimitiveTestResult {
     std::optional<PrimitiveObservation> observation;
 };
 
+// Evidence projection: no hidden profile strength or material identity.
+struct ScientificKnowledge {
+    std::string lot_id;
+    std::optional<std::string> optical_observation;
+    std::optional<double> no_fracture_at_n;
+    std::optional<double> fracture_at_n;
+    std::optional<std::string> fragment_lot_id;
+    std::size_t observation_count{};
+    double experiment_energy_j{};
+};
+
 class PrimitiveMaterialLab {
 public:
     // Provisional gameplay tuning, not experimentally calibrated power costs.
@@ -78,6 +89,25 @@ public:
 
     [[nodiscard]] const std::vector<PrimitiveObservation>& observations() const noexcept {
         return observations_;
+    }
+
+    [[nodiscard]] ScientificKnowledge knowledge(const std::string& lot) const {
+        ScientificKnowledge out;
+        out.lot_id = lot;
+        for (const auto& o : observations_) {
+            if (o.lot_id != lot) continue;
+            ++out.observation_count;
+            out.experiment_energy_j += o.energy_used_j;
+            if (o.outcome == PrimitiveOutcome::Observed) out.optical_observation = o.detail;
+            if (o.outcome == PrimitiveOutcome::NoFracture && o.applied_force_n &&
+                (!out.no_fracture_at_n || *o.applied_force_n > *out.no_fracture_at_n))
+                out.no_fracture_at_n = o.applied_force_n;
+            if (o.outcome == PrimitiveOutcome::Fractured) {
+                out.fracture_at_n = o.applied_force_n;
+                out.fragment_lot_id = o.resulting_lot_id;
+            }
+        }
+        return out;
     }
 
     // Restore evidence only; the enclosing checkpoint restores inventory and

@@ -19,6 +19,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_research_questions", "lot"), &EverwardSim::get_research_questions);
     ClassDB::bind_method(D_METHOD("run_research_question", "lot", "id"), &EverwardSim::run_research_question);
     ClassDB::bind_method(D_METHOD("get_research_observations"), &EverwardSim::get_research_observations);
+    ClassDB::bind_method(D_METHOD("get_research_knowledge"), &EverwardSim::get_research_knowledge);
     ClassDB::bind_method(D_METHOD("advance_ticks", "wall_ticks"), &EverwardSim::advance_ticks);
     ClassDB::bind_method(D_METHOD("get_tick"), &EverwardSim::get_tick);
     ClassDB::bind_method(D_METHOD("set_velocity", "x", "y", "z"), &EverwardSim::set_velocity);
@@ -155,6 +156,26 @@ Dictionary EverwardSim::run_research_question(const String& lot,const String& id
     d["refusal"] = String(result.refusal.c_str());
     if (result.observation) d["observation"] = research_observation(*result.observation);
     return d;
+}
+Array EverwardSim::get_research_knowledge() const {
+    Array out;
+    for (const auto& k : core_.research_knowledge()) {
+        Dictionary d;
+        d["lot"] = String(k.lot_id.c_str());
+        d["provenance"] = core_.research_bench_active() ? "developer bench (authored specimen)" : "MAPS diagnostic intake (collected specimen)";
+        d["observation_count"] = static_cast<int64_t>(k.observation_count);
+        d["experiment_energy_j"] = k.experiment_energy_j;
+        d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);
+        if (k.optical_observation) d["optical_observation"] = String(k.optical_observation->c_str());
+        if (k.no_fracture_at_n) d["no_fracture_at_n"] = *k.no_fracture_at_n;
+        if (k.fracture_at_n) d["fracture_at_n"] = *k.fracture_at_n;
+        if (k.fragment_lot_id) {
+            d["fragment_lot"] = String(k.fragment_lot_id->c_str());
+            d["fragment_mass_kg"] = core_.inventory_kg(*k.fragment_lot_id);
+        }
+        out.push_back(d);
+    }
+    return out;
 }
 Array EverwardSim::get_research_observations() const {
     Array out;

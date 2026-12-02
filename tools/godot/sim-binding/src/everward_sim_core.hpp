@@ -995,6 +995,12 @@ public:
             return {false,"Unknown research question",std::nullopt};
         } catch (const std::exception&) { return {false,"Experiment failed",std::nullopt}; }
     }
+    [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {
+        std::vector<ScientificKnowledge> records;
+        for (const auto& lot : research_samples()) records.push_back(research_lab_.knowledge(lot));
+        return records;
+    }
+
     [[nodiscard]] const std::vector<PrimitiveObservation>& research_observations() const {
         return research_lab_.observations();
     }
@@ -1019,13 +1025,14 @@ public:
     // Explicit versioned diagnostic checkpoint; ordinary campaign load/save
     // remains incompatible. Only the delivered, unrestrained boundary is safe.
     [[nodiscard]] std::string save_research_checkpoint() const {
-        if (!specimen_research_preview_ || !preview_sample_delivered_ ||
+        if ((!research_bench_ && (!specimen_research_preview_ || !preview_sample_delivered_)) ||
             preview_crusher_seated_ || holding_specimen() || !released_specimen_.empty() ||
             !acquisition_target_.empty() || fix_it_enabled_ || has_deposit_ ||
             !deposits_.empty() || find_body("preview-specimen")) return {};
         try {
             JsonValue checkpoint = JsonValue::make_object();
-            checkpoint.set("research_checkpoint_version", JsonValue(1.0));
+            checkpoint.set("research_checkpoint_version", JsonValue(research_bench_ ? 2.0 : 1.0));
+            if (research_bench_) checkpoint.set("mode", JsonValue(std::string("developer-bench")));
             checkpoint.set("runtime", JsonValue::parse(capture_runtime_json()));
             JsonValue journal = JsonValue::make_array();
             for (const auto& o : research_lab_.observations()) {
@@ -1049,13 +1056,18 @@ public:
 
     bool load_research_checkpoint(const std::string& json) {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty() ||
-            preview_crusher_seated_ || research_bench_ ||
-            (!specimen_research_preview_ && (runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
+            preview_crusher_seated_ ||
+            (!research_bench_ && !specimen_research_preview_ && (runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
                 fix_it_enabled_ || !runtime_.static_bodies().empty() || storage_used_kg() != 0.0))) return false;
         try {
             const auto checkpoint = JsonValue::parse(json);
-            if (checkpoint.require("research_checkpoint_version").as_double() != 1.0 ||
-                checkpoint.as_object().size() != 3) return false;
+            const auto version = checkpoint.require("research_checkpoint_version").as_double();
+            const bool bench = version == 2.0;
+            if (bench) {
+                if (checkpoint.as_object().size() != 4 ||
+                    checkpoint.require("mode").as_string() != "developer-bench") return false;
+            } else if (version != 1.0 || checkpoint.as_object().size() != 3) return false;
+            if ((research_bench_ && !bench) || (specimen_research_preview_ && bench)) return false;
             const auto runtime_json = checkpoint.require("runtime").dump();
             const auto saved = deserialize_save_game(runtime_json);
             if (saved.probes.size() != 1 || saved.simulation_tick < 0 ||
@@ -1067,9 +1079,12 @@ public:
                 if (b.body_id == "preview-specimen" || b.material_id == "opaque-preview-lot" ||
                     b.material_id == "opaque-preview-lot-F") return false;
             PrimitiveMaterialLab lab;
-            lab.register_sample({"opaque-preview-lot", "opaque-preview-lot-F", "Opaque solid", 500.0});
+            if (bench) {
+                lab.register_sample({"MAT-0001","MAT-0001-F","Irregular opaque solid",500.0});
+                lab.register_sample({"MAT-0002","MAT-0002-F","Smooth opaque solid",2000.0});
+            } else lab.register_sample({"opaque-preview-lot", "opaque-preview-lot-F", "Opaque solid", 500.0});
             std::vector<PrimitiveObservation> journal;
-            bool broken = false;
+            std::map<std::string,bool> broken;
             for (const auto& entry : checkpoint.require("journal").as_array()) {
                 if (entry.as_object().size() != 9) return false;
                 PrimitiveObservation o;
@@ -1088,11 +1103,15 @@ public:
                 if (!force.is_null()) o.applied_force_n = force.as_double();
                 o.detail = entry.require("detail").as_string();
                 o.resulting_lot_id = entry.require("resulting_lot").as_string();
-                if (o.sample_kg != .42 || (o.applied_force_n &&
+                if (bench) {
+                    if (o.lot_id != "MAT-0001" && o.lot_id != "MAT-0002") return false;
+                    if (o.sample_kg != (o.lot_id == "MAT-0001" ? .5 : .75) ||
+                        (o.applied_force_n && *o.applied_force_n != 1000.0)) return false;
+                } else if (o.sample_kg != .42 || (o.applied_force_n &&
                     *o.applied_force_n != 250.0 && *o.applied_force_n != 750.0)) return false;
-                broken = broken || o.outcome == PrimitiveOutcome::Fractured;
+                broken[o.lot_id] = broken[o.lot_id] || o.outcome == PrimitiveOutcome::Fractured;
                 journal.push_back(std::move(o));
-                if (journal.size() > 3) return false;
+                if (journal.size() > (bench ? 4u : 3u)) return false;
             }
             lab.restore_observations(std::move(journal), saved.simulation_tick);
             const auto& inv = data.probe.material_inventory_kg;
@@ -1100,14 +1119,22 @@ public:
                 const auto it = inv.find(lot);
                 return it == inv.end() ? 0.0 : it->second;
             };
-            if (mass("opaque-preview-lot") != (broken ? 0.0 : .42) ||
-                mass("opaque-preview-lot-F") != (broken ? .42 : 0.0)) return false;
+            const auto valid_lot = [&](const std::string& lot, double initial) {
+                return mass(lot) == (broken[lot] ? 0.0 : initial) &&
+                    mass(lot + "-F") == (broken[lot] ? initial : 0.0);
+            };
+            if (bench ? (!valid_lot("MAT-0001", .5) || !valid_lot("MAT-0002", .75))
+                      : !valid_lot("opaque-preview-lot", .42)) return false;
+            if (bench && (mass("opaque-preview-lot") != 0 || mass("opaque-preview-lot-F") != 0)) return false;
+            if (!bench && (mass("MAT-0001") != 0 || mass("MAT-0001-F") != 0 ||
+                mass("MAT-0002") != 0 || mass("MAT-0002-F") != 0)) return false;
             // The ordinary loader already stages all runtime/rig state before
             // commit. The journal has been fully validated before that commit.
             if (!restore_runtime_json(runtime_json)) return false;
             research_lab_ = std::move(lab);
-            specimen_research_preview_ = true;
-            preview_sample_delivered_ = true;
+            research_bench_ = bench;
+            specimen_research_preview_ = !bench;
+            preview_sample_delivered_ = !bench;
             preview_crusher_seated_ = false;
             preview_crusher_load_step_ = 0;
             accumulator_ticks_ = 0;

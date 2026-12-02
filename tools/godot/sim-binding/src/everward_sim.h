@@ -43,6 +43,7 @@ public:
     Array get_research_questions(const String& lot) const;
     Dictionary run_research_question(const String& lot,const String& id);
     Array get_research_observations() const;
+    Array get_research_knowledge() const;
     bool advance_ticks(int64_t wall_ticks);
     int64_t get_tick() const;
     bool set_velocity(double x, double y, double z);
