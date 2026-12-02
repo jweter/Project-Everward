@@ -111,6 +111,7 @@ public:
         released_specimen_.clear();
         specimen_receipts_.clear();
         pending_specimen_receipt_.reset();
+        campaign_optical_lot_.clear();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
         deposit_remaining_kg_ = 0.0;
@@ -288,12 +289,13 @@ public:
             std::optional<SpecimenProvenance> receipt;
             if (!specimen_research_preview_) {
                 if (specimen_identity_used(target,b->material_id,true)) return false;
-                receipt = SpecimenProvenance{b->material_id,target,b->center_m,runtime_.tick(),0,arm,b->sample_mass_kg};
+                receipt = SpecimenProvenance{b->material_id,target,b->center_m,runtime_.tick(),0,arm,b->sample_mass_kg,b->radius_m};
             }
             runtime_.update_static_sphere_body_velocity(target,{});
             runtime_.update_static_sphere_body_position(target,w);
             rig_ = std::move(staged);
             pending_specimen_receipt_ = std::move(receipt);
+            campaign_optical_lot_.clear();
             acquisition_target_.clear();
             return true;
         } catch (const std::exception&) { return false; }
@@ -322,6 +324,7 @@ public:
         const bool research_sample = specimen_research_preview_ && held_specimen(arm) == "preview-specimen";
         try {
             auto next = specimen_receipts_;
+            auto next_lab = research_lab_;
             if (!specimen_research_preview_) {
                 if (!pending_specimen_receipt_ || pending_specimen_receipt_->source_body_id != held_specimen(arm) ||
                     pending_specimen_receipt_->arm != arm ||
@@ -329,11 +332,13 @@ public:
                 auto receipt = *pending_specimen_receipt_;
                 receipt.delivery_tick = runtime_.tick();
                 if (!next.emplace(receipt.lot_id,receipt).second) return false;
+                next_lab.register_sample(campaign_profile(receipt));
             }
             const bool delivered = deliver_grasped_sample_to_intake(rig_,runtime_,*id,
                 preview_intake_socket(*id,true)).has_value();
             if (!delivered) return false;
             specimen_receipts_ = std::move(next);
+            research_lab_ = std::move(next_lab);
             pending_specimen_receipt_.reset();
             if (research_sample) preview_sample_delivered_ = true;
             return true;
@@ -1004,15 +1009,39 @@ public:
         // Retain original lot IDs in the menu for historical observations.
         return {"MAT-0001","MAT-0002"};
     }
+    // Explicit logical optical staging at the intake. This is not a spatial
+    // sample-storage transfer or a ray-traced optical instrument.
+    bool stage_campaign_optics(const std::string& lot) {
+        if (!campaign_optics_can_stage(lot)) return false;
+        campaign_optical_lot_ = lot;
+        return true;
+    }
+    [[nodiscard]] bool campaign_optics_can_stage(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_ || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty()) return false;
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end() || !it->second.source_radius_m ||
+            inventory_kg(lot) <= 1e-9 || inventory_kg(lot) != it->second.collected_mass_kg ||
+            it->second.optical_inspection_tick) return false;
+        const auto& snap = runtime_.snapshot();
+        if (contact_dot(snap.velocity_mps,snap.velocity_mps) > 1e-12) return false;
+        for (auto side : {ManipulatorArmId::Port,ManipulatorArmId::Starboard}) {
+            const auto& a = rig_.arm(side);
+            if (a.is_deployed && !a.is_deploying && !a.is_stowing && !a.tool_attached) return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
         if (specimen_research_preview_) {
             if (!preview_sample_delivered_ || lot != "opaque-preview-lot") return {};
         } else if (!research_bench_) {
-            if (!specimen_receipts_.contains(lot)) return {};
-            return {{"inspect","What does it look like?",ResearchQuestionState::Blocked,
-                PrimitiveTest::Inspect,"Collected specimen; campaign optical test hardware not integrated.",std::nullopt},
-                {"crush","Can I crush it?",ResearchQuestionState::Blocked,PrimitiveTest::Crush,
-                "Collected specimen; campaign crusher and material response not integrated.",std::nullopt}};
+            const auto it = specimen_receipts_.find(lot);
+            if (it == specimen_receipts_.end()) return {};
+            if (!it->second.source_radius_m)
+                return {{"inspect","What does it look like?",ResearchQuestionState::Blocked,PrimitiveTest::Inspect,
+                    "Legacy receipt lacks source geometry; acquire a new specimen.",std::nullopt}};
+            return material_research_questions(lot,research_lab_,runtime_,rig_,campaign_equipment(lot));
         } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
     }
@@ -1022,7 +1051,15 @@ public:
                 if (question.id != id) continue;
                 if (question.state != ResearchQuestionState::Ready || !question.test)
                     return {false, "Question not ready: " + question.explanation, std::nullopt};
-                auto result = research_lab_.run(lot,*question.test,runtime_,rig_,bench_equipment());
+                const bool campaign = !research_bench_ && !specimen_research_preview_;
+                auto result = research_lab_.run(lot,*question.test,runtime_,rig_,
+                      campaign ? campaign_equipment(lot) : bench_equipment());
+                  if (campaign && result.observation) {
+                      auto& r = specimen_receipts_.at(lot);
+                      r.optical_inspection_tick = result.observation->tick;
+                      r.optical_inspected_mass_kg = result.observation->sample_kg;
+                      campaign_optical_lot_.clear();
+                  }
                 if (specimen_research_preview_ && result.observation &&
                     result.observation->outcome == PrimitiveOutcome::Fractured) {
                     release_preview_crusher();
@@ -1253,11 +1290,26 @@ private:
                 new_deposits.emplace(w.body_id, d);
             }
             std::map<std::string,SpecimenProvenance> new_receipts;
-            for (const auto& r : data.specimen_provenance) new_receipts.emplace(r.lot_id,r);
+            PrimitiveMaterialLab new_lab;
+            std::vector<PrimitiveObservation> observations;
+            for (const auto& r : data.specimen_provenance) {
+                new_receipts.emplace(r.lot_id,r);
+                if (!r.source_radius_m) continue;
+                const auto profile = campaign_profile(r);
+                new_lab.register_sample(profile);
+                if (r.optical_inspection_tick)
+                    observations.push_back({r.lot_id,PrimitiveTest::Inspect,PrimitiveOutcome::Observed,
+                        *r.optical_inspection_tick,*r.optical_inspected_mass_kg,
+                        PrimitiveMaterialLab::inspect_energy_j,std::nullopt,profile.appearance+"; composition unknown",r.lot_id});
+            }
+            std::stable_sort(observations.begin(),observations.end(),[](const auto& a,const auto& b){return a.tick<b.tick;});
+            new_lab.restore_observations(std::move(observations),loaded.simulation_tick);
             runtime_ = std::move(new_runtime);
             rig_ = std::move(new_rig);
             specimen_receipts_ = std::move(new_receipts);
+            research_lab_ = std::move(new_lab);
             pending_specimen_receipt_.reset();
+            campaign_optical_lot_.clear();
             has_deposit_ = new_has_deposit;
             deposit_remaining_kg_ = new_remaining;
             extracted_kg_ = new_extracted;
@@ -1699,6 +1751,14 @@ private:
     [[nodiscard]] PrimitiveTestEquipment bench_equipment() const {
         if (specimen_research_preview_) return {preview_sample_delivered_, preview_crusher_seated(), preview_crusher_force_n()};
         return {research_bench_, research_bench_, 1000.0};
+    }
+    std::string campaign_optical_lot_;
+    [[nodiscard]] static PrimitiveSampleProfile campaign_profile(const SpecimenProvenance& r) {
+        return {r.lot_id,"","Native spherical geometry proxy: diameter " +
+            std::to_string(2.0 * r.source_radius_m.value()) + " m",0.0,false};
+    }
+    [[nodiscard]] PrimitiveTestEquipment campaign_equipment(const std::string& lot) const {
+        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),false,0.0};
     }
     std::map<std::string,SpecimenProvenance> specimen_receipts_;
     std::optional<SpecimenProvenance> pending_specimen_receipt_;

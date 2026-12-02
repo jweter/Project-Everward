@@ -47,6 +47,7 @@ int main() {
         assert(!sim.grasp_specimen(2,"sample"));
         assert(sim.grasp_specimen(arm,"sample"));
         assert(sim.research_samples().empty());
+        assert(!sim.stage_campaign_optics("unknown-lot"));
         const auto grasp_tick = sim.tick();
         assert(!sim.grasp_specimen(1-arm,"sample"));
         assert(!sim.move_sphere_body("sample",0,0,0));
@@ -80,6 +81,22 @@ int main() {
         assert(contact_dot(contact_subtract(receipt->collection_position_m,wrist),contact_subtract(receipt->collection_position_m,wrist)) < 1e-12);
         assert(sim.research_knowledge().size() == 1 && sim.research_knowledge()[0].observation_count == 0);
         assert(!sim.run_research_question("unknown-lot","inspect").accepted);
+        assert(!sim.stage_campaign_optics("other"));
+        assert(sim.allocate_power(0,0.0));
+        assert(sim.allocate_power(2,25.0));
+        assert(sim.stage_campaign_optics("unknown-lot"));
+        const auto before_optics = sim.stored_energy_j();
+        assert(!sim.run_research_question("unknown-lot","inspect").accepted);
+        assert(sim.stored_energy_j() == before_optics);
+        assert(sim.allocate_power(0,50.0));
+        const auto observed = sim.run_research_question("unknown-lot","inspect");
+        assert(observed.accepted && observed.observation);
+        assert(observed.observation->detail.find("0.120000 m") != std::string::npos);
+        assert(sim.stored_energy_j() == before_optics-10.0);
+        assert(sim.inventory_kg("unknown-lot") == .42);
+        assert(!sim.stage_campaign_optics("unknown-lot"));
+        assert(!sim.run_research_question("unknown-lot","inspect").accepted);
+        assert(!sim.run_research_question("unknown-lot","crush").accepted);
         assert(!sim.add_specimen("sample",wrist.x+10,wrist.y,wrist.z,.06,"new-lot",.42));
         assert(!sim.add_specimen("new-body",wrist.x+10,wrist.y,wrist.z,.06,"unknown-lot",.42));
         const auto save=sim.save_json();
@@ -93,6 +110,14 @@ int main() {
         assert(!loaded.add_specimen("sample",wrist.x+10,wrist.y,wrist.z,.06,"new-lot",.42));
         assert(!loaded.add_specimen("new-body",wrist.x+10,wrist.y,wrist.z,.06,"unknown-lot",.42));
         assert(loaded.research_knowledge().size() == 1);
+        assert(loaded.research_observations().size() == 1);
+        assert(loaded.research_knowledge()[0].optical_observation == observed.observation->detail);
+        assert(loaded.stored_energy_j() == sim.stored_energy_j());
+        assert(!loaded.run_research_question("unknown-lot","inspect").accepted);
+        auto invalid_optics = deserialize_save_game(save);
+        invalid_optics.probes[0].specimen_provenance[0].optical_inspection_tick = invalid_optics.simulation_tick+1;
+        assert(!loaded.load_json(serialize_save_game(invalid_optics)));
+        assert(loaded.save_json() == save);
         auto malformed = deserialize_save_game(save);
         malformed.probes[0].specimen_provenance[0].delivery_tick = malformed.simulation_tick+1;
         assert(!loaded.load_json(serialize_save_game(malformed)));
@@ -115,11 +140,16 @@ int main() {
         }
         assert(loaded.deliver_specimen(arm));
         assert(loaded.research_knowledge().size() == 2);
+        assert(loaded.stage_campaign_optics("lot-second"));
+        assert(loaded.run_research_question("lot-second","inspect").accepted);
+        assert(loaded.research_observations().size() == 2);
         assert(std::abs(loaded.storage_used_kg()-.73)<1e-9);
         SimCore both;
         assert(both.load_json(loaded.save_json()));
         assert(both.specimen_provenance("lot-second")->source_body_id == "second");
         assert(both.specimen_provenance("unknown-lot")->source_body_id == "sample");
+        assert(both.research_observations().size() == 2);
+        assert(both.save_json() == loaded.save_json());
     }
     for (int arm : {0,1}) {
         SimCore sim;
@@ -333,5 +363,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass");
 }

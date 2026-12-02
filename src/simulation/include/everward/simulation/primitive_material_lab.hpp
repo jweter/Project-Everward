@@ -21,6 +21,7 @@ struct PrimitiveSampleProfile {
     std::string fragments_lot_id;
     std::string appearance;
     double fracture_force_n{};
+    bool crush_supported{true};
 };
 
 enum class PrimitiveTest { Inspect, Crush };
@@ -73,14 +74,16 @@ public:
     static constexpr double minimum_optics_w = 50.0;
 
     void register_sample(PrimitiveSampleProfile profile) {
-        if (profile.lot_id.empty() || profile.fragments_lot_id.empty() ||
-            profile.lot_id == profile.fragments_lot_id || profile.appearance.empty() ||
-            !std::isfinite(profile.fracture_force_n) || profile.fracture_force_n <= 0.0)
+        if (profile.lot_id.empty() || profile.appearance.empty() ||
+            (profile.crush_supported && (profile.fragments_lot_id.empty() ||
+            profile.lot_id == profile.fragments_lot_id ||
+            !std::isfinite(profile.fracture_force_n) || profile.fracture_force_n <= 0.0)) ||
+            (!profile.crush_supported && (!profile.fragments_lot_id.empty() || profile.fracture_force_n != 0.0)))
             throw std::invalid_argument("invalid sample profile");
         for (const auto& [id, existing] : profiles_) {
             if (id == profile.lot_id || id == profile.fragments_lot_id ||
                 existing.fragments_lot_id == profile.lot_id ||
-                existing.fragments_lot_id == profile.fragments_lot_id)
+                (!profile.fragments_lot_id.empty() && existing.fragments_lot_id == profile.fragments_lot_id))
                 throw std::invalid_argument("duplicate sample lot identity");
         }
         const auto id = profile.lot_id;
@@ -134,7 +137,7 @@ public:
                     throw std::invalid_argument("invalid optical observation");
                 inspected[o.lot_id] = true;
             } else if (o.test == PrimitiveTest::Crush) {
-                if (!o.applied_force_n || !std::isfinite(*o.applied_force_n) ||
+                if (!p.crush_supported || !o.applied_force_n || !std::isfinite(*o.applied_force_n) ||
                     *o.applied_force_n <= strongest_negative[o.lot_id] ||
                     o.energy_used_j != crush_energy_j)
                     throw std::invalid_argument("invalid crushing observation");
@@ -161,6 +164,8 @@ public:
             return "unknown experiment";
         const auto found = profiles_.find(lot_id);
         if (found == profiles_.end()) return "unknown sample";
+        if (test == PrimitiveTest::Crush && !found->second.crush_supported)
+            return "campaign crusher and material response not integrated";
         const auto& state = runtime.snapshot();
         const auto stored = state.material_inventory_kg.find(lot_id);
         if (stored == state.material_inventory_kg.end() || stored->second <= 1e-9)

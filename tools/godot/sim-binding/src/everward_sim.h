@@ -44,6 +44,8 @@ public:
     Dictionary run_research_question(const String& lot,const String& id);
     Array get_research_observations() const;
     Array get_research_knowledge() const;
+    bool stage_campaign_optics(const String& lot);
+    bool can_stage_campaign_optics(const String& lot) const;
     bool advance_ticks(int64_t wall_ticks);
     int64_t get_tick() const;
     bool set_velocity(double x, double y, double z);
