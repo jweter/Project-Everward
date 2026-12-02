@@ -41,9 +41,13 @@ int main() {
         assert(sim.add_specimen("sample",wrist.x,wrist.y,wrist.z,.06,"unknown-lot",.42));
         assert(!sim.add_specimen("sample",wrist.x,wrist.y,wrist.z,.06,"unknown-lot",.42));
         assert(sim.add_specimen("far",wrist.x+10,wrist.y,wrist.z,.06,"other",.42));
+        assert(!sim.add_specimen("duplicate-lot",wrist.x+15,wrist.y,wrist.z,.06,"unknown-lot",.42));
+        assert(sim.research_samples().empty());
         assert(!sim.grasp_specimen(arm,"far"));
         assert(!sim.grasp_specimen(2,"sample"));
         assert(sim.grasp_specimen(arm,"sample"));
+        assert(sim.research_samples().empty());
+        const auto grasp_tick = sim.tick();
         assert(!sim.grasp_specimen(1-arm,"sample"));
         assert(!sim.move_sphere_body("sample",0,0,0));
         assert(!sim.set_velocity(1,0,0));
@@ -69,12 +73,53 @@ int main() {
         assert(!sim.body_center("sample"));
         assert(sim.held_specimen(arm).empty());
         assert(sim.inventory_kg("unknown-lot")==.42);
+        auto receipt = sim.specimen_provenance("unknown-lot");
+        assert(receipt && receipt->source_body_id == "sample" && receipt->arm == arm);
+        assert(receipt->grasp_tick == grasp_tick && receipt->delivery_tick == sim.tick());
+        assert(receipt->collected_mass_kg == .42);
+        assert(contact_dot(contact_subtract(receipt->collection_position_m,wrist),contact_subtract(receipt->collection_position_m,wrist)) < 1e-12);
+        assert(sim.research_knowledge().size() == 1 && sim.research_knowledge()[0].observation_count == 0);
+        assert(!sim.run_research_question("unknown-lot","inspect").accepted);
+        assert(!sim.add_specimen("sample",wrist.x+10,wrist.y,wrist.z,.06,"new-lot",.42));
+        assert(!sim.add_specimen("new-body",wrist.x+10,wrist.y,wrist.z,.06,"unknown-lot",.42));
         const auto save=sim.save_json();
         assert(!save.empty());
         SimCore loaded;
         assert(loaded.load_json(save));
         assert(loaded.inventory_kg("unknown-lot")==.42);
         assert(!loaded.body_center("sample"));
+        assert(loaded.save_json() == save);
+        assert(loaded.specimen_provenance("unknown-lot")->grasp_tick == grasp_tick);
+        assert(!loaded.add_specimen("sample",wrist.x+10,wrist.y,wrist.z,.06,"new-lot",.42));
+        assert(!loaded.add_specimen("new-body",wrist.x+10,wrist.y,wrist.z,.06,"unknown-lot",.42));
+        assert(loaded.research_knowledge().size() == 1);
+        auto malformed = deserialize_save_game(save);
+        malformed.probes[0].specimen_provenance[0].delivery_tick = malformed.simulation_tick+1;
+        assert(!loaded.load_json(serialize_save_game(malformed)));
+        assert(loaded.save_json() == save);
+        malformed = deserialize_save_game(save);
+        malformed.probes[0].specimen_provenance.push_back(malformed.probes[0].specimen_provenance[0]);
+        assert(!loaded.load_json(serialize_save_game(malformed)));
+        assert(loaded.save_json() == save);
+        // A second independent physical sample in the same restored session.
+        assert(loaded.set_joint_targets(arm,0,0,0));
+        assert(loaded.advance_ticks(10000000));
+        const auto second = loaded.arm_points(arm).at(2);
+        assert(loaded.add_specimen("second",second.x,second.y,second.z,.06,"lot-second",.31));
+        assert(loaded.grasp_specimen(arm,"second"));
+        auto second_path = loaded.plan_specimen_delivery(arm);
+        assert(second_path && !second_path->empty());
+        for (const auto& a : *second_path) {
+            assert(loaded.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(loaded.advance_ticks(10000000));
+        }
+        assert(loaded.deliver_specimen(arm));
+        assert(loaded.research_knowledge().size() == 2);
+        assert(std::abs(loaded.storage_used_kg()-.73)<1e-9);
+        SimCore both;
+        assert(both.load_json(loaded.save_json()));
+        assert(both.specimen_provenance("lot-second")->source_body_id == "second");
+        assert(both.specimen_provenance("unknown-lot")->source_body_id == "sample");
     }
     for (int arm : {0,1}) {
         SimCore sim;
@@ -113,6 +158,7 @@ int main() {
         const auto p=sim.body_center("released");
         assert(p && contact_dot(contact_subtract(*p,w),contact_subtract(*p,w))<1e-12);
         assert(sim.storage_used_kg()==0);
+        assert(sim.research_samples().empty());
         assert(!sim.save_json().empty());
         assert(sim.set_joint_targets(arm,0,0,0));
         assert(sim.advance_ticks(10000000));
@@ -287,5 +333,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass");
 }

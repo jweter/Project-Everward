@@ -77,6 +77,18 @@ struct WorldDepositSaveData {
     bool surveyed{false};
 };
 
+// An intake receipt, earned by physical transport. Coordinates are native
+// world-frame metres at grasp, not the later intake position.
+struct SpecimenProvenance {
+    std::string lot_id;
+    std::string source_body_id;
+    Vector3d collection_position_m{};
+    std::int64_t grasp_tick{};
+    std::int64_t delivery_tick{};
+    int arm{};
+    double collected_mass_kg{};
+};
+
 // A single probe's persisted state. Grouped separately from the top-level
 // SaveGameV1 envelope so it can be captured from / restored onto a
 // DamageAwareProbeRuntime without going through JSON when that is useful
@@ -116,6 +128,8 @@ struct ProbeSaveData {
     // before this existed and read back as empty. Each record must name a body in static_bodies; loading fails closed
     // on a missing body, a duplicate id or an invalid amount instead of resuming with an inconsistent world.
     std::vector<WorldDepositSaveData> world_deposits{};
+    // Absent on older saves: no recorded acquisition receipts, not invented history.
+    std::vector<SpecimenProvenance> specimen_provenance{};
     // ManipulatorRig is not composed inside DamageAwareProbeRuntime (see
     // manipulator.hpp's header comment), so it is captured/restored here as
     // plain arm state rather than as a whole ManipulatorRig -- the rig's
@@ -933,6 +947,21 @@ namespace detail {
         world_deposits.push_back(std::move(entry));
     }
     object.set("world_deposits", std::move(world_deposits));
+    if (!data.specimen_provenance.empty()) {
+        JsonValue receipts = JsonValue::make_array();
+        for (const auto& r : data.specimen_provenance) {
+            JsonValue e = JsonValue::make_object();
+            e.set("lot_id", JsonValue(r.lot_id));
+            e.set("source_body_id", JsonValue(r.source_body_id));
+            e.set("collection_position_m", detail::vector3d_to_json(r.collection_position_m));
+            e.set("grasp_tick", detail::int64_to_json(r.grasp_tick));
+            e.set("delivery_tick", detail::int64_to_json(r.delivery_tick));
+            e.set("arm", JsonValue(static_cast<double>(r.arm)));
+            e.set("collected_mass_kg", JsonValue(r.collected_mass_kg));
+            receipts.push_back(std::move(e));
+        }
+        object.set("specimen_provenance", std::move(receipts));
+    }
     object.set("port_manipulator_arm", detail::manipulator_arm_state_to_json(data.port_manipulator_arm));
     object.set(
         "starboard_manipulator_arm",
@@ -1023,6 +1052,36 @@ namespace detail {
             data.world_deposits.push_back(std::move(deposit));
         }
     }
+    if (const auto* receipts = value.find("specimen_provenance")) {
+        std::unordered_set<std::string> lots, bodies;
+        for (const auto& e : receipts->as_array()) {
+            SpecimenProvenance r;
+            r.lot_id = e.require("lot_id").as_string();
+            r.source_body_id = e.require("source_body_id").as_string();
+            r.collection_position_m = detail::vector3d_from_json(e.require("collection_position_m"));
+            r.grasp_tick = detail::int64_from_json(e.require("grasp_tick"));
+            r.delivery_tick = detail::int64_from_json(e.require("delivery_tick"));
+            const auto arm = e.require("arm").as_double();
+            r.collected_mass_kg = e.require("collected_mass_kg").as_double();
+            if (r.lot_id.empty() || r.source_body_id.empty() ||
+                !lots.insert(r.lot_id).second || !bodies.insert(r.source_body_id).second ||
+                (arm != 0.0 && arm != 1.0) || r.grasp_tick < 0 || r.delivery_tick < r.grasp_tick ||
+                !std::isfinite(r.collected_mass_kg) || r.collected_mass_kg <= 0 ||
+                !std::isfinite(r.collection_position_m.x) || !std::isfinite(r.collection_position_m.y) ||
+                !std::isfinite(r.collection_position_m.z))
+                throw std::runtime_error("invalid specimen acquisition receipt");
+            r.arm = static_cast<int>(arm);
+            for (const auto& b : data.static_bodies)
+                if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
+                    throw std::runtime_error("acquired specimen still exists in world");
+            for (const auto& d : data.world_deposits)
+                if (d.material_id == r.lot_id) throw std::runtime_error("specimen lot collides with deposit");
+            const auto it = data.probe.material_inventory_kg.find(r.lot_id);
+            if (it != data.probe.material_inventory_kg.end() && it->second > r.collected_mass_kg)
+                throw std::runtime_error("specimen inventory exceeds collected mass");
+            data.specimen_provenance.push_back(std::move(r));
+        }
+    }
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1111,6 +1170,8 @@ namespace detail {
             throw std::runtime_error(
                 "duplicate persisted probe_id: " + probe.probe.probe_id);
         }
+        for (const auto& r : probe.specimen_provenance)
+            if (r.delivery_tick > save.simulation_tick) throw std::runtime_error("future specimen receipt");
         save.probes.push_back(std::move(probe));
     }
 
