@@ -112,6 +112,7 @@ public:
         specimen_receipts_.clear();
         pending_specimen_receipt_.reset();
         campaign_optical_lot_.clear();
+        release_campaign_crusher();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
         deposit_remaining_kg_ = 0.0;
@@ -168,7 +169,7 @@ public:
     }
     [[nodiscard]] std::int64_t tick() const { return runtime_.tick(); }
     bool set_velocity(double x, double y, double z) {
-        if (preview_crusher_seated_ && (x != 0 || y != 0 || z != 0)) return false;
+        if ((preview_crusher_seated_ || !campaign_crusher_lot_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
@@ -184,7 +185,7 @@ public:
 
     // G2 flight: turn the probe, and change velocity in the probe's own frame (x forward, y right, z up).
     bool adjust_attitude(double yaw, double pitch, double roll) {
-        if (preview_crusher_seated_ && (yaw != 0 || pitch != 0 || roll != 0)) return false;
+        if ((preview_crusher_seated_ || !campaign_crusher_lot_.empty()) && (yaw != 0 || pitch != 0 || roll != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (yaw != 0 || pitch != 0 || roll != 0)) return false;
         if (!std::isfinite(yaw) || !std::isfinite(pitch) || !std::isfinite(roll)) return false;
         try {
@@ -195,7 +196,7 @@ public:
         }
     }
     bool adjust_local_velocity(double x, double y, double z) {
-        if (preview_crusher_seated_ && (x != 0 || y != 0 || z != 0)) return false;
+        if ((preview_crusher_seated_ || !campaign_crusher_lot_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
@@ -212,7 +213,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -233,7 +234,7 @@ public:
     bool begin_specimen_acquisition(int arm,const std::string& target) {
         const auto id=arm_id(arm);
         const auto b=find_body(target);
-        if (!id || !b || research_bench_ || holding_specimen() ||
+        if (!id || !b || research_bench_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty() ||
             b->material_id.empty() || !std::isfinite(b->sample_mass_kg) || b->sample_mass_kg<=0 ||
             !std::isfinite(b->radius_m) || b->radius_m<=0 || b->radius_m>kIntakeCaptureRadiusM ||
@@ -264,7 +265,7 @@ public:
         const auto id = arm_id(arm);
         const auto b = find_body(target);
         if (!acquisition_target_.empty() && (!id || *id!=acquisition_arm_ || target!=acquisition_target_)) return false;
-        if (!id || !b || research_bench_ || b->sample_mass_kg <= 0 ||
+        if (!id || !b || research_bench_ || !campaign_crusher_lot_.empty() || b->sample_mass_kg <= 0 ||
             b->radius_m > kIntakeCaptureRadiusM || !released_specimen_.empty() || !held_specimen(0).empty() ||
             !held_specimen(1).empty()) return false;
         const auto& state = rig_.arm(*id);
@@ -290,6 +291,9 @@ public:
             if (!specimen_research_preview_) {
                 if (specimen_identity_used(target,b->material_id,true)) return false;
                 receipt = SpecimenProvenance{b->material_id,target,b->center_m,runtime_.tick(),0,arm,b->sample_mass_kg,b->radius_m};
+                const auto fragment = campaign_fragment_lot(b->material_id);
+                if (b->material_id.starts_with("campaign-fragments:") || specimen_identity_used("",fragment)) return false;
+                receipt->mechanical_model_version = 1;
             }
             runtime_.update_static_sphere_body_velocity(target,{});
             runtime_.update_static_sphere_body_position(target,w);
@@ -438,7 +442,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -567,6 +571,7 @@ public:
     }
 
     bool toggle_arm(int arm) {
+        if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
         try {
@@ -597,13 +602,14 @@ public:
         if (!id) return false;
         try {
             rig_.detach_tool(*id);
-            if (*id == ManipulatorArmId::Port) release_preview_crusher();
+            if (*id == ManipulatorArmId::Port) { release_preview_crusher(); release_campaign_crusher(); }
             return true;
         } catch (const std::exception&) {
             return false;
         }
     }
     bool set_joint_targets(int arm, double shoulder, double elbow, double wrist) {
+        if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
         try {
@@ -842,6 +848,7 @@ public:
 
     MineResult mine_deposit(const std::string& target_id) {
         MineResult out;
+        if (!campaign_crusher_lot_.empty()) { out.reason = "crusher occupied"; return out; }
         const auto it = deposits_.find(target_id);
         if (it == deposits_.end()) {
             out.reason = "target has no registered resource deposit";
@@ -880,6 +887,7 @@ public:
     // Deploy the port arm, attach its tool and register a surveyed deposit just beyond the tool tip (the same
     // setup the native save/deposit regression test uses).
     bool setup_bootstrap_deposit(double remaining_kg) {
+        if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (!std::isfinite(remaining_kg) || remaining_kg < 0.0) return false;
         rig_ = ManipulatorRig(collision_guard());
@@ -893,6 +901,7 @@ public:
 
     MineResult mine_once() {
         MineResult out;
+        if (!campaign_crusher_lot_.empty()) { out.reason = "crusher occupied"; return out; }
         if (!has_deposit_) {
             out.reason = "no deposit";
             return out;
@@ -1017,7 +1026,7 @@ public:
         return true;
     }
     [[nodiscard]] bool campaign_optics_can_stage(const std::string& lot) const {
-        if (research_bench_ || specimen_research_preview_ || holding_specimen() ||
+        if (research_bench_ || specimen_research_preview_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.source_radius_m ||
@@ -1030,6 +1039,43 @@ public:
             if (a.is_deployed && !a.is_deploying && !a.is_stowing && !a.tool_attached) return true;
         }
         return false;
+    }
+
+    [[nodiscard]] bool can_seat_campaign_crusher(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_ || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty()) return false;
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
+            !it->second.optical_inspection_tick || inventory_kg(lot) != it->second.collected_mass_kg ||
+            inventory_kg(campaign_fragment_lot(lot)) > 0.0) return false;
+        const auto& a = rig_.arm(ManipulatorArmId::Port);
+        const auto& s = runtime_.snapshot();
+        return a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
+            contact_dot(s.velocity_mps,s.velocity_mps) <= 1e-12;
+    }
+    bool seat_campaign_crusher(const std::string& lot) {
+        if (!campaign_crusher_lot_.empty() || !can_seat_campaign_crusher(lot)) return false;
+        campaign_optical_lot_.clear();
+        campaign_crusher_lot_ = lot;
+        campaign_crusher_step_ = 0;
+        return true;
+    }
+    bool set_campaign_crusher_load(int step) {
+        if (step < 0 || step > 2 || campaign_crusher_lot_.empty() ||
+            !can_seat_campaign_crusher(campaign_crusher_lot_)) return false;
+        campaign_crusher_step_ = step;
+        return true;
+    }
+    bool release_campaign_crusher() {
+        const bool was_seated = !campaign_crusher_lot_.empty();
+        campaign_crusher_lot_.clear();
+        campaign_crusher_step_ = 0;
+        return was_seated;
+    }
+    [[nodiscard]] const std::string& campaign_crusher_lot() const { return campaign_crusher_lot_; }
+    [[nodiscard]] double campaign_crusher_load_n() const {
+        return !campaign_crusher_lot_.empty() && can_seat_campaign_crusher(campaign_crusher_lot_) ?
+            campaign_crusher_force_n(campaign_crusher_step_) : 0.0;
     }
 
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
@@ -1052,13 +1098,20 @@ public:
                 if (question.state != ResearchQuestionState::Ready || !question.test)
                     return {false, "Question not ready: " + question.explanation, std::nullopt};
                 const bool campaign = !research_bench_ && !specimen_research_preview_;
+                if (campaign && *question.test == PrimitiveTest::Crush) specimen_receipts_.at(lot).crush_trials.reserve(2);
                 auto result = research_lab_.run(lot,*question.test,runtime_,rig_,
                       campaign ? campaign_equipment(lot) : bench_equipment());
                   if (campaign && result.observation) {
                       auto& r = specimen_receipts_.at(lot);
-                      r.optical_inspection_tick = result.observation->tick;
-                      r.optical_inspected_mass_kg = result.observation->sample_kg;
-                      campaign_optical_lot_.clear();
+                        if (result.observation->test == PrimitiveTest::Inspect) {
+                          r.optical_inspection_tick = result.observation->tick;
+                          r.optical_inspected_mass_kg = result.observation->sample_kg;
+                          campaign_optical_lot_.clear();
+                        } else {
+                            const bool fractured = result.observation->outcome == PrimitiveOutcome::Fractured;
+                            r.crush_trials.push_back({result.observation->tick,*result.observation->applied_force_n,fractured});
+                            if (fractured) release_campaign_crusher();
+                        }
                   }
                 if (specimen_research_preview_ && result.observation &&
                     result.observation->outcome == PrimitiveOutcome::Fractured) {
@@ -1096,6 +1149,7 @@ public:
     [[nodiscard]] bool has_deposit() const { return has_deposit_; }
 
     [[nodiscard]] std::string save_json() const {
+        if (!campaign_crusher_lot_.empty()) return {};
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
         return capture_runtime_json();
@@ -1250,6 +1304,7 @@ public:
     // temporaries first; if anything fails, nothing changes and false is returned (never an exception).
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
+        if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
         return restore_runtime_json(json);
@@ -1301,6 +1356,13 @@ private:
                     observations.push_back({r.lot_id,PrimitiveTest::Inspect,PrimitiveOutcome::Observed,
                         *r.optical_inspection_tick,*r.optical_inspected_mass_kg,
                         PrimitiveMaterialLab::inspect_energy_j,std::nullopt,profile.appearance+"; composition unknown",r.lot_id});
+                for (const auto& t : r.crush_trials)
+                    observations.push_back({r.lot_id,PrimitiveTest::Crush,
+                        t.fractured ? PrimitiveOutcome::Fractured : PrimitiveOutcome::NoFracture,
+                        t.tick,r.collected_mass_kg,PrimitiveMaterialLab::crush_energy_j,t.force_n,
+                        t.fractured ? "Fractured under applied load; composition and hardness unknown" :
+                            "No fracture observed at applied load; higher loads untested",
+                        t.fractured ? profile.fragments_lot_id : r.lot_id});
             }
             std::stable_sort(observations.begin(),observations.end(),[](const auto& a,const auto& b){return a.tick<b.tick;});
             new_lab.restore_observations(std::move(observations),loaded.simulation_tick);
@@ -1310,6 +1372,7 @@ private:
             research_lab_ = std::move(new_lab);
             pending_specimen_receipt_.reset();
             campaign_optical_lot_.clear();
+            release_campaign_crusher();
             has_deposit_ = new_has_deposit;
             deposit_remaining_kg_ = new_remaining;
             extracted_kg_ = new_extracted;
@@ -1753,12 +1816,17 @@ private:
         return {research_bench_, research_bench_, 1000.0};
     }
     std::string campaign_optical_lot_;
+    std::string campaign_crusher_lot_;
+    int campaign_crusher_step_{};
     [[nodiscard]] static PrimitiveSampleProfile campaign_profile(const SpecimenProvenance& r) {
-        return {r.lot_id,"","Native spherical geometry proxy: diameter " +
-            std::to_string(2.0 * r.source_radius_m.value()) + " m",0.0,false};
+        const bool mechanical = r.mechanical_model_version == 1;
+        return {r.lot_id,mechanical ? campaign_fragment_lot(r.lot_id) : "",
+            "Native spherical geometry proxy: diameter " + std::to_string(2.0 * r.source_radius_m.value()) + " m",
+            mechanical ? campaign_fracture_threshold_v1(r.source_body_id) : 0.0,mechanical};
     }
     [[nodiscard]] PrimitiveTestEquipment campaign_equipment(const std::string& lot) const {
-        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),false,0.0};
+        const bool seated = campaign_crusher_lot_ == lot && can_seat_campaign_crusher(lot);
+        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0};
     }
     std::map<std::string,SpecimenProvenance> specimen_receipts_;
     std::optional<SpecimenProvenance> pending_specimen_receipt_;

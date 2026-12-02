@@ -21,6 +21,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_research_observations"), &EverwardSim::get_research_observations);
     ClassDB::bind_method(D_METHOD("get_research_knowledge"), &EverwardSim::get_research_knowledge);
     ClassDB::bind_method(D_METHOD("stage_campaign_optics", "lot"), &EverwardSim::stage_campaign_optics);
+    ClassDB::bind_method(D_METHOD("can_seat_campaign_crusher","lot"), &EverwardSim::can_seat_campaign_crusher);
+    ClassDB::bind_method(D_METHOD("seat_campaign_crusher","lot"), &EverwardSim::seat_campaign_crusher);
+    ClassDB::bind_method(D_METHOD("set_campaign_crusher_load","step"), &EverwardSim::set_campaign_crusher_load);
+    ClassDB::bind_method(D_METHOD("release_campaign_crusher"), &EverwardSim::release_campaign_crusher);
+    ClassDB::bind_method(D_METHOD("get_campaign_crusher_lot"), &EverwardSim::get_campaign_crusher_lot);
+    ClassDB::bind_method(D_METHOD("get_campaign_crusher_load_n"), &EverwardSim::get_campaign_crusher_load_n);
     ClassDB::bind_method(D_METHOD("can_stage_campaign_optics", "lot"), &EverwardSim::can_stage_campaign_optics);
     ClassDB::bind_method(D_METHOD("advance_ticks", "wall_ticks"), &EverwardSim::advance_ticks);
     ClassDB::bind_method(D_METHOD("get_tick"), &EverwardSim::get_tick);
@@ -161,6 +167,12 @@ Dictionary EverwardSim::run_research_question(const String& lot,const String& id
 }
 bool EverwardSim::stage_campaign_optics(const String& lot) { return core_.stage_campaign_optics(lot.utf8().get_data()); }
 bool EverwardSim::can_stage_campaign_optics(const String& lot) const { return core_.campaign_optics_can_stage(lot.utf8().get_data()); }
+bool EverwardSim::can_seat_campaign_crusher(const String& lot) const { return core_.can_seat_campaign_crusher(lot.utf8().get_data()); }
+bool EverwardSim::seat_campaign_crusher(const String& lot) { return core_.seat_campaign_crusher(lot.utf8().get_data()); }
+bool EverwardSim::set_campaign_crusher_load(int64_t step) { return step >= 0 && step <= 2 && core_.set_campaign_crusher_load(static_cast<int>(step)); }
+bool EverwardSim::release_campaign_crusher() { return core_.release_campaign_crusher(); }
+String EverwardSim::get_campaign_crusher_lot() const { return String(core_.campaign_crusher_lot().c_str()); }
+double EverwardSim::get_campaign_crusher_load_n() const { return core_.campaign_crusher_load_n(); }
 Array EverwardSim::get_research_knowledge() const {
     Array out;
     for (const auto& k : core_.research_knowledge()) {

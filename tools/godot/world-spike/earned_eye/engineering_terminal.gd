@@ -9,6 +9,11 @@ var research_info: Label
 var research_journal: Label
 var research_run: Button
 var research_stage: Button
+var crusher_seat: Button
+var crusher_low: Button
+var crusher_high: Button
+var crusher_release: Button
+var crusher_status: Label
 var research_lot := ""
 var research_id := ""
 var research_rows: Array = []
@@ -150,6 +155,27 @@ func mount(eye: Node) -> void:
 	research_stage.text = "Stage specimen for optical inspection"
 	research_stage.pressed.connect(stage_research)
 	research_right.add_child(research_stage)
+	crusher_status = Label.new()
+	crusher_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	research_right.add_child(crusher_status)
+	var crusher_row := HBoxContainer.new()
+	research_right.add_child(crusher_row)
+	crusher_seat = Button.new()
+	crusher_seat.text = "Seat specimen"
+	crusher_seat.pressed.connect(func(): crusher_command("seat"))
+	crusher_row.add_child(crusher_seat)
+	crusher_low = Button.new()
+	crusher_low.text = "250 N"
+	crusher_low.pressed.connect(func(): crusher_command("low"))
+	crusher_row.add_child(crusher_low)
+	crusher_high = Button.new()
+	crusher_high.text = "750 N"
+	crusher_high.pressed.connect(func(): crusher_command("high"))
+	crusher_row.add_child(crusher_high)
+	crusher_release = Button.new()
+	crusher_release.text = "Release"
+	crusher_release.pressed.connect(func(): crusher_command("release"))
+	crusher_row.add_child(crusher_release)
 	research_run = Button.new()
 	research_run.text = "Run selected experiment"
 	research_run.disabled = true
@@ -246,6 +272,11 @@ func refresh_research() -> void:
 	research_rows.clear()
 	research_run.disabled = true
 	research_stage.disabled = true
+	crusher_seat.disabled = true
+	crusher_low.disabled = true
+	crusher_high.disabled = true
+	crusher_release.disabled = true
+	crusher_status.text = ""
 	research_journal.text = ""
 	if not research_available():
 		research_info.text = "Native research interface unavailable."
@@ -263,6 +294,13 @@ func refresh_research() -> void:
 		sample_picker.add_item(lot)
 	sample_picker.select(selected)
 	research_stage.disabled = not host.sim.has_method("can_stage_campaign_optics") or not host.sim.can_stage_campaign_optics(research_lot)
+	if host.sim.has_method("get_campaign_crusher_lot"):
+		var seated: String = host.sim.get_campaign_crusher_lot()
+		crusher_seat.disabled = not seated.is_empty() or not host.sim.can_seat_campaign_crusher(research_lot)
+		crusher_low.disabled = seated != research_lot
+		crusher_high.disabled = seated != research_lot
+		crusher_release.disabled = seated.is_empty()
+		crusher_status.text = "Crusher: %s | %.0f N" % ["empty" if seated.is_empty() else seated, host.sim.get_campaign_crusher_load_n()]
 	research_rows = host.sim.get_research_questions(research_lot)
 	var selected_question := -1
 	for i in research_rows.size():
@@ -314,6 +352,18 @@ func pick_question(index: int) -> void:
 	research_id = q["id"]
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
 	research_run.disabled = q["state"] != "ready"
+
+func crusher_command(action: String) -> void:
+	if active_module != "Research" or not research_available() or not host.sim.has_method("seat_campaign_crusher"):
+		return
+	var ok := false
+	match action:
+		"seat": ok = host.sim.seat_campaign_crusher(research_lot)
+		"low": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(1)
+		"high": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(2)
+		"release": ok = host.sim.release_campaign_crusher()
+	research_message = "Crusher command accepted." if ok else "Crusher command refused."
+	refresh()
 
 func stage_research() -> void:
 	if active_module != "Research" or research_stage.disabled:
