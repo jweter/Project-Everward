@@ -42,6 +42,7 @@
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/json_value.hpp"
 #include "everward/simulation/manipulator.hpp"
+#include "everward/simulation/material_intake_layout.hpp"
 #include "everward/simulation/material_processing.hpp"
 #include "everward/simulation/objective_cycle.hpp"
 #include "everward/simulation/probe_lineage.hpp"
@@ -87,6 +88,11 @@ struct SpecimenProvenance {
     std::int64_t delivery_tick{};
     int arm{};
     double collected_mass_kg{};
+    // New physical specimens have a native geometry proxy. Old receipts
+    // without this field are not silently assigned an optical measurement.
+    std::optional<double> source_radius_m;
+    std::optional<std::int64_t> optical_inspection_tick;
+    std::optional<double> optical_inspected_mass_kg;
 };
 
 // A single probe's persisted state. Grouped separately from the top-level
@@ -958,6 +964,9 @@ namespace detail {
             e.set("delivery_tick", detail::int64_to_json(r.delivery_tick));
             e.set("arm", JsonValue(static_cast<double>(r.arm)));
             e.set("collected_mass_kg", JsonValue(r.collected_mass_kg));
+            if (r.source_radius_m) e.set("source_radius_m",JsonValue(*r.source_radius_m));
+            if (r.optical_inspection_tick) e.set("optical_inspection_tick",detail::int64_to_json(*r.optical_inspection_tick));
+            if (r.optical_inspected_mass_kg) e.set("optical_inspected_mass_kg",JsonValue(*r.optical_inspected_mass_kg));
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1070,6 +1079,18 @@ namespace detail {
                 !std::isfinite(r.collection_position_m.x) || !std::isfinite(r.collection_position_m.y) ||
                 !std::isfinite(r.collection_position_m.z))
                 throw std::runtime_error("invalid specimen acquisition receipt");
+            if (const auto* radius = e.find("source_radius_m")) {
+                r.source_radius_m = radius->as_double();
+                if (!std::isfinite(*r.source_radius_m) || *r.source_radius_m <= 0.0 || *r.source_radius_m > kIntakeCaptureRadiusM)
+                    throw std::runtime_error("invalid specimen source radius");
+            }
+            if (const auto* t = e.find("optical_inspection_tick")) r.optical_inspection_tick = detail::int64_from_json(*t);
+            if (const auto* m = e.find("optical_inspected_mass_kg")) r.optical_inspected_mass_kg = m->as_double();
+            if (r.optical_inspection_tick.has_value() != r.optical_inspected_mass_kg.has_value() ||
+                (r.optical_inspection_tick && (!r.source_radius_m || *r.optical_inspection_tick < r.delivery_tick ||
+                  !std::isfinite(*r.optical_inspected_mass_kg) || *r.optical_inspected_mass_kg <= 0 ||
+                  *r.optical_inspected_mass_kg != r.collected_mass_kg)))
+                throw std::runtime_error("invalid specimen optical evidence");
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1171,7 +1192,9 @@ namespace detail {
                 "duplicate persisted probe_id: " + probe.probe.probe_id);
         }
         for (const auto& r : probe.specimen_provenance)
-            if (r.delivery_tick > save.simulation_tick) throw std::runtime_error("future specimen receipt");
+            if (r.delivery_tick > save.simulation_tick ||
+                (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
+                throw std::runtime_error("future specimen receipt or observation");
         save.probes.push_back(std::move(probe));
     }
 

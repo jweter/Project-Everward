@@ -8,6 +8,7 @@ var question_picker: ItemList
 var research_info: Label
 var research_journal: Label
 var research_run: Button
+var research_stage: Button
 var research_lot := ""
 var research_id := ""
 var research_rows: Array = []
@@ -145,6 +146,10 @@ func mount(eye: Node) -> void:
 	research_journal = Label.new()
 	research_journal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(research_journal)
+	research_stage = Button.new()
+	research_stage.text = "Stage specimen for optical inspection"
+	research_stage.pressed.connect(stage_research)
+	research_right.add_child(research_stage)
 	research_run = Button.new()
 	research_run.text = "Run selected experiment"
 	research_run.disabled = true
@@ -240,6 +245,7 @@ func refresh_research() -> void:
 	question_picker.clear()
 	research_rows.clear()
 	research_run.disabled = true
+	research_stage.disabled = true
 	research_journal.text = ""
 	if not research_available():
 		research_info.text = "Native research interface unavailable."
@@ -256,6 +262,7 @@ func refresh_research() -> void:
 	for lot in samples:
 		sample_picker.add_item(lot)
 	sample_picker.select(selected)
+	research_stage.disabled = not host.sim.has_method("can_stage_campaign_optics") or not host.sim.can_stage_campaign_optics(research_lot)
 	research_rows = host.sim.get_research_questions(research_lot)
 	var selected_question := -1
 	for i in research_rows.size():
@@ -307,6 +314,12 @@ func pick_question(index: int) -> void:
 	research_id = q["id"]
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
 	research_run.disabled = q["state"] != "ready"
+
+func stage_research() -> void:
+	if active_module != "Research" or research_stage.disabled:
+		return
+	research_message = "Specimen logically staged at intake; power optics to inspect." if host.sim.stage_campaign_optics(research_lot) else "Staging refused."
+	refresh()
 
 func run_research() -> void:
 	if active_module != "Research" or not research_available() or research_run.disabled:

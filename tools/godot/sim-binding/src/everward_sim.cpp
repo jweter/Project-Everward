@@ -20,6 +20,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("run_research_question", "lot", "id"), &EverwardSim::run_research_question);
     ClassDB::bind_method(D_METHOD("get_research_observations"), &EverwardSim::get_research_observations);
     ClassDB::bind_method(D_METHOD("get_research_knowledge"), &EverwardSim::get_research_knowledge);
+    ClassDB::bind_method(D_METHOD("stage_campaign_optics", "lot"), &EverwardSim::stage_campaign_optics);
+    ClassDB::bind_method(D_METHOD("can_stage_campaign_optics", "lot"), &EverwardSim::can_stage_campaign_optics);
     ClassDB::bind_method(D_METHOD("advance_ticks", "wall_ticks"), &EverwardSim::advance_ticks);
     ClassDB::bind_method(D_METHOD("get_tick"), &EverwardSim::get_tick);
     ClassDB::bind_method(D_METHOD("set_velocity", "x", "y", "z"), &EverwardSim::set_velocity);
@@ -157,6 +159,8 @@ Dictionary EverwardSim::run_research_question(const String& lot,const String& id
     if (result.observation) d["observation"] = research_observation(*result.observation);
     return d;
 }
+bool EverwardSim::stage_campaign_optics(const String& lot) { return core_.stage_campaign_optics(lot.utf8().get_data()); }
+bool EverwardSim::can_stage_campaign_optics(const String& lot) const { return core_.campaign_optics_can_stage(lot.utf8().get_data()); }
 Array EverwardSim::get_research_knowledge() const {
     Array out;
     for (const auto& k : core_.research_knowledge()) {
