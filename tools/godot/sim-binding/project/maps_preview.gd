@@ -77,6 +77,12 @@ func _ready() -> void:
 	_add_button(column, "transport", "Transport to intake", transport)
 	_add_button(column, "deliver", "Deliver into storage", deliver)
 	_add_button(column, "inspect", "What does it look like?", inspect_sample)
+	_add_button(column, "seat", "Prepare port tool / secure sample", prepare_crusher)
+	_add_button(column, "low", "Set low load (250 N)", func(): set_crusher_load(1))
+	_add_button(column, "high", "Set high load (750 N)", func(): set_crusher_load(2))
+	_add_button(column, "crush", "Can I crush it?", func(): experiment("crush"))
+	_add_button(column, "higher_load", "Can I apply more force?", func(): experiment("higher_load"))
+	_add_button(column, "unseat", "Release fixture", release_crusher)
 	_add_button(column, "cancel", "Cancel approach / release", cancel)
 	reset_preview(0)
 
@@ -127,7 +133,9 @@ func reset_preview(which: int) -> void:
 func _report(message: String) -> void:
 	messages = message
 	var mass: float = sim.get_inventory_kg(LOT) if sim != null else 0.0
-	status.text = "%s | %s\n%s\nStorage: %.2f kg" % ["PORT" if arm == 0 else "STARBOARD", state.to_upper(), message, mass]
+	var fragments: float = sim.get_inventory_kg(LOT + "-F") if sim != null else 0.0
+	var force: float = sim.get_preview_crusher_force_n() if sim != null else 0.0
+	status.text = "%s | %s\n%s\nIntact: %.2f kg | Fragments: %.2f kg | Load: %.0f N" % ["PORT" if arm == 0 else "STARBOARD", state.to_upper(), message, mass, fragments, force]
 	for key in buttons:
 		buttons[key].disabled = not (
 			key in ["port", "starboard"] or
@@ -136,7 +144,9 @@ func _report(message: String) -> void:
 			(key == "grasp" and state == "aligned") or
 			(key == "transport" and state == "held") or
 			(key == "deliver" and state == "at_intake") or
-			(key == "inspect" and state == "delivered" and sim.get_research_observations().is_empty()) or
+			(key in ["inspect", "crush", "higher_load"] and state == "delivered" and _question_ready(key)) or
+			(key == "seat" and state == "delivered" and mass > 0.0 and not sim.is_preview_crusher_seated()) or
+			(key in ["low", "high", "unseat"] and state == "delivered" and sim.is_preview_crusher_seated()) or
 			(key == "cancel" and state in ["approaching", "aligned", "held", "transporting", "at_intake", "blocked"])
 		)
 
@@ -177,13 +187,58 @@ func deliver() -> void:
 	else:
 		_report("Native intake refused delivery.")
 
+func _question_ready(id: String) -> bool:
+	if sim == null:
+		return false
+	for question in sim.get_research_questions(LOT):
+		if question["id"] == id:
+			return question["state"] == "ready"
+	return false
+
+func prepare_crusher() -> void:
+	if state != "delivered":
+		return
+	if not sim.get_arm_state(0)["deployed"]:
+		if not sim.toggle_arm(0):
+			_report("Port deployment refused.")
+			return
+		state = "crusher_deploying"
+		_report("Deploying port tool for the diagnostic crusher.")
+		return
+	_seat_crusher()
+
+func _seat_crusher() -> void:
+	state = "delivered"
+	if not sim.get_arm_state(0)["tool_attached"] and not sim.attach_tool(0):
+		_report("Port tool attachment refused.")
+		return
+	_report("Sample restrained in diagnostic intake fixture." if sim.seat_preview_crusher() else "Restraint refused.")
+
+func set_crusher_load(step_index: int) -> void:
+	if state == "delivered":
+		_report("Calibrated spring detent selected." if sim.set_preview_crusher_load(step_index) else "Load selection refused.")
+
+func release_crusher() -> void:
+	if state == "delivered":
+		_report("Fixture released." if sim.release_preview_crusher() else "Release refused.")
+
+func experiment(id: String) -> void:
+	if state != "delivered":
+		return
+	var result: Dictionary = sim.run_research_question(LOT, id)
+	if result.get("accepted", false):
+		var observation: Dictionary = result["observation"]
+		_report("%s | %.0f J" % [observation["detail"], observation["energy_j"]])
+	else:
+		_report(str(result.get("refusal", "Experiment refused.")))
+
 func inspect_sample() -> void:
 	if state != "delivered":
 		return
 	var result: Dictionary = sim.run_research_question(LOT, "inspect")
 	if result.get("accepted", false):
 		var observation: Dictionary = result["observation"]
-		_report("%s | %.0f J. Crushing requires a secured fixture." % [observation["detail"], observation["energy_j"]])
+		_report("%s | %.0f J. Secure the sample to test fracture." % [observation["detail"], observation["energy_j"]])
 	else:
 		_report(str(result.get("refusal", "Inspection refused.")))
 
@@ -234,6 +289,8 @@ func step() -> void:
 		path.clear()
 		_report("Native step failed.")
 		return
+	if state == "crusher_deploying" and sim.get_arm_state(0)["deployed"]:
+		_seat_crusher()
 	if state == "deploying" and sim.get_arm_state(arm)["deployed"]:
 		state = "deployed"
 		_report("Arm deployed. Select the specimen.")

@@ -32,6 +32,11 @@ public:
     bool release_specimen(int64_t arm);
     bool setup_research_bench();
     bool setup_specimen_research_preview(double x, double y, double z);
+    bool seat_preview_crusher();
+    bool set_preview_crusher_load(int64_t step);
+    bool release_preview_crusher();
+    double get_preview_crusher_force_n() const;
+    bool is_preview_crusher_seated() const;
     bool is_research_bench() const;
     PackedStringArray get_research_samples() const;
     Array get_research_questions(const String& lot) const;

@@ -60,6 +60,21 @@ func _run() -> void:
 			return
 		if not _check(not scene.sim.run_research_question(scene.LOT, "crush").accepted and not scene.sim.run_research_question(scene.LOT, "inspect").accepted and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42), "no invented crusher or duplicate inspection"):
 			return
-	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass")
+		scene.buttons["seat"].pressed.emit()
+		if not _check(_until(scene, "delivered") and scene.sim.is_preview_crusher_seated(), "restraint"):
+			return
+		var before: float = scene.sim.get_stored_energy_j()
+		scene.buttons["low"].pressed.emit()
+		scene.buttons["crush"].pressed.emit()
+		var journal: Array = scene.sim.get_research_observations()
+		if not _check(journal.size() == 2 and journal[1].outcome == "no fracture" and journal[1].force_n == 250.0 and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT), 0.42) and is_equal_approx(before - scene.sim.get_stored_energy_j(), 100.0) and scene.buttons["higher_load"].disabled, "bounded negative result"):
+			return
+		scene.buttons["high"].pressed.emit()
+		if not _check(not scene.buttons["higher_load"].disabled, "higher load unlocked"):
+			return
+		scene.buttons["higher_load"].pressed.emit()
+		if not _check(scene.sim.get_research_observations().size() == 3 and scene.sim.get_research_observations()[2].outcome == "fractured" and scene.sim.get_research_observations()[2].force_n == 750.0 and is_equal_approx(scene.sim.get_inventory_kg(scene.LOT + "-F"), 0.42) and scene.sim.get_inventory_kg(scene.LOT) == 0.0 and is_equal_approx(before - scene.sim.get_stored_energy_j(), 200.0) and not scene.sim.is_preview_crusher_seated(), "fracture and mass conservation"):
+			return
+	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass crush=pass")
 	scene.queue_free()
 	quit(0)
