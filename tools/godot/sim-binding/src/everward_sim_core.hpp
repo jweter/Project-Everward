@@ -1013,6 +1013,110 @@ public:
     [[nodiscard]] std::string save_json() const {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
+        return capture_runtime_json();
+    }
+
+    // Explicit versioned diagnostic checkpoint; ordinary campaign load/save
+    // remains incompatible. Only the delivered, unrestrained boundary is safe.
+    [[nodiscard]] std::string save_research_checkpoint() const {
+        if (!specimen_research_preview_ || !preview_sample_delivered_ ||
+            preview_crusher_seated_ || holding_specimen() || !released_specimen_.empty() ||
+            !acquisition_target_.empty() || fix_it_enabled_ || has_deposit_ ||
+            !deposits_.empty() || find_body("preview-specimen")) return {};
+        try {
+            JsonValue checkpoint = JsonValue::make_object();
+            checkpoint.set("research_checkpoint_version", JsonValue(1.0));
+            checkpoint.set("runtime", JsonValue::parse(capture_runtime_json()));
+            JsonValue journal = JsonValue::make_array();
+            for (const auto& o : research_lab_.observations()) {
+                JsonValue entry = JsonValue::make_object();
+                entry.set("lot", JsonValue(o.lot_id));
+                entry.set("test", JsonValue(std::string(o.test == PrimitiveTest::Inspect ? "inspect" : "crush")));
+                entry.set("outcome", JsonValue(std::string(o.outcome == PrimitiveOutcome::Observed ? "observed" :
+                    o.outcome == PrimitiveOutcome::Fractured ? "fractured" : "no fracture")));
+                entry.set("tick", detail::int64_to_json(o.tick));
+                entry.set("mass_kg", JsonValue(o.sample_kg));
+                entry.set("energy_j", JsonValue(o.energy_used_j));
+                entry.set("force_n", o.applied_force_n ? JsonValue(*o.applied_force_n) : JsonValue());
+                entry.set("detail", JsonValue(o.detail));
+                entry.set("resulting_lot", JsonValue(o.resulting_lot_id));
+                journal.push_back(std::move(entry));
+            }
+            checkpoint.set("journal", std::move(journal));
+            return checkpoint.dump();
+        } catch (const std::exception&) { return {}; }
+    }
+
+    bool load_research_checkpoint(const std::string& json) {
+        if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty() ||
+            preview_crusher_seated_ || research_bench_ ||
+            (!specimen_research_preview_ && (runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
+                fix_it_enabled_ || !runtime_.static_bodies().empty() || storage_used_kg() != 0.0))) return false;
+        try {
+            const auto checkpoint = JsonValue::parse(json);
+            if (checkpoint.require("research_checkpoint_version").as_double() != 1.0 ||
+                checkpoint.as_object().size() != 3) return false;
+            const auto runtime_json = checkpoint.require("runtime").dump();
+            const auto saved = deserialize_save_game(runtime_json);
+            if (saved.probes.size() != 1 || saved.simulation_tick < 0 ||
+                !saved.generated_regions.empty() || !saved.lineages.empty()) return false;
+            const auto& data = saved.probes.front();
+            if (!data.world_deposits.empty() || data.bootstrap_resource_surveyed ||
+                data.bootstrap_deposit_remaining_kg || data.bootstrap_extracted_kg) return false;
+            for (const auto& b : data.static_bodies)
+                if (b.body_id == "preview-specimen" || b.material_id == "opaque-preview-lot" ||
+                    b.material_id == "opaque-preview-lot-F") return false;
+            PrimitiveMaterialLab lab;
+            lab.register_sample({"opaque-preview-lot", "opaque-preview-lot-F", "Opaque solid", 500.0});
+            std::vector<PrimitiveObservation> journal;
+            bool broken = false;
+            for (const auto& entry : checkpoint.require("journal").as_array()) {
+                if (entry.as_object().size() != 9) return false;
+                PrimitiveObservation o;
+                o.lot_id = entry.require("lot").as_string();
+                const auto test = entry.require("test").as_string();
+                const auto outcome = entry.require("outcome").as_string();
+                if (test != "inspect" && test != "crush") return false;
+                if (outcome != "observed" && outcome != "fractured" && outcome != "no fracture") return false;
+                o.test = test == "inspect" ? PrimitiveTest::Inspect : PrimitiveTest::Crush;
+                o.outcome = outcome == "observed" ? PrimitiveOutcome::Observed :
+                    outcome == "fractured" ? PrimitiveOutcome::Fractured : PrimitiveOutcome::NoFracture;
+                o.tick = detail::int64_from_json(entry.require("tick"));
+                o.sample_kg = entry.require("mass_kg").as_double();
+                o.energy_used_j = entry.require("energy_j").as_double();
+                const auto& force = entry.require("force_n");
+                if (!force.is_null()) o.applied_force_n = force.as_double();
+                o.detail = entry.require("detail").as_string();
+                o.resulting_lot_id = entry.require("resulting_lot").as_string();
+                if (o.sample_kg != .42 || (o.applied_force_n &&
+                    *o.applied_force_n != 250.0 && *o.applied_force_n != 750.0)) return false;
+                broken = broken || o.outcome == PrimitiveOutcome::Fractured;
+                journal.push_back(std::move(o));
+                if (journal.size() > 3) return false;
+            }
+            lab.restore_observations(std::move(journal), saved.simulation_tick);
+            const auto& inv = data.probe.material_inventory_kg;
+            const auto mass = [&](const std::string& lot) {
+                const auto it = inv.find(lot);
+                return it == inv.end() ? 0.0 : it->second;
+            };
+            if (mass("opaque-preview-lot") != (broken ? 0.0 : .42) ||
+                mass("opaque-preview-lot-F") != (broken ? .42 : 0.0)) return false;
+            // The ordinary loader already stages all runtime/rig state before
+            // commit. The journal has been fully validated before that commit.
+            if (!restore_runtime_json(runtime_json)) return false;
+            research_lab_ = std::move(lab);
+            specimen_research_preview_ = true;
+            preview_sample_delivered_ = true;
+            preview_crusher_seated_ = false;
+            preview_crusher_load_step_ = 0;
+            accumulator_ticks_ = 0;
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+private:
+    [[nodiscard]] std::string capture_runtime_json() const {
         SaveGameV1 save;
         save.simulation_tick = runtime_.tick();
         // Save format v3's world facts must survive Godot's native bridge,
@@ -1034,12 +1138,18 @@ public:
         return serialize_save_game(save);
     }
 
+public:
     // Replaces the whole simulation state with the save's. Everything is parsed, validated and built into
     // temporaries first; if anything fails, nothing changes and false is returned (never an exception).
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
+        return restore_runtime_json(json);
+    }
+
+private:
+    bool restore_runtime_json(const std::string& json) {
         try {
             const SaveGameV1 loaded = deserialize_save_game(json);
             if (loaded.probes.empty()) return false;
@@ -1099,6 +1209,7 @@ public:
         }
     }
 
+public:
     // ------------------------------------------------------------------ configurable input (owner, 2026-11-28)
     // input_binding.hpp already carries the whole remapping system -- a semantic action catalog, two binding
     // slots per action, conflict detection, fail-closed clearing of essential-navigation actions, and versioned

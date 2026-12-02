@@ -66,6 +66,8 @@ public:
     bool has_deposit() const;
     String save_json() const;
     bool load_json(const String& json);
+    String save_research_checkpoint() const;
+    bool load_research_checkpoint(const String& json);
 
     // G3 first loop
     bool add_deposit(const String& id, double x, double y, double z, double radius, const String& material_id,

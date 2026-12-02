@@ -2,6 +2,7 @@ extends Node3D
 ## Stationary MAPS demonstration. No campaign state, inventory or physics in GDScript.
 const SAMPLE := "preview-specimen"
 const LOT := "opaque-preview-lot"
+const CHECKPOINT_PATH := "user://maps_research_checkpoint.json"
 const CAPTURE_POSE := Vector3(20, 20, 20)
 const TICK := 16667
 const WAYPOINT_LIMIT := 600
@@ -96,6 +97,8 @@ func _ready() -> void:
 	_add_button(column, "unseat", "Release fixture", release_crusher)
 	_add_button(column, "cancel", "Cancel approach / release", cancel)
 	_add_button(column, "camera", "Toggle fixture close-up", func(): _set_camera(not closeup))
+	_add_button(column, "save", "Save research checkpoint", func(): save_checkpoint())
+	_add_button(column, "load", "Load research checkpoint", func(): load_checkpoint())
 	reset_preview(0)
 
 func _mesh(mesh: Mesh, color: Color, centre: Vector3) -> MeshInstance3D:
@@ -219,7 +222,8 @@ func _report(message: String) -> void:
 	status.text = "%s | %s\n%s\nIntact: %.2f kg | Fragments: %.2f kg | Load: %.0f N" % ["PORT" if arm == 0 else "STARBOARD", state.to_upper(), message, mass, fragments, force]
 	for key in buttons:
 		buttons[key].disabled = not (
-			key in ["port", "starboard", "camera"] or
+			key in ["port", "starboard", "camera", "load"] or
+			(key == "save" and state == "delivered" and not sim.is_preview_crusher_seated()) or
 			(key == "deploy" and state == "idle") or
 			(key == "approach" and state == "deployed") or
 			(key == "grasp" and state == "aligned") or
@@ -232,6 +236,44 @@ func _report(message: String) -> void:
 		)
 	if sim != null:
 		_draw()
+
+func save_checkpoint(file_path: String = CHECKPOINT_PATH) -> bool:
+	if sim == null:
+		return false
+	var payload: String = sim.save_research_checkpoint()
+	if payload.is_empty():
+		_report("Save refused: deliver and release the specimen first.")
+		return false
+	var temporary := file_path + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		_report("Checkpoint write could not start.")
+		return false
+	file.store_string(payload)
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	if write_error != OK or DirAccess.rename_absolute(temporary, file_path) != OK:
+		_report("Checkpoint write failed; previous save retained.")
+		return false
+	_report("Research checkpoint saved.")
+	return true
+
+func load_checkpoint(file_path: String = CHECKPOINT_PATH) -> bool:
+	if not FileAccess.file_exists(file_path):
+		_report("No research checkpoint found.")
+		return false
+	var candidate: Object = ClassDB.instantiate("EverwardSim")
+	if not candidate.load_research_checkpoint(FileAccess.get_file_as_string(file_path)):
+		_report("Checkpoint invalid; current session retained.")
+		return false
+	sim = candidate
+	path.clear()
+	accumulator = 0.0
+	state = "delivered"
+	_set_camera(true)
+	_report("Research checkpoint restored.")
+	return true
 
 func deploy() -> void:
 	if state != "idle" or not sim.toggle_arm(arm):

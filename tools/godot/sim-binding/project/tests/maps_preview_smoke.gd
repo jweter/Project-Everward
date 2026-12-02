@@ -92,9 +92,19 @@ func _run() -> void:
 		for fragment in scene.fixture_fragments:
 			if not _check(fragment.visible, "native fragment lot shown"):
 				return
+		var checkpoint_path := "user://maps_checkpoint_smoke_%s.json" % str(OS.get_process_id())
+		var snapshot: String = scene.sim.save_research_checkpoint()
+		if not _check(not snapshot.is_empty() and scene.save_checkpoint(checkpoint_path), "disk checkpoint saved"):
+			return
+		scene.reset_preview(arm)
+		if not _check(scene.load_checkpoint(checkpoint_path), "disk checkpoint loaded into fresh sim"):
+			return
+		DirAccess.remove_absolute(checkpoint_path)
+		if not _check(scene.sim.save_research_checkpoint() == snapshot and scene.fixture_fragments[0].visible and not scene.fixture_sample.visible and scene.buttons["higher_load"].disabled, "journal and physical state restored"):
+			return
 		scene.buttons["camera"].pressed.emit()
 		if not _check(not scene.closeup, "return to overview"):
 			return
-	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass crush=pass fixture_visual=pass")
+	print("MAPS_PREVIEW_PASS both_arms=2 buttons=pass visible_transport=pass mass=0.42 inspection=pass crush=pass fixture_visual=pass journal_checkpoint=pass")
 	scene.queue_free()
 	quit(0)

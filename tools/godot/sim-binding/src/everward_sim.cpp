@@ -100,6 +100,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("has_deposit"), &EverwardSim::has_deposit);
     ClassDB::bind_method(D_METHOD("save_json"), &EverwardSim::save_json);
     ClassDB::bind_method(D_METHOD("load_json", "json"), &EverwardSim::load_json);
+    ClassDB::bind_method(D_METHOD("save_research_checkpoint"), &EverwardSim::save_research_checkpoint);
+    ClassDB::bind_method(D_METHOD("load_research_checkpoint", "json"), &EverwardSim::load_research_checkpoint);
 }
 
 void EverwardSim::reset() { core_.reset(); }
@@ -501,6 +503,8 @@ double EverwardSim::get_storage_capacity_kg() const { return core_.storage_capac
 bool EverwardSim::has_deposit() const { return core_.has_deposit(); }
 String EverwardSim::save_json() const { return String::utf8(core_.save_json().c_str()); }
 bool EverwardSim::load_json(const String& json) { return core_.load_json(std::string(json.utf8().get_data())); }
+String EverwardSim::save_research_checkpoint() const { return String::utf8(core_.save_research_checkpoint().c_str()); }
+bool EverwardSim::load_research_checkpoint(const String& json) { return core_.load_research_checkpoint(std::string(json.utf8().get_data())); }
 
 // ------------------------------------------------------------------------- configurable key mapping
 bool EverwardSim::input_load(const String& json_text) { return core_.input_load(to_std(json_text)); }

@@ -180,6 +180,7 @@ int main() {
         assert(!sim.preview_crusher_seated() && sim.preview_crusher_force_n() == 0.0);
         assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
         assert(sim.attach_tool(0) && sim.seat_preview_crusher() && sim.set_preview_crusher_load(1));
+        assert(sim.save_research_checkpoint().empty()); // loaded fixture is unsafe
         const auto before_crush = sim.stored_energy_j();
         const auto weak = sim.run_research_question("opaque-preview-lot","crush");
         assert(weak.accepted && weak.observation && weak.observation->outcome == PrimitiveOutcome::NoFracture);
@@ -187,7 +188,18 @@ int main() {
         assert(sim.stored_energy_j() == before_crush - 100.0);
         assert(sim.inventory_kg("opaque-preview-lot") == .42);
         assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
-        assert(sim.set_preview_crusher_load(2));
+        assert(sim.release_preview_crusher());
+        const auto negative_checkpoint = sim.save_research_checkpoint();
+        SimCore resumed;
+        assert(resumed.load_research_checkpoint(negative_checkpoint));
+        assert(resumed.research_observations().size() == 2);
+        assert(resumed.inventory_kg("opaque-preview-lot") == .42);
+        assert(resumed.stored_energy_j() == sim.stored_energy_j());
+        assert(!resumed.run_research_question("opaque-preview-lot","crush").accepted);
+        assert(resumed.seat_preview_crusher() && resumed.set_preview_crusher_load(2));
+        assert(resumed.run_research_question("opaque-preview-lot","higher_load").accepted);
+        assert(resumed.inventory_kg("opaque-preview-lot-F") == .42);
+        assert(sim.seat_preview_crusher() && sim.set_preview_crusher_load(2));
         assert(sim.preview_crusher_travel_m() == .03);
         const auto strong = sim.run_research_question("opaque-preview-lot","higher_load");
         assert(strong.accepted && strong.observation && strong.observation->outcome == PrimitiveOutcome::Fractured);
@@ -201,6 +213,31 @@ int main() {
         assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
         assert(sim.research_observations().size() == 3);
         assert(sim.save_json().empty());
+        const auto checkpoint = sim.save_research_checkpoint();
+        assert(!checkpoint.empty());
+        SimCore restored;
+        assert(!restored.load_json(checkpoint));
+        assert(restored.load_research_checkpoint(checkpoint));
+        assert(restored.save_research_checkpoint() == checkpoint);
+        assert(restored.research_observations().size() == 3);
+        assert(restored.inventory_kg("opaque-preview-lot-F") == .42);
+        assert(restored.stored_energy_j() == sim.stored_energy_j());
+        assert(!restored.run_research_question("opaque-preview-lot","higher_load").accepted);
+        auto invalid = JsonValue::parse(checkpoint);
+        JsonValue wrong_journal = JsonValue::make_array();
+        for (auto entry : invalid.require("journal").as_array()) {
+            if (entry.require("outcome").as_string() == "fractured")
+                entry.set("force_n", JsonValue(250.0));
+            wrong_journal.push_back(std::move(entry));
+        }
+        invalid.set("journal", std::move(wrong_journal));
+        assert(!restored.load_research_checkpoint(invalid.dump()));
+        assert(restored.save_research_checkpoint() == checkpoint);
+        // Wrong envelope version must fail atomically.
+        auto malformed = JsonValue::parse(checkpoint);
+        malformed.set("research_checkpoint_version", JsonValue(2.0));
+        assert(!restored.load_research_checkpoint(malformed.dump()));
+        assert(restored.save_research_checkpoint() == checkpoint);
         sim.reset();
         assert(sim.research_samples().empty() && sim.research_observations().empty());
 
@@ -221,5 +258,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass");
 }

@@ -80,6 +80,47 @@ public:
         return observations_;
     }
 
+    // Restore evidence only; the enclosing checkpoint restores inventory and
+    // energy independently. Never replay an experiment to reconstruct a log.
+    void restore_observations(std::vector<PrimitiveObservation> journal, std::int64_t now) {
+        std::map<std::string, double> mass_by_lot, strongest_negative;
+        std::map<std::string, bool> inspected, fractured;
+        std::int64_t previous = 0;
+        for (const auto& o : journal) {
+            const auto found = profiles_.find(o.lot_id);
+            if (found == profiles_.end() || o.tick < previous || o.tick > now ||
+                !std::isfinite(o.sample_kg) || o.sample_kg <= 0 || fractured[o.lot_id])
+                throw std::invalid_argument("invalid research observation sequence");
+            const auto& p = found->second;
+            const auto [it, inserted] = mass_by_lot.emplace(o.lot_id, o.sample_kg);
+            if (!inserted && it->second != o.sample_kg)
+                throw std::invalid_argument("inconsistent specimen mass");
+            previous = o.tick;
+            if (o.test == PrimitiveTest::Inspect) {
+                if (inspected[o.lot_id] || o.outcome != PrimitiveOutcome::Observed ||
+                    o.applied_force_n || o.energy_used_j != inspect_energy_j ||
+                    o.resulting_lot_id != o.lot_id ||
+                    o.detail != p.appearance + "; composition unknown")
+                    throw std::invalid_argument("invalid optical observation");
+                inspected[o.lot_id] = true;
+            } else if (o.test == PrimitiveTest::Crush) {
+                if (!o.applied_force_n || !std::isfinite(*o.applied_force_n) ||
+                    *o.applied_force_n <= strongest_negative[o.lot_id] ||
+                    o.energy_used_j != crush_energy_j)
+                    throw std::invalid_argument("invalid crushing observation");
+                const bool broken = *o.applied_force_n >= p.fracture_force_n;
+                if (o.outcome != (broken ? PrimitiveOutcome::Fractured : PrimitiveOutcome::NoFracture) ||
+                    o.resulting_lot_id != (broken ? p.fragments_lot_id : o.lot_id) ||
+                    o.detail != (broken ? "Fractured under applied load; composition and hardness unknown" :
+                        "No fracture observed at applied load; higher loads untested"))
+                    throw std::invalid_argument("inconsistent fracture evidence");
+                if (broken) fractured[o.lot_id] = true;
+                else strongest_negative[o.lot_id] = *o.applied_force_n;
+            } else throw std::invalid_argument("unknown research experiment");
+        }
+        observations_ = std::move(journal);
+    }
+
     // Public readiness is deliberately limited to the blocker, not the
     // predicted observation. All checks here depend on observed equipment
     // state and inventory, never on the hidden fracture threshold.
