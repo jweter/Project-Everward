@@ -12,6 +12,20 @@ func find_question(t: CanvasLayer, id: String) -> int:
 		if t.research_rows[i]["id"] == id:
 			return i
 	return -1
+func recommendation(t: CanvasLayer, lot: String) -> Dictionary:
+	for entry in t.entries:
+		if entry["id"] == "research:" + lot:
+			return entry
+	return {}
+
+func same_evidence_advice(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return false
+	for key in ["id", "question_id", "title", "why", "score", "state"]:
+		if a.get(key) != b.get(key):
+			return false
+	return true
+
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
@@ -44,6 +58,7 @@ func run() -> void:
 		quit(1)
 		return
 	var t: CanvasLayer = eye.terminal
+	check(t.entries.size() == 6, "bench does not seed engineering advice")
 	t.show_module("Research")
 	check(t.research_body.visible and t.sample_picker.item_count == 2, "research tab displays two bench lots")
 	check(t.research_info.text.contains("DEVELOPER RESEARCH BENCH"), "fixture disclosed")
@@ -105,6 +120,20 @@ func run() -> void:
 	check(eye.sim.deliver_specimen(0), "deliver physical specimen")
 	t.refresh()
 	check(t.sample_picker.item_count == 1 and t.research_journal.text.contains("terminal-source"), "physical provenance appears in terminal")
+	var initial := recommendation(t,"terminal-lot")
+	check(initial.get("question_id") == "inspect", "acquisition recommends optical investigation")
+	check(initial.get("state") == "RESEARCH BLOCKED", "staging required")
+	check(t.entries[0]["id"] == "optics" or t.entries[0]["id"] == "arm" or t.entries[0]["id"] == "solar", "survival priorities preserved")
+	var plan_before: String = eye.sim.save_json()
+	t.show_module("Engineering")
+	for i in t.entries.size():
+		if t.entries[i]["id"] == initial["id"]:
+			t.inspect_index(i)
+			break
+	check(t.research_link.visible, "engineering recommendation links to research")
+	t.research_link.pressed.emit()
+	check(t.active_module == "Research" and t.research_lot == "terminal-lot" and t.research_id == "inspect", "related question selected")
+	check(eye.sim.save_json() == plan_before, "planning and navigation do not mutate native state")
 	check(t.research_journal.text.contains("World XYZ") and t.research_run.disabled, "location visible, unimplemented experiment blocked")
 	check(eye.sim.get_research_observations().is_empty(), "collection does not fabricate evidence")
 	check(not t.research_stage.disabled, "physical lot may be staged")
@@ -121,6 +150,7 @@ func run() -> void:
 	check(eye.sim.get_stored_energy_j() == before_optics-10.0, "campaign observation consumes energy")
 	check(t.research_journal.text.contains("0.120000 m") and t.research_run.disabled, "measured proxy evidence recorded")
 	check(eye.sim.get_inventory_kg("terminal-lot") == 0.42, "optical inspection preserves material")
+	check(recommendation(t,"terminal-lot").get("question_id") == "crush", "optical evidence changes engineering advice")
 	var campaign_save: String = eye.sim.save_json()
 	check(not campaign_save.is_empty() and eye.sim.load_json(campaign_save), "ordinary campaign save reload")
 	t.refresh()
@@ -139,18 +169,45 @@ func run() -> void:
 	var before_crush: float = eye.sim.get_stored_energy_j()
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j() == before_crush-100.0, "negative trial consumes energy")
+	check(recommendation(t,"terminal-lot").get("question_id") == "higher_load", "negative evidence changes next investigation")
+	check(recommendation(t,"terminal-lot").get("state") == "RESEARCH BLOCKED", "higher force not yet applied")
 	t.crusher_high.pressed.emit()
+	check(recommendation(t,"terminal-lot").get("state") == "EXPERIMENT AVAILABLE", "native readiness updates recommendation")
 	t.pick_question(find_question(t,"higher_load"))
 	check(not t.research_run.disabled, "750 N trial ready")
 	t.research_run.pressed.emit()
 	check(eye.sim.get_inventory_kg("terminal-lot") == 0.42, "strong specimen remains intact")
 	check(t.research_journal.text.contains("750 N"), "bounded stronger negative visible")
+	var stronger := recommendation(t,"terminal-lot")
+	check(stronger.get("state") == "INSTRUMENT REQUIRED" and String(stronger.get("title","")).contains("stronger test fixture"), "maximum load recommends new instrument, not build permission")
 	t.crusher_release.pressed.emit()
 	var mechanical_save: String = eye.sim.save_json()
 	check(not mechanical_save.is_empty() and eye.sim.load_json(mechanical_save), "mechanical campaign checkpoint")
 	t.refresh()
 	check(eye.sim.get_research_observations().size() == 3 and eye.sim.save_json() == mechanical_save, "mechanical journal roundtrip")
 	check(eye.sim.get_stored_energy_j() == before_crush-200.0, "no experiment replay")
+	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "recommendation rebuilt from persistent evidence")
+	check(eye.sim.detach_tool(0), "release tool for second acquisition")
+	check(eye.sim.set_joint_targets(0,0.0,0.0,0.0) and eye.sim.advance_ticks(10000000), "return collector")
+	var second: PackedFloat64Array = eye.sim.get_arm_points(0)[2]
+	check(eye.sim.add_specimen("sample",second[0],second[1],second[2],0.06,"fracture-lot",0.31), "register different specimen")
+	check(eye.sim.grasp_specimen(0,"sample"), "grasp second specimen")
+	var route: Dictionary = eye.sim.plan_specimen_delivery(0)
+	check(route.get("ok",false), "second delivery plan")
+	for a in route.get("waypoints",[]):
+		check(eye.sim.set_joint_targets(0,a[0],a[1],a[2]) and eye.sim.advance_ticks(10000000), "second transport waypoint")
+	check(eye.sim.deliver_specimen(0), "deliver second specimen")
+	check(eye.sim.stage_campaign_optics("fracture-lot") and eye.sim.run_research_question("fracture-lot","inspect")["accepted"], "inspect second specimen")
+	check(eye.sim.attach_tool(0) and eye.sim.seat_campaign_crusher("fracture-lot") and eye.sim.set_campaign_crusher_load(2), "prepare second mechanical experiment")
+	check(eye.sim.run_research_question("fracture-lot","crush")["accepted"], "fracture second specimen")
+	t.refresh()
+	var separation := recommendation(t,"fracture-lot")
+	check(separation.get("question_id") == "fragments" and separation.get("state") == "INSTRUMENT REQUIRED", "fracture changes recommendation to separation")
+	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "independent lot conclusions retained")
+	var final_save: String = eye.sim.save_json()
+	check(eye.sim.load_json(final_save), "reload both knowledge records")
+	t.refresh()
+	check(same_evidence_advice(recommendation(t,"fracture-lot"), separation) and same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "distinct advice survives reload")
 	eye.queue_free()
 	print("RESEARCH_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
