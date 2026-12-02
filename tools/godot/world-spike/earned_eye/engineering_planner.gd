@@ -6,6 +6,76 @@ static func known_number(value: Variant) -> bool:
 static func project(id: String, title: String, score: int, why: String, requirements: String, state: String) -> Dictionary:
 	return {"id": id, "title": title, "score": score, "why": why, "requirements": requirements, "state": state}
 
+## Only campaign receipts from the native public knowledge projection are
+## eligible. Diagnostic bench data never enters campaign engineering advice.
+static func research_project(record: Dictionary, questions: Array) -> Dictionary:
+	if record.get("provenance") != "physical intake receipt":
+		return {}
+	var lot := String(record.get("lot", ""))
+	if lot.is_empty():
+		return {}
+	var intact: Variant = record.get("intact_mass_kg")
+	var fragments: Variant = record.get("fragment_mass_kg")
+	var fracture: Variant = record.get("fracture_at_n")
+	var negative: Variant = record.get("no_fracture_at_n")
+	var id := "research:" + lot
+	var question_id := ""
+	var title := ""
+	var why := ""
+	var requirements := ""
+	var score := 60
+	if known_number(fracture) and float(fracture) > 0.0:
+		if not known_number(fragments) or float(fragments) <= 0.0:
+			return {}
+		question_id = "fragments"
+		title = "Investigate fragment separation"
+		why = "%s fractured at %.0f N under the tested conditions. %.3f kg of fragments remain; investigate separation before choosing a processing method." % [lot, fracture, fragments]
+		requirements = "Separation instrument and method; composition, purity and suitability remain unknown. No recipe or construction permission."
+		score = 65
+	elif not known_number(intact) or float(intact) <= 0.0:
+		return {}
+	elif known_number(negative) and float(negative) > 0.0:
+		question_id = "higher_load"
+		if float(negative) >= 750.0:
+			title = "Investigate stronger test fixture"
+			why = "%s did not fracture at %.0f N, the highest current campaign detent. This does not establish hardness or structural suitability." % [lot, negative]
+			requirements = "A verified stronger fixture, safe restraint and calibrated load; no design or recipe available."
+		else:
+			title = "Investigate higher mechanical load"
+			why = "%s did not fracture at %.0f N under the tested conditions. Test a higher load before choosing a processing method." % [lot, negative]
+			requirements = "Secured intact specimen, working port tool, higher calibrated load, computation and stored energy."
+			score = 65
+	elif record.has("optical_observation"):
+		question_id = "crush"
+		title = "Investigate mechanical processing"
+		why = "%s has an optical observation but no mechanical result. Establish whether it fractures at a controlled load." % lot
+		requirements = "Working port tool, restrained intact specimen, calibrated load, computation and stored energy. No material suitability established."
+	else:
+		question_id = "inspect"
+		title = "Characterize collected specimen"
+		why = "%s was physically collected but has no optical evidence. Inspect before drawing material conclusions." % lot
+		requirements = "Native optical staging, working optics, computation and stored energy."
+	var state := "RESEARCH BLOCKED"
+	var found := false
+	for q in questions:
+		if q.get("id") != question_id:
+			continue
+		found = true
+		requirements += "\nNative gate: " + String(q.get("explanation", "Unavailable"))
+		if question_id == "higher_load" and known_number(negative) and float(negative) >= 750.0:
+			state = "INSTRUMENT REQUIRED"
+		elif q.get("state") == "ready":
+			state = "EXPERIMENT AVAILABLE"
+		elif q.get("state") == "future instrument":
+			state = "INSTRUMENT REQUIRED"
+		break
+	if not found:
+		return {}
+	var entry := project(id, title + " [" + lot + "]", score, why, requirements, state)
+	entry["lot"] = lot
+	entry["question_id"] = question_id
+	return entry
+
 static func recommend(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
 	var ready := bool(s.get("ready", false))
@@ -39,5 +109,9 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("propulsion", "First thruster", 10,
 		"Mobility requires construction of missing propulsion hardware.",
 		"Manufacturing, energy source, propulsion research and verified construction. No engine at startup.", "PREREQUISITES MISSING"))
+	for record in s.get("campaign_research", []):
+		var next := research_project(record, record.get("questions", []))
+		if not next.is_empty():
+			result.append(next)
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]) if a["score"] != b["score"] else String(a["id"]) < String(b["id"]))
 	return result

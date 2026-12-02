@@ -31,6 +31,7 @@ var telemetry: Label
 var selected_label: Label
 var select_button: Button
 var power_button: Button
+var research_link: Button
 var entries: Array[Dictionary] = []
 var inspected_id := ""
 var chosen_id := ""
@@ -109,6 +110,10 @@ func mount(eye: Node) -> void:
 	power_button.text = "Run optical power test"
 	power_button.pressed.connect(run_optical_test)
 	right.add_child(power_button)
+	research_link = Button.new()
+	research_link.text = "Open related research question"
+	research_link.pressed.connect(open_related_research)
+	right.add_child(research_link)
 	data_scroll = ScrollContainer.new()
 	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(data_scroll)
@@ -214,6 +219,15 @@ func snapshot() -> Dictionary:
 			s["stored_kg"] = host.sim.get_storage_used_kg()
 		if host.sim.has_method("get_storage_capacity_kg"):
 			s["storage_capacity_kg"] = host.sim.get_storage_capacity_kg()
+		if host.sim.has_method("get_research_knowledge") and research_available() and not host.sim.is_research_bench():
+			var records: Array[Dictionary] = []
+			for record in host.sim.get_research_knowledge():
+				if record.get("provenance") != "physical intake receipt":
+					continue
+				var entry: Dictionary = record.duplicate()
+				entry["questions"] = host.sim.get_research_questions(entry["lot"])
+				records.append(entry)
+			s["campaign_research"] = records
 	return s
 
 func number_text(value: Variant, scale: float, unit: String) -> String:
@@ -283,7 +297,7 @@ func refresh_research() -> void:
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
-		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Physical acquisition is not yet integrated."
+		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
 	var selected := samples.find(research_lot)
 	if selected < 0:
@@ -400,7 +414,7 @@ func module_text(module: String, s: Dictionary) -> String:
 				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),
 				number_text(integrity.get("thermal"), 100.0, "%"), "active" if s.get("eye_online", false) else "offline"]
 		"Knowledge":
-			return "KNOWLEDGE / OBSERVATION\n\nLocation: unidentified\nVisual observation: %s\nEnvironmental composition: unknown\nAtmosphere: unknown\nResource deposits: unverified\n\nAn optical feed is not chemical analysis or a mapped world. Future scientific observations will populate this module." % [
+			return "KNOWLEDGE / OBSERVATION\n\nLocation: unidentified\nVisual observation: %s\nEnvironmental composition: unknown\nAtmosphere: unknown\nResource deposits: unverified\n\nAn optical feed is not chemical analysis or a mapped world. Recorded specimen evidence is available in Research; engineering recommendations use campaign receipts only." % [
 				"live feed available" if s.get("eye_online", false) else "not currently available"]
 	return ""
 
@@ -412,6 +426,16 @@ func inspect_index(index: int) -> void:
 	detail.text = "%s\n\n%s\n\nREASON\n%s\n\nPREREQUISITES\n%s\n\nSelection records intent only. No materials consumed and no hardware granted." % [item["title"],item["state"],item["why"],item["requirements"]]
 	power_button.visible = inspected_id == "optics"
 	power_button.disabled = item["state"] != "POWER TEST AVAILABLE"
+	research_link.visible = item.has("lot") and item.has("question_id")
+
+func open_related_research() -> void:
+	for item in entries:
+		if item["id"] == inspected_id and item.has("lot") and item.has("question_id"):
+			research_lot = item["lot"]
+			research_id = item["question_id"]
+			research_message = ""
+			show_module("Research")
+			return
 
 func select_inspected() -> void:
 	if not inspected_id.is_empty():
