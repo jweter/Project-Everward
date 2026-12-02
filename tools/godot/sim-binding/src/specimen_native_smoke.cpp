@@ -104,6 +104,8 @@ int main() {
         assert(!sim.setup_research_bench());
         assert(!sim.add_specimen("duplicate",target.x,target.y,target.z,.06,"opaque-preview-lot",.42));
         assert(sim.research_samples().empty());
+        assert(!sim.seat_preview_crusher());
+        assert(!sim.set_preview_crusher_load(1));
         assert(!sim.run_research_question("opaque-preview-lot","inspect").accepted);
         assert(sim.toggle_arm(arm));
         assert(sim.advance_ticks(5000000));
@@ -160,6 +162,41 @@ int main() {
         assert(!sim.run_research_question("opaque-preview-lot","inspect").accepted);
         assert(sim.research_observations().size() == 1);
         assert(sim.inventory_kg("opaque-preview-lot") == .42);
+        assert(!sim.seat_preview_crusher()); // no attached tool
+        if (arm == 1) {
+            assert(sim.toggle_arm(0));
+            assert(sim.advance_ticks(5000000));
+        }
+        assert(sim.attach_tool(0));
+        assert(sim.seat_preview_crusher());
+        assert(!sim.seat_preview_crusher());
+        assert(!sim.set_velocity(1,0,0) && !sim.adjust_local_velocity(1,0,0) && !sim.adjust_attitude(1,0,0));
+        assert(!sim.set_preview_crusher_load(-1) && !sim.set_preview_crusher_load(3));
+        assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
+        assert(sim.set_preview_crusher_load(1));
+        assert(sim.preview_crusher_force_n() == 250.0);
+        assert(sim.detach_tool(0));
+        assert(!sim.preview_crusher_seated() && sim.preview_crusher_force_n() == 0.0);
+        assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
+        assert(sim.attach_tool(0) && sim.seat_preview_crusher() && sim.set_preview_crusher_load(1));
+        const auto before_crush = sim.stored_energy_j();
+        const auto weak = sim.run_research_question("opaque-preview-lot","crush");
+        assert(weak.accepted && weak.observation && weak.observation->outcome == PrimitiveOutcome::NoFracture);
+        assert(weak.observation->applied_force_n == 250.0);
+        assert(sim.stored_energy_j() == before_crush - 100.0);
+        assert(sim.inventory_kg("opaque-preview-lot") == .42);
+        assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
+        assert(sim.set_preview_crusher_load(2));
+        const auto strong = sim.run_research_question("opaque-preview-lot","higher_load");
+        assert(strong.accepted && strong.observation && strong.observation->outcome == PrimitiveOutcome::Fractured);
+        assert(strong.observation->applied_force_n == 750.0);
+        assert(sim.stored_energy_j() == before_crush - 200.0);
+        assert(sim.inventory_kg("opaque-preview-lot") == 0.0);
+        assert(sim.inventory_kg("opaque-preview-lot-F") == .42);
+        assert(sim.storage_used_kg() == .42);
+        assert(!sim.preview_crusher_seated() && !sim.seat_preview_crusher());
+        assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
+        assert(sim.research_observations().size() == 3);
         assert(sim.save_json().empty());
         sim.reset();
         assert(sim.research_samples().empty() && sim.research_observations().empty());
@@ -181,5 +218,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass");
 }

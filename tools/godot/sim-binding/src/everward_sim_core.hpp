@@ -122,6 +122,8 @@ public:
         research_bench_ = false;
         specimen_research_preview_ = false;
         preview_sample_delivered_ = false;
+        preview_crusher_seated_ = false;
+        preview_crusher_load_step_ = 0;
         fix_it_running_ = false;
         fix_it_waiting_ = false;
         fix_it_repair_ = FixItRepairExecutor{};
@@ -163,6 +165,7 @@ public:
     }
     [[nodiscard]] std::int64_t tick() const { return runtime_.tick(); }
     bool set_velocity(double x, double y, double z) {
+        if (preview_crusher_seated_ && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
@@ -178,6 +181,7 @@ public:
 
     // G2 flight: turn the probe, and change velocity in the probe's own frame (x forward, y right, z up).
     bool adjust_attitude(double yaw, double pitch, double roll) {
+        if (preview_crusher_seated_ && (yaw != 0 || pitch != 0 || roll != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (yaw != 0 || pitch != 0 || roll != 0)) return false;
         if (!std::isfinite(yaw) || !std::isfinite(pitch) || !std::isfinite(roll)) return false;
         try {
@@ -188,6 +192,7 @@ public:
         }
     }
     bool adjust_local_velocity(double x, double y, double z) {
+        if (preview_crusher_seated_ && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
         try {
@@ -560,6 +565,7 @@ public:
         if (!id) return false;
         try {
             rig_.detach_tool(*id);
+            if (*id == ManipulatorArmId::Port) release_preview_crusher();
             return true;
         } catch (const std::exception&) {
             return false;
@@ -901,6 +907,39 @@ public:
         } catch (const std::exception&) { return false; }
     }
 
+    // Diagnostic intake fixture only. Seating reserves the delivered lot in
+    // place; the lab remains the sole authority for inventory and energy.
+    bool seat_preview_crusher() {
+        if (!preview_crusher_can_seat() || preview_crusher_seated_) return false;
+        preview_crusher_seated_ = true;
+        preview_crusher_load_step_ = 0;
+        return true;
+    }
+    bool set_preview_crusher_load(int step) {
+        if (step < 0 || step > 2 || !preview_crusher_seated_ ||
+            !preview_crusher_can_seat()) return false;
+        preview_crusher_load_step_ = step;
+        return true;
+    }
+    bool release_preview_crusher() {
+        if (!specimen_research_preview_ || !preview_crusher_seated_) return false;
+        preview_crusher_seated_ = false;
+        preview_crusher_load_step_ = 0;
+        return true;
+    }
+    [[nodiscard]] double preview_crusher_force_n() const {
+        if (!preview_crusher_seated_ || !preview_crusher_can_seat()) return 0.0;
+        // Authored diagnostic calibration: 25 kN/m spring, detents at
+        // 10 and 30 mm. Not a production actuator rating.
+        constexpr double spring_n_per_m = 25000.0;
+        const double travel_m = preview_crusher_load_step_ == 1 ? .01 :
+            preview_crusher_load_step_ == 2 ? .03 : 0.0;
+        return spring_n_per_m * travel_m;
+    }
+    [[nodiscard]] bool preview_crusher_seated() const {
+        return preview_crusher_seated_ && preview_crusher_can_seat();
+    }
+
     bool setup_research_bench() {
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (specimen_research_preview_ || research_bench_ || runtime_.tick() != 0 || accumulator_ticks_ != 0 ||
@@ -946,7 +985,12 @@ public:
                 if (question.id != id) continue;
                 if (question.state != ResearchQuestionState::Ready || !question.test)
                     return {false, "Question not ready: " + question.explanation, std::nullopt};
-                return research_lab_.run(lot,*question.test,runtime_,rig_,bench_equipment());
+                auto result = research_lab_.run(lot,*question.test,runtime_,rig_,bench_equipment());
+                if (specimen_research_preview_ && result.observation &&
+                    result.observation->outcome == PrimitiveOutcome::Fractured) {
+                    release_preview_crusher();
+                }
+                return result;
             }
             return {false,"Unknown research question",std::nullopt};
         } catch (const std::exception&) { return {false,"Experiment failed",std::nullopt}; }
@@ -1464,16 +1508,28 @@ private:
     std::int64_t universe_seed_{0};
     int generation_algorithm_version_{1};
     std::vector<GeneratedRegionRecord> generated_regions_{};
-    // Synthetic placement and force are confined to this explicit bench.
-    // Production acquisition/contact/visibility integration is still required.
+    // Diagnostic equipment proxies are confined to these explicit fixtures.
+    // Production contact and visibility integration is still required.
     [[nodiscard]] PrimitiveTestEquipment bench_equipment() const {
-        if (specimen_research_preview_) return {preview_sample_delivered_, false, 0.0};
+        if (specimen_research_preview_) return {preview_sample_delivered_, preview_crusher_seated(), preview_crusher_force_n()};
         return {research_bench_, research_bench_, 1000.0};
     }
     PrimitiveMaterialLab research_lab_;
     bool research_bench_{false};
     bool specimen_research_preview_{false};
     bool preview_sample_delivered_{false};
+    bool preview_crusher_seated_{false};
+    int preview_crusher_load_step_{0};
+    [[nodiscard]] bool preview_crusher_can_seat() const {
+        if (!specimen_research_preview_ || !preview_sample_delivered_ ||
+            holding_specimen() || !acquisition_target_.empty() ||
+            !released_specimen_.empty() || inventory_kg("opaque-preview-lot") <= 1e-9)
+            return false;
+        const auto& port = rig_.arm(ManipulatorArmId::Port);
+        const auto& state = runtime_.snapshot();
+        return port.is_deployed && !port.is_deploying && !port.is_stowing &&
+            port.tool_attached && contact_dot(state.velocity_mps,state.velocity_mps) <= 1e-12;
+    }
     DamageAwareProbeRuntime runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
     ManipulatorRig rig_;
     std::string acquisition_target_;
