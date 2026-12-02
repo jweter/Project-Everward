@@ -3,6 +3,35 @@
 #include <cstdio>
 using namespace everward::binding;
 int main() {
+    {
+        SimCore bench;
+        assert(bench.setup_research_bench());
+        assert(bench.allocate_power(0,50.0));
+        assert(bench.allocate_power(2,25.0));
+        auto knowledge = bench.research_knowledge();
+        assert(knowledge.size() == 2 && knowledge[0].observation_count == 0);
+        assert(!knowledge[0].optical_observation && !knowledge[0].fracture_at_n);
+        assert(bench.run_research_question("MAT-0001","inspect").accepted);
+        assert(bench.run_research_question("MAT-0002","crush").accepted);
+        assert(bench.run_research_question("MAT-0001","crush").accepted);
+        knowledge = bench.research_knowledge();
+        assert(knowledge[0].lot_id == "MAT-0001" && knowledge[0].observation_count == 2);
+        assert(knowledge[0].fracture_at_n == 1000.0 && knowledge[0].fragment_lot_id == "MAT-0001-F");
+        assert(knowledge[0].experiment_energy_j == 110.0 && !knowledge[0].no_fracture_at_n);
+        assert(knowledge[1].lot_id == "MAT-0002" && knowledge[1].no_fracture_at_n == 1000.0);
+        assert(!knowledge[1].fracture_at_n && !knowledge[1].optical_observation);
+        const auto checkpoint = bench.save_research_checkpoint();
+        assert(!checkpoint.empty());
+        SimCore restored;
+        assert(!restored.load_json(checkpoint));
+        assert(restored.load_research_checkpoint(checkpoint) && restored.research_bench_active());
+        assert(restored.save_research_checkpoint() == checkpoint);
+        assert(restored.research_knowledge()[1].no_fracture_at_n == 1000.0);
+        assert(restored.inventory_kg("MAT-0001-F") == .5 && restored.inventory_kg("MAT-0002") == .75);
+        assert(restored.stored_energy_j() == bench.stored_energy_j());
+        assert(!restored.run_research_question("MAT-0002","crush").accepted);
+        assert(restored.research_observations().size() == 3);
+    }
     for (int arm : {0,1}) {
         SimCore sim;
         assert(sim.toggle_arm(arm));

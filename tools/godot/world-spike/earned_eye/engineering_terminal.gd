@@ -270,7 +270,18 @@ func refresh_research() -> void:
 		pick_question(selected_question)
 	else:
 		research_info.text = "No research questions for this sample."
-	var entries_text: Array[String] = ["EXPERIMENT JOURNAL (session only)"]
+	var entries_text: Array[String] = ["SCIENTIFIC KNOWLEDGE | Diagnostic journal"]
+	if host.sim.has_method("get_research_knowledge"):
+		for record in host.sim.get_research_knowledge():
+			if record["lot"] != research_lot:
+				continue
+			entries_text.append("Source: %s | %d observations | %.0f J" % [record["provenance"], record["observation_count"], record["experiment_energy_j"]])
+			entries_text.append("Optics: " + str(record.get("optical_observation", "not investigated")))
+			if record.has("no_fracture_at_n"):
+				entries_text.append("No fracture observed at %.0f N (tested conditions only)" % record["no_fracture_at_n"])
+			if record.has("fracture_at_n"):
+				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
+			entries_text.append("Composition, hardness and thermal properties: unknown.")
 	for o in host.sim.get_research_observations():
 		if o["lot"] == research_lot:
 			var force := (" | %.0f N" % o["force_n"]) if o.has("force_n") else ""
