@@ -1,6 +1,7 @@
 extends SceneTree
 const Scene = preload("res://earned_eye/earned_eye.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 var checks := 0
 var failures := 0
 func check(ok: bool, label: String) -> void:
@@ -34,6 +35,31 @@ func run() -> void:
 	t.select_button.pressed.emit()
 	check(t.chosen_id == "battery" and t.selected_label.text.contains("Additional battery"), "player selects battery")
 	check(t.detail.text.contains("No recipe available"), "missing recipe explicitly shown")
+	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Qualify energy-storage chemistry"), "battery exposes dependency graph")
+	check(not t.research_link.visible, "no fabricated research link without candidate")
+	var empty_graph := Dependencies.for_project("battery", {})
+	check(empty_graph["valid"] and empty_graph["recorded"] == 0 and empty_graph["next"].is_empty(), "unknown facts do not satisfy prerequisites")
+	var cycle := {"a":Dependencies.node("a","A",["b"],"EVIDENCE RECORDED",""),"b":Dependencies.node("b","B",["a"],"EVIDENCE RECORDED","")}
+	check(not Dependencies.resolve("a",cycle)["valid"], "cycle fails closed")
+	check(not Dependencies.resolve("missing",cycle)["valid"], "missing dependency fails closed")
+	var graph := Dependencies.catalog({})
+	graph["optical"]["state"] = "EVIDENCE RECORDED"
+	var blocked := Dependencies.resolve("optical",graph)
+	check(blocked["rows"][-1]["state"] == "BLOCKED BY PREREQUISITES", "recorded node cannot bypass missing dependency")
+	var split_evidence := {"campaign_research":[
+		{"lot":"A","provenance":"physical intake receipt","intact_mass_kg":0.42,"optical_observation":"proxy"},
+		{"lot":"B","provenance":"physical intake receipt","intact_mass_kg":0.31,"no_fracture_at_n":250.0},
+		{"lot":"bench","provenance":"developer bench (authored specimen)","intact_mass_kg":1.0,"optical_observation":"proxy","fracture_at_n":750.0}]}
+	var split_graph := Dependencies.catalog(split_evidence)
+	check(split_graph["optical"]["state"] == "EVIDENCE RECORDED" and split_graph["mechanical"]["state"] == "MISSING EVIDENCE", "cannot pool separate or diagnostic lots")
+	var resolved := Dependencies.for_project("battery",split_evidence)
+	var seen := {}
+	for row in resolved["rows"]:
+		seen[row["id"]] = true
+	check(seen.size() == resolved["total"], "shared prerequisites counted once")
+	var empty_lot := {"campaign_research":[{"lot":"spent","provenance":"physical intake receipt","intact_mass_kg":0.0,"fragment_mass_kg":0.0,"optical_observation":"proxy","fracture_at_n":750.0}]}
+	check(Dependencies.catalog(empty_lot)["sample"]["state"] == "MISSING EVIDENCE", "consumed inventory cannot qualify current candidate")
+
 	check(eye.sim.save_json() == before, "selection does not change native state")
 	check(not t.power_button.visible, "battery cannot execute optical test")
 	t.inspect_index(index_for(t,"propulsion"))
