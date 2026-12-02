@@ -175,6 +175,7 @@ int main() {
         assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
         assert(sim.set_preview_crusher_load(1));
         assert(sim.preview_crusher_force_n() == 250.0);
+        assert(sim.preview_crusher_travel_m() == .01);
         assert(sim.detach_tool(0));
         assert(!sim.preview_crusher_seated() && sim.preview_crusher_force_n() == 0.0);
         assert(!sim.run_research_question("opaque-preview-lot","crush").accepted);
@@ -187,6 +188,7 @@ int main() {
         assert(sim.inventory_kg("opaque-preview-lot") == .42);
         assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
         assert(sim.set_preview_crusher_load(2));
+        assert(sim.preview_crusher_travel_m() == .03);
         const auto strong = sim.run_research_question("opaque-preview-lot","higher_load");
         assert(strong.accepted && strong.observation && strong.observation->outcome == PrimitiveOutcome::Fractured);
         assert(strong.observation->applied_force_n == 750.0);
@@ -195,6 +197,7 @@ int main() {
         assert(sim.inventory_kg("opaque-preview-lot-F") == .42);
         assert(sim.storage_used_kg() == .42);
         assert(!sim.preview_crusher_seated() && !sim.seat_preview_crusher());
+        assert(sim.preview_crusher_travel_m() == 0.0);
         assert(!sim.run_research_question("opaque-preview-lot","higher_load").accepted);
         assert(sim.research_observations().size() == 3);
         assert(sim.save_json().empty());

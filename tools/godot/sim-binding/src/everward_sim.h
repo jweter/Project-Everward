@@ -36,6 +36,7 @@ public:
     bool set_preview_crusher_load(int64_t step);
     bool release_preview_crusher();
     double get_preview_crusher_force_n() const;
+    double get_preview_crusher_travel_m() const;
     bool is_preview_crusher_seated() const;
     bool is_research_bench() const;
     PackedStringArray get_research_samples() const;

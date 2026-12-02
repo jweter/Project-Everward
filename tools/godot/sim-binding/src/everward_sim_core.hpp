@@ -927,14 +927,14 @@ public:
         preview_crusher_load_step_ = 0;
         return true;
     }
-    [[nodiscard]] double preview_crusher_force_n() const {
-        if (!preview_crusher_seated_ || !preview_crusher_can_seat()) return 0.0;
-        // Authored diagnostic calibration: 25 kN/m spring, detents at
-        // 10 and 30 mm. Not a production actuator rating.
-        constexpr double spring_n_per_m = 25000.0;
-        const double travel_m = preview_crusher_load_step_ == 1 ? .01 :
+    [[nodiscard]] double preview_crusher_travel_m() const {
+        if (!preview_crusher_seated()) return 0.0;
+        return preview_crusher_load_step_ == 1 ? .01 :
             preview_crusher_load_step_ == 2 ? .03 : 0.0;
-        return spring_n_per_m * travel_m;
+    }
+    [[nodiscard]] double preview_crusher_force_n() const {
+        // Authored diagnostic calibration, not a production actuator rating.
+        return 25000.0 * preview_crusher_travel_m();
     }
     [[nodiscard]] bool preview_crusher_seated() const {
         return preview_crusher_seated_ && preview_crusher_can_seat();
