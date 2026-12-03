@@ -1097,6 +1097,13 @@ public:
                 blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
                 PrimitiveTest::Electrical,r.electrical_tick ? PrimitiveMaterialLab::electrical_detail() :
                 blocked.empty() ? "Measure two-terminal resistance at 1 V." : blocked,std::nullopt});
+            const auto thermal_blocked = research_lab_.blocker(lot,PrimitiveTest::Thermal,runtime_,rig_,equipment);
+            questions.push_back({"thermal","How does it respond to heat?",
+                r.thermal_tick ? ResearchQuestionState::Investigated :
+                !r.mechanical_model_version ? ResearchQuestionState::FutureInstrument :
+                thermal_blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
+                PrimitiveTest::Thermal,r.thermal_tick ? PrimitiveMaterialLab::thermal_detail() :
+                thermal_blocked.empty() ? "Apply controlled 1000 J/kg heat pulse." : thermal_blocked,std::nullopt});
             return questions;
         } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
@@ -1121,6 +1128,10 @@ public:
                               r.electrical_tick = result.observation->tick;
                               r.electrical_resistance_ohm = result.observation->measured_resistance_ohm;
                               release_campaign_crusher();
+                          } else if (result.observation->test == PrimitiveTest::Thermal) {
+                                r.thermal_tick = result.observation->tick;
+                                r.thermal_rise_millikelvin = result.observation->thermal_rise_millikelvin;
+                                release_campaign_crusher();
                         } else {
                             const bool fractured = result.observation->outcome == PrimitiveOutcome::Fractured;
                             r.crush_trials.push_back({result.observation->tick,*result.observation->applied_force_n,fractured});
@@ -1374,6 +1385,10 @@ private:
                     observations.push_back({r.lot_id,PrimitiveTest::Electrical,PrimitiveOutcome::Observed,
                         *r.electrical_tick,r.collected_mass_kg,PrimitiveMaterialLab::electrical_energy_j,std::nullopt,
                         PrimitiveMaterialLab::electrical_detail(),r.lot_id,r.electrical_resistance_ohm});
+                if (r.thermal_tick)
+                    observations.push_back({r.lot_id,PrimitiveTest::Thermal,PrimitiveOutcome::Observed,
+                        *r.thermal_tick,r.collected_mass_kg,thermal_test_energy_j(r.collected_mass_kg),std::nullopt,
+                        PrimitiveMaterialLab::thermal_detail(),r.lot_id,std::nullopt,r.thermal_rise_millikelvin});
                 for (const auto& t : r.crush_trials)
                     observations.push_back({r.lot_id,PrimitiveTest::Crush,
                         t.fractured ? PrimitiveOutcome::Fractured : PrimitiveOutcome::NoFracture,
@@ -1841,11 +1856,12 @@ private:
         return {r.lot_id,mechanical ? campaign_fragment_lot(r.lot_id) : "",
             "Native spherical geometry proxy: diameter " + std::to_string(2.0 * r.source_radius_m.value()) + " m",
             mechanical ? campaign_fracture_threshold_v1(r.source_body_id) : 0.0,mechanical,
-            mechanical ? std::optional<double>(campaign_resistance_v1(r.source_body_id)) : std::nullopt};
+            mechanical ? std::optional<double>(campaign_resistance_v1(r.source_body_id)) : std::nullopt,
+            mechanical ? std::optional<int>(campaign_heat_capacity_v1(r.source_body_id)) : std::nullopt};
     }
     [[nodiscard]] PrimitiveTestEquipment campaign_equipment(const std::string& lot) const {
         const bool seated = campaign_crusher_lot_ == lot && can_seat_campaign_crusher(lot);
-        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0,seated && campaign_crusher_step_ == 0};
+        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0,seated && campaign_crusher_step_ == 0,seated && campaign_crusher_step_ == 0};
     }
     std::map<std::string,SpecimenProvenance> specimen_receipts_;
     std::optional<SpecimenProvenance> pending_specimen_receipt_;

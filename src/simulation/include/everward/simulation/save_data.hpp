@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/thermal_research.hpp"
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -99,6 +100,8 @@ struct SpecimenProvenance {
     std::vector<CrushTrial> crush_trials;
     std::optional<std::int64_t> electrical_tick;
     std::optional<double> electrical_resistance_ohm;
+    std::optional<std::int64_t> thermal_tick;
+    std::optional<int> thermal_rise_millikelvin;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
@@ -1001,6 +1004,8 @@ namespace detail {
             }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
+            if (r.thermal_tick) e.set("thermal_tick",detail::int64_to_json(*r.thermal_tick));
+            if (r.thermal_rise_millikelvin) e.set("thermal_rise_millikelvin",JsonValue(static_cast<double>(*r.thermal_rise_millikelvin)));
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1167,6 +1172,20 @@ namespace detail {
             for (const auto& trial : r.crush_trials)
                 if (trial.fractured && r.electrical_tick && *r.electrical_tick > trial.tick)
                     throw std::runtime_error("electrical evidence after fracture");
+            if (const auto* t = e.find("thermal_tick")) r.thermal_tick = detail::int64_from_json(*t);
+            if (const auto* v = e.find("thermal_rise_millikelvin")) {
+                const auto rise = v->as_double();
+                if (rise != thermal_rise_mk(campaign_heat_capacity_v1(r.source_body_id)))
+                    throw std::runtime_error("invalid thermal rise");
+                r.thermal_rise_millikelvin = static_cast<int>(rise);
+            }
+            if (r.thermal_tick.has_value() != r.thermal_rise_millikelvin.has_value() ||
+                (r.thermal_tick && (r.mechanical_model_version != 1 || !r.optical_inspection_tick ||
+                    *r.thermal_tick < *r.optical_inspection_tick)))
+                throw std::runtime_error("invalid thermal evidence");
+            for (const auto& trial : r.crush_trials)
+                if (trial.fractured && r.thermal_tick && *r.thermal_tick > trial.tick)
+                    throw std::runtime_error("thermal evidence after fracture");
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1275,6 +1294,7 @@ namespace detail {
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
+            if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
             for (const auto& t : r.crush_trials)
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
         }

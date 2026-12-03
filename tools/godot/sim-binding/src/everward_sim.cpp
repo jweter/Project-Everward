@@ -147,7 +147,7 @@ static Dictionary research_observation(const everward::simulation::PrimitiveObse
     Dictionary d;
     d["lot"] = String(o.lot_id.c_str());
     d["resulting_lot"] = String(o.resulting_lot_id.c_str());
-    d["test"] = o.test == everward::simulation::PrimitiveTest::Inspect ? "inspect" : o.test == everward::simulation::PrimitiveTest::Electrical ? "electrical" : "crush";
+    d["test"] = o.test == everward::simulation::PrimitiveTest::Inspect ? "inspect" : o.test == everward::simulation::PrimitiveTest::Electrical ? "electrical" : o.test == everward::simulation::PrimitiveTest::Thermal ? "thermal" : "crush";
     d["outcome"] = o.outcome == everward::simulation::PrimitiveOutcome::Observed ? "observed" :
         o.outcome == everward::simulation::PrimitiveOutcome::Fractured ? "fractured" : "no fracture";
     d["tick"] = o.tick;
@@ -155,6 +155,7 @@ static Dictionary research_observation(const everward::simulation::PrimitiveObse
     d["energy_j"] = o.energy_used_j;
     if (o.applied_force_n) d["force_n"] = *o.applied_force_n;
     if (o.measured_resistance_ohm) { d["resistance_ohm"] = *o.measured_resistance_ohm; d["test_voltage_v"] = 1.0; d["current_a"] = 1.0 / *o.measured_resistance_ohm; }
+    if (o.thermal_rise_millikelvin) { d["temperature_rise_k"] = *o.thermal_rise_millikelvin / 1000.0; d["initial_temperature_k"] = everward::simulation::thermal_baseline_k; d["heat_input_j"] = everward::simulation::thermal_pulse_j_per_kg * o.sample_kg; }
     d["detail"] = String(o.detail.c_str());
     return d;
 }
@@ -197,6 +198,7 @@ Array EverwardSim::get_research_knowledge() const {
         d["experiment_energy_j"] = k.experiment_energy_j;
         d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);
         if (k.optical_observation) d["optical_observation"] = String(k.optical_observation->c_str());
+        if (k.thermal_rise_millikelvin) { d["temperature_rise_k"] = *k.thermal_rise_millikelvin / 1000.0; d["initial_temperature_k"] = everward::simulation::thermal_baseline_k; }
         if (k.measured_resistance_ohm) { d["resistance_ohm"] = *k.measured_resistance_ohm; d["test_voltage_v"] = 1.0; d["current_a"] = 1.0 / *k.measured_resistance_ohm; }
         if (k.no_fracture_at_n) d["no_fracture_at_n"] = *k.no_fracture_at_n;
         if (k.fracture_at_n) d["fracture_at_n"] = *k.fracture_at_n;

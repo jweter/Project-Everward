@@ -166,7 +166,7 @@ func mount(eye: Node) -> void:
 	var crusher_row := HBoxContainer.new()
 	research_right.add_child(crusher_row)
 	crusher_seat = Button.new()
-	crusher_seat.text = "Seat / electrical contacts"
+	crusher_seat.text = "Seat / test contacts"
 	crusher_seat.pressed.connect(func(): crusher_command("seat"))
 	crusher_row.add_child(crusher_seat)
 	crusher_low = Button.new()
@@ -346,7 +346,9 @@ func refresh_research() -> void:
 				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
 			if record.has("resistance_ohm"):
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
-			entries_text.append("Composition, hardness and thermal properties: unknown.")
+			if record.has("temperature_rise_k"):
+				entries_text.append("Thermal pulse: %.3f K -> %.3f K | rise %.3f K; melting point and phase transitions unknown." % [record["initial_temperature_k"],record["initial_temperature_k"]+record["temperature_rise_k"],record["temperature_rise_k"]])
+			entries_text.append("Composition, hardness and untested thermal properties: unknown.")
 	for o in host.sim.get_research_observations():
 		if o["lot"] == research_lot:
 			var force := (" | %.0f N" % o["force_n"]) if o.has("force_n") else ""

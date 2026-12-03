@@ -2,6 +2,7 @@
 
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/manipulator.hpp"
+#include "everward/simulation/thermal_research.hpp"
 
 #include <cmath>
 #include <map>
@@ -23,9 +24,10 @@ struct PrimitiveSampleProfile {
     double fracture_force_n{};
     bool crush_supported{true};
     std::optional<double> electrical_resistance_ohm;
+    std::optional<int> heat_capacity_j_kg_k;
 };
 
-enum class PrimitiveTest { Inspect, Crush, Electrical };
+enum class PrimitiveTest { Inspect, Crush, Electrical, Thermal };
 enum class PrimitiveOutcome { Observed, Fractured, NoFracture };
 
 // Trusted hardware/placement readback, not player-provided parameters.
@@ -36,6 +38,7 @@ struct PrimitiveTestEquipment {
     bool secured_in_crusher{};
     double crusher_force_n{};
     bool electrical_contacts_engaged{};
+    bool thermal_fixture_engaged{};
 };
 
 struct PrimitiveObservation {
@@ -49,6 +52,7 @@ struct PrimitiveObservation {
     std::string detail;
     std::string resulting_lot_id;
     std::optional<double> measured_resistance_ohm;
+    std::optional<int> thermal_rise_millikelvin;
 };
 
 struct PrimitiveTestResult {
@@ -67,6 +71,7 @@ struct ScientificKnowledge {
     std::size_t observation_count{};
     double experiment_energy_j{};
     std::optional<double> measured_resistance_ohm;
+    std::optional<int> thermal_rise_millikelvin;
 };
 
 class PrimitiveMaterialLab {
@@ -77,11 +82,13 @@ public:
     static constexpr double electrical_energy_j = 5.0;
     static constexpr double electrical_test_voltage_v = 1.0;
     static constexpr double minimum_cpu_w = 25.0;
+    static std::string thermal_detail() { return "Controlled heat pulse from 293.15 K; temperature rise recorded, phase change and composition unknown"; }
     static std::string electrical_detail() { return "Two-terminal resistance at 1 V; contact and geometry effects included; bulk conductivity and composition unknown"; }
     static constexpr double minimum_optics_w = 50.0;
 
     void register_sample(PrimitiveSampleProfile profile) {
-        if ((profile.electrical_resistance_ohm && (!std::isfinite(*profile.electrical_resistance_ohm) || *profile.electrical_resistance_ohm < 10.0)) ||
+        if ((profile.heat_capacity_j_kg_k && (*profile.heat_capacity_j_kg_k < 300 || *profile.heat_capacity_j_kg_k > 1200)) ||
+            (profile.electrical_resistance_ohm && (!std::isfinite(*profile.electrical_resistance_ohm) || *profile.electrical_resistance_ohm < 10.0)) ||
             profile.lot_id.empty() || profile.appearance.empty() ||
             (profile.crush_supported && (profile.fragments_lot_id.empty() ||
             profile.lot_id == profile.fragments_lot_id ||
@@ -111,6 +118,7 @@ public:
             out.experiment_energy_j += o.energy_used_j;
             if (o.test == PrimitiveTest::Inspect && o.outcome == PrimitiveOutcome::Observed) out.optical_observation = o.detail;
             if (o.test == PrimitiveTest::Electrical) out.measured_resistance_ohm = o.measured_resistance_ohm;
+            if (o.test == PrimitiveTest::Thermal) out.thermal_rise_millikelvin = o.thermal_rise_millikelvin;
             if (o.outcome == PrimitiveOutcome::NoFracture && o.applied_force_n &&
                 (!out.no_fracture_at_n || *o.applied_force_n > *out.no_fracture_at_n))
                 out.no_fracture_at_n = o.applied_force_n;
@@ -126,7 +134,7 @@ public:
     // energy independently. Never replay an experiment to reconstruct a log.
     void restore_observations(std::vector<PrimitiveObservation> journal, std::int64_t now) {
         std::map<std::string, double> mass_by_lot, strongest_negative;
-        std::map<std::string, bool> inspected, fractured, electrical;
+        std::map<std::string, bool> inspected, fractured, electrical, thermal;
         std::int64_t previous = 0;
         for (const auto& o : journal) {
             const auto found = profiles_.find(o.lot_id);
@@ -139,6 +147,7 @@ public:
                 throw std::invalid_argument("inconsistent specimen mass");
             previous = o.tick;
             if (o.test != PrimitiveTest::Electrical && o.measured_resistance_ohm) throw std::invalid_argument("unexpected electrical evidence");
+            if (o.test != PrimitiveTest::Thermal && o.thermal_rise_millikelvin) throw std::invalid_argument("unexpected thermal evidence");
             if (o.test == PrimitiveTest::Inspect) {
                 if (inspected[o.lot_id] || o.outcome != PrimitiveOutcome::Observed ||
                     o.applied_force_n || o.energy_used_j != inspect_energy_j ||
@@ -153,6 +162,14 @@ public:
                     o.resulting_lot_id != o.lot_id || o.detail != electrical_detail())
                     throw std::invalid_argument("invalid electrical observation");
                 electrical[o.lot_id] = true;
+            } else if (o.test == PrimitiveTest::Thermal) {
+                if (!inspected[o.lot_id] || thermal[o.lot_id] || !p.heat_capacity_j_kg_k ||
+                    o.thermal_rise_millikelvin != thermal_rise_mk(*p.heat_capacity_j_kg_k) ||
+                    o.applied_force_n || o.outcome != PrimitiveOutcome::Observed ||
+                    o.energy_used_j != thermal_test_energy_j(o.sample_kg) ||
+                    o.resulting_lot_id != o.lot_id || o.detail != thermal_detail())
+                    throw std::invalid_argument("invalid thermal observation");
+                thermal[o.lot_id] = true;
             } else if (o.test == PrimitiveTest::Crush) {
                 if (!p.crush_supported || !o.applied_force_n || !std::isfinite(*o.applied_force_n) ||
                     *o.applied_force_n <= strongest_negative[o.lot_id] ||
@@ -177,7 +194,7 @@ public:
     [[nodiscard]] std::string blocker(const std::string& lot_id, PrimitiveTest test,
         const DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
         const PrimitiveTestEquipment& equipment) const {
-        if (test != PrimitiveTest::Inspect && test != PrimitiveTest::Crush && test != PrimitiveTest::Electrical)
+        if (test != PrimitiveTest::Inspect && test != PrimitiveTest::Crush && test != PrimitiveTest::Electrical && test != PrimitiveTest::Thermal)
             return "unknown experiment";
         const auto found = profiles_.find(lot_id);
         if (found == profiles_.end()) return "unknown sample";
@@ -190,7 +207,7 @@ public:
         if (!state.computation_operational ||
             state.power_allocated_computation_w < minimum_cpu_w)
             return "computation unavailable";
-        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : crush_energy_j;
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : test == PrimitiveTest::Thermal ? thermal_test_energy_j(stored->second) : crush_energy_j;
         if (state.stored_energy_j < energy) return "insufficient stored energy";
         if (test == PrimitiveTest::Inspect) {
             if (!equipment.visible_in_optics || !state.sensors_operational ||
@@ -207,6 +224,19 @@ public:
             const auto& arm = rig.arm(ManipulatorArmId::Port);
             if (!equipment.electrical_contacts_engaged || !arm.is_deployed || arm.is_deploying || arm.is_stowing || !arm.tool_attached)
                 return "seat intact specimen at zero load for electrical contacts";
+        } else if (test == PrimitiveTest::Thermal) {
+            if (!found->second.heat_capacity_j_kg_k) return "thermal response not modeled";
+            bool inspected = false;
+            for (const auto& o : observations_) if (o.lot_id == lot_id) {
+                if (o.test == PrimitiveTest::Thermal) return "thermal observation already recorded";
+                if (o.test == PrimitiveTest::Inspect) inspected = true;
+            }
+            if (!inspected) return "optical characterization required";
+            if (!state.thermal_operational || state.power_allocated_thermal_w < thermal_minimum_power_w)
+                return "powered thermal circuit required";
+            const auto& arm = rig.arm(ManipulatorArmId::Port);
+            if (!equipment.thermal_fixture_engaged || !arm.is_deployed || arm.is_deploying || arm.is_stowing || !arm.tool_attached)
+                return "seat intact specimen in zero-load thermal fixture";
         } else {
             const auto& arm = rig.arm(ManipulatorArmId::Port);
             if (!equipment.secured_in_crusher || !arm.is_deployed || arm.is_deploying ||
@@ -229,7 +259,7 @@ public:
         const auto& profile = profiles_.at(lot_id);
         const auto& state = runtime.snapshot();
         const double mass = state.material_inventory_kg.at(lot_id);
-        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : crush_energy_j;
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : test == PrimitiveTest::Thermal ? thermal_test_energy_j(mass) : crush_energy_j;
         PrimitiveObservation observation;
         observation.lot_id = lot_id;
         observation.test = test;
@@ -244,6 +274,10 @@ public:
             observation.outcome = PrimitiveOutcome::Observed;
             observation.measured_resistance_ohm = profile.electrical_resistance_ohm;
             observation.detail = electrical_detail();
+        } else if (test == PrimitiveTest::Thermal) {
+            observation.outcome = PrimitiveOutcome::Observed;
+            observation.thermal_rise_millikelvin = thermal_rise_mk(*profile.heat_capacity_j_kg_k);
+            observation.detail = thermal_detail();
         } else {
             observation.applied_force_n = equipment.crusher_force_n;
             if (equipment.crusher_force_n >= profile.fracture_force_n) {
