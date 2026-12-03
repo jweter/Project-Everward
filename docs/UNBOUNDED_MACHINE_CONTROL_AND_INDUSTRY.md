@@ -309,6 +309,43 @@ Every storage node should have, where relevant:
 
 A civilization with enormous material wealth may still have a logistics problem if the material is in the wrong place.
 
+## Modular process plants and production orders
+
+**Owner-confirmed future direction, 2026-12-02:** Separate, free-form, multiple-size material processing, storage, manufacturing, battery and generator buildings; input hoppers, delivery staging and sorted outputs; physical wire links distributing power; dedicated mining bots searching for the specific raw materials or ores required by the plant; player orders specifying discovered recipes and quantities. The eventual mine-to-product plant should support the machine's earned industrial needs, including improved successor probes. No interruption of current Genesis III work or existing phase gates.
+
+### Proposed facility and network design
+
+| Facility | Responsibility |
+| --- | --- |
+| Processing | Intake, crushing, milling, heating, refining, separation, residue recovery |
+| Storage | Physically located, sorted inventory, loading/unloading and staging |
+| Manufacturing | Qualified recipes, forming, assembly, QC, finished and rejected output |
+| Battery | Finite storage, charging/discharging, reserve and distribution |
+| Generator | Earned power generation, input/fuel and thermal constraints |
+| Mining/delivery station (proposed) | Dispatch, unloading, charging, servicing and routing |
+
+Compose buildings from physical structural sections, equipment, access space and configurable ports; larger sizes require real resources, construction time and land. Exact dimensions, placement and transport interfaces remain open. Preserve the no-arbitrary-cap doctrine.
+
+Use a connected electrical graph with wires, junctions, switches, circuit limits, generation, battery buffers and prioritized loads. Model power/energy conservation, outages, disconnects, depletion and losses where supported. Material flows use physical storage, hoppers, transport, sorting, staging, capacity and backpressure; no magical shared inventory.
+
+A production order specifies a learned and qualified recipe, quantity, destination and procurement policy. Resolve dependencies, reserve inputs, identify shortages, request ore-specific prospecting/mining, physically route materials, execute resource-funded jobs, inspect outputs and bank/deliver accepted and rejected lots. Persist order quantities, reservations, work-in-progress, QC, delivery and cancellation outcomes. Unknown recipes remain blocked with explainable research prerequisites.
+
+Every scientific test and process should be observable once a functional camera eye is earned; native telemetry drives melting, separation, purification and reforming where modeled. Observation is optional, never changes the result, and completed results remain banked. Purity changes require modeled constituent separation and conservation rather than cosmetic effects.
+
+### Proposed dependency-ordered work packages (not scheduled)
+
+| Package | Prerequisites | Acceptance evidence |
+| --- | --- | --- |
+| I1 Modular facilities and storage | Integrated One Probe loop; qualified parts | Construct two sizes/configurations with real material/time costs, valid placement and persistent physical ports/inventory. |
+| I2 Wired power infrastructure | Earned electrical connections, battery and generation | Power a connected load; test disconnected/overloaded circuits, charging, depletion and energy conservation across save/load. |
+| I3 Routing and processing | I1-I2; measured recipes | Move lots through hoppers, refining, sorting and staging; verify constituent balance, blocked output, lineage and observation equivalence. |
+| I4 Quantity-based fabrication | I3; qualified recipes | Complete a specified quantity; handle shortages, reservations, rejected QC and cancellation without duplicate output. |
+| I5 Demand-driven mining and logistics | I3-I4; worker construction/survey/mining | Request specific ore; scout/extract/deliver real lots with bounded knowledge, energy, cargo, route and depletion constraints. |
+| I6 Engineering intelligence | I2-I5; history and engineer specialization | Detect seeded developing faults, rank bottlenecks and produce feasible scale-up and successor design proposals with uncertainty and no unauthorized execution. |
+| I7 Integrated plant and successor commissioning | I1-I6; earned successor engineering | Run mine-to-product order unattended after authorization; construct and commission a new probe design, compare measured processing throughput and costs with baseline; persist material/energy/jobs/lineage; verify real Godot presentation and scaling performance. |
+
+Packages are decomposition aids under existing phases 4, 5, 6 and 10, not replacements for numbered phase order or new schedules. Existing native, Godot, save/load, CI, production quality and owner-control gates remain in force. No feature in this section is represented as already delivered.
+
 ## Recycling is part of the command network
 
 Recycling centers are physical industrial nodes, not delete/refund buttons.
@@ -342,7 +379,8 @@ Useful specializations include:
 - defense/environmental protection;
 - processing/refining;
 - relay/communications;
-- storage/logistics coordination.
+- storage/logistics coordination;
+- preemptive engineering, capacity planning and successor design (see [worker ecology](FIX_IT_UPGRADE_AND_DRONE_ECOLOGY.md#preemptive-engineer-bot)).
 
 These are functional outcomes of hardware, software, tools, storage, propulsion, power, and assigned goals. They are not immutable RPG classes.
 

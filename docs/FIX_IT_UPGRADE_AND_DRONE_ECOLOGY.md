@@ -119,6 +119,24 @@ Initial specialist roles should include:
 - allow distributed maintenance and eventually coordinated repair operations;
 - remain constrained by access, tools, materials, energy, and component knowledge.
 
+### Preemptive Engineer Bot
+
+**Owner-confirmed future direction, 2026-12-02:** A distinct engineer specialization investigates hidden or developing problems before equipment fails, recommends preventive fixes and upgrades, identifies the next engineering focus and its criticality, and provides evaluations and plans when the player wants to upscale. It can also help create the next probe version so the player can build bigger and faster in the processing center.
+
+Proposed engineering capabilities:
+
+- inspect machines, projects and facilities using earned sensors, computation, accessible telemetry, historical tests and operating history;
+- detect drift, wear, quality degradation, excessive energy per unit, resource shortages, heat rejection limits, electrical loading and logistics bottlenecks;
+- distinguish observed facts, suspected root causes and forecasts; rank severity, urgency, likelihood and confidence; explain evidence, expected consequences, mitigation alternatives, costs and expected benefit;
+- request missing tests rather than read hidden simulator truth or pretend certainty;
+- evaluate requested scale-up against measured throughput; estimate material, equipment, power, thermal, logistics, storage and worker needs; produce dependency-ordered construction and commissioning plans with risks and validation criteria.
+
+**Successor design assistance:** Given a player objective (such as processing more mass per hour, larger batch capacity or faster construction), diagnose limitations of the current probe and plant. Compare incremental upgrades, redesigns and successor architectures; estimate payload, tool reach, processing capacity, energy, heat rejection, storage, computation, mobility, reliability, manufacturing requirements, cost and tradeoffs. Produce a proposed design/BOM, prerequisite research and component recipes, construction sequence and commissioning tests. Only a player-authorized, resource-funded manufactured and tested successor grants capabilities; proposed performance is not verified performance. Preserve lineage and compare measured post-construction results against the prior generation. The engineer advises; fabrication/construction and maintenance workers execute authorized actions.
+
+Proposed evolution: basic inspection -> historical trends -> predictive diagnostics -> plant optimization -> engineering design/simulation -> multi-facility and planetary planning. These are capability stages, not fixed generation numbers. Hybrid machines remain valid. The player may accept, reject, defer or request alternatives; communication latency and local knowledge constrain remote reports.
+
+Acceptance examples: detect a seeded degradation before failure without using hidden fault state; reject unsupported forecasts; identify the actual limiting plant stage; produce a resource- and prerequisite-consistent expansion plan; propose two successor alternatives for a throughput target, refuse missing technology, and compare realized performance after authorized construction. Distinguish native verification, actual Godot evidence and subjective acceptance. No automatic expenditure or current-phase displacement.
+
 ### Fabrication / construction drones
 - assemble components, infrastructure, depots, processors, large structures, and eventually successor probes;
 - become important when the original probe's own manipulator reach, payload, precision, or simultaneous-work capacity becomes a bottleneck.

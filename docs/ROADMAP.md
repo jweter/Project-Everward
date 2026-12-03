@@ -212,6 +212,12 @@ Industrial bootstrap is the beginning of an effectively unbounded machine ecolog
 
 The detailed scaling and control doctrine is canonical in [`UNBOUNDED_MACHINE_CONTROL_AND_INDUSTRY.md`](UNBOUNDED_MACHINE_CONTROL_AND_INDUSTRY.md).
 
+### Modular industrial facilities (owner direction, 2026-12-02)
+
+Build separate, free-form, scalable processing, storage, manufacturing, battery and generator centers, with configurable input hoppers, delivery staging and output sorting. Connect physical material flows and wired power distribution. Issue quantity-based production orders for discovered and qualified recipes; specialized mining bots search for and deliver the specific ore or raw material needed. See [industrial work packages](UNBOUNDED_MACHINE_CONTROL_AND_INDUSTRY.md#modular-process-plants-and-production-orders) for dependencies and acceptance tests.
+
+This is future scope; preserve the current One Probe/Genesis sequence and existing G3-G5 acceptance gates.
+
 **Gate:** one probe can recover itself and create a self-sustaining industrial foothold with the foundations for repair, replacement, recycling, and future replication.
 
 ## Phase 5 — Research and Engineering
@@ -219,6 +225,10 @@ The detailed scaling and control doctrine is canonical in [`UNBOUNDED_MACHINE_CO
 Research emerges from phenomena, experiments, operating experience, scanning, and material discovery. Build the first successor-design interface.
 
 Research and engineering extend the original `Fix_It` behavior from reactive survival into intentional design. The machine should increasingly be able to ask not merely "how do I restore this?" but "what should replace this, and what could I become next?"
+
+### Preemptive engineering and successor design (owner direction, 2026-12-02)
+
+Extend Fix_It with proactive engineering intelligence: investigate developing problems, rank criticality, recommend preventive fixes and upgrades, and evaluate player-requested expansion plans. The engineer can also help design the next probe generation, comparing candidate architectures against observed bottlenecks and larger/faster processing objectives. Designs must be achievable through earned research, qualified recipes, material, energy, equipment and manufacturing capacity. The player decides whether to authorize construction. See [Preemptive Engineer Bot](FIX_IT_UPGRADE_AND_DRONE_ECOLOGY.md#preemptive-engineer-bot).
 
 **Gate:** player can design something physically better than the current body.
 
@@ -228,7 +238,7 @@ Manufacture the first successor. Choose inherited code and knowledge, instructio
 
 The first replication is the payoff for the earlier physical loop: scan -> mine -> gather -> store -> process -> fabricate -> repair/replace -> design -> construct. It must be built from resources and industrial capability the player actually established, not granted as an abstract unlock.
 
-Successors may begin specializing into roles such as scanner/survey, miner/extractor, gatherer/material handling, hauler, processor, fabricator, computational specialist, or hybrids. These are physical outcomes, not rigid classes.
+Successors may begin specializing into roles such as scanner/survey, miner/extractor, gatherer/material handling, hauler, processor, fabricator, preemptive engineer, computational specialist, or hybrids. These are physical outcomes, not rigid classes.
 
 **Gate:** replication feels consequential: “I made another intelligence.”
 
@@ -296,6 +306,8 @@ The player must retain meaningful authority without being forced to pilot every 
 The player must be able to drill down to an individual machine when information and communication permit, but high-scale gameplay should focus increasingly on intent rather than individual movement commands.
 
 `Fix_It` expands with this scale. It should inspect worker and infrastructure telemetry, rank bottlenecks, recommend repairs/replacements/new capacity, identify obsolete designs, and explain alternatives. The player remains final authority.
+
+Demand-driven mining and logistics bots fulfill requested materials at physical facilities. Preemptive engineer bots audit projects and facilities, rank risks, recommend next work, evaluate scale-ups and propose successor probe designs; maintenance and construction bots carry out authorized actions. Test fault prediction, shortage-driven dispatch, expansion feasibility and successor performance against measured baselines.
 
 Communication latency remains binding: a distant lineage follows the latest instructions it has actually received and acts on local knowledge. Immediate real-time control over an interstellar civilization is neither promised nor desirable.
 
