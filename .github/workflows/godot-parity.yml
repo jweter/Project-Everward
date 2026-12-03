@@ -141,7 +141,13 @@ jobs:
           cp tools/godot/sim-binding/project/bin/everward_sim.linux.template_debug.x86_64.so "$test_project/bin/"
           printf 'config_version=5\n[application]\nconfig/name="Earned Eye CI"\nrun/main_scene="res://earned_eye/awakening.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$test_project/project.godot"
           godot="./Godot_v${GODOT_VERSION}_linux.x86_64"
-          "$godot" --headless --path "$test_project" --editor --import --quit
+          # Same documented first-import shutdown crash as check_parity.py.
+          # Require the extension cache and a successful second import; never
+          # suppress a failed test or a repeated import failure.
+          if ! "$godot" --headless --path "$test_project" --import; then
+            test -s "$test_project/.godot/extension_list.cfg"
+            "$godot" --headless --path "$test_project" --import
+          fi
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd"
 
