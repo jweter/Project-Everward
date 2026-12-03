@@ -1,0 +1,175 @@
+extends VBoxContainer
+## Read-only, camera-gated model of the logical fixture, not a physical camera
+## installed on the probe. Never submits commands or advances simulation time.
+var feed: SubViewport
+var screen: TextureRect
+var status: Label
+var solid: MeshInstance3D
+var liquid: MeshInstance3D
+var blank: MeshInstance3D
+var round_mold: MeshInstance3D
+var cast_mold: Node3D
+var display_state: Dictionary = {}
+
+func mount() -> void:
+	var title := Label.new()
+	title.text = "MAPS // INSTRUMENT OBSERVATION"
+	title.add_theme_font_size_override("font_size", 20)
+	add_child(title)
+	status = Label.new()
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(status)
+	feed = SubViewport.new()
+	feed.name = "FixtureModelViewport"
+	feed.size = Vector2i(480, 270)
+	feed.own_world_3d = true
+	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(feed)
+	screen = TextureRect.new()
+	screen.texture = feed.get_texture()
+	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	screen.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	screen.custom_minimum_size = Vector2(0, 150)
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(screen)
+	var footer := Label.new()
+	footer.text = "Telemetry reconstruction | logical fixture, not a physical camera image. Close or switch tabs to continue unattended; results are banked in Research."
+	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(footer)
+	_build_fixture()
+	clear_view("Optical feed offline.")
+
+func material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.metallic = metallic
+	m.roughness = roughness
+	return m
+
+func box(parent: Node, pos: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = dimensions
+	return part(parent,mesh,pos,mat)
+
+func part(parent: Node, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var item := MeshInstance3D.new()
+	item.mesh = mesh
+	item.material_override = mat
+	parent.add_child(item)
+	item.position = pos
+	return item
+
+func _build_fixture() -> void:
+	var stage := Node3D.new()
+	feed.add_child(stage)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.035,0.045,0.05)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.8,0.8,0.8)
+	env.environment.ambient_light_energy = 0.65
+	stage.add_child(env)
+	var camera := Camera3D.new()
+	stage.add_child(camera)
+	camera.position = Vector3(2.7,2.4,3.8)
+	camera.look_at(Vector3(0,0.45,0))
+	camera.fov = 37
+	camera.current = true
+	var key := DirectionalLight3D.new()
+	stage.add_child(key)
+	key.rotation_degrees = Vector3(-55,-35,0)
+	key.light_energy = 1.3
+	var steel := material(Color(0.36,0.36,0.36),0.65,0.42)
+	var refractory := material(Color(0.20,0.20,0.20),0.0,0.88)
+	var sample := material(Color(0.59,0.59,0.59),0.0,0.82)
+	var melt := material(Color(0.48,0.48,0.48),0.0,0.25)
+	box(stage,Vector3(0,-0.12,0),Vector3(2.8,0.24,2.0),steel)
+	for x in [-1.15,1.15]:
+		box(stage,Vector3(x,0.57,-0.65),Vector3(0.15,1.35,0.18),steel)
+	box(stage,Vector3(0,1.25,-0.65),Vector3(2.45,0.16,0.18),steel)
+	box(stage,Vector3(0,0.17,0),Vector3(1.55,0.28,1.3),refractory)
+	# Open-top proxy molds: geometry is presentational, never collision authority.
+	var tray := CylinderMesh.new()
+	tray.top_radius = 0.68
+	tray.bottom_radius = 0.68
+	tray.height = 0.14
+	round_mold = part(stage,tray,Vector3(0,0.37,0),steel)
+	cast_mold = Node3D.new()
+	stage.add_child(cast_mold)
+	box(cast_mold,Vector3(0,0.37,0),Vector3(1.35,0.14,0.9),steel)
+	for x in [-0.64,0.64]:
+		box(cast_mold,Vector3(x,0.48,0),Vector3(0.07,0.22,0.9),steel)
+	box(cast_mold,Vector3(0,0.48,-0.42),Vector3(1.35,0.22,0.07),steel)
+	var rock := SphereMesh.new()
+	rock.radius = 0.36
+	rock.height = 0.66
+	rock.radial_segments = 7
+	rock.rings = 4
+	solid = part(stage,rock,Vector3(0,0.70,0),sample)
+	solid.rotation_degrees = Vector3(13,21,19)
+	var pool := CylinderMesh.new()
+	pool.top_radius = 0.52
+	pool.bottom_radius = 0.52
+	pool.height = 0.20
+	liquid = part(stage,pool,Vector3(0,0.48,0),melt)
+	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),sample)
+
+func clear_view(message: String) -> void:
+	display_state = {}
+	screen.hide()
+	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	status.text = message
+	solid.hide()
+	liquid.hide()
+	blank.hide()
+	round_mold.hide()
+	cast_mold.hide()
+
+func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
+	if not enabled:
+		clear_view("Observation closed. Simulation continues independently.")
+		return
+	if not camera_online:
+		clear_view("Optical feed offline. Research diagnostics remain available.")
+		return
+	if telemetry.is_empty():
+		clear_view("No active thermal or casting process. Completed results are in Research.")
+		return
+	# Only public, observed values. No targets, hidden properties or estimated
+	# progress. Reject malformed data instead of synthesizing a sample state.
+	for key in ["temperature_k","liquid_fraction","input_j"]:
+		var value: Variant = telemetry.get(key)
+		if not (value is float or value is int) or not is_finite(float(value)):
+			clear_view("Native process telemetry unavailable.")
+			return
+	var f := float(telemetry["liquid_fraction"])
+	var state := String(telemetry.get("state",""))
+	var operation := String(telemetry.get("operation",""))
+	var temperature := float(telemetry["temperature_k"])
+	var joules := float(telemetry["input_j"])
+	var lot := String(telemetry.get("lot",""))
+	if f < 0.0 or f > 1.0 or temperature <= 0.0 or joules < 0.0 or lot.is_empty() or state not in ["heating","cooling","aborted cooldown"] or operation not in ["phase research","cast blank"]:
+		clear_view("Native process telemetry invalid.")
+		return
+	display_state = telemetry.duplicate()
+	var casting := operation == "cast blank"
+	round_mold.visible = not casting
+	cast_mold.visible = casting
+	# No incandescent glow: the modeled temperature limit is far below visible
+	# incandescence. Liquid fraction drives the representational geometry.
+	var molded := casting and state == "cooling"
+	solid.visible = f < 1.0 and not molded
+	blank.visible = f < 1.0 and molded
+	liquid.visible = f > 0.0
+	var residual := pow(maxf(0.0,1.0-f),1.0/3.0)
+	solid.scale = Vector3.ONE * residual
+	solid.position.y = 0.44 + 0.26*residual
+	blank.scale.y = maxf(0.001,1.0-f)
+	blank.position.y = 0.44 + 0.11*(1.0-f)
+	liquid.scale.y = maxf(0.001,f)
+	liquid.position.y = 0.44+0.10*f
+	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [lot,operation,state,temperature,100.0*f,joules]
+	screen.show()
+	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS

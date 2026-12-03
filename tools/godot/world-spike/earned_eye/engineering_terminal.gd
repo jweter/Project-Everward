@@ -1,6 +1,8 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
-const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research"]
+const ProcessObservation = preload("res://earned_eye/process_observation.gd")
+const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe"]
+var process_view: VBoxContainer
 var host: Node
 var research_body: VBoxContainer
 var sample_picker: OptionButton
@@ -187,6 +189,12 @@ func mount(eye: Node) -> void:
 	research_run.pressed.connect(run_research)
 	research_right.add_child(research_run)
 	research_body.hide()
+	process_view = ProcessObservation.new()
+	process_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(process_view)
+	process_view.mount()
+	process_view.hide()
+	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(selected_label)
@@ -204,6 +212,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
+	refresh_process_view()
 	refresh_clock += delta
 	if refresh_clock >= 1.0:
 		refresh_clock = 0.0
@@ -265,17 +274,30 @@ func show_module(module: String) -> void:
 		return
 	active_module = module
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe"
 	research_body.visible = module == "Research"
+	process_view.visible = module == "Observe"
 	for button in module_tabs.get_children():
 		button.set_pressed_no_signal(button.text == module)
 	refresh_module()
 
 func refresh_module() -> void:
+	refresh_process_view()
 	if active_module == "Research":
 		refresh_research()
-	elif active_module != "Engineering":
+	elif active_module != "Engineering" and active_module != "Observe":
 		data_label.text = module_text(active_module, latest_snapshot)
+
+func refresh_process_view() -> void:
+	if process_view == null:
+		return
+	var enabled := menu.visible and active_module == "Observe"
+	if not enabled or not host.ready_for_boot or host.sim == null or not host.sim.has_method("get_phase_cycle"):
+		process_view.present(enabled,false,{})
+		return
+	# Recheck the native power and integrity gate, not a cached UI flag.
+	var online: bool = host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
+	process_view.present(true,online,host.sim.get_phase_cycle() if online else {})
 
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")
