@@ -1,0 +1,15 @@
+# Genesis IV, Slice 7 — Integrated recovery and energy pacing
+
+This is the first normal-awakening-to-collector integration increment, not acceptance of the entire two-hour opening. Three finite authored physical sources are registered once at boot, at distinct native reachable poses. Recovery selects sources only with earned optics; native approach, grasp, delivery, inventory and receipts remain authoritative. The selection is locked during transport, and previously recovered source bodies cannot be recreated on reload. Recovery can explicitly fit or remove the processing tool for later sample inspection.
+
+Hibernate in Power, then open Recovery and press Wait one illumination cycle (10 min simulation). The command requires an idle or completed acquisition, zero allocated load, available battery headroom, no active fixture or ground trial, no arm transition and a valid stationary native save boundary. It advances 600 simulated seconds through the existing fixed-step runtime; no energy is added by UI, no clock reset, and powered work cannot use the command. One click is one bounded cycle, not an automatic schedule. Actual time and recharge are reflected in status.
+
+## Verification
+
+The new test_integrated_progression.gd starts the actual awakening scene with empty inventory and initial 24 kJ reserve. It operates Recovery's source picker, acquisition button, native route follower, Power hibernation and restart, recharge wait, Research stage/seating/question buttons and Observe. It physically banks all three sources (1.15 kg), reloads an unmodified native checkpoint, passively recharges, qualifies the second specimen through optical/electrical/thermal, melt/refine and electrical QC, manufactures and installs the first solar collector, and saves/restores the resulting native state. Processing time is accelerated in the headless harness by native fixed-step advances, not by modifying save data or granting resources.
+
+Local result: INTEGRATED_PROGRESSION_PASS checks=66; collector peak 1.42884 W, final reserve 10247.0355534534 J, simulation tick 6796969270 (approximately 113.28 simulated minutes). Most elapsed time is passive recharge, so this is not a two-hour human gameplay timing measurement. The previous tests used a test-only opening-energy checkpoint with earned precursor; this test does not. Added to existing Linux parity workflow without suppressing any tests.
+
+## Remaining scope
+
+Finite local sources and known authored poses, not procedural resource discovery or visually aligned terrain assets. A single collector route is demonstrated, not simultaneous naturally earned metrology, battery, ground drive and all other upgrades. Additional feedstock, production geometry, broader player choice, mobility integration, real human playtesting and pacing calibration remain open. The recharge wait is a provisional gameplay choice to reduce idle waiting; player expressly initiates each cycle. No engine policy, energy constants, protections or schedules changed.
