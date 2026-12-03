@@ -20,7 +20,8 @@ func mount(host: Node) -> void:
 	var heading := Label.new()
 	heading.text = "EXPERIMENTAL CELL // FOUR PHYSICAL SPECIMENS"
 	add_child(heading)
-	var row := HBoxContainer.new()
+	var row := GridContainer.new()
+	row.columns=2
 	add_child(row)
 	for label in ROLES:
 		var column := VBoxContainer.new()
@@ -31,6 +32,8 @@ func mount(host: Node) -> void:
 		column.add_child(label_node)
 		var picker := OptionButton.new()
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.fit_to_longest_item=false
+		picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		picker.item_selected.connect(func(_index: int): refresh())
 		column.add_child(picker)
 		role_pickers.append(picker)
@@ -42,6 +45,8 @@ func mount(host: Node) -> void:
 	add_child(action_row)
 	cell_picker = OptionButton.new()
 	cell_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell_picker.fit_to_longest_item=false
+	cell_picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	cell_picker.item_selected.connect(func(_index: int): refresh())
 	action_row.add_child(cell_picker)
 	step_picker = OptionButton.new()
@@ -60,6 +65,8 @@ func mount(host: Node) -> void:
 	for picker in [conductor_picker,insulator_picker]:
 		picker.tooltip_text = "QC-passed conductor" if picker == conductor_picker else "QC-passed insulator"
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.fit_to_longest_item=false
+		picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		picker.item_selected.connect(func(_index: int): refresh())
 		pack_row.add_child(picker)
 	pack_button = Button.new()

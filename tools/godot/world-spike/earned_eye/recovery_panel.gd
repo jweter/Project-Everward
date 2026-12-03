@@ -56,30 +56,38 @@ func mount(eye: Node) -> void:
 	add_child(plot)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(status)
+	var commands:=GridContainer.new()
+	commands.columns=2
+	add_child(commands)
 	action = Button.new()
 	action.pressed.connect(start_or_retry)
-	add_child(action)
+	action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(action)
 	pause_button = Button.new()
 	pause_button.pressed.connect(toggle_pause)
-	add_child(pause_button)
+	pause_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(pause_button)
 	tool_button = Button.new()
 	tool_button.text = "Fit processing tool (native fixture)"
 	tool_button.pressed.connect(fit_tool)
-	add_child(tool_button)
+	tool_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(tool_button)
 	research_button = Button.new()
 	research_button.text = "Open Research"
 	research_button.pressed.connect(func(): host.terminal.show_module("Research"))
-	add_child(research_button)
+	research_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(research_button)
 	recharge_button=Button.new()
-	recharge_button.text="Wait one illumination cycle (10 min simulation)"
+	recharge_button.text="Wait 10 simulated min (1 cycle)"
 	recharge_button.pressed.connect(wait_for_recharge)
-	add_child(recharge_button)
+	recharge_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(recharge_button)
 	recharge_batch_button=Button.new()
-	recharge_batch_button.text="Wait up to 4 illumination cycles (40 min simulation)"
+	recharge_batch_button.text="Wait up to 40 simulated min (4 cycles)"
 	recharge_batch_button.pressed.connect(wait_for_recharge.bind(4))
-	add_child(recharge_batch_button)
+	recharge_batch_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(recharge_batch_button)
+	add_child(status)
 	refresh()
 
 func ready_native() -> bool:

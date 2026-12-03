@@ -37,6 +37,9 @@ var research_id := ""
 var research_rows: Array = []
 var research_message := ""
 var module_tabs: HBoxContainer
+var module_scroll: ScrollContainer
+var guidance: Label
+var guidance_button: Button
 var engineering_body: HBoxContainer
 var data_scroll: ScrollContainer
 var data_label: Label
@@ -101,12 +104,31 @@ func mount(eye: Node) -> void:
 		button.button_pressed = module == active_module
 		button.pressed.connect(show_module.bind(module))
 		module_tabs.add_child(button)
+	var guide_row := HBoxContainer.new()
+	layout.add_child(guide_row)
+	guidance=Label.new()
+	guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	guidance.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	guide_row.add_child(guidance)
+	guidance_button=Button.new()
+	guidance_button.pressed.connect(follow_guidance)
+	guide_row.add_child(guidance_button)
+	guide_row.visible=host.integrated_awakening
+	module_scroll=ScrollContainer.new()
+	module_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	module_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	module_scroll.follow_focus=true
+	layout.add_child(module_scroll)
+	var content:=VBoxContainer.new()
+	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	module_scroll.add_child(content)
 	var body := HBoxContainer.new()
 	engineering_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(body)
+	content.add_child(body)
 	projects = ItemList.new()
-	projects.custom_minimum_size.x = 285
+	projects.custom_minimum_size=Vector2(265,140)
 	projects.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	projects.item_selected.connect(inspect_index)
 	body.add_child(projects)
@@ -114,6 +136,7 @@ func mount(eye: Node) -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(right)
 	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y=140
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(scroll)
 	detail = Label.new()
@@ -134,7 +157,8 @@ func mount(eye: Node) -> void:
 	right.add_child(research_link)
 	data_scroll = ScrollContainer.new()
 	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(data_scroll)
+	data_scroll.custom_minimum_size.y=120
+	content.add_child(data_scroll)
 	data_label = Label.new()
 	data_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	data_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -143,7 +167,7 @@ func mount(eye: Node) -> void:
 	data_scroll.hide()
 	if host.integrated_awakening:
 		survival_buttons = HBoxContainer.new()
-		layout.add_child(survival_buttons)
+		content.add_child(survival_buttons)
 		cpu_button = Button.new()
 		sensor_button = Button.new()
 		thermal_button = Button.new()
@@ -157,7 +181,7 @@ func mount(eye: Node) -> void:
 		sleep_button.pressed.connect(func(): host.hibernate())
 		survival_buttons.hide()
 		mobility_buttons=HBoxContainer.new()
-		layout.add_child(mobility_buttons)
+		content.add_child(mobility_buttons)
 		stow_button=Button.new()
 		stow_button.text="Stow arms"
 		forward_button=Button.new()
@@ -175,7 +199,7 @@ func mount(eye: Node) -> void:
 		mobility_buttons.hide()
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(research_body)
+	content.add_child(research_body)
 	var sample_row := HBoxContainer.new()
 	research_body.add_child(sample_row)
 	var sample_title := Label.new()
@@ -188,7 +212,7 @@ func mount(eye: Node) -> void:
 	research_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	research_body.add_child(research_split)
 	question_picker = ItemList.new()
-	question_picker.custom_minimum_size.x = 280
+	question_picker.custom_minimum_size=Vector2(265,156)
 	question_picker.item_selected.connect(pick_question)
 	research_split.add_child(question_picker)
 	var research_right := VBoxContainer.new()
@@ -196,6 +220,7 @@ func mount(eye: Node) -> void:
 	research_split.add_child(research_right)
 	var info_scroll := ScrollContainer.new()
 	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	info_scroll.custom_minimum_size.y=156
 	research_right.add_child(info_scroll)
 	var info_box := VBoxContainer.new()
 	info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -242,17 +267,17 @@ func mount(eye: Node) -> void:
 	research_body.hide()
 	process_view = ProcessObservation.new()
 	process_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(process_view)
+	content.add_child(process_view)
 	process_view.mount()
 	process_view.hide()
 	hardware_view = HardwareView.new()
 	hardware_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(hardware_view)
+	content.add_child(hardware_view)
 	hardware_view.mount(host)
 	hardware_view.hide()
 	if host.integrated_awakening:
 		recovery = RecoveryPanel.new()
-		layout.add_child(recovery)
+		content.add_child(recovery)
 		recovery.mount(host)
 		recovery.hide()
 	menu.visibility_changed.connect(refresh_process_view)
@@ -344,6 +369,8 @@ func refresh(sample_energy: bool = false) -> void:
 func show_module(module: String) -> void:
 	if not module in MODULES and not (module == "Recovery" and recovery != null):
 		return
+	if active_module!=module and module_scroll!=null:
+		module_scroll.scroll_vertical=0
 	active_module = module
 	engineering_body.visible = module == "Engineering"
 	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
@@ -407,7 +434,56 @@ func refresh_survival_buttons() -> void:
 		pair[0].disabled = not enabled and p["depleted"]
 	sleep_button.disabled = p["hibernate"]
 
+# Advice follows observed state and never performs research, collection,
+# fabrication or motion automatically. The player can ignore it.
+func guidance_state() -> Dictionary:
+	if not host.ready_for_boot or host.sim==null:
+		return {"text":"Waiting for native computer initialization.","label":"Unavailable","module":"","enabled":false}
+	var p: Dictionary=host.survival_energy()
+	if p.is_empty():
+		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
+	if p["hibernate"]:
+		return {"text":"Circuits isolated. Recharge in Recovery, or restart CPU in Power.","label":"Power","module":"Power","enabled":true}
+	if host.sim.get_power_allocations()[2]<25.0:
+		return {"text":"Computation is isolated. Review CPU power before restoring the eye.","label":"Power","module":"Power","enabled":true}
+	if not host.eye_online:
+		return {"text":"No image. Restore optical power before attempting recovery.","label":"Restore eye","module":"eye","enabled":true}
+	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
+		return {"text":"Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true}
+	if recovery!=null and recovery.state=="blocked":
+		return {"text":"Acquisition interrupted. Read the native refusal and retry when ready.","label":"Recovery","module":"Recovery","enabled":true}
+	if host.sim.get_storage_used_kg()<=0.0:
+		return {"text":"An image. Investigate the nearby physical specimens.","label":"Recovery","module":"Recovery","enabled":true}
+	if not host.sim.get_phase_cycle().is_empty():
+		return {"text":"Experiment in progress. Observe or continue other available work.","label":"Observe","module":"Observe","enabled":true}
+	if p["critical"]:
+		return {"text":"Reserve is critical. Consider hibernation before more work.","label":"Power","module":"Power","enabled":true}
+	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
+
+func refresh_guidance() -> void:
+	if guidance==null or not host.integrated_awakening:
+		return
+	var g:=guidance_state()
+	guidance.text=g["text"]
+	guidance_button.text=g["label"]
+	guidance_button.disabled=not g["enabled"]
+
+func follow_guidance() -> void:
+	var g:=guidance_state()
+	if not g["enabled"]:
+		return
+	match g["module"]:
+		"eye":
+			if host.route_optical_power(true) and host.eye_online:
+				menu.hide()
+		"view":
+			menu.hide()
+		_:
+			show_module(g["module"])
+	refresh_guidance()
+
 func refresh_module() -> void:
+	refresh_guidance()
 	refresh_process_view()
 	refresh_survival_buttons()
 	if active_module == "Research":

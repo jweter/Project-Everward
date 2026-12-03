@@ -355,4 +355,4 @@ func _refresh() -> void:
 			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
-	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nO: energize optics   X: disconnect optics" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")
+	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")
