@@ -137,7 +137,7 @@ func present_tray(telemetry: Dictionary) -> void:
 	var progress: Variant = telemetry.get("work_fraction")
 	var energy: Variant = telemetry.get("input_j")
 	var stage := String(telemetry.get("state",""))
-	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation"]:
+	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC"]:
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
@@ -148,7 +148,10 @@ func present_tray(telemetry: Dictionary) -> void:
 	liquid.hide()
 	solid.hide()
 	blank.show()
-	blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
+	if telemetry.get("operation") == "electrical component":
+		blank.scale = Vector3(1.0,0.45,lerpf(1.0,0.23,float(progress)) if stage == "electrical forming" else 0.23)
+	else:
+		blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
 	blank.position.y = 0.44+0.11*blank.scale.y
 	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [telemetry["lot"],stage,100.0*progress,energy]
 	screen.show()
@@ -164,7 +167,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	if telemetry.is_empty():
 		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
 		return
-	if telemetry.get("operation") == "tray component":
+	if telemetry.get("operation") in ["tray component","electrical component"]:
 		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
@@ -216,7 +219,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	var residual := pow(maxf(0.0,1.0-f),1.0/3.0)
 	solid.scale = Vector3.ONE * residual
 	solid.position.y = 0.44 + 0.26*residual
-	blank.scale.y = maxf(0.001,1.0-f)
+	blank.scale = Vector3(1.0,maxf(0.001,1.0-f),1.0)
 	blank.position.y = 0.44 + 0.11*(1.0-f)
 	var retained_fraction := 1.0-separated/feed_mass if state != "aborted cooldown" else 1.0
 	liquid.scale.y = maxf(0.001,f*retained_fraction)

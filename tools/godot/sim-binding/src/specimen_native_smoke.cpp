@@ -360,6 +360,53 @@ int main() {
         for (auto& r : orphan_ref.probes[0].specimen_provenance) r.refinement_evidence.reset();
         assert(!refinement_reload.load_json(serialize_save_game(orphan_ref)));
         assert(refinement_reload.save_json()==refined_save);
+        SimCore electrical_component;
+        assert(electrical_component.load_json(refined_save));
+        assert(!electrical_component.run_research_question("lot-second","qualify_electrical").accepted);
+        assert(!electrical_component.add_specimen("fake-link",0,0,0,.06,campaign_link_lot("lot-second"),.1));
+        assert(electrical_component.seat_campaign_crusher("lot-second"));
+        assert(!electrical_component.run_research_question("lot-second","form_electrical").accepted);
+        assert(electrical_component.run_research_question("lot-second","qualify_electrical").accepted);
+        assert(electrical_component.advance_ticks(500000) && electrical_component.tray_job());
+        assert(electrical_component.save_json().empty() && !electrical_component.detach_tool(0));
+        assert(electrical_component.release_campaign_crusher());
+        assert(electrical_component.specimen_provenance("lot-second")->link_stages.empty());
+        assert(electrical_component.seat_campaign_crusher("lot-second"));
+        assert(electrical_component.run_research_question("lot-second","qualify_electrical").accepted);
+        assert(electrical_component.advance_ticks(500000) && electrical_component.allocate_power(2,0));
+        assert(electrical_component.advance_ticks(2000000));
+        assert(!electrical_component.tray_job() && electrical_component.specimen_provenance("lot-second")->link_stages.empty());
+        assert(electrical_component.allocate_power(2,25));
+        for(int stage=0;stage<3;++stage) {
+            assert(electrical_component.seat_campaign_crusher("lot-second"));
+            assert(electrical_component.run_research_question("lot-second",link_question[stage]).accepted);
+            assert(electrical_component.advance_ticks(10000000) && !electrical_component.tray_job());
+            const auto r=electrical_component.specimen_provenance("lot-second");
+            assert(r->link_stages.size()==static_cast<std::size_t>(stage+1));
+            assert(r->link_stages.back().energy_j==link_work_j[stage]);
+            assert(electrical_component.inventory_kg(campaign_refined_lot("lot-second"))==(stage==0?balance.retained_kg():0));
+            assert(electrical_component.inventory_kg(campaign_link_lot("lot-second"))==(stage==0?0:balance.retained_kg()));
+            assert(electrical_component.inventory_kg(campaign_residue_lot("lot-second"))==balance.reject_kg());
+            assert(std::abs(electrical_component.storage_used_kg()-.73)<1e-9);
+            const auto checkpoint=electrical_component.save_json();
+            assert(!checkpoint.empty() && electrical_component.load_json(checkpoint) && electrical_component.save_json()==checkpoint);
+        }
+        const auto lr=electrical_component.specimen_provenance("lot-second");
+        assert(link_kind(lr->link_stages[0].measurement)==1 && link_qc_pass(lr->link_stages[0].measurement,lr->link_stages[2].measurement));
+        assert(electrical_component.seat_campaign_crusher("lot-second"));
+        assert(!electrical_component.run_research_question("lot-second","qualify_tray").accepted);
+        assert(!electrical_component.run_research_question("lot-second","inspect_electrical").accepted);
+        assert(electrical_component.release_campaign_crusher());
+        const auto link_save=electrical_component.save_json();
+        auto bad_link=deserialize_save_game(link_save);
+        for(auto& r:bad_link.probes[0].specimen_provenance) if(!r.link_stages.empty()) r.link_stages[2].measurement=99;
+        assert(!electrical_component.load_json(serialize_save_game(bad_link)) && electrical_component.save_json()==link_save);
+        auto orphan_link=deserialize_save_game(link_save);
+        for(auto& r:orphan_link.probes[0].specimen_provenance) r.link_stages.clear();
+        assert(!electrical_component.load_json(serialize_save_game(orphan_link)) && electrical_component.save_json()==link_save);
+        electrical_component.enable_fix_it(true);
+        assert(electrical_component.advance_ticks(30000000));
+        assert(electrical_component.inventory_kg(campaign_link_lot("lot-second"))==balance.retained_kg());
         SimCore component;
         assert(component.load_json(refined_save));
         const auto capacity = component.storage_capacity_kg();
@@ -664,7 +711,7 @@ int main() {
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
     // Real acquisition/refinement paths for a failed proof and a failed dimensional QC.
-    for (const std::string source : {"tray-candidate-31","tray-candidate-4"}) {
+    for (const std::string source : {"tray-candidate-31","tray-candidate-4","electrical-candidate-0","electrical-candidate-3","electrical-candidate-8"}) {
         SimCore candidate;
         assert(candidate.toggle_arm(0) && candidate.advance_ticks(5000000));
         const auto wrist=candidate.arm_points(0).at(2);
@@ -686,6 +733,33 @@ int main() {
             assert(candidate.seat_campaign_crusher("reject-candidate"));
             assert(candidate.run_research_question("reject-candidate",op).accepted);
             assert(candidate.advance_ticks(300000000));
+        }
+        if (source.starts_with("electrical-candidate")) {
+            const auto mass=candidate.inventory_kg(campaign_refined_lot("reject-candidate"));
+            assert(candidate.seat_campaign_crusher("reject-candidate"));
+            assert(candidate.run_research_question("reject-candidate","qualify_electrical").accepted);
+            assert(candidate.advance_ticks(2000000));
+            const auto resistance=candidate.specimen_provenance("reject-candidate")->link_stages[0].measurement;
+            if(source=="electrical-candidate-0") {
+                assert(link_kind(resistance)==0);
+                assert(candidate.seat_campaign_crusher("reject-candidate"));
+                assert(!candidate.run_research_question("reject-candidate","form_electrical").accepted);
+                assert(candidate.release_campaign_crusher());
+                assert(candidate.inventory_kg(campaign_refined_lot("reject-candidate"))==mass);
+            } else {
+                assert(link_kind(resistance)==2);
+                for(const auto* op:{"form_electrical","inspect_electrical"}) {
+                    assert(candidate.seat_campaign_crusher("reject-candidate"));
+                    assert(candidate.run_research_question("reject-candidate",op).accepted);
+                    assert(candidate.advance_ticks(10000000));
+                }
+                const auto qc=candidate.specimen_provenance("reject-candidate")->link_stages[2].measurement;
+                assert(link_qc_pass(resistance,qc)==(source=="electrical-candidate-3"));
+                assert(candidate.inventory_kg(campaign_link_lot("reject-candidate"))==mass);
+            }
+            const auto checkpoint=candidate.save_json();
+            assert(!checkpoint.empty() && candidate.load_json(checkpoint) && candidate.save_json()==checkpoint);
+            continue;
         }
         const auto capacity=candidate.storage_capacity_kg();
         assert(candidate.seat_campaign_crusher("reject-candidate"));
@@ -714,5 +788,5 @@ int main() {
         const auto rejected_save=candidate.save_json();
         assert(!rejected_save.empty() && candidate.load_json(rejected_save) && candidate.save_json()==rejected_save);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass");
 }
