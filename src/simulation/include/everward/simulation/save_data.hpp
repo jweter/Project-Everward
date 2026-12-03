@@ -97,9 +97,17 @@ struct SpecimenProvenance {
     int mechanical_model_version{};
     struct CrushTrial { std::int64_t tick{}; double force_n{}; bool fractured{}; };
     std::vector<CrushTrial> crush_trials;
+    std::optional<std::int64_t> electrical_tick;
+    std::optional<double> electrical_resistance_ohm;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
+// Provisional fictional two-terminal response, not bulk material conductivity.
+inline double campaign_resistance_v1(const std::string& source) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : std::string("electrical-v1:") + source) { h ^= c; h *= 16777619u; }
+    return h % 2u == 0 ? 10.0 + static_cast<double>(h % 91u) : 100000.0 + static_cast<double>(h % 900001u);
+}
 inline double campaign_fracture_threshold_v1(const std::string& source) {
     // Stable across platforms and reloads; unsigned arithmetic is intentional.
     std::uint32_t h = 2166136261u;
@@ -991,6 +999,8 @@ namespace detail {
                 }
                 e.set("crush_trials",std::move(trials));
             }
+            if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
+            if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1147,6 +1157,16 @@ namespace detail {
                 for (const auto& d : data.world_deposits)
                     if (d.material_id == fragment) throw std::runtime_error("fragment lot collides with deposit");
             } else if (e.find("crush_trials")) throw std::runtime_error("mechanical evidence without model");
+            if (const auto* t = e.find("electrical_tick")) r.electrical_tick = detail::int64_from_json(*t);
+            if (const auto* v = e.find("electrical_resistance_ohm")) r.electrical_resistance_ohm = v->as_double();
+            if (r.electrical_tick.has_value() != r.electrical_resistance_ohm.has_value() ||
+                (r.electrical_tick && (r.mechanical_model_version != 1 || !r.optical_inspection_tick ||
+                    *r.electrical_tick < *r.optical_inspection_tick ||
+                    *r.electrical_resistance_ohm != campaign_resistance_v1(r.source_body_id))))
+                throw std::runtime_error("invalid electrical evidence");
+            for (const auto& trial : r.crush_trials)
+                if (trial.fractured && r.electrical_tick && *r.electrical_tick > trial.tick)
+                    throw std::runtime_error("electrical evidence after fracture");
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1254,6 +1274,7 @@ namespace detail {
             if (r.delivery_tick > save.simulation_tick ||
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
                 throw std::runtime_error("future specimen receipt or observation");
+            if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             for (const auto& t : r.crush_trials)
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
         }

@@ -1087,7 +1087,17 @@ public:
             if (!it->second.source_radius_m)
                 return {{"inspect","What does it look like?",ResearchQuestionState::Blocked,PrimitiveTest::Inspect,
                     "Legacy receipt lacks source geometry; acquire a new specimen.",std::nullopt}};
-            return material_research_questions(lot,research_lab_,runtime_,rig_,campaign_equipment(lot));
+            const auto equipment = campaign_equipment(lot);
+            auto questions = material_research_questions(lot,research_lab_,runtime_,rig_,equipment);
+            const auto& r = it->second;
+            const auto blocked = research_lab_.blocker(lot,PrimitiveTest::Electrical,runtime_,rig_,equipment);
+            questions.push_back({"electrical","Does it conduct electricity?",
+                r.electrical_tick ? ResearchQuestionState::Investigated :
+                !r.mechanical_model_version ? ResearchQuestionState::FutureInstrument :
+                blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
+                PrimitiveTest::Electrical,r.electrical_tick ? PrimitiveMaterialLab::electrical_detail() :
+                blocked.empty() ? "Measure two-terminal resistance at 1 V." : blocked,std::nullopt});
+            return questions;
         } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
     }
@@ -1107,6 +1117,10 @@ public:
                           r.optical_inspection_tick = result.observation->tick;
                           r.optical_inspected_mass_kg = result.observation->sample_kg;
                           campaign_optical_lot_.clear();
+                          } else if (result.observation->test == PrimitiveTest::Electrical) {
+                              r.electrical_tick = result.observation->tick;
+                              r.electrical_resistance_ohm = result.observation->measured_resistance_ohm;
+                              release_campaign_crusher();
                         } else {
                             const bool fractured = result.observation->outcome == PrimitiveOutcome::Fractured;
                             r.crush_trials.push_back({result.observation->tick,*result.observation->applied_force_n,fractured});
@@ -1356,6 +1370,10 @@ private:
                     observations.push_back({r.lot_id,PrimitiveTest::Inspect,PrimitiveOutcome::Observed,
                         *r.optical_inspection_tick,*r.optical_inspected_mass_kg,
                         PrimitiveMaterialLab::inspect_energy_j,std::nullopt,profile.appearance+"; composition unknown",r.lot_id});
+                if (r.electrical_tick)
+                    observations.push_back({r.lot_id,PrimitiveTest::Electrical,PrimitiveOutcome::Observed,
+                        *r.electrical_tick,r.collected_mass_kg,PrimitiveMaterialLab::electrical_energy_j,std::nullopt,
+                        PrimitiveMaterialLab::electrical_detail(),r.lot_id,r.electrical_resistance_ohm});
                 for (const auto& t : r.crush_trials)
                     observations.push_back({r.lot_id,PrimitiveTest::Crush,
                         t.fractured ? PrimitiveOutcome::Fractured : PrimitiveOutcome::NoFracture,
@@ -1822,11 +1840,12 @@ private:
         const bool mechanical = r.mechanical_model_version == 1;
         return {r.lot_id,mechanical ? campaign_fragment_lot(r.lot_id) : "",
             "Native spherical geometry proxy: diameter " + std::to_string(2.0 * r.source_radius_m.value()) + " m",
-            mechanical ? campaign_fracture_threshold_v1(r.source_body_id) : 0.0,mechanical};
+            mechanical ? campaign_fracture_threshold_v1(r.source_body_id) : 0.0,mechanical,
+            mechanical ? std::optional<double>(campaign_resistance_v1(r.source_body_id)) : std::nullopt};
     }
     [[nodiscard]] PrimitiveTestEquipment campaign_equipment(const std::string& lot) const {
         const bool seated = campaign_crusher_lot_ == lot && can_seat_campaign_crusher(lot);
-        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0};
+        return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0,seated && campaign_crusher_step_ == 0};
     }
     std::map<std::string,SpecimenProvenance> specimen_receipts_;
     std::optional<SpecimenProvenance> pending_specimen_receipt_;

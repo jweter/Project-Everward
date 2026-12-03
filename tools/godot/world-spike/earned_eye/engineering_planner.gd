@@ -46,6 +46,11 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 			why = "%s did not fracture at %.0f N under the tested conditions. Test a higher load before choosing a processing method." % [lot, negative]
 			requirements = "Secured intact specimen, working port tool, higher calibrated load, computation and stored energy."
 			score = 65
+	elif record.has("optical_observation") and not record.has("resistance_ohm") and questions.any(func(q): return q.get("id") == "electrical" and q.get("state") in ["ready","blocked"]):
+		question_id = "electrical"
+		title = "Investigate electrical response"
+		why = "%s has optical evidence but no electrical measurement. Screen resistance before destructive processing." % lot
+		requirements = "Intact specimen, zero-load fixture contacts, computation and stored energy. No bulk conductivity or wiring qualification."
 	elif record.has("optical_observation"):
 		question_id = "crush"
 		title = "Investigate mechanical processing"

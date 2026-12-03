@@ -22,9 +22,10 @@ struct PrimitiveSampleProfile {
     std::string appearance;
     double fracture_force_n{};
     bool crush_supported{true};
+    std::optional<double> electrical_resistance_ohm;
 };
 
-enum class PrimitiveTest { Inspect, Crush };
+enum class PrimitiveTest { Inspect, Crush, Electrical };
 enum class PrimitiveOutcome { Observed, Fractured, NoFracture };
 
 // Trusted hardware/placement readback, not player-provided parameters.
@@ -34,6 +35,7 @@ struct PrimitiveTestEquipment {
     bool visible_in_optics{};
     bool secured_in_crusher{};
     double crusher_force_n{};
+    bool electrical_contacts_engaged{};
 };
 
 struct PrimitiveObservation {
@@ -46,6 +48,7 @@ struct PrimitiveObservation {
     std::optional<double> applied_force_n;
     std::string detail;
     std::string resulting_lot_id;
+    std::optional<double> measured_resistance_ohm;
 };
 
 struct PrimitiveTestResult {
@@ -63,6 +66,7 @@ struct ScientificKnowledge {
     std::optional<std::string> fragment_lot_id;
     std::size_t observation_count{};
     double experiment_energy_j{};
+    std::optional<double> measured_resistance_ohm;
 };
 
 class PrimitiveMaterialLab {
@@ -70,11 +74,15 @@ public:
     // Provisional gameplay tuning, not experimentally calibrated power costs.
     static constexpr double inspect_energy_j = 10.0;
     static constexpr double crush_energy_j = 100.0;
+    static constexpr double electrical_energy_j = 5.0;
+    static constexpr double electrical_test_voltage_v = 1.0;
     static constexpr double minimum_cpu_w = 25.0;
+    static std::string electrical_detail() { return "Two-terminal resistance at 1 V; contact and geometry effects included; bulk conductivity and composition unknown"; }
     static constexpr double minimum_optics_w = 50.0;
 
     void register_sample(PrimitiveSampleProfile profile) {
-        if (profile.lot_id.empty() || profile.appearance.empty() ||
+        if ((profile.electrical_resistance_ohm && (!std::isfinite(*profile.electrical_resistance_ohm) || *profile.electrical_resistance_ohm < 10.0)) ||
+            profile.lot_id.empty() || profile.appearance.empty() ||
             (profile.crush_supported && (profile.fragments_lot_id.empty() ||
             profile.lot_id == profile.fragments_lot_id ||
             !std::isfinite(profile.fracture_force_n) || profile.fracture_force_n <= 0.0)) ||
@@ -101,7 +109,8 @@ public:
             if (o.lot_id != lot) continue;
             ++out.observation_count;
             out.experiment_energy_j += o.energy_used_j;
-            if (o.outcome == PrimitiveOutcome::Observed) out.optical_observation = o.detail;
+            if (o.test == PrimitiveTest::Inspect && o.outcome == PrimitiveOutcome::Observed) out.optical_observation = o.detail;
+            if (o.test == PrimitiveTest::Electrical) out.measured_resistance_ohm = o.measured_resistance_ohm;
             if (o.outcome == PrimitiveOutcome::NoFracture && o.applied_force_n &&
                 (!out.no_fracture_at_n || *o.applied_force_n > *out.no_fracture_at_n))
                 out.no_fracture_at_n = o.applied_force_n;
@@ -117,7 +126,7 @@ public:
     // energy independently. Never replay an experiment to reconstruct a log.
     void restore_observations(std::vector<PrimitiveObservation> journal, std::int64_t now) {
         std::map<std::string, double> mass_by_lot, strongest_negative;
-        std::map<std::string, bool> inspected, fractured;
+        std::map<std::string, bool> inspected, fractured, electrical;
         std::int64_t previous = 0;
         for (const auto& o : journal) {
             const auto found = profiles_.find(o.lot_id);
@@ -129,6 +138,7 @@ public:
             if (!inserted && it->second != o.sample_kg)
                 throw std::invalid_argument("inconsistent specimen mass");
             previous = o.tick;
+            if (o.test != PrimitiveTest::Electrical && o.measured_resistance_ohm) throw std::invalid_argument("unexpected electrical evidence");
             if (o.test == PrimitiveTest::Inspect) {
                 if (inspected[o.lot_id] || o.outcome != PrimitiveOutcome::Observed ||
                     o.applied_force_n || o.energy_used_j != inspect_energy_j ||
@@ -136,6 +146,13 @@ public:
                     o.detail != p.appearance + "; composition unknown")
                     throw std::invalid_argument("invalid optical observation");
                 inspected[o.lot_id] = true;
+            } else if (o.test == PrimitiveTest::Electrical) {
+                if (!inspected[o.lot_id] || electrical[o.lot_id] || !p.electrical_resistance_ohm ||
+                    o.measured_resistance_ohm != p.electrical_resistance_ohm || o.applied_force_n ||
+                    o.outcome != PrimitiveOutcome::Observed || o.energy_used_j != electrical_energy_j ||
+                    o.resulting_lot_id != o.lot_id || o.detail != electrical_detail())
+                    throw std::invalid_argument("invalid electrical observation");
+                electrical[o.lot_id] = true;
             } else if (o.test == PrimitiveTest::Crush) {
                 if (!p.crush_supported || !o.applied_force_n || !std::isfinite(*o.applied_force_n) ||
                     *o.applied_force_n <= strongest_negative[o.lot_id] ||
@@ -160,7 +177,7 @@ public:
     [[nodiscard]] std::string blocker(const std::string& lot_id, PrimitiveTest test,
         const DamageAwareProbeRuntime& runtime, const ManipulatorRig& rig,
         const PrimitiveTestEquipment& equipment) const {
-        if (test != PrimitiveTest::Inspect && test != PrimitiveTest::Crush)
+        if (test != PrimitiveTest::Inspect && test != PrimitiveTest::Crush && test != PrimitiveTest::Electrical)
             return "unknown experiment";
         const auto found = profiles_.find(lot_id);
         if (found == profiles_.end()) return "unknown sample";
@@ -173,12 +190,23 @@ public:
         if (!state.computation_operational ||
             state.power_allocated_computation_w < minimum_cpu_w)
             return "computation unavailable";
-        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : crush_energy_j;
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : crush_energy_j;
         if (state.stored_energy_j < energy) return "insufficient stored energy";
         if (test == PrimitiveTest::Inspect) {
             if (!equipment.visible_in_optics || !state.sensors_operational ||
                 state.power_allocated_sensors_w < minimum_optics_w)
                 return "powered optics and sample visibility required";
+        } else if (test == PrimitiveTest::Electrical) {
+            if (!found->second.electrical_resistance_ohm) return "electrical response not modeled";
+            bool inspected = false;
+            for (const auto& o : observations_) if (o.lot_id == lot_id) {
+                if (o.test == PrimitiveTest::Electrical) return "electrical observation already recorded";
+                if (o.test == PrimitiveTest::Inspect) inspected = true;
+            }
+            if (!inspected) return "optical characterization required";
+            const auto& arm = rig.arm(ManipulatorArmId::Port);
+            if (!equipment.electrical_contacts_engaged || !arm.is_deployed || arm.is_deploying || arm.is_stowing || !arm.tool_attached)
+                return "seat intact specimen at zero load for electrical contacts";
         } else {
             const auto& arm = rig.arm(ManipulatorArmId::Port);
             if (!equipment.secured_in_crusher || !arm.is_deployed || arm.is_deploying ||
@@ -201,7 +229,7 @@ public:
         const auto& profile = profiles_.at(lot_id);
         const auto& state = runtime.snapshot();
         const double mass = state.material_inventory_kg.at(lot_id);
-        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : crush_energy_j;
+        const double energy = test == PrimitiveTest::Inspect ? inspect_energy_j : test == PrimitiveTest::Electrical ? electrical_energy_j : crush_energy_j;
         PrimitiveObservation observation;
         observation.lot_id = lot_id;
         observation.test = test;
@@ -212,6 +240,10 @@ public:
         if (test == PrimitiveTest::Inspect) {
             observation.outcome = PrimitiveOutcome::Observed;
             observation.detail = profile.appearance + "; composition unknown";
+        } else if (test == PrimitiveTest::Electrical) {
+            observation.outcome = PrimitiveOutcome::Observed;
+            observation.measured_resistance_ohm = profile.electrical_resistance_ohm;
+            observation.detail = electrical_detail();
         } else {
             observation.applied_force_n = equipment.crusher_force_n;
             if (equipment.crusher_force_n >= profile.fracture_force_n) {

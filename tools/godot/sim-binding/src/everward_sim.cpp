@@ -147,13 +147,14 @@ static Dictionary research_observation(const everward::simulation::PrimitiveObse
     Dictionary d;
     d["lot"] = String(o.lot_id.c_str());
     d["resulting_lot"] = String(o.resulting_lot_id.c_str());
-    d["test"] = o.test == everward::simulation::PrimitiveTest::Inspect ? "inspect" : "crush";
+    d["test"] = o.test == everward::simulation::PrimitiveTest::Inspect ? "inspect" : o.test == everward::simulation::PrimitiveTest::Electrical ? "electrical" : "crush";
     d["outcome"] = o.outcome == everward::simulation::PrimitiveOutcome::Observed ? "observed" :
         o.outcome == everward::simulation::PrimitiveOutcome::Fractured ? "fractured" : "no fracture";
     d["tick"] = o.tick;
     d["mass_kg"] = o.sample_kg;
     d["energy_j"] = o.energy_used_j;
     if (o.applied_force_n) d["force_n"] = *o.applied_force_n;
+    if (o.measured_resistance_ohm) { d["resistance_ohm"] = *o.measured_resistance_ohm; d["test_voltage_v"] = 1.0; d["current_a"] = 1.0 / *o.measured_resistance_ohm; }
     d["detail"] = String(o.detail.c_str());
     return d;
 }
@@ -196,6 +197,7 @@ Array EverwardSim::get_research_knowledge() const {
         d["experiment_energy_j"] = k.experiment_energy_j;
         d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);
         if (k.optical_observation) d["optical_observation"] = String(k.optical_observation->c_str());
+        if (k.measured_resistance_ohm) { d["resistance_ohm"] = *k.measured_resistance_ohm; d["test_voltage_v"] = 1.0; d["current_a"] = 1.0 / *k.measured_resistance_ohm; }
         if (k.no_fracture_at_n) d["no_fracture_at_n"] = *k.no_fracture_at_n;
         if (k.fracture_at_n) d["fracture_at_n"] = *k.fracture_at_n;
         if (k.fragment_lot_id) {
