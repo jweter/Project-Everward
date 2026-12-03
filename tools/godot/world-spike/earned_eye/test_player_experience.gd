@@ -21,11 +21,26 @@ func run() -> void:
 	var r=t.recovery
 	check(eye.ready_for_boot and t.menu.visible and not eye.eye_online,"blind opening")
 	check(t.guidance_button.text=="Restore eye","clear first action")
+	var cues=eye.interface_cues
+	check(cues!=null and not cues.enabled and cues.played_count==0,"silent initial opening")
+	for cue in cues.cues.values():
+		check(cue is AudioStreamWAV and cue.data.size()>0 and cue.get_length()<0.3,"bounded synthesized UI tone")
 	var initial_energy: float=eye.sim.get_stored_energy_j()
 	t.guidance_button.pressed.emit()
 	check(eye.eye_online and not t.menu.visible and eye.image.visible,"explicit first eye reveals world, not opaque menu")
 	check(eye.sim.get_stored_energy_j()==initial_energy and eye.sim.get_storage_used_kg()==0,"no manufactured reward")
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
+	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
+	eye._refresh()
+	eye._refresh()
+	check(cues.event_count==1,"no repeated cue on refresh")
+	var mute_key:=InputEventKey.new()
+	mute_key.keycode=KEY_M
+	mute_key.pressed=true
+	Input.parse_input_event(mute_key)
+	await settle()
+	check(cues.enabled and eye.status.text.contains("UI TONES ON"),"explicit opt-in UI tones")
+	check(eye.sim.get_stored_energy_j()==initial_energy,"tone preference does not consume or grant native energy")
 	var tab:=InputEventKey.new()
 	tab.keycode=KEY_TAB
 	tab.pressed=true
@@ -120,6 +135,15 @@ func run() -> void:
 	check(saw_delivery_feedback,"eye HUD reports real carrying state")
 	eye._refresh()
 	check(eye.status.text.contains("Specimen recovered"),"eye HUD reports real intake")
+	check(cues.last_event=="intake" and cues.played_count==2 and cues.event_count==3,"grasp and intake one-shot cues")
+	var count: int=cues.played_count
+	eye._refresh()
+	check(cues.played_count==count,"no duplicate intake cue")
+	Input.parse_input_event(mute_key)
+	await settle()
+	check(not cues.enabled and not cues.player.playing,"mute stops UI cue")
+	var light: float=clampf(float(eye.survival_energy()["irradiance_w_m2"])/1000.0,0.0,1.0)
+	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light)),"background follows native illumination")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty(),"native stationary checkpoint")
 	eye.native_arm.sync(eye.sim,true)
@@ -143,7 +167,10 @@ func run() -> void:
 	t.refresh()
 	check(t.guidance_button.text=="Power" and not eye.eye_online,"hibernate explains recovery")
 	check(not eye.native_arm.visible,"optical isolation hides arm reconstruction")
+	check(not cues.player.playing,"optical loss silences feedback")
 	check(not eye.set_work_view(false) and eye.work_view,"offline view switch refused")
 	eye.queue_free()
+	await create_timer(0.5).timeout
+	await settle()
 	print("PLAYER_EXPERIENCE_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)

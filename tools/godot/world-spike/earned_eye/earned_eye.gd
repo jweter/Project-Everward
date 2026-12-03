@@ -20,6 +20,8 @@ var status: Label
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
+const InterfaceCues=preload("res://earned_eye/interface_cues.gd")
+var interface_cues: Node
 var camera: Camera3D
 var wreck_model: Node3D
 var specimen_markers: Dictionary = {}
@@ -41,6 +43,9 @@ func _ready() -> void:
 	# Build the opaque interface before importing geometry or starting simulation.
 	_build_interface()
 	_mount_terminal()
+	if integrated_awakening and not research_demo:
+		interface_cues=InterfaceCues.new()
+		add_child(interface_cues)
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -342,6 +347,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			route_optical_power(false)
 		elif event.keycode == KEY_V and not terminal.menu.visible:
 			set_work_view(not work_view)
+		elif event.keycode == KEY_M and interface_cues!=null:
+			interface_cues.set_enabled(not interface_cues.enabled)
+			_refresh()
 		elif event.keycode == KEY_H:
 			hibernate()
 		elif event.keycode == KEY_C:
@@ -389,6 +397,9 @@ func _refresh() -> void:
 			world_sun.light_energy = 1.2*light_fraction
 		if world_environment != null:
 			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
+			if integrated_awakening and not research_demo:
+				# Presentation only: no inferred atmosphere, stars or new sensor data.
+				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
@@ -410,4 +421,9 @@ func _refresh() -> void:
 			action_feedback="Recovery: carrying specimen to intake."
 		elif recovery.state=="complete":
 			action_feedback="Specimen recovered. Open Research to investigate."
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "")
+	if interface_cues!=null:
+		var route=terminal.recovery
+		var holding: bool=eye_online and not sim.get_held_specimen(0).is_empty()
+		interface_cues.observe(eye_online,route.state,holding)
+		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   M: UI tones" if interface_cues!=null else "")
