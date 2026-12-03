@@ -351,7 +351,7 @@
           "runtime_requirements": [],
           "verification": [
             "https://github.com/jweter/Project-Everward/pull/393 merged 2026-11-11 as 8e8d0fcfa809939a5bac96b8d0d70968d259ede9 (6/6 required checks passed, including 'Canonical preflight', at the exact head; merged by repository owner).",
-            "Acceptance 1 (compiled-out damage hook, reused code path, no new rule): unreal/Source/Everward/ProbeSimulationAdapter.h/.cpp add TestOnlySetSubsystemIntegrity() guarded by #if WITH_DEV_AUTOMATION_TESTS, calling the existing DamageAwareProbeRuntime::set_subsystem_integrity() in src/simulation/include/everward/simulation/impact_damage.hpp — the same setter self_repair.hpp and fix_it.hpp already use for Fix_It's repair path. No new damage/repair model is added.",
+            "Acceptance 1 (compiled-out damage hook, reused code path, no new rule): unreal/Source/Everward/ProbeSimulationAdapter.h/.cpp add TestOnlySetSubsystemIntegrity() guarded by #if WITH_DEV_AUTOMATION_TESTS, calling the existing DamageAwareProbeRuntime::set_subsystem_integrity() in src/simulation/include/everward/simulation/impact_damage.hpp â€” the same setter self_repair.hpp and fix_it.hpp already use for Fix_It's repair path. No new damage/repair model is added.",
             "Acceptance 2 (named native test and exact sequence): unreal/Source/Everward/Tests/EverwardG03NativeTests.cpp adds Everward.G03.Native.RestorationObjectiveCycleCompletes, asserting trigger->Active, damage->latch set and still Active, repair->Completed with CompletedCycles==1 (stays 1 on further ticks), then next trigger->fresh Active with the latch cleared and the count kept. Pinned by tools/test_unreal_native_g03_contract.py::test_five_native_unreal_automation_tests_are_registered.",
             "Acceptance 3 (portable ctest unaffected): PR #393 touched no src/simulation files. Re-verified at this head: `ctest --test-dir build/simulation -R objective_cycle` -> 'everward_objective_cycle_tests ... Passed, 100% tests passed, 0 tests failed out of 1'.",
             "Acceptance 4 (evidence doc PENDING marker): docs/FIRST_PLAYABLE_LOOP_EVIDENCE.md step 9 row records the RestorationObjectiveCycleCompletes scenario and states 'Unreal compile and native run PENDING'; in-editor play remains PENDING.",
@@ -577,7 +577,7 @@
         },
         {
           "id": "first-loop-playtest-summary-verdict-wiring",
-          "state": "PLANNED",
+          "state": "VERIFIED_COMPLETE",
           "capability_level": 3,
           "depends_on": [
             "first-loop-playtest-verdict-rollup",
@@ -609,11 +609,11 @@
             "offline"
           ],
           "runtime_requirements": [],
-          "verification": []
+          "verification": ["https://github.com/jweter/Project-Everward/pull/417 merged (capable-builder pull request)"]
         },
         {
           "id": "first-loop-playtest-ordered-event-check",
-          "state": "PLANNED",
+          "state": "VERIFIED_COMPLETE",
           "capability_level": 1,
           "depends_on": [],
           "objective": "Return the first entry of required with no later matching position in observed than the previous match, or None if every entry matches an increasing position. Matching is exact and case-sensitive. An empty required list returns None. An empty observed list with a non-empty required list returns required[0]. Duplicate required entries each need a distinct, later observed position. Verifies a first-loop playtest's recorded event order.",
@@ -646,7 +646,7 @@
             {"call": "find_missing_ordered_event([\"a\", \"b\", \"c\"], [\"a\", \"c\"])", "expected": null, "why": "Both required entries appear in observed at increasing positions, so nothing is missing."},
             {"call": "find_missing_ordered_event([\"a\", \"b\"], [\"b\", \"a\"])", "expected": "a", "why": "After matching 'b' at position 1, 'a' only occurs earlier at position 0, which is not strictly later, so 'a' is reported missing."}
           ],
-          "verification": []
+          "verification": ["https://github.com/jweter/Project-Everward/pull/421 merged (capable-builder pull request)"]
         },
         {
           "id": "first-loop-playtest-classification-tally",
@@ -687,7 +687,7 @@
         },
         {
           "id": "first-loop-playtest-monotonic-elapsed-seconds-check",
-          "state": "PLANNED",
+          "state": "VERIFIED_COMPLETE",
           "capability_level": 1,
           "depends_on": [],
           "objective": "Return the index of the first element less than the element immediately before it in a list of elapsed-second numbers, or None if every element is greater than or equal to the one before it. An empty list or a single-element list returns None. Equal consecutive values are not a violation; non-decreasing order is required, not strictly increasing. Comparison uses native numeric ordering. Supports verifying that a recorded first-loop playtest's event timeline never goes backward.",
@@ -720,7 +720,7 @@
             {"call": "find_first_nonmonotonic_elapsed_seconds([0.0, 1.5, 1.5, 3.0])", "expected": null, "why": "Equal consecutive values are non-decreasing, not a violation, so nothing is flagged."},
             {"call": "find_first_nonmonotonic_elapsed_seconds([0.0, 2.0, 1.0, 5.0])", "expected": 2, "why": "Index 2 holds 1.0, which is less than the preceding 2.0, making it the first violation."}
           ],
-          "verification": []
+          "verification": ["https://github.com/jweter/Project-Everward/pull/423 merged as f92b1a5a35a5"]
         }
       ]
     }
