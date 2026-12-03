@@ -8,6 +8,7 @@ const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
 const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
+@export var integrated_awakening := false
 var terminal: CanvasLayer
 var sim: Object
 var feed: SubViewport
@@ -56,7 +57,13 @@ func _ready() -> void:
 		_refresh()
 		return
 	ready_for_boot = _build_world()
-	if not ready_for_boot:
+	if ready_for_boot and integrated_awakening and not research_demo:
+		ready_for_boot = terminal.recovery.seed_world()
+		if not ready_for_boot:
+			last_command = "Native opening specimen registration refused."
+		else:
+			last_command = "Restore optics through Engineering or O; then open Recovery."
+	elif not ready_for_boot:
 		last_command = "Optical housing or camera unavailable. Boot refused."
 	_refresh()
 	terminal.refresh()
@@ -186,6 +193,8 @@ func step(delta: float) -> void:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 	_refresh()
+	if integrated_awakening and not research_demo and terminal.recovery != null:
+		terminal.recovery.advance_route()
 
 func route_optical_power(enable: bool) -> bool:
 	if not ready_for_boot or sim == null:

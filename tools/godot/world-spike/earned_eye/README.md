@@ -25,3 +25,21 @@ godot --path tools/godot/world-spike res://earned_eye/earned_eye.tscn -- --resea
 This explicit bench seeds two opaque lots (0.5 kg and 0.75 kg), a ready port tool and synthetic sample placement/1000 N applied load. It does not represent earned gameplay hardware or real camera-to-sample contact. Fix_It automatic repair is disabled in the bench so it does not consume the test samples. Optics initially have no power; use the existing optical power test before inspection. One lot fractures, one resists, and the UI updates questions and displays actual native energy debits and mass conversion. The bench cannot export or import a campaign save; reset clears its journal and inventory. Normal startup never calls the bench initialization API. Journal persistence, thermal experiments, calibrated force, physical acquisition and production gameplay integration remain outstanding.
 
 Validation on Azathoth: rebuilt the extension from current C++ sources with MSVC C++20 against the existing compatible godot-cpp static library; Godot 4.7.2 headless RESEARCH_TERMINAL_PASS checks=33, existing engineering terminal=49, earned eye=24, awakening guide=43, stage08 wreck import=43; all exit 0. SCons attempted a full dependency rebuild; stopped only that spawned build and used direct compile/link. DLL SHA256 F9AE1D8CB02A7371E25ABC4ABF95F11E7367575569AF10DE3F2863D1719ADCA2. Rendered layout and human playtest not verified.
+
+## Genesis IV - Slice 1: integrated first recovery
+
+Launch the new opt-in scene (the existing diagnostic scene and default world-spike entry point are unchanged):
+
+```sh
+godot --path tools/godot/world-spike res://earned_eye/awakening.tscn
+```
+
+The opening starts blind with empty inventory and one fixed, physically registered 0.42 kg local specimen at an authored reachable port-arm pose. Restore optics through Engineering or O, open Recovery, and explicitly request acquisition. The route follower deploys the surviving port arm, requests native target selection and collision-aware planning, submits one native waypoint at a time and waits for convergence, grasps, replans while carrying and delivers through the native intake. It never advances time independently or credits inventory. Pausing or losing optics prevents issuing subsequent commands; a previously issued native motion can finish. Blocked routes can be retried without spawning replacement material. A 15-second nonconverging waypoint timeout preserves native state. Closing the terminal does not stop a player-authorized acquisition. Open Research after the physical intake receipt appears; stage and inspect, fit the processing tool in Recovery, seat the lot and perform electrical screening. The journal and completed native save are authoritative. There is no new save-file UI; active-route persistence and cancellation/withdrawal UX remain open.
+
+This is a scoped integration step, not the complete two-hour opening or a procedural scan/ore world. The fixed native target is a crash-site proxy, not a visible aligned world mesh; the Recovery tab is diagnostic telemetry, not a camera image of the arm. The existing 75 W baseline and legacy hardware fixture are unchanged. No propulsion or additional perception capabilities are granted. The developer research bench and ordinary first-eye scene remain separate.
+
+Local verification: rebuilt native GDExtension against merged main, native specimen transport/processing regression and MAPS smoke passed; headless `test_awakening.gd` 30/30, research 432/432, engineering 58/58, earned eye 24/24. The existing engineering test's obsolete chemistry label was updated to match the current dependency graph. No visual pixel capture, performance measurement, human playtest, battery integration or G3-G5 acceptance is claimed.
+
+```sh
+godot --headless --path tools/godot/world-spike --script res://earned_eye/test_awakening.gd
+```
