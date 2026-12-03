@@ -1,0 +1,14 @@
+# Genesis IV, Slice 14 — First-eye player experience (first increment)
+
+Owner direction, December 3, 2026: continue with great care; the player experience may be the most important part. Treat the opening as a lived experience, not a checklist of subsystem tests. Preserve player agency, earned knowledge, native resource accounting and the damaged first-eye fiction.
+
+## Reproduced usability defect
+On the actual Godot 4.7.2 opening scene at its default 960×540 viewport, Recovery's panel measured 924×708 and Research's 924×620. The player could not see the tool, research or recharge buttons below the window, and there was no containing scroll. A test-only layout probe reproduced this before code changes.
+
+## Implemented improvement
+Pinned onboard header, module navigation and contextual Fix_It guidance. The module body scrolls vertically with keyboard focus-following and resets on explicit tab changes. Recovery controls are grouped into two columns; all six commands fit the default window in the initial state. Experimental Cell roles use two columns and long lot names no longer force the terminal width. Research remains scrollable rather than removing controls. A direct explicit Restore eye action requests existing native optical power and hides the opaque terminal only if the eye actually comes online. The eye overlay tells the player to use Tab to return. Guidance follows current native power, material, experiment and acquisition state, with no automatic science, fabricated evidence or free reward. Player can ignore advice. No physics, energy or recipe changes.
+
+## Verification
+Actual Godot Control layout and event test verifies default 960×540 and 1280×720, all nine module tabs, visible pinned guidance, scroll reachability of essential Recovery and Research/Cell Lab controls, explicit first-eye power action, actual Tab input, camera display gate, recovery with terminal hidden, material receipt and hibernation guidance. PLAYER_EXPERIENCE_PASS 55 checks. Added to Linux parity. Full natural progression with merged pacing and crash-site candidate: 409/409, same tick 31921105076 and reserve 76070.4143116163 J. Research 541, Awakening 30, Survival 21, Engineering 60, Earned Eye 24 pass. No script errors in final logs.
+
+This is objective headless layout/input evidence, not rendered visual inspection or first-time human acceptance. No graphical session launched on the owner's desktop. The next increment should capture actual in-engine first-eye, recovery, processing and hardware views in an admitted isolated graphical session, verify native arm animation and occlusion, then evaluate comprehension and pacing. Do not advance to Genesis V based on tests alone. #567 merged after green CI; candidate based on #568 combined tree, require predecessor merge/retarget and fresh CI. No controls, budgets or schedules changed.
