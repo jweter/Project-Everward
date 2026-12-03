@@ -340,13 +340,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				if cycle.get("operation") == "tray component":
+				if cycle.get("operation") in ["tray component","electrical component"]:
 					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
 				else:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort" if cycle.get("operation") == "tray component" else "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component"] else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
@@ -387,6 +387,12 @@ func refresh_research() -> void:
 			if record.has("refined_lot"):
 				entries_text.append("Refinement: %s | %.6f kg retained | %.2f%% -> %.2f%% target constituent | %.2f%% recovery" % [record["refined_lot"],record["refined_mass_kg"],100.0*record["feed_purity"],100.0*record["refined_purity"],100.0*record["target_recovery"]])
 				entries_text.append("Rejected: %s | %.6f kg banked | %.1f J total; modeled anonymous constituents, not chemical identification." % [record["residue_lot"],record["residue_mass_kg"],record["refinement_energy_j"]])
+			if record.has("refined_resistance_ohm"):
+				entries_text.append("Refined contact test: %.3f ohm at 1 V | %s (scoped fixture)" % [record["refined_resistance_ohm"],record["electrical_kind"]])
+			if record.has("electrical_lot"):
+				entries_text.append("Formed electrical part: %s | %.6f kg" % [record["electrical_lot"],record["electrical_mass_kg"]])
+			if record.has("electrical_qc_ohm"):
+				entries_text.append("Electrical QC: %.3f ohm at 1 V | %s; no current or dielectric rating" % [record["electrical_qc_ohm"],"PASS" if record["electrical_qc_pass"] else "FAIL"])
 			if record.has("tray_deflection_mm"):
 				entries_text.append("Tray proof: %.3f mm at 20 N | %s (limit 0.75 mm)" % [record["tray_deflection_mm"],"PASS" if record["tray_proof_pass"] else "FAIL"])
 			if record.has("tray_lot"):

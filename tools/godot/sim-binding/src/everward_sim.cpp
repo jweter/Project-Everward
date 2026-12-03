@@ -180,10 +180,12 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
-        d["operation"]="tray component";
-        d["state"]=everward::simulation::tray_operation[job->stage];
+        const bool electrical=job->stage>=4;
+        const auto i=electrical?job->stage-4:job->stage;
+        d["operation"]=electrical?"electrical component":"tray component";
+        d["state"]=electrical?everward::simulation::link_operation[i]:everward::simulation::tray_operation[i];
         d["input_j"]=job->input_j;
-        d["work_fraction"]=job->input_j/everward::simulation::tray_work_j[job->stage];
+        d["work_fraction"]=job->input_j/(electrical?everward::simulation::link_work_j[i]:everward::simulation::tray_work_j[i]);
         return d;
     }
     if (const auto& c = core_.phase_cycle()) {
@@ -261,6 +263,21 @@ Array EverwardSim::get_research_knowledge() const {
                 d["tray_qc_pass"]=everward::simulation::tray_qc_pass(r->tray_stages[2]);
             }
             d["tray_installed"]=r->tray_stages.size()==4;
+            d["electrical_stage_count"]=static_cast<int64_t>(r->link_stages.size());
+            if (!r->link_stages.empty()) {
+                const auto resistance=r->link_stages[0].measurement;
+                const auto kind=everward::simulation::link_kind(resistance);
+                d["refined_resistance_ohm"]=resistance;
+                d["electrical_kind"]=kind==1?"conductor":kind==2?"insulator":"neither";
+            }
+            if (r->link_stages.size()>=2) {
+                d["electrical_lot"]=String(everward::simulation::campaign_link_lot(k.lot_id).c_str());
+                d["electrical_mass_kg"]=b.retained_kg();
+            }
+            if (r->link_stages.size()==3) {
+                d["electrical_qc_ohm"]=r->link_stages[2].measurement;
+                d["electrical_qc_pass"]=everward::simulation::link_qc_pass(r->link_stages[0].measurement,r->link_stages[2].measurement);
+            }
         }
         if (k.phase_evidence) {
             d["phase_melted"] = k.phase_evidence->melted;
@@ -340,6 +357,20 @@ Array EverwardSim::get_research_observations() const {
                 t["mass_kg"]=ref.balance.retained_kg();
                 t["energy_j"]=s.energy_j;
                 t["detail"]="Scoped modeled tray recipe, not general material certification.";
+                journal.emplace_back(s.end_tick,t);
+            }
+            for (std::size_t i=0;i<r->link_stages.size();++i) {
+                const auto& s=r->link_stages[i];
+                Dictionary t;
+                t["lot"]=String(k.lot_id.c_str());
+                t["resulting_lot"]=String((i==0?everward::simulation::campaign_refined_lot(k.lot_id):everward::simulation::campaign_link_lot(k.lot_id)).c_str());
+                t["test"]=everward::simulation::link_operation[i];
+                t["outcome"]=i==0?(everward::simulation::link_kind(s.measurement)==0?"qualification failed":"electrical feed qualified"):i==1?"electrical part formed":everward::simulation::link_qc_pass(r->link_stages[0].measurement,s.measurement)?"electrical QC passed":"electrical QC failed";
+                t["tick"]=s.end_tick;
+                t["start_tick"]=s.start_tick;
+                t["mass_kg"]=ref.balance.retained_kg();
+                t["energy_j"]=s.energy_j;
+                t["detail"]="Modeled 1 V contact geometry only; not a current or dielectric voltage rating.";
                 journal.emplace_back(s.end_tick,t);
             }
         }
