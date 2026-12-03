@@ -63,7 +63,7 @@ func run() -> void:
 	check(eye.sim.save_json() == before, "selection does not change native state")
 	check(not t.power_button.visible, "battery cannot execute optical test")
 	t.inspect_index(index_for(t,"propulsion"))
-	check(t.detail.text.contains("PREREQUISITES MISSING"), "absent thruster is blocked")
+	check(t.detail.text.contains("RESEARCH REQUIRED"), "absent drive requires research")
 	t.refresh()
 	check(t.inspected_id == "propulsion" and t.chosen_id == "battery", "refresh preserves independent selection")
 	t.inspect_index(index_for(t,"optics"))

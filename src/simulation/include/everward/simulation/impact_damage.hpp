@@ -467,6 +467,8 @@ public:
         return ImpactDamageModel::integrity_band(subsystem_integrity(subsystem));
     }
 
+    bool install_awakening_drive(double force) {return runtime_.install_awakening_drive(force);}
+    bool set_opening_ground_velocity(double speed) {return runtime_.set_opening_ground_velocity(speed);}
     bool install_awakening_collector(double peak) {return runtime_.install_awakening_collector(peak);}
     bool configure_awakening_energy() {return runtime_.configure_awakening_energy();}
     void set_energy_generation_w(double watts) { runtime_.set_energy_generation_w(watts); }

@@ -52,6 +52,8 @@ public:
     double get_energy_capacity_j() const;
     bool configure_awakening_energy();
     Dictionary get_awakening_energy() const;
+    bool start_ground_trial(int direction);
+    bool stop_ground_trial();
     String get_battery_manufacture_blocker(const String& lot,const String& conductor,const String& insulator) const;
     bool manufacture_battery(const String& lot,const String& conductor,const String& insulator);
     String get_cell_step_blocker(const String& lot,const String& step) const;
