@@ -72,6 +72,7 @@ public:
         if (!std::isfinite(snapshot.energy_generation_w) || snapshot.energy_generation_w < 0.0) {
             throw std::invalid_argument("energy_generation_w must be finite and non-negative");
         }
+        if (!std::isfinite(snapshot.awakening_drive_force_n) || (snapshot.awakening_drive_force_n!=0 && (!snapshot.awakening_fragment_v1 || snapshot.awakening_drive_force_n<125 || snapshot.awakening_drive_force_n>200))) throw std::invalid_argument("invalid opening drive rating");
         if (!std::isfinite(snapshot.awakening_collector_peak_w) || snapshot.awakening_collector_peak_w<0 || snapshot.awakening_collector_peak_w>8 || (!snapshot.awakening_fragment_v1 && snapshot.awakening_collector_peak_w!=0)) throw std::invalid_argument("invalid collector rating");
         if (snapshot.awakening_fragment_v1 && (snapshot.energy_generation_w!=0.0 || snapshot.power_allocated_propulsion_w!=0.0 || snapshot.can_thrust || snapshot.energy_capacity_j<kAwakeningBatteryCapacityJ || (snapshot.stored_energy_j==0.0 && (snapshot.power_allocated_sensors_w!=0.0 || snapshot.power_allocated_computation_w!=0.0 || snapshot.power_allocated_thermal_w!=0.0)))) throw std::invalid_argument("invalid opening energy profile");
         if (!std::isfinite(snapshot.temperature_k) || snapshot.temperature_k <= 0.0) {
@@ -163,6 +164,22 @@ public:
     [[nodiscard]] const ProbeStateSnapshot& snapshot() const noexcept { return probe_; }
     [[nodiscard]] std::int64_t tick() const noexcept { return clock_.tick(); }
 
+    // A bounded local ground-traction demonstrator, not a flight thruster.
+    bool install_awakening_drive(double force_n) {
+        if (!probe_.awakening_fragment_v1 || probe_.awakening_drive_force_n!=0 ||
+            !std::isfinite(force_n) || force_n<125 || force_n>200) return false;
+        probe_.awakening_drive_force_n=force_n;
+        return true;
+    }
+    bool set_opening_ground_velocity(double speed) {
+        if (!probe_.awakening_fragment_v1 || probe_.awakening_drive_force_n<125 ||
+            !std::isfinite(speed) || std::abs(speed)>0.05) return false;
+        if (speed!=0 && (!probe_.propulsion_operational || !probe_.computation_operational ||
+            !probe_.sensors_operational || probe_.is_overheated || probe_.stored_energy_j<=0 ||
+            probe_.power_allocated_computation_w<25 || probe_.power_allocated_sensors_w<50 || planetary_body_)) return false;
+        probe_.velocity_mps={speed,0,0};
+        return true;
+    }
     bool install_awakening_collector(double peak_w) {
         if (!probe_.awakening_fragment_v1 || probe_.awakening_collector_peak_w!=0 ||
             !std::isfinite(peak_w) || peak_w<=0 || peak_w>8.0) return false;

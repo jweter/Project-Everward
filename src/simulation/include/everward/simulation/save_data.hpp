@@ -125,6 +125,7 @@ struct SpecimenProvenance {
     std::optional<BiasPulseEvidence> bias_pulse;
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::vector<TrayStage> solar_stages;
+    std::optional<TrayStage> drive_test, drive_install;
 };
 // Fictional coupon response at 1000 W/m², matched 10 ohm test load.
 // Zero response is a real negative result. No chemical identity inferred.
@@ -141,6 +142,8 @@ inline double collector_qc_v(const std::string& source) {
 inline double collector_peak_w(double voltage) {return voltage*voltage/10.0;}
 inline std::string campaign_solar_lot(const std::string& lot) {return "campaign-solar:"+lot;}
 inline bool solar_reserved(const std::string& lot) {return lot.starts_with("campaign-solar:");}
+inline constexpr double drive_test_j=100.0,drive_install_j=400.0,ground_trial_j=400.0;
+inline double drive_force_proxy_n(const std::string& source) {return 100.0+link_hash("drive-v1:"+source)%101;}
 inline constexpr double metrology_install_j=200.0, metrology_measure_j=50.0;
 // Sphere proxy volume rounded to 1 cm^3. Not an assay of porosity or composition.
 inline double metrology_volume_cm3(double radius_m) {
@@ -733,6 +736,7 @@ namespace detail {
     object.set("energy_capacity_j", JsonValue(state.energy_capacity_j));
     object.set("energy_generation_w", JsonValue(state.energy_generation_w));
     if (state.awakening_fragment_v1) object.set("awakening_fragment_v1",JsonValue(true));
+    if (state.awakening_drive_force_n!=0) object.set("awakening_drive_force_n",JsonValue(state.awakening_drive_force_n));
     if (state.awakening_collector_peak_w!=0) object.set("awakening_collector_peak_w",JsonValue(state.awakening_collector_peak_w));
     object.set("is_energy_depleted", JsonValue(state.is_energy_depleted));
     object.set("temperature_k", JsonValue(state.temperature_k));
@@ -805,6 +809,7 @@ namespace detail {
     state.energy_capacity_j = value.require("energy_capacity_j").as_double();
     state.energy_generation_w = value.require("energy_generation_w").as_double();
     if (const auto* v=value.find("awakening_fragment_v1")) state.awakening_fragment_v1=v->as_bool();
+    if (const auto* v=value.find("awakening_drive_force_n")) state.awakening_drive_force_n=v->as_double();
     if (const auto* v=value.find("awakening_collector_peak_w")) state.awakening_collector_peak_w=v->as_double();
     state.temperature_k = value.require("temperature_k").as_double();
     state.thermal_capacity_j_per_k = value.require("thermal_capacity_j_per_k").as_double();
@@ -1070,7 +1075,8 @@ namespace detail {
             }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
-            for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,2>{{
+            for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
+                {"drive_test_v1",&r.drive_test},{"drive_install_v1",&r.drive_install},
                 {"metrology_install_v1",&r.metrology_install},{"metrology_measure_v1",&r.metrology_measure}}}) {
                 if (!*stage) continue;
                 const auto& m=**stage;
@@ -1511,7 +1517,8 @@ namespace detail {
                     (r.link_stages.size()<2 && kg(campaign_link_lot(r.lot_id))!=0.0))
                     throw std::runtime_error("invalid electrical component mass ledger");
             }
-            for (auto [key,dst,work]:std::array<std::tuple<const char*,std::optional<TrayStage>*,double>,2>{{
+            for (auto [key,dst,work]:std::array<std::tuple<const char*,std::optional<TrayStage>*,double>,4>{{
+                {"drive_test_v1",&r.drive_test,drive_test_j},{"drive_install_v1",&r.drive_install,drive_install_j},
                 {"metrology_install_v1",&r.metrology_install,metrology_install_j},
                 {"metrology_measure_v1",&r.metrology_measure,metrology_measure_j}}}) {
                 if (const auto* v=e.find(key)) {
@@ -1524,6 +1531,15 @@ namespace detail {
                     *dst=m;
                 }
             }
+            if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                link_kind(r.link_stages[0].measurement)!=1 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                r.drive_test->start_tick<r.link_stages[2].end_tick ||
+                r.drive_test->measurement!=drive_force_proxy_n(r.source_body_id)))
+                throw std::runtime_error("invalid drive qualification");
+            if (r.drive_install && (!r.drive_test || r.drive_test->measurement<125 ||
+                r.drive_install->start_tick<r.drive_test->end_tick || r.drive_install->measurement!=0))
+                throw std::runtime_error("invalid drive installation");
             if (r.metrology_install && (r.link_stages.size()!=3 ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -1686,6 +1702,7 @@ namespace detail {
         if (r.link_stages.size()<2) continue;
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
+        if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
             if (consumed) throw std::runtime_error("collector precursor reused");
             consumed=true;
@@ -1700,6 +1717,14 @@ namespace detail {
         if (kg!=(consumed?0.0:r.refinement_evidence->balance.retained_kg()))
             throw std::runtime_error("electrical part inventory inconsistent");
     }
+    double installed_drive=0;
+    for(const auto& r:data.specimen_provenance) if(r.drive_install) {
+        if (installed_drive!=0 || !data.probe.awakening_fragment_v1) throw std::runtime_error("invalid drive mount");
+        installed_drive=r.drive_test->measurement;
+    }
+    if (data.probe.awakening_drive_force_n!=installed_drive) throw std::runtime_error("drive rating lacks receipt");
+    if (data.probe.awakening_fragment_v1 && (data.probe.velocity_mps.x!=0 || data.probe.velocity_mps.y!=0 || data.probe.velocity_mps.z!=0))
+        throw std::runtime_error("opening save must be stationary");
     double installed_collector_peak=0;
     for(const auto& r:data.specimen_provenance) {
         if (r.solar_stages.size()<2) continue;
@@ -1860,6 +1885,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if ((r.drive_test && r.drive_test->end_tick>save.simulation_tick) || (r.drive_install && r.drive_install->end_tick>save.simulation_tick)) throw std::runtime_error("future drive evidence");
             for (const auto& t:r.solar_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future collector evidence");
             if ((r.metrology_install && r.metrology_install->end_tick>save.simulation_tick) ||
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))

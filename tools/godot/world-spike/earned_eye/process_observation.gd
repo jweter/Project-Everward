@@ -146,7 +146,7 @@ func present_tray(telemetry: Dictionary) -> void:
 	var progress: Variant = telemetry.get("work_fraction")
 	var energy: Variant = telemetry.get("input_j")
 	var stage := String(telemetry.get("state",""))
-	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC","instrument installation","volume measurement","photovoltaic screening","collector forming","collector load QC","collector installation"]:
+	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC","instrument installation","volume measurement","photovoltaic screening","collector forming","collector load QC","collector installation","actuator force test","drive fabrication and installation"]:
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
@@ -164,6 +164,8 @@ func present_tray(telemetry: Dictionary) -> void:
 		solid.scale = Vector3.ONE
 		solid.position.y = 0.70
 		metrology_head.position.y = lerpf(0.28,0.0,float(progress))
+	elif telemetry.get("operation") == "ground drive":
+		blank.scale=Vector3(0.8,lerpf(0.2,0.75,float(progress)),0.8)
 	elif telemetry.get("operation") == "solar collector":
 		blank.scale = Vector3(1.2,0.18,lerpf(0.4,1.0,float(progress)) if stage=="collector forming" else 1.0)
 	elif telemetry.get("operation") == "electrical component":
@@ -185,7 +187,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	if telemetry.is_empty():
 		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
 		return
-	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector"]:
+	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
