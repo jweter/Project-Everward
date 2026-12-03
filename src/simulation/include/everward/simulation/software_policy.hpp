@@ -300,6 +300,7 @@ public:
     void add_stored_material_kg(double kilograms, std::string material_id = "raw_regolith") {
         core_.add_stored_material_kg(kilograms, std::move(material_id));
     }
+    void extend_energy_capacity_j(double j) { core_.extend_energy_capacity_j(j); }
     void extend_storage_capacity_kg(double kg) { core_.extend_storage_capacity_kg(kg); }
     [[nodiscard]] double eligible_material_kg(SimulationCore::MaterialEligibility eligible = nullptr) const {
         return core_.eligible_material_kg(eligible);

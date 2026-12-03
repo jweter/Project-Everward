@@ -2,7 +2,10 @@ extends VBoxContainer
 # Genesis III/7: player-operated test-cell bench. Native simulation is the only
 # authority for prerequisites, materials, energy, measurements and saves.
 const ROLES := ["Positive electrode", "Negative electrode", "Electrolyte", "Separator"]
-const STEPS := ["measure", "charge", "discharge", "thermal"]
+const STEPS := ["measure", "charge", "discharge", "thermal", "install_battery"]
+var conductor_picker: OptionButton
+var insulator_picker: OptionButton
+var pack_button: Button
 var eye: Node
 var role_pickers: Array[OptionButton] = []
 var cell_picker: OptionButton
@@ -50,13 +53,26 @@ func mount(host: Node) -> void:
 	run_button.text = "Run cell experiment"
 	run_button.pressed.connect(_run)
 	action_row.add_child(run_button)
+	var pack_row := HBoxContainer.new()
+	add_child(pack_row)
+	conductor_picker = OptionButton.new()
+	insulator_picker = OptionButton.new()
+	for picker in [conductor_picker,insulator_picker]:
+		picker.tooltip_text = "QC-passed conductor" if picker == conductor_picker else "QC-passed insulator"
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.item_selected.connect(func(_index: int): refresh())
+		pack_row.add_child(picker)
+	pack_button = Button.new()
+	pack_button.text = "Manufacture battery module (150 J)"
+	pack_button.pressed.connect(_pack)
+	add_child(pack_button)
 	status_text = Label.new()
 	status_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status_text)
 	refresh()
 
 func _ready_sim() -> bool:
-	return eye != null and eye.sim != null and eye.ready_for_boot and not eye.sim.is_research_bench() and eye.sim.has_method("get_test_cells")
+	return eye != null and eye.sim != null and eye.ready_for_boot and not eye.sim.is_research_bench() and eye.sim.has_method("get_test_cells") and eye.sim.has_method("manufacture_battery")
 
 func _selected_text(picker: OptionButton) -> String:
 	return picker.get_item_text(picker.selected) if picker.selected >= 0 else ""
@@ -82,11 +98,31 @@ func _run() -> void:
 	last_result = "Native cell experiment recorded: %s." % step if eye.sim.run_cell_step(cell_id, step) else "Cell experiment refused by native simulation."
 	refresh()
 
+func _pack() -> void:
+	if not _ready_sim():
+		return
+	last_result = "Module manufactured; select install_battery (50 J) on a later tick." if eye.sim.manufacture_battery(_selected_text(cell_picker),_selected_text(conductor_picker),_selected_text(insulator_picker)) else "Module refused by native simulation."
+	refresh()
+
+func refresh_parts(picker: OptionButton, kind: String) -> void:
+	var previous := _selected_text(picker)
+	picker.clear()
+	for r in eye.sim.get_research_knowledge():
+		if r.get("electrical_kind") == kind and r.get("electrical_qc_pass",false):
+			var lot := String(r.get("electrical_lot",""))
+			if eye.sim.get_inventory_kg(lot)>0.0:
+				picker.add_item(lot)
+				if lot == previous:
+					picker.select(picker.item_count-1)
+	if picker.selected<0 and picker.item_count>0:
+		picker.select(0)
+
 func refresh() -> void:
 	if assembly_button == null:
 		return
 	assembly_button.disabled = true
 	run_button.disabled = true
+	pack_button.disabled = true
 	if not _ready_sim():
 		status_text.text = "Campaign experimental cell laboratory unavailable; physical intake and powered instruments required."
 		return
@@ -127,10 +163,17 @@ func refresh() -> void:
 					reason = ""
 					run_button.disabled = false
 					break
+	refresh_parts(conductor_picker,"conductor")
+	refresh_parts(insulator_picker,"insulator")
+	var pack_reason: String = eye.sim.get_battery_manufacture_blocker(cell_id,_selected_text(conductor_picker),_selected_text(insulator_picker))
+	pack_button.disabled = not pack_reason.is_empty()
 	var details := ""
 	for c in cells:
 		if c["lot"] != cell_id:
 			continue
 		details = "Cell: %s | %d completed cycles | %.2f V OCV | %.1f ohm internal resistance | %.0f J charging input | %.0f J delivered to isolated load | %.0f J buffered | %.1f K peak" % [c["lot"],c["cycles"],c["ocv_v"],c["internal_ohm"],c["charge_input_j"],c["load_output_j"],c["buffered_j"],c["peak_k"]]
-		details += "\n" + ("Experimental candidate QUALIFIED (not installed in ship)" if c["qualified_candidate"] else "Candidate NOT QUALIFIED / work incomplete; no ship battery upgrade.")
+		details += "\n" + ("Experimental candidate QUALIFIED" if c["qualified_candidate"] else "Candidate NOT QUALIFIED / work incomplete.")
+		if c.get("module_manufactured",false):
+			details += "\nModule: %.3f kg | %.2f J derated capacity | %s" % [c["module_mass_kg"],c["module_capacity_j"],"INSTALLED" if c["module_installed"] else "banked, uninstalled"]
+		details += "\nNative bus capacity: %.2f J | packaging: %s" % [eye.sim.get_energy_capacity_j(),"ready" if pack_reason.is_empty() else pack_reason]
 	status_text.text = "%s\nAssembly: %s\nNext test: %s\n%s" % [last_result, "ready" if assembly_reason.is_empty() else assembly_reason, "ready" if reason.is_empty() else reason, details]

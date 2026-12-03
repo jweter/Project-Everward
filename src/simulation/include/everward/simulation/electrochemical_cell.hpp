@@ -58,6 +58,9 @@ struct ExperimentalCell {
     double cumulative_charge_input_j{};
     double cumulative_load_output_j{};
     double max_temperature_k{};
+    std::string conductor_lot, insulator_lot;
+    std::int64_t module_tick{}, installed_tick{};
+    double module_mass_kg{}, base_capacity_j{};
 };
 inline bool cell_candidate_qualified_v1(const ExperimentalCell& c) {
     return c.thermal_tested && !c.charged && c.cycles == 2 &&
@@ -65,4 +68,13 @@ inline bool cell_candidate_qualified_v1(const ExperimentalCell& c) {
         c.max_temperature_k <= 320.0 &&
         c.cumulative_load_output_j / c.cumulative_charge_input_j >= 0.55;
 }
+// Prototype conversion uses the smaller useful discharge energy per measured
+// cycle, derated by 50%; it is not a claim of real chemistry or rated hardware.
+inline constexpr double battery_pack_work_j=150.0;
+inline constexpr double battery_install_work_j=50.0;
+inline double battery_capacity_v1(const ExperimentalCell& c) {
+    return c.cumulative_load_output_j/4.0;
+}
+inline std::string campaign_battery_lot(const std::string& cell) {return "campaign-battery:"+cell;}
+inline bool battery_reserved(const std::string& lot) {return lot.starts_with("campaign-battery:") || lot.starts_with("campaign-cell:");}
 }  // namespace everward::simulation

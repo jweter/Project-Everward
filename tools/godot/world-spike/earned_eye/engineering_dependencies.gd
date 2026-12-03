@@ -73,7 +73,12 @@ static func catalog(s: Dictionary) -> Dictionary:
 	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
 	graph["transducer"] = node("transducer","Qualify vibration transducer",["conductivity","mechanical"],"INSTRUMENT REQUIRED","No measured transduction response or electronics design.")
 	graph["fabrication"] = node("fabrication","Validate fabrication process",["structure","phase"],"INSTRUMENT REQUIRED","No approved process, manufacturing equipment or material recipe.")
-	graph["battery_design"] = node("battery_design","Validate battery design and installation",["power_trend","wiring","chemistry","fabrication"],"INSTRUMENT REQUIRED","Capacity, safe operating limits, recipe and mounting are unverified.")
+	var installed_capacity := 0.0
+	for experimental_cell in candidate_cells:
+		if experimental_cell.get("module_installed",false):
+			installed_capacity += float(experimental_cell.get("module_capacity_j",0.0))
+	graph["prototype_battery"] = node("prototype_battery","Manufacture and install bounded prototype battery",[],"EVIDENCE RECORDED" if installed_capacity>0.0 else "MISSING EVIDENCE","Installed prototype: +%.2f J native capacity; not a rated electrical system." % installed_capacity if installed_capacity>0.0 else "Use qualified cell and QC-passed conductor/insulator parts in Research.")
+	graph["battery_design"] = node("battery_design","Validate production battery design and installation",["power_trend","wiring","chemistry","fabrication","prototype_battery"],"INSTRUMENT REQUIRED","Long-cycle safety, rated protection circuitry and production mounting remain unverified.")
 	graph["solar_design"] = node("solar_design","Validate collector design",["generation","photovoltaic","fabrication"],"INSTRUMENT REQUIRED","Output model, recipe and installation are unverified.")
 	graph["acoustic_design"] = node("acoustic_design","Validate vibration sensor design",["transducer","fabrication"],"INSTRUMENT REQUIRED","Sensor response, electronics and integration remain unverified.")
 	graph["propulsion_design"] = node("propulsion_design","Validate propulsion system",["wiring","fabrication","power_trend"],"INSTRUMENT REQUIRED","Energy source, thrust physics, propellant or reaction method and hardware are unverified.")

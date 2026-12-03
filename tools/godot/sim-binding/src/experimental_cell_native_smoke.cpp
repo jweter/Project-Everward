@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdio>
 using namespace everward::binding;
-int main() {
+void test_cell(bool qualified) {
     SimCore sim;
     assert(sim.toggle_arm(0));
     assert(sim.advance_ticks(5000000));
@@ -15,7 +15,7 @@ int main() {
     assert(sim.allocate_power(2,25.0));
     assert(sim.allocate_power(3,25.0));
     const std::array<std::string,4> roles={"cell-pos","cell-neg","cell-ion","cell-sep"};
-    const std::array<std::string,4> bodies={"cell-body-pos","cell-body-neg","cell-body-ion","cell-body-sep"};
+    const std::array<std::string,4> bodies={"cell-body-pos","cell-body-neg","cell-body-ion",qualified?"cell-body-sep-1":"cell-body-sep"};
     for (int k=0;k<4;++k) {
         assert(sim.set_joint_targets(0,0,0,0));
         assert(sim.advance_ticks(10000000));
@@ -113,5 +113,96 @@ int main() {
     broken.probes[0].experimental_cells[0].role_lots[3]=roles[0];
     assert(!replay.load_json(serialize_save_game(broken)));
     assert(replay.save_json()==final_save);
+    assert(cell_candidate_qualified_v1(final_cell)==qualified);
+    assert(!replay.manufacture_battery(id,"missing","missing"));
+    assert(!replay.run_cell_step(id,"install_battery"));
+    if (!qualified) return;
+    // Acquire both electrical parts through the real physical intake pipeline.
+    assert(replay.detach_tool(0));
+    const std::array<std::string,2> part_sources{"second-low","electrical-candidate-3"};
+    const std::array<std::string,2> part_lots{"pack-conductor","pack-insulator"};
+    for (int k=0;k<2;++k) {
+        assert(replay.set_joint_targets(0,0,0,0) && replay.advance_ticks(10000000));
+        const auto wrist=replay.arm_points(0).at(2);
+        assert(replay.add_specimen(part_sources[k],wrist.x,wrist.y,wrist.z,.06,part_lots[k],.31));
+        assert(replay.grasp_specimen(0,part_sources[k]));
+        const auto path=replay.plan_specimen_delivery(0);
+        assert(path && !path->empty());
+        for (const auto& step:*path) {
+            assert(replay.set_joint_targets(0,step.shoulder_degrees,step.elbow_degrees,step.wrist_degrees));
+            assert(replay.advance_ticks(10000000));
+        }
+        assert(replay.deliver_specimen(0));
+        assert(replay.stage_campaign_optics(part_lots[k]));
+        assert(replay.run_research_question(part_lots[k],"inspect").accepted);
+    }
+    assert(replay.attach_tool(0));
+    for(const auto& lot:part_lots) {
+        assert(replay.seat_campaign_crusher(lot));
+        assert(replay.run_research_question(lot,"thermal").accepted);
+        for(const auto* op:{"melt","refine","qualify_electrical","form_electrical","inspect_electrical"}) {
+            assert(replay.seat_campaign_crusher(lot));
+            assert(replay.run_research_question(lot,op).accepted);
+            assert(replay.advance_ticks(300000000));
+        }
+    }
+    const auto conductor=campaign_link_lot(part_lots[0]), insulator=campaign_link_lot(part_lots[1]);
+    const double mass=0.08+replay.inventory_kg(conductor)+replay.inventory_kg(insulator);
+    const double before=replay.stored_energy_j(),capacity=replay.energy_capacity_j();
+    const double storage=replay.storage_used_kg();
+    assert(!replay.manufacture_battery(id,insulator,conductor));
+    assert(!replay.manufacture_battery(id,conductor,conductor));
+    assert(replay.stored_energy_j()==before);
+    assert(replay.manufacture_battery(id,conductor,insulator));
+    assert(replay.stored_energy_j()==before-battery_pack_work_j);
+    assert(replay.energy_capacity_j()==capacity);
+    assert(replay.inventory_kg(id)==0 && replay.inventory_kg(conductor)==0 && replay.inventory_kg(insulator)==0);
+    const auto module=campaign_battery_lot(id);
+    assert(replay.inventory_kg(module)==mass && std::abs(replay.storage_used_kg()-storage)<1e-9);
+    assert(!replay.manufacture_battery(id,conductor,insulator) && !replay.run_cell_step(id,"install_battery"));
+    const auto banked=replay.save_json();
+    assert(!banked.empty() && replay.load_json(banked) && replay.save_json()==banked);
+    assert(replay.advance_ticks(SimCore::kFixedStepTicks));
+    assert(replay.allocate_power(2,0));
+    assert(!replay.run_cell_step(id,"install_battery"));
+    assert(replay.allocate_power(2,25));
+    const auto install_energy=replay.stored_energy_j();
+    const auto added=battery_capacity_v1(replay.experimental_cells()[0]);
+    assert(replay.run_cell_step(id,"install_battery"));
+    assert(replay.energy_capacity_j()==capacity+added);
+    assert(replay.stored_energy_j()==install_energy-battery_install_work_j);
+    assert(replay.inventory_kg(module)==0 && std::abs(replay.storage_used_kg()+mass-storage)<1e-9);
+    assert(!replay.run_cell_step(id,"install_battery"));
+    const auto installed=replay.save_json();
+    assert(!installed.empty() && replay.load_json(installed) && replay.save_json()==installed);
+    auto bad=deserialize_save_game(installed);
+    bad.probes[0].probe.energy_capacity_j+=1.0;
+    assert(!replay.load_json(serialize_save_game(bad)) && replay.save_json()==installed);
+    bad=deserialize_save_game(installed);
+    bad.probes[0].experimental_cells[0].conductor_lot=insulator;
+    assert(!replay.load_json(serialize_save_game(bad)) && replay.save_json()==installed);
+    bad=deserialize_save_game(installed);
+    bad.probes[0].experimental_cells[0].installed_tick=bad.simulation_tick+1;
+    assert(!replay.load_json(serialize_save_game(bad)) && replay.save_json()==installed);
+    // Test-only near-full checkpoint: the ordinary power integrator must
+    // actually charge above the previous capacity, then supply a native load.
+    auto full=deserialize_save_game(installed);
+    full.probes[0].probe.stored_energy_j=capacity;
+    assert(replay.load_json(serialize_save_game(full)));
+    assert(replay.allocate_power(0,0) && replay.allocate_power(2,0) && replay.allocate_power(3,0));
+    assert(replay.advance_ticks(10000000));
+    assert(replay.stored_energy_j()>capacity && replay.stored_energy_j()<=capacity+added);
+    const double charged=replay.stored_energy_j();
+    assert(replay.allocate_power(0,50) && replay.allocate_power(2,25) && replay.allocate_power(3,25));
+    assert(replay.advance_ticks(10000000));
+    assert(replay.stored_energy_j()<charged);
+    replay.enable_fix_it(true);
+    assert(replay.advance_ticks(30000000));
+    assert(!replay.save_json().empty());
+    std::printf("BATTERY_NATIVE_PASS capacity_added_j=%.2f module_mass_kg=%.6f\n",added,mass);
+}
+int main() {
+    test_cell(false);
+    test_cell(true);
     std::puts("CELL_NATIVE_PASS");
 }

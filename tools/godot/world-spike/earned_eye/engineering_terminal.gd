@@ -227,6 +227,8 @@ func snapshot() -> Dictionary:
 	var s := {"ready": host.ready_for_boot, "eye_online": host.eye_online}
 	if host.sim != null and host.ready_for_boot:
 		s["energy_j"] = host.sim.get_stored_energy_j()
+		if host.sim.has_method("get_energy_capacity_j"):
+			s["energy_capacity_j"] = host.sim.get_energy_capacity_j()
 		s["integrity"] = host.sim.get_integrity()
 		s["allocations"] = host.sim.get_power_allocations()
 		if host.sim.has_method("get_storage_used_kg"):

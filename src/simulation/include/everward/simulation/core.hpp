@@ -7,6 +7,7 @@
 #include "everward/simulation/types.hpp"
 
 #include <cmath>
+#include <functional>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -446,11 +447,16 @@ public:
     // material_id(s) were depleted and how many kilograms came from each, so
     // callers such as Fix_It can report which stored material a repair
     // actually drew from instead of only the aggregate kilogram figure.
+    void extend_energy_capacity_j(double j) {
+        if (!std::isfinite(j) || j<=0 || !std::isfinite(probe_.energy_capacity_j+j) || probe_.energy_capacity_j+j<=probe_.energy_capacity_j)
+            throw std::invalid_argument("invalid energy capacity increment");
+        probe_.energy_capacity_j+=j; // empty module: never credit stored energy.
+    }
     void extend_storage_capacity_kg(double kg) {
         if (!std::isfinite(kg) || kg<=0 || !std::isfinite(probe_.storage_capacity_kg+kg)) throw std::invalid_argument("invalid capacity increment");
         probe_.storage_capacity_kg+=kg;
     }
-    using MaterialEligibility = bool (*)(const std::string&);
+    using MaterialEligibility = std::function<bool(const std::string&)>;
     [[nodiscard]] double eligible_material_kg(MaterialEligibility eligible = nullptr) const {
         if (!eligible) return probe_.storage_used_kg;
         double total = 0;

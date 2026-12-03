@@ -23,6 +23,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_cell_assembly_blocker","positive","negative","electrolyte","separator"),&EverwardSim::get_cell_assembly_blocker);
     ClassDB::bind_method(D_METHOD("assemble_test_cell","positive","negative","electrolyte","separator"),&EverwardSim::assemble_test_cell);
     ClassDB::bind_method(D_METHOD("get_test_cells"),&EverwardSim::get_test_cells);
+    ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
+    ClassDB::bind_method(D_METHOD("get_battery_manufacture_blocker","lot","conductor","insulator"),&EverwardSim::get_battery_manufacture_blocker);
+    ClassDB::bind_method(D_METHOD("manufacture_battery","lot","conductor","insulator"),&EverwardSim::manufacture_battery);
     ClassDB::bind_method(D_METHOD("get_cell_step_blocker","lot","step"),&EverwardSim::get_cell_step_blocker);
     ClassDB::bind_method(D_METHOD("run_cell_step","lot","step"),&EverwardSim::run_cell_step);
     ClassDB::bind_method(D_METHOD("stage_campaign_optics", "lot"), &EverwardSim::stage_campaign_optics);
@@ -238,9 +241,25 @@ Array EverwardSim::get_test_cells() const {
         d["load_output_j"]=c.cumulative_load_output_j;
         d["peak_k"]=c.max_temperature_k;
         d["qualified_candidate"]=everward::simulation::cell_candidate_qualified_v1(c);
+        d["module_manufactured"]=c.module_tick!=0;
+        d["module_installed"]=c.installed_tick!=0;
+        if (c.module_tick) {
+            d["module_lot"]=String(everward::simulation::campaign_battery_lot(c.lot_id).c_str());
+            d["module_mass_kg"]=c.module_mass_kg;
+            d["module_capacity_j"]=everward::simulation::battery_capacity_v1(c);
+            d["conductor_lot"]=String(c.conductor_lot.c_str());
+            d["insulator_lot"]=String(c.insulator_lot.c_str());
+        }
         out.push_back(d);
     }
     return out;
+}
+double EverwardSim::get_energy_capacity_j() const {return core_.energy_capacity_j();}
+String EverwardSim::get_battery_manufacture_blocker(const String& lot,const String& conductor,const String& insulator) const {
+    return String::utf8(core_.battery_manufacture_blocker(lot.utf8().get_data(),conductor.utf8().get_data(),insulator.utf8().get_data()).c_str());
+}
+bool EverwardSim::manufacture_battery(const String& lot,const String& conductor,const String& insulator) {
+    return core_.manufacture_battery(lot.utf8().get_data(),conductor.utf8().get_data(),insulator.utf8().get_data());
 }
 String EverwardSim::get_cell_step_blocker(const String& lot,const String& step) const {
     return String::utf8(core_.cell_step_blocker(lot.utf8().get_data(),step.utf8().get_data()).c_str());
