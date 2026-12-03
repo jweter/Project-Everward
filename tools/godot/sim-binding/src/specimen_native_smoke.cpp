@@ -296,6 +296,43 @@ int main() {
             if (r.lot_id == "unknown-lot") r.crush_trials.back().fractured = false;
         assert(!final_core.load_json(serialize_save_game(invalid_crush)));
         assert(final_core.save_json() == final_save);
+        assert(!final_core.add_specimen("fake-output",0,0,0,.06,campaign_cast_lot("lot-second"),.31));
+        assert(!final_core.run_research_question("unknown-lot","cast_blank").accepted);
+        assert(!final_core.run_research_question("lot-second","cast_blank").accepted);
+        assert(final_core.seat_campaign_crusher("lot-second"));
+        assert(final_core.run_research_question("lot-second","cast_blank").accepted);
+        assert(final_core.casting());
+        assert(final_core.advance_ticks(1000000));
+        assert(final_core.inventory_kg("lot-second") == .31);
+        assert(final_core.inventory_kg(campaign_cast_lot("lot-second")) == 0);
+        assert(final_core.save_json().empty());
+        assert(final_core.release_campaign_crusher());
+        assert(final_core.advance_ticks(5000000));
+        assert(!final_core.phase_cycle() && !final_core.casting());
+        assert(!final_core.specimen_provenance("lot-second")->cast_evidence);
+        assert(final_core.inventory_kg("lot-second") == .31);
+        assert(final_core.seat_campaign_crusher("lot-second"));
+        assert(final_core.run_research_question("lot-second","cast_blank").accepted);
+        assert(final_core.advance_ticks(300000000));
+        assert(!final_core.phase_cycle());
+        assert(final_core.inventory_kg("lot-second") == 0);
+        assert(final_core.inventory_kg(campaign_cast_lot("lot-second")) == .31);
+        assert(std::abs(final_core.storage_used_kg()-.73)<1e-9);
+        const auto cast = final_core.specimen_provenance("lot-second")->cast_evidence;
+        assert(cast && std::abs(cast->input_j-campaign_phase_plan("second-low",.31).target_j())<1e-6);
+        assert(!final_core.run_research_question("lot-second","cast_blank").accepted);
+        const auto cast_save = final_core.save_json();
+        SimCore cast_reload;
+        assert(cast_reload.load_json(cast_save) && cast_reload.save_json() == cast_save);
+        auto invalid_cast = deserialize_save_game(cast_save);
+        invalid_cast.probes[0].probe.material_inventory_kg[campaign_cast_lot("lot-second")] = .62;
+        assert(!cast_reload.load_json(serialize_save_game(invalid_cast)));
+        assert(cast_reload.save_json() == cast_save);
+        auto orphan = deserialize_save_game(cast_save);
+        for (auto& r : orphan.probes[0].specimen_provenance) r.cast_evidence.reset();
+        assert(!cast_reload.load_json(serialize_save_game(orphan)));
+        assert(cast_reload.save_json() == cast_save);
+
     }
     for (int arm : {0,1}) {
         SimCore sim;
@@ -509,5 +546,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass");
 }

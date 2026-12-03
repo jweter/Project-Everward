@@ -104,8 +104,10 @@ struct SpecimenProvenance {
     std::optional<std::int64_t> thermal_tick;
     std::optional<int> thermal_rise_millikelvin;
     std::optional<PhaseEvidence> phase_evidence;
+    std::optional<PhaseEvidence> cast_evidence;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
+inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
 // Provisional fictional two-terminal response, not bulk material conductivity.
 inline double campaign_resistance_v1(const std::string& source) {
@@ -1018,6 +1020,14 @@ namespace detail {
                 v.set("input_j",JsonValue(phase.input_j));
                 e.set("phase_v1",std::move(v));
             }
+            if (r.cast_evidence) {
+                const auto& c = *r.cast_evidence;
+                JsonValue v = JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(c.start_tick));
+                v.set("end_tick",detail::int64_to_json(c.end_tick));
+                v.set("input_j",JsonValue(c.input_j));
+                e.set("cast_v1",std::move(v));
+            }
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1215,6 +1225,25 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
+            if (r.lot_id.starts_with("campaign-cast:")) throw std::runtime_error("reserved cast identity");
+            if (const auto* v = e.find("cast_v1")) {
+                const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
+                PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
+                    detail::int64_from_json(v->require("end_tick")),true,plan.peak_k(),v->require("input_j").as_double()};
+                const auto& inv = data.probe.material_inventory_kg;
+                const auto output = inv.find(campaign_cast_lot(r.lot_id));
+                const auto raw = inv.find(r.lot_id);
+                if (!r.phase_evidence || !r.phase_evidence->melted || !r.crush_trials.empty() && r.crush_trials.back().fractured ||
+                    c.start_tick < r.phase_evidence->end_tick || c.end_tick <= c.start_tick ||
+                    !std::isfinite(c.input_j) || std::abs(c.input_j-plan.target_j()) > 1e-6 ||
+                    static_cast<double>(c.end_tick-c.start_tick)/SimulationClock::TicksPerSecond + 0.1 <
+                        plan.target_j()/phase_process_power_w + plan.target_j()/phase_rejection_w ||
+                    (raw != inv.end() && raw->second != 0.0) || output == inv.end() || output->second != r.collected_mass_kg)
+                    throw std::runtime_error("invalid cast provenance or inventory");
+                for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after cast start");
+                if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after cast start");
+                r.cast_evidence = c;
+            }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1230,6 +1259,17 @@ namespace detail {
             if (r.mechanical_model_version && lots.contains(campaign_fragment_lot(r.lot_id)))
                 throw std::runtime_error("fragment lot collides with specimen");
     }
+    for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
+        if (!lot.starts_with("campaign-cast:")) continue;
+        bool known = false;
+        for (const auto& r : data.specimen_provenance)
+            if (r.cast_evidence && campaign_cast_lot(r.lot_id) == lot) known = true;
+        if (!known) throw std::runtime_error("cast inventory without provenance");
+    }
+    for (const auto& b : data.static_bodies)
+        if (b.material_id.starts_with("campaign-cast:")) throw std::runtime_error("cast identity in world");
+    for (const auto& d : data.world_deposits)
+        if (d.material_id.starts_with("campaign-cast:")) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1324,6 +1364,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if (r.cast_evidence && r.cast_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future cast evidence");
             if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");
             for (const auto& t : r.crush_trials)
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
