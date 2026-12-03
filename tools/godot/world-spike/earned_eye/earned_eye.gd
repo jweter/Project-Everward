@@ -17,6 +17,9 @@ var feed: SubViewport
 var image: TextureRect
 var blackout: ColorRect
 var status: Label
+var status_panel: PanelContainer
+var optical_axis: Vector3
+var work_view := false
 var camera: Camera3D
 var wreck_model: Node3D
 var specimen_markers: Dictionary = {}
@@ -85,6 +88,22 @@ func _ready() -> void:
 	_refresh()
 	terminal.refresh()
 
+# Presentation-only framing of the existing optical head. It never moves the
+# camera origin, changes sensor power, reads new native data, or runs the clock.
+func _reserve_hud_space() -> void:
+	if status_panel!=null and image!=null:
+		image.offset_bottom=-status_panel.size.y
+
+func set_work_view(enabled: bool) -> bool:
+	if not integrated_awakening or research_demo or not eye_online or camera==null:
+		return false
+	work_view=enabled
+	camera.fov=100.0 if enabled else 82.0
+	var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if enabled else optical_axis
+	camera.look_at(camera.global_position+direction-Vector3.UP*(1.1 if enabled else 0.55))
+	_refresh()
+	return true
+
 func _mount_terminal() -> void:
 	terminal = EngineeringTerminal.new()
 	add_child(terminal)
@@ -119,6 +138,7 @@ func _build_interface() -> void:
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	image.hide()
 	var panel := PanelContainer.new()
+	status_panel=panel
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.015, 0.025, 0.03, 0.92)
 	style.content_margin_left = 16
@@ -129,9 +149,15 @@ func _build_interface() -> void:
 	layer.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.offset_top = -146
+	if integrated_awakening and not research_demo:
+		panel.offset_top=-110
+		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
+		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		panel.resized.connect(_reserve_hud_space)
+		_reserve_hud_space()
 	status = Label.new()
 	status.add_theme_color_override("font_color", Color(0.67, 0.90, 0.78))
-	status.add_theme_font_size_override("font_size", 18)
+	status.add_theme_font_size_override("font_size", 16 if integrated_awakening and not research_demo else 18)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(status)
 
@@ -158,6 +184,7 @@ func _build_world() -> bool:
 	if facing.length_squared() < 0.01:
 		return false
 	facing = facing.normalized()
+	optical_axis=facing
 	# Actual model socket, not a third-person camera. A provisional low-res
 	# sensor points outward along the core-to-optics axis.
 	camera = Camera3D.new()
@@ -313,6 +340,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			route_optical_power(true)
 		elif event.keycode == KEY_X:
 			route_optical_power(false)
+		elif event.keycode == KEY_V and not terminal.menu.visible:
+			set_work_view(not work_view)
 		elif event.keycode == KEY_H:
 			hibernate()
 		elif event.keycode == KEY_C:
@@ -364,6 +393,8 @@ func _refresh() -> void:
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
 	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	if eye_online and integrated_awakening and not research_demo:
+		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 	var action_feedback:=last_command
 	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
 		var recovery=terminal.recovery
@@ -379,4 +410,4 @@ func _refresh() -> void:
 			action_feedback="Recovery: carrying specimen to intake."
 		elif recovery.state=="complete":
 			action_feedback="Specimen recovered. Open Research to investigate."
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "")

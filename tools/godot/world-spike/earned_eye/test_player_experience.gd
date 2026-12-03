@@ -58,12 +58,35 @@ func run() -> void:
 	check(t.guidance_button.text=="View eye","acquisition has view action")
 	t.guidance_button.pressed.emit()
 	check(not t.menu.visible,"observe acquisition without menu")
+	await settle()
+	check(eye.work_view and eye.status.text.contains("WORK VIEW"),"explicit recovery guidance selects work framing")
+	var origin: Vector3=eye.camera.global_position
+	var clock: int=eye.sim.get_tick()
+	var charge: float=eye.sim.get_stored_energy_j()
+	var view_key:=InputEventKey.new()
+	view_key.keycode=KEY_V
+	view_key.pressed=true
+	Input.parse_input_event(view_key)
+	await settle()
+	check(not eye.work_view and eye.status.text.contains("FORWARD VIEW"),"actual V input returns forward view")
+	Input.parse_input_event(view_key)
+	await settle()
+	check(eye.work_view and eye.camera.global_position==origin and eye.sim.get_tick()==clock and eye.sim.get_stored_energy_j()==charge,"view switch preserves origin, clock and energy")
+	for dimensions in [Vector2i(960,540),Vector2i(1280,720)]:
+		root.size=dimensions
+		await settle()
+		var image_rect: Rect2=eye.image.get_global_rect()
+		var hud_rect: Rect2=eye.status_panel.get_global_rect()
+		check(not image_rect.intersects(hud_rect) and Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(hud_rect),"optical image and HUD separated "+str(dimensions))
+	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_CENTERED,"monochrome feed aspect preserved")
 	var moved:=false
 	var saw_held:=false
 	var initial_tip: Vector3=eye.native_arm.joints[3].global_position
 	var worst_error:=0.0
 	var samples:=0
 	var visible_samples:=0
+	var held_samples:=0
+	var held_visible:=0
 	var saw_delivery_feedback:=false
 	var link_error:=0.0
 	for i in range(600):
@@ -84,12 +107,15 @@ func run() -> void:
 			visible_samples+=1
 		if eye.sim.get_held_specimen(0)==r.TARGET:
 			saw_held=true
+			held_samples+=1
+			if eye.camera.is_position_in_frustum(tip):
+				held_visible+=1
 		if r.state in ["complete","blocked"]:
 			break
 	check(r.state=="complete" and eye.sim.get_inventory_kg(r.LOT)==0.42,"first acquisition with terminal hidden")
 	check(moved and saw_held and worst_error<=0.00001,"native arm visual follows deployed approach and carry")
 	check(not eye.native_arm.authored_shoulder.visible,"no duplicate static arm")
-	check(visible_samples>=20,"fixed opening lens covers at least twenty sampled acquisition poses")
+	check(visible_samples>=30 and held_visible==held_samples and held_samples>0,"work view covers all sampled carrying tips and at least thirty acquisition poses")
 	check(link_error<=0.00001,"link ends match native joints")
 	check(saw_delivery_feedback,"eye HUD reports real carrying state")
 	eye._refresh()
@@ -101,7 +127,7 @@ func run() -> void:
 	check(eye.sim.load_json(checkpoint),"reload physical state")
 	eye._refresh()
 	check(eye.native_arm.joints[3].global_position.distance_to(eye.native_point(eye.sim.get_arm_points(0)[3]))<=0.00001,"visual pose restored after save load")
-	print("ARM_VISUAL_ALIGNMENT max_error_m=",worst_error," link_error_m=",link_error," tip_in_frustum=",visible_samples,"/",samples)
+	print("ARM_VISUAL_ALIGNMENT max_error_m=",worst_error," link_error_m=",link_error," tip_in_frustum=",visible_samples,"/",samples," held_in_frustum=",held_visible,"/",held_samples)
 	r.tool_button.pressed.emit()
 	eye._refresh()
 	check(eye.native_arm.tool.visible and eye.sim.get_arm_state(0)["tool_attached"],"attachment appears only after native fitting")
@@ -117,6 +143,7 @@ func run() -> void:
 	t.refresh()
 	check(t.guidance_button.text=="Power" and not eye.eye_online,"hibernate explains recovery")
 	check(not eye.native_arm.visible,"optical isolation hides arm reconstruction")
+	check(not eye.set_work_view(false) and eye.work_view,"offline view switch refused")
 	eye.queue_free()
 	print("PLAYER_EXPERIENCE_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)
