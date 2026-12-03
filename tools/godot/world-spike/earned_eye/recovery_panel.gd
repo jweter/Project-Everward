@@ -41,6 +41,7 @@ var action: Button
 var pause_button: Button
 var research_button: Button
 var recharge_button: Button
+var recharge_batch_button: Button
 var tool_button: Button
 
 func mount(eye: Node) -> void:
@@ -75,6 +76,10 @@ func mount(eye: Node) -> void:
 	recharge_button.text="Wait one illumination cycle (10 min simulation)"
 	recharge_button.pressed.connect(wait_for_recharge)
 	add_child(recharge_button)
+	recharge_batch_button=Button.new()
+	recharge_batch_button.text="Wait up to 4 illumination cycles (40 min simulation)"
+	recharge_batch_button.pressed.connect(wait_for_recharge.bind(4))
+	add_child(recharge_batch_button)
 	refresh()
 
 func ready_native() -> bool:
@@ -133,15 +138,22 @@ func can_wait_for_recharge() -> bool:
 			return false
 	return true
 
-func wait_for_recharge() -> void:
-	if not can_wait_for_recharge() or host.sim.save_json().is_empty():
+func wait_for_recharge(cycles: int=1) -> void:
+	if cycles not in [1,4] or not can_wait_for_recharge() or host.sim.save_json().is_empty():
 		message="Recharge wait refused: finish active work and isolate powered circuits."
 	else:
 		var before: float=host.sim.get_stored_energy_j()
-		if host.sim.advance_ticks(600000000):
-			message="One illumination cycle elapsed; reserve change %+.2f kJ." % ((host.sim.get_stored_energy_j()-before)/1000.0)
-		else:
-			message="Native recharge wait refused."
+		var tick_before: int=host.sim.get_tick()
+		var completed:=0
+		for i in range(cycles):
+			# Recheck native safety and capacity at every bounded cycle.
+			if not can_wait_for_recharge():
+				break
+			if not host.sim.advance_ticks(600000000):
+				break
+			completed+=1
+		var elapsed: float=float(host.sim.get_tick()-tick_before)/60000000.0
+		message="%d/%d cycles completed (%.2f simulated min); reserve change %+.2f kJ. Restart circuits explicitly." % [completed,cycles,elapsed,(host.sim.get_stored_energy_j()-before)/1000.0]
 	host._refresh()
 	host.terminal.refresh()
 
@@ -154,6 +166,7 @@ func refresh() -> void:
 	if valid and state in ["idle","complete"]:
 		state="complete" if done else "idle"
 	recharge_button.disabled=not can_wait_for_recharge()
+	recharge_batch_button.disabled=recharge_button.disabled
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:
