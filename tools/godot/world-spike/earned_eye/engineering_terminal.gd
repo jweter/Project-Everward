@@ -340,10 +340,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
+				if cycle.get("operation") == "tray component":
+					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
+				else:
+					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") == "tray component" else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
@@ -384,6 +387,14 @@ func refresh_research() -> void:
 			if record.has("refined_lot"):
 				entries_text.append("Refinement: %s | %.6f kg retained | %.2f%% -> %.2f%% target constituent | %.2f%% recovery" % [record["refined_lot"],record["refined_mass_kg"],100.0*record["feed_purity"],100.0*record["refined_purity"],100.0*record["target_recovery"]])
 				entries_text.append("Rejected: %s | %.6f kg banked | %.1f J total; modeled anonymous constituents, not chemical identification." % [record["residue_lot"],record["residue_mass_kg"],record["refinement_energy_j"]])
+			if record.has("tray_deflection_mm"):
+				entries_text.append("Tray proof: %.3f mm at 20 N | %s (limit 0.75 mm)" % [record["tray_deflection_mm"],"PASS" if record["tray_proof_pass"] else "FAIL"])
+			if record.has("tray_lot"):
+				entries_text.append("Formed tray: %s | %.6f kg" % [record["tray_lot"],record["tray_mass_kg"]])
+			if record.has("tray_length_mm"):
+				entries_text.append("Tray dimensional QC: %.2f mm | %s (100 +/- 1 mm)" % [record["tray_length_mm"],"PASS" if record["tray_qc_pass"] else "FAIL"])
+			if record.get("tray_installed",false):
+				entries_text.append("Auxiliary tray installed | +0.5 kg storage capacity")
 			if record.has("cast_lot"):
 				entries_text.append("Manufactured output: %s | %.3f kg banked | %.1f J; purity unknown." % [record["cast_lot"],record["cast_mass_kg"],record["cast_energy_j"]])
 			entries_text.append("Composition, hardness and untested thermal properties: unknown.")
@@ -432,7 +443,7 @@ func run_research() -> void:
 		return
 	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
 	if result["accepted"]:
-		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Process started. Heating and cooling continue in simulation; results bank after completion."
+		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Process started. Native work continues in simulation; results bank after completion."
 	else:
 		research_message = "Refused: " + String(result["refusal"])
 	refresh()

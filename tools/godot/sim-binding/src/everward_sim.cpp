@@ -178,6 +178,14 @@ String EverwardSim::get_campaign_crusher_lot() const { return String(core_.campa
 double EverwardSim::get_campaign_crusher_load_n() const { return core_.campaign_crusher_load_n(); }
 Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
+    if (const auto& job=core_.tray_job()) {
+        d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        d["operation"]="tray component";
+        d["state"]=everward::simulation::tray_operation[job->stage];
+        d["input_j"]=job->input_j;
+        d["work_fraction"]=job->input_j/everward::simulation::tray_work_j[job->stage];
+        return d;
+    }
     if (const auto& c = core_.phase_cycle()) {
         d["lot"] = String(core_.campaign_crusher_lot().c_str());
         d["operation"] = core_.refining() ? "refinement" : core_.casting() ? "cast blank" : "phase research";
@@ -238,6 +246,21 @@ Array EverwardSim::get_research_knowledge() const {
             d["feed_target_kg"] = b.feed_target_kg;
             d["retained_target_kg"] = b.retained_target_kg;
             d["retained_impurity_kg"] = b.retained_impurity_kg;
+            d["refined_available_kg"]=core_.inventory_kg(everward::simulation::campaign_refined_lot(k.lot_id));
+            d["tray_stage_count"]=static_cast<int64_t>(r->tray_stages.size());
+            if (!r->tray_stages.empty()) {
+                d["tray_deflection_mm"]=r->tray_stages[0].measurement;
+                d["tray_proof_pass"]=everward::simulation::tray_proof_pass(r->tray_stages[0]);
+            }
+            if (r->tray_stages.size()>=2) {
+                d["tray_lot"]=String(everward::simulation::campaign_tray_lot(k.lot_id).c_str());
+                d["tray_mass_kg"]=b.retained_kg();
+            }
+            if (r->tray_stages.size()>=3) {
+                d["tray_length_mm"]=r->tray_stages[2].measurement;
+                d["tray_qc_pass"]=everward::simulation::tray_qc_pass(r->tray_stages[2]);
+            }
+            d["tray_installed"]=r->tray_stages.size()==4;
         }
         if (k.phase_evidence) {
             d["phase_melted"] = k.phase_evidence->melted;
@@ -305,6 +328,20 @@ Array EverwardSim::get_research_observations() const {
             row["energy_j"] = ref.cycle.input_j+ref.separation_input_j;
             row["detail"] = "Modeled binary constituent separation; both outputs retained. Chemical identity and qualification unknown.";
             journal.emplace_back(ref.cycle.end_tick,row);
+            for (std::size_t i=0;i<r->tray_stages.size();++i) {
+                const auto& s=r->tray_stages[i];
+                Dictionary t;
+                t["lot"]=String(k.lot_id.c_str());
+                t["resulting_lot"]=String(everward::simulation::campaign_tray_lot(k.lot_id).c_str());
+                t["test"]=everward::simulation::tray_operation[i];
+                t["outcome"]=i==0?(everward::simulation::tray_proof_pass(s)?"proof passed":"proof failed"):i==1?"tray formed":i==2?(everward::simulation::tray_qc_pass(s)?"QC passed":"QC failed"):"tray installed";
+                t["tick"]=s.end_tick;
+                t["start_tick"]=s.start_tick;
+                t["mass_kg"]=ref.balance.retained_kg();
+                t["energy_j"]=s.energy_j;
+                t["detail"]="Scoped modeled tray recipe, not general material certification.";
+                journal.emplace_back(s.end_tick,t);
+            }
         }
     }
     std::stable_sort(journal.begin(),journal.end(),[](const auto& a,const auto& b){return a.first<b.first;});
