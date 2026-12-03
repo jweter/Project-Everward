@@ -1,4 +1,7 @@
 #include "../src/everward_sim_core.hpp"
+#ifdef NDEBUG
+#undef NDEBUG // Keep test actions active in Release/CI builds.
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstdio>
