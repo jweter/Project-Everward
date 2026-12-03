@@ -380,6 +380,9 @@ func refresh_research() -> void:
 				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
 			if record.has("resistance_ohm"):
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
+			if record.has("bias_pulse_tick"):
+				entries_text.append("Electrochemical precursor: +/-%.1f V | %.1f / %.1f microA | %.1f mV relaxation | %.0f J at tick %d." % [record["bias_pulse_voltage_v"],record["bias_pulse_positive_microamp"],record["bias_pulse_negative_microamp"],record["bias_pulse_relaxation_mv"],record["bias_pulse_energy_j"],record["bias_pulse_tick"]])
+				entries_text.append("Interface polarization only; ionic mobility, electrodes, electrolyte identity, rechargeability and capacity remain UNKNOWN.")
 			if record.has("temperature_rise_k"):
 				entries_text.append("Thermal pulse: %.3f K -> %.3f K | rise %.3f K; melting point and phase transitions unknown." % [record["initial_temperature_k"],record["initial_temperature_k"]+record["temperature_rise_k"],record["temperature_rise_k"]])
 			if record.has("phase_melted"):

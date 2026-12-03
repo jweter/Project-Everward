@@ -111,6 +111,15 @@ struct SpecimenProvenance {
     std::optional<RefinementEvidence> refinement_evidence;
     std::vector<TrayStage> tray_stages;
     std::vector<TrayStage> link_stages;
+    // Diagnostic two-polarity contact pulse, NOT electrolyte, electrode or
+    // rechargeable-cell qualification. The model and the evidence are versioned.
+    struct BiasPulseEvidence {
+        std::int64_t tick{};
+        double positive_current_microamp{};
+        double negative_current_microamp{};
+        double relaxation_millivolt{};
+    };
+    std::optional<BiasPulseEvidence> bias_pulse;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
@@ -120,6 +129,19 @@ inline double campaign_resistance_v1(const std::string& source) {
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("electrical-v1:") + source) { h ^= c; h *= 16777619u; }
     return h % 2u == 0 ? 10.0 + static_cast<double>(h % 91u) : 100000.0 + static_cast<double>(h % 900001u);
+}
+inline constexpr double campaign_bias_pulse_energy_j = 20.0;
+// Independent, fixed-seed fictional interface-response model. Current values
+// include contact and polarization effects: never infer ionic conductivity,
+// cell voltage, electrode chemistry or storage capacity from this screening.
+inline SpecimenProvenance::BiasPulseEvidence campaign_bias_pulse_v1(
+    const std::string& source, std::int64_t tick) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : std::string("bias-pulse-v1:") + source) { h ^= c; h *= 16777619u; }
+    return {tick,
+        50.0 + static_cast<double>(h % 451u),
+        -(40.0 + static_cast<double>((h >> 9) % 401u)),
+        static_cast<double>((h >> 18) % 301u) / 10.0};
 }
 inline double campaign_fracture_threshold_v1(const std::string& source) {
     // Stable across platforms and reloads; unsigned arithmetic is intentional.
@@ -1014,6 +1036,15 @@ namespace detail {
             }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
+            if (r.bias_pulse) {
+                JsonValue v = JsonValue::make_object();
+                v.set("model_version",JsonValue(1.0));
+                v.set("tick",detail::int64_to_json(r.bias_pulse->tick));
+                v.set("positive_current_microamp",JsonValue(r.bias_pulse->positive_current_microamp));
+                v.set("negative_current_microamp",JsonValue(r.bias_pulse->negative_current_microamp));
+                v.set("relaxation_millivolt",JsonValue(r.bias_pulse->relaxation_millivolt));
+                e.set("electrochemical_bias_v1",std::move(v));
+            }
             if (r.thermal_tick) e.set("thermal_tick",detail::int64_to_json(*r.thermal_tick));
             if (r.thermal_rise_millikelvin) e.set("thermal_rise_millikelvin",JsonValue(static_cast<double>(*r.thermal_rise_millikelvin)));
             if (r.phase_evidence) {
@@ -1250,6 +1281,25 @@ namespace detail {
             for (const auto& trial : r.crush_trials)
                 if (trial.fractured && r.thermal_tick && *r.thermal_tick > trial.tick)
                     throw std::runtime_error("thermal evidence after fracture");
+            if (const auto* v = e.find("electrochemical_bias_v1")) {
+                SpecimenProvenance::BiasPulseEvidence pulse{
+                    detail::int64_from_json(v->require("tick")),
+                    v->require("positive_current_microamp").as_double(),
+                    v->require("negative_current_microamp").as_double(),
+                    v->require("relaxation_millivolt").as_double()};
+                const auto expected = campaign_bias_pulse_v1(r.source_body_id,pulse.tick);
+                if (v->require("model_version").as_double() != 1.0 ||
+                    !r.electrical_tick || !r.thermal_tick || r.mechanical_model_version != 1 ||
+                    pulse.tick < *r.electrical_tick || pulse.tick < *r.thermal_tick ||
+                    pulse.positive_current_microamp != expected.positive_current_microamp ||
+                    pulse.negative_current_microamp != expected.negative_current_microamp ||
+                    pulse.relaxation_millivolt != expected.relaxation_millivolt)
+                    throw std::runtime_error("invalid electrochemical bias evidence");
+                for (const auto& trial : r.crush_trials)
+                    if (trial.fractured && pulse.tick > trial.tick)
+                        throw std::runtime_error("bias pulse after fracture");
+                r.bias_pulse = pulse;
+            }
             if (const auto* v = e.find("phase_v1")) {
                 PhaseEvidence phase{detail::int64_from_json(v->require("start_tick")),
                     detail::int64_from_json(v->require("end_tick")),v->require("melted").as_bool(),
@@ -1513,6 +1563,9 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
+            if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
+                throw std::runtime_error("electrochemical bias after phase processing");
             for (const auto& t:r.link_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future electrical component evidence");
             for (const auto& t:r.tray_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future tray evidence");
             if (r.refinement_evidence && r.refinement_evidence->cycle.end_tick > save.simulation_tick) throw std::runtime_error("future refinement evidence");

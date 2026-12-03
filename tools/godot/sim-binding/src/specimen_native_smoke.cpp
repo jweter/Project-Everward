@@ -193,6 +193,44 @@ int main() {
         auto heat2 = both.run_research_question("lot-second","thermal");
         assert(heat2.accepted && heat2.observation->thermal_rise_millikelvin != heat.observation->thermal_rise_millikelvin);
         assert(std::abs(both.stored_energy_j()-(before_heat-740.0))<1e-9);
+        // Genesis III/6: two-polarity contact pulses are independently gated.
+        bool saw_bias = false;
+        for (const auto& q : both.research_questions("unknown-lot")) if (q.id == "bias_pulse") {
+            saw_bias = true;
+            assert(q.state == everward::simulation::ResearchQuestionState::Blocked);
+        }
+        assert(saw_bias && !both.run_research_question("unknown-lot","bias_pulse").accepted);
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        const double bias_energy_before = both.stored_energy_j();
+        const auto bias = both.run_research_question("unknown-lot","bias_pulse");
+        assert(bias.accepted && !bias.observation);
+        assert(both.stored_energy_j() == bias_energy_before-campaign_bias_pulse_energy_j);
+        assert(both.inventory_kg("unknown-lot") == .42);
+        const auto pulse = both.specimen_provenance("unknown-lot")->bias_pulse;
+        assert(pulse);
+        const auto expected_pulse = campaign_bias_pulse_v1("sample",pulse->tick);
+        assert(pulse->positive_current_microamp == expected_pulse.positive_current_microamp);
+        assert(pulse->negative_current_microamp == expected_pulse.negative_current_microamp);
+        assert(pulse->relaxation_millivolt == expected_pulse.relaxation_millivolt);
+        assert(!both.specimen_provenance("lot-second")->bias_pulse);
+        const auto bias_save = both.save_json();
+        assert(!bias_save.empty());
+        SimCore bias_reloaded;
+        assert(bias_reloaded.load_json(bias_save) && bias_reloaded.save_json() == bias_save);
+        assert(bias_reloaded.specimen_provenance("unknown-lot")->bias_pulse);
+        const auto before_duplicate = both.stored_energy_j();
+        assert(!both.run_research_question("unknown-lot","bias_pulse").accepted);
+        assert(both.stored_energy_j() == before_duplicate);
+        auto corrupt_bias = deserialize_save_game(bias_save);
+        for (auto& r : corrupt_bias.probes[0].specimen_provenance) if (r.lot_id == "unknown-lot")
+            r.bias_pulse->negative_current_microamp += 1.0;
+        assert(!bias_reloaded.load_json(serialize_save_game(corrupt_bias)));
+        assert(bias_reloaded.save_json() == bias_save);
+        corrupt_bias = deserialize_save_game(bias_save);
+        for (auto& r : corrupt_bias.probes[0].specimen_provenance) if (r.lot_id == "unknown-lot")
+            r.bias_pulse->tick = corrupt_bias.simulation_tick + 1;
+        assert(!bias_reloaded.load_json(serialize_save_game(corrupt_bias)));
+        assert(bias_reloaded.save_json() == bias_save);
         assert(!both.run_research_question("unknown-lot","melt").accepted);
         assert(both.seat_campaign_crusher("unknown-lot"));
         assert(both.run_research_question("unknown-lot","melt").accepted);
