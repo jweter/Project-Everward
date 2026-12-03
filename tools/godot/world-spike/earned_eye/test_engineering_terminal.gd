@@ -35,7 +35,7 @@ func run() -> void:
 	t.select_button.pressed.emit()
 	check(t.chosen_id == "battery" and t.selected_label.text.contains("Additional battery"), "player selects battery")
 	check(t.detail.text.contains("No recipe available"), "missing recipe explicitly shown")
-	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Qualify energy-storage chemistry"), "battery exposes dependency graph")
+	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Experimental electrochemical-cell qualification"), "battery exposes dependency graph")
 	check(not t.research_link.visible, "no fabricated research link without candidate")
 	var empty_graph := Dependencies.for_project("battery", {})
 	check(empty_graph["valid"] and empty_graph["recorded"] == 0 and empty_graph["next"].is_empty(), "unknown facts do not satisfy prerequisites")

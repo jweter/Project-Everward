@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://earned_eye/earned_eye.gd" id="1"]
+
+[node name="Awakening" type="Node3D"]
+script = ExtResource("1")
+integrated_awakening = true

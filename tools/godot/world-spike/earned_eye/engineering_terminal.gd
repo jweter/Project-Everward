@@ -2,6 +2,8 @@ extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
+const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
+var recovery: VBoxContainer
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe"]
 var process_view: VBoxContainer
 var host: Node
@@ -80,7 +82,7 @@ func mount(eye: Node) -> void:
 	layout.add_child(telemetry)
 	module_tabs = HBoxContainer.new()
 	layout.add_child(module_tabs)
-	for module in MODULES:
+	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
 		var button := Button.new()
 		button.text = module
 		button.toggle_mode = true
@@ -199,6 +201,11 @@ func mount(eye: Node) -> void:
 	layout.add_child(process_view)
 	process_view.mount()
 	process_view.hide()
+	if host.integrated_awakening:
+		recovery = RecoveryPanel.new()
+		layout.add_child(recovery)
+		recovery.mount(host)
+		recovery.hide()
 	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -277,11 +284,13 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES:
+	if not module in MODULES and not (module == "Recovery" and recovery != null):
 		return
 	active_module = module
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery"
+	if recovery != null:
+		recovery.visible = module == "Recovery"
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
 	for button in module_tabs.get_children():
@@ -292,6 +301,8 @@ func refresh_module() -> void:
 	refresh_process_view()
 	if active_module == "Research":
 		refresh_research()
+	elif active_module == "Recovery" and recovery != null:
+		recovery.refresh()
 	elif active_module != "Engineering" and active_module != "Observe":
 		data_label.text = module_text(active_module, latest_snapshot)
 
