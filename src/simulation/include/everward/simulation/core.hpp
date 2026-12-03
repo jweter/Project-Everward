@@ -72,6 +72,7 @@ public:
         if (!std::isfinite(snapshot.energy_generation_w) || snapshot.energy_generation_w < 0.0) {
             throw std::invalid_argument("energy_generation_w must be finite and non-negative");
         }
+        if (!std::isfinite(snapshot.awakening_collector_peak_w) || snapshot.awakening_collector_peak_w<0 || snapshot.awakening_collector_peak_w>8 || (!snapshot.awakening_fragment_v1 && snapshot.awakening_collector_peak_w!=0)) throw std::invalid_argument("invalid collector rating");
         if (snapshot.awakening_fragment_v1 && (snapshot.energy_generation_w!=0.0 || snapshot.power_allocated_propulsion_w!=0.0 || snapshot.can_thrust || snapshot.energy_capacity_j<kAwakeningBatteryCapacityJ || (snapshot.stored_energy_j==0.0 && (snapshot.power_allocated_sensors_w!=0.0 || snapshot.power_allocated_computation_w!=0.0 || snapshot.power_allocated_thermal_w!=0.0)))) throw std::invalid_argument("invalid opening energy profile");
         if (!std::isfinite(snapshot.temperature_k) || snapshot.temperature_k <= 0.0) {
             throw std::invalid_argument("temperature_k must be finite and positive");
@@ -162,6 +163,12 @@ public:
     [[nodiscard]] const ProbeStateSnapshot& snapshot() const noexcept { return probe_; }
     [[nodiscard]] std::int64_t tick() const noexcept { return clock_.tick(); }
 
+    bool install_awakening_collector(double peak_w) {
+        if (!probe_.awakening_fragment_v1 || probe_.awakening_collector_peak_w!=0 ||
+            !std::isfinite(peak_w) || peak_w<=0 || peak_w>8.0) return false;
+        probe_.awakening_collector_peak_w=peak_w;
+        return true;
+    }
     bool configure_awakening_energy() {
         if (clock_.tick()!=0 || probe_.awakening_fragment_v1 || probe_.storage_used_kg!=0 || probe_.is_scanning ||
             solar_dorsal_.area_m2!=0 || solar_ventral_.area_m2!=0) return false;
@@ -874,7 +881,7 @@ private:
         // Solar ADDS to whatever baseline generation a scenario fitted, rather than replacing it: a
         // probe can carry both an RTG and panels, and overwriting the field would silently delete one.
         const double net_rate_w =
-            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick()):probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
+            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick())+probe_.awakening_collector_peak_w*awakening_irradiance_w_m2(clock_.tick())/1000.0:probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
         if (net_rate_w == 0.0 || seconds <= 0.0) {
             return;
         }

@@ -488,6 +488,60 @@ int main() {
         electrical_component.enable_fix_it(true);
         assert(electrical_component.advance_ticks(30000000));
         assert(electrical_component.inventory_kg(campaign_link_lot("lot-second"))==balance.retained_kg());
+        // Test-only opening energy checkpoint: the precursor was physically
+        // earned above, then the opening bus is selected for the integration test.
+        auto solar_checkpoint=deserialize_save_game(link_save);
+        auto& opening=solar_checkpoint.probes[0].probe;
+        opening.awakening_fragment_v1=true;
+        opening.energy_generation_w=0;
+        opening.energy_capacity_j=120000;
+        opening.stored_energy_j=24000;
+        opening.power_allocated_propulsion_w=0;
+        SimCore solar;
+        assert(solar.load_json(serialize_save_game(solar_checkpoint)));
+        assert(solar.collector_peak()==0 && !solar.run_research_question("lot-second","install_collector").accepted);
+        assert(!solar.add_specimen("fake-collector",0,0,0,.06,campaign_solar_lot("lot-second"),.1));
+        assert(solar.seat_campaign_crusher("lot-second"));
+        assert(solar.run_research_question("lot-second","qualify_pv").accepted);
+        assert(solar.advance_ticks(250000) && solar.tray_job() && solar.save_json().empty());
+        assert(solar.allocate_power(0,0) && solar.advance_ticks(1000000));
+        assert(!solar.tray_job() && solar.specimen_provenance("lot-second")->solar_stages.empty());
+        assert(solar.inventory_kg(campaign_link_lot("lot-second"))==balance.retained_kg());
+        assert(solar.allocate_power(0,50));
+        for(int stage=0;stage<4;++stage) {
+            assert(solar.seat_campaign_crusher("lot-second"));
+            assert(solar.run_research_question("lot-second",collector_questions[stage]).accepted);
+            assert(solar.advance_ticks(5000000) && !solar.tray_job());
+            const auto r=solar.specimen_provenance("lot-second");
+            assert(r->solar_stages.size()==static_cast<std::size_t>(stage+1) && r->solar_stages.back().energy_j==collector_work_j[stage]);
+            assert(solar.inventory_kg(campaign_link_lot("lot-second"))==(stage==0?balance.retained_kg():0));
+            assert(solar.inventory_kg(campaign_solar_lot("lot-second"))==(stage==1||stage==2?balance.retained_kg():0));
+            assert(solar.inventory_kg(campaign_residue_lot("lot-second"))==balance.reject_kg());
+            assert((solar.collector_peak()>0)==(stage==3));
+            const auto save=solar.save_json();
+            assert(!save.empty() && solar.load_json(save) && solar.save_json()==save);
+        }
+        const double peak=solar.collector_peak();
+        assert(std::abs(peak-1.42884)<1e-8);
+        assert(!solar.run_research_question("lot-second","install_collector").accepted);
+        auto solar_saved=solar.save_json();
+        auto invalid_solar=deserialize_save_game(solar_saved);
+        invalid_solar.probes[0].probe.awakening_collector_peak_w+=1;
+        assert(!solar.load_json(serialize_save_game(invalid_solar)) && solar.save_json()==solar_saved);
+        invalid_solar=deserialize_save_game(solar_saved);
+        for(auto& r:invalid_solar.probes[0].specimen_provenance) if(!r.solar_stages.empty()) r.solar_stages[2].measurement=0;
+        assert(!solar.load_json(serialize_save_game(invalid_solar)) && solar.save_json()==solar_saved);
+        for(int i:{0,2,3}) assert(solar.allocate_power(i,0));
+        // Advance to peak light then compare a single actual native bus step.
+        auto solar_phase=solar.tick()%kAwakeningLightPeriodTicks;
+        assert(solar.advance_ticks(kAwakeningLightPeriodTicks-solar_phase));
+        const auto reserve=solar.stored_energy_j();
+        assert(solar.advance_ticks(SimCore::kFixedStepTicks));
+        const double dt=double(SimCore::kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        assert(std::abs(solar.stored_energy_j()-reserve-solar.solar_readout().generation_w*dt)<1e-8);
+        assert(solar.solar_readout().generation_w>50.0);
+        assert(solar.advance_ticks(200000000) && solar.solar_readout().generation_w==0);
+        std::printf("COLLECTOR_NATIVE_PASS peak_w=%.5f\n",peak);
         SimCore metrology;
         assert(metrology.load_json(link_save));
         assert(!metrology.run_research_question("lot-second","install_metrology").accepted);
