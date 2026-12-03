@@ -26,6 +26,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
+    ClassDB::bind_method(D_METHOD("start_ground_trial","direction"),&EverwardSim::start_ground_trial);
+    ClassDB::bind_method(D_METHOD("stop_ground_trial"),&EverwardSim::stop_ground_trial);
     ClassDB::bind_method(D_METHOD("get_battery_manufacture_blocker","lot","conductor","insulator"),&EverwardSim::get_battery_manufacture_blocker);
     ClassDB::bind_method(D_METHOD("manufacture_battery","lot","conductor","insulator"),&EverwardSim::manufacture_battery);
     ClassDB::bind_method(D_METHOD("get_cell_step_blocker","lot","step"),&EverwardSim::get_cell_step_blocker);
@@ -190,6 +192,13 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        if (job->stage>=13) {
+            d["operation"]="ground drive";
+            d["state"]=job->stage==13?"actuator force test":"drive fabrication and installation";
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/(job->stage==13?everward::simulation::drive_test_j:everward::simulation::drive_install_j);
+            return d;
+        }
         if (job->stage>=9) {
             const auto i=job->stage-9;
             d["operation"]="solar collector";
@@ -273,6 +282,8 @@ Array EverwardSim::get_test_cells() const {
 }
 double EverwardSim::get_energy_capacity_j() const {return core_.energy_capacity_j();}
 bool EverwardSim::configure_awakening_energy() {return core_.configure_awakening_energy();}
+bool EverwardSim::start_ground_trial(int direction) {return core_.start_ground_trial(direction);}
+bool EverwardSim::stop_ground_trial() {return core_.stop_ground_trial();}
 Dictionary EverwardSim::get_awakening_energy() const {
     Dictionary d;
     if (!core_.awakening_energy_active()) return d;
@@ -281,6 +292,9 @@ Dictionary EverwardSim::get_awakening_energy() const {
     const double gen=core_.solar_readout().generation_w;
     const double reserve=core_.stored_energy_j(),capacity=core_.energy_capacity_j();
     d["generation_w"]=gen;
+    d["drive_force_n"]=core_.drive_force();
+    d["ground_trial_active"]=core_.ground_trial_active();
+    d["ground_trial_blocker"]=String(core_.ground_trial_blocker().c_str());
     d["collector_peak_w"]=core_.collector_peak();
     d["collector_generation_w"]=core_.collector_peak()*core_.awakening_irradiance()/1000.0;
     d["irradiance_w_m2"]=core_.awakening_irradiance();
@@ -325,6 +339,8 @@ Array EverwardSim::get_research_knowledge() const {
             d["delivery_tick"] = r->delivery_tick;
             d["collection_arm"] = r->arm;
             d["collected_mass_kg"] = r->collected_mass_kg;
+            if (r->drive_test) d["drive_force_proxy_n"]=r->drive_test->measurement;
+            if (r->drive_install) d["drive_installed"]=true;
             d["collector_stage_count"]=static_cast<int64_t>(r->solar_stages.size());
             if (!r->solar_stages.empty()) {
                 d["pv_loaded_voltage_v"]=r->solar_stages[0].measurement;
@@ -436,6 +452,20 @@ Array EverwardSim::get_research_observations() const {
     for (const auto& o : core_.research_observations()) journal.emplace_back(o.tick,research_observation(o));
     for (const auto& k : core_.research_knowledge()) {
         if (const auto r=core_.specimen_provenance(k.lot_id)) {
+            for (bool install:{false,true}) {
+                const auto& stage=install?r->drive_install:r->drive_test;
+                if(!stage) continue;
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=install?"ground drive installation":"actuator force test";
+                row["outcome"]=install?"drive installed":stage->measurement>=125?"proxy test passed":"proxy test failed";
+                row["tick"]=stage->end_tick;
+                row["start_tick"]=stage->start_tick;
+                row["mass_kg"]=r->refinement_evidence->balance.retained_kg();
+                row["energy_j"]=stage->energy_j;
+                row["detail"]="Provisional ground traction model; not flight propulsion.";
+                journal.emplace_back(stage->end_tick,row);
+            }
             for (std::size_t i=0;i<r->solar_stages.size();++i) {
                 const auto& stage=r->solar_stages[i];
                 Dictionary row;

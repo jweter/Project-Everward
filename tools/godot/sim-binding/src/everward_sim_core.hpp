@@ -116,6 +116,7 @@ public:
         campaign_optical_lot_.clear();
         phase_cycle_.reset();
         tray_job_.reset();
+        ground_trial_ticks_=0;
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -154,7 +155,19 @@ public:
         try {
             accumulator_ticks_ += wall_ticks;
             while (accumulator_ticks_ >= kFixedStepTicks) {
+                const bool trial=ground_trial_ticks_>0;
+                if (trial) {
+                    const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+                    const double next=ground_trial_direction_*std::min(0.05,std::abs(velocity().x)+drive_force()/runtime_.snapshot().mass_kg*dt);
+                    if (!runtime_.set_opening_ground_velocity(next)) stop_ground_trial();
+                }
+                const auto before_contact=runtime_.snapshot().last_contact_tick;
                 runtime_.advance_wall_ticks(kFixedStepTicks);
+                if (ground_trial_ticks_>0) {
+                    ground_trial_ticks_-=kFixedStepTicks;
+                    if (ground_trial_ticks_<=0 || runtime_.snapshot().last_contact_tick!=before_contact ||
+                        !runtime_.set_opening_ground_velocity(velocity().x)) stop_ground_trial();
+                }
                 rig_.advance(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 for (auto id : {ManipulatorArmId::Port,ManipulatorArmId::Starboard}) {
                     if (!rig_.arm(id).grasped_target_body_id.empty() &&
@@ -580,6 +593,7 @@ public:
     }
 
     bool toggle_arm(int arm) {
+        if (ground_trial_ticks_>0) return false;
         if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
@@ -1105,6 +1119,51 @@ public:
 
     [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
     [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
+    [[nodiscard]] double drive_force() const {return runtime_.snapshot().awakening_drive_force_n;}
+    [[nodiscard]] bool ground_trial_active() const {return ground_trial_ticks_>0;}
+    [[nodiscard]] std::string ground_trial_blocker() const {
+        const auto& s=runtime_.snapshot();
+        if (!awakening_energy_active() || drive_force()<125 || research_bench_ || specimen_research_preview_) return "Earn and install ground drive";
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty()) return "Finish active work";
+        for(auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
+            if(rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12 || !s.propulsion_operational || !s.computation_operational ||
+            !s.sensors_operational || s.is_overheated || s.power_allocated_computation_w<25 ||
+            s.power_allocated_sensors_w<50 || s.stored_energy_j<=ground_trial_j) return "Stationary powered probe and >400 J reserve required";
+        return {};
+    }
+    bool start_ground_trial(int direction) {
+        if ((direction!=1 && direction!=-1) || !ground_trial_blocker().empty()) return false;
+        // Prepay the entire trial; interruption never refunds it.
+        if (!runtime_.set_opening_ground_velocity(0)) return false;
+        runtime_.consume_stored_energy_j(ground_trial_j);
+        ground_trial_direction_=direction;
+        ground_trial_ticks_=4*SimulationClock::TicksPerSecond;
+        return true;
+    }
+    bool stop_ground_trial() {
+        if (ground_trial_ticks_<=0 && !awakening_energy_active()) return false;
+        ground_trial_ticks_=0;
+        return runtime_.set_opening_ground_velocity(0);
+    }
+    [[nodiscard]] std::string drive_blocker(const std::string& lot,bool install) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || ground_trial_active()) return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (!r.refinement_evidence || r.link_stages.size()!=3 || link_kind(r.link_stages[0].measurement)!=1 ||
+            !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+            inventory_kg(campaign_link_lot(lot))!=r.refinement_evidence->balance.retained_kg()) return "Available QC-passed conductor required";
+        if (!install && r.drive_test) return "Drive qualification recorded";
+        if (install && (!r.drive_test || r.drive_test->measurement<125 || r.drive_install || drive_force()!=0 ||
+            !awakening_energy_active())) return "Passed 125 N proxy test and empty opening drive mount required";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat precursor in zero-load fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50 ||
+            s.stored_energy_j<(install?drive_install_j:drive_test_j)) return "CPU, optics and work energy required";
+        return {};
+    }
     [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
     [[nodiscard]] std::string collector_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_) return "Fixture unavailable";
@@ -1512,6 +1571,10 @@ public:
                 const auto reason=link_blocker(lot,i);
                 questions.push_back({link_question[i],link_operation[i],r.link_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped electrical component stage at 1 V.":reason,std::nullopt});
             }
+            if (r.link_stages.size()==3) for(bool install:{false,true}) {
+                const auto reason=drive_blocker(lot,install);
+                questions.push_back({install?"install_drive":"qualify_drive",install?"Form and install ground drive":"Test actuator force proxy", (install?r.drive_install.has_value():r.drive_test.has_value())?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Scoped ground traction fixture":reason,std::nullopt});
+            }
             if (r.link_stages.size()==3) for(int i=0;i<4;++i) {
                 const auto reason=collector_blocker(lot,i);
                 questions.push_back({collector_questions[i],collector_operations[i],r.solar_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped photovoltaic fixture stage.":reason,std::nullopt});
@@ -1545,6 +1608,13 @@ public:
                 const auto reason=link_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{i+4,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if(id=="qualify_drive" || id=="install_drive") {
+                const bool install=id=="install_drive";
+                const auto reason=drive_blocker(lot,install);
+                if(!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{install?14:13,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             for(int i=0;i<4;++i) if(id==collector_questions[i]) {
@@ -1654,6 +1724,7 @@ public:
     [[nodiscard]] bool has_deposit() const { return has_deposit_; }
 
     [[nodiscard]] std::string save_json() const {
+        if (ground_trial_ticks_>0) return {};
         if (!campaign_crusher_lot_.empty()) return {};
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
@@ -1810,6 +1881,7 @@ public:
     // temporaries first; if anything fails, nothing changes and false is returned (never an exception).
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
+        if (ground_trial_ticks_>0) return false;
         if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
@@ -2342,12 +2414,33 @@ private:
     std::string campaign_crusher_lot_;
     std::optional<PhaseCycle> phase_cycle_;
     std::optional<TrayJob> tray_job_;
+    std::int64_t ground_trial_ticks_{};
+    int ground_trial_direction_{1};
     void advance_tray_job(double seconds) {
         if (!tray_job_) return;
         const auto& s=runtime_.snapshot();
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage>=13) {
+            const bool install=job.stage==14;
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double target=install?drive_install_j:drive_test_j,remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if(s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if(job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            if(install) {
+                auto staged=runtime_;
+                if(!staged.install_awakening_drive(r.drive_test->measurement)) {release_campaign_crusher();return;}
+                staged.consume_stored_material_kg(campaign_link_lot(r.lot_id),r.refinement_evidence->balance.retained_kg());
+                runtime_=std::move(staged);
+                r.drive_install=TrayStage{job.start_tick,runtime_.tick(),target,0};
+            } else r.drive_test=TrayStage{job.start_tick,runtime_.tick(),target,drive_force_proxy_n(r.source_body_id)};
+            release_campaign_crusher();return;
         }
         if (job.stage>=9) {
             const int i=job.stage-9;

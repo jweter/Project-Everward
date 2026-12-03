@@ -11,6 +11,11 @@ var cpu_button: Button
 var sensor_button: Button
 var thermal_button: Button
 var sleep_button: Button
+var mobility_buttons: HBoxContainer
+var stow_button: Button
+var forward_button: Button
+var reverse_button: Button
+var brake_button: Button
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe", "Hardware"]
 var process_view: VBoxContainer
 var host: Node
@@ -151,6 +156,23 @@ func mount(eye: Node) -> void:
 		thermal_button.pressed.connect(toggle_survival_circuit.bind(3))
 		sleep_button.pressed.connect(func(): host.hibernate())
 		survival_buttons.hide()
+		mobility_buttons=HBoxContainer.new()
+		layout.add_child(mobility_buttons)
+		stow_button=Button.new()
+		stow_button.text="Stow arms"
+		forward_button=Button.new()
+		forward_button.text="Trial +X (400 J)"
+		reverse_button=Button.new()
+		reverse_button.text="Trial -X (400 J)"
+		brake_button=Button.new()
+		brake_button.text="Brake"
+		for b in [stow_button,forward_button,reverse_button,brake_button]:
+			mobility_buttons.add_child(b)
+		stow_button.pressed.connect(stow_for_trial)
+		forward_button.pressed.connect(request_trial.bind(1))
+		reverse_button.pressed.connect(request_trial.bind(-1))
+		brake_button.pressed.connect(func(): host.sim.stop_ground_trial(); refresh())
+		mobility_buttons.hide()
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(research_body)
@@ -341,11 +363,31 @@ func toggle_survival_circuit(circuit: int) -> void:
 		return
 	host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
 
+func stow_for_trial() -> void:
+	if host.sim==null or host.survival_energy().get("drive_force_n",0.0)<=0.0:
+		return
+	for i in [0,1]:
+		var arm: Dictionary=host.sim.get_arm_state(i)
+		if arm.get("deployed",false) and not arm.get("stowing",false):
+			host.sim.toggle_arm(i)
+	refresh()
+
+func request_trial(direction: int) -> void:
+	if host.sim!=null and active_module=="Power" and not host.survival_energy().is_empty():
+		host.last_command="Ground trial accepted." if host.sim.start_ground_trial(direction) else "Ground trial refused by native simulation."
+		host._refresh()
+		refresh()
+
 func refresh_survival_buttons() -> void:
 	if survival_buttons == null:
 		return
 	var p: Dictionary = latest_snapshot.get("survival_energy",{})
 	survival_buttons.visible = active_module=="Power" and not p.is_empty()
+	mobility_buttons.visible=survival_buttons.visible
+	stow_button.disabled=p.get("drive_force_n",0.0)<=0 or p.get("ground_trial_active",false)
+	forward_button.disabled=not String(p.get("ground_trial_blocker","unavailable")).is_empty()
+	reverse_button.disabled=forward_button.disabled
+	brake_button.disabled=not p.get("ground_trial_active",false)
 	if p.is_empty():
 		return
 	var allocation: PackedFloat64Array = latest_snapshot["allocations"]
@@ -423,13 +465,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector"]:
+				if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
 				else:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector"] else "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"] else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
@@ -463,6 +505,10 @@ func refresh_research() -> void:
 				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
 			if record.has("resistance_ohm"):
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
+			if record.has("drive_force_proxy_n"):
+				entries_text.append("Actuator force proxy: %.0f N | %s" % [record["drive_force_proxy_n"],"PASS" if record["drive_force_proxy_n"]>=125 else "FAIL"])
+			if record.get("drive_installed",false):
+				entries_text.append("Ground drive installed; bounded mobility trial enabled. Flight remains locked.")
 			if record.has("pv_loaded_voltage_v"):
 				entries_text.append("PV screening: dark 0 V | 1000 W/m² at 10 ohm: %.2f V, %.3f A" % [record["pv_loaded_voltage_v"],record["pv_loaded_current_a"]])
 			if record.has("collector_lot"):
@@ -574,6 +620,8 @@ func module_text(module: String, s: Dictionary) -> String:
 				else:
 					lines.append("No deficit at this instant; illumination changes over time.")
 				lines.append("Provisional opening light cycle, not an identified world or measured orbital period.")
+				lines.append("Ground drive: %.0f N proxy | %s" % [p.get("drive_force_n",0.0),"TRIAL ACTIVE" if p.get("ground_trial_active",false) else String(p.get("ground_trial_blocker","unavailable")) if not String(p.get("ground_trial_blocker","unavailable")).is_empty() else "ready for bounded trial"])
+				lines.append("Local ground traction only; flight remains locked. 4 s / 400 J per trial.")
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition, available recipes and fabrication capability remain unverified. Stored mass alone is not a construction-ready inventory." % [

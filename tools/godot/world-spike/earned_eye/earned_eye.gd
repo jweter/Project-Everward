@@ -18,6 +18,8 @@ var image: TextureRect
 var blackout: ColorRect
 var status: Label
 var camera: Camera3D
+var wreck_model: Node3D
+var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
 var ready_for_boot := false
@@ -136,6 +138,7 @@ func _build_world() -> bool:
 	if wreck == null:
 		return false
 	add_child(wreck)
+	wreck_model = wreck
 	var hardware := InstalledHardware.new()
 	if hardware.mount_to(wreck):
 		installed_hardware = hardware
@@ -159,6 +162,7 @@ func _build_world() -> bool:
 	camera.global_position = eye.global_position + facing * 0.4
 	camera.look_at(camera.global_position + facing - Vector3.UP * 0.15)
 	camera.current = true
+	initial_optical_position = camera.global_position
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
@@ -239,6 +243,8 @@ func hibernate() -> bool:
 	if survival_energy().is_empty():
 		return false
 	var ok := true
+	if sim.has_method("stop_ground_trial") and survival_energy().get("ground_trial_active",false):
+		sim.stop_ground_trial()
 	for circuit in [0,3,2]:
 		if not sim.allocate_power(circuit,0.0):
 			ok = false
@@ -287,6 +293,11 @@ func _refresh() -> void:
 		telemetry = "TEST FIXTURE | BAT %.2f kJ | SENSORS %.0f W | CPU %.0f W" % [energy / 1000.0, allocation[0], allocation[2]]
 	var power := survival_energy()
 	if not power.is_empty():
+		if wreck_model != null and camera != null:
+			var native_position: PackedFloat64Array=sim.get_position()
+			var offset:=Vector3(native_position[1],native_position[2],-native_position[0])
+			wreck_model.position=offset
+			camera.global_position=initial_optical_position+offset
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		if world_sun != null:
 			world_sun.light_energy = 1.2*light_fraction

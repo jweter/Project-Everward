@@ -156,9 +156,10 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("acoustics", "Vibration sensor", 30,
 		"Investigate structural vibrations and mechanical faults; acoustic sensing is not available in this slice.",
 		"Transducer, electronics, processing software and fabrication.", "RESEARCH REQUIRED"))
-	result.append(project("propulsion", "First thruster", 10,
-		"Mobility requires construction of missing propulsion hardware.",
-		"Manufacturing, energy source, propulsion research and verified construction. No engine at startup.", "PREREQUISITES MISSING"))
+	var ground_force: float=float(power.get("drive_force_n",0.0))
+	result.append(project("propulsion", "Propulsion and ground mobility", 10,
+		"Ground drive installed: %.0f N proxy. Bounded trials available in Power; flight remains locked." % ground_force if ground_force>0 else "Test a qualified conductor for actuator force and install a scoped ground drive.",
+		"Ground traction proxy first; reaction mass, flight propulsion, terrain and rated hardware remain unverified.", "GROUND PROTOTYPE INSTALLED" if ground_force>0 else "RESEARCH REQUIRED"))
 	for record in s.get("campaign_research", []):
 		var next := research_project(record, record.get("questions", []))
 		if not next.is_empty():
