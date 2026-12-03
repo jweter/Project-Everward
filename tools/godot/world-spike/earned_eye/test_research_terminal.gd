@@ -59,6 +59,9 @@ func run() -> void:
 	check(ordinary.sim.get_storage_used_kg() == 0.0, "no free material in normal scene")
 	check(ot.research_info.text.contains("No acquired research samples") and ot.research_run.disabled, "ordinary research blocked")
 	check(not ordinary.sim.setup_research_bench(), "normal Fix_It runtime rejects bench initialization")
+	ot.show_module("Observe")
+	check(not ot.process_view.screen.visible and ot.process_view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED, "blind startup blocks instrument view")
+	ot.show_module("Research")
 	var clean_save: String = ordinary.sim.save_json()
 	ordinary.queue_free()
 	var eye = Scene.instantiate()
@@ -334,11 +337,70 @@ func run() -> void:
 	t.crusher_seat.pressed.emit()
 	t.pick_question(find_question(t,"cast_blank"))
 	check(not t.research_run.disabled, "manufacture enabled from evidence")
+	var observer_baseline: String = ""
+	# Fixture occupied prevents saving. Release and capture a baseline for a
+	# twin run at identical power settings and native time steps.
+	t.crusher_release.pressed.emit()
+	observer_baseline = eye.sim.save_json()
+	var twin: Object = ClassDB.instantiate("EverwardSim")
+	check(eye.sim.load_json(observer_baseline) and twin.load_json(observer_baseline), "both runs restore identical fixed-step baseline")
+	check(twin.seat_campaign_crusher("cast-source") and twin.run_research_question("cast-source","cast_blank")["accepted"], "unattended comparison starts")
+	t.crusher_seat.pressed.emit()
+	t.pick_question(find_question(t,"cast_blank"))
 	t.research_run.pressed.emit()
 	check(eye.sim.get_phase_cycle().get("operation") == "cast blank", "native manufacturing telemetry")
+	eye._refresh()
+	t.show_module("Observe")
+	var view: VBoxContainer = t.process_view
+	check(view.screen.visible and view.feed.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "earned eye enables live model")
+	check(view.display_state == eye.sim.get_phase_cycle() and view.solid.visible and not view.liquid.visible, "initial solid and native telemetry")
+	var start: Dictionary = eye.sim.get_phase_cycle()
+	var energy_at_start: float = eye.sim.get_stored_energy_j()
+	for i in range(10):
+		t.refresh_process_view()
+	check(eye.sim.get_phase_cycle() == start and eye.sim.get_stored_energy_j() == energy_at_start, "view refresh never drives simulation")
+	check(eye.sim.advance_ticks(1000000) and twin.advance_ticks(1000000), "advance both runs")
+	t.refresh_process_view()
+	check(view.display_state == eye.sim.get_phase_cycle() and view.display_state["input_j"] > 0.0, "live temperature and energy update")
+	check(eye.sim.allocate_power(0,0.0) and twin.allocate_power(0,0.0), "disconnect camera in active process")
+	t.refresh_process_view()
+	check(not view.screen.visible and view.display_state.is_empty() and view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED, "power loss immediately clears visual state")
+	check(eye.sim.advance_ticks(1000000) and twin.advance_ticks(1000000), "process advances while blind")
+	check(eye.sim.allocate_power(0,50.0) and twin.allocate_power(0,50.0), "restore camera power")
+	eye._refresh()
+	t.refresh_process_view()
+	check(view.screen.visible and view.display_state == eye.sim.get_phase_cycle(), "restored view uses current telemetry")
+	var saw_liquid := false
+	var saw_molded := false
+	for i in range(300):
+		if eye.sim.get_phase_cycle().is_empty():
+			break
+		check(eye.sim.advance_ticks(500000) and twin.advance_ticks(500000), "advance matching process steps")
+		t.refresh_process_view()
+		if not view.display_state.is_empty():
+			saw_liquid = saw_liquid or (view.liquid.visible and view.display_state["liquid_fraction"] > 0.0)
+			saw_molded = saw_molded or (view.blank.visible and view.display_state["state"] == "cooling")
+		if saw_liquid and saw_molded:
+			break
+	check(saw_liquid and saw_molded, "native liquid fraction and cooling drive reforming geometry")
 	t.menu.hide()
-	check(eye.sim.advance_ticks(300000000), "manufacturing continues with terminal closed")
+	check(view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED and not view.screen.visible, "hidden terminal suspends viewport")
+	check(eye.sim.advance_ticks(300000000) and twin.advance_ticks(300000000), "manufacturing continues with terminal closed")
 	t.menu.show()
+	t.show_module("Observe")
+	check(view.display_state.is_empty() and not view.screen.visible, "completed process does not leave stale image")
+	# The two runtimes can differ by floating-point rounding in the unrelated
+	# hull thermal integrator. Require exact process receipts and inventory,
+	# identical ticks and energy, and a tight tolerance for hull temperature.
+	var observed: Dictionary = JSON.parse_string(eye.sim.save_json())
+	var unattended: Dictionary = JSON.parse_string(twin.save_json())
+	var op: Dictionary = observed["probes"][0]["probe"]
+	var up: Dictionary = unattended["probes"][0]["probe"]
+	check(absf(op["temperature_k"]-up["temperature_k"]) < 1e-9, "hull temperature agrees within numerical tolerance")
+	op.erase("temperature_k")
+	up.erase("temperature_k")
+	check(observed == unattended, "observed and unattended outcomes identical apart from hull temperature rounding")
+	t.show_module("Research")
 	t.refresh()
 	check(eye.sim.get_inventory_kg("cast-source") == 0 and eye.sim.get_inventory_kg("campaign-cast:cast-source") == 0.31, "banked output replaces feedstock")
 	check(t.research_journal.text.contains("cast blank banked"), "manufacturing journal visible")
