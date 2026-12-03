@@ -24,6 +24,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("assemble_test_cell","positive","negative","electrolyte","separator"),&EverwardSim::assemble_test_cell);
     ClassDB::bind_method(D_METHOD("get_test_cells"),&EverwardSim::get_test_cells);
     ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
+    ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
+    ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_battery_manufacture_blocker","lot","conductor","insulator"),&EverwardSim::get_battery_manufacture_blocker);
     ClassDB::bind_method(D_METHOD("manufacture_battery","lot","conductor","insulator"),&EverwardSim::manufacture_battery);
     ClassDB::bind_method(D_METHOD("get_cell_step_blocker","lot","step"),&EverwardSim::get_cell_step_blocker);
@@ -255,6 +257,27 @@ Array EverwardSim::get_test_cells() const {
     return out;
 }
 double EverwardSim::get_energy_capacity_j() const {return core_.energy_capacity_j();}
+bool EverwardSim::configure_awakening_energy() {return core_.configure_awakening_energy();}
+Dictionary EverwardSim::get_awakening_energy() const {
+    Dictionary d;
+    if (!core_.awakening_energy_active()) return d;
+    const auto draw=core_.power_allocations();
+    const double load=draw[0]+draw[1]+draw[2]+draw[3];
+    const double gen=core_.solar_readout().generation_w;
+    const double reserve=core_.stored_energy_j(),capacity=core_.energy_capacity_j();
+    d["generation_w"]=gen;
+    d["irradiance_w_m2"]=core_.awakening_irradiance();
+    d["load_w"]=load;
+    d["net_w"]=gen-load;
+    d["charge_fraction"]=reserve/capacity;
+    d["reserve_j"]=reserve;
+    d["capacity_j"]=capacity;
+    d["critical"]=reserve<=0.1*capacity;
+    d["depleted"]=reserve<=0;
+    d["hibernate"]=load==0;
+    if (load>gen) d["seconds_at_current_load"]=reserve/(load-gen);
+    return d;
+}
 String EverwardSim::get_battery_manufacture_blocker(const String& lot,const String& conductor,const String& insulator) const {
     return String::utf8(core_.battery_manufacture_blocker(lot.utf8().get_data(),conductor.utf8().get_data(),insulator.utf8().get_data()).c_str());
 }
