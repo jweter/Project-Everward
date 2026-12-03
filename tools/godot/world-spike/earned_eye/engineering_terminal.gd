@@ -366,10 +366,20 @@ func toggle_survival_circuit(circuit: int) -> void:
 func stow_for_trial() -> void:
 	if host.sim==null or host.survival_energy().get("drive_force_n",0.0)<=0.0:
 		return
+	var refused: Array[String]=[]
 	for i in [0,1]:
 		var arm: Dictionary=host.sim.get_arm_state(i)
-		if arm.get("deployed",false) and not arm.get("stowing",false):
-			host.sim.toggle_arm(i)
+		if arm.get("deploying",false) or arm.get("stowing",false):
+			refused.append("Arm %d transitioning" % i)
+			continue
+		if arm.get("deployed",false):
+			if arm.get("tool_attached",false) and not host.sim.detach_tool(i):
+				refused.append("Arm %d tool removal refused" % i)
+				continue
+			if not host.sim.toggle_arm(i):
+				refused.append("Arm %d stow refused" % i)
+	host.last_command="Stow requested; wait for native arm completion." if refused.is_empty() else "; ".join(refused)
+	host._refresh()
 	refresh()
 
 func request_trial(direction: int) -> void:

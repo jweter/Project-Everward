@@ -603,7 +603,7 @@ func run() -> void:
 	check(t.research_journal.text.contains("Ground drive installed"),"drive installation evidence")
 	check(eye.sim.get_inventory_kg("campaign-electrical:cast-source")==0 and eye.sim.get_awakening_energy()["drive_force_n"]==182,"conductor committed and native rating")
 	check(not eye.sim.start_ground_trial(1),"extended arm blocks motion")
-	check(eye.sim.detach_tool(0) and eye.sim.toggle_arm(0) and eye.sim.advance_ticks(10000000),"stow port arm")
+	check(eye.sim.get_arm_state(0)["tool_attached"],"installed drive leaves processing tool attached")
 	var drive_save: String=eye.sim.save_json()
 	var drive_scene=load("res://earned_eye/awakening.tscn").instantiate()
 	drive_scene.running=false
@@ -614,6 +614,12 @@ func run() -> void:
 		drive_scene._refresh()
 		var dt: CanvasLayer=drive_scene.terminal
 		dt.show_module("Power")
+		dt.refresh()
+		check(dt.forward_button.disabled and not dt.stow_button.disabled,"Power requires stow before trial")
+		dt.stow_button.pressed.emit()
+		check(not drive_scene.sim.get_arm_state(0)["tool_attached"],"player stow detaches processing tool")
+		check(drive_scene.sim.advance_ticks(10000000),"native stow completes")
+		drive_scene._refresh()
 		dt.refresh()
 		check(not dt.forward_button.disabled,"Power trial button enabled")
 		var drive_energy: float=drive_scene.sim.get_stored_energy_j()
