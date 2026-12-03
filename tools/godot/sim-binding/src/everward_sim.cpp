@@ -190,6 +190,13 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        if (job->stage>=7) {
+            d["operation"]="metrology";
+            d["state"]=job->stage==7?"instrument installation":"volume measurement";
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/(job->stage==7?everward::simulation::metrology_install_j:everward::simulation::metrology_measure_j);
+            return d;
+        }
         const bool electrical=job->stage>=4;
         const auto i=electrical?job->stage-4:job->stage;
         d["operation"]=electrical?"electrical component":"tray component";
@@ -308,6 +315,15 @@ Array EverwardSim::get_research_knowledge() const {
             d["delivery_tick"] = r->delivery_tick;
             d["collection_arm"] = r->arm;
             d["collected_mass_kg"] = r->collected_mass_kg;
+            if (r->metrology_install) {
+                d["metrology_installed"]=true;
+                d["metrology_install_tick"]=r->metrology_install->end_tick;
+            }
+            if (r->metrology_measure) {
+                d["volume_proxy_cm3"]=r->metrology_measure->measurement;
+                d["density_proxy_kg_m3"]=r->collected_mass_kg*1e6/r->metrology_measure->measurement;
+                d["metrology_measure_tick"]=r->metrology_measure->end_tick;
+            }
             if (r->bias_pulse) {
                 d["bias_pulse_tick"] = r->bias_pulse->tick;
                 d["bias_pulse_voltage_v"] = 0.5;
@@ -395,6 +411,22 @@ Array EverwardSim::get_research_observations() const {
     std::vector<std::pair<int64_t,Dictionary>> journal;
     for (const auto& o : core_.research_observations()) journal.emplace_back(o.tick,research_observation(o));
     for (const auto& k : core_.research_knowledge()) {
+        if (const auto r=core_.specimen_provenance(k.lot_id)) {
+            for (bool install:{true,false}) {
+                const auto& stage=install?r->metrology_install:r->metrology_measure;
+                if (!stage) continue;
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="metrology";
+                row["outcome"]=install?"instrument installed":"volume proxy measured";
+                row["tick"]=stage->end_tick;
+                row["start_tick"]=stage->start_tick;
+                row["mass_kg"]=install?r->refinement_evidence->balance.retained_kg():r->collected_mass_kg;
+                row["energy_j"]=stage->energy_j;
+                row["detail"]=install?"Conductor committed to fixture attachment.":"Quantized sphere volume; apparent density, not chemistry or true grain density.";
+                journal.emplace_back(stage->end_tick,row);
+            }
+        }
         if (!k.phase_evidence) continue;
         const auto r = core_.specimen_provenance(k.lot_id);
         if (!r) continue;

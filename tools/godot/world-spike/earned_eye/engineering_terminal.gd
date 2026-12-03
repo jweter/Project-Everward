@@ -423,13 +423,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				if cycle.get("operation") in ["tray component","electrical component"]:
+				if cycle.get("operation") in ["tray component","electrical component","metrology"]:
 					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
 				else:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component"] else "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology"] else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
@@ -463,6 +463,10 @@ func refresh_research() -> void:
 				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
 			if record.has("resistance_ohm"):
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
+			if record.get("metrology_installed",false):
+				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
+			if record.has("volume_proxy_cm3"):
+				entries_text.append("Metrology: %.0f cm³ sphere proxy | %.1f kg/m³ apparent density. Composition and grain density unknown." % [record["volume_proxy_cm3"],record["density_proxy_kg_m3"]])
 			if record.has("bias_pulse_tick"):
 				entries_text.append("Electrochemical precursor: +/-%.1f V | %.1f / %.1f microA | %.1f mV relaxation | %.0f J at tick %d." % [record["bias_pulse_voltage_v"],record["bias_pulse_positive_microamp"],record["bias_pulse_negative_microamp"],record["bias_pulse_relaxation_mv"],record["bias_pulse_energy_j"],record["bias_pulse_tick"]])
 				entries_text.append("Interface polarization only; ionic mobility, electrodes, electrolyte identity, rechargeability and capacity remain UNKNOWN.")

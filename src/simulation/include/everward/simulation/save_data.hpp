@@ -6,6 +6,7 @@
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
 #include <set>
+#include <tuple>
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -122,7 +123,16 @@ struct SpecimenProvenance {
         double relaxation_millivolt{};
     };
     std::optional<BiasPulseEvidence> bias_pulse;
+    std::optional<TrayStage> metrology_install, metrology_measure;
 };
+inline constexpr double metrology_install_j=200.0, metrology_measure_j=50.0;
+// Sphere proxy volume rounded to 1 cm^3. Not an assay of porosity or composition.
+inline double metrology_volume_cm3(double radius_m) {
+    return std::round((4.0/3.0)*3.14159265358979323846*radius_m*radius_m*radius_m*1e6);
+}
+inline bool metrology_radius_supported(double radius_m) {
+    return std::isfinite(radius_m) && radius_m>=0.01 && radius_m<=0.15;
+}
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
@@ -1042,6 +1052,17 @@ namespace detail {
             }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
+            for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,2>{{
+                {"metrology_install_v1",&r.metrology_install},{"metrology_measure_v1",&r.metrology_measure}}}) {
+                if (!*stage) continue;
+                const auto& m=**stage;
+                JsonValue v=JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(m.start_tick));
+                v.set("end_tick",detail::int64_to_json(m.end_tick));
+                v.set("energy_j",JsonValue(m.energy_j));
+                v.set("measurement",JsonValue(m.measurement));
+                e.set(key,std::move(v));
+            }
             if (r.bias_pulse) {
                 JsonValue v = JsonValue::make_object();
                 v.set("model_version",JsonValue(1.0));
@@ -1460,6 +1481,35 @@ namespace detail {
                     (r.link_stages.size()<2 && kg(campaign_link_lot(r.lot_id))!=0.0))
                     throw std::runtime_error("invalid electrical component mass ledger");
             }
+            for (auto [key,dst,work]:std::array<std::tuple<const char*,std::optional<TrayStage>*,double>,2>{{
+                {"metrology_install_v1",&r.metrology_install,metrology_install_j},
+                {"metrology_measure_v1",&r.metrology_measure,metrology_measure_j}}}) {
+                if (const auto* v=e.find(key)) {
+                    TrayStage m{detail::int64_from_json(v->require("start_tick")),
+                        detail::int64_from_json(v->require("end_tick")),v->require("energy_j").as_double(),v->require("measurement").as_double()};
+                    if (m.end_tick<=m.start_tick || m.start_tick<r.delivery_tick ||
+                        double(m.end_tick-m.start_tick)/SimulationClock::TicksPerSecond+0.02<work/tray_work_power_w ||
+                        m.energy_j!=work || !std::isfinite(m.measurement))
+                        throw std::runtime_error("invalid metrology timing/work");
+                    *dst=m;
+                }
+            }
+            if (r.metrology_install && (r.link_stages.size()!=3 ||
+                link_kind(r.link_stages[0].measurement)!=1 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                r.metrology_install->start_tick<r.link_stages[2].end_tick ||
+                r.metrology_install->measurement!=0.0))
+                throw std::runtime_error("invalid instrument installation");
+            if (r.metrology_measure) {
+                const auto& m=*r.metrology_measure;
+                if (!r.source_radius_m || !metrology_radius_supported(*r.source_radius_m) || !r.optical_inspection_tick ||
+                    m.start_tick<*r.optical_inspection_tick || m.measurement!=metrology_volume_cm3(*r.source_radius_m))
+                    throw std::runtime_error("invalid metrology evidence");
+                for (const auto& trial:r.crush_trials)
+                    if (trial.fractured && trial.tick<m.end_tick) throw std::runtime_error("metrology after fracture");
+                if (r.phase_evidence && r.phase_evidence->start_tick<m.end_tick)
+                    throw std::runtime_error("metrology after phase processing");
+            }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1571,12 +1621,23 @@ namespace detail {
             data.experimental_cells.push_back(c);
         }
     }
+    std::optional<std::int64_t> instrument_tick;
+    for (const auto& r:data.specimen_provenance) if (r.metrology_install) {
+        if (instrument_tick) throw std::runtime_error("duplicate metrology instrument");
+        instrument_tick=r.metrology_install->end_tick;
+    }
+    for (const auto& r:data.specimen_provenance) if (r.metrology_measure &&
+        (!instrument_tick || r.metrology_measure->start_tick<*instrument_tick))
+        throw std::runtime_error("measurement without installed instrument");
     for (const auto& r:data.specimen_provenance) {
         if (r.link_stages.size()<2) continue;
         const auto lot=campaign_link_lot(r.lot_id);
-        bool consumed=false;
+        bool consumed=r.metrology_install.has_value();
         for (const auto& c:data.experimental_cells)
-            if (c.module_tick && (c.conductor_lot==lot || c.insulator_lot==lot)) consumed=true;
+            if (c.module_tick && (c.conductor_lot==lot || c.insulator_lot==lot)) {
+                if (consumed) throw std::runtime_error("electrical part reused");
+                consumed=true;
+            }
         const auto it=data.probe.material_inventory_kg.find(lot);
         const double kg=it==data.probe.material_inventory_kg.end()?0.0:it->second;
         if (kg!=(consumed?0.0:r.refinement_evidence->balance.retained_kg()))
@@ -1723,6 +1784,9 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if ((r.metrology_install && r.metrology_install->end_tick>save.simulation_tick) ||
+                (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
+                throw std::runtime_error("future metrology evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");

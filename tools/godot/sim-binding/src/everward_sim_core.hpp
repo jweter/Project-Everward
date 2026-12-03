@@ -1105,6 +1105,36 @@ public:
 
     [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
     [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
+    [[nodiscard]] bool metrology_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.metrology_install) return true;
+        return false;
+    }
+    [[nodiscard]] std::string metrology_blocker(const std::string& lot,bool install) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_) return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (install) {
+            if (metrology_installed()) return "Metrology instrument already installed";
+            if (r.link_stages.size()!=3 || link_kind(r.link_stages[0].measurement)!=1 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                inventory_kg(campaign_link_lot(lot))!=r.refinement_evidence->balance.retained_kg())
+                return "Available QC-passed conductor required";
+        } else {
+            if (!metrology_installed()) return "Install a metrology instrument from a QC-passed conductor";
+            if (r.metrology_measure || !r.source_radius_m || !metrology_radius_supported(*r.source_radius_m) ||
+                r.phase_evidence || inventory_kg(lot)!=r.collected_mass_kg)
+                return "Untested intact pre-heating sample within 10-150 mm radius required";
+        }
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot))
+            return "Seat lot in zero-load fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and optical metrology required";
+        if (s.stored_energy_j<(install?metrology_install_j:metrology_measure_j)) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool tray_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.tray_stages.size()==4) return true;
         return false;
@@ -1463,6 +1493,14 @@ public:
                 const auto reason=link_blocker(lot,i);
                 questions.push_back({link_question[i],link_operation[i],r.link_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped electrical component stage at 1 V.":reason,std::nullopt});
             }
+            for (bool install:{true,false}) {
+                if (install && r.link_stages.size()!=3) continue;
+                const auto reason=metrology_blocker(lot,install);
+                const bool done=install?r.metrology_install.has_value():r.metrology_measure.has_value();
+                questions.push_back({install?"install_metrology":"measure_density",install?"Install metrology attachment":"What is the sample's apparent density?",
+                    done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
+            }
             if (phase_cycle_ || tray_job_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
                 q.state = ResearchQuestionState::Blocked;
                 q.explanation = "Phase cycle active; wait for cooldown";
@@ -1484,6 +1522,13 @@ public:
                 const auto reason=link_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{i+4,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id=="install_metrology" || id=="measure_density") {
+                const bool install=id=="install_metrology";
+                const auto reason=metrology_blocker(lot,install);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{install?7:8,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             if (id == "bias_pulse" && !research_bench_ && !specimen_research_preview_) {
@@ -2274,6 +2319,28 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage>=7) {
+            const bool install=job.stage==7;
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50.0 || campaign_crusher_step_!=0) {
+                release_campaign_crusher(); return;
+            }
+            const double target=install?metrology_install_j:metrology_measure_j;
+            const double remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            if (install) {
+                runtime_.consume_stored_material_kg(campaign_link_lot(r.lot_id),r.refinement_evidence->balance.retained_kg());
+                r.metrology_install=TrayStage{job.start_tick,runtime_.tick(),target,0};
+            } else {
+                r.metrology_measure=TrayStage{job.start_tick,runtime_.tick(),target,metrology_volume_cm3(*r.source_radius_m)};
+            }
+            release_campaign_crusher();
+            return;
         }
         const bool electrical=job.stage>=4;
         const auto index=electrical?job.stage-4:job.stage;

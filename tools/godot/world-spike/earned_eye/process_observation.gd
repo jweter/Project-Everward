@@ -4,6 +4,7 @@ extends VBoxContainer
 var feed: SubViewport
 var screen: TextureRect
 var status: Label
+var metrology_head: Node3D
 var solid: MeshInstance3D
 var liquid: MeshInstance3D
 var blank: MeshInstance3D
@@ -119,6 +120,13 @@ func _build_fixture() -> void:
 	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),sample)
 	residue_tray = box(stage,Vector3(0.94,0.16,0.55),Vector3(0.60,0.12,0.68),steel)
 	residue = box(stage,Vector3(0.94,0.29,0.55),Vector3(0.48,0.14,0.54),refractory)
+	metrology_head = Node3D.new()
+	stage.add_child(metrology_head)
+	for x in [-0.55,0.55]:
+		box(metrology_head,Vector3(x,0.6,-0.12),Vector3(0.1,0.7,0.16),steel)
+	box(metrology_head,Vector3(0,0.98,-0.12),Vector3(1.2,0.14,0.22),steel)
+	box(metrology_head,Vector3(0,0.85,0),Vector3(0.22,0.14,0.22),refractory)
+	metrology_head.hide()
 
 func clear_view(message: String) -> void:
 	display_state = {}
@@ -126,6 +134,7 @@ func clear_view(message: String) -> void:
 	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	status.text = message
 	solid.hide()
+	metrology_head.hide()
 	liquid.hide()
 	blank.hide()
 	round_mold.hide()
@@ -137,10 +146,11 @@ func present_tray(telemetry: Dictionary) -> void:
 	var progress: Variant = telemetry.get("work_fraction")
 	var energy: Variant = telemetry.get("input_j")
 	var stage := String(telemetry.get("state",""))
-	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC"]:
+	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC","instrument installation","volume measurement"]:
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
+	metrology_head.visible = telemetry.get("operation")=="metrology"
 	round_mold.hide()
 	cast_mold.show()
 	residue_tray.hide()
@@ -148,7 +158,13 @@ func present_tray(telemetry: Dictionary) -> void:
 	liquid.hide()
 	solid.hide()
 	blank.show()
-	if telemetry.get("operation") == "electrical component":
+	if telemetry.get("operation") == "metrology":
+		blank.hide()
+		solid.show()
+		solid.scale = Vector3.ONE
+		solid.position.y = 0.70
+		metrology_head.position.y = lerpf(0.28,0.0,float(progress))
+	elif telemetry.get("operation") == "electrical component":
 		blank.scale = Vector3(1.0,0.45,lerpf(1.0,0.23,float(progress)) if stage == "electrical forming" else 0.23)
 	else:
 		blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
@@ -167,7 +183,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	if telemetry.is_empty():
 		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
 		return
-	if telemetry.get("operation") in ["tray component","electrical component"]:
+	if telemetry.get("operation") in ["tray component","electrical component","metrology"]:
 		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
@@ -203,6 +219,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 			clear_view("Native separation telemetry invalid.")
 			return
 	display_state = telemetry.duplicate()
+	metrology_head.hide()
 	var casting := operation == "cast blank"
 	residue_tray.visible = refining
 	residue.visible = refining and separated > 0.0 and state != "aborted cooldown"
