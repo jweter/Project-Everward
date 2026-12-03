@@ -15,7 +15,9 @@ const SOURCES := [
 	{"id":"cell-body-neg","lot":"awakening-lot-06","position":[3.6958951893830738,-1.2586681874408798,1.1515465100761006],"angles":[-10.0,20.0,20.0],"mass":0.04},
 	{"id":"cell-body-ion","lot":"awakening-lot-07","position":[4.2538849260003389,-1.2586681874408798,0.17297053873466772],"angles":[10.0,20.0,20.0],"mass":0.04},
 	{"id":"cell-body-sep-1","lot":"awakening-lot-08","position":[4.4435310700006028,-1.2586681874408798,-0.93743381010536919],"angles":[30.0,20.0,20.0],"mass":0.04},
-	{"id":"awakening-specimen-08","lot":"awakening-lot-09","position":[4.2419594975384367,-1.2586681874408798,-2.0457353841510639],"angles":[50.0,20.0,20.0],"mass":0.25}
+	{"id":"awakening-specimen-08","lot":"awakening-lot-09","position":[4.2419594975384367,-1.2586681874408798,-2.0457353841510639],"angles":[50.0,20.0,20.0],"mass":0.25},
+	{"id":"awakening-specimen-54","lot":"awakening-lot-10","position":[4.0002633995319599,-1.2586681874408798,-2.5568636574363044],"angles":[60.0,20.0,20.0],"mass":0.25},
+	{"id":"survey-specimen-01","lot":"awakening-lot-11","position":[3.4495465100761012,-1.25866818744088,-3.415895189383074],"angles":[80.0,20.0,20.0],"mass":0.12,"station_x":0.178}
 ]
 var selected := 0
 var picker: OptionButton
@@ -94,6 +96,16 @@ func delivered() -> bool:
 			return true
 	return false
 
+# Authored survey stations use the actual native position; no resource is
+# spawned by movement. The existing grasp distance and collision checks still
+# decide whether a physical intake is possible.
+func at_source_station(i: int) -> bool:
+	if not ready_native() or i<0 or i>=SOURCES.size():
+		return false
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var vel: PackedFloat64Array=host.sim.get_velocity()
+	return absf(pos[0]-float(SOURCES[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
+
 func select_source(i: int) -> void:
 	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=SOURCES.size():
 		return
@@ -143,13 +155,15 @@ func refresh() -> void:
 		for i in range(SOURCES.size()):
 			var source: Dictionary=SOURCES[i]
 			var present: bool=not host.sim.get_body_center(source["id"]).is_empty()
-			picker.add_item("Local specimen %02d — %s" % [i+1,"available" if present else "recovered/unavailable"])
+			var nearby:=at_source_station(i)
+			var name: String="Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i+1]
+			picker.add_item("%s — %s" % [name,"recovered/unavailable" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
 	else:
 		picker.add_item("Optical feed offline")
 	picker.disabled=not online or state not in ["idle","complete"]
 	action.text = "Acquire local specimen" if state == "idle" else "Retry current native route"
-	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty()
+	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected))
 	pause_button.text = "Resume acquisition" if paused else "Pause after current waypoint"
 	pause_button.disabled = not valid or done or state in ["idle","blocked"]
 	var attached: bool=valid and host.sim.get_arm_state(0).get("tool_attached",false)
@@ -159,12 +173,16 @@ func refresh() -> void:
 	var location := "Local intake target available (authored crash-site proxy)." if online else "Local target telemetry withheld: optical feed offline."
 	if online and not done and host.sim.get_body_center(target()).is_empty():
 		location = "No registered local intake target."
+	elif online and not done and not at_source_station(selected):
+		var pos: PackedFloat64Array=host.sim.get_position()
+		location="Survey station at X=%.3f m; current X=%.3f m. Use the Power mobility controls, then stop at the station." % [float(SOURCES[selected].get("station_x",0.0)),pos[0]]
+
 	if done:
 		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot."
 	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",message]
 
 func start_or_retry() -> void:
-	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty():
+	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected)):
 		return
 	paused = false
 	if state == "blocked":

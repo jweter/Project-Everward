@@ -201,10 +201,70 @@ func run() -> void:
 	var final: String=eye.sim.save_json()
 	check(not final.is_empty() and eye.sim.load_json(final) and eye.sim.save_json()==final,"combined installed state roundtrip")
 	print("CAMPAIGN_METROLOGY_PASS reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
-	if not battery_campaign():
+	if not battery_campaign() or not mobility_campaign():
 		finish()
 		return
 	finish()
+
+func mobility_campaign() -> bool:
+	if not recharge() or not acquire(9) or not inspect_lot("awakening-lot-10") or not fit_fixture():
+		return false
+	for id in ["thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","qualify_drive","install_drive"]:
+		if id in ["melt","refine"] and not recharge():
+			return false
+		if not experiment(id):
+			return false
+	var p: Dictionary=eye.sim.get_awakening_energy()
+	if not check(p["drive_force_n"]==139 and eye.sim.get_inventory_kg("campaign-electrical:awakening-lot-10")==0,"qualified drive installed with exclusive material"):
+		return false
+	t.show_module("Recovery")
+	r.picker.item_selected.emit(10)
+	check(r.action.disabled and not r.at_source_station(10),"survey target inaccessible from origin")
+	var before: String=eye.sim.save_json()
+	r.action.pressed.emit()
+	check(r.state=="idle" and eye.sim.save_json()==before,"unreachable UI request cannot award sample")
+	t.show_module("Power")
+	t.refresh()
+	check(t.forward_button.disabled and not t.stow_button.disabled,"arms prevent motion")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	t.refresh()
+	if not check(not t.forward_button.disabled,"native stow and trial available"):
+		return false
+	var origin: PackedFloat64Array=eye.sim.get_position()
+	var optical_origin: Vector3=eye.camera.global_position
+	var energy: float=eye.sim.get_stored_energy_j()
+	t.forward_button.pressed.emit()
+	check(eye.sim.get_awakening_energy()["ground_trial_active"] and eye.sim.get_stored_energy_j()==energy-400.0,"explicit prepaid movement")
+	check(eye.sim.save_json().is_empty(),"active movement cannot be saved")
+	for i in range(20):
+		eye.step(0.25)
+	var moved: PackedFloat64Array=eye.sim.get_position()
+	var distance: float=moved[0]-origin[0]
+	if not check(distance>0.15 and distance<0.20 and not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.sim.get_velocity()[0]==0.0,"bounded native movement"):
+		return false
+	check(is_equal_approx(eye.camera.global_position.z-optical_origin.z,-distance),"camera follows translated probe")
+	t.show_module("Recovery")
+	r.refresh()
+	if not check(r.at_source_station(10) and not r.action.disabled,"survey station reached"):
+		return false
+	if not acquire(10):
+		return false
+	check(eye.sim.get_inventory_kg("awakening-lot-11")==0.12,"physical survey sample banked")
+	check(eye.installed_hardware.parts["collector"].visible and eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["battery"].visible,"prior hardware persists during mobility")
+	var receipts:=0
+	for rec in eye.sim.get_research_knowledge():
+		if rec.get("provenance")=="physical intake receipt":
+			receipts+=1
+	check(receipts==11,"eleven unique physical receipts")
+	var checkpoint: String=eye.sim.save_json()
+	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"surveyed state roundtrip")
+	check(eye.sim.get_position()[0]==moved[0],"translated position persists")
+	r.refresh()
+	check(r.action.disabled,"survey resource cannot be recovered twice")
+	print("CAMPAIGN_MOBILITY_PASS displacement_m=",distance," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
+	return failures==0
 
 func choose(picker: OptionButton, value: String) -> bool:
 	for i in range(picker.item_count):
