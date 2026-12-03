@@ -667,6 +667,12 @@ public:
     // The simulation is the source of truth for where the arrays point. Godot reads these angles and
     // applies them to the visual pivots; it must never compute a tracking angle itself, or the two
     // would disagree the moment damage, occlusion or a jammed motor entered the picture.
+    bool configure_awakening_energy() {
+        if (research_bench_ || specimen_research_preview_ || !runtime_.static_bodies().empty() || accumulator_ticks_!=0) return false;
+        return runtime_.configure_awakening_energy();
+    }
+    [[nodiscard]] bool awakening_energy_active() const {return runtime_.snapshot().awakening_fragment_v1;}
+    [[nodiscard]] double awakening_irradiance() const {return awakening_energy_active()?awakening_irradiance_w_m2(tick()):0.0;}
     void fit_mark1_solar_arrays() {
         SolarArray dorsal = mark1_solar_array();
         dorsal.local_normal = {0.0, 0.0, 1.0};
@@ -706,7 +712,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick()):runtime_.solar_generation_w();
         return out;
     }
 
@@ -1801,6 +1807,7 @@ private:
             std::stable_sort(observations.begin(),observations.end(),[](const auto& a,const auto& b){return a.tick<b.tick;});
             new_lab.restore_observations(std::move(observations),loaded.simulation_tick);
             runtime_ = std::move(new_runtime);
+            accumulator_ticks_ = 0; // discard prior session fractional wall time at restore
             rig_ = std::move(new_rig);
             specimen_receipts_ = std::move(new_receipts);
             experimental_cells_ = data.experimental_cells;
@@ -2165,6 +2172,7 @@ private:
         return !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
+        if (awakening_energy_active() && (runtime_.snapshot().power_allocated_computation_w<25.0 || stored_energy_j()<=0.0)) return;
         char buf[320];
         if (fix_it_running_) {
             const double stored_before = runtime_.snapshot().storage_used_kg;

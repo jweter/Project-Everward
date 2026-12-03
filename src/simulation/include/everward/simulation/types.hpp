@@ -254,6 +254,7 @@ struct ProbeStateSnapshot {
     double power_allocated_propulsion_w{0.0};
     double power_allocated_computation_w{0.0};
     double power_allocated_thermal_w{0.0};
+    bool awakening_fragment_v1{false}; // persisted fixed opening energy profile
 };
 
 enum class PowerSubsystem {

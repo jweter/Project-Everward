@@ -4,6 +4,49 @@
 using namespace everward::binding;
 int main() {
     {
+        using namespace everward::simulation;
+        SimCore opening;
+        assert(opening.configure_awakening_energy() && !opening.configure_awakening_energy());
+        assert(opening.awakening_energy_active() && opening.energy_capacity_j()==120000);
+        assert(opening.stored_energy_j()==24000 && opening.solar_readout().generation_w==50);
+        assert(opening.power_allocations()[2]==25 && !opening.allocate_power(1,1));
+        assert(!opening.set_velocity(1,0,0) && !opening.adjust_attitude(1,0,0));
+        opening.fit_mark1_solar_arrays();
+        assert(!opening.solar_readout().dorsal_deployed && !opening.solar_readout().ventral_deployed);
+        opening.set_solar_star({0,0,1},1e9,0);
+        assert(opening.allocate_power(0,50));
+        const auto before=opening.stored_energy_j();
+        assert(opening.advance_ticks(SimCore::kFixedStepTicks));
+        const double dt=static_cast<double>(SimCore::kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        assert(std::abs(opening.stored_energy_j()-(before+(opening.solar_readout().generation_w-75)*dt))<1e-8);
+        assert(opening.advance_ticks(SimCore::kFixedStepTicks*9600) && opening.solar_readout().generation_w==0);
+        const auto dark=opening.save_json();
+        assert(!dark.empty());
+        SimCore replay;
+        assert(replay.load_json(dark) && replay.save_json()==dark && replay.awakening_energy_active());
+        assert(!replay.set_velocity(1,0,0));
+        assert(opening.advance_ticks(SimCore::kFixedStepTicks*60) && replay.advance_ticks(SimCore::kFixedStepTicks*60));
+        assert(std::abs(opening.stored_energy_j()-replay.stored_energy_j())<0.01);
+        auto near_empty=deserialize_save_game(dark);
+        near_empty.probes[0].probe.stored_energy_j=1.0;
+        assert(replay.load_json(serialize_save_game(near_empty)));
+        assert(replay.advance_ticks(1000000) && replay.stored_energy_j()==0);
+        for (double w:replay.power_allocations()) assert(w==0.0);
+        assert(!replay.allocate_power(2,25));
+        assert(replay.advance_ticks(310000000) && replay.stored_energy_j()>0);
+        for (double w:replay.power_allocations()) assert(w==0.0);
+        assert(replay.allocate_power(2,25));
+        const auto resumed=replay.save_json();
+        assert(replay.load_json(resumed) && replay.save_json()==resumed);
+        auto invalid=deserialize_save_game(resumed);
+        invalid.probes[0].probe.energy_generation_w=75;
+        assert(!replay.load_json(serialize_save_game(invalid)) && replay.save_json()==resumed);
+        SimCore legacy;
+        assert(!legacy.awakening_energy_active() && legacy.stored_energy_j()==5e8);
+        assert(replay.load_json(legacy.save_json()) && !replay.awakening_energy_active());
+        std::puts("OPENING_ENERGY_NATIVE_PASS fragment_peak_w=50 capacity_j=120000 reserve_j=24000");
+    }
+    {
         SimCore bench;
         assert(bench.setup_research_bench());
         assert(bench.allocate_power(0,50.0));

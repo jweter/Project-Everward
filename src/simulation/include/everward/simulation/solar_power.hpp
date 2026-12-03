@@ -63,6 +63,21 @@ struct SolarEnvironment {
 inline constexpr double kMark1SolarAreaM2 = 6.0;
 inline constexpr double kMark1SolarEfficiency = 0.22;
 inline constexpr double kSolarConstantWPerM2 = 1361.0;   // at 1 AU
+// Opening-only authored effective incident-light curve, not an orbital ephemeris.
+// Start at peak light; sunset at 150 s, sunrise at 450 s, repeat at 600 s.
+inline constexpr double kAwakeningBatteryCapacityJ=120000.0;
+inline constexpr double kAwakeningInitialChargeJ=24000.0;
+inline constexpr double kAwakeningFragmentAreaM2=0.5;
+inline constexpr double kAwakeningFragmentEfficiency=0.20;
+inline constexpr double kAwakeningFragmentIntegrity=0.50;
+inline constexpr std::int64_t kAwakeningLightPeriodTicks=600000000;
+inline double awakening_irradiance_w_m2(std::int64_t tick) noexcept {
+    const double phase=static_cast<double>(tick%kAwakeningLightPeriodTicks)/1000000.0;
+    return 1000.0*std::max(0.0,1.0-std::min(phase,600.0-phase)/150.0);
+}
+inline double awakening_fragment_w(std::int64_t tick) noexcept {
+    return awakening_irradiance_w_m2(tick)*kAwakeningFragmentAreaM2*kAwakeningFragmentEfficiency*kAwakeningFragmentIntegrity;
+}
 
 [[nodiscard]] inline SolarArray mark1_solar_array() noexcept {
     SolarArray array{};

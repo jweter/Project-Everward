@@ -124,6 +124,9 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	var cpu: Variant = health.get("computation")
 	var delta: Variant = s.get("energy_delta_j")
 	var draining := known_number(energy) and (delta is float or delta is int) and is_finite(float(delta)) and float(delta) < -0.001
+	var power: Dictionary = s.get("survival_energy",{})
+	if not power.is_empty():
+		draining = draining or float(power.get("net_w",0.0))<0.0
 	var result: Array[Dictionary] = []
 	var eye_state := "DIAGNOSE"
 	if online:
@@ -141,8 +144,10 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("battery", "Additional battery", 20 if installed_module else 85 if draining else 55,
 		"Prototype installed; additional storage does not solve a generation deficit." if installed_module else "Install the banked prototype through Research." if banked_module else "Investigate endurance; qualify a cell and separate electrical parts for the prototype recipe.",
 		"One prototype mount, native energy capacity and explicit installation; rated protection and production battery engineering remain unverified.", "PROTOTYPE INSTALLED" if installed_module else "RESEARCH REQUIRED"))
+	if not power.is_empty() and (power.get("critical",false) or draining):
+		result.append(project("endurance","Preserve energy reserve",120 if power.get("critical",false) else 95,"Native bus deficit or low reserve. Disconnect unused loads; hibernate to recharge through the surviving fragment.","Open Power to control CPU, optics and thermal circuits. Instantaneous estimate excludes process work.","CRITICAL" if power.get("critical",false) else "POWER DEFICIT"))
 	result.append(project("solar", "Solar collector extension", 90 if draining else 50,
-		"Observed net energy loss suggests investigating generation as well as storage; actual solar fragment output is unverified." if draining else "Investigate the surviving solar fragment and ways to increase charging.",
+		"Measured native fragment output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Observed net energy loss suggests investigating generation as well as storage; actual solar fragment output is unverified." if draining else "Investigate the surviving solar fragment and ways to increase charging.",
 		"Measured illumination and collector output, photovoltaic material, wiring and fabrication.", "RESEARCH REQUIRED"))
 	result.append(project("arm", "Manipulator recovery", 70 if online else 45,
 		"Restore physical interaction to retrieve and assemble materials.",

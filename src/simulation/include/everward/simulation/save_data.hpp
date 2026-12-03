@@ -706,6 +706,7 @@ namespace detail {
     object.set("stored_energy_j", JsonValue(state.stored_energy_j));
     object.set("energy_capacity_j", JsonValue(state.energy_capacity_j));
     object.set("energy_generation_w", JsonValue(state.energy_generation_w));
+    if (state.awakening_fragment_v1) object.set("awakening_fragment_v1",JsonValue(true));
     object.set("is_energy_depleted", JsonValue(state.is_energy_depleted));
     object.set("temperature_k", JsonValue(state.temperature_k));
     object.set("thermal_capacity_j_per_k", JsonValue(state.thermal_capacity_j_per_k));
@@ -776,6 +777,7 @@ namespace detail {
     state.stored_energy_j = value.require("stored_energy_j").as_double();
     state.energy_capacity_j = value.require("energy_capacity_j").as_double();
     state.energy_generation_w = value.require("energy_generation_w").as_double();
+    if (const auto* v=value.find("awakening_fragment_v1")) state.awakening_fragment_v1=v->as_bool();
     state.temperature_k = value.require("temperature_k").as_double();
     state.thermal_capacity_j_per_k = value.require("thermal_capacity_j_per_k").as_double();
     state.ambient_temperature_k = value.require("ambient_temperature_k").as_double();
@@ -823,7 +825,7 @@ namespace detail {
     state.is_overheated = state.temperature_k >= state.max_operating_temperature_k;
     const bool locked_out = state.is_overheated || state.is_energy_depleted;
     state.can_scan = !locked_out && state.sensors_operational;
-    state.can_thrust = !locked_out && state.propulsion_operational;
+    state.can_thrust = !locked_out && state.propulsion_operational && !state.awakening_fragment_v1;
     return state;
 }
 

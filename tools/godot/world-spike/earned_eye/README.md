@@ -43,3 +43,11 @@ Local verification: rebuilt native GDExtension against merged main, native speci
 ```sh
 godot --headless --path tools/godot/world-spike --script res://earned_eye/test_awakening.gd
 ```
+
+## Genesis IV - Slice 2: opening energy and endurance
+
+The integrated awakening scene alone opts into a native persisted fixed-fragment energy profile at initial setup. It replaces the legacy 75 W generator with a provisional 0.5 m² fragment, 20% conversion efficiency and 50% integrity (50 W peak at 1000 W/m² effective irradiance). A 600 s authored triangular light cycle begins at peak illumination, reaches darkness at 150 s, resumes at 450 s and repeats. Initial reserve is 24 kJ of 120 kJ. The fixed-step native bus accounts for allocated load and clamps reserve; no full Mark 1 arrays, baseline generation or propulsion can be enabled through the opening profile. The diagnostic/legacy scene retains existing behavior. The profile persists in the native snapshot; light is derived from saved simulation time, and restore discards residual wall ticks from the previous session.
+
+The Power page exposes CPU (25 W), optics (50 W), thermal (25 W), reserve, generation, allocated load, net rate and conditional endurance. Hibernation isolates loads; depletion sheds powered circuits and stops scanning, and subsequent light recharges passively. Player explicitly restarts CPU and optics. Fix_It suspends repair execution when CPU power or reserve is unavailable and prioritizes critical energy advice. The visual direct light and ambient intensity use the same native effective irradiance; no simulated physical orbit or verified optical render is claimed.
+
+Tests: native opening energy regression in specimen_native_smoke.cpp; Godot test_survival_energy.gd; test_awakening.gd, research, engineering, earned eye and MAPS regression. Parameters are provisional balancing choices, not identified planetary conditions or final battery specifications. Arm actuator work, standby leakage, individual battery pack dynamics, power-aware thermal/illumination geometry, active process saving, visual/performance acceptance and two-hour balancing remain future work.

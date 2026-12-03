@@ -72,6 +72,7 @@ public:
         if (!std::isfinite(snapshot.energy_generation_w) || snapshot.energy_generation_w < 0.0) {
             throw std::invalid_argument("energy_generation_w must be finite and non-negative");
         }
+        if (snapshot.awakening_fragment_v1 && (snapshot.energy_generation_w!=0.0 || snapshot.power_allocated_propulsion_w!=0.0 || snapshot.can_thrust || snapshot.energy_capacity_j<kAwakeningBatteryCapacityJ || (snapshot.stored_energy_j==0.0 && (snapshot.power_allocated_sensors_w!=0.0 || snapshot.power_allocated_computation_w!=0.0 || snapshot.power_allocated_thermal_w!=0.0)))) throw std::invalid_argument("invalid opening energy profile");
         if (!std::isfinite(snapshot.temperature_k) || snapshot.temperature_k <= 0.0) {
             throw std::invalid_argument("temperature_k must be finite and positive");
         }
@@ -161,6 +162,21 @@ public:
     [[nodiscard]] const ProbeStateSnapshot& snapshot() const noexcept { return probe_; }
     [[nodiscard]] std::int64_t tick() const noexcept { return clock_.tick(); }
 
+    bool configure_awakening_energy() {
+        if (clock_.tick()!=0 || probe_.awakening_fragment_v1 || probe_.storage_used_kg!=0 || probe_.is_scanning ||
+            solar_dorsal_.area_m2!=0 || solar_ventral_.area_m2!=0) return false;
+        probe_.awakening_fragment_v1=true;
+        probe_.energy_generation_w=0;
+        probe_.energy_capacity_j=kAwakeningBatteryCapacityJ;
+        probe_.stored_energy_j=kAwakeningInitialChargeJ;
+        probe_.is_energy_depleted=false;
+        probe_.power_allocated_sensors_w=0;
+        probe_.power_allocated_propulsion_w=0;
+        probe_.power_allocated_thermal_w=0;
+        probe_.power_allocated_computation_w=probe_.computation_operational?25.0:0.0;
+        refresh_capability_lockouts();
+        return true;
+    }
     void advance_wall_ticks(std::int64_t wall_ticks) {
         if (wall_ticks < 0) {
             throw std::invalid_argument("wall_ticks must be non-negative");
@@ -266,6 +282,7 @@ public:
     }
 
     void allocate_power(PowerSubsystem subsystem, double watts) {
+        if (probe_.awakening_fragment_v1 && watts>0.0 && (subsystem==PowerSubsystem::Propulsion || probe_.stored_energy_j<=0.0)) throw std::runtime_error("opening circuit unavailable");
         if (watts < 0.0) {
             throw std::invalid_argument("watts must be non-negative");
         }
@@ -326,6 +343,7 @@ public:
         if (watts < 0.0) {
             throw std::invalid_argument("watts must be non-negative");
         }
+        if (probe_.awakening_fragment_v1 && watts!=0.0) throw std::runtime_error("opening has no baseline generator");
         probe_.energy_generation_w = watts;
     }
 
@@ -605,6 +623,8 @@ public:
         probe_.stored_energy_j = std::max(0.0, probe_.stored_energy_j - joules);
         if (before > 0.0 && probe_.stored_energy_j <= 0.0) {
             probe_.is_energy_depleted = true;
+            shed_opening_loads();
+            refresh_capability_lockouts();
             events_.push_back({clock_.tick(), DomainEventType::EnergyDepleted,
                                 "stored energy depleted by direct consumption"});
         }
@@ -628,6 +648,7 @@ public:
     // baseline and every existing timing test is untouched. Fitting panels is something a scenario does.
 
     void fit_solar_arrays(const SolarArray& dorsal, const SolarArray& ventral) noexcept {
+        if (probe_.awakening_fragment_v1) return; // no unearned full arrays
         solar_dorsal_ = dorsal;
         solar_ventral_ = ventral;
         sync_array_envelope();
@@ -841,11 +862,19 @@ private:
         apply_observation(entry->second, evidence);
     }
 
+    void shed_opening_loads() {
+        if (!probe_.awakening_fragment_v1) return;
+        probe_.power_allocated_sensors_w=0;
+        probe_.power_allocated_propulsion_w=0;
+        probe_.power_allocated_computation_w=0;
+        probe_.power_allocated_thermal_w=0;
+        if (probe_.is_scanning) cancel_scan();
+    }
     void integrate_energy_balance(double seconds) {
         // Solar ADDS to whatever baseline generation a scenario fitted, rather than replacing it: a
         // probe can carry both an RTG and panels, and overwriting the field would silently delete one.
         const double net_rate_w =
-            probe_.energy_generation_w + solar_generation_w_ - total_power_allocated_w();
+            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick()):probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
         if (net_rate_w == 0.0 || seconds <= 0.0) {
             return;
         }
@@ -861,6 +890,7 @@ private:
 
         if (previous_energy_j > 0.0 && updated_energy_j <= 0.0) {
             probe_.is_energy_depleted = true;
+            shed_opening_loads();
             events_.push_back({clock_.tick(), DomainEventType::EnergyDepleted,
                                 "stored energy depleted by allocated power draw"});
         } else if (previous_energy_j <= 0.0 && updated_energy_j > 0.0) {
@@ -908,7 +938,7 @@ private:
     void refresh_capability_lockouts() noexcept {
         const bool probe_locked_out = probe_.is_overheated || probe_.is_energy_depleted;
         probe_.can_scan = !probe_locked_out && probe_.sensors_operational;
-        probe_.can_thrust = !probe_locked_out && probe_.propulsion_operational;
+        probe_.can_thrust = !probe_locked_out && probe_.propulsion_operational && !probe_.awakening_fragment_v1;
     }
 
     SimulationClock clock_{};

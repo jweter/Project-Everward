@@ -4,6 +4,11 @@ const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
+var survival_buttons: HBoxContainer
+var cpu_button: Button
+var sensor_button: Button
+var thermal_button: Button
+var sleep_button: Button
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe"]
 var process_view: VBoxContainer
 var host: Node
@@ -129,6 +134,21 @@ func mount(eye: Node) -> void:
 	data_label.add_theme_font_size_override("font_size", 18)
 	data_scroll.add_child(data_label)
 	data_scroll.hide()
+	if host.integrated_awakening:
+		survival_buttons = HBoxContainer.new()
+		layout.add_child(survival_buttons)
+		cpu_button = Button.new()
+		sensor_button = Button.new()
+		thermal_button = Button.new()
+		sleep_button = Button.new()
+		sleep_button.text = "Hibernate"
+		for b in [cpu_button,sensor_button,thermal_button,sleep_button]:
+			survival_buttons.add_child(b)
+		cpu_button.pressed.connect(toggle_survival_circuit.bind(2))
+		sensor_button.pressed.connect(toggle_survival_circuit.bind(0))
+		thermal_button.pressed.connect(toggle_survival_circuit.bind(3))
+		sleep_button.pressed.connect(func(): host.hibernate())
+		survival_buttons.hide()
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(research_body)
@@ -234,6 +254,8 @@ func snapshot() -> Dictionary:
 	var s := {"ready": host.ready_for_boot, "eye_online": host.eye_online}
 	if host.sim != null and host.ready_for_boot:
 		s["energy_j"] = host.sim.get_stored_energy_j()
+		if host.sim.has_method("get_awakening_energy"):
+			s["survival_energy"] = host.sim.get_awakening_energy()
 		if host.sim.has_method("get_energy_capacity_j"):
 			s["energy_capacity_j"] = host.sim.get_energy_capacity_j()
 		s["integrity"] = host.sim.get_integrity()
@@ -271,6 +293,9 @@ func refresh(sample_energy: bool = false) -> void:
 	latest_snapshot = s
 	telemetry.text = "BATTERY %s | STORED MATERIAL %s | OPTICS %s\nCapacity / solar fragment output: unverified | Environment: unidentified" % [
 		number_text(energy,0.001,"kJ"),number_text(s.get("stored_kg"),1.0,"kg"),"FEED ACTIVE" if host.eye_online else "OFFLINE"]
+	if not s.get("survival_energy",{}).is_empty():
+		var p: Dictionary = s["survival_energy"]
+		telemetry.text = "BATTERY %.2f / %.2f kJ | SOLAR %.1f W | DRAW %.1f W | NET %+.1f W%s" % [p["reserve_j"]/1000.0,p["capacity_j"]/1000.0,p["generation_w"],p["load_w"],p["net_w"]," | CRITICAL" if p["critical"] else ""]
 	entries = Planner.recommend(s)
 	# Preserve inspected project by identity when recommendation order changes.
 	projects.clear()
@@ -299,8 +324,28 @@ func show_module(module: String) -> void:
 		button.set_pressed_no_signal(button.text == module)
 	refresh_module()
 
+func toggle_survival_circuit(circuit: int) -> void:
+	if host.survival_energy().is_empty() or active_module != "Power":
+		return
+	host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
+
+func refresh_survival_buttons() -> void:
+	if survival_buttons == null:
+		return
+	var p: Dictionary = latest_snapshot.get("survival_energy",{})
+	survival_buttons.visible = active_module=="Power" and not p.is_empty()
+	if p.is_empty():
+		return
+	var allocation: PackedFloat64Array = latest_snapshot["allocations"]
+	for pair in [[cpu_button,2,"CPU"],[sensor_button,0,"Optics"],[thermal_button,3,"Thermal"]]:
+		var enabled: bool = allocation[pair[1]]>0.0
+		pair[0].text = "%s %s" % [pair[2],"OFF" if enabled else "ON"]
+		pair[0].disabled = not enabled and p["depleted"]
+	sleep_button.disabled = p["hibernate"]
+
 func refresh_module() -> void:
 	refresh_process_view()
+	refresh_survival_buttons()
 	if active_module == "Research":
 		refresh_research()
 	elif active_module == "Recovery" and recovery != null:
@@ -491,7 +536,16 @@ func module_text(module: String, s: Dictionary) -> String:
 					lines.append(["Sensors", "Propulsion circuit", "CPU", "Thermal"][i] + ": " + number_text(allocations[i], 1.0, "W"))
 			else:
 				lines.append("Circuit allocations: unknown")
-			lines.append_array(["", "Battery capacity: unverified", "Surviving solar fragment output: unverified", "Legacy simulation baseline; not a calibrated wreck energy model."])
+			var p: Dictionary = s.get("survival_energy",{})
+			if p.is_empty():
+				lines.append_array(["", "Battery capacity: unverified", "Surviving solar fragment output: unverified", "Legacy simulation baseline; not a calibrated wreck energy model."])
+			else:
+				lines.append_array(["","Reserve: %.1f%% of %.2f kJ" % [100.0*p["charge_fraction"],p["capacity_j"]/1000.0],"Surviving fixed solar fragment: %.2f W" % p["generation_w"],"Effective incident light: %.1f W/m²" % p["irradiance_w_m2"],"Allocated load: %.2f W | net %+.2f W" % [p["load_w"],p["net_w"]],"Reserve CRITICAL: reduce load or hibernate." if p["critical"] else "Reserve above critical threshold.","Passive recharge; CPU must be explicitly restarted." if p["hibernate"] else "Powered circuits active."])
+				if p.has("seconds_at_current_load"):
+					lines.append("Conditional endurance: %.1f s at current light/load (excludes experiment and repair work)." % p["seconds_at_current_load"])
+				else:
+					lines.append("No deficit at this instant; illumination changes over time.")
+				lines.append("Provisional opening light cycle, not an identified world or measured orbital period.")
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition, available recipes and fabrication capability remain unverified. Stored mass alone is not a construction-ready inventory." % [

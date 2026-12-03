@@ -16,6 +16,8 @@ var image: TextureRect
 var blackout: ColorRect
 var status: Label
 var camera: Camera3D
+var world_sun: DirectionalLight3D
+var world_environment: Environment
 var ready_for_boot := false
 var running := true
 var last_command := "O: route power to the damaged optical head. X: disconnect optics."
@@ -50,6 +52,11 @@ func _ready() -> void:
 		sim.enable_fix_it(true)
 	# Existing test runtime is not the final wreck configuration. Do not enable
 	# its propulsion, full solar arrays, or any movement input in this scene.
+	if integrated_awakening and not research_demo:
+		if not sim.has_method("configure_awakening_energy") or not sim.configure_awakening_energy():
+			last_command = "Opening energy configuration refused."
+			_refresh()
+			return
 	var optics_off: bool = sim.allocate_power(0, 0.0)
 	var drive_off: bool = sim.allocate_power(1, 0.0)
 	if not (optics_off and drive_off):
@@ -153,10 +160,12 @@ func _build_world() -> bool:
 	env.environment.ambient_light_color = Color(0.65, 0.68, 0.73)
 	env.environment.ambient_light_energy = 0.65
 	add_child(env)
+	world_environment = env.environment
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, -35, 0)
 	sun.light_energy = 1.2
 	add_child(sun)
+	world_sun = sun
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
 	_surface(floor_mesh, Vector3(0, -1.2, 0), Color(0.39, 0.33, 0.27))
@@ -204,12 +213,43 @@ func route_optical_power(enable: bool) -> bool:
 	_refresh()
 	return accepted
 
+func survival_energy() -> Dictionary:
+	if sim == null or not ready_for_boot or not sim.has_method("get_awakening_energy"):
+		return {}
+	return sim.get_awakening_energy()
+
+func set_survival_circuit(subsystem: int, enabled: bool) -> bool:
+	if survival_energy().is_empty() or subsystem not in [0,2,3]:
+		return false
+	var watts := 50.0 if subsystem == 0 else 25.0
+	var accepted: bool = sim.allocate_power(subsystem,watts if enabled else 0.0)
+	last_command = "Circuit request accepted." if accepted else "Circuit refused: reserve or subsystem unavailable."
+	_refresh()
+	terminal.refresh()
+	return accepted
+
+func hibernate() -> bool:
+	if survival_energy().is_empty():
+		return false
+	var ok := true
+	for circuit in [0,3,2]:
+		if not sim.allocate_power(circuit,0.0):
+			ok = false
+	last_command = "Passive recharge: powered workloads suspended." if ok else "Load isolation refused."
+	_refresh()
+	terminal.refresh()
+	return ok
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_O:
 			route_optical_power(true)
 		elif event.keycode == KEY_X:
 			route_optical_power(false)
+		elif event.keycode == KEY_H:
+			hibernate()
+		elif event.keycode == KEY_C:
+			set_survival_circuit(2,true)
 
 static func eligible(energy: Variant, allocations: Variant, integrity: Variant) -> bool:
 	if not (energy is float or energy is int) or not is_finite(float(energy)) or float(energy) <= 0.0:
@@ -238,5 +278,13 @@ func _refresh() -> void:
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
 	if allocation is PackedFloat64Array and allocation.size() == 4 and energy is float:
 		telemetry = "TEST FIXTURE | BAT %.2f kJ | SENSORS %.0f W | CPU %.0f W" % [energy / 1000.0, allocation[0], allocation[2]]
+	var power := survival_energy()
+	if not power.is_empty():
+		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
+		if world_sun != null:
+			world_sun.light_energy = 1.2*light_fraction
+		if world_environment != null:
+			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
+		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
-	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nO: energize optics   X: disconnect optics"
+	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nO: energize optics   X: disconnect optics" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")
