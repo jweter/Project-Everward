@@ -463,7 +463,7 @@ func run() -> void:
 	check(not refinement_save.is_empty() and eye.sim.load_json(refinement_save) and eye.sim.save_json()==refinement_save, "persistent refinement roundtrip")
 	var capacity_before: float = eye.sim.get_storage_capacity_kg()
 	var hardware: Node3D = eye.installed_hardware
-	check(hardware != null and hardware.mounts.size()==4,"actual wreck mounts resolved")
+	check(hardware != null and hardware.mounts.size()==5,"actual wreck mounts resolved")
 	if hardware==null:
 		quit(1)
 		return

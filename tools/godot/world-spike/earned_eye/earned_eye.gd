@@ -19,6 +19,8 @@ var blackout: ColorRect
 var status: Label
 var camera: Camera3D
 var wreck_model: Node3D
+var specimen_markers: Dictionary = {}
+var survey_view: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
@@ -193,6 +195,43 @@ func _build_world() -> bool:
 		_surface(rock, pos, Color(0.24 + float(i % 3) * 0.08, 0.23, 0.22))
 	return true
 
+# Actual native coordinates, same convention as the main world adapter.
+static func native_point(p: PackedFloat64Array) -> Vector3:
+	return Vector3(p[1],p[2],-p[0])
+
+func sync_specimens() -> void:
+	if not integrated_awakening or research_demo or terminal.recovery==null:
+		return
+	if not eye_online and terminal.recovery.plot!=null and terminal.recovery.plot.online:
+		var empty: Array[Dictionary]=[]
+		terminal.recovery.plot.set_readout(false,PackedFloat64Array(),empty)
+	if survey_view==null:
+		survey_view=Node3D.new()
+		survey_view.name="NativeSpecimenGeometry"
+		add_child(survey_view)
+	for source in terminal.recovery.SOURCES:
+		var id: String=source["id"]
+		if not specimen_markers.has(id):
+			var part:=MeshInstance3D.new()
+			part.name=id
+			var shape:=SphereMesh.new()
+			shape.radius=0.06
+			shape.height=0.12
+			shape.radial_segments=12
+			shape.rings=6
+			part.mesh=shape
+			var mat:=StandardMaterial3D.new()
+			mat.albedo_color=Color(0.40,0.38,0.33)
+			mat.roughness=1.0
+			part.material_override=mat
+			survey_view.add_child(part)
+			specimen_markers[id]=part
+		var marker: MeshInstance3D=specimen_markers[id]
+		var center: PackedFloat64Array=sim.get_body_center(id) if ready_for_boot and eye_online else PackedFloat64Array()
+		marker.visible=center.size()==3
+		if marker.visible:
+			marker.global_position=native_point(center)
+
 func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
@@ -287,6 +326,7 @@ func _refresh() -> void:
 		integrity = sim.get_integrity()
 	eye_online = ready_for_boot and eligible(energy, allocation, integrity)
 	image.visible = eye_online
+	sync_specimens()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
 	if allocation is PackedFloat64Array and allocation.size() == 4 and energy is float:

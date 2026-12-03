@@ -14,7 +14,7 @@ func mount_to(wreck: Node3D) -> bool:
 	if mesh == null or mesh.mesh == null:
 		return false
 	var faces := mesh.mesh.get_faces()
-	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05),"collector": Vector2(0.0,-0.22)}
+	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05),"collector": Vector2(0.0,-0.22),"drive": Vector2(0.30,-0.24)}
 	var hits := {}
 	for kind in locations:
 		var xy: Vector2 = locations[kind]
@@ -36,12 +36,12 @@ func mount_to(wreck: Node3D) -> bool:
 	core.add_child(self)
 	for kind in hits:
 		var socket := Marker3D.new()
-		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket","collector":"CollectorSocket"}[kind]
+		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket","collector":"CollectorSocket","drive":"DriveSocket"}[kind]
 		add_child(socket)
 		socket.position = hits[kind]
 		mounts[kind]=socket
 		var part := Node3D.new()
-		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector"}[kind]
+		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector","drive":"InstalledDrive"}[kind]
 		socket.add_child(part)
 		parts[kind]=part
 		if kind=="tray":
@@ -50,8 +50,10 @@ func mount_to(wreck: Node3D) -> bool:
 			build_battery(part)
 		elif kind=="metrology":
 			build_metrology(part)
-		else:
+		elif kind=="collector":
 			build_collector(part)
+		else:
+			build_drive(part)
 		part.hide()
 	return true
 
@@ -112,6 +114,17 @@ func build_collector(part: Node3D) -> void:
 		for y in [-0.05,0.05]:
 			box(part,Vector3(x,y,-0.022),Vector3(0.092,0.092,0.012),cells)
 
+# Provisional actuator housing, not a validated terrain contact mechanism.
+func build_drive(part: Node3D) -> void:
+	var frame := material(Color(0.46,0.49,0.52),0.65)
+	var dark := material(Color(0.14,0.17,0.19),0.4)
+	box(part,Vector3.ZERO,Vector3(0.23,0.20,0.018),frame)
+	box(part,Vector3(0,0,-0.065),Vector3(0.16,0.15,0.12),dark)
+	for x in [-0.085,0.085]:
+		box(part,Vector3(x,0,-0.075),Vector3(0.035,0.18,0.14),frame)
+	for y in [-0.055,0.055]:
+		box(part,Vector3(0,y,-0.14),Vector3(0.13,0.025,0.04),frame)
+
 func sync(sim: Object) -> void:
 	var next := {}
 	if sim != null and sim.has_method("get_research_knowledge") and sim.has_method("get_test_cells") and not sim.is_research_bench():
@@ -122,6 +135,8 @@ func sync(sim: Object) -> void:
 				next["metrology"]={"lot":r["electrical_lot"],"mass_kg":r["electrical_mass_kg"]}
 			if r.get("collector_installed",false):
 				next["collector"]={"lot":r["collector_lot"],"mass_kg":r["collector_mass_kg"],"peak_w":r["collector_peak_w"]}
+			if r.get("drive_installed",false):
+				next["drive"]={"lot":r["electrical_lot"],"mass_kg":r["electrical_mass_kg"],"force_n":r["drive_force_proxy_n"]}
 		for c in sim.get_test_cells():
 			if c.get("module_installed",false):
 				next["battery"]={"lot":c["module_lot"],"mass_kg":c["module_mass_kg"],"capacity_j":c["module_capacity_j"]}
