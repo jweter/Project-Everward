@@ -10,6 +10,8 @@ on:
     paths:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
+      - "tools/godot/world-spike/earned_eye/**"
+      - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
   push:
     branches:
@@ -17,6 +19,8 @@ on:
     paths:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
+      - "tools/godot/world-spike/earned_eye/**"
+      - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
   workflow_dispatch:
 
@@ -122,7 +126,25 @@ jobs:
         run: |
           g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/experimental_cell_native_smoke.cpp -o experimental_cell_native_smoke
           ./experimental_cell_native_smoke
-          ./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/experimental_cell_native_smoke.gd
+          mkdir -p "$RUNNER_TEMP/hardware-fixtures"
+          ./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/experimental_cell_native_smoke.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
+
+      # The earned-eye scenes require only standard Godot; isolate them from
+      # the larger custom-voxel world-spike project on the official runner.
+      - name: Verify earned component presentation and persistence
+        run: |
+          test_project="$RUNNER_TEMP/earned-eye"
+          mkdir -p "$test_project"/{bin,earned_eye,wreck_preview}
+          cp tools/godot/world-spike/earned_eye/*.gd tools/godot/world-spike/earned_eye/*.tscn "$test_project/earned_eye/"
+          cp tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb "$test_project/wreck_preview/"
+          cp tools/godot/sim-binding/project/everward_sim.gdextension "$test_project/"
+          cp tools/godot/sim-binding/project/bin/everward_sim.linux.template_debug.x86_64.so "$test_project/bin/"
+          printf 'config_version=5\n[application]\nconfig/name="Earned Eye CI"\nrun/main_scene="res://earned_eye/awakening.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$test_project/project.godot"
+          godot="./Godot_v${GODOT_VERSION}_linux.x86_64"
+          "$godot" --headless --path "$test_project" --editor --import --quit
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd"
+
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
