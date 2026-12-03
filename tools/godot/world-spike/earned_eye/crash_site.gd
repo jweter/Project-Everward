@@ -1,0 +1,88 @@
+extends Node3D
+## Bounded opening environment. Native collision spheres are authoritative.
+## The surrounding shelf/ground meshes remain visual context, not a terrain solver.
+const RADIUS:=0.06
+const ROCKS := [
+	{"id":"crash-rock-01","native":[7.8,-3.3,-2.6],"radius":0.85},
+	{"id":"crash-rock-02","native":[8.6,2.4,-2.8],"radius":0.65},
+	{"id":"crash-rock-03","native":[11.0,-4.0,-2.2],"radius":1.1},
+	{"id":"crash-rock-04","native":[12.4,3.8,-2.9],"radius":0.75},
+	{"id":"crash-rock-05","native":[15.0,-1.2,-2.7],"radius":0.9}
+]
+var collision_visuals: Dictionary={}
+var shelves: Dictionary={}
+var buttresses: Dictionary={}
+var floor_surface_y: float=-3.75
+
+static func point(p: Array) -> Vector3:
+	return Vector3(p[1],p[2],-p[0])
+
+func seed_native(sim: Object) -> bool:
+	for rock in ROCKS:
+		var p: Array=rock["native"]
+		if not sim.add_sphere_body(rock["id"],p[0],p[1],p[2],rock["radius"]):
+			return false
+	return true
+
+func material(color: Color) -> StandardMaterial3D:
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=color
+	m.roughness=1.0
+	return m
+
+func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
+	var node:=MeshInstance3D.new()
+	node.name=label
+	var shape:=BoxMesh.new()
+	shape.size=dimensions
+	node.mesh=shape
+	node.material_override=mat
+	parent.add_child(node)
+	node.position=center
+	return node
+
+func build(sources: Array) -> void:
+	var ground:=material(Color(0.31,0.29,0.26))
+	var shelf_mat:=material(Color(0.26,0.25,0.23))
+	var rock_mat:=material(Color(0.37,0.34,0.30))
+	# Keep the visual basin below the lowest authored specimen, rather than
+	# intersecting the original native coordinate volume.
+	for source in sources:
+		floor_surface_y=minf(floor_surface_y,point(source["position"]).y-RADIUS-0.18)
+	box_mesh(self,"BasinFloor",Vector3(0,floor_surface_y-0.20,0),Vector3(80,0.4,80),ground)
+	# A stepped fractured outcrop. Each fixed shelf supports the original
+	# specimen sphere at its exact lower tangent. These shelves are not
+	# native collision geometry; don't use them to claim physical support.
+	for source in sources:
+		var center:=point(source["position"])
+		var shelf:=box_mesh(self,"Shelf_"+source["id"],center+Vector3(-0.14,-RADIUS-0.055,0),Vector3(0.50,0.11,0.25),shelf_mat)
+		shelves[source["id"]]=shelf
+		# Grounded rock mass behind each shelf, outside the specimen volume.
+		# Never shift the native specimen to make the artwork fit.
+		var top: float=center.y-RADIUS-0.05
+		var height: float=top-floor_surface_y
+		var buttress:=box_mesh(self,"Outcrop_"+source["id"],Vector3(center.x-0.62,floor_surface_y+height*0.5,center.z),Vector3(0.64,height,0.30),rock_mat)
+		buttresses[source["id"]]=buttress
+
+	for rock in ROCKS:
+		var node:=MeshInstance3D.new()
+		node.name=rock["id"]
+		var shape:=SphereMesh.new()
+		shape.radius=rock["radius"]
+		shape.height=2.0*rock["radius"]
+		shape.radial_segments=32
+		shape.rings=16
+		node.mesh=shape
+		node.material_override=rock_mat
+		add_child(node)
+		node.position=point(rock["native"])
+		collision_visuals[rock["id"]]=node
+		node.hide()
+
+func sync(sim: Object, online: bool) -> void:
+	for id in collision_visuals:
+		var node: MeshInstance3D=collision_visuals[id]
+		var center: PackedFloat64Array=sim.get_body_center(id) if sim!=null and online else PackedFloat64Array()
+		node.visible=center.size()==3
+		if node.visible:
+			node.global_position=Vector3(center[1],center[2],-center[0])

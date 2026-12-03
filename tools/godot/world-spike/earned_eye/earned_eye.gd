@@ -21,6 +21,8 @@ var camera: Camera3D
 var wreck_model: Node3D
 var specimen_markers: Dictionary = {}
 var survey_view: Node3D
+const CrashSite=preload("res://earned_eye/crash_site.gd")
+var crash_site: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
@@ -71,7 +73,7 @@ func _ready() -> void:
 		return
 	ready_for_boot = _build_world()
 	if ready_for_boot and integrated_awakening and not research_demo:
-		ready_for_boot = terminal.recovery.seed_world()
+		ready_for_boot = terminal.recovery.seed_world() and crash_site.seed_native(sim)
 		if not ready_for_boot:
 			last_command = "Native opening specimen registration refused."
 		else:
@@ -179,6 +181,12 @@ func _build_world() -> bool:
 	sun.light_energy = 1.2
 	add_child(sun)
 	world_sun = sun
+	if integrated_awakening and not research_demo:
+		crash_site=CrashSite.new()
+		crash_site.name="OpeningCrashSite"
+		add_child(crash_site)
+		crash_site.build(terminal.recovery.SOURCES)
+		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
 	_surface(floor_mesh, Vector3(0, -1.2, 0), Color(0.39, 0.33, 0.27))
@@ -327,6 +335,8 @@ func _refresh() -> void:
 	eye_online = ready_for_boot and eligible(energy, allocation, integrity)
 	image.visible = eye_online
 	sync_specimens()
+	if crash_site!=null:
+		crash_site.sync(sim if ready_for_boot else null,eye_online)
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
 	if allocation is PackedFloat64Array and allocation.size() == 4 and energy is float:

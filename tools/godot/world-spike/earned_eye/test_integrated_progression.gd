@@ -102,6 +102,29 @@ func experiment(id: String,seat: bool=true) -> bool:
 				return check(q["state"]=="investigated",id+" evidence recorded: "+str(q))
 		return check(false,id+" result missing")
 	return check(false,id+" question missing")
+func verify_native_obstacle_contact(site: Node3D) -> void:
+	# Isolated legacy diagnostic: not an opening-flight unlock.
+	var diagnostic: Object=ClassDB.instantiate("EverwardSim")
+	if not check(site.seed_native(diagnostic),"diagnostic registers same native obstacle manifest"):
+		return
+	var target: Array=site.ROCKS[0]["native"]
+	var direction:=Vector3(target[0],target[1],target[2]).normalized()
+	check(diagnostic.set_velocity(direction.x,direction.y,direction.z),"isolated diagnostic approach")
+	for i in range(60):
+		diagnostic.advance_ticks(250000)
+		if diagnostic.get_last_contact()["has_contact"]:
+			break
+	var contact: Dictionary=diagnostic.get_last_contact()
+	var matched:=false
+	for rock in site.ROCKS:
+		if contact["has_contact"] and contact["body_id"]==rock["id"]:
+			var center: PackedFloat64Array=diagnostic.get_body_center(rock["id"])
+			var hit: PackedFloat64Array=contact["point"]
+			matched=is_equal_approx(Vector3(hit[0]-center[0],hit[1]-center[1],hit[2]-center[2]).length(),rock["radius"])
+	check(matched,"native contact lies on registered obstacle sphere")
+	check(diagnostic.get_storage_used_kg()==0,"obstacle contact awards no material")
+	print("CRASH_SITE_CONTACT_PASS body=",contact["body_id"]," tick=",contact["tick"])
+
 func verify_recharge_batch() -> bool:
 	var candidate=Scene.instantiate()
 	candidate.running=false
@@ -158,13 +181,32 @@ func run() -> void:
 	check(eye.specimen_markers.size()==11 and not eye.specimen_markers["survey-specimen-01"].visible,"blind physical geometry withheld")
 	check(not r.plot.online and r.plot.points.is_empty(),"blind reconstruction withheld")
 	check(not eye.installed_hardware.parts["drive"].visible,"opening has no unearned drive")
+	var site: Node3D=eye.crash_site
+	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==5,"authored terrain manifest")
+	verify_native_obstacle_contact(site)
+	for rock in site.ROCKS:
+		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]
+		check(not mesh.visible and eye.sim.get_body_center(rock["id"]).size()==3 and is_equal_approx(mesh.mesh.radius,rock["radius"]),"native obstacle registered with matched visual radius")
+	for source in r.SOURCES:
+		var center: Vector3=site.point(source["position"])
+		var shelf: MeshInstance3D=site.shelves[source["id"]]
+		check(is_equal_approx(shelf.position.y+shelf.mesh.size.y/2.0,center.y-0.06) and site.floor_surface_y<center.y-0.06,"original source lower tangent and floor clearance")
+		var support: MeshInstance3D=site.buttresses[source["id"]]
+		check(is_equal_approx(support.position.y-support.mesh.size.y/2.0,site.floor_surface_y) and support.position.x+support.mesh.size.x/2.0<center.x-0.06,"outcrop grounded and behind specimen")
+
+
 	if not check(eye.route_optical_power(true),"restore optics"):
 		finish()
 		return
 	r.refresh()
 	check(r.plot.online and r.plot.points.size()==11,"optics expose native reconstruction")
+	for rock in site.ROCKS:
+		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]
+		check(mesh.visible and mesh.global_position.is_equal_approx(eye.native_point(eye.sim.get_body_center(rock["id"]))),"native obstacle rendered at collision center")
+
 	check(eye.route_optical_power(false),"isolate optics")
 	check(not r.plot.online and r.plot.points.is_empty(),"optical loss immediately clears plot")
+	check(not site.collision_visuals["crash-rock-01"].visible,"native obstacle geometry gated by optical isolation")
 	check(eye.route_optical_power(true),"restore optics after visual check")
 	r.refresh()
 	var first: MeshInstance3D=eye.specimen_markers["awakening-specimen-01"]
@@ -175,6 +217,7 @@ func run() -> void:
 			return
 	eye._refresh()
 	check(not first.visible and first.get_parent()==eye.survey_view,"intake removes visual body")
+	check(site.shelves["awakening-specimen-01"].visible,"fixed outcrop persists after specimen intake")
 	r.refresh()
 	check(r.plot.points.size()==8,"intake removes source from reconstruction")
 	check(absf(eye.sim.get_storage_used_kg()-1.15)<1e-9,"three independent sources banked")
