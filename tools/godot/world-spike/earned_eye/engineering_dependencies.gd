@@ -46,11 +46,17 @@ static func catalog(s: Dictionary) -> Dictionary:
 		"%s: %.3f ohm at 1 V; contact/geometry effects included, not bulk conductivity." % [lot,candidate["resistance_ohm"]] if electrical else "Measure resistance with zero-load fixture contacts.",electrical_action)
 	graph["wiring"] = node("wiring","Qualify wiring and insulation",["conductivity"],"INSTRUMENT REQUIRED","Resistance screening alone cannot qualify a conductor or insulator; geometry, current rating and dielectric tests are required.")
 	graph["structure"] = node("structure","Qualify structural material",["mechanical"],"INSTRUMENT REQUIRED","A fracture trial cannot certify structural suitability; validated stress, geometry and load requirements are missing.")
-	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["optical"],"INSTRUMENT REQUIRED","Composition, electrochemical response, electrodes and electrolyte compatibility remain unknown.")
+	var thermal := optical and positive(candidate.get("temperature_rise_k"))
+	var thermal_action := question_action(candidate,"thermal")
+	graph["thermal"] = node("thermal","Measure thermal response",["optical"],
+		"EVIDENCE RECORDED" if thermal else "MISSING EVIDENCE" if not thermal_action.is_empty() else "INSTRUMENT REQUIRED",
+		"%s: %.3f K rise during a controlled pulse; phase change unknown." % [lot,candidate["temperature_rise_k"]] if thermal else "Measure temperature rise under a controlled heat pulse.",thermal_action)
+	graph["phase"] = node("phase","Investigate phase transitions",["thermal"],"INSTRUMENT REQUIRED","A small heat pulse cannot establish melting point, decomposition or safe processing temperature.")
+	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["thermal"],"INSTRUMENT REQUIRED","Composition, electrochemical response, electrodes and electrolyte compatibility remain unknown.")
 	graph["generation"] = node("generation","Measure collector output",["power_trend"],"INSTRUMENT REQUIRED","Net battery change alone does not isolate solar generation or illumination.")
 	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
 	graph["transducer"] = node("transducer","Qualify vibration transducer",["conductivity","mechanical"],"INSTRUMENT REQUIRED","No measured transduction response or electronics design.")
-	graph["fabrication"] = node("fabrication","Validate fabrication process",["structure"],"INSTRUMENT REQUIRED","No approved process, manufacturing equipment or material recipe.")
+	graph["fabrication"] = node("fabrication","Validate fabrication process",["structure","phase"],"INSTRUMENT REQUIRED","No approved process, manufacturing equipment or material recipe.")
 	graph["battery_design"] = node("battery_design","Validate battery design and installation",["power_trend","wiring","chemistry","fabrication"],"INSTRUMENT REQUIRED","Capacity, safe operating limits, recipe and mounting are unverified.")
 	graph["solar_design"] = node("solar_design","Validate collector design",["generation","photovoltaic","fabrication"],"INSTRUMENT REQUIRED","Output model, recipe and installation are unverified.")
 	graph["acoustic_design"] = node("acoustic_design","Validate vibration sensor design",["transducer","fabrication"],"INSTRUMENT REQUIRED","Sensor response, electronics and integration remain unverified.")
@@ -65,8 +71,10 @@ static func candidate_rank(r: Dictionary) -> int:
 			rank += 4
 	if positive(r.get("resistance_ohm")):
 		rank += 2
+	if positive(r.get("temperature_rise_k")):
+		rank += 2
 	for q in r.get("questions", []):
-		if q.get("id") in ["inspect","crush","electrical"] and q.get("state") == "ready":
+		if q.get("id") in ["inspect","crush","electrical","thermal"] and q.get("state") == "ready":
 			rank += 1
 			break
 	return rank

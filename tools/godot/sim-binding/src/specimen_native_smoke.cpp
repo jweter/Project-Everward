@@ -172,6 +172,27 @@ int main() {
         auto electrical2 = both.run_research_question("lot-second","electrical");
         assert(electrical2.accepted && electrical2.observation->measured_resistance_ohm == 84.0);
         assert(electrical.observation->measured_resistance_ohm == 883494.0);
+        assert(!both.run_research_question("unknown-lot","thermal").accepted);
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(both.allocate_power(3,0.0));
+        const auto before_heat = both.stored_energy_j();
+        assert(!both.run_research_question("unknown-lot","thermal").accepted);
+        assert(both.stored_energy_j() == before_heat);
+        assert(both.allocate_power(3,25.0));
+        assert(!both.run_research_question("lot-second","thermal").accepted);
+        assert(both.set_campaign_crusher_load(1));
+        assert(!both.run_research_question("unknown-lot","thermal").accepted);
+        assert(both.set_campaign_crusher_load(0));
+        auto heat = both.run_research_question("unknown-lot","thermal");
+        assert(heat.accepted && heat.observation->thermal_rise_millikelvin);
+        assert(heat.observation->thermal_rise_millikelvin == thermal_rise_mk(campaign_heat_capacity_v1("sample")));
+        assert(std::abs(both.stored_energy_j()-(before_heat-425.0))<1e-9);
+        assert(both.inventory_kg("unknown-lot") == .42);
+        assert(!both.run_research_question("unknown-lot","thermal").accepted);
+        assert(both.seat_campaign_crusher("lot-second"));
+        auto heat2 = both.run_research_question("lot-second","thermal");
+        assert(heat2.accepted && heat2.observation->thermal_rise_millikelvin != heat.observation->thermal_rise_millikelvin);
+        assert(std::abs(both.stored_energy_j()-(before_heat-740.0))<1e-9);
         assert(both.seat_campaign_crusher("unknown-lot"));
         assert(!both.seat_campaign_crusher("lot-second"));
         assert(!both.set_velocity(1,0,0) && !both.toggle_arm(0));
@@ -191,7 +212,7 @@ int main() {
         SimCore resumed;
         assert(resumed.load_json(negative));
         assert(resumed.save_json() == negative);
-        assert(resumed.research_observations().size() == 5);
+        assert(resumed.research_observations().size() == 7);
         assert(resumed.seat_campaign_crusher("unknown-lot"));
         assert(resumed.set_campaign_crusher_load(2));
         assert(resumed.detach_tool(0));
@@ -212,7 +233,11 @@ int main() {
         SimCore final_core;
         assert(final_core.load_json(final_save));
         assert(final_core.save_json() == final_save);
-        assert(final_core.research_observations().size() == 6);
+        assert(final_core.research_observations().size() == 8);
+        auto invalid_heat = deserialize_save_game(final_save);
+        invalid_heat.probes[0].specimen_provenance[0].thermal_rise_millikelvin = 999999;
+        assert(!final_core.load_json(serialize_save_game(invalid_heat)));
+        assert(final_core.save_json() == final_save);
         auto invalid_electrical = deserialize_save_game(final_save);
         invalid_electrical.probes[0].specimen_provenance[0].electrical_resistance_ohm = 12345.0;
         assert(!final_core.load_json(serialize_save_game(invalid_electrical)));
@@ -435,5 +460,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass");
 }
