@@ -145,4 +145,78 @@ func run() -> void:
 	var saved: String=eye.sim.save_json()
 	check(not saved.is_empty() and eye.sim.load_json(saved) and eye.sim.save_json()==saved,"final native checkpoint")
 	print("OPENING_COLLECTOR_PEAK_W=",p["collector_peak_w"]," RESERVE_J=",eye.sim.get_stored_energy_j()," TICK=",eye.sim.get_tick())
+	# Continue the same native history, with no checkpoint edits.
+	if not recharge():
+		finish()
+		return
+	if not acquire(3):
+		finish()
+		return
+	var conductor:="awakening-lot-04"
+	if not check(select_lot(conductor),"select independently recovered metrology precursor"):
+		finish()
+		return
+	t.research_stage.pressed.emit()
+	if not experiment("inspect",false):
+		finish()
+		return
+	t.show_module("Recovery")
+	r.tool_button.pressed.emit()
+	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit tool after new acquisition"):
+		finish()
+		return
+	for id in ["electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","install_metrology"]:
+		if not experiment(id):
+			finish()
+			return
+	check(eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["collector"].visible,"collector and metrology coexist")
+	check(eye.sim.get_inventory_kg("campaign-electrical:"+conductor)==0,"independent conductor committed")
+	if not recharge():
+		finish()
+		return
+	t.show_module("Recovery")
+	r.tool_button.pressed.emit()
+	check(not eye.sim.get_arm_state(0)["tool_attached"],"remove tool via Recovery")
+	var sample:="awakening-lot-01"
+	if not check(select_lot(sample),"select separate intact sample"):
+		finish()
+		return
+	t.research_stage.pressed.emit()
+	if not experiment("inspect",false):
+		finish()
+		return
+	t.show_module("Recovery")
+	r.tool_button.pressed.emit()
+	t.show_module("Research")
+	if not experiment("measure_density"):
+		finish()
+		return
+	var found:=false
+	for rec in eye.sim.get_research_knowledge():
+		if rec.get("lot")==sample and rec.has("volume_proxy_cm3"):
+			found=check(rec["volume_proxy_cm3"]==905.0 and absf(rec["density_proxy_kg_m3"]-420000.0/905.0)<1e-8,"earned apparent density")
+	check(found and eye.sim.get_inventory_kg(sample)==0.42,"nondestructive sample measurement")
+	check(eye.sim.get_inventory_kg("awakening-lot-03")==0.42,"unused third sample retained")
+	check(eye.sim.get_awakening_energy()["collector_peak_w"]==p["collector_peak_w"],"collector survives instrument research")
+	var final: String=eye.sim.save_json()
+	check(not final.is_empty() and eye.sim.load_json(final) and eye.sim.save_json()==final,"combined installed state roundtrip")
+	print("CAMPAIGN_METROLOGY_PASS reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	finish()
+
+func recharge() -> bool:
+	t.show_module("Power")
+	t.sleep_button.pressed.emit()
+	t.show_module("Recovery")
+	for i in range(17):
+		if eye.sim.get_stored_energy_j()>=110000:
+			break
+		if not check(not r.recharge_button.disabled,"idle recharge available"):
+			return false
+		r.recharge_button.pressed.emit()
+	if not check(eye.sim.get_stored_energy_j()>=110000,"earned sufficient processing reserve"):
+		return false
+	t.show_module("Power")
+	t.cpu_button.pressed.emit()
+	t.sensor_button.pressed.emit()
+	t.thermal_button.pressed.emit()
+	return check(eye.eye_online,"restore powered circuits")
