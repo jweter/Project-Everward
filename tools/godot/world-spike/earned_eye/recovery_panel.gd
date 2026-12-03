@@ -21,6 +21,8 @@ const SOURCES := [
 ]
 var selected := 0
 var picker: OptionButton
+var plot: Control
+const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
 func target() -> String:
 	return SOURCES[selected]["id"]
 func lot() -> String:
@@ -49,6 +51,8 @@ func mount(eye: Node) -> void:
 	picker=OptionButton.new()
 	add_child(picker)
 	picker.item_selected.connect(select_source)
+	plot=RecoveryPlot.new()
+	add_child(plot)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -151,16 +155,21 @@ func refresh() -> void:
 		state="complete" if done else "idle"
 	recharge_button.disabled=not can_wait_for_recharge()
 	picker.clear()
+	var plot_points: Array[Dictionary]=[]
 	if online:
 		for i in range(SOURCES.size()):
 			var source: Dictionary=SOURCES[i]
-			var present: bool=not host.sim.get_body_center(source["id"]).is_empty()
+			var center: PackedFloat64Array=host.sim.get_body_center(source["id"])
+			var present: bool=center.size()==3
+			if present:
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected})
 			var nearby:=at_source_station(i)
 			var name: String="Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i+1]
 			picker.add_item("%s — %s" % [name,"recovered/unavailable" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
 	else:
 		picker.add_item("Optical feed offline")
+	plot.set_readout(online,host.sim.get_position() if online else PackedFloat64Array(),plot_points)
 	picker.disabled=not online or state not in ["idle","complete"]
 	action.text = "Acquire local specimen" if state == "idle" else "Retry current native route"
 	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected))

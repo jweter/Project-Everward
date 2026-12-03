@@ -80,13 +80,28 @@ func run() -> void:
 	t=eye.terminal
 	r=t.recovery
 	check(eye.sim.get_storage_used_kg()==0 and r.picker.disabled,"blind empty opening")
+	check(eye.specimen_markers.size()==11 and not eye.specimen_markers["survey-specimen-01"].visible,"blind physical geometry withheld")
+	check(not r.plot.online and r.plot.points.is_empty(),"blind reconstruction withheld")
+	check(not eye.installed_hardware.parts["drive"].visible,"opening has no unearned drive")
 	if not check(eye.route_optical_power(true),"restore optics"):
 		finish()
 		return
+	r.refresh()
+	check(r.plot.online and r.plot.points.size()==11,"optics expose native reconstruction")
+	check(eye.route_optical_power(false),"isolate optics")
+	check(not r.plot.online and r.plot.points.is_empty(),"optical loss immediately clears plot")
+	check(eye.route_optical_power(true),"restore optics after visual check")
+	r.refresh()
+	var first: MeshInstance3D=eye.specimen_markers["awakening-specimen-01"]
+	check(first.visible and first.global_position.is_equal_approx(eye.native_point(eye.sim.get_body_center("awakening-specimen-01"))),"native specimen geometry follows actual world center")
 	for i in range(3):
 		if not acquire(i):
 			finish()
 			return
+	eye._refresh()
+	check(not first.visible and first.get_parent()==eye.survey_view,"intake removes visual body")
+	r.refresh()
+	check(r.plot.points.size()==8,"intake removes source from reconstruction")
 	check(absf(eye.sim.get_storage_used_kg()-1.15)<1e-9,"three independent sources banked")
 	var before: String=eye.sim.save_json()
 	check(not before.is_empty() and eye.sim.load_json(before) and eye.sim.save_json()==before,"unmodified native checkpoint roundtrip")
@@ -217,6 +232,10 @@ func mobility_campaign() -> bool:
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	if not check(p["drive_force_n"]==139 and eye.sim.get_inventory_kg("campaign-electrical:awakening-lot-10")==0,"qualified drive installed with exclusive material"):
 		return false
+	t.refresh()
+	check(eye.installed_hardware.parts["drive"].visible and eye.installed_hardware.installed["drive"]["force_n"]==139,"receipt mounts drive housing")
+	var survey_marker: MeshInstance3D=eye.specimen_markers["survey-specimen-01"]
+	var fixed_center: Vector3=survey_marker.global_position
 	t.show_module("Recovery")
 	r.picker.item_selected.emit(10)
 	check(r.action.disabled and not r.at_source_station(10),"survey target inaccessible from origin")
@@ -245,12 +264,15 @@ func mobility_campaign() -> bool:
 	if not check(distance>0.15 and distance<0.20 and not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.sim.get_velocity()[0]==0.0,"bounded native movement"):
 		return false
 	check(is_equal_approx(eye.camera.global_position.z-optical_origin.z,-distance),"camera follows translated probe")
+	check(survey_marker.global_position.is_equal_approx(fixed_center),"movement does not drag world resource")
 	t.show_module("Recovery")
 	r.refresh()
 	if not check(r.at_source_station(10) and not r.action.disabled,"survey station reached"):
 		return false
 	if not acquire(10):
 		return false
+	eye._refresh()
+	check(not survey_marker.visible,"survey intake removes world geometry")
 	check(eye.sim.get_inventory_kg("awakening-lot-11")==0.12,"physical survey sample banked")
 	check(eye.installed_hardware.parts["collector"].visible and eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["battery"].visible,"prior hardware persists during mobility")
 	var receipts:=0
