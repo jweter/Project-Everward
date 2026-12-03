@@ -145,6 +145,16 @@ func _run() -> void:
 	var installed: String = sim.call("save_json")
 	if not _check(sim.call("load_json",installed) and sim.call("save_json")==installed, "installed save roundtrip"):
 		return
+	# Optional test evidence for the world-spike presentation regression.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--hardware-fixture-dir="):
+			var directory := arg.trim_prefix("--hardware-fixture-dir=")
+			for entry in [["banked.json",banked],["installed.json",installed]]:
+				var output := FileAccess.open(directory.path_join(entry[0]),FileAccess.WRITE)
+				if not _check(output != null,"hardware fixture output"):
+					return
+				output.store_string(entry[1])
+				output.close()
 	print("BATTERY_GODOT_PASS capacity_added_j=%.2f module_mass_kg=%.6f" % [cell["module_capacity_j"],mass])
 	print("CELL_GODOT_PASS")
 	quit()

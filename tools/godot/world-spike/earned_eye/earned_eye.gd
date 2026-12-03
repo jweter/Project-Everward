@@ -7,6 +7,8 @@ const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
+const InstalledHardware = preload("res://earned_eye/installed_hardware.gd")
+var installed_hardware: Node3D
 const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
 @export var integrated_awakening := false
 var terminal: CanvasLayer
@@ -134,6 +136,11 @@ func _build_world() -> bool:
 	if wreck == null:
 		return false
 	add_child(wreck)
+	var hardware := InstalledHardware.new()
+	if hardware.mount_to(wreck):
+		installed_hardware = hardware
+	else:
+		hardware.free()
 	var eye := wreck.find_child("OpticsSocket", true, false) as Node3D
 	var core := wreck.find_child("CoreSocket", true, false) as Node3D
 	if eye == null or core == null:

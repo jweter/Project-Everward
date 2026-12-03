@@ -2,6 +2,8 @@ extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
+const HardwareView = preload("res://earned_eye/hardware_view.gd")
+var hardware_view: VBoxContainer
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
 var survival_buttons: HBoxContainer
@@ -9,7 +11,7 @@ var cpu_button: Button
 var sensor_button: Button
 var thermal_button: Button
 var sleep_button: Button
-const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe"]
+const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe", "Hardware"]
 var process_view: VBoxContainer
 var host: Node
 var research_body: VBoxContainer
@@ -221,6 +223,11 @@ func mount(eye: Node) -> void:
 	layout.add_child(process_view)
 	process_view.mount()
 	process_view.hide()
+	hardware_view = HardwareView.new()
+	hardware_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_child(hardware_view)
+	hardware_view.mount(host)
+	hardware_view.hide()
 	if host.integrated_awakening:
 		recovery = RecoveryPanel.new()
 		layout.add_child(recovery)
@@ -291,6 +298,8 @@ func refresh(sample_energy: bool = false) -> void:
 		last_energy = energy
 	s["energy_delta_j"] = observed_delta
 	latest_snapshot = s
+	if host.installed_hardware != null:
+		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	telemetry.text = "BATTERY %s | STORED MATERIAL %s | OPTICS %s\nCapacity / solar fragment output: unverified | Environment: unidentified" % [
 		number_text(energy,0.001,"kJ"),number_text(s.get("stored_kg"),1.0,"kg"),"FEED ACTIVE" if host.eye_online else "OFFLINE"]
 	if not s.get("survival_energy",{}).is_empty():
@@ -315,11 +324,14 @@ func show_module(module: String) -> void:
 		return
 	active_module = module
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
+	hardware_view.visible = module == "Hardware"
+	if module == "Hardware" and host.installed_hardware != null:
+		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	for button in module_tabs.get_children():
 		button.set_pressed_no_signal(button.text == module)
 	refresh_module()
@@ -350,10 +362,14 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Recovery" and recovery != null:
 		recovery.refresh()
-	elif active_module != "Engineering" and active_module != "Observe":
+	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
 		data_label.text = module_text(active_module, latest_snapshot)
 
 func refresh_process_view() -> void:
+	if hardware_view != null:
+		var inspect_hardware := menu.visible and active_module=="Hardware"
+		var online: bool = inspect_hardware and host.ready_for_boot and host.sim != null and not host.sim.is_research_bench() and host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
+		hardware_view.present(inspect_hardware,online)
 	if process_view == null:
 		return
 	var enabled := menu.visible and active_module == "Observe"

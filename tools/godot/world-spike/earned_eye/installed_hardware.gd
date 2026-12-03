@@ -1,0 +1,109 @@
+extends Node3D
+## Presentation only. Installed receipts, not inventory or capacity, grant geometry.
+## Mounts are attached to actual rear-facing triangles of the existing wreck core.
+var mounts: Dictionary = {}
+var parts: Dictionary = {}
+var installed: Dictionary = {}
+var core: Node3D
+
+func mount_to(wreck: Node3D) -> bool:
+	core = wreck.find_child("CoreSocket",true,false) as Node3D
+	if core == null:
+		return false
+	var mesh := core.find_child("CoreMesh",true,false) as MeshInstance3D
+	if mesh == null or mesh.mesh == null:
+		return false
+	var faces := mesh.mesh.get_faces()
+	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05)}
+	var hits := {}
+	for kind in locations:
+		var xy: Vector2 = locations[kind]
+		var origin := Vector3(xy.x,xy.y,-4.0)
+		var nearest := INF
+		var hit_point := Vector3.ZERO
+		for i in range(0,faces.size(),3):
+			var a := core.to_local(mesh.to_global(faces[i]))
+			var b := core.to_local(mesh.to_global(faces[i+1]))
+			var c := core.to_local(mesh.to_global(faces[i+2]))
+			var hit: Variant = Geometry3D.ray_intersects_triangle(origin,Vector3.BACK,a,b,c)
+			if hit is Vector3 and origin.distance_to(hit)<nearest:
+				nearest=origin.distance_to(hit)
+				hit_point=hit
+		if not is_finite(nearest):
+			return false
+		hits[kind]=hit_point
+	# Create only after both attachment positions were found.
+	core.add_child(self)
+	for kind in hits:
+		var socket := Marker3D.new()
+		socket.name = "AuxiliaryTraySocket" if kind=="tray" else "AuxiliaryBatterySocket"
+		add_child(socket)
+		socket.position = hits[kind]
+		mounts[kind]=socket
+		var part := Node3D.new()
+		part.name = "InstalledTray" if kind=="tray" else "InstalledBattery"
+		socket.add_child(part)
+		parts[kind]=part
+		if kind=="tray":
+			build_tray(part)
+		else:
+			build_battery(part)
+		part.hide()
+	return true
+
+func material(color: Color, metallic: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color=color
+	m.metallic=metallic
+	m.roughness=0.48
+	return m
+
+func box(parent: Node3D,pos: Vector3,dimensions: Vector3,mat: Material) -> MeshInstance3D:
+	var item := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size=dimensions
+	item.mesh=shape
+	item.material_override=mat
+	parent.add_child(item)
+	item.position=pos
+	return item
+
+func build_tray(part: Node3D) -> void:
+	var alloy := material(Color(0.64,0.69,0.73),0.65)
+	var dark := material(Color(0.16,0.19,0.21),0.5)
+	# 100 mm nominal tray length along x; provisional depth/width.
+	box(part,Vector3(0,0,0),Vector3(0.12,0.075,0.016),dark)
+	box(part,Vector3(0,0,-0.041),Vector3(0.10,0.08,0.008),alloy)
+	for x in [-0.046,0.046]:
+		box(part,Vector3(x,0,-0.024),Vector3(0.008,0.08,0.035),alloy)
+	for y in [-0.036,0.036]:
+		box(part,Vector3(0,y,-0.024),Vector3(0.084,0.008,0.035),alloy)
+
+func build_battery(part: Node3D) -> void:
+	var alloy := material(Color(0.35,0.41,0.46),0.7)
+	var housing := material(Color(0.16,0.21,0.25),0.4)
+	var copper := material(Color(0.72,0.33,0.12),0.65)
+	box(part,Vector3.ZERO,Vector3(0.25,0.16,0.018),alloy)
+	box(part,Vector3(0,0,-0.071),Vector3(0.22,0.14,0.13),housing)
+	for x in [-0.077,0.077]:
+		box(part,Vector3(x,0,-0.073),Vector3(0.022,0.15,0.14),alloy)
+	for x in [-0.05,0.05]:
+		box(part,Vector3(x,0.078,-0.07),Vector3(0.024,0.018,0.025),copper)
+
+func sync(sim: Object) -> void:
+	var next := {}
+	if sim != null and sim.has_method("get_research_knowledge") and sim.has_method("get_test_cells") and not sim.is_research_bench():
+		for r in sim.get_research_knowledge():
+			if r.get("provenance")=="physical intake receipt" and r.get("tray_installed",false):
+				next["tray"]={"lot":r["tray_lot"],"mass_kg":r["tray_mass_kg"],"capacity_kg":0.5}
+		for c in sim.get_test_cells():
+			if c.get("module_installed",false):
+				next["battery"]={"lot":c["module_lot"],"mass_kg":c["module_mass_kg"],"capacity_j":c["module_capacity_j"]}
+	installed=next
+	for kind in parts:
+		var part: Node3D = parts[kind]
+		part.visible=installed.has(kind)
+		if installed.has(kind):
+			part.set_meta("installed_lot",installed[kind]["lot"])
+		elif part.has_meta("installed_lot"):
+			part.remove_meta("installed_lot")
