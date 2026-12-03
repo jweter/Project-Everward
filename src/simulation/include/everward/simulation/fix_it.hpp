@@ -118,7 +118,7 @@ public:
         status_.detail = reason.empty() ? "Fix_It repair interrupted" : std::move(reason);
     }
 
-    void advance(DamageAwareProbeRuntime& runtime, double elapsed_s) {
+    void advance(DamageAwareProbeRuntime& runtime, double elapsed_s, SimulationCore::MaterialEligibility eligible = nullptr) {
         if (status_.state != FixItExecutionState::Running) {
             throw std::logic_error("Fix_It repair is not running");
         }
@@ -144,7 +144,7 @@ public:
 
         // Fail closed before either debit so interruption cannot consume one
         // resource while failing the second half of the same repair step.
-        if (snapshot.storage_used_kg + 1e-9 < material_delta) {
+        if (runtime.eligible_material_kg(eligible) + 1e-9 < material_delta) {
             interrupt("Fix_It repair interrupted: insufficient stored material");
             return;
         }
@@ -153,7 +153,7 @@ public:
             return;
         }
 
-        const auto depleted_kg = runtime.consume_stored_material_kg(material_delta);
+        const auto depleted_kg = runtime.consume_stored_material_kg(material_delta,eligible);
         runtime.consume_stored_energy_j(energy_delta);
         for (const auto& [material_id, kg] : depleted_kg) {
             status_.material_consumed_breakdown_kg[material_id] += kg;

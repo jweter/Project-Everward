@@ -180,11 +180,19 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& c = core_.phase_cycle()) {
         d["lot"] = String(core_.campaign_crusher_lot().c_str());
-        d["operation"] = core_.casting() ? "cast blank" : "phase research";
+        d["operation"] = core_.refining() ? "refinement" : core_.casting() ? "cast blank" : "phase research";
         d["temperature_k"] = c->temperature_k();
         d["liquid_fraction"] = c->liquid_fraction();
-        d["input_j"] = c->input_j;
-        d["state"] = c->aborted ? "aborted cooldown" : c->cooling ? "cooling" : "heating";
+        d["input_j"] = c->input_j + core_.separation_input_j();
+        if (core_.refining()) {
+            const auto fraction = core_.separation_fraction();
+            d["separation_fraction"] = fraction;
+            const auto receipt = core_.specimen_provenance(core_.campaign_crusher_lot());
+            const auto balance = everward::simulation::campaign_refinement_plan(receipt->source_body_id,receipt->collected_mass_kg);
+            d["separated_mass_kg"] = balance.reject_kg()*fraction;
+            d["feed_mass_kg"] = balance.feed_kg;
+        }
+        d["state"] = c->aborted ? "aborted cooldown" : c->cooling && core_.refining() && core_.separation_fraction() < 1.0 ? "separating" : c->cooling ? "cooling" : "heating";
     }
     return d;
 }
@@ -215,6 +223,21 @@ Array EverwardSim::get_research_knowledge() const {
             d["cast_lot"] = String(output.c_str());
             d["cast_mass_kg"] = core_.inventory_kg(output);
             d["cast_energy_j"] = r->cast_evidence->input_j;
+        }
+        if (const auto r = core_.specimen_provenance(k.lot_id); r && r->refinement_evidence) {
+            const auto& e = *r->refinement_evidence;
+            const auto& b = e.balance;
+            d["refined_lot"] = String(everward::simulation::campaign_refined_lot(k.lot_id).c_str());
+            d["residue_lot"] = String(everward::simulation::campaign_residue_lot(k.lot_id).c_str());
+            d["refined_mass_kg"] = b.retained_kg();
+            d["residue_mass_kg"] = b.reject_kg();
+            d["feed_purity"] = b.feed_purity();
+            d["refined_purity"] = b.product_purity();
+            d["target_recovery"] = b.recovery();
+            d["refinement_energy_j"] = e.cycle.input_j+e.separation_input_j;
+            d["feed_target_kg"] = b.feed_target_kg;
+            d["retained_target_kg"] = b.retained_target_kg;
+            d["retained_impurity_kg"] = b.retained_impurity_kg;
         }
         if (k.phase_evidence) {
             d["phase_melted"] = k.phase_evidence->melted;
@@ -268,6 +291,20 @@ Array EverwardSim::get_research_observations() const {
             cast["energy_j"] = r->cast_evidence->input_j;
             cast["detail"] = "Solid cast blank; original lot consumed; purity and engineering qualification unknown.";
             journal.emplace_back(r->cast_evidence->end_tick,cast);
+        }
+        if (r->refinement_evidence) {
+            const auto& ref = *r->refinement_evidence;
+            Dictionary row;
+            row["lot"] = String(k.lot_id.c_str());
+            row["resulting_lot"] = String(everward::simulation::campaign_refined_lot(k.lot_id).c_str());
+            row["test"] = "refinement";
+            row["outcome"] = "refined and residue fractions banked";
+            row["tick"] = ref.cycle.end_tick;
+            row["start_tick"] = ref.cycle.start_tick;
+            row["mass_kg"] = ref.balance.feed_kg;
+            row["energy_j"] = ref.cycle.input_j+ref.separation_input_j;
+            row["detail"] = "Modeled binary constituent separation; both outputs retained. Chemical identity and qualification unknown.";
+            journal.emplace_back(ref.cycle.end_tick,row);
         }
     }
     std::stable_sort(journal.begin(),journal.end(),[](const auto& a,const auto& b){return a.first<b.first;});
