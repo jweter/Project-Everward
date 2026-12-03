@@ -27,6 +27,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("release_campaign_crusher"), &EverwardSim::release_campaign_crusher);
     ClassDB::bind_method(D_METHOD("get_campaign_crusher_lot"), &EverwardSim::get_campaign_crusher_lot);
     ClassDB::bind_method(D_METHOD("get_campaign_crusher_load_n"), &EverwardSim::get_campaign_crusher_load_n);
+    ClassDB::bind_method(D_METHOD("get_phase_cycle"), &EverwardSim::get_phase_cycle);
     ClassDB::bind_method(D_METHOD("can_stage_campaign_optics", "lot"), &EverwardSim::can_stage_campaign_optics);
     ClassDB::bind_method(D_METHOD("advance_ticks", "wall_ticks"), &EverwardSim::advance_ticks);
     ClassDB::bind_method(D_METHOD("get_tick"), &EverwardSim::get_tick);
@@ -175,6 +176,17 @@ bool EverwardSim::set_campaign_crusher_load(int64_t step) { return step >= 0 && 
 bool EverwardSim::release_campaign_crusher() { return core_.release_campaign_crusher(); }
 String EverwardSim::get_campaign_crusher_lot() const { return String(core_.campaign_crusher_lot().c_str()); }
 double EverwardSim::get_campaign_crusher_load_n() const { return core_.campaign_crusher_load_n(); }
+Dictionary EverwardSim::get_phase_cycle() const {
+    Dictionary d;
+    if (const auto& c = core_.phase_cycle()) {
+        d["lot"] = String(core_.campaign_crusher_lot().c_str());
+        d["temperature_k"] = c->temperature_k();
+        d["liquid_fraction"] = c->liquid_fraction();
+        d["input_j"] = c->input_j;
+        d["state"] = c->aborted ? "aborted cooldown" : c->cooling ? "cooling" : "heating";
+    }
+    return d;
+}
 Array EverwardSim::get_research_knowledge() const {
     Array out;
     for (const auto& k : core_.research_knowledge()) {
@@ -197,6 +209,13 @@ Array EverwardSim::get_research_knowledge() const {
         d["observation_count"] = static_cast<int64_t>(k.observation_count);
         d["experiment_energy_j"] = k.experiment_energy_j;
         d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);
+        if (k.phase_evidence) {
+            d["phase_melted"] = k.phase_evidence->melted;
+            d["phase_peak_k"] = k.phase_evidence->peak_k;
+            d["phase_input_j"] = k.phase_evidence->input_j;
+            d["phase_start_tick"] = k.phase_evidence->start_tick;
+            d["phase_end_tick"] = k.phase_evidence->end_tick;
+        }
         if (k.optical_observation) d["optical_observation"] = String(k.optical_observation->c_str());
         if (k.thermal_rise_millikelvin) { d["temperature_rise_k"] = *k.thermal_rise_millikelvin / 1000.0; d["initial_temperature_k"] = everward::simulation::thermal_baseline_k; }
         if (k.measured_resistance_ohm) { d["resistance_ohm"] = *k.measured_resistance_ohm; d["test_voltage_v"] = 1.0; d["current_a"] = 1.0 / *k.measured_resistance_ohm; }
@@ -211,8 +230,29 @@ Array EverwardSim::get_research_knowledge() const {
     return out;
 }
 Array EverwardSim::get_research_observations() const {
+    std::vector<std::pair<int64_t,Dictionary>> journal;
+    for (const auto& o : core_.research_observations()) journal.emplace_back(o.tick,research_observation(o));
+    for (const auto& k : core_.research_knowledge()) {
+        if (!k.phase_evidence) continue;
+        const auto r = core_.specimen_provenance(k.lot_id);
+        if (!r) continue;
+        const auto& e = *k.phase_evidence;
+        Dictionary d;
+        d["lot"] = String(k.lot_id.c_str());
+        d["resulting_lot"] = String(k.lot_id.c_str());
+        d["test"] = "phase cycle";
+        d["outcome"] = e.melted ? "melted and resolidified" : "no melting observed";
+        d["tick"] = e.end_tick;
+        d["start_tick"] = e.start_tick;
+        d["mass_kg"] = r->collected_mass_kg;
+        d["energy_j"] = e.input_j;
+        d["peak_temperature_k"] = e.peak_k;
+        d["detail"] = String("Sealed phase cycle; peak ") + String::num(e.peak_k,2) + " K; cooled to baseline; processing recipe unknown.";
+        journal.emplace_back(e.end_tick,d);
+    }
+    std::stable_sort(journal.begin(),journal.end(),[](const auto& a,const auto& b){return a.first<b.first;});
     Array out;
-    for (const auto& o : core_.research_observations()) out.push_back(research_observation(o));
+    for (const auto& entry : journal) out.push_back(entry.second);
     return out;
 }
 bool EverwardSim::advance_ticks(int64_t wall_ticks) { return core_.advance_ticks(wall_ticks); }

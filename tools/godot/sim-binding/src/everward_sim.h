@@ -51,6 +51,7 @@ public:
     bool release_campaign_crusher();
     String get_campaign_crusher_lot() const;
     double get_campaign_crusher_load_n() const;
+    Dictionary get_phase_cycle() const;
     bool can_stage_campaign_optics(const String& lot) const;
     bool advance_ticks(int64_t wall_ticks);
     int64_t get_tick() const;

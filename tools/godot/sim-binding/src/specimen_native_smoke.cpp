@@ -193,6 +193,50 @@ int main() {
         auto heat2 = both.run_research_question("lot-second","thermal");
         assert(heat2.accepted && heat2.observation->thermal_rise_millikelvin != heat.observation->thermal_rise_millikelvin);
         assert(std::abs(both.stored_energy_j()-(before_heat-740.0))<1e-9);
+        assert(!both.run_research_question("unknown-lot","melt").accepted);
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(both.run_research_question("unknown-lot","melt").accepted);
+        assert(both.advance_ticks(1000000));
+        assert(both.phase_cycle() && both.phase_cycle()->input_j > 0);
+        assert(!both.set_campaign_crusher_load(1) && !both.detach_tool(0));
+        assert(!both.run_research_question("lot-second","crush").accepted);
+        assert(both.save_json().empty());
+        assert(both.release_campaign_crusher());
+        assert(both.phase_cycle() && both.phase_cycle()->aborted);
+        assert(both.advance_ticks(5000000));
+        assert(!both.phase_cycle() && !both.specimen_provenance("unknown-lot")->phase_evidence);
+        assert(both.inventory_kg("unknown-lot") == .42);
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(both.run_research_question("unknown-lot","melt").accepted);
+        assert(both.advance_ticks(1000000));
+        assert(both.allocate_power(3,0));
+        assert(both.advance_ticks(5000000));
+        assert(!both.phase_cycle() && !both.specimen_provenance("unknown-lot")->phase_evidence);
+        assert(both.allocate_power(3,25));
+        // Compare the same native time interval with and without process heat.
+        SimCore control;
+        assert(control.load_json(both.save_json()));
+        assert(both.seat_campaign_crusher("unknown-lot"));
+        assert(both.run_research_question("unknown-lot","melt").accepted);
+        assert(both.advance_ticks(300000000) && control.advance_ticks(300000000));
+        assert(!both.phase_cycle());
+        auto phase = both.specimen_provenance("unknown-lot")->phase_evidence;
+        assert(phase && !phase->melted && phase->peak_k == phase_limit_k);
+        // Native save intentionally omits sub-tick accumulator; compare to within one fixed step.
+        assert(std::abs((control.stored_energy_j()-both.stored_energy_j())-phase->input_j)<10.0);
+        assert(!both.run_research_question("unknown-lot","melt").accepted);
+        assert(both.seat_campaign_crusher("lot-second"));
+        assert(both.run_research_question("lot-second","melt").accepted);
+        const auto plan = campaign_phase_plan("second-low",.31);
+        const auto plateau_ticks = static_cast<int64_t>((plan.sensible_j()+plan.latent_j()/2)/phase_process_power_w*SimulationClock::TicksPerSecond);
+        assert(both.advance_ticks(plateau_ticks));
+        assert(both.phase_cycle() && both.phase_cycle()->liquid_fraction() > .45 && both.phase_cycle()->liquid_fraction() < .55);
+        assert(std::abs(both.phase_cycle()->temperature_k()-375.0)<1e-8);
+        assert(both.advance_ticks(300000000));
+        auto melted = both.specimen_provenance("lot-second")->phase_evidence;
+        assert(melted && melted->melted && melted->peak_k == 375.0);
+        assert(both.inventory_kg("lot-second") == .31);
+        assert(!both.phase_cycle());
         assert(both.seat_campaign_crusher("unknown-lot"));
         assert(!both.seat_campaign_crusher("lot-second"));
         assert(!both.set_velocity(1,0,0) && !both.toggle_arm(0));
@@ -234,6 +278,11 @@ int main() {
         assert(final_core.load_json(final_save));
         assert(final_core.save_json() == final_save);
         assert(final_core.research_observations().size() == 8);
+        assert(final_core.specimen_provenance("lot-second")->phase_evidence->melted);
+        auto invalid_phase = deserialize_save_game(final_save);
+        invalid_phase.probes[0].specimen_provenance[0].phase_evidence->input_j = 0.0;
+        assert(!final_core.load_json(serialize_save_game(invalid_phase)));
+        assert(final_core.save_json() == final_save);
         auto invalid_heat = deserialize_save_game(final_save);
         invalid_heat.probes[0].specimen_provenance[0].thermal_rise_millikelvin = 999999;
         assert(!final_core.load_json(serialize_save_game(invalid_heat)));
@@ -460,5 +509,5 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass");
 }

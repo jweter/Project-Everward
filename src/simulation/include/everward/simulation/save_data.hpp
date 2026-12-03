@@ -1,5 +1,6 @@
 #pragma once
 #include "everward/simulation/thermal_research.hpp"
+#include "everward/simulation/phase_research.hpp"
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -102,6 +103,7 @@ struct SpecimenProvenance {
     std::optional<double> electrical_resistance_ohm;
     std::optional<std::int64_t> thermal_tick;
     std::optional<int> thermal_rise_millikelvin;
+    std::optional<PhaseEvidence> phase_evidence;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
@@ -1006,6 +1008,16 @@ namespace detail {
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             if (r.thermal_tick) e.set("thermal_tick",detail::int64_to_json(*r.thermal_tick));
             if (r.thermal_rise_millikelvin) e.set("thermal_rise_millikelvin",JsonValue(static_cast<double>(*r.thermal_rise_millikelvin)));
+            if (r.phase_evidence) {
+                const auto& phase = *r.phase_evidence;
+                JsonValue v = JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(phase.start_tick));
+                v.set("end_tick",detail::int64_to_json(phase.end_tick));
+                v.set("melted",JsonValue(phase.melted));
+                v.set("peak_k",JsonValue(phase.peak_k));
+                v.set("input_j",JsonValue(phase.input_j));
+                e.set("phase_v1",std::move(v));
+            }
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1186,6 +1198,23 @@ namespace detail {
             for (const auto& trial : r.crush_trials)
                 if (trial.fractured && r.thermal_tick && *r.thermal_tick > trial.tick)
                     throw std::runtime_error("thermal evidence after fracture");
+            if (const auto* v = e.find("phase_v1")) {
+                PhaseEvidence phase{detail::int64_from_json(v->require("start_tick")),
+                    detail::int64_from_json(v->require("end_tick")),v->require("melted").as_bool(),
+                    v->require("peak_k").as_double(),v->require("input_j").as_double()};
+                const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
+                if (!r.thermal_tick || phase.start_tick < *r.thermal_tick ||
+                    phase.end_tick <= phase.start_tick ||
+                    phase.melted != plan.melts() || phase.peak_k != plan.peak_k() ||
+                    !std::isfinite(phase.input_j) || std::abs(phase.input_j-plan.target_j()) > 1e-6 ||
+                    static_cast<double>(phase.end_tick-phase.start_tick)/SimulationClock::TicksPerSecond + 0.1 <
+                        plan.target_j()/phase_process_power_w + plan.target_j()/phase_rejection_w)
+                    throw std::runtime_error("invalid phase cycle evidence");
+                for (const auto& trial : r.crush_trials)
+                    if (trial.fractured && phase.end_tick > trial.tick)
+                        throw std::runtime_error("phase evidence after fracture");
+                r.phase_evidence = phase;
+            }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1295,6 +1324,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");
             for (const auto& t : r.crush_trials)
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
         }

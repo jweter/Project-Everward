@@ -51,7 +51,11 @@ static func catalog(s: Dictionary) -> Dictionary:
 	graph["thermal"] = node("thermal","Measure thermal response",["optical"],
 		"EVIDENCE RECORDED" if thermal else "MISSING EVIDENCE" if not thermal_action.is_empty() else "INSTRUMENT REQUIRED",
 		"%s: %.3f K rise during a controlled pulse; phase change unknown." % [lot,candidate["temperature_rise_k"]] if thermal else "Measure temperature rise under a controlled heat pulse.",thermal_action)
-	graph["phase"] = node("phase","Investigate phase transitions",["thermal"],"INSTRUMENT REQUIRED","A small heat pulse cannot establish melting point, decomposition or safe processing temperature.")
+	var phase_recorded := thermal and candidate.has("phase_melted") and positive(candidate.get("phase_peak_k"))
+	var phase_action := question_action(candidate,"melt")
+	graph["phase"] = node("phase","Investigate phase transitions",["thermal"],
+		"EVIDENCE RECORDED" if phase_recorded else "MISSING EVIDENCE" if not phase_action.is_empty() else "INSTRUMENT REQUIRED",
+		"%s: %s at %.2f K; not a processing recipe." % [lot,"melted and resolidified" if candidate.get("phase_melted") else "no melting observed",candidate["phase_peak_k"]] if phase_recorded else "Perform a bounded sealed heat/cool cycle.",phase_action)
 	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["thermal"],"INSTRUMENT REQUIRED","Composition, electrochemical response, electrodes and electrolyte compatibility remain unknown.")
 	graph["generation"] = node("generation","Measure collector output",["power_trend"],"INSTRUMENT REQUIRED","Net battery change alone does not isolate solar generation or illumination.")
 	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
@@ -72,6 +76,8 @@ static func candidate_rank(r: Dictionary) -> int:
 	if positive(r.get("resistance_ohm")):
 		rank += 2
 	if positive(r.get("temperature_rise_k")):
+		rank += 2
+	if r.has("phase_melted"):
 		rank += 2
 	for q in r.get("questions", []):
 		if q.get("id") in ["inspect","crush","electrical","thermal"] and q.get("state") == "ready":

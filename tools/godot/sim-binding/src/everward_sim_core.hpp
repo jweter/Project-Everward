@@ -112,6 +112,7 @@ public:
         specimen_receipts_.clear();
         pending_specimen_receipt_.reset();
         campaign_optical_lot_.clear();
+        phase_cycle_.reset();
         release_campaign_crusher();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
@@ -158,6 +159,7 @@ public:
                     }
                 }
                 finish_specimen_withdrawal();
+                advance_phase_cycle(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -598,6 +600,7 @@ public:
         }
     }
     bool detach_tool(int arm) {
+        if (arm == 0 && phase_cycle_) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
         try {
@@ -1061,12 +1064,14 @@ public:
         return true;
     }
     bool set_campaign_crusher_load(int step) {
+        if (phase_cycle_) return false;
         if (step < 0 || step > 2 || campaign_crusher_lot_.empty() ||
             !can_seat_campaign_crusher(campaign_crusher_lot_)) return false;
         campaign_crusher_step_ = step;
         return true;
     }
     bool release_campaign_crusher() {
+        if (phase_cycle_) { phase_cycle_->abort(); return true; }
         const bool was_seated = !campaign_crusher_lot_.empty();
         campaign_crusher_lot_.clear();
         campaign_crusher_step_ = 0;
@@ -1078,6 +1083,27 @@ public:
             campaign_crusher_force_n(campaign_crusher_step_) : 0.0;
     }
 
+    [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
+    [[nodiscard]] std::string phase_blocker(const std::string& lot) const {
+        if (phase_cycle_) return "Phase cycle active; wait for cooldown";
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end() || !it->second.thermal_tick) return "Thermal screening required";
+        if (it->second.phase_evidence) return "Phase cycle already recorded";
+        if (campaign_crusher_lot_ != lot || campaign_crusher_step_ != 0 || !can_seat_campaign_crusher(lot))
+            return "Seat intact specimen in zero-load sealed thermal fixture";
+        const auto& s = runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w < 25.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w < thermal_minimum_power_w)
+            return "Powered computation and thermal circuits required";
+        if (s.stored_energy_j < phase_process_power_w) return "Insufficient energy to start heater";
+        return {};
+    }
+    bool start_phase_cycle(const std::string& lot) {
+        if (!phase_blocker(lot).empty()) return false;
+        const auto& r = specimen_receipts_.at(lot);
+        phase_cycle_ = PhaseCycle{campaign_phase_plan(r.source_body_id,r.collected_mass_kg),runtime_.tick()};
+        return true;
+    }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
         if (specimen_research_preview_) {
             if (!preview_sample_delivered_ || lot != "opaque-preview-lot") return {};
@@ -1104,12 +1130,29 @@ public:
                 thermal_blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
                 PrimitiveTest::Thermal,r.thermal_tick ? PrimitiveMaterialLab::thermal_detail() :
                 thermal_blocked.empty() ? "Apply controlled 1000 J/kg heat pulse." : thermal_blocked,std::nullopt});
+            for (auto& q : questions) if (q.id == "melt") {
+                const auto reason = phase_blocker(lot);
+                q.state = r.phase_evidence ? ResearchQuestionState::Investigated :
+                    reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked;
+                q.explanation = r.phase_evidence ? (r.phase_evidence->melted ?
+                    "Melting and resolidification observed; no composition or recipe established." :
+                    "No melting at 423.15 K; higher temperatures untested.") :
+                    reason.empty() ? "Start sealed heat/cool cycle up to 423.15 K." : reason;
+            }
+            if (phase_cycle_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
+                q.state = ResearchQuestionState::Blocked;
+                q.explanation = "Phase cycle active; wait for cooldown";
+            }
             return questions;
         } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
         return material_research_questions(lot,research_lab_,runtime_,rig_,bench_equipment());
     }
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
         try {
+            if (phase_cycle_) return {false,"Phase cycle active",std::nullopt};
+            if (id == "melt" && !research_bench_ && !specimen_research_preview_)
+                return start_phase_cycle(lot) ? PrimitiveTestResult{true,{},std::nullopt} :
+                    PrimitiveTestResult{false,phase_blocker(lot),std::nullopt};
             for (const auto& question : research_questions(lot)) {
                 if (question.id != id) continue;
                 if (question.state != ResearchQuestionState::Ready || !question.test)
@@ -1154,7 +1197,16 @@ public:
 
     [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {
         std::vector<ScientificKnowledge> records;
-        for (const auto& lot : research_samples()) records.push_back(research_lab_.knowledge(lot));
+        for (const auto& lot : research_samples()) {
+            auto record = research_lab_.knowledge(lot);
+            const auto it = specimen_receipts_.find(lot);
+            if (it != specimen_receipts_.end() && it->second.phase_evidence) {
+                record.phase_evidence = it->second.phase_evidence;
+                ++record.observation_count;
+                record.experiment_energy_j += record.phase_evidence->input_j;
+            }
+            records.push_back(std::move(record));
+        }
         return records;
     }
 
@@ -1850,6 +1902,26 @@ private:
     }
     std::string campaign_optical_lot_;
     std::string campaign_crusher_lot_;
+    std::optional<PhaseCycle> phase_cycle_;
+    void advance_phase_cycle(double seconds) {
+        if (!phase_cycle_) return;
+        auto& cycle = *phase_cycle_;
+        const auto& s = runtime_.snapshot();
+        if (!can_seat_campaign_crusher(campaign_crusher_lot_) || campaign_crusher_step_ != 0 ||
+            !s.computation_operational || s.power_allocated_computation_w < 25.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w < thermal_minimum_power_w) cycle.abort();
+        if (cycle.cooling) cycle.cool(seconds);
+        else {
+            const auto joules = cycle.heat_request(seconds);
+            if (s.stored_energy_j < joules) cycle.abort();
+            else { runtime_.consume_stored_energy_j(joules); cycle.accept_heat(joules); }
+        }
+        if (!cycle.finished()) return;
+        if (!cycle.aborted) specimen_receipts_.at(campaign_crusher_lot_).phase_evidence = PhaseEvidence{
+            cycle.start_tick,runtime_.tick(),cycle.plan.melts(),cycle.plan.peak_k(),cycle.input_j};
+        phase_cycle_.reset();
+        release_campaign_crusher();
+    }
     int campaign_crusher_step_{};
     [[nodiscard]] static PrimitiveSampleProfile campaign_profile(const SpecimenProvenance& r) {
         const bool mechanical = r.mechanical_model_version == 1;
