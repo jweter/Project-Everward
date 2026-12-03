@@ -9,7 +9,8 @@ const TARGET_ANGLES := [20.0,20.0,20.0]
 const SOURCES := [
 	{"id":TARGET,"lot":LOT,"position":TARGET_POSITION,"angles":TARGET_ANGLES,"mass":0.42},
 	{"id":"second-low","lot":"awakening-lot-02","position":[4.391227195517988,-1.25866818744088,-1.5004022108679833],"angles":[40.0,20.0,20.0],"mass":0.31},
-	{"id":"cast-source","lot":"awakening-lot-03","position":[3.29825665678332,-1.25866818744088,1.5534827151323554],"angles":[-20.0,20.0,20.0],"mass":0.42}
+	{"id":"cast-source","lot":"awakening-lot-03","position":[3.29825665678332,-1.25866818744088,1.5534827151323554],"angles":[-20.0,20.0,20.0],"mass":0.42},
+	{"id":"awakening-specimen-29","lot":"awakening-lot-04","position":[4.017697209637329,-1.25866818744088,0.6866674125642974],"angles":[0.0,20.0,20.0],"mass":0.25}
 ]
 var selected := 0
 var picker: OptionButton
