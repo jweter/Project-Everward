@@ -25,7 +25,16 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 	var why := ""
 	var requirements := ""
 	var score := 60
-	if known_number(fracture) and float(fracture) > 0.0:
+	if record.has("refined_lot"):
+		var stage := int(record.get("tray_stage_count",0))
+		if stage >= 4 or (stage > 0 and not record.get("tray_proof_pass",false)) or (stage >= 3 and not record.get("tray_qc_pass",false)):
+			return {}
+		question_id = ["qualify_tray","form_tray","inspect_tray","install_tray"][stage]
+		title = ["Qualify refined feedstock for tray","Form auxiliary storage tray","Inspect tray dimensions","Install qualified storage tray"][stage]
+		why = "Use processed-lot evidence for this specific component, not raw-material assumptions."
+		requirements = "Explicit fixture stage, powered computation, stored energy; only installation grants 0.5 kg storage capacity."
+		score = 72
+	elif known_number(fracture) and float(fracture) > 0.0:
 		if not known_number(fragments) or float(fragments) <= 0.0:
 			return {}
 		question_id = "fragments"

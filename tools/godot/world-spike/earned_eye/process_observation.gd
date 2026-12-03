@@ -133,6 +133,27 @@ func clear_view(message: String) -> void:
 	residue_tray.hide()
 	residue.hide()
 
+func present_tray(telemetry: Dictionary) -> void:
+	var progress: Variant = telemetry.get("work_fraction")
+	var energy: Variant = telemetry.get("input_j")
+	var stage := String(telemetry.get("state",""))
+	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation"]:
+		clear_view("Native component telemetry unavailable.")
+		return
+	display_state = telemetry.duplicate()
+	round_mold.hide()
+	cast_mold.show()
+	residue_tray.hide()
+	residue.hide()
+	liquid.hide()
+	solid.hide()
+	blank.show()
+	blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
+	blank.position.y = 0.44+0.11*blank.scale.y
+	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [telemetry["lot"],stage,100.0*progress,energy]
+	screen.show()
+	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
 func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	if not enabled:
 		clear_view("Observation closed. Simulation continues independently.")
@@ -142,6 +163,9 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 		return
 	if telemetry.is_empty():
 		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
+		return
+	if telemetry.get("operation") == "tray component":
+		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
 	# progress. Reject malformed data instead of synthesizing a sample state.

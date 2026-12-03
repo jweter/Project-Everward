@@ -2,6 +2,7 @@
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
 #include "everward/simulation/refinement_research.hpp"
+#include "everward/simulation/tray_component.hpp"
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -107,6 +108,7 @@ struct SpecimenProvenance {
     std::optional<PhaseEvidence> phase_evidence;
     std::optional<PhaseEvidence> cast_evidence;
     std::optional<RefinementEvidence> refinement_evidence;
+    std::vector<TrayStage> tray_stages;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
@@ -1042,6 +1044,18 @@ namespace detail {
                 v.set("retained_impurity_kg",JsonValue(ref.balance.retained_impurity_kg));
                 e.set("refinement_v1",std::move(v));
             }
+            if (!r.tray_stages.empty()) {
+                JsonValue stages = JsonValue::make_array();
+                for (const auto& s : r.tray_stages) {
+                    JsonValue v = JsonValue::make_object();
+                    v.set("start_tick",detail::int64_to_json(s.start_tick));
+                    v.set("end_tick",detail::int64_to_json(s.end_tick));
+                    v.set("energy_j",JsonValue(s.energy_j));
+                    v.set("measurement",JsonValue(s.measurement));
+                    stages.push_back(std::move(v));
+                }
+                e.set("tray_v1",std::move(stages));
+            }
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1239,7 +1253,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || refinement_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1279,12 +1293,41 @@ namespace detail {
                     static_cast<double>(c.end_tick-c.start_tick)/SimulationClock::TicksPerSecond + 0.1 <
                         (plan.target_j()+balance.separation_j())/phase_process_power_w + plan.target_j()/phase_rejection_w ||
                     (raw != inv.end() && raw->second != 0.0) ||
-                    retained == inv.end() || retained->second != balance.retained_kg() ||
+                      (e.find("tray_v1") == nullptr && (retained == inv.end() || retained->second != balance.retained_kg())) ||
                     residue == inv.end() || residue->second != balance.reject_kg())
                     throw std::runtime_error("invalid refinement provenance or inventory");
                 for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after refinement start");
                 if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after refinement start");
                 r.refinement_evidence = RefinementEvidence{c,work,balance};
+            }
+            if (const auto* v = e.find("tray_v1")) {
+                if (!r.refinement_evidence || !tray_feed_eligible(r.refinement_evidence->balance) ||
+                    v->as_array().empty() || v->as_array().size()>4) throw std::runtime_error("invalid tray lineage");
+                auto previous = r.refinement_evidence->cycle.end_tick;
+                for (const auto& entry : v->as_array()) {
+                    const auto i=r.tray_stages.size();
+                    TrayStage s{detail::int64_from_json(entry.require("start_tick")),
+                        detail::int64_from_json(entry.require("end_tick")),entry.require("energy_j").as_double(),
+                        entry.require("measurement").as_double()};
+                    if (s.start_tick<previous || s.end_tick<=s.start_tick ||
+                        static_cast<double>(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond+0.02<tray_work_j[i]/tray_work_power_w ||
+                        s.energy_j!=tray_work_j[i] || !std::isfinite(s.measurement) ||
+                        (i==0 && s.measurement!=tray_deflection_mm(r.source_body_id)) ||
+                        (i==1 && (s.measurement!=0 || !tray_proof_pass(r.tray_stages[0]))) ||
+                        (i==2 && s.measurement!=tray_length_mm(r.source_body_id)) ||
+                        (i==3 && (s.measurement<0 || !tray_qc_pass(r.tray_stages[2]) ||
+                            data.probe.storage_capacity_kg!=s.measurement+tray_capacity_kg)))
+                        throw std::runtime_error("invalid tray stage");
+                    previous=s.end_tick;
+                    r.tray_stages.push_back(s);
+                }
+                const auto& inv=data.probe.material_inventory_kg;
+                const auto kg=[&](const std::string& lot) {const auto it=inv.find(lot);return it==inv.end()?0.0:it->second;};
+                const double mass=r.refinement_evidence->balance.retained_kg();
+                const auto count=r.tray_stages.size();
+                if (kg(campaign_refined_lot(r.lot_id))!=(count<2?mass:0.0) ||
+                    kg(campaign_tray_lot(r.lot_id))!=(count>=2 && count<4?mass:0.0))
+                    throw std::runtime_error("invalid tray mass ledger");
             }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
@@ -1315,10 +1358,20 @@ namespace detail {
             if (r.refinement_evidence && (campaign_refined_lot(r.lot_id) == lot || campaign_residue_lot(r.lot_id) == lot)) known = true;
         if (!known) throw std::runtime_error("refinement inventory without provenance");
     }
+    std::size_t installed_trays=0;
+    for (const auto& r:data.specimen_provenance) if (r.tray_stages.size()==4) ++installed_trays;
+    if (installed_trays>1) throw std::runtime_error("duplicate tray installation");
+    for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
+        if (!tray_reserved(lot)) continue;
+        bool known=false;
+        for (const auto& r:data.specimen_provenance)
+            if (r.tray_stages.size()>=2 && r.tray_stages.size()<4 && campaign_tray_lot(r.lot_id)==lot) known=true;
+        if (!known) throw std::runtime_error("orphan tray inventory");
+    }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1413,6 +1466,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            for (const auto& t:r.tray_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future tray evidence");
             if (r.refinement_evidence && r.refinement_evidence->cycle.end_tick > save.simulation_tick) throw std::runtime_error("future refinement evidence");
             if (r.cast_evidence && r.cast_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future cast evidence");
             if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");

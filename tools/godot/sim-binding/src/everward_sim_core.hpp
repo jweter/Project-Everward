@@ -113,6 +113,7 @@ public:
         pending_specimen_receipt_.reset();
         campaign_optical_lot_.clear();
         phase_cycle_.reset();
+        tray_job_.reset();
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -163,6 +164,7 @@ public:
                 }
                 finish_specimen_withdrawal();
                 advance_phase_cycle(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
+                advance_tray_job(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -218,7 +220,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -447,7 +449,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -603,7 +605,7 @@ public:
         }
     }
     bool detach_tool(int arm) {
-        if (arm == 0 && phase_cycle_) return false;
+        if (arm == 0 && (phase_cycle_ || tray_job_)) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
         try {
@@ -1052,8 +1054,12 @@ public:
             !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
-            !it->second.optical_inspection_tick || inventory_kg(lot) != it->second.collected_mass_kg ||
-            inventory_kg(campaign_fragment_lot(lot)) > 0.0) return false;
+            !it->second.optical_inspection_tick) return false;
+        const auto& r=it->second;
+        const bool raw=inventory_kg(lot)==r.collected_mass_kg && inventory_kg(campaign_fragment_lot(lot))==0.0;
+        const bool processed=r.refinement_evidence && r.tray_stages.size()<4 &&
+            inventory_kg(r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
+        if (!raw && !processed) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
         return a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -1067,7 +1073,8 @@ public:
         return true;
     }
     bool set_campaign_crusher_load(int step) {
-        if (phase_cycle_) return false;
+        if (phase_cycle_ || tray_job_) return false;
+        if (!campaign_crusher_lot_.empty() && inventory_kg(campaign_crusher_lot_)==0) return false;
         if (step < 0 || step > 2 || campaign_crusher_lot_.empty() ||
             !can_seat_campaign_crusher(campaign_crusher_lot_)) return false;
         campaign_crusher_step_ = step;
@@ -1075,6 +1082,7 @@ public:
     }
     bool release_campaign_crusher() {
         if (phase_cycle_) { phase_cycle_->abort(); return true; }
+        tray_job_.reset();
         const bool was_seated = !campaign_crusher_lot_.empty();
         campaign_crusher_lot_.clear();
         campaign_crusher_step_ = 0;
@@ -1087,6 +1095,27 @@ public:
     }
 
     [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
+    [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
+    [[nodiscard]] bool tray_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.tray_stages.size()==4) return true;
+        return false;
+    }
+    [[nodiscard]] std::string tray_blocker(const std::string& lot,int stage) const {
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.refinement_evidence) return "Refined feedstock required";
+        const auto& r=it->second;
+        if (!tray_feed_eligible(r.refinement_evidence->balance)) return "Recipe requires 0.10-0.50 kg and at least 90% modeled target fraction";
+        if (stage<0 || stage>3 || r.tray_stages.size()!=static_cast<std::size_t>(stage)) return "Complete preceding tray stages";
+        if (stage>0 && !tray_proof_pass(r.tray_stages[0])) return "Proof test failed; feedstock not qualified";
+        if (stage==3 && (!tray_qc_pass(r.tray_stages[2]) || tray_installed())) return "QC failed or auxiliary tray already installed";
+        if (stage==1 && specimen_identity_used("",campaign_tray_lot(lot))) return "Tray identity occupied";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the processed lot at the fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
+        if (s.stored_energy_j<tray_work_j[stage]) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool casting() const { return casting_; }
     [[nodiscard]] bool refining() const { return refining_; }
     [[nodiscard]] double separation_input_j() const { return separation_input_j_; }
@@ -1095,9 +1124,10 @@ public:
         return std::clamp(separation_input_j_/campaign_refinement_plan(specimen_receipts_.at(campaign_crusher_lot_).source_body_id,phase_cycle_->plan.mass_kg).separation_j(),0.0,1.0);
     }
     [[nodiscard]] std::string phase_blocker(const std::string& lot, bool cast = false, bool refine = false) const {
-        if (phase_cycle_) return "Phase cycle active; wait for cooldown";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.thermal_tick) return "Thermal screening required";
+        if (inventory_kg(lot)!=it->second.collected_mass_kg) return "Intact raw feedstock required";
         if (refine) {
             if (it->second.refinement_evidence) return "Refinement already completed";
             if (!it->second.phase_evidence || !it->second.phase_evidence->melted) return "Successful melt and cooldown evidence required";
@@ -1174,7 +1204,11 @@ public:
                 refine_reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
                 std::nullopt,r.refinement_evidence ? "Retained and rejected fractions banked." :
                 refine_reason.empty() ? "Run modeled binary separation at melt; keep both fractions." : refine_reason,std::nullopt});
-            if (phase_cycle_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
+            if (r.refinement_evidence) for (int i=0;i<4;++i) {
+                const auto reason=tray_blocker(lot,i);
+                questions.push_back({tray_question[i],tray_operation[i],r.tray_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run the scoped tray recipe stage.":reason,std::nullopt});
+            }
+            if (phase_cycle_ || tray_job_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
                 q.state = ResearchQuestionState::Blocked;
                 q.explanation = "Phase cycle active; wait for cooldown";
             }
@@ -1184,7 +1218,13 @@ public:
     }
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
         try {
-            if (phase_cycle_) return {false,"Phase cycle active",std::nullopt};
+            if (phase_cycle_ || tray_job_) return {false,"Fixture process active",std::nullopt};
+            if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<4;++i) if (id==tray_question[i]) {
+                const auto reason=tray_blocker(lot,i);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{i,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
             if ((id == "melt" || id == "cast_blank" || id == "refine") && !research_bench_ && !specimen_research_preview_)
                 return start_phase_cycle(lot,id == "cast_blank",id == "refine") ? PrimitiveTestResult{true,{},std::nullopt} :
                     PrimitiveTestResult{false,phase_blocker(lot,id == "cast_blank",id == "refine"),std::nullopt};
@@ -1850,7 +1890,7 @@ private:
     static bool generic_repair_material(const std::string& lot) {
         // Unqualified manufactured lots must remain available for explicit
         // qualification; the legacy generic repair draw cannot consume them.
-        return !refinement_reserved(lot) && !lot.starts_with("campaign-cast:");
+        return !refinement_reserved(lot) && !tray_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
         char buf[320];
@@ -1947,6 +1987,39 @@ private:
     std::string campaign_optical_lot_;
     std::string campaign_crusher_lot_;
     std::optional<PhaseCycle> phase_cycle_;
+    std::optional<TrayJob> tray_job_;
+    void advance_tray_job(double seconds) {
+        if (!tray_job_) return;
+        const auto& s=runtime_.snapshot();
+        auto& job=*tray_job_;
+        if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
+            release_campaign_crusher(); return;
+        }
+        const double remaining=tray_work_j[job.stage]-job.input_j;
+        const double work=std::min(tray_work_power_w*seconds,remaining);
+        if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+        runtime_.consume_stored_energy_j(work);
+        job.input_j=work==remaining?tray_work_j[job.stage]:job.input_j+work;
+        if (job.input_j<tray_work_j[job.stage]) return;
+        auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+        const auto stage=job.stage;
+        const double mass=r.refinement_evidence->balance.retained_kg();
+        const double measurement=stage==0?tray_deflection_mm(r.source_body_id):stage==2?tray_length_mm(r.source_body_id):stage==3?storage_capacity_kg():0.0;
+        r.tray_stages.reserve(4);
+        if (stage==1 || stage==3) {
+            auto staged=runtime_;
+            if (stage==1) {
+                staged.consume_stored_material_kg(campaign_refined_lot(r.lot_id),mass);
+                staged.add_stored_material_kg(mass,campaign_tray_lot(r.lot_id));
+            } else {
+                staged.consume_stored_material_kg(campaign_tray_lot(r.lot_id),mass);
+                staged.extend_storage_capacity_kg(tray_capacity_kg);
+            }
+            runtime_=std::move(staged);
+        }
+        r.tray_stages.push_back({job.start_tick,runtime_.tick(),job.input_j,measurement});
+        release_campaign_crusher();
+    }
     bool casting_{};
     bool refining_{};
     double separation_input_j_{};

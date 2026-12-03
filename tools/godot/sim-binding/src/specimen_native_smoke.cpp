@@ -360,6 +360,54 @@ int main() {
         for (auto& r : orphan_ref.probes[0].specimen_provenance) r.refinement_evidence.reset();
         assert(!refinement_reload.load_json(serialize_save_game(orphan_ref)));
         assert(refinement_reload.save_json()==refined_save);
+        SimCore component;
+        assert(component.load_json(refined_save));
+        const auto capacity = component.storage_capacity_kg();
+        assert(!component.run_research_question("lot-second","qualify_tray").accepted);
+        assert(component.seat_campaign_crusher("lot-second"));
+        assert(!component.run_research_question("lot-second","form_tray").accepted);
+        assert(component.run_research_question("lot-second","qualify_tray").accepted);
+        assert(component.advance_ticks(500000));
+        assert(component.tray_job() && component.tray_job()->input_j>0);
+        assert(component.save_json().empty());
+        assert(!component.detach_tool(0) && !component.set_campaign_crusher_load(1));
+        assert(component.release_campaign_crusher());
+        assert(!component.tray_job() && component.specimen_provenance("lot-second")->tray_stages.empty());
+        assert(component.inventory_kg(campaign_refined_lot("lot-second"))==balance.retained_kg());
+        assert(component.seat_campaign_crusher("lot-second"));
+        assert(component.run_research_question("lot-second","qualify_tray").accepted);
+        assert(component.advance_ticks(500000));
+        assert(component.allocate_power(2,0));
+        assert(component.advance_ticks(2000000));
+        assert(!component.tray_job() && component.specimen_provenance("lot-second")->tray_stages.empty());
+        assert(component.allocate_power(2,25));
+        for (int stage=0;stage<4;++stage) {
+            assert(component.seat_campaign_crusher("lot-second"));
+            assert(component.run_research_question("lot-second",tray_question[stage]).accepted);
+            assert(component.advance_ticks(10000000));
+            assert(!component.tray_job());
+            const auto r=component.specimen_provenance("lot-second");
+            assert(r->tray_stages.size()==static_cast<std::size_t>(stage+1));
+            assert(r->tray_stages.back().energy_j==tray_work_j[stage]);
+            assert(component.inventory_kg(campaign_refined_lot("lot-second"))==(stage==0?balance.retained_kg():0));
+            assert(component.inventory_kg(campaign_tray_lot("lot-second"))==(stage==1||stage==2?balance.retained_kg():0));
+            assert(component.inventory_kg(campaign_residue_lot("lot-second"))==balance.reject_kg());
+            assert(component.storage_capacity_kg()==capacity+(stage==3?tray_capacity_kg:0));
+            const auto checkpoint=component.save_json();
+            assert(!checkpoint.empty() && component.load_json(checkpoint) && component.save_json()==checkpoint);
+        }
+        assert(component.tray_installed());
+        assert(!component.run_research_question("lot-second","install_tray").accepted);
+        assert(std::abs(component.storage_used_kg()+balance.retained_kg()-.73)<1e-9);
+        const auto installed_save=component.save_json();
+        auto invalid_tray=deserialize_save_game(installed_save);
+        for (auto& r:invalid_tray.probes[0].specimen_provenance) if (!r.tray_stages.empty()) r.tray_stages[0].measurement=99;
+        assert(!component.load_json(serialize_save_game(invalid_tray)) && component.save_json()==installed_save);
+        auto invalid_capacity=deserialize_save_game(installed_save);
+        invalid_capacity.probes[0].probe.storage_capacity_kg+=tray_capacity_kg;
+        assert(!component.load_json(serialize_save_game(invalid_capacity)) && component.save_json()==installed_save);
+        assert(!tray_proof_pass(TrayStage{0,1,100,1.0}));
+        assert(!tray_qc_pass(TrayStage{0,1,100,102.0}));
         refinement_reload.enable_fix_it(true);
         assert(refinement_reload.advance_ticks(30000000));
         assert(refinement_reload.inventory_kg(campaign_refined_lot("lot-second"))==balance.retained_kg());
@@ -615,5 +663,56 @@ int main() {
         const auto cp=cancel.body_center("cancel");
         assert(cp && contact_dot(contact_subtract(*cp,target),contact_subtract(*cp,target))<1e-12);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass");
+    // Real acquisition/refinement paths for a failed proof and a failed dimensional QC.
+    for (const std::string source : {"tray-candidate-31","tray-candidate-4"}) {
+        SimCore candidate;
+        assert(candidate.toggle_arm(0) && candidate.advance_ticks(5000000));
+        const auto wrist=candidate.arm_points(0).at(2);
+        assert(candidate.add_specimen(source,wrist.x,wrist.y,wrist.z,.06,"reject-candidate",.31));
+        assert(candidate.grasp_specimen(0,source));
+        const auto route=candidate.plan_specimen_delivery(0);
+        assert(route && !route->empty());
+        for (const auto& a:*route) {
+            assert(candidate.set_joint_targets(0,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(candidate.advance_ticks(10000000));
+        }
+        assert(candidate.deliver_specimen(0));
+        assert(candidate.allocate_power(0,50) && candidate.allocate_power(2,25) && candidate.allocate_power(3,25));
+        assert(candidate.stage_campaign_optics("reject-candidate"));
+        assert(candidate.run_research_question("reject-candidate","inspect").accepted);
+        assert(candidate.attach_tool(0) && candidate.seat_campaign_crusher("reject-candidate"));
+        assert(candidate.run_research_question("reject-candidate","thermal").accepted);
+        for (const auto* op:{"melt","refine"}) {
+            assert(candidate.seat_campaign_crusher("reject-candidate"));
+            assert(candidate.run_research_question("reject-candidate",op).accepted);
+            assert(candidate.advance_ticks(300000000));
+        }
+        const auto capacity=candidate.storage_capacity_kg();
+        assert(candidate.seat_campaign_crusher("reject-candidate"));
+        assert(candidate.run_research_question("reject-candidate","qualify_tray").accepted);
+        assert(candidate.advance_ticks(2000000));
+        const auto proof=candidate.specimen_provenance("reject-candidate")->tray_stages[0];
+        if (source=="tray-candidate-31") {
+            assert(!tray_proof_pass(proof));
+            assert(candidate.seat_campaign_crusher("reject-candidate"));
+            assert(!candidate.run_research_question("reject-candidate","form_tray").accepted);
+            assert(candidate.inventory_kg(campaign_refined_lot("reject-candidate"))>0);
+        } else {
+            assert(tray_proof_pass(proof));
+            for (const auto* op:{"form_tray","inspect_tray"}) {
+                assert(candidate.seat_campaign_crusher("reject-candidate"));
+                assert(candidate.run_research_question("reject-candidate",op).accepted);
+                assert(candidate.advance_ticks(10000000));
+            }
+            assert(!tray_qc_pass(candidate.specimen_provenance("reject-candidate")->tray_stages[2]));
+            assert(candidate.seat_campaign_crusher("reject-candidate"));
+            assert(!candidate.run_research_question("reject-candidate","install_tray").accepted);
+            assert(candidate.inventory_kg(campaign_tray_lot("reject-candidate"))>0);
+        }
+        assert(candidate.storage_capacity_kg()==capacity);
+        assert(candidate.release_campaign_crusher());
+        const auto rejected_save=candidate.save_json();
+        assert(!rejected_save.empty() && candidate.load_json(rejected_save) && candidate.save_json()==rejected_save);
+    }
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass");
 }
