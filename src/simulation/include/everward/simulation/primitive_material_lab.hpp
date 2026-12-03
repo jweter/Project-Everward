@@ -3,6 +3,7 @@
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/manipulator.hpp"
 #include "everward/simulation/thermal_research.hpp"
+#include "everward/simulation/phase_research.hpp"
 
 #include <cmath>
 #include <map>
@@ -72,6 +73,7 @@ struct ScientificKnowledge {
     double experiment_energy_j{};
     std::optional<double> measured_resistance_ohm;
     std::optional<int> thermal_rise_millikelvin;
+    std::optional<PhaseEvidence> phase_evidence;
 };
 
 class PrimitiveMaterialLab {

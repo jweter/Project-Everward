@@ -314,7 +314,16 @@ func refresh_research() -> void:
 		crusher_low.disabled = seated != research_lot
 		crusher_high.disabled = seated != research_lot
 		crusher_release.disabled = seated.is_empty()
-		crusher_status.text = "Crusher: %s | %.0f N" % ["empty" if seated.is_empty() else seated, host.sim.get_campaign_crusher_load_n()]
+		crusher_status.text = "Fixture: %s | %.0f N" % ["empty" if seated.is_empty() else seated, host.sim.get_campaign_crusher_load_n()]
+		if host.sim.has_method("get_phase_cycle"):
+			var cycle: Dictionary = host.sim.get_phase_cycle()
+			if not cycle.is_empty():
+				crusher_status.text = "%s: %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
+				crusher_low.disabled = true
+				crusher_high.disabled = true
+				crusher_release.text = "Abort / cool"
+			else:
+				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
 	var selected_question := -1
 	for i in research_rows.size():
@@ -348,6 +357,8 @@ func refresh_research() -> void:
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
 			if record.has("temperature_rise_k"):
 				entries_text.append("Thermal pulse: %.3f K -> %.3f K | rise %.3f K; melting point and phase transitions unknown." % [record["initial_temperature_k"],record["initial_temperature_k"]+record["temperature_rise_k"],record["temperature_rise_k"]])
+			if record.has("phase_melted"):
+				entries_text.append("Phase cycle: %s | peak %.2f K | %.1f J | cooled to baseline; recipe unknown." % ["melted and resolidified" if record["phase_melted"] else "no melting observed",record["phase_peak_k"],record["phase_input_j"]])
 			entries_text.append("Composition, hardness and untested thermal properties: unknown.")
 	for o in host.sim.get_research_observations():
 		if o["lot"] == research_lot:
@@ -393,7 +404,10 @@ func run_research() -> void:
 	if active_module != "Research" or not research_available() or research_run.disabled:
 		return
 	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
-	research_message = "Recorded: " + String(result["observation"]["detail"]) if result["accepted"] else "Refused: " + String(result["refusal"])
+	if result["accepted"]:
+		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Phase cycle started. Observe heating and cooling before evidence is recorded."
+	else:
+		research_message = "Refused: " + String(result["refusal"])
 	refresh()
 
 func module_text(module: String, s: Dictionary) -> String:
