@@ -34,8 +34,8 @@ func run() -> void:
 	t.inspect_index(index_for(t,"battery"))
 	t.select_button.pressed.emit()
 	check(t.chosen_id == "battery" and t.selected_label.text.contains("Additional battery"), "player selects battery")
-	check(t.detail.text.contains("No recipe available"), "missing recipe explicitly shown")
-	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Qualify energy-storage chemistry"), "battery exposes dependency graph")
+	check(t.detail.text.contains("qualify a cell") and t.detail.text.contains("rated protection"), "earned prototype recipe and remaining limits explicitly shown")
+	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Experimental electrochemical-cell qualification"), "battery exposes dependency graph")
 	check(not t.research_link.visible, "no fabricated research link without candidate")
 	var empty_graph := Dependencies.for_project("battery", {})
 	check(empty_graph["valid"] and empty_graph["recorded"] == 0 and empty_graph["next"].is_empty(), "unknown facts do not satisfy prerequisites")
@@ -89,6 +89,15 @@ func run() -> void:
 	observed["energy_delta_j"] = -10.0
 	var ranked := Planner.recommend(observed)
 	check(ranked[0]["id"] == "solar" and ranked[1]["id"] == "battery", "observed deficit prioritizes generation and storage")
+	var installed_snapshot := observed.duplicate(true)
+	installed_snapshot["experimental_cells"] = [{"module_installed":true,"module_manufactured":true,"module_capacity_j":64.5}]
+	var installed_projects := Planner.recommend(installed_snapshot)
+	var installed_battery: Dictionary = {}
+	for entry in installed_projects:
+		if entry["id"] == "battery":
+			installed_battery = entry
+	check(installed_battery.get("state") == "PROTOTYPE INSTALLED" and installed_battery.get("score") == 20, "installed prototype changes engineering advice")
+	check(Dependencies.catalog(installed_snapshot)["prototype_battery"]["state"] == "EVIDENCE RECORDED", "installed capacity evidence is distinct from production qualification")
 	var unknown := Planner.recommend({})
 	check(unknown[0]["state"] == "DIAGNOSE", "unknown telemetry does not grant action")
 	check(t.number_text(null, 1.0, "W") == "unknown", "missing data distinguished from zero")

@@ -222,7 +222,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || battery_reserved(lot) || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -451,7 +451,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -711,6 +711,7 @@ public:
     }
 
     [[nodiscard]] ComponentIntegritySnapshot integrity() const { return runtime_.component_integrity(); }
+    [[nodiscard]] double energy_capacity_j() const {return runtime_.snapshot().energy_capacity_j;}
     [[nodiscard]] double stored_energy_j() const { return runtime_.snapshot().stored_energy_j; }
     [[nodiscard]] FixItInfo fix_it_info() const {
         FixItInfo out;
@@ -1219,12 +1220,75 @@ public:
         } catch (const std::exception&) { return false; }
     }
     [[nodiscard]] const std::vector<ExperimentalCell>& experimental_cells() const { return experimental_cells_; }
+    [[nodiscard]] std::string battery_fixture_blocker() const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            !campaign_crusher_lot_.empty() || holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Release fixture and finish transport";
+        const auto& a=rig_.arm(ManipulatorArmId::Port);
+        const auto& s=runtime_.snapshot();
+        if (!a.is_deployed || a.is_deploying || a.is_stowing || !a.tool_attached ||
+            contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Stationary probe and deployed port tool required";
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w<thermal_minimum_power_w)
+            return "Powered computation, metrology and thermal regulation required";
+        return {};
+    }
+    [[nodiscard]] std::string battery_manufacture_blocker(const std::string& id,const std::string& conductor,const std::string& insulator) const {
+        const auto fixture=battery_fixture_blocker();
+        if (!fixture.empty()) return fixture;
+        const auto it=std::find_if(experimental_cells_.begin(),experimental_cells_.end(),[&](const auto& c){return c.lot_id==id;});
+        if (it==experimental_cells_.end() || !cell_candidate_qualified_v1(*it) || it->module_tick ||
+            inventory_kg(id)!=4.0*cell_component_mass_kg || runtime_.tick()<=it->last_tick)
+            return "Completed uncharged qualified cell and later tick required";
+        int kind=1;
+        for (const auto& part:{conductor,insulator}) {
+            const auto r=std::find_if(specimen_receipts_.begin(),specimen_receipts_.end(),
+                [&](const auto& entry){return campaign_link_lot(entry.first)==part;});
+            if (r==specimen_receipts_.end() || !r->second.refinement_evidence || r->second.link_stages.size()!=3 ||
+                link_kind(r->second.link_stages[0].measurement)!=kind++ ||
+                !link_qc_pass(r->second.link_stages[0].measurement,r->second.link_stages[2].measurement) ||
+                r->second.link_stages[2].end_tick>=runtime_.tick() ||
+                inventory_kg(part)!=r->second.refinement_evidence->balance.retained_kg())
+                return "Distinct available QC-passed conductor and insulator required";
+        }
+        if (specimen_identity_used("",campaign_battery_lot(id))) return "Module identity occupied";
+        if (stored_energy_j()<battery_pack_work_j) return "Insufficient packaging energy";
+        return {};
+    }
+    bool manufacture_battery(const std::string& id,const std::string& conductor,const std::string& insulator) {
+        if (!battery_manufacture_blocker(id,conductor,insulator).empty()) return false;
+        try {
+            auto& cell=*std::find_if(experimental_cells_.begin(),experimental_cells_.end(),[&](const auto& c){return c.lot_id==id;});
+            auto c=cell;
+            c.conductor_lot=conductor; c.insulator_lot=insulator;
+            c.module_tick=runtime_.tick();
+            c.module_mass_kg=4.0*cell_component_mass_kg+inventory_kg(conductor)+inventory_kg(insulator);
+            auto staged=runtime_;
+            for (const auto& lot:{id,conductor,insulator}) staged.consume_stored_material_kg(lot,inventory_kg(lot));
+            staged.add_stored_material_kg(c.module_mass_kg,campaign_battery_lot(id));
+            staged.consume_stored_energy_j(battery_pack_work_j);
+            runtime_=std::move(staged); cell=std::move(c);
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
     [[nodiscard]] std::string cell_step_blocker(const std::string& id,const std::string& stage) const {
         const auto it=std::find_if(experimental_cells_.begin(),experimental_cells_.end(),
             [&](const auto& c){return c.lot_id==id;});
         if (it==experimental_cells_.end()) return "Unknown experimental cell";
         if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
             !campaign_crusher_lot_.empty()) return "Research fixture unavailable";
+        if (stage=="install_battery") {
+            const auto fixture=battery_fixture_blocker();
+            if (!fixture.empty()) return fixture;
+            if (!it->module_tick || it->installed_tick || runtime_.tick()<=it->module_tick ||
+                inventory_kg(campaign_battery_lot(id))!=it->module_mass_kg)
+                return "Bank a manufactured module before installation";
+            for (const auto& c:experimental_cells_) if (c.installed_tick) return "Prototype battery mount already occupied";
+            if (stored_energy_j()<battery_install_work_j) return "Insufficient installation energy";
+            return {};
+        }
+        if (it->module_tick) return "Cell committed to battery module";
         if (runtime_.tick()<=it->last_tick) return "Advance simulation time before the next experiment";
         const auto& s=runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w<25.0 ||
@@ -1258,6 +1322,17 @@ public:
             std::array<std::string,4> sources;
             for (std::size_t i=0;i<4;++i) sources[i]=specimen_receipts_.at(c.role_lots[i]).source_body_id;
             const auto response=cell_response_v1(sources);
+            if (stage=="install_battery") {
+                auto staged=runtime_;
+                const double base=energy_capacity_j();
+                staged.consume_stored_material_kg(campaign_battery_lot(id),c.module_mass_kg);
+                staged.consume_stored_energy_j(battery_install_work_j);
+                staged.extend_energy_capacity_j(battery_capacity_v1(c));
+                runtime_=std::move(staged);
+                c.base_capacity_j=base;
+                c.installed_tick=runtime_.tick();
+                return true;
+            }
             if (stage=="measure") {
                 runtime_.consume_stored_energy_j(cell_ocv_test_energy_j);
                 c.measured_tick=runtime_.tick();
@@ -2083,16 +2158,17 @@ private:
     }
 
     // FixItRuntimeActor::AdvanceFixIt / ReplanOrStart, on the fixed step.
-    static bool generic_repair_material(const std::string& lot) {
+    bool generic_repair_material(const std::string& lot) const {
         // Unqualified manufactured lots must remain available for explicit
         // qualification; the legacy generic repair draw cannot consume them.
-        return !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
+        for (const auto& c:experimental_cells_) for (const auto& role:c.role_lots) if (role==lot) return false;
+        return !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
         char buf[320];
         if (fix_it_running_) {
             const double stored_before = runtime_.snapshot().storage_used_kg;
-            fix_it_repair_.advance(runtime_, step_s,generic_repair_material);
+            fix_it_repair_.advance(runtime_, step_s,[this](const std::string& lot){return generic_repair_material(lot);});
             fix_it_total_material_consumed_kg_ += stored_before - runtime_.snapshot().storage_used_kg;
             const auto& status = fix_it_repair_.status();
             if (status.state == FixItExecutionState::Completed) {
@@ -2113,7 +2189,7 @@ private:
         }
         const auto& snap = runtime_.snapshot();
         FixItResources resources;
-        resources.material_kg = runtime_.eligible_material_kg(generic_repair_material);
+        resources.material_kg = runtime_.eligible_material_kg([this](const std::string& lot){return generic_repair_material(lot);});
         resources.energy_j = snap.stored_energy_j;
         resources.available_time_s = std::numeric_limits<double>::max();
         fix_it_last_decision_ = FixItPlanner::plan_next(runtime_.component_integrity(), resources);

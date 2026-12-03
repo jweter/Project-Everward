@@ -49,6 +49,9 @@ public:
     bool assemble_test_cell(const String& positive,const String& negative,
                             const String& electrolyte,const String& separator);
     Array get_test_cells() const;
+    double get_energy_capacity_j() const;
+    String get_battery_manufacture_blocker(const String& lot,const String& conductor,const String& insulator) const;
+    bool manufacture_battery(const String& lot,const String& conductor,const String& insulator);
     String get_cell_step_blocker(const String& lot,const String& step) const;
     bool run_cell_step(const String& lot,const String& step);
     bool stage_campaign_optics(const String& lot);

@@ -1130,6 +1130,16 @@ namespace detail {
             e.set("charge_input_j",JsonValue(c.cumulative_charge_input_j));
             e.set("load_output_j",JsonValue(c.cumulative_load_output_j));
             e.set("peak_k",JsonValue(c.max_temperature_k));
+            if (c.module_tick) {
+                JsonValue m=JsonValue::make_object();
+                m.set("conductor",JsonValue(c.conductor_lot));
+                m.set("insulator",JsonValue(c.insulator_lot));
+                m.set("manufactured_tick",detail::int64_to_json(c.module_tick));
+                m.set("installed_tick",detail::int64_to_json(c.installed_tick));
+                m.set("mass_kg",JsonValue(c.module_mass_kg));
+                m.set("base_capacity_j",JsonValue(c.base_capacity_j));
+                e.set("battery_module_v1",std::move(m));
+            }
             cells.push_back(std::move(e));
         }
         object.set("experimental_cells_v1",std::move(cells));
@@ -1346,7 +1356,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || r.lot_id.starts_with("campaign-cell:") || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1445,7 +1455,7 @@ namespace detail {
                 const auto kg=[&](const std::string& lot){const auto it=inv.find(lot);return it==inv.end()?0.0:it->second;};
                 const double mass=r.refinement_evidence->balance.retained_kg();
                 if (kg(campaign_refined_lot(r.lot_id))!=(r.link_stages.size()==1?mass:0.0) ||
-                    kg(campaign_link_lot(r.lot_id))!=(r.link_stages.size()>=2?mass:0.0))
+                    (r.link_stages.size()<2 && kg(campaign_link_lot(r.lot_id))!=0.0))
                     throw std::runtime_error("invalid electrical component mass ledger");
             }
             r.arm = static_cast<int>(arm);
@@ -1464,7 +1474,8 @@ namespace detail {
                 throw std::runtime_error("fragment lot collides with specimen");
     }
     if (const auto* entries = value.find("experimental_cells_v1")) {
-        std::set<std::string> cell_ids, used_roles;
+        std::set<std::string> cell_ids, used_roles, used_parts;
+        bool installed=false;
         auto inventory = [&](const std::string& key)->double {
             const auto it=data.probe.material_inventory_kg.find(key);
             return it==data.probe.material_inventory_kg.end()?0.0:it->second;
@@ -1492,7 +1503,7 @@ namespace detail {
                 sources[i]=it->source_body_id;
             }
             if (c.lot_id != campaign_cell_lot(c.role_lots[0]) || !cell_ids.insert(c.lot_id).second ||
-                std::abs(inventory(c.lot_id)-4.0*cell_component_mass_kg)>1e-8)
+                std::abs(inventory(c.lot_id)-(e.find("battery_module_v1")?0.0:4.0*cell_component_mass_kg))>1e-8)
                 throw std::runtime_error("experimental cell material ledger inconsistent");
             c.assembled_tick=detail::int64_from_json(e.require("assembled_tick"));
             c.measured_tick=detail::int64_from_json(e.require("measured_tick"));
@@ -1525,9 +1536,56 @@ namespace detail {
                 c.cumulative_load_output_j!=response.discharge_to_sink_j*c.cycles ||
                 c.max_temperature_k!=(c.thermal_tested?response.max_temperature_k:0.0))
                 throw std::runtime_error("invalid electrochemical cell evidence");
+            if (const auto* m=e.find("battery_module_v1")) {
+                c.conductor_lot=m->require("conductor").as_string();
+                c.insulator_lot=m->require("insulator").as_string();
+                c.module_tick=detail::int64_from_json(m->require("manufactured_tick"));
+                c.installed_tick=detail::int64_from_json(m->require("installed_tick"));
+                c.module_mass_kg=m->require("mass_kg").as_double();
+                c.base_capacity_j=m->require("base_capacity_j").as_double();
+                double mass=4.0*cell_component_mass_kg;
+                int kind=1;
+                for (const auto& part:{c.conductor_lot,c.insulator_lot}) {
+                    if (!used_parts.insert(part).second) throw std::runtime_error("reused battery part");
+                    const auto it=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),
+                        [&](const auto& r){return campaign_link_lot(r.lot_id)==part;});
+                    if (it==data.specimen_provenance.end() || !it->refinement_evidence || it->link_stages.size()!=3 ||
+                        link_kind(it->link_stages[0].measurement)!=kind++ ||
+                        !link_qc_pass(it->link_stages[0].measurement,it->link_stages[2].measurement) ||
+                        it->link_stages[2].end_tick>=c.module_tick || inventory(part)!=0.0)
+                        throw std::runtime_error("battery part evidence invalid");
+                    mass+=it->refinement_evidence->balance.retained_kg();
+                }
+                if (!cell_candidate_qualified_v1(c) || c.module_tick<=c.last_tick ||
+                    c.module_mass_kg!=mass || c.installed_tick<0 ||
+                    (c.installed_tick && c.installed_tick<=c.module_tick) ||
+                    inventory(campaign_battery_lot(c.lot_id))!=(c.installed_tick?0.0:mass) ||
+                    (!c.installed_tick && c.base_capacity_j!=0.0) ||
+                    (c.installed_tick && (installed || !std::isfinite(c.base_capacity_j) || c.base_capacity_j<=0 ||
+                        data.probe.energy_capacity_j!=c.base_capacity_j+battery_capacity_v1(c))))
+                    throw std::runtime_error("invalid battery module ledger");
+                if (c.installed_tick) installed=true;
+            }
             data.experimental_cells.push_back(c);
         }
     }
+    for (const auto& r:data.specimen_provenance) {
+        if (r.link_stages.size()<2) continue;
+        const auto lot=campaign_link_lot(r.lot_id);
+        bool consumed=false;
+        for (const auto& c:data.experimental_cells)
+            if (c.module_tick && (c.conductor_lot==lot || c.insulator_lot==lot)) consumed=true;
+        const auto it=data.probe.material_inventory_kg.find(lot);
+        const double kg=it==data.probe.material_inventory_kg.end()?0.0:it->second;
+        if (kg!=(consumed?0.0:r.refinement_evidence->balance.retained_kg()))
+            throw std::runtime_error("electrical part inventory inconsistent");
+    }
+    for (const auto& [lot,mass]:data.probe.material_inventory_kg)
+        if (lot.starts_with("campaign-battery:")) {
+            const bool known=std::any_of(data.experimental_cells.begin(),data.experimental_cells.end(),
+                [&](const auto& c){return c.module_tick && !c.installed_tick && campaign_battery_lot(c.lot_id)==lot;});
+            if (!known) throw std::runtime_error("orphan battery module");
+        }
     for (const auto& [lot,mass] : data.probe.material_inventory_kg)
         if (lot.starts_with("campaign-cell:")) {
             const bool known=std::any_of(data.experimental_cells.begin(),data.experimental_cells.end(),
@@ -1566,9 +1624,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1675,7 +1733,7 @@ namespace detail {
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
         }
         for (const auto& c:probe.experimental_cells)
-            if (c.last_tick>save.simulation_tick || c.assembled_tick>save.simulation_tick)
+            if (c.last_tick>save.simulation_tick || c.assembled_tick>save.simulation_tick || c.module_tick>save.simulation_tick || c.installed_tick>save.simulation_tick)
                 throw std::runtime_error("future electrochemical cell evidence");
         save.probes.push_back(std::move(probe));
     }

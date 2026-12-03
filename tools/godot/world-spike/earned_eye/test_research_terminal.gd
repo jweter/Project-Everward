@@ -57,7 +57,7 @@ func run() -> void:
 		return
 	check(not ordinary.sim.is_research_bench() and ordinary.sim.get_research_samples().is_empty(), "normal startup has no fixture samples")
 	check(ordinary.sim.has_method("assemble_test_cell") and ordinary.sim.has_method("run_cell_step") and ordinary.sim.has_method("get_test_cells"), "experimental cell native bridge loaded")
-	check(ot.cell_lab != null and ot.cell_lab.assembly_button.disabled and ot.cell_lab.run_button.disabled, "cell bench blocks missing physical samples")
+	check(ot.cell_lab != null and ot.cell_lab.assembly_button.disabled and ot.cell_lab.run_button.disabled and ot.cell_lab.pack_button.disabled, "cell bench blocks missing physical samples")
 	check(ordinary.sim.get_test_cells().is_empty() and not ordinary.sim.assemble_test_cell("a","a","a","a"), "no free experimental cell")
 	check(ordinary.sim.get_storage_used_kg() == 0.0, "no free material in normal scene")
 	check(ot.research_info.text.contains("No acquired research samples") and ot.research_run.disabled, "ordinary research blocked")
