@@ -23,6 +23,7 @@
 #include "everward/simulation/save_data.hpp"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -110,6 +111,7 @@ public:
         acquisition_target_.clear();
         released_specimen_.clear();
         specimen_receipts_.clear();
+        experimental_cells_.clear();
         pending_specimen_receipt_.reset();
         campaign_optical_lot_.clear();
         phase_cycle_.reset();
@@ -1165,6 +1167,123 @@ public:
         if (s.stored_energy_j < campaign_bias_pulse_energy_j) return "Insufficient stored energy";
         return {};
     }
+    // A four-part, physically earned test cell. Materials remain identifiable
+    // within the sealed assembly; no player battery capacity or energy awarded.
+    [[nodiscard]] std::string cell_assembly_blocker(const std::array<std::string,4>& roles) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+            return "Release the fixture and finish active processing";
+        if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Finish specimen transport first";
+        std::set<std::string> names;
+        for (const auto& lot:roles) {
+            if (lot.empty() || !names.insert(lot).second) return "Four distinct physical specimens required";
+            const auto it=specimen_receipts_.find(lot);
+            if (it==specimen_receipts_.end() || !it->second.bias_pulse)
+                return "Each role requires its own electrochemical bias observation";
+            const auto& r=it->second;
+            if (r.phase_evidence || r.refinement_evidence || r.cast_evidence ||
+                !r.crush_trials.empty() && r.crush_trials.back().fractured ||
+                inventory_kg(lot) != r.collected_mass_kg ||
+                inventory_kg(lot)<cell_component_mass_kg)
+                return "Untreated intact material with at least 0.02 kg per role required";
+            for (const auto& c:experimental_cells_)
+                for (const auto& used:c.role_lots)
+                    if (used==lot) return "This specimen is committed to a cell";
+        }
+        if (specimen_identity_used("",campaign_cell_lot(roles[0])))
+            return "Experimental cell identity already occupied";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w<thermal_minimum_power_w)
+            return "Powered computation, measurement and thermal regulation required";
+        if (s.stored_energy_j<cell_assembly_energy_j) return "Insufficient stored energy";
+        return {};
+    }
+    bool assemble_experimental_cell(const std::array<std::string,4>& roles) {
+        if (!cell_assembly_blocker(roles).empty()) return false;
+        try {
+            auto staged=runtime_;
+            for (const auto& role:roles) staged.consume_stored_material_kg(role,cell_component_mass_kg);
+            staged.add_stored_material_kg(4.0*cell_component_mass_kg,campaign_cell_lot(roles[0]));
+            staged.consume_stored_energy_j(cell_assembly_energy_j);
+            ExperimentalCell c;
+            c.lot_id=campaign_cell_lot(roles[0]);
+            c.role_lots=roles;
+            c.assembled_tick=runtime_.tick();
+            c.last_tick=c.assembled_tick;
+            experimental_cells_.push_back(c);
+            runtime_=std::move(staged);
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+    [[nodiscard]] const std::vector<ExperimentalCell>& experimental_cells() const { return experimental_cells_; }
+    [[nodiscard]] std::string cell_step_blocker(const std::string& id,const std::string& stage) const {
+        const auto it=std::find_if(experimental_cells_.begin(),experimental_cells_.end(),
+            [&](const auto& c){return c.lot_id==id;});
+        if (it==experimental_cells_.end()) return "Unknown experimental cell";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            !campaign_crusher_lot_.empty()) return "Research fixture unavailable";
+        if (runtime_.tick()<=it->last_tick) return "Advance simulation time before the next experiment";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w<thermal_minimum_power_w)
+            return "Powered metrology and thermal regulation required";
+        const auto& c=*it;
+        double energy=0;
+        if (stage=="measure") {
+            if (c.measured_tick) return "Voltage and load response already recorded";
+            energy=cell_ocv_test_energy_j;
+        } else if (stage=="charge") {
+            if (!c.measured_tick || c.charged || c.cycles>=2 || c.thermal_tested)
+                return "Measured uncharged cell with fewer than two cycles required";
+            energy=cell_charge_input_j;
+        } else if (stage=="discharge") {
+            if (!c.charged) return "Charge the cell before testing load output";
+        } else if (stage=="thermal") {
+            if (!c.measured_tick || c.charged || c.cycles!=2 || c.thermal_tested)
+                return "Complete two discharged cycles before stability assessment";
+            energy=cell_thermal_test_energy_j;
+        } else return "Unknown cell experiment";
+        if (s.stored_energy_j<energy) return "Insufficient stored energy";
+        return {};
+    }
+    bool run_cell_step(const std::string& id,const std::string& stage) {
+        if (!cell_step_blocker(id,stage).empty()) return false;
+        try {
+            auto& c=*std::find_if(experimental_cells_.begin(),experimental_cells_.end(),
+                [&](const auto& x){return x.lot_id==id;});
+            std::array<std::string,4> sources;
+            for (std::size_t i=0;i<4;++i) sources[i]=specimen_receipts_.at(c.role_lots[i]).source_body_id;
+            const auto response=cell_response_v1(sources);
+            if (stage=="measure") {
+                runtime_.consume_stored_energy_j(cell_ocv_test_energy_j);
+                c.measured_tick=runtime_.tick();
+                c.open_circuit_v=response.open_circuit_v;
+                c.internal_resistance_ohm=response.internal_resistance_ohm;
+            } else if (stage=="charge") {
+                runtime_.consume_stored_energy_j(cell_charge_input_j);
+                c.charged=true;
+                c.buffered_energy_j=response.retained_charge_j;
+                c.cumulative_charge_input_j+=cell_charge_input_j;
+            } else if (stage=="discharge") {
+                // Resistive calibration sink: neither load output nor loss is
+                // returned to the probe's battery. Nothing creates free energy.
+                c.charged=false;
+                c.buffered_energy_j=0.0;
+                c.cumulative_load_output_j+=response.discharge_to_sink_j;
+                ++c.cycles;
+            } else if (stage=="thermal") {
+                runtime_.consume_stored_energy_j(cell_thermal_test_energy_j);
+                c.thermal_tested=true;
+                c.max_temperature_k=response.max_temperature_k;
+            }
+            c.last_tick=runtime_.tick();
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
     [[nodiscard]] std::string phase_blocker(const std::string& lot, bool cast = false, bool refine = false) const {
         if (phase_cycle_ || tray_job_) return "Fixture process active";
         const auto it = specimen_receipts_.find(lot);
@@ -1517,6 +1636,7 @@ private:
         save.generated_regions = generated_regions_;
         ProbeSaveData data = capture_probe_save_data(runtime_, rig_);
         for (const auto& [lot,r] : specimen_receipts_) data.specimen_provenance.push_back(r);
+        data.experimental_cells=experimental_cells_;
         data.bootstrap_resource_surveyed = has_deposit_;
         if (has_deposit_) {
             data.bootstrap_deposit_remaining_kg = deposit_remaining_kg_;
@@ -1608,6 +1728,7 @@ private:
             runtime_ = std::move(new_runtime);
             rig_ = std::move(new_rig);
             specimen_receipts_ = std::move(new_receipts);
+            experimental_cells_ = data.experimental_cells;
             research_lab_ = std::move(new_lab);
             pending_specimen_receipt_.reset();
             campaign_optical_lot_.clear();
@@ -2189,6 +2310,7 @@ private:
         return {campaign_optical_lot_ == lot && campaign_optics_can_stage(lot),seated,seated ? campaign_crusher_load_n() : 0.0,seated && campaign_crusher_step_ == 0,seated && campaign_crusher_step_ == 0};
     }
     std::map<std::string,SpecimenProvenance> specimen_receipts_;
+    std::vector<ExperimentalCell> experimental_cells_;
     std::optional<SpecimenProvenance> pending_specimen_receipt_;
     [[nodiscard]] bool specimen_identity_used(const std::string& id,const std::string& lot,bool ignore_self=false) const {
         if (specimen_receipts_.contains(lot) || inventory_kg(lot) > 0) return true;

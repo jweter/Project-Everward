@@ -44,6 +44,13 @@ public:
     Dictionary run_research_question(const String& lot,const String& id);
     Array get_research_observations() const;
     Array get_research_knowledge() const;
+    String get_cell_assembly_blocker(const String& positive,const String& negative,
+                                     const String& electrolyte,const String& separator) const;
+    bool assemble_test_cell(const String& positive,const String& negative,
+                            const String& electrolyte,const String& separator);
+    Array get_test_cells() const;
+    String get_cell_step_blocker(const String& lot,const String& step) const;
+    bool run_cell_step(const String& lot,const String& step);
     bool stage_campaign_optics(const String& lot);
     bool can_seat_campaign_crusher(const String& lot) const;
     bool seat_campaign_crusher(const String& lot);

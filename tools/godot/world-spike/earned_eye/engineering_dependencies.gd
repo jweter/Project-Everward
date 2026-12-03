@@ -61,7 +61,14 @@ static func catalog(s: Dictionary) -> Dictionary:
 	graph["polarization"] = node("polarization","Screen reversible-bias polarization",["conductivity","thermal"],
 		"EVIDENCE RECORDED" if polarized else "MISSING EVIDENCE" if not bias_action.is_empty() else "INSTRUMENT REQUIRED",
 		"%s: bounded +/-0.5 V contact response recorded; not ionic conductivity or charge capacity." % lot if polarized else "Screen candidate interface using the calibrated contact fixture; no electrochemical cell is inferred.",bias_action)
-	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["polarization"],"INSTRUMENT REQUIRED","Identify two compatible electrodes, electrolyte and separator; measure open-circuit potential, cycling efficiency, stability and usable capacity. A polarization pulse alone is insufficient.")
+	var candidate_cells: Array = s.get("experimental_cells", [])
+	var qualified_cell := false
+	for experimental_cell in candidate_cells:
+		if experimental_cell.get("qualified_candidate",false):
+			qualified_cell = true
+			break
+	graph["chemistry"] = node("chemistry","Experimental electrochemical-cell qualification",["polarization"],"EVIDENCE RECORDED" if qualified_cell else "INSTRUMENT REQUIRED",
+		"Two actual charge/discharge cycles, bounded load response and thermal screening qualified an experimental candidate; composition and ship-installation safety remain unknown." if qualified_cell else "Assemble four distinct tested material roles; measure open-circuit voltage and load response, run two cycles and assess thermal behavior. Two-terminal polarization alone does not qualify a cell.")
 	graph["generation"] = node("generation","Measure collector output",["power_trend"],"INSTRUMENT REQUIRED","Net battery change alone does not isolate solar generation or illumination.")
 	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
 	graph["transducer"] = node("transducer","Qualify vibration transducer",["conductivity","mechanical"],"INSTRUMENT REQUIRED","No measured transduction response or electronics design.")

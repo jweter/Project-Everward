@@ -20,6 +20,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("run_research_question", "lot", "id"), &EverwardSim::run_research_question);
     ClassDB::bind_method(D_METHOD("get_research_observations"), &EverwardSim::get_research_observations);
     ClassDB::bind_method(D_METHOD("get_research_knowledge"), &EverwardSim::get_research_knowledge);
+    ClassDB::bind_method(D_METHOD("get_cell_assembly_blocker","positive","negative","electrolyte","separator"),&EverwardSim::get_cell_assembly_blocker);
+    ClassDB::bind_method(D_METHOD("assemble_test_cell","positive","negative","electrolyte","separator"),&EverwardSim::assemble_test_cell);
+    ClassDB::bind_method(D_METHOD("get_test_cells"),&EverwardSim::get_test_cells);
+    ClassDB::bind_method(D_METHOD("get_cell_step_blocker","lot","step"),&EverwardSim::get_cell_step_blocker);
+    ClassDB::bind_method(D_METHOD("run_cell_step","lot","step"),&EverwardSim::run_cell_step);
     ClassDB::bind_method(D_METHOD("stage_campaign_optics", "lot"), &EverwardSim::stage_campaign_optics);
     ClassDB::bind_method(D_METHOD("can_seat_campaign_crusher","lot"), &EverwardSim::can_seat_campaign_crusher);
     ClassDB::bind_method(D_METHOD("seat_campaign_crusher","lot"), &EverwardSim::seat_campaign_crusher);
@@ -205,6 +210,43 @@ Dictionary EverwardSim::get_phase_cycle() const {
         d["state"] = c->aborted ? "aborted cooldown" : c->cooling && core_.refining() && core_.separation_fraction() < 1.0 ? "separating" : c->cooling ? "cooling" : "heating";
     }
     return d;
+}
+String EverwardSim::get_cell_assembly_blocker(const String& a,const String& b,const String& e,const String& s) const {
+    return String::utf8(core_.cell_assembly_blocker({a.utf8().get_data(),b.utf8().get_data(),e.utf8().get_data(),s.utf8().get_data()}).c_str());
+}
+bool EverwardSim::assemble_test_cell(const String& a,const String& b,const String& e,const String& s) {
+    return core_.assemble_experimental_cell({a.utf8().get_data(),b.utf8().get_data(),e.utf8().get_data(),s.utf8().get_data()});
+}
+Array EverwardSim::get_test_cells() const {
+    Array out;
+    for (const auto& c:core_.experimental_cells()) {
+        Dictionary d;
+        d["lot"]=String(c.lot_id.c_str());
+        PackedStringArray roles;
+        for (const auto& r:c.role_lots) roles.push_back(String(r.c_str()));
+        d["roles"]=roles;
+        d["assembled_tick"]=c.assembled_tick;
+        d["measured_tick"]=c.measured_tick;
+        d["last_tick"]=c.last_tick;
+        d["cycles"]=c.cycles;
+        d["charged"]=c.charged;
+        d["thermal_tested"]=c.thermal_tested;
+        d["ocv_v"]=c.open_circuit_v;
+        d["internal_ohm"]=c.internal_resistance_ohm;
+        d["buffered_j"]=c.buffered_energy_j;
+        d["charge_input_j"]=c.cumulative_charge_input_j;
+        d["load_output_j"]=c.cumulative_load_output_j;
+        d["peak_k"]=c.max_temperature_k;
+        d["qualified_candidate"]=everward::simulation::cell_candidate_qualified_v1(c);
+        out.push_back(d);
+    }
+    return out;
+}
+String EverwardSim::get_cell_step_blocker(const String& lot,const String& step) const {
+    return String::utf8(core_.cell_step_blocker(lot.utf8().get_data(),step.utf8().get_data()).c_str());
+}
+bool EverwardSim::run_cell_step(const String& lot,const String& step) {
+    return core_.run_cell_step(lot.utf8().get_data(),step.utf8().get_data());
 }
 Array EverwardSim::get_research_knowledge() const {
     Array out;

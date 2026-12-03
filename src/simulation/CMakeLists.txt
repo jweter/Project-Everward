@@ -10,6 +10,10 @@ if(BUILD_TESTING)
     add_executable(everward_simulation_tests tests/simulation_core_tests.cpp)
     target_link_libraries(everward_simulation_tests PRIVATE everward_simulation)
     add_test(NAME everward_simulation_tests COMMAND everward_simulation_tests)
+    # Genesis III/7: real physical intake, sealed cell, cyclic energy and save integrity.
+    add_executable(everward_experimental_cell_native_smoke ../../tools/godot/sim-binding/src/experimental_cell_native_smoke.cpp)
+    target_link_libraries(everward_experimental_cell_native_smoke PRIVATE everward_simulation)
+    add_test(NAME everward_experimental_cell_native_smoke COMMAND everward_experimental_cell_native_smoke)
     # This verifies the SAME engine-independent SimCore owned by Godot's
     # native extension; it runs without a GPU or editor in CI.
     add_executable(everward_godot_region_save_bridge_tests tests/godot_region_save_bridge_tests.cpp)
