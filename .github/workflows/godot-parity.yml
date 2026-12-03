@@ -149,7 +149,7 @@ jobs:
             "$godot" --headless --path "$test_project" --import
           fi
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd"
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
 
 
       - name: Verify interactive MAPS preview through native simulation
