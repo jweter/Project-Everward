@@ -5,6 +5,19 @@ const TARGET := "awakening-specimen-01"
 const LOT := "awakening-lot-01"
 const TARGET_POSITION := [4.397281894227165,-1.25866818744088,-0.373935691844637]
 const TARGET_ANGLES := [20.0,20.0,20.0]
+# Finite authored crash-site sources; IDs/poses are fixed before any acquisition.
+const SOURCES := [
+	{"id":TARGET,"lot":LOT,"position":TARGET_POSITION,"angles":TARGET_ANGLES,"mass":0.42},
+	{"id":"second-low","lot":"awakening-lot-02","position":[4.391227195517988,-1.25866818744088,-1.5004022108679833],"angles":[40.0,20.0,20.0],"mass":0.31},
+	{"id":"cast-source","lot":"awakening-lot-03","position":[3.29825665678332,-1.25866818744088,1.5534827151323554],"angles":[-20.0,20.0,20.0],"mass":0.42}
+]
+var selected := 0
+var picker: OptionButton
+func target() -> String:
+	return SOURCES[selected]["id"]
+func lot() -> String:
+	return SOURCES[selected]["lot"]
+
 var host: Node
 var state := "idle"
 var route: Array = []
@@ -17,6 +30,7 @@ var status: Label
 var action: Button
 var pause_button: Button
 var research_button: Button
+var recharge_button: Button
 var tool_button: Button
 
 func mount(eye: Node) -> void:
@@ -24,6 +38,9 @@ func mount(eye: Node) -> void:
 	var heading := Label.new()
 	heading.text = "FIX_IT // FIRST RECOVERY"
 	add_child(heading)
+	picker=OptionButton.new()
+	add_child(picker)
+	picker.item_selected.connect(select_source)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -42,6 +59,10 @@ func mount(eye: Node) -> void:
 	research_button.text = "Open Research"
 	research_button.pressed.connect(func(): host.terminal.show_module("Research"))
 	add_child(research_button)
+	recharge_button=Button.new()
+	recharge_button.text="Wait one illumination cycle (10 min simulation)"
+	recharge_button.pressed.connect(wait_for_recharge)
+	add_child(recharge_button)
 	refresh()
 
 func ready_native() -> bool:
@@ -53,15 +74,54 @@ func optical_online() -> bool:
 func seed_world() -> bool:
 	# Called once for a new explicit opening scene, never on a save/load or a
 	# player action. Fixed authored position, not the current wrist position.
-	return host.sim.add_specimen(TARGET,TARGET_POSITION[0],TARGET_POSITION[1],TARGET_POSITION[2],0.06,LOT,0.42)
+	for source in SOURCES:
+		var p: Array=source["position"]
+		if not host.sim.add_specimen(source["id"],p[0],p[1],p[2],0.06,source["lot"],source["mass"]):
+			return false
+	return true
 
 func delivered() -> bool:
 	if not ready_native():
 		return false
 	for r in host.sim.get_research_knowledge():
-		if r.get("lot") == LOT and r.get("provenance") == "physical intake receipt":
+		if r.get("lot") == lot() and r.get("provenance") == "physical intake receipt":
 			return true
 	return false
+
+func select_source(i: int) -> void:
+	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=SOURCES.size():
+		return
+	selected=i
+	state="complete" if delivered() else "idle"
+	paused=false
+	message="Selected local specimen."
+	refresh()
+
+func can_wait_for_recharge() -> bool:
+	if not ready_native() or state not in ["idle","complete"]:
+		return false
+	var power: Dictionary=host.survival_energy()
+	if power.is_empty() or not power.get("hibernate",false) or power["reserve_j"]>=power["capacity_j"] or power.get("ground_trial_active",false):
+		return false
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return false
+	for i in [0,1]:
+		var arm: Dictionary=host.sim.get_arm_state(i)
+		if arm.get("deploying",false) or arm.get("stowing",false):
+			return false
+	return true
+
+func wait_for_recharge() -> void:
+	if not can_wait_for_recharge() or host.sim.save_json().is_empty():
+		message="Recharge wait refused: finish active work and isolate powered circuits."
+	else:
+		var before: float=host.sim.get_stored_energy_j()
+		if host.sim.advance_ticks(600000000):
+			message="One illumination cycle elapsed; reserve change %+.2f kJ." % ((host.sim.get_stored_energy_j()-before)/1000.0)
+		else:
+			message="Native recharge wait refused."
+	host._refresh()
+	host.terminal.refresh()
 
 func refresh() -> void:
 	if action == null:
@@ -69,27 +129,42 @@ func refresh() -> void:
 	var valid := ready_native()
 	var done := delivered()
 	var online := optical_online()
+	if valid and state in ["idle","complete"]:
+		state="complete" if done else "idle"
+	recharge_button.disabled=not can_wait_for_recharge()
+	picker.clear()
+	if online:
+		for i in range(SOURCES.size()):
+			var source: Dictionary=SOURCES[i]
+			var present: bool=not host.sim.get_body_center(source["id"]).is_empty()
+			picker.add_item("Local specimen %02d — %s" % [i+1,"available" if present else "recovered/unavailable"])
+		picker.select(selected)
+	else:
+		picker.add_item("Optical feed offline")
+	picker.disabled=not online or state not in ["idle","complete"]
 	action.text = "Acquire local specimen" if state == "idle" else "Retry current native route"
-	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(TARGET).is_empty()
+	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty()
 	pause_button.text = "Resume acquisition" if paused else "Pause after current waypoint"
 	pause_button.disabled = not valid or done or state in ["idle","blocked"]
-	tool_button.disabled = not valid or not done or not online or host.sim.get_arm_state(0).get("tool_attached",false)
+	var attached: bool=valid and host.sim.get_arm_state(0).get("tool_attached",false)
+	tool_button.text="Remove processing tool" if attached else "Fit processing tool (native fixture)"
+	tool_button.disabled = not valid or not done or not online or state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty()
 	research_button.disabled = not done
 	var location := "Local intake target available (authored crash-site proxy)." if online else "Local target telemetry withheld: optical feed offline."
-	if online and not done and host.sim.get_body_center(TARGET).is_empty():
+	if online and not done and host.sim.get_body_center(target()).is_empty():
 		location = "No registered local intake target."
 	if done:
 		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot."
 	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",message]
 
 func start_or_retry() -> void:
-	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(TARGET).is_empty():
+	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty():
 		return
 	paused = false
 	if state == "blocked":
 		# Native rejected a route or command. Do not re-register the sample,
 		# discard a held object, or invent a new joint state.
-		if host.sim.get_held_specimen(0) == TARGET:
+		if host.sim.get_held_specimen(0) == target():
 			begin_delivery()
 		elif resume_state == "approach":
 			begin_approach(false)
@@ -113,16 +188,19 @@ func toggle_pause() -> void:
 
 func fit_tool() -> void:
 	if delivered() and optical_online():
-		message = "Tool attached." if host.sim.attach_tool(0) else "Native tool attachment refused."
+		if host.sim.get_arm_state(0).get("tool_attached",false):
+			message="Tool removed." if host.sim.detach_tool(0) else "Native tool removal refused."
+		else:
+			message = "Tool attached." if host.sim.attach_tool(0) else "Native tool attachment refused."
 	refresh()
 
 func begin_approach(select_target: bool = true) -> void:
 	state = "approach"
-	if select_target and not host.sim.begin_specimen_acquisition(0,TARGET):
+	if select_target and not host.sim.begin_specimen_acquisition(0,target()):
 		block("Native acquisition selection refused.")
 		resume_state = "deploy"
 		return
-	var path: Dictionary = host.sim.plan_arm_path(0,TARGET_ANGLES[0],TARGET_ANGLES[1],TARGET_ANGLES[2])
+	var path: Dictionary = host.sim.plan_arm_path(0,SOURCES[selected]["angles"][0],SOURCES[selected]["angles"][1],SOURCES[selected]["angles"][2])
 	if not path.get("ok",false):
 		block("Native approach planner refused; retry or inspect equipment.")
 		return
@@ -180,7 +258,7 @@ func advance_route() -> void:
 		commanded = false
 		return
 	if state == "approach":
-		if not host.sim.grasp_specimen(0,TARGET):
+		if not host.sim.grasp_specimen(0,target()):
 			block("Native grasp refused; no inventory awarded.")
 			return
 		begin_delivery()

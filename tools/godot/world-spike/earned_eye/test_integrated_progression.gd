@@ -1,0 +1,148 @@
+extends SceneTree
+const Scene = preload("res://earned_eye/awakening.tscn")
+const Recovery = preload("res://earned_eye/recovery_panel.gd")
+var eye: Node
+var t: CanvasLayer
+var r: VBoxContainer
+var checks:=0
+var failures:=0
+func check(ok: bool,label: String) -> bool:
+	checks+=1
+	if not ok:
+		failures+=1
+		printerr("PROGRESSION_FAIL "+label)
+	return ok
+func _initialize() -> void:
+	call_deferred("run")
+func finish() -> void:
+	if eye != null:
+		eye.queue_free()
+	print("INTEGRATED_PROGRESSION_", "PASS" if failures==0 else "FAIL"," checks=",checks)
+	quit(0 if failures==0 else 1)
+func acquire(index: int) -> bool:
+	t.show_module("Recovery")
+	r.refresh()
+	r.picker.item_selected.emit(index)
+	if not check(r.selected==index and not r.action.disabled,"source selectable: "+str(index)):
+		return false
+	r.action.pressed.emit()
+	for i in range(600):
+		eye.step(0.25)
+		if r.state in ["complete","blocked"]:
+			break
+	return check(r.state=="complete" and r.delivered(),"physical intake "+str(index)+": "+r.message)
+func select_lot(lot: String) -> bool:
+	t.show_module("Research")
+	t.refresh()
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)==lot:
+			t.pick_sample(i)
+			return true
+	return false
+func experiment(id: String,seat: bool=true) -> bool:
+	t.show_module("Research")
+	t.refresh()
+	if seat:
+		t.crusher_seat.pressed.emit()
+	for i in range(t.research_rows.size()):
+		if t.research_rows[i]["id"]!=id:
+			continue
+		t.pick_question(i)
+		if not check(not t.research_run.disabled,id+" ready: "+t.research_info.text):
+			return false
+		t.research_run.pressed.emit()
+		var active: bool=not eye.sim.get_phase_cycle().is_empty()
+		if active:
+			t.show_module("Observe")
+			# Accelerate only elapsed native time, never change stored energy,
+			# inventory, phase, results or power through a test checkpoint.
+			for step in range(1200):
+				if eye.sim.get_phase_cycle().is_empty():
+					break
+				if not eye.sim.advance_ticks(250000):
+					return check(false,id+" native tick refused")
+			if not check(eye.sim.get_phase_cycle().is_empty(),id+" process completed"):
+				return false
+		t.show_module("Research")
+		t.refresh()
+		for q in t.research_rows:
+			if q["id"]==id:
+				return check(q["state"]=="investigated",id+" evidence recorded: "+str(q))
+		return check(false,id+" result missing")
+	return check(false,id+" question missing")
+func run() -> void:
+	eye=Scene.instantiate()
+	eye.running=false
+	get_root().add_child(eye)
+	if not check(eye.ready_for_boot,"normal scene initialized"):
+		finish()
+		return
+	t=eye.terminal
+	r=t.recovery
+	check(eye.sim.get_storage_used_kg()==0 and r.picker.disabled,"blind empty opening")
+	if not check(eye.route_optical_power(true),"restore optics"):
+		finish()
+		return
+	for i in range(3):
+		if not acquire(i):
+			finish()
+			return
+	check(absf(eye.sim.get_storage_used_kg()-1.15)<1e-9,"three independent sources banked")
+	var before: String=eye.sim.save_json()
+	check(not before.is_empty() and eye.sim.load_json(before) and eye.sim.save_json()==before,"unmodified native checkpoint roundtrip")
+	r.refresh()
+	check(r.action.disabled,"cannot recover consumed source twice")
+	t.show_module("Power")
+	t.sleep_button.pressed.emit()
+	var reserve: float=eye.sim.get_stored_energy_j()
+	t.show_module("Recovery")
+	r.refresh()
+	check(not r.recharge_button.disabled,"passive recharge wait available")
+	# Actual player command, each click advances one native illumination cycle.
+	for i in range(16):
+		if eye.sim.get_stored_energy_j()>=100000:
+			break
+		var tick_before: int=eye.sim.get_tick()
+		r.recharge_button.pressed.emit()
+		if not check(eye.sim.get_tick()-tick_before>=599980000,"explicit wait advances native time"):
+			finish()
+			return
+	check(eye.sim.get_stored_energy_j()>=100000 and eye.sim.get_stored_energy_j()>reserve,"earned reserve by passive recharge")
+	eye._refresh()
+	t.show_module("Power")
+	t.refresh()
+	t.cpu_button.pressed.emit()
+	t.sensor_button.pressed.emit()
+	t.thermal_button.pressed.emit()
+	t.show_module("Recovery")
+	r.refresh()
+	var powered_tick: int=eye.sim.get_tick()
+	r.recharge_button.pressed.emit()
+	check(r.recharge_button.disabled and eye.sim.get_tick()==powered_tick,"powered wait refused")
+	var lot:="awakening-lot-02"
+	if not check(select_lot(lot),"select physically acquired second lot"):
+		finish()
+		return
+	t.research_stage.pressed.emit()
+	if not experiment("inspect",false):
+		finish()
+		return
+	t.show_module("Recovery")
+	r.refresh()
+	r.tool_button.pressed.emit()
+	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
+		finish()
+		return
+	for id in ["electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","qualify_pv","form_collector","inspect_collector","install_collector"]:
+		if not experiment(id):
+			finish()
+			return
+	var p: Dictionary=eye.sim.get_awakening_energy()
+	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
+	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
+	check(eye.sim.get_inventory_kg("campaign-solar:"+lot)==0 and eye.sim.get_inventory_kg("campaign-residue:"+lot)>0,"installed part consumed; rejected fraction retained")
+	check(eye.sim.get_stored_energy_j()>0,"survived actual processing energy")
+	var saved: String=eye.sim.save_json()
+	check(not saved.is_empty() and eye.sim.load_json(saved) and eye.sim.save_json()==saved,"final native checkpoint")
+	print("OPENING_COLLECTOR_PEAK_W=",p["collector_peak_w"]," RESERVE_J=",eye.sim.get_stored_energy_j()," TICK=",eye.sim.get_tick())
+	finish()
