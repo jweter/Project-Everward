@@ -22,7 +22,7 @@ func run() -> void:
 	check(p.get("generation_w")==50.0 and p.get("capacity_j")==120000.0 and p.get("reserve_j")==24000.0,"native initial fragment and charge")
 	check(not eye.sim.configure_awakening_energy(),"no refill by repeated configuration")
 	t.show_module("Power")
-	check(t.survival_buttons.visible and t.data_label.text.contains("Surviving fixed solar fragment"),"Power controls and measured readout")
+	check(t.survival_buttons.visible and t.data_label.text.contains("Total solar generation"),"Power controls and measured readout")
 	check(not eye.eye_online and eye.sim.get_power_allocations()[2]==25.0,"blind CPU startup")
 	t.sensor_button.pressed.emit()
 	check(eye.eye_online and eye.survival_energy()["net_w"]==-25.0,"optics creates real deficit")

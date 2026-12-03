@@ -190,6 +190,14 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        if (job->stage>=9) {
+            const auto i=job->stage-9;
+            d["operation"]="solar collector";
+            d["state"]=everward::simulation::collector_operations[i];
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/everward::simulation::collector_work_j[i];
+            return d;
+        }
         if (job->stage>=7) {
             d["operation"]="metrology";
             d["state"]=job->stage==7?"instrument installation":"volume measurement";
@@ -273,6 +281,8 @@ Dictionary EverwardSim::get_awakening_energy() const {
     const double gen=core_.solar_readout().generation_w;
     const double reserve=core_.stored_energy_j(),capacity=core_.energy_capacity_j();
     d["generation_w"]=gen;
+    d["collector_peak_w"]=core_.collector_peak();
+    d["collector_generation_w"]=core_.collector_peak()*core_.awakening_irradiance()/1000.0;
     d["irradiance_w_m2"]=core_.awakening_irradiance();
     d["load_w"]=load;
     d["net_w"]=gen-load;
@@ -315,6 +325,20 @@ Array EverwardSim::get_research_knowledge() const {
             d["delivery_tick"] = r->delivery_tick;
             d["collection_arm"] = r->arm;
             d["collected_mass_kg"] = r->collected_mass_kg;
+            d["collector_stage_count"]=static_cast<int64_t>(r->solar_stages.size());
+            if (!r->solar_stages.empty()) {
+                d["pv_loaded_voltage_v"]=r->solar_stages[0].measurement;
+                d["pv_loaded_current_a"]=r->solar_stages[0].measurement/10.0;
+            }
+            if (r->solar_stages.size()>=2) {
+                d["collector_lot"]=String(everward::simulation::campaign_solar_lot(k.lot_id).c_str());
+                d["collector_mass_kg"]=r->refinement_evidence->balance.retained_kg();
+            }
+            if (r->solar_stages.size()>=3) {
+                d["collector_qc_voltage_v"]=r->solar_stages[2].measurement;
+                d["collector_peak_w"]=everward::simulation::collector_peak_w(r->solar_stages[2].measurement);
+            }
+            d["collector_installed"]=r->solar_stages.size()==4;
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
                 d["metrology_install_tick"]=r->metrology_install->end_tick;
@@ -412,6 +436,19 @@ Array EverwardSim::get_research_observations() const {
     for (const auto& o : core_.research_observations()) journal.emplace_back(o.tick,research_observation(o));
     for (const auto& k : core_.research_knowledge()) {
         if (const auto r=core_.specimen_provenance(k.lot_id)) {
+            for (std::size_t i=0;i<r->solar_stages.size();++i) {
+                const auto& stage=r->solar_stages[i];
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=everward::simulation::collector_operations[i];
+                row["outcome"]=i==0?(stage.measurement>0?"light response recorded":"no light response"):i==1?"collector formed":i==2?(stage.measurement>0?"load QC passed":"load QC failed"):"collector installed";
+                row["tick"]=stage.end_tick;
+                row["start_tick"]=stage.start_tick;
+                row["mass_kg"]=r->refinement_evidence->balance.retained_kg();
+                row["energy_j"]=stage.energy_j;
+                row["detail"]="Modeled response at 1000 W/m2 and 10 ohm load; dark reference zero.";
+                journal.emplace_back(stage.end_tick,row);
+            }
             for (bool install:{true,false}) {
                 const auto& stage=install?r->metrology_install:r->metrology_measure;
                 if (!stage) continue;

@@ -463,7 +463,7 @@ func run() -> void:
 	check(not refinement_save.is_empty() and eye.sim.load_json(refinement_save) and eye.sim.save_json()==refinement_save, "persistent refinement roundtrip")
 	var capacity_before: float = eye.sim.get_storage_capacity_kg()
 	var hardware: Node3D = eye.installed_hardware
-	check(hardware != null and hardware.mounts.size()==3,"actual wreck mounts resolved")
+	check(hardware != null and hardware.mounts.size()==4,"actual wreck mounts resolved")
 	if hardware==null:
 		quit(1)
 		return
@@ -544,6 +544,48 @@ func run() -> void:
 		var electrical_save: String=eye.sim.save_json()
 		check(not electrical_save.is_empty() and eye.sim.load_json(electrical_save) and twin.load_json(electrical_save), "electrical stage checkpoint")
 	check(t.research_journal.text.contains("Electrical QC:") and t.research_journal.text.contains("electrical QC passed"), "electrical QC visible")
+	var before_collector: String=eye.sim.save_json()
+	# Preserve exact native decimal provenance instead of reparsing through Godot JSON.
+	var opening_checkpoint:=before_collector
+	for field in ["stored_energy_j","energy_capacity_j","energy_generation_w","power_allocated_propulsion_w"]:
+		var rx:=RegEx.create_from_string('"'+field+'": [^,]+')
+		var value: String={"stored_energy_j":"24000","energy_capacity_j":"120000","energy_generation_w":"0","power_allocated_propulsion_w":"0"}[field]
+		opening_checkpoint=rx.sub(opening_checkpoint,'"'+field+'": '+value)
+	opening_checkpoint=opening_checkpoint.replace('"energy_generation_w": 0,','"energy_generation_w": 0, "awakening_fragment_v1": true,')
+	var opening_ok: bool=eye.sim.load_json(opening_checkpoint)
+	check(opening_ok,"test-only opening bus checkpoint with earned conductor")
+	if not opening_ok:
+		eye.queue_free()
+		quit(1)
+		return
+	t.refresh()
+	var collector_steps:=["qualify_pv","form_collector","inspect_collector","install_collector"]
+	for stage in range(4):
+		t.show_module("Research")
+		t.refresh()
+		check(eye.sim.seat_campaign_crusher("cast-source"),"seat collector precursor")
+		t.refresh()
+		t.pick_question(find_question(t,collector_steps[stage]))
+		check(not t.research_run.disabled,"collector stage available")
+		t.research_run.pressed.emit()
+		t.show_module("Observe")
+		check(eye.sim.advance_ticks(250000),"native collector progress")
+		t.refresh_process_view()
+		check(view.screen.visible and view.display_state.get("operation")=="solar collector","observable collector work")
+		t.menu.hide()
+		check(eye.sim.advance_ticks(5000000),"collector finishes unattended")
+		t.menu.show()
+		t.show_module("Research")
+		t.refresh()
+		check(hardware.parts["collector"].visible==(stage==3),"only installed collector appears")
+		check(eye.sim.get_inventory_kg("campaign-solar:cast-source")==(product if stage in [1,2] else 0.0),"collector inventory ledger")
+		check((eye.sim.get_awakening_energy()["collector_peak_w"]>0)==(stage==3),"only installation enables generation")
+		var checkpoint: String=eye.sim.save_json()
+		check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"collector checkpoint roundtrip")
+	check(t.research_journal.text.contains("Solar collector installed") and t.research_journal.text.contains("PV screening"),"solar scientific results recorded")
+	check(eye.sim.load_json(before_collector),"restore independent metrology branch")
+	t.refresh()
+	check(not hardware.parts["collector"].visible,"rollback clears collector geometry")
 	check(not hardware.parts["metrology"].visible,"formed conductor is not installed instrument")
 	check(eye.sim.seat_campaign_crusher("cast-source"),"seat qualified conductor for metrology attachment")
 	t.refresh()

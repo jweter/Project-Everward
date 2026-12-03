@@ -222,7 +222,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || battery_reserved(lot) || specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || battery_reserved(lot) || solar_reserved(lot) || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -451,7 +451,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || solar_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -712,7 +712,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick()):runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick())+collector_peak()*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
         return out;
     }
 
@@ -1067,7 +1067,7 @@ public:
         const auto& r=it->second;
         const bool raw=inventory_kg(lot)==r.collected_mass_kg && inventory_kg(campaign_fragment_lot(lot))==0.0;
         const bool processed=r.refinement_evidence && r.tray_stages.size()<4 &&
-            inventory_kg(r.link_stages.size()>=2?campaign_link_lot(lot):r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
+            inventory_kg(r.solar_stages.size()>=2?campaign_solar_lot(lot):r.link_stages.size()>=2?campaign_link_lot(lot):r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
         if (!raw && !processed) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
@@ -1105,6 +1105,25 @@ public:
 
     [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
     [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
+    [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
+    [[nodiscard]] std::string collector_blocker(const std::string& lot,int stage) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_) return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (stage<0 || stage>=4 || r.solar_stages.size()!=static_cast<std::size_t>(stage)) return "Complete previous collector stages";
+        if (!r.refinement_evidence || r.link_stages.size()!=3 || link_kind(r.link_stages[0].measurement)!=1 ||
+            !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement)) return "QC-passed electrical substrate required";
+        if (inventory_kg(stage<2?campaign_link_lot(lot):campaign_solar_lot(lot))!=r.refinement_evidence->balance.retained_kg()) return "Collector precursor unavailable";
+        if (stage>0 && r.solar_stages[0].measurement<=0) return "No light response measured";
+        if (stage==3 && (r.solar_stages[2].measurement<=0 || !awakening_energy_active() || collector_peak()!=0)) return "Passed load QC and empty opening collector mount required";
+        if (stage==1 && specimen_identity_used("",campaign_solar_lot(lot))) return "Collector lot identity occupied";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat precursor in zero-load fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50) return "Powered CPU and optics required";
+        if (s.stored_energy_j<collector_work_j[stage]) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool metrology_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.metrology_install) return true;
         return false;
@@ -1493,6 +1512,10 @@ public:
                 const auto reason=link_blocker(lot,i);
                 questions.push_back({link_question[i],link_operation[i],r.link_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped electrical component stage at 1 V.":reason,std::nullopt});
             }
+            if (r.link_stages.size()==3) for(int i=0;i<4;++i) {
+                const auto reason=collector_blocker(lot,i);
+                questions.push_back({collector_questions[i],collector_operations[i],r.solar_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped photovoltaic fixture stage.":reason,std::nullopt});
+            }
             for (bool install:{true,false}) {
                 if (install && r.link_stages.size()!=3) continue;
                 const auto reason=metrology_blocker(lot,install);
@@ -1522,6 +1545,12 @@ public:
                 const auto reason=link_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{i+4,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            for(int i=0;i<4;++i) if(id==collector_questions[i]) {
+                const auto reason=collector_blocker(lot,i);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{i+9,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             if (id=="install_metrology" || id=="measure_density") {
@@ -2214,7 +2243,7 @@ private:
         // Unqualified manufactured lots must remain available for explicit
         // qualification; the legacy generic repair draw cannot consume them.
         for (const auto& c:experimental_cells_) for (const auto& role:c.role_lots) if (role==lot) return false;
-        return !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
+        return !solar_reserved(lot) && !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
         if (awakening_energy_active() && (runtime_.snapshot().power_allocated_computation_w<25.0 || stored_energy_j()<=0.0)) return;
@@ -2319,6 +2348,32 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage>=9) {
+            const int i=job.stage-9;
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double target=collector_work_j[i],remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            r.solar_stages.reserve(4);
+            const double mass=r.refinement_evidence->balance.retained_kg();
+            if (i==1 || i==3) {
+                auto staged=runtime_;
+                if(i==1) {
+                    staged.consume_stored_material_kg(campaign_link_lot(r.lot_id),mass);
+                    staged.add_stored_material_kg(mass,campaign_solar_lot(r.lot_id));
+                } else {
+                    if(!staged.install_awakening_collector(collector_peak_w(r.solar_stages[2].measurement))) {release_campaign_crusher();return;}
+                    staged.consume_stored_material_kg(campaign_solar_lot(r.lot_id),mass);
+                }
+                runtime_=std::move(staged);
+            }
+            r.solar_stages.push_back({job.start_tick,runtime_.tick(),target,i==0?collector_voltage_v(r.source_body_id):i==2?collector_qc_v(r.source_body_id):0.0});
+            release_campaign_crusher();return;
         }
         if (job.stage>=7) {
             const bool install=job.stage==7;

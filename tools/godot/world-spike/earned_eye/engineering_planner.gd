@@ -146,9 +146,10 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		"One prototype mount, native energy capacity and explicit installation; rated protection and production battery engineering remain unverified.", "PROTOTYPE INSTALLED" if installed_module else "RESEARCH REQUIRED"))
 	if not power.is_empty() and (power.get("critical",false) or draining):
 		result.append(project("endurance","Preserve energy reserve",120 if power.get("critical",false) else 95,"Native bus deficit or low reserve. Disconnect unused loads; hibernate to recharge through the surviving fragment.","Open Power to control CPU, optics and thermal circuits. Instantaneous estimate excludes process work.","CRITICAL" if power.get("critical",false) else "POWER DEFICIT"))
+	var collector_peak: float=float(power.get("collector_peak_w",0.0))
 	result.append(project("solar", "Solar collector extension", 90 if draining else 50,
-		"Measured native fragment output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Observed net energy loss suggests investigating generation as well as storage; actual solar fragment output is unverified." if draining else "Investigate the surviving solar fragment and ways to increase charging.",
-		"Measured illumination and collector output, photovoltaic material, wiring and fabrication.", "RESEARCH REQUIRED"))
+		"Prototype collector installed: %.3f W peak. Evaluate remaining generation deficit." % collector_peak if collector_peak>0 else "Measured native solar output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Investigate the surviving solar fragment and ways to increase charging.",
+		"Scoped photovoltaic screening, forming, load QC and explicit opening installation; larger rated arrays remain research.", "PROTOTYPE INSTALLED" if collector_peak>0 else "RESEARCH REQUIRED"))
 	result.append(project("arm", "Manipulator recovery", 70 if online else 45,
 		"Restore physical interaction to retrieve and assemble materials.",
 		"Actuator diagnostics, control, power, reachable materials. No stationary-slice arm command yet.", "DIAGNOSE"))

@@ -293,6 +293,7 @@ public:
     void set_subsystem_operational(PowerSubsystem subsystem, bool operational) {
         core_.set_subsystem_operational(subsystem, operational);
     }
+    bool install_awakening_collector(double peak) {return core_.install_awakening_collector(peak);}
     bool configure_awakening_energy() {return core_.configure_awakening_energy();}
     void set_energy_generation_w(double watts) { core_.set_energy_generation_w(watts); }
     void set_passive_cooling_w_per_k(double watts_per_k) { core_.set_passive_cooling_w_per_k(watts_per_k); }

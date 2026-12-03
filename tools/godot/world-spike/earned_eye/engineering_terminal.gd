@@ -423,13 +423,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				if cycle.get("operation") in ["tray component","electrical component","metrology"]:
+				if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector"]:
 					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
 				else:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology"] else "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector"] else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
@@ -463,6 +463,14 @@ func refresh_research() -> void:
 				entries_text.append("Fracture observed at %.0f N | fragments: %s" % [record["fracture_at_n"], record["fragment_lot"]])
 			if record.has("resistance_ohm"):
 				entries_text.append("Electrical: %.3f ohm at %.1f V | %.6f A; two-terminal screening, not bulk conductivity." % [record["resistance_ohm"],record["test_voltage_v"],record["current_a"]])
+			if record.has("pv_loaded_voltage_v"):
+				entries_text.append("PV screening: dark 0 V | 1000 W/m² at 10 ohm: %.2f V, %.3f A" % [record["pv_loaded_voltage_v"],record["pv_loaded_current_a"]])
+			if record.has("collector_lot"):
+				entries_text.append("Collector: %s | %.6f kg" % [record["collector_lot"],record["collector_mass_kg"]])
+			if record.has("collector_peak_w"):
+				entries_text.append("Collector load QC: %.3f W at reference light | %s" % [record["collector_peak_w"],"PASS" if record["collector_peak_w"]>0 else "FAIL"])
+			if record.get("collector_installed",false):
+				entries_text.append("Solar collector installed; native generation enabled.")
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):
@@ -560,7 +568,7 @@ func module_text(module: String, s: Dictionary) -> String:
 			if p.is_empty():
 				lines.append_array(["", "Battery capacity: unverified", "Surviving solar fragment output: unverified", "Legacy simulation baseline; not a calibrated wreck energy model."])
 			else:
-				lines.append_array(["","Reserve: %.1f%% of %.2f kJ" % [100.0*p["charge_fraction"],p["capacity_j"]/1000.0],"Surviving fixed solar fragment: %.2f W" % p["generation_w"],"Effective incident light: %.1f W/m²" % p["irradiance_w_m2"],"Allocated load: %.2f W | net %+.2f W" % [p["load_w"],p["net_w"]],"Reserve CRITICAL: reduce load or hibernate." if p["critical"] else "Reserve above critical threshold.","Passive recharge; CPU must be explicitly restarted." if p["hibernate"] else "Powered circuits active."])
+				lines.append_array(["","Reserve: %.1f%% of %.2f kJ" % [100.0*p["charge_fraction"],p["capacity_j"]/1000.0],"Total solar generation: %.2f W (collector %.2f W)" % [p["generation_w"],p.get("collector_generation_w",0.0)],"Effective incident light: %.1f W/m²" % p["irradiance_w_m2"],"Allocated load: %.2f W | net %+.2f W" % [p["load_w"],p["net_w"]],"Reserve CRITICAL: reduce load or hibernate." if p["critical"] else "Reserve above critical threshold.","Passive recharge; CPU must be explicitly restarted." if p["hibernate"] else "Powered circuits active."])
 				if p.has("seconds_at_current_load"):
 					lines.append("Conditional endurance: %.1f s at current light/load (excludes experiment and repair work)." % p["seconds_at_current_load"])
 				else:

@@ -14,7 +14,7 @@ func mount_to(wreck: Node3D) -> bool:
 	if mesh == null or mesh.mesh == null:
 		return false
 	var faces := mesh.mesh.get_faces()
-	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05)}
+	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05),"collector": Vector2(0.0,-0.22)}
 	var hits := {}
 	for kind in locations:
 		var xy: Vector2 = locations[kind]
@@ -36,20 +36,22 @@ func mount_to(wreck: Node3D) -> bool:
 	core.add_child(self)
 	for kind in hits:
 		var socket := Marker3D.new()
-		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket"}[kind]
+		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket","collector":"CollectorSocket"}[kind]
 		add_child(socket)
 		socket.position = hits[kind]
 		mounts[kind]=socket
 		var part := Node3D.new()
-		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology"}[kind]
+		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector"}[kind]
 		socket.add_child(part)
 		parts[kind]=part
 		if kind=="tray":
 			build_tray(part)
 		elif kind=="battery":
 			build_battery(part)
-		else:
+		elif kind=="metrology":
 			build_metrology(part)
+		else:
+			build_collector(part)
 		part.hide()
 	return true
 
@@ -102,6 +104,14 @@ func build_metrology(part: Node3D) -> void:
 	box(part,Vector3(0,0.055,-0.05),Vector3(0.16,0.035,0.08),dark)
 	box(part,Vector3(0,0.027,-0.065),Vector3(0.06,0.02,0.03),dark)
 
+func build_collector(part: Node3D) -> void:
+	var frame := material(Color(0.54,0.57,0.60),0.65)
+	var cells := material(Color(0.08,0.16,0.27),0.3)
+	box(part,Vector3.ZERO,Vector3(0.22,0.22,0.018),frame)
+	for x in [-0.05,0.05]:
+		for y in [-0.05,0.05]:
+			box(part,Vector3(x,y,-0.022),Vector3(0.092,0.092,0.012),cells)
+
 func sync(sim: Object) -> void:
 	var next := {}
 	if sim != null and sim.has_method("get_research_knowledge") and sim.has_method("get_test_cells") and not sim.is_research_bench():
@@ -110,6 +120,8 @@ func sync(sim: Object) -> void:
 				next["tray"]={"lot":r["tray_lot"],"mass_kg":r["tray_mass_kg"],"capacity_kg":0.5}
 			if r.get("metrology_installed",false):
 				next["metrology"]={"lot":r["electrical_lot"],"mass_kg":r["electrical_mass_kg"]}
+			if r.get("collector_installed",false):
+				next["collector"]={"lot":r["collector_lot"],"mass_kg":r["collector_mass_kg"],"peak_w":r["collector_peak_w"]}
 		for c in sim.get_test_cells():
 			if c.get("module_installed",false):
 				next["battery"]={"lot":c["module_lot"],"mass_kg":c["module_mass_kg"],"capacity_j":c["module_capacity_j"]}

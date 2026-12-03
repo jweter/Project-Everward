@@ -124,7 +124,23 @@ struct SpecimenProvenance {
     };
     std::optional<BiasPulseEvidence> bias_pulse;
     std::optional<TrayStage> metrology_install, metrology_measure;
+    std::vector<TrayStage> solar_stages;
 };
+// Fictional coupon response at 1000 W/m², matched 10 ohm test load.
+// Zero response is a real negative result. No chemical identity inferred.
+inline constexpr std::array<double,4> collector_work_j{100,400,100,100};
+inline constexpr std::array<const char*,4> collector_questions{"qualify_pv","form_collector","inspect_collector","install_collector"};
+inline constexpr std::array<const char*,4> collector_operations{"photovoltaic screening","collector forming","collector load QC","collector installation"};
+inline double collector_voltage_v(const std::string& source) {
+    const auto h=link_hash("pv-v1:"+source);
+    return h%5==0?0.0:2.0+double(h%41)/10.0;
+}
+inline double collector_qc_v(const std::string& source) {
+    return link_hash("pv-load-v1:"+source)%5==0?0.0:collector_voltage_v(source)*0.9;
+}
+inline double collector_peak_w(double voltage) {return voltage*voltage/10.0;}
+inline std::string campaign_solar_lot(const std::string& lot) {return "campaign-solar:"+lot;}
+inline bool solar_reserved(const std::string& lot) {return lot.starts_with("campaign-solar:");}
 inline constexpr double metrology_install_j=200.0, metrology_measure_j=50.0;
 // Sphere proxy volume rounded to 1 cm^3. Not an assay of porosity or composition.
 inline double metrology_volume_cm3(double radius_m) {
@@ -717,6 +733,7 @@ namespace detail {
     object.set("energy_capacity_j", JsonValue(state.energy_capacity_j));
     object.set("energy_generation_w", JsonValue(state.energy_generation_w));
     if (state.awakening_fragment_v1) object.set("awakening_fragment_v1",JsonValue(true));
+    if (state.awakening_collector_peak_w!=0) object.set("awakening_collector_peak_w",JsonValue(state.awakening_collector_peak_w));
     object.set("is_energy_depleted", JsonValue(state.is_energy_depleted));
     object.set("temperature_k", JsonValue(state.temperature_k));
     object.set("thermal_capacity_j_per_k", JsonValue(state.thermal_capacity_j_per_k));
@@ -788,6 +805,7 @@ namespace detail {
     state.energy_capacity_j = value.require("energy_capacity_j").as_double();
     state.energy_generation_w = value.require("energy_generation_w").as_double();
     if (const auto* v=value.find("awakening_fragment_v1")) state.awakening_fragment_v1=v->as_bool();
+    if (const auto* v=value.find("awakening_collector_peak_w")) state.awakening_collector_peak_w=v->as_double();
     state.temperature_k = value.require("temperature_k").as_double();
     state.thermal_capacity_j_per_k = value.require("thermal_capacity_j_per_k").as_double();
     state.ambient_temperature_k = value.require("ambient_temperature_k").as_double();
@@ -1062,6 +1080,18 @@ namespace detail {
                 v.set("energy_j",JsonValue(m.energy_j));
                 v.set("measurement",JsonValue(m.measurement));
                 e.set(key,std::move(v));
+            }
+            if (!r.solar_stages.empty()) {
+                JsonValue stages=JsonValue::make_array();
+                for(const auto& s:r.solar_stages) {
+                    JsonValue v=JsonValue::make_object();
+                    v.set("start_tick",detail::int64_to_json(s.start_tick));
+                    v.set("end_tick",detail::int64_to_json(s.end_tick));
+                    v.set("energy_j",JsonValue(s.energy_j));
+                    v.set("measurement",JsonValue(s.measurement));
+                    stages.push_back(std::move(v));
+                }
+                e.set("collector_v1",std::move(stages));
             }
             if (r.bias_pulse) {
                 JsonValue v = JsonValue::make_object();
@@ -1379,7 +1409,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1510,6 +1540,29 @@ namespace detail {
                 if (r.phase_evidence && r.phase_evidence->start_tick<m.end_tick)
                     throw std::runtime_error("metrology after phase processing");
             }
+            if (const auto* v=e.find("collector_v1")) {
+                if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                    link_kind(r.link_stages[0].measurement)!=1 ||
+                    !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                    v->as_array().empty() || v->as_array().size()>4)
+                    throw std::runtime_error("invalid collector lineage");
+                auto previous=r.link_stages[2].end_tick;
+                for (const auto& entry:v->as_array()) {
+                    const auto i=r.solar_stages.size();
+                    TrayStage s{detail::int64_from_json(entry.require("start_tick")),
+                        detail::int64_from_json(entry.require("end_tick")),entry.require("energy_j").as_double(),
+                        entry.require("measurement").as_double()};
+                    const double expected=i==0?collector_voltage_v(r.source_body_id):i==2?collector_qc_v(r.source_body_id):0.0;
+                    if (s.start_tick<previous || s.end_tick<=s.start_tick ||
+                        double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond+0.02<collector_work_j[i]/tray_work_power_w ||
+                        s.energy_j!=collector_work_j[i] || s.measurement!=expected ||
+                        (i>0 && r.solar_stages[0].measurement<=0) ||
+                        (i==3 && r.solar_stages[2].measurement<=0))
+                        throw std::runtime_error("invalid collector stage");
+                    previous=s.end_tick;
+                    r.solar_stages.push_back(s);
+                }
+            }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
                 if (b.body_id == r.source_body_id || (b.sample_mass_kg > 0 && b.material_id == r.lot_id))
@@ -1633,6 +1686,10 @@ namespace detail {
         if (r.link_stages.size()<2) continue;
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
+        if (r.solar_stages.size()>=2) {
+            if (consumed) throw std::runtime_error("collector precursor reused");
+            consumed=true;
+        }
         for (const auto& c:data.experimental_cells)
             if (c.module_tick && (c.conductor_lot==lot || c.insulator_lot==lot)) {
                 if (consumed) throw std::runtime_error("electrical part reused");
@@ -1642,6 +1699,25 @@ namespace detail {
         const double kg=it==data.probe.material_inventory_kg.end()?0.0:it->second;
         if (kg!=(consumed?0.0:r.refinement_evidence->balance.retained_kg()))
             throw std::runtime_error("electrical part inventory inconsistent");
+    }
+    double installed_collector_peak=0;
+    for(const auto& r:data.specimen_provenance) {
+        if (r.solar_stages.size()<2) continue;
+        const auto it=data.probe.material_inventory_kg.find(campaign_solar_lot(r.lot_id));
+        const double kg=it==data.probe.material_inventory_kg.end()?0.0:it->second;
+        if (kg!=(r.solar_stages.size()==4?0.0:r.refinement_evidence->balance.retained_kg()))
+            throw std::runtime_error("collector mass ledger");
+        if (r.solar_stages.size()==4) {
+            if (installed_collector_peak!=0 || !data.probe.awakening_fragment_v1) throw std::runtime_error("duplicate or unavailable collector mount");
+            installed_collector_peak=collector_peak_w(r.solar_stages[2].measurement);
+        }
+    }
+    if (data.probe.awakening_collector_peak_w!=installed_collector_peak) throw std::runtime_error("collector rating lacks receipt");
+    for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
+        if (!solar_reserved(lot)) continue;
+        if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+            return r.solar_stages.size()>=2 && r.solar_stages.size()<4 && campaign_solar_lot(r.lot_id)==lot;
+        })) throw std::runtime_error("orphan collector");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg)
         if (lot.starts_with("campaign-battery:")) {
@@ -1687,9 +1763,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1784,6 +1860,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            for (const auto& t:r.solar_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future collector evidence");
             if ((r.metrology_install && r.metrology_install->end_tick>save.simulation_tick) ||
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
