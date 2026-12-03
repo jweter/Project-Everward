@@ -180,6 +180,7 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& c = core_.phase_cycle()) {
         d["lot"] = String(core_.campaign_crusher_lot().c_str());
+        d["operation"] = core_.casting() ? "cast blank" : "phase research";
         d["temperature_k"] = c->temperature_k();
         d["liquid_fraction"] = c->liquid_fraction();
         d["input_j"] = c->input_j;
@@ -209,6 +210,12 @@ Array EverwardSim::get_research_knowledge() const {
         d["observation_count"] = static_cast<int64_t>(k.observation_count);
         d["experiment_energy_j"] = k.experiment_energy_j;
         d["intact_mass_kg"] = core_.inventory_kg(k.lot_id);
+        if (const auto r = core_.specimen_provenance(k.lot_id); r && r->cast_evidence) {
+            const auto output = everward::simulation::campaign_cast_lot(k.lot_id);
+            d["cast_lot"] = String(output.c_str());
+            d["cast_mass_kg"] = core_.inventory_kg(output);
+            d["cast_energy_j"] = r->cast_evidence->input_j;
+        }
         if (k.phase_evidence) {
             d["phase_melted"] = k.phase_evidence->melted;
             d["phase_peak_k"] = k.phase_evidence->peak_k;
@@ -249,6 +256,19 @@ Array EverwardSim::get_research_observations() const {
         d["peak_temperature_k"] = e.peak_k;
         d["detail"] = String("Sealed phase cycle; peak ") + String::num(e.peak_k,2) + " K; cooled to baseline; processing recipe unknown.";
         journal.emplace_back(e.end_tick,d);
+        if (r->cast_evidence) {
+            Dictionary cast;
+            cast["lot"] = String(k.lot_id.c_str());
+            cast["resulting_lot"] = String(everward::simulation::campaign_cast_lot(k.lot_id).c_str());
+            cast["test"] = "manufacturing";
+            cast["outcome"] = "cast blank banked";
+            cast["tick"] = r->cast_evidence->end_tick;
+            cast["start_tick"] = r->cast_evidence->start_tick;
+            cast["mass_kg"] = r->collected_mass_kg;
+            cast["energy_j"] = r->cast_evidence->input_j;
+            cast["detail"] = "Solid cast blank; original lot consumed; purity and engineering qualification unknown.";
+            journal.emplace_back(r->cast_evidence->end_tick,cast);
+        }
     }
     std::stable_sort(journal.begin(),journal.end(),[](const auto& a,const auto& b){return a.first<b.first;});
     Array out;

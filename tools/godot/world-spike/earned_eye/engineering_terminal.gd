@@ -318,7 +318,7 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				crusher_status.text = "%s: %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
+				crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
 				crusher_release.text = "Abort / cool"
@@ -359,6 +359,8 @@ func refresh_research() -> void:
 				entries_text.append("Thermal pulse: %.3f K -> %.3f K | rise %.3f K; melting point and phase transitions unknown." % [record["initial_temperature_k"],record["initial_temperature_k"]+record["temperature_rise_k"],record["temperature_rise_k"]])
 			if record.has("phase_melted"):
 				entries_text.append("Phase cycle: %s | peak %.2f K | %.1f J | cooled to baseline; recipe unknown." % ["melted and resolidified" if record["phase_melted"] else "no melting observed",record["phase_peak_k"],record["phase_input_j"]])
+			if record.has("cast_lot"):
+				entries_text.append("Manufactured output: %s | %.3f kg banked | %.1f J; purity unknown." % [record["cast_lot"],record["cast_mass_kg"],record["cast_energy_j"]])
 			entries_text.append("Composition, hardness and untested thermal properties: unknown.")
 	for o in host.sim.get_research_observations():
 		if o["lot"] == research_lot:
@@ -405,7 +407,7 @@ func run_research() -> void:
 		return
 	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
 	if result["accepted"]:
-		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Phase cycle started. Observe heating and cooling before evidence is recorded."
+		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Process started. Heating and cooling continue in simulation; results bank after completion."
 	else:
 		research_message = "Refused: " + String(result["refusal"])
 	refresh()

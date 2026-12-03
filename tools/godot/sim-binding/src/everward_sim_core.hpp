@@ -113,6 +113,7 @@ public:
         pending_specimen_receipt_.reset();
         campaign_optical_lot_.clear();
         phase_cycle_.reset();
+        casting_ = false;
         release_campaign_crusher();
         runtime_ = DamageAwareProbeRuntime::make_canonical_ev0001();
         rig_ = ManipulatorRig(collision_guard());
@@ -215,7 +216,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (lot.starts_with("campaign-fragments:") || specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -444,7 +445,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (material_id.starts_with("campaign-fragments:") || specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -1084,11 +1085,17 @@ public:
     }
 
     [[nodiscard]] const std::optional<PhaseCycle>& phase_cycle() const { return phase_cycle_; }
-    [[nodiscard]] std::string phase_blocker(const std::string& lot) const {
+    [[nodiscard]] bool casting() const { return casting_; }
+    [[nodiscard]] std::string phase_blocker(const std::string& lot, bool cast = false) const {
         if (phase_cycle_) return "Phase cycle active; wait for cooldown";
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.thermal_tick) return "Thermal screening required";
-        if (it->second.phase_evidence) return "Phase cycle already recorded";
+        if (cast) {
+            if (it->second.cast_evidence) return "Cast blank already manufactured";
+            if (!it->second.phase_evidence || !it->second.phase_evidence->melted)
+                return "Successful melt and cooldown evidence required";
+            if (specimen_identity_used("",campaign_cast_lot(lot))) return "Cast output identity occupied";
+        } else if (it->second.phase_evidence) return "Phase cycle already recorded";
         if (campaign_crusher_lot_ != lot || campaign_crusher_step_ != 0 || !can_seat_campaign_crusher(lot))
             return "Seat intact specimen in zero-load sealed thermal fixture";
         const auto& s = runtime_.snapshot();
@@ -1098,10 +1105,11 @@ public:
         if (s.stored_energy_j < phase_process_power_w) return "Insufficient energy to start heater";
         return {};
     }
-    bool start_phase_cycle(const std::string& lot) {
-        if (!phase_blocker(lot).empty()) return false;
+    bool start_phase_cycle(const std::string& lot, bool cast = false) {
+        if (!phase_blocker(lot,cast).empty()) return false;
         const auto& r = specimen_receipts_.at(lot);
         phase_cycle_ = PhaseCycle{campaign_phase_plan(r.source_body_id,r.collected_mass_kg),runtime_.tick()};
+        casting_ = cast;
         return true;
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
@@ -1139,6 +1147,12 @@ public:
                     "No melting at 423.15 K; higher temperatures untested.") :
                     reason.empty() ? "Start sealed heat/cool cycle up to 423.15 K." : reason;
             }
+            const auto cast_reason = phase_blocker(lot,true);
+            questions.push_back({"cast_blank","Manufacture cast blank",
+                r.cast_evidence ? ResearchQuestionState::Investigated :
+                cast_reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
+                std::nullopt,r.cast_evidence ? "Cast blank stored; composition and qualification unknown." :
+                cast_reason.empty() ? "Repeat verified melt cycle in logical mold; bank solid blank after cooldown." : cast_reason,std::nullopt});
             if (phase_cycle_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
                 q.state = ResearchQuestionState::Blocked;
                 q.explanation = "Phase cycle active; wait for cooldown";
@@ -1150,9 +1164,9 @@ public:
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
         try {
             if (phase_cycle_) return {false,"Phase cycle active",std::nullopt};
-            if (id == "melt" && !research_bench_ && !specimen_research_preview_)
-                return start_phase_cycle(lot) ? PrimitiveTestResult{true,{},std::nullopt} :
-                    PrimitiveTestResult{false,phase_blocker(lot),std::nullopt};
+            if ((id == "melt" || id == "cast_blank") && !research_bench_ && !specimen_research_preview_)
+                return start_phase_cycle(lot,id == "cast_blank") ? PrimitiveTestResult{true,{},std::nullopt} :
+                    PrimitiveTestResult{false,phase_blocker(lot,id == "cast_blank"),std::nullopt};
             for (const auto& question : research_questions(lot)) {
                 if (question.id != id) continue;
                 if (question.state != ResearchQuestionState::Ready || !question.test)
@@ -1903,6 +1917,7 @@ private:
     std::string campaign_optical_lot_;
     std::string campaign_crusher_lot_;
     std::optional<PhaseCycle> phase_cycle_;
+    bool casting_{};
     void advance_phase_cycle(double seconds) {
         if (!phase_cycle_) return;
         auto& cycle = *phase_cycle_;
@@ -1917,9 +1932,23 @@ private:
             else { runtime_.consume_stored_energy_j(joules); cycle.accept_heat(joules); }
         }
         if (!cycle.finished()) return;
-        if (!cycle.aborted) specimen_receipts_.at(campaign_crusher_lot_).phase_evidence = PhaseEvidence{
-            cycle.start_tick,runtime_.tick(),cycle.plan.melts(),cycle.plan.peak_k(),cycle.input_j};
+        if (!cycle.aborted) {
+            auto& receipt = specimen_receipts_.at(campaign_crusher_lot_);
+            const PhaseEvidence evidence{cycle.start_tick,runtime_.tick(),cycle.plan.melts(),cycle.plan.peak_k(),cycle.input_j};
+            if (casting_) {
+                // Commit both inventory changes together only after full cooldown.
+                if (inventory_kg(receipt.lot_id) == receipt.collected_mass_kg &&
+                    !specimen_identity_used("",campaign_cast_lot(receipt.lot_id))) {
+                    auto staged = runtime_;
+                    staged.consume_stored_material_kg(receipt.lot_id,receipt.collected_mass_kg);
+                    staged.add_stored_material_kg(receipt.collected_mass_kg,campaign_cast_lot(receipt.lot_id));
+                    runtime_ = std::move(staged);
+                    receipt.cast_evidence = evidence;
+                }
+            } else receipt.phase_evidence = evidence;
+        }
         phase_cycle_.reset();
+        casting_ = false;
         release_campaign_crusher();
     }
     int campaign_crusher_step_{};
