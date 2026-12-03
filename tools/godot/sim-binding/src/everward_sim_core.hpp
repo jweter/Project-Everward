@@ -1140,6 +1140,31 @@ public:
         if (!refining_ || !phase_cycle_) return 0.0;
         return std::clamp(separation_input_j_/campaign_refinement_plan(specimen_receipts_.at(campaign_crusher_lot_).source_body_id,phase_cycle_->plan.mass_kg).separation_j(),0.0,1.0);
     }
+    [[nodiscard]] std::string bias_pulse_blocker(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end() || !it->second.source_radius_m ||
+            it->second.mechanical_model_version != 1) return "New physical specimen and contact model required";
+        const auto& r = it->second;
+        if (r.bias_pulse) return "Polarization observation already recorded";
+        if (!r.electrical_tick || !r.thermal_tick)
+            return "Record optical, resistance and thermal screening first";
+        if (r.phase_evidence || r.cast_evidence || r.refinement_evidence)
+            return "Untreated specimen required; phase-processed material needs a separate model";
+        if (inventory_kg(lot) != r.collected_mass_kg)
+            return "Intact unprocessed specimen required";
+        if (campaign_crusher_lot_ != lot || campaign_crusher_step_ != 0 ||
+            !can_seat_campaign_crusher(lot))
+            return "Seat specimen in zero-load electrical contact fixture";
+        const auto& s = runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w < 25.0 ||
+            !s.sensors_operational || s.power_allocated_sensors_w < 50.0 ||
+            !s.thermal_operational || s.power_allocated_thermal_w < thermal_minimum_power_w)
+            return "Powered computation, sensing and thermal regulation required";
+        if (s.stored_energy_j < campaign_bias_pulse_energy_j) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] std::string phase_blocker(const std::string& lot, bool cast = false, bool refine = false) const {
         if (phase_cycle_ || tray_job_) return "Fixture process active";
         const auto it = specimen_receipts_.find(lot);
@@ -1200,6 +1225,15 @@ public:
                 thermal_blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
                 PrimitiveTest::Thermal,r.thermal_tick ? PrimitiveMaterialLab::thermal_detail() :
                 thermal_blocked.empty() ? "Apply controlled 1000 J/kg heat pulse." : thermal_blocked,std::nullopt});
+            const auto bias_reason = bias_pulse_blocker(lot);
+            questions.push_back({"bias_pulse","Does reversing a bias reveal polarization?",
+                r.bias_pulse ? ResearchQuestionState::Investigated :
+                bias_reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
+                std::nullopt,r.bias_pulse ?
+                "Two-terminal +/-0.5 V pulse recorded. Response includes interfaces; ion transport and reversible capacity are UNKNOWN." :
+                bias_reason.empty() ?
+                "Measure current at +/-0.5 V and post-bias relaxation. Costs 20 J; not battery qualification." :
+                bias_reason,std::nullopt});
             for (auto& q : questions) if (q.id == "melt") {
                 const auto reason = phase_blocker(lot);
                 q.state = r.phase_evidence ? ResearchQuestionState::Investigated :
@@ -1250,6 +1284,16 @@ public:
                 const auto reason=link_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{i+4,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id == "bias_pulse" && !research_bench_ && !specimen_research_preview_) {
+                const auto reason = bias_pulse_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& receipt = specimen_receipts_.at(lot);
+                const auto pulse = campaign_bias_pulse_v1(receipt.source_body_id,runtime_.tick());
+                runtime_.consume_stored_energy_j(campaign_bias_pulse_energy_j);
+                receipt.bias_pulse = pulse;
+                release_campaign_crusher();
                 return {true,{},std::nullopt};
             }
             if ((id == "melt" || id == "cast_blank" || id == "refine") && !research_bench_ && !specimen_research_preview_)
@@ -1310,6 +1354,10 @@ public:
                     ++record.observation_count;
                     record.experiment_energy_j += it->second.refinement_evidence->cycle.input_j + it->second.refinement_evidence->separation_input_j;
                 }
+            }
+            if (it != specimen_receipts_.end() && it->second.bias_pulse) {
+                ++record.observation_count;
+                record.experiment_energy_j += campaign_bias_pulse_energy_j;
             }
             records.push_back(std::move(record));
         }

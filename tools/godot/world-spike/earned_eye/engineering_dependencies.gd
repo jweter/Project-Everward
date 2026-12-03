@@ -56,7 +56,12 @@ static func catalog(s: Dictionary) -> Dictionary:
 	graph["phase"] = node("phase","Investigate phase transitions",["thermal"],
 		"EVIDENCE RECORDED" if phase_recorded else "MISSING EVIDENCE" if not phase_action.is_empty() else "INSTRUMENT REQUIRED",
 		"%s: %s at %.2f K; not a processing recipe." % [lot,"melted and resolidified" if candidate.get("phase_melted") else "no melting observed",candidate["phase_peak_k"]] if phase_recorded else "Perform a bounded sealed heat/cool cycle.",phase_action)
-	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["thermal"],"INSTRUMENT REQUIRED","Composition, electrochemical response, electrodes and electrolyte compatibility remain unknown.")
+	var polarized := optical and candidate.has("bias_pulse_tick") and positive(candidate.get("bias_pulse_voltage_v"))
+	var bias_action := question_action(candidate,"bias_pulse")
+	graph["polarization"] = node("polarization","Screen reversible-bias polarization",["conductivity","thermal"],
+		"EVIDENCE RECORDED" if polarized else "MISSING EVIDENCE" if not bias_action.is_empty() else "INSTRUMENT REQUIRED",
+		"%s: bounded +/-0.5 V contact response recorded; not ionic conductivity or charge capacity." % lot if polarized else "Screen candidate interface using the calibrated contact fixture; no electrochemical cell is inferred.",bias_action)
+	graph["chemistry"] = node("chemistry","Qualify energy-storage chemistry",["polarization"],"INSTRUMENT REQUIRED","Identify two compatible electrodes, electrolyte and separator; measure open-circuit potential, cycling efficiency, stability and usable capacity. A polarization pulse alone is insufficient.")
 	graph["generation"] = node("generation","Measure collector output",["power_trend"],"INSTRUMENT REQUIRED","Net battery change alone does not isolate solar generation or illumination.")
 	graph["photovoltaic"] = node("photovoltaic","Qualify photovoltaic material",["conductivity"],"INSTRUMENT REQUIRED","No verified photoelectric response or collector material.")
 	graph["transducer"] = node("transducer","Qualify vibration transducer",["conductivity","mechanical"],"INSTRUMENT REQUIRED","No measured transduction response or electronics design.")
@@ -78,6 +83,8 @@ static func candidate_rank(r: Dictionary) -> int:
 	if positive(r.get("temperature_rise_k")):
 		rank += 2
 	if r.has("phase_melted"):
+		rank += 2
+	if r.has("bias_pulse_tick"):
 		rank += 2
 	for q in r.get("questions", []):
 		if q.get("id") in ["inspect","crush","electrical","thermal"] and q.get("state") == "ready":

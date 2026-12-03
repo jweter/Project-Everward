@@ -224,6 +224,14 @@ Array EverwardSim::get_research_knowledge() const {
             d["delivery_tick"] = r->delivery_tick;
             d["collection_arm"] = r->arm;
             d["collected_mass_kg"] = r->collected_mass_kg;
+            if (r->bias_pulse) {
+                d["bias_pulse_tick"] = r->bias_pulse->tick;
+                d["bias_pulse_voltage_v"] = 0.5;
+                d["bias_pulse_positive_microamp"] = r->bias_pulse->positive_current_microamp;
+                d["bias_pulse_negative_microamp"] = r->bias_pulse->negative_current_microamp;
+                d["bias_pulse_relaxation_mv"] = r->bias_pulse->relaxation_millivolt;
+                d["bias_pulse_energy_j"] = everward::simulation::campaign_bias_pulse_energy_j;
+            }
         }
         d["observation_count"] = static_cast<int64_t>(k.observation_count);
         d["experiment_energy_j"] = k.experiment_energy_j;
