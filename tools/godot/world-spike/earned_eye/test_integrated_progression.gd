@@ -6,6 +6,33 @@ var t: CanvasLayer
 var r: VBoxContainer
 var checks:=0
 var failures:=0
+var recharge_ticks:=0
+var recharge_clicks:=0
+var recharge_cycles:=0
+var stage_ticks: Dictionary={}
+var stage_start:=0
+var stage_wait_start:=0
+var stage_name:="collector"
+func milestone(next: String) -> void:
+	var now: int=eye.sim.get_tick()
+	var idle: int=recharge_ticks-stage_wait_start
+	stage_ticks[stage_name]={"elapsed_ticks":now-stage_start,"recharge_ticks":idle,"non_wait_ticks":now-stage_start-idle}
+	stage_start=now
+	stage_wait_start=recharge_ticks
+	stage_name=next
+func wait_cycle(count: int=1) -> bool:
+	var start: int=eye.sim.get_tick()
+	if count==4:
+		r.recharge_batch_button.pressed.emit()
+	else:
+		r.recharge_button.pressed.emit()
+	var elapsed: int=eye.sim.get_tick()-start
+	if elapsed<=0:
+		return false
+	recharge_ticks+=elapsed
+	recharge_clicks+=1
+	recharge_cycles+=int(round(float(elapsed)/600000000.0))
+	return true
 func check(ok: bool,label: String) -> bool:
 	checks+=1
 	if not ok:
@@ -17,6 +44,11 @@ func _initialize() -> void:
 func finish() -> void:
 	if eye != null:
 		eye.queue_free()
+	if failures==0:
+		var total: int=eye.sim.get_tick()
+		var non_wait: int=total-recharge_ticks
+		check(non_wait>=0 and recharge_ticks>0 and stage_ticks.size()==4,"complete pacing ledger")
+		print("OPENING_PACING ",JSON.stringify({"total_ticks":total,"recharge_ticks":recharge_ticks,"non_wait_ticks":non_wait,"recharge_clicks":recharge_clicks,"recharge_cycles":recharge_cycles,"milestones":stage_ticks}))
 	print("INTEGRATED_PROGRESSION_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)
 func acquire(index: int) -> bool:
@@ -93,7 +125,50 @@ func verify_native_obstacle_contact(site: Node3D) -> void:
 	check(diagnostic.get_storage_used_kg()==0,"obstacle contact awards no material")
 	print("CRASH_SITE_CONTACT_PASS body=",contact["body_id"]," tick=",contact["tick"])
 
+func verify_recharge_batch() -> bool:
+	var candidate=Scene.instantiate()
+	candidate.running=false
+	get_root().add_child(candidate)
+	if not check(candidate.ready_for_boot and candidate.hibernate(),"batch test isolated opening hibernation"):
+		candidate.queue_free()
+		return false
+	var panel: VBoxContainer=candidate.terminal.recovery
+	var start: String=candidate.sim.save_json()
+	var start_tick: int=candidate.sim.get_tick()
+	panel.recharge_batch_button.pressed.emit()
+	var batch: String=candidate.sim.save_json()
+	var batch_tick: int=candidate.sim.get_tick()
+	check(batch_tick-start_tick>=2399980000 and batch_tick-start_tick<=2400020000,"bounded four cycle advancement")
+	check(candidate.sim.get_awakening_energy()["hibernate"],"batch does not restart circuits")
+	if not check(not batch.is_empty() and candidate.sim.load_json(start),"restore unmodified initial checkpoint for equivalence"):
+		candidate.queue_free()
+		return false
+	for i in range(4):
+		panel.recharge_button.pressed.emit()
+	check(candidate.sim.save_json()==batch,"four single cycles and one batch identical native state")
+	var invalid_before: String=candidate.sim.save_json()
+	panel.wait_for_recharge(99)
+	check(candidate.sim.save_json()==invalid_before,"unbounded wait refused")
+	for i in range(24):
+		if candidate.sim.get_energy_capacity_j()-candidate.sim.get_stored_energy_j()<=7400.0:
+			break
+		panel.recharge_button.pressed.emit()
+	var near_full_tick: int=candidate.sim.get_tick()
+	panel.recharge_batch_button.pressed.emit()
+	check(candidate.sim.get_stored_energy_j()==candidate.sim.get_energy_capacity_j(),"batch stops at full reserve")
+	check(candidate.sim.get_tick()-near_full_tick<=600020000,"full reserve stops remaining cycles")
+	panel.refresh()
+	check(panel.recharge_button.disabled and panel.recharge_batch_button.disabled,"full reserve disables waits")
+	var full: String=candidate.sim.save_json()
+	panel.recharge_batch_button.pressed.emit()
+	check(candidate.sim.save_json()==full,"full reserve request no-op")
+	candidate.queue_free()
+	return failures==0
+
 func run() -> void:
+	if not verify_recharge_batch():
+		finish()
+		return
 	eye=Scene.instantiate()
 	eye.running=false
 	get_root().add_child(eye)
@@ -161,7 +236,10 @@ func run() -> void:
 		if eye.sim.get_stored_energy_j()>=100000:
 			break
 		var tick_before: int=eye.sim.get_tick()
-		r.recharge_button.pressed.emit()
+		if not wait_cycle():
+			check(false,"initial recharge refused")
+			finish()
+			return
 		if not check(eye.sim.get_tick()-tick_before>=599980000,"explicit wait advances native time"):
 			finish()
 			return
@@ -176,7 +254,8 @@ func run() -> void:
 	r.refresh()
 	var powered_tick: int=eye.sim.get_tick()
 	r.recharge_button.pressed.emit()
-	check(r.recharge_button.disabled and eye.sim.get_tick()==powered_tick,"powered wait refused")
+	r.recharge_batch_button.pressed.emit()
+	check(r.recharge_button.disabled and r.recharge_batch_button.disabled and eye.sim.get_tick()==powered_tick,"powered waits refused")
 	var lot:="awakening-lot-02"
 	if not check(select_lot(lot),"select physically acquired second lot"):
 		finish()
@@ -202,6 +281,7 @@ func run() -> void:
 	check(eye.sim.get_stored_energy_j()>0,"survived actual processing energy")
 	var saved: String=eye.sim.save_json()
 	check(not saved.is_empty() and eye.sim.load_json(saved) and eye.sim.save_json()==saved,"final native checkpoint")
+	milestone("metrology")
 	print("OPENING_COLLECTOR_PEAK_W=",p["collector_peak_w"]," RESERVE_J=",eye.sim.get_stored_energy_j()," TICK=",eye.sim.get_tick())
 	# Continue the same native history, with no checkpoint edits.
 	if not recharge():
@@ -258,6 +338,7 @@ func run() -> void:
 	check(eye.sim.get_awakening_energy()["collector_peak_w"]==p["collector_peak_w"],"collector survives instrument research")
 	var final: String=eye.sim.save_json()
 	check(not final.is_empty() and eye.sim.load_json(final) and eye.sim.save_json()==final,"combined installed state roundtrip")
+	milestone("battery")
 	print("CAMPAIGN_METROLOGY_PASS reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	if not battery_campaign() or not mobility_campaign():
 		finish()
@@ -328,6 +409,7 @@ func mobility_campaign() -> bool:
 	check(eye.sim.get_position()[0]==moved[0],"translated position persists")
 	r.refresh()
 	check(r.action.disabled,"survey resource cannot be recovered twice")
+	milestone("complete")
 	print("CAMPAIGN_MOBILITY_PASS displacement_m=",distance," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0
 
@@ -448,6 +530,7 @@ func battery_campaign() -> bool:
 	check(receipts==9,"nine unique physical receipts")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"combined battery state roundtrip")
+	milestone("mobility")
 	print("CAMPAIGN_BATTERY_PASS capacity_added_j=",cell["module_capacity_j"]," module_mass_kg=",cell["module_mass_kg"]," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0
 
@@ -460,7 +543,8 @@ func recharge() -> bool:
 			break
 		if not check(not r.recharge_button.disabled,"idle recharge available"):
 			return false
-		r.recharge_button.pressed.emit()
+		if not wait_cycle():
+			return check(false,"native recharge refused")
 	if not check(eye.sim.get_stored_energy_j()>=110000,"earned sufficient processing reserve"):
 		return false
 	t.show_module("Power")
