@@ -406,6 +406,44 @@ func run() -> void:
 	check(t.research_journal.text.contains("cast blank banked"), "manufacturing journal visible")
 	var cast_save: String = eye.sim.save_json()
 	check(not cast_save.is_empty() and eye.sim.load_json(cast_save) and eye.sim.save_json() == cast_save, "manufacturing persists without replay")
+	# Restore the pre-casting state in the test harness only; exercise the
+	# mutually exclusive alternative transformation on the very same feed.
+	check(eye.sim.load_json(observer_baseline) and twin.load_json(observer_baseline), "refinement comparison baseline")
+	t.refresh()
+	check(not eye.sim.run_research_question("cast-source","refine")["accepted"], "refinement requires fixture")
+	t.crusher_seat.pressed.emit()
+	t.pick_question(find_question(t,"refine"))
+	check(not t.research_run.disabled, "refinement enabled by melt evidence")
+	t.research_run.pressed.emit()
+	check(twin.seat_campaign_crusher("cast-source") and twin.run_research_question("cast-source","refine")["accepted"], "unattended refinement starts")
+	eye._refresh()
+	t.show_module("Observe")
+	check(view.screen.visible and not view.residue.visible, "no rejected material from heating alone")
+	var separating := false
+	for i in range(300):
+		if eye.sim.get_phase_cycle().is_empty():
+			break
+		check(eye.sim.advance_ticks(500000) and twin.advance_ticks(500000), "matching refinement steps")
+		t.refresh_process_view()
+		if view.display_state.get("state") == "separating" and view.display_state.get("separated_mass_kg",0.0) > 0.0:
+			separating = true
+			break
+	check(separating and view.residue.visible and view.liquid.visible, "live separated material visualization")
+	check(view.display_state == eye.sim.get_phase_cycle(), "view reflects native separation telemetry")
+	check(eye.sim.get_inventory_kg("cast-source") == 0.31 and eye.sim.get_inventory_kg("campaign-refined:cast-source") == 0, "provisional separation not banked before cooldown")
+	t.menu.hide()
+	check(eye.sim.advance_ticks(300000000) and twin.advance_ticks(300000000), "refinement completes unattended")
+	t.menu.show()
+	t.show_module("Research")
+	t.refresh()
+	var product: float = eye.sim.get_inventory_kg("campaign-refined:cast-source")
+	var rejected: float = eye.sim.get_inventory_kg("campaign-residue:cast-source")
+	check(product > 0 and rejected > 0 and absf(product+rejected-0.31)<1e-12 and eye.sim.get_inventory_kg("cast-source")==0, "both output fractions conserve feed mass")
+	check(product == twin.get_inventory_kg("campaign-refined:cast-source") and rejected == twin.get_inventory_kg("campaign-residue:cast-source"), "observation does not alter refinement outputs")
+	check(eye.sim.get_stored_energy_j() == twin.get_stored_energy_j(), "observation does not alter refinement energy")
+	check(t.research_journal.text.contains("refined and residue fractions banked") and t.research_journal.text.contains("target constituent"), "purity and journal readback")
+	var refinement_save: String = eye.sim.save_json()
+	check(not refinement_save.is_empty() and eye.sim.load_json(refinement_save) and eye.sim.save_json()==refinement_save, "persistent refinement roundtrip")
 	eye.queue_free()
 	print("RESEARCH_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)

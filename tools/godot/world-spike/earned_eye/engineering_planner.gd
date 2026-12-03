@@ -65,7 +65,7 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		question_id = "cast_blank"
 		title = "Manufacture a primitive cast blank"
 		why = "%s melted and resolidified in a completed experiment. Casting is now possible; it consumes the intact sample and prevents further intact-sample tests." % lot
-		requirements = "Sealed zero-load logical mold, computation, thermal power and stored energy. Purity and engineering suitability remain unknown."
+		requirements = "Sealed zero-load logical mold, computation, thermal power and stored energy. Purity and engineering suitability remain unknown. Alternatively, choose Separate and refine material in Research to investigate binary separation instead of casting this lot."
 	elif record.has("optical_observation"):
 		question_id = "crush"
 		title = "Investigate mechanical processing"

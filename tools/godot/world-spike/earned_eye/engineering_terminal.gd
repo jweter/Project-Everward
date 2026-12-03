@@ -381,6 +381,9 @@ func refresh_research() -> void:
 				entries_text.append("Thermal pulse: %.3f K -> %.3f K | rise %.3f K; melting point and phase transitions unknown." % [record["initial_temperature_k"],record["initial_temperature_k"]+record["temperature_rise_k"],record["temperature_rise_k"]])
 			if record.has("phase_melted"):
 				entries_text.append("Phase cycle: %s | peak %.2f K | %.1f J | cooled to baseline; recipe unknown." % ["melted and resolidified" if record["phase_melted"] else "no melting observed",record["phase_peak_k"],record["phase_input_j"]])
+			if record.has("refined_lot"):
+				entries_text.append("Refinement: %s | %.6f kg retained | %.2f%% -> %.2f%% target constituent | %.2f%% recovery" % [record["refined_lot"],record["refined_mass_kg"],100.0*record["feed_purity"],100.0*record["refined_purity"],100.0*record["target_recovery"]])
+				entries_text.append("Rejected: %s | %.6f kg banked | %.1f J total; modeled anonymous constituents, not chemical identification." % [record["residue_lot"],record["residue_mass_kg"],record["refinement_energy_j"]])
 			if record.has("cast_lot"):
 				entries_text.append("Manufactured output: %s | %.3f kg banked | %.1f J; purity unknown." % [record["cast_lot"],record["cast_mass_kg"],record["cast_energy_j"]])
 			entries_text.append("Composition, hardness and untested thermal properties: unknown.")

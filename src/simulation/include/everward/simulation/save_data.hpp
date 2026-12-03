@@ -1,6 +1,7 @@
 #pragma once
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
+#include "everward/simulation/refinement_research.hpp"
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -105,6 +106,7 @@ struct SpecimenProvenance {
     std::optional<int> thermal_rise_millikelvin;
     std::optional<PhaseEvidence> phase_evidence;
     std::optional<PhaseEvidence> cast_evidence;
+    std::optional<RefinementEvidence> refinement_evidence;
 };
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
@@ -1028,6 +1030,18 @@ namespace detail {
                 v.set("input_j",JsonValue(c.input_j));
                 e.set("cast_v1",std::move(v));
             }
+            if (r.refinement_evidence) {
+                const auto& ref = *r.refinement_evidence;
+                JsonValue v = JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(ref.cycle.start_tick));
+                v.set("end_tick",detail::int64_to_json(ref.cycle.end_tick));
+                v.set("heat_j",JsonValue(ref.cycle.input_j));
+                v.set("separation_j",JsonValue(ref.separation_input_j));
+                v.set("feed_target_kg",JsonValue(ref.balance.feed_target_kg));
+                v.set("retained_target_kg",JsonValue(ref.balance.retained_target_kg));
+                v.set("retained_impurity_kg",JsonValue(ref.balance.retained_impurity_kg));
+                e.set("refinement_v1",std::move(v));
+            }
             receipts.push_back(std::move(e));
         }
         object.set("specimen_provenance", std::move(receipts));
@@ -1225,7 +1239,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:")) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || refinement_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1243,6 +1257,34 @@ namespace detail {
                 for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after cast start");
                 if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after cast start");
                 r.cast_evidence = c;
+            }
+            if (const auto* v = e.find("refinement_v1")) {
+                const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
+                const auto balance = campaign_refinement_plan(r.source_body_id,r.collected_mass_kg);
+                PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
+                    detail::int64_from_json(v->require("end_tick")),true,plan.peak_k(),v->require("heat_j").as_double()};
+                const auto work = v->require("separation_j").as_double();
+                const auto& inv = data.probe.material_inventory_kg;
+                const auto retained = inv.find(campaign_refined_lot(r.lot_id));
+                const auto residue = inv.find(campaign_residue_lot(r.lot_id));
+                const auto raw = inv.find(r.lot_id);
+                if (!balance.valid() || !r.phase_evidence || !r.phase_evidence->melted || r.cast_evidence ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured) ||
+                    c.start_tick < r.phase_evidence->end_tick || c.end_tick <= c.start_tick ||
+                    !std::isfinite(c.input_j) || std::abs(c.input_j-plan.target_j()) > 1e-6 ||
+                    !std::isfinite(work) || std::abs(work-balance.separation_j()) > 1e-6 ||
+                    v->require("feed_target_kg").as_double() != balance.feed_target_kg ||
+                    v->require("retained_target_kg").as_double() != balance.retained_target_kg ||
+                    v->require("retained_impurity_kg").as_double() != balance.retained_impurity_kg ||
+                    static_cast<double>(c.end_tick-c.start_tick)/SimulationClock::TicksPerSecond + 0.1 <
+                        (plan.target_j()+balance.separation_j())/phase_process_power_w + plan.target_j()/phase_rejection_w ||
+                    (raw != inv.end() && raw->second != 0.0) ||
+                    retained == inv.end() || retained->second != balance.retained_kg() ||
+                    residue == inv.end() || residue->second != balance.reject_kg())
+                    throw std::runtime_error("invalid refinement provenance or inventory");
+                for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after refinement start");
+                if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after refinement start");
+                r.refinement_evidence = RefinementEvidence{c,work,balance};
             }
             r.arm = static_cast<int>(arm);
             for (const auto& b : data.static_bodies)
@@ -1266,10 +1308,17 @@ namespace detail {
             if (r.cast_evidence && campaign_cast_lot(r.lot_id) == lot) known = true;
         if (!known) throw std::runtime_error("cast inventory without provenance");
     }
+    for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
+        if (!refinement_reserved(lot)) continue;
+        bool known = false;
+        for (const auto& r : data.specimen_provenance)
+            if (r.refinement_evidence && (campaign_refined_lot(r.lot_id) == lot || campaign_residue_lot(r.lot_id) == lot)) known = true;
+        if (!known) throw std::runtime_error("refinement inventory without provenance");
+    }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:")) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:")) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1364,6 +1413,7 @@ namespace detail {
                 throw std::runtime_error("future specimen receipt or observation");
             if (r.electrical_tick && *r.electrical_tick > save.simulation_tick) throw std::runtime_error("future electrical evidence");
             if (r.thermal_tick && *r.thermal_tick > save.simulation_tick) throw std::runtime_error("future thermal evidence");
+            if (r.refinement_evidence && r.refinement_evidence->cycle.end_tick > save.simulation_tick) throw std::runtime_error("future refinement evidence");
             if (r.cast_evidence && r.cast_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future cast evidence");
             if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");
             for (const auto& t : r.crush_trials)

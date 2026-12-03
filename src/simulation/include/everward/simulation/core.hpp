@@ -446,11 +446,19 @@ public:
     // material_id(s) were depleted and how many kilograms came from each, so
     // callers such as Fix_It can report which stored material a repair
     // actually drew from instead of only the aggregate kilogram figure.
-    std::map<std::string, double> consume_stored_material_kg(double kilograms) {
+    using MaterialEligibility = bool (*)(const std::string&);
+    [[nodiscard]] double eligible_material_kg(MaterialEligibility eligible = nullptr) const {
+        if (!eligible) return probe_.storage_used_kg;
+        double total = 0;
+        for (const auto& [id,kg] : probe_.material_inventory_kg)
+            if (eligible(id)) total += kg;
+        return total;
+    }
+    std::map<std::string, double> consume_stored_material_kg(double kilograms, MaterialEligibility eligible = nullptr) {
         if (!std::isfinite(kilograms) || kilograms < 0.0) {
             throw std::invalid_argument("material consumption must be finite and non-negative");
         }
-        if (kilograms > probe_.storage_used_kg + 1e-9) {
+        if (kilograms > eligible_material_kg(eligible) + 1e-9) {
             throw std::runtime_error("insufficient stored material");
         }
         probe_.storage_used_kg = std::max(0.0, probe_.storage_used_kg - kilograms);
@@ -458,6 +466,7 @@ public:
         std::map<std::string, double> depleted_kg;
         for (auto it = probe_.material_inventory_kg.begin();
              it != probe_.material_inventory_kg.end() && remaining_to_deplete > 1e-9;) {
+            if (eligible && !eligible(it->first)) { ++it; continue; }
             const double taken = std::min(it->second, remaining_to_deplete);
             if (taken > 0.0) {
                 depleted_kg[it->first] += taken;

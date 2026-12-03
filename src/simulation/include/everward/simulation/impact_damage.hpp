@@ -480,8 +480,11 @@ public:
     void add_stored_material_kg(double kilograms, std::string material_id = "raw_regolith") {
         runtime_.add_stored_material_kg(kilograms, std::move(material_id));
     }
-    std::map<std::string, double> consume_stored_material_kg(double kilograms) {
-        return runtime_.consume_stored_material_kg(kilograms);
+    [[nodiscard]] double eligible_material_kg(SimulationCore::MaterialEligibility eligible = nullptr) const {
+        return runtime_.eligible_material_kg(eligible);
+    }
+    std::map<std::string, double> consume_stored_material_kg(double kilograms, SimulationCore::MaterialEligibility eligible = nullptr) {
+        return runtime_.consume_stored_material_kg(kilograms,eligible);
     }
     std::map<std::string, double> consume_stored_material_kg(const std::string& material_id, double kilograms) {
         return runtime_.consume_stored_material_kg(material_id, kilograms);

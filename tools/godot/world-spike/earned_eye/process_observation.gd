@@ -9,6 +9,8 @@ var liquid: MeshInstance3D
 var blank: MeshInstance3D
 var round_mold: MeshInstance3D
 var cast_mold: Node3D
+var residue_tray: MeshInstance3D
+var residue: MeshInstance3D
 var display_state: Dictionary = {}
 
 func mount() -> void:
@@ -115,6 +117,8 @@ func _build_fixture() -> void:
 	pool.height = 0.20
 	liquid = part(stage,pool,Vector3(0,0.48,0),melt)
 	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),sample)
+	residue_tray = box(stage,Vector3(0.94,0.16,0.55),Vector3(0.60,0.12,0.68),steel)
+	residue = box(stage,Vector3(0.94,0.29,0.55),Vector3(0.48,0.14,0.54),refractory)
 
 func clear_view(message: String) -> void:
 	display_state = {}
@@ -126,6 +130,8 @@ func clear_view(message: String) -> void:
 	blank.hide()
 	round_mold.hide()
 	cast_mold.hide()
+	residue_tray.hide()
+	residue.hide()
 
 func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	if not enabled:
@@ -135,7 +141,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 		clear_view("Optical feed offline. Research diagnostics remain available.")
 		return
 	if telemetry.is_empty():
-		clear_view("No active thermal or casting process. Completed results are in Research.")
+		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
 	# progress. Reject malformed data instead of synthesizing a sample state.
@@ -150,11 +156,31 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	var temperature := float(telemetry["temperature_k"])
 	var joules := float(telemetry["input_j"])
 	var lot := String(telemetry.get("lot",""))
-	if f < 0.0 or f > 1.0 or temperature <= 0.0 or joules < 0.0 or lot.is_empty() or state not in ["heating","cooling","aborted cooldown"] or operation not in ["phase research","cast blank"]:
+	if f < 0.0 or f > 1.0 or temperature <= 0.0 or joules < 0.0 or lot.is_empty() or state not in ["heating","cooling","aborted cooldown","separating"] or operation not in ["phase research","cast blank","refinement"]:
 		clear_view("Native process telemetry invalid.")
 		return
+	var refining := operation == "refinement"
+	var separated := 0.0
+	var feed_mass := 1.0
+	var separation_progress := 0.0
+	if refining:
+		for key in ["separated_mass_kg","feed_mass_kg","separation_fraction"]:
+			var value: Variant = telemetry.get(key)
+			if not (value is float or value is int) or not is_finite(float(value)):
+				clear_view("Native separation telemetry unavailable.")
+				return
+		separated = float(telemetry["separated_mass_kg"])
+		feed_mass = float(telemetry["feed_mass_kg"])
+		separation_progress = float(telemetry["separation_fraction"])
+		if feed_mass <= 0.0 or separated < 0.0 or separated >= feed_mass or separation_progress < 0.0 or separation_progress > 1.0:
+			clear_view("Native separation telemetry invalid.")
+			return
 	display_state = telemetry.duplicate()
 	var casting := operation == "cast blank"
+	residue_tray.visible = refining
+	residue.visible = refining and separated > 0.0 and state != "aborted cooldown"
+	residue.scale.y = maxf(0.001,separated/feed_mass)
+	residue.position.y = 0.22+0.07*residue.scale.y
 	round_mold.visible = not casting
 	cast_mold.visible = casting
 	# No incandescent glow: the modeled temperature limit is far below visible
@@ -168,8 +194,11 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	solid.position.y = 0.44 + 0.26*residual
 	blank.scale.y = maxf(0.001,1.0-f)
 	blank.position.y = 0.44 + 0.11*(1.0-f)
-	liquid.scale.y = maxf(0.001,f)
-	liquid.position.y = 0.44+0.10*f
+	var retained_fraction := 1.0-separated/feed_mass if state != "aborted cooldown" else 1.0
+	liquid.scale.y = maxf(0.001,f*retained_fraction)
+	liquid.position.y = 0.44+0.10*f*retained_fraction
 	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [lot,operation,state,temperature,100.0*f,joules]
+	if refining:
+		status.text += "\nSeparation work %.1f%% | %.3f kg in reject compartment (provisional until cooldown)" % [100.0*separation_progress,separated]
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
