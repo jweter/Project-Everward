@@ -4,6 +4,8 @@
 #include "everward/simulation/refinement_research.hpp"
 #include "everward/simulation/tray_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
+#include "everward/simulation/electrochemical_cell.hpp"
+#include <set>
 
 // Deterministic, versioned save/load for the engine-independent simulation
 // state, per docs/SAVE_FORMAT.md. This is a first-prototype slice: it
@@ -191,6 +193,8 @@ struct ProbeSaveData {
     std::vector<WorldDepositSaveData> world_deposits{};
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
+    // Additive Genesis III/7 records. Absent on legacy campaign saves.
+    std::vector<ExperimentalCell> experimental_cells{};
     // ManipulatorRig is not composed inside DamageAwareProbeRuntime (see
     // manipulator.hpp's header comment), so it is captured/restored here as
     // plain arm state rather than as a whole ManipulatorRig -- the rig's
@@ -1105,6 +1109,31 @@ namespace detail {
         }
         object.set("specimen_provenance", std::move(receipts));
     }
+    if (!data.experimental_cells.empty()) {
+        JsonValue cells = JsonValue::make_array();
+        for (const auto& c : data.experimental_cells) {
+            JsonValue e = JsonValue::make_object();
+            e.set("version",JsonValue(1.0));
+            e.set("lot",JsonValue(c.lot_id));
+            JsonValue roles = JsonValue::make_array();
+            for (const auto& name : c.role_lots) roles.push_back(JsonValue(name));
+            e.set("roles",std::move(roles));
+            e.set("assembled_tick",detail::int64_to_json(c.assembled_tick));
+            e.set("measured_tick",detail::int64_to_json(c.measured_tick));
+            e.set("last_tick",detail::int64_to_json(c.last_tick));
+            e.set("cycles",JsonValue(static_cast<double>(c.cycles)));
+            e.set("charged",JsonValue(c.charged));
+            e.set("thermal_tested",JsonValue(c.thermal_tested));
+            e.set("ocv_v",JsonValue(c.open_circuit_v));
+            e.set("internal_ohm",JsonValue(c.internal_resistance_ohm));
+            e.set("buffered_j",JsonValue(c.buffered_energy_j));
+            e.set("charge_input_j",JsonValue(c.cumulative_charge_input_j));
+            e.set("load_output_j",JsonValue(c.cumulative_load_output_j));
+            e.set("peak_k",JsonValue(c.max_temperature_k));
+            cells.push_back(std::move(e));
+        }
+        object.set("experimental_cells_v1",std::move(cells));
+    }
     object.set("port_manipulator_arm", detail::manipulator_arm_state_to_json(data.port_manipulator_arm));
     object.set(
         "starboard_manipulator_arm",
@@ -1317,7 +1346,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || r.lot_id.starts_with("campaign-cell:") || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1434,6 +1463,77 @@ namespace detail {
             if (r.mechanical_model_version && lots.contains(campaign_fragment_lot(r.lot_id)))
                 throw std::runtime_error("fragment lot collides with specimen");
     }
+    if (const auto* entries = value.find("experimental_cells_v1")) {
+        std::set<std::string> cell_ids, used_roles;
+        auto inventory = [&](const std::string& key)->double {
+            const auto it=data.probe.material_inventory_kg.find(key);
+            return it==data.probe.material_inventory_kg.end()?0.0:it->second;
+        };
+        for (const auto& e : entries->as_array()) {
+            ExperimentalCell c;
+            if (e.require("version").as_double()!=1.0)
+                throw std::runtime_error("unsupported experimental cell version");
+            c.lot_id=e.require("lot").as_string();
+            const auto& roles=e.require("roles").as_array();
+            if (roles.size()!=4) throw std::runtime_error("experimental cell requires four lots");
+            std::array<std::string,4> sources;
+            for (std::size_t i=0;i<4;++i) {
+                c.role_lots[i]=roles[i].as_string();
+                if (!used_roles.insert(c.role_lots[i]).second)
+                    throw std::runtime_error("experimental cell duplicates a specimen role");
+                const auto it=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),
+                    [&](const auto& r){return r.lot_id==c.role_lots[i];});
+                if (it==data.specimen_provenance.end() || !it->bias_pulse ||
+                    it->phase_evidence || it->cast_evidence || it->refinement_evidence ||
+                    !it->crush_trials.empty() && it->crush_trials.back().fractured ||
+                    it->collected_mass_kg < cell_component_mass_kg ||
+                    std::abs(inventory(c.role_lots[i])-(it->collected_mass_kg-cell_component_mass_kg))>1e-7)
+                    throw std::runtime_error("cell role lacks retained measured physical material");
+                sources[i]=it->source_body_id;
+            }
+            if (c.lot_id != campaign_cell_lot(c.role_lots[0]) || !cell_ids.insert(c.lot_id).second ||
+                std::abs(inventory(c.lot_id)-4.0*cell_component_mass_kg)>1e-8)
+                throw std::runtime_error("experimental cell material ledger inconsistent");
+            c.assembled_tick=detail::int64_from_json(e.require("assembled_tick"));
+            c.measured_tick=detail::int64_from_json(e.require("measured_tick"));
+            c.last_tick=detail::int64_from_json(e.require("last_tick"));
+            const auto n=e.require("cycles").as_double();
+            if (n!=0.0 && n!=1.0 && n!=2.0) throw std::runtime_error("invalid cell cycle count");
+            c.cycles=static_cast<int>(n);
+            c.charged=e.require("charged").as_bool();
+            c.thermal_tested=e.require("thermal_tested").as_bool();
+            c.open_circuit_v=e.require("ocv_v").as_double();
+            c.internal_resistance_ohm=e.require("internal_ohm").as_double();
+            c.buffered_energy_j=e.require("buffered_j").as_double();
+            c.cumulative_charge_input_j=e.require("charge_input_j").as_double();
+            c.cumulative_load_output_j=e.require("load_output_j").as_double();
+            c.max_temperature_k=e.require("peak_k").as_double();
+            const auto response=cell_response_v1(sources);
+            std::int64_t last_pulse=0;
+            for (const auto& role:c.role_lots)
+                for (const auto& r:data.specimen_provenance)
+                    if (role==r.lot_id) last_pulse=std::max(last_pulse,r.bias_pulse->tick);
+            const bool measured=c.measured_tick!=0;
+            if (c.assembled_tick < last_pulse || c.last_tick < c.assembled_tick ||
+                c.measured_tick < 0 || (measured && c.measured_tick < c.assembled_tick) ||
+                c.last_tick < c.measured_tick || (c.cycles>0 || c.charged || c.thermal_tested) && !measured ||
+                c.charged && c.cycles>=2 || c.thermal_tested && (c.cycles!=2 || c.charged) ||
+                c.open_circuit_v!=(measured?response.open_circuit_v:0.0) ||
+                c.internal_resistance_ohm!=(measured?response.internal_resistance_ohm:0.0) ||
+                c.buffered_energy_j!=(c.charged?response.retained_charge_j:0.0) ||
+                c.cumulative_charge_input_j!=cell_charge_input_j*(c.cycles+(c.charged?1:0)) ||
+                c.cumulative_load_output_j!=response.discharge_to_sink_j*c.cycles ||
+                c.max_temperature_k!=(c.thermal_tested?response.max_temperature_k:0.0))
+                throw std::runtime_error("invalid electrochemical cell evidence");
+            data.experimental_cells.push_back(c);
+        }
+    }
+    for (const auto& [lot,mass] : data.probe.material_inventory_kg)
+        if (lot.starts_with("campaign-cell:")) {
+            const bool known=std::any_of(data.experimental_cells.begin(),data.experimental_cells.end(),
+                [&](const auto& c){return c.lot_id==lot;});
+            if (!known) throw std::runtime_error("orphan electrochemical cell inventory");
+        }
     for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
         if (!lot.starts_with("campaign-cast:")) continue;
         bool known = false;
@@ -1574,6 +1674,9 @@ namespace detail {
             for (const auto& t : r.crush_trials)
                 if (t.tick > save.simulation_tick) throw std::runtime_error("future crush evidence");
         }
+        for (const auto& c:probe.experimental_cells)
+            if (c.last_tick>save.simulation_tick || c.assembled_tick>save.simulation_tick)
+                throw std::runtime_error("future electrochemical cell evidence");
         save.probes.push_back(std::move(probe));
     }
 

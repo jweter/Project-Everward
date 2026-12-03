@@ -1,10 +1,12 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
+const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe"]
 var process_view: VBoxContainer
 var host: Node
 var research_body: VBoxContainer
+var cell_lab: VBoxContainer
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
@@ -188,6 +190,9 @@ func mount(eye: Node) -> void:
 	research_run.disabled = true
 	research_run.pressed.connect(run_research)
 	research_right.add_child(research_run)
+	cell_lab = CellLabPanel.new()
+	research_body.add_child(cell_lab)
+	cell_lab.mount(host)
 	research_body.hide()
 	process_view = ProcessObservation.new()
 	process_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -237,6 +242,8 @@ func snapshot() -> Dictionary:
 				entry["questions"] = host.sim.get_research_questions(entry["lot"])
 				records.append(entry)
 			s["campaign_research"] = records
+		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
+			s["experimental_cells"] = host.sim.get_test_cells()
 	return s
 
 func number_text(value: Variant, scale: float, unit: String) -> String:
@@ -303,6 +310,8 @@ func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")
 
 func refresh_research() -> void:
+	if cell_lab != null:
+		cell_lab.refresh()
 	sample_picker.clear()
 	question_picker.clear()
 	research_rows.clear()

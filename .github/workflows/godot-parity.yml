@@ -118,5 +118,11 @@ jobs:
       - name: Verify specimen commands through Godot
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/specimen_native_smoke.gd"
 
+      - name: Verify earned experimental cells through native simulation and Godot
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/experimental_cell_native_smoke.cpp -o experimental_cell_native_smoke
+          ./experimental_cell_native_smoke
+          ./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/experimental_cell_native_smoke.gd
+
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
