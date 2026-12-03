@@ -201,7 +201,130 @@ func run() -> void:
 	var final: String=eye.sim.save_json()
 	check(not final.is_empty() and eye.sim.load_json(final) and eye.sim.save_json()==final,"combined installed state roundtrip")
 	print("CAMPAIGN_METROLOGY_PASS reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
+	if not battery_campaign():
+		finish()
+		return
 	finish()
+
+func choose(picker: OptionButton, value: String) -> bool:
+	for i in range(picker.item_count):
+		if picker.get_item_text(i)==value:
+			picker.select(i)
+			picker.item_selected.emit(i)
+			return true
+	return check(false,"picker missing "+value)
+
+func inspect_lot(lot: String) -> bool:
+	t.show_module("Recovery")
+	if eye.sim.get_arm_state(0)["tool_attached"]:
+		r.tool_button.pressed.emit()
+	if not check(select_lot(lot),"select physical lot "+lot):
+		return false
+	t.research_stage.pressed.emit()
+	return experiment("inspect",false)
+
+func fit_fixture() -> bool:
+	t.show_module("Recovery")
+	if not eye.sim.get_arm_state(0)["tool_attached"]:
+		r.tool_button.pressed.emit()
+	return check(eye.sim.get_arm_state(0)["tool_attached"],"processing tool fitted")
+
+func battery_campaign() -> bool:
+	if not recharge():
+		return false
+	for index in range(4,9):
+		if not acquire(index):
+			return false
+	var roles: Array[String]=["awakening-lot-05","awakening-lot-06","awakening-lot-07","awakening-lot-08"]
+	for lot in roles:
+		if not inspect_lot(lot) or not fit_fixture():
+			return false
+		for id in ["electrical","thermal","bias_pulse"]:
+			if not experiment(id):
+				return false
+		check(eye.sim.get_inventory_kg(lot)==0.04,"untreated screened role mass "+lot)
+	t.show_module("Research")
+	t.refresh()
+	var lab: VBoxContainer=t.cell_lab
+	for i in range(4):
+		if not choose(lab.role_pickers[i],roles[i]):
+			return false
+	if not check(not lab.assembly_button.disabled,"four distinct screened physical roles"):
+		return false
+	var reserve: float=eye.sim.get_stored_energy_j()
+	lab.assembly_button.pressed.emit()
+	var cell_id: String="campaign-cell:"+roles[0]
+	if not check(eye.sim.get_inventory_kg(cell_id)==0.08 and eye.sim.get_stored_energy_j()==reserve-80.0,"sealed cell conserves mass and assembly energy"):
+		return false
+	for lot in roles:
+		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
+	for step in ["measure","charge","discharge","charge","discharge","thermal"]:
+		eye.step(0.05)
+		t.show_module("Research")
+		lab.refresh()
+		if not choose(lab.step_picker,step) or not check(not lab.run_button.disabled and lab.step_picker.get_item_text(lab.step_picker.selected)==step,"cell experiment ready "+step):
+			return false
+		reserve=eye.sim.get_stored_energy_j()
+		lab.run_button.pressed.emit()
+		if step=="charge":
+			check(eye.sim.get_stored_energy_j()==reserve-200.0,"charge costs real bus energy")
+		elif step=="discharge":
+			check(eye.sim.get_stored_energy_j()==reserve,"isolated discharge cannot charge bus")
+	var cell: Dictionary=eye.sim.get_test_cells()[0]
+	if not check(cell["qualified_candidate"] and cell["cycles"]==2 and not cell["charged"],"qualified discharged prototype cell"):
+		return false
+	for lot in ["awakening-lot-03","awakening-lot-09"]:
+		if not recharge() or not inspect_lot(lot) or not fit_fixture():
+			return false
+		for id in ["thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical"]:
+			if id in ["melt","refine"] and not recharge():
+				return false
+			if not experiment(id):
+				return false
+	eye.step(0.05)
+	t.show_module("Research")
+	t.refresh()
+	var conductor: String="campaign-electrical:awakening-lot-09"
+	var insulator: String="campaign-electrical:awakening-lot-03"
+	if not choose(lab.conductor_picker,conductor) or not choose(lab.insulator_picker,insulator):
+		return false
+	if not check(not lab.pack_button.disabled,"qualified parts and cell available: "+lab.status_text.text):
+		return false
+	var mass: float=0.08+eye.sim.get_inventory_kg(conductor)+eye.sim.get_inventory_kg(insulator)
+	var capacity: float=eye.sim.get_energy_capacity_j()
+	reserve=eye.sim.get_stored_energy_j()
+	lab.pack_button.pressed.emit()
+	cell=eye.sim.get_test_cells()[0]
+	if not check(cell["module_manufactured"] and not cell["module_installed"],"manufactured module banked"):
+		return false
+	check(eye.sim.get_inventory_kg(cell["module_lot"])==mass and eye.sim.get_inventory_kg(conductor)==0.0 and eye.sim.get_inventory_kg(insulator)==0.0 and eye.sim.get_inventory_kg(cell_id)==0.0,"module mass and exclusive lineage")
+	check(eye.sim.get_energy_capacity_j()==capacity and eye.sim.get_stored_energy_j()==reserve-150.0,"packaging no capacity or charge credit")
+	t.refresh()
+	check(not eye.installed_hardware.parts["battery"].visible,"banked module not mounted")
+	eye.step(0.05)
+	t.show_module("Research")
+	lab.refresh()
+	if not choose(lab.step_picker,"install_battery") or not check(not lab.run_button.disabled,"installation ready"):
+		return false
+	reserve=eye.sim.get_stored_energy_j()
+	lab.run_button.pressed.emit()
+	t.refresh()
+	cell=eye.sim.get_test_cells()[0]
+	check(cell["module_installed"] and eye.sim.get_inventory_kg(cell["module_lot"])==0.0,"native installation consumes banked module")
+	check(eye.sim.get_energy_capacity_j()==capacity+cell["module_capacity_j"] and eye.sim.get_stored_energy_j()==reserve-50.0,"empty capacity increase only")
+	check(eye.installed_hardware.parts["battery"].visible and eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["collector"].visible,"three earned components coexist")
+	check(cell["load_output_j"]==258.0 and cell["charge_input_j"]==400.0 and cell["module_capacity_j"]==64.5,"capacity derives from measured discharge and derating")
+	check(not eye.sim.run_cell_step(cell_id,"install_battery"),"duplicate installation refused")
+	var receipts:=0
+	for rec in eye.sim.get_research_knowledge():
+		if rec.get("provenance")=="physical intake receipt":
+			receipts+=1
+			# The registered source mass is verified by each independent native intake.
+	check(receipts==9,"nine unique physical receipts")
+	var checkpoint: String=eye.sim.save_json()
+	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"combined battery state roundtrip")
+	print("CAMPAIGN_BATTERY_PASS capacity_added_j=",cell["module_capacity_j"]," module_mass_kg=",cell["module_mass_kg"]," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
+	return failures==0
 
 func recharge() -> bool:
 	t.show_module("Power")

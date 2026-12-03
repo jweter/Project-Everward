@@ -10,7 +10,12 @@ const SOURCES := [
 	{"id":TARGET,"lot":LOT,"position":TARGET_POSITION,"angles":TARGET_ANGLES,"mass":0.42},
 	{"id":"second-low","lot":"awakening-lot-02","position":[4.391227195517988,-1.25866818744088,-1.5004022108679833],"angles":[40.0,20.0,20.0],"mass":0.31},
 	{"id":"cast-source","lot":"awakening-lot-03","position":[3.29825665678332,-1.25866818744088,1.5534827151323554],"angles":[-20.0,20.0,20.0],"mass":0.42},
-	{"id":"awakening-specimen-29","lot":"awakening-lot-04","position":[4.017697209637329,-1.25866818744088,0.6866674125642974],"angles":[0.0,20.0,20.0],"mass":0.25}
+	{"id":"awakening-specimen-29","lot":"awakening-lot-04","position":[4.017697209637329,-1.25866818744088,0.6866674125642974],"angles":[0.0,20.0,20.0],"mass":0.25},
+	{"id":"cell-body-pos","lot":"awakening-lot-05","position":[2.3257353841510637,-1.2586681874408798,2.1219594975384366],"angles":[-40.0,20.0,20.0],"mass":0.04},
+	{"id":"cell-body-neg","lot":"awakening-lot-06","position":[3.6958951893830738,-1.2586681874408798,1.1515465100761006],"angles":[-10.0,20.0,20.0],"mass":0.04},
+	{"id":"cell-body-ion","lot":"awakening-lot-07","position":[4.2538849260003389,-1.2586681874408798,0.17297053873466772],"angles":[10.0,20.0,20.0],"mass":0.04},
+	{"id":"cell-body-sep-1","lot":"awakening-lot-08","position":[4.4435310700006028,-1.2586681874408798,-0.93743381010536919],"angles":[30.0,20.0,20.0],"mass":0.04},
+	{"id":"awakening-specimen-08","lot":"awakening-lot-09","position":[4.2419594975384367,-1.2586681874408798,-2.0457353841510639],"angles":[50.0,20.0,20.0],"mass":0.25}
 ]
 var selected := 0
 var picker: OptionButton
