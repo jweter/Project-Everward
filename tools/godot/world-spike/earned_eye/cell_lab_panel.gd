@@ -14,6 +14,13 @@ var assembly_button: Button
 var run_button: Button
 var status_text: Label
 var last_result := ""
+var cell_diagram: VBoxContainer
+var diagram_title: Label
+var diagram_roles: Array[Label]=[]
+var diagram_measurement: Label
+var diagram_energy: Label
+var diagram_package: Label
+var diagram_state: Dictionary={}
 
 func mount(host: Node) -> void:
 	eye = host
@@ -76,7 +83,63 @@ func mount(host: Node) -> void:
 	status_text = Label.new()
 	status_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status_text)
+	mount_diagram()
 	refresh()
+
+# A receipt schematic, not a physical camera or a second electrochemical model.
+func mount_diagram() -> void:
+	cell_diagram=VBoxContainer.new()
+	add_child(cell_diagram)
+	diagram_title=Label.new()
+	cell_diagram.add_child(diagram_title)
+	var roles_grid:=GridContainer.new()
+	roles_grid.columns=2
+	cell_diagram.add_child(roles_grid)
+	for i in range(4):
+		var panel:=PanelContainer.new()
+		panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var style:=StyleBoxFlat.new()
+		style.bg_color=[Color(0.22,0.12,0.10),Color(0.10,0.17,0.24),Color(0.13,0.22,0.19),Color(0.21,0.21,0.21)][i]
+		style.content_margin_left=8
+		style.content_margin_right=8
+		style.content_margin_top=5
+		style.content_margin_bottom=5
+		panel.add_theme_stylebox_override("panel",style)
+		roles_grid.add_child(panel)
+		var label:=Label.new()
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		panel.add_child(label)
+		diagram_roles.append(label)
+	diagram_measurement=Label.new()
+	diagram_energy=Label.new()
+	diagram_package=Label.new()
+	for label in [diagram_measurement,diagram_energy,diagram_package]:
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		cell_diagram.add_child(label)
+	show_cell_receipt({})
+
+func show_cell_receipt(record: Dictionary) -> void:
+	diagram_state={}
+	cell_diagram.hide()
+	var roles: Variant=record.get("roles")
+	if not (roles is PackedStringArray) or roles.size()!=4 or String(record.get("lot","")).is_empty():
+		return
+	for role in roles:
+		if role.is_empty():
+			return
+	diagram_state=record.duplicate(true)
+	diagram_title.text="SEALED CELL // NATIVE RECEIPT SCHEMATIC (not physical geometry)"
+	for i in range(4):
+		diagram_roles[i].text="%s\n%s"%[ROLES[i],roles[i]]
+	var measured: bool=record.get("measured_tick",0)>0
+	diagram_measurement.text=("Measured: %.2f V open circuit | %.1f ohm internal resistance"%[record["ocv_v"],record["internal_ohm"]]) if measured else "Electrical characterization: not yet measured"
+	diagram_energy.text="Bus input %.1f J  >  Cell buffer %.1f J  >  Isolated load %.1f J (cumulative input/output; buffer current)\n%d completed cycles | %s | %s"%[record["charge_input_j"],record["buffered_j"],record["load_output_j"],record["cycles"],"charged" if record["charged"] else "not charged","thermal tested" if record["thermal_tested"] else "thermal test pending"]
+	if record.get("thermal_tested",false):
+		diagram_energy.text+=" | %.1f K peak"%record["peak_k"]
+	diagram_package.text="Prototype qualified; packaging not yet recorded" if record.get("qualified_candidate",false) else "Prototype not qualified"
+	if record.get("module_manufactured",false):
+		diagram_package.text="Module %s | %.3f kg | %.2f J derated capacity\nConductor: %s | Insulator: %s"%["INSTALLED" if record.get("module_installed",false) else "BANKED / NOT INSTALLED",record["module_mass_kg"],record["module_capacity_j"],record["conductor_lot"],record["insulator_lot"]]
+	cell_diagram.show()
 
 func _ready_sim() -> bool:
 	return eye != null and eye.sim != null and eye.ready_for_boot and not eye.sim.is_research_bench() and eye.sim.has_method("get_test_cells") and eye.sim.has_method("manufacture_battery")
@@ -130,6 +193,7 @@ func refresh() -> void:
 	assembly_button.disabled = true
 	run_button.disabled = true
 	pack_button.disabled = true
+	show_cell_receipt({})
 	if not _ready_sim():
 		status_text.text = "Campaign experimental cell laboratory unavailable; physical intake and powered instruments required."
 		return
@@ -178,9 +242,7 @@ func refresh() -> void:
 	for c in cells:
 		if c["lot"] != cell_id:
 			continue
-		details = "Cell: %s | %d completed cycles | %.2f V OCV | %.1f ohm internal resistance | %.0f J charging input | %.0f J delivered to isolated load | %.0f J buffered | %.1f K peak" % [c["lot"],c["cycles"],c["ocv_v"],c["internal_ohm"],c["charge_input_j"],c["load_output_j"],c["buffered_j"],c["peak_k"]]
-		details += "\n" + ("Experimental candidate QUALIFIED" if c["qualified_candidate"] else "Candidate NOT QUALIFIED / work incomplete.")
-		if c.get("module_manufactured",false):
-			details += "\nModule: %.3f kg | %.2f J derated capacity | %s" % [c["module_mass_kg"],c["module_capacity_j"],"INSTALLED" if c["module_installed"] else "banked, uninstalled"]
+		show_cell_receipt(c)
+		details = "Selected cell: %s | recorded measurements and material lineage below." % c["lot"]
 		details += "\nNative bus capacity: %.2f J | packaging: %s" % [eye.sim.get_energy_capacity_j(),"ready" if pack_reason.is_empty() else pack_reason]
 	status_text.text = "%s\nAssembly: %s\nNext test: %s\n%s" % [last_result, "ready" if assembly_reason.is_empty() else assembly_reason, "ready" if reason.is_empty() else reason, details]
