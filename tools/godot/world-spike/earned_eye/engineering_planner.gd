@@ -49,7 +49,7 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		question_id = "fragments"
 		title = "Investigate fragment separation"
 		why = "%s fractured at %.0f N under the tested conditions. %.3f kg of fragments remain; investigate separation before choosing a processing method." % [lot, fracture, fragments]
-		requirements = "Separation instrument and method; composition, purity and suitability remain unknown. No recipe or construction permission."
+		requirements = "Install primitive fragment screen from a QC-passed conductor. Complete original fragment lot, deployed port tool, powered optics and CPU; 50 J for modeled classification. Composition, purity and suitability remain unknown."
 		score = 65
 	elif not known_number(intact) or float(intact) <= 0.0:
 		return {}
@@ -121,12 +121,18 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var records: Array=[]
 	var installed: Dictionary={}
+	var screen_installed: Dictionary={}
+	var has_fragments:=false
 	for record in s.get("campaign_research",[]):
 		if record.get("provenance")!="physical intake receipt" or String(record.get("lot","")).is_empty():
 			continue
 		records.append(record)
 		if known_number(record.get("metrology_install_tick")) and record["metrology_install_tick"]>0:
 			installed=record
+		if known_number(record.get("fragment_screen_install_tick")) and record["fragment_screen_install_tick"]>0:
+			screen_installed=record
+		if known_number(record.get("fragment_mass_kg")) and record["fragment_mass_kg"]>0:
+			has_fragments=true
 	records.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return String(a["lot"])<String(b["lot"]))
 	if records.is_empty():
 		return result
@@ -178,7 +184,31 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 		metrology["state"]="EXPERIMENT AVAILABLE" if best["state"]=="ready" else "RESEARCH BLOCKED"
 		metrology["requirements"]+="\nCandidate: "+String(best["lot"])+" | Native gate: "+String(best["reason"])
 	result.append(metrology)
-	for spec in [["burn","Reaction observation fixture","Controlled heating and an appropriate oxidizing environment; reaction observation, containment and calibration are not yet implemented."],["fragments","Fragment separation instrument","A verified separation method for the retained fragment lot is not implemented. Do not infer composition from fracture."],["higher_load","Higher-force mechanical fixture","A stronger verified load path, calibrated force and sample restraint are needed. No executable upgrade recipe."]]:
+	if has_fragments or not screen_installed.is_empty():
+		var screen:=project("instrument:fragments","Primitive fragment screen",67,
+			"Fractured material can be separated into modeled fine and coarse fractions.",
+			"Separate QC-passed conductor, existing zero-load fixture, powered CPU/optics and 200 J. Sorting costs 50 J. Particle size does not establish composition.",
+			"RESEARCH REQUIRED")
+		if not screen_installed.is_empty():
+			screen["state"]="PROTOTYPE INSTALLED"
+			screen["score"]=18
+			screen["why"]="Native installation receipt: "+String(screen_installed["lot"])
+		else:
+			for record in records:
+				if not known_number(record.get("electrical_available_kg")) or record["electrical_available_kg"]<=0:
+					continue
+				if record.get("electrical_kind")!="conductor" or not record.get("electrical_qc_pass",false):
+					continue
+				for q in record.get("questions",[]):
+					if q.get("id")=="install_fragment_screen" and q.get("state") in ["ready","blocked"]:
+						if screen.has("question_id") and (screen["state"]=="EXPERIMENT AVAILABLE" or q["state"]!="ready"):
+							continue
+						screen["lot"]=record["lot"]
+						screen["question_id"]=q["id"]
+						screen["state"]="EXPERIMENT AVAILABLE" if q["state"]=="ready" else "RESEARCH BLOCKED"
+						screen["requirements"]+="\nNative gate: "+String(q["explanation"])
+		result.append(screen)
+	for spec in [["burn","Reaction observation fixture","Controlled heating and an appropriate oxidizing environment; reaction observation, containment and calibration are not yet implemented."],["higher_load","Higher-force mechanical fixture","A stronger verified load path, calibrated force and sample restraint are needed. No executable upgrade recipe."]]:
 		var lots: Array[String]=[]
 		for record in records:
 			for q in record.get("questions",[]):
