@@ -84,13 +84,13 @@ func build(sources: Array) -> void:
 	# native collision geometry; don't use them to claim physical support.
 	for source in sources:
 		var center:=point(source["position"])
-		var shelf:=box_mesh(self,"Shelf_"+source["id"],center+Vector3(-0.14,-RADIUS-0.055,0),Vector3(0.50,0.11,0.25),shelf_mat)
+		var shelf:=box_mesh(self,"Shelf_"+source["id"],center+Vector3(-0.15,-RADIUS-0.03,0),Vector3(0.34,0.06,0.08),shelf_mat)
 		shelves[source["id"]]=shelf
 		# Grounded rock mass behind each shelf, outside the specimen volume.
 		# Never shift the native specimen to make the artwork fit.
 		var top: float=center.y-RADIUS-0.05
 		var height: float=top-floor_surface_y
-		var buttress:=box_mesh(self,"Outcrop_"+source["id"],Vector3(center.x-0.62,floor_surface_y+height*0.5,center.z),Vector3(0.64,height,0.30),rock_mat)
+		var buttress:=box_mesh(self,"Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
 		buttresses[source["id"]]=buttress
 
 	for rock in ROCKS:
