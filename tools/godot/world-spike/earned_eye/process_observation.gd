@@ -18,6 +18,12 @@ var cast_mold: Node3D
 var residue_tray: MeshInstance3D
 var residue: MeshInstance3D
 var display_state: Dictionary = {}
+var process_rig: Node3D
+var cell_rig: Node3D
+var cell_layers: Node3D
+var cell_contacts: Node3D
+var cell_case: Node3D
+var cell_mount: Node3D
 
 func mount() -> void:
 	var title := Label.new()
@@ -99,6 +105,12 @@ func _build_fixture() -> void:
 	var melt := material(Color(0.64,0.66,0.68),0.0,0.25)
 	var copper:=material(Color(0.47,0.29,0.18),0.45,0.48)
 	var dark:=material(Color(0.10,0.12,0.13),0.1,0.7)
+	cell_rig=Node3D.new()
+	stage.add_child(cell_rig)
+	build_cell_rig(steel,dark)
+	process_rig=Node3D.new()
+	stage.add_child(process_rig)
+	stage=process_rig
 	box(stage,Vector3(0,-0.12,0),Vector3(2.8,0.24,2.0),steel)
 	for x in [-1.15,1.15]:
 		box(stage,Vector3(x,0.57,-0.65),Vector3(0.15,1.35,0.18),steel)
@@ -166,7 +178,69 @@ func _build_fixture() -> void:
 	box(metrology_head,Vector3(0,0.85,0),Vector3(0.22,0.14,0.22),refractory)
 	metrology_head.hide()
 
+# Schematic role colors and dimensions, not inferred chemistry or hardware.
+func build_cell_rig(steel: Material, dark: Material) -> void:
+	cell_layers=Node3D.new()
+	cell_rig.add_child(cell_layers)
+	box(cell_layers,Vector3(0,0.10,0),Vector3(1.7,0.20,1.1),steel)
+	var colors: Array[Color]=[Color(0.65,0.30,0.18),Color(0.24,0.43,0.68),Color(0.27,0.57,0.43),Color(0.72,0.72,0.68)]
+	for i in range(4):
+		var role: int=[0,3,2,1][i]
+		box(cell_layers,Vector3(0,0.36+0.22*i,0),Vector3(1.35,0.12,0.84),material(colors[role],0.1,0.65))
+	cell_contacts=Node3D.new()
+	cell_layers.add_child(cell_contacts)
+	var terminal_mat:=material(Color(0.65,0.54,0.28),0.5,0.4)
+	for side in [-1,1]:
+		box(cell_contacts,Vector3(side*0.88,0.24,0),Vector3(0.24,0.22,0.34),terminal_mat)
+		box(cell_contacts,Vector3(side*1.05,0.54,0),Vector3(0.12,0.72,0.13),dark)
+		box(cell_contacts,Vector3(side*0.83,0.85,0),Vector3(0.55,0.12,0.13),terminal_mat)
+	cell_case=Node3D.new()
+	cell_rig.add_child(cell_case)
+	box(cell_case,Vector3(0,0.47,0),Vector3(1.75,0.85,1.16),dark)
+	box(cell_case,Vector3(0,0.92,0),Vector3(1.82,0.12,1.22),steel)
+	for x in [-0.67,0.67]:
+		box(cell_case,Vector3(x,1.04,0),Vector3(0.23,0.14,0.32),terminal_mat)
+		box(cell_case,Vector3(x,0.48,0.59),Vector3(0.10,0.72,0.05),steel)
+	cell_mount=Node3D.new()
+	cell_case.add_child(cell_mount)
+	box(cell_mount,Vector3(0,-0.02,0),Vector3(2.15,0.14,1.44),steel)
+	for x in [-0.98,0.98]:
+		box(cell_mount,Vector3(x,0.11,0),Vector3(0.16,0.20,1.25),steel)
+
+func present_cell(record: Dictionary) -> void:
+	clear_view("Native cell receipt unavailable.")
+	var roles: Variant=record.get("roles")
+	if not (roles is PackedStringArray) or roles.size()!=4 or String(record.get("lot","")).is_empty():
+		return
+	for role in roles:
+		if role.strip_edges().is_empty():
+			return
+	if record.get("assembled_tick",0)<=0 or (record.get("module_installed",false) and not record.get("module_manufactured",false)):
+		return
+	for field in ["buffered_j","charge_input_j","load_output_j"]:
+		var v: Variant=record.get(field)
+		if not (v is float or v is int) or not is_finite(float(v)) or v<0:
+			return
+	display_state=record.duplicate(true)
+	cell_rig.show()
+	var packaged: bool=record.get("module_manufactured",false)
+	var installed: bool=record.get("module_installed",false)
+	cell_layers.visible=not packaged
+	cell_contacts.visible=not packaged and record.get("measured_tick",0)>0
+	cell_case.visible=packaged
+	cell_mount.visible=installed
+	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
+	status.text="%s | %s\nCurrent cell buffer %.1f J | cumulative bus input %.1f J | isolated load %.1f J\nSchematic role colors, bottom to top: positive, separator, electrolyte, negative."%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
+	screen.show()
+	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+
 func clear_view(message: String) -> void:
+	process_rig.hide()
+	cell_rig.hide()
+	cell_layers.hide()
+	cell_contacts.hide()
+	cell_case.hide()
+	cell_mount.hide()
 	display_state = {}
 	screen.hide()
 	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -200,6 +274,7 @@ func present_tray(telemetry: Dictionary) -> void:
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
+	process_rig.show()
 	heater.hide()
 	separation_channel.hide()
 	forming_head.visible=stage in ["tray forming","electrical forming","collector forming"]
@@ -231,12 +306,17 @@ func present_tray(telemetry: Dictionary) -> void:
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
-func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
+func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Dictionary={}) -> void:
+	cell_rig.hide()
+	process_rig.hide()
 	if not enabled:
 		clear_view("Observation closed. Simulation continues independently.")
 		return
 	if not camera_online:
 		clear_view("Optical feed offline. Research diagnostics remain available.")
+		return
+	if telemetry.is_empty() and not cell.is_empty():
+		present_cell(cell)
 		return
 	if telemetry.is_empty():
 		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
@@ -277,6 +357,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 			clear_view("Native separation telemetry invalid.")
 			return
 	display_state = telemetry.duplicate()
+	process_rig.show()
 	metrology_head.hide()
 	var casting := operation == "cast blank"
 	heater.show()
