@@ -28,6 +28,9 @@ var research_journal: Label
 var specimen_summary: Label
 var comparison_picker: OptionButton
 var comparison_summary: Label
+var hypothesis_summary: Label
+var hypothesis_button: Button
+var hypothesis_plan: Dictionary={}
 var comparison_lot:=""
 var comparison_options: PackedStringArray=[]
 var specimen_next: Button
@@ -253,6 +256,14 @@ func mount(eye: Node) -> void:
 	comparison_summary=Label.new()
 	comparison_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(comparison_summary)
+	hypothesis_summary=Label.new()
+	hypothesis_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(hypothesis_summary)
+	hypothesis_button=Button.new()
+	hypothesis_button.text="Select discriminating experiment"
+	hypothesis_button.disabled=true
+	hypothesis_button.pressed.connect(select_hypothesis_experiment)
+	info_box.add_child(hypothesis_button)
 	specimen_view_button=Button.new()
 	specimen_view_button.text="Examine recorded optical proxy"
 	specimen_view_button.disabled=true
@@ -761,6 +772,8 @@ func mechanical_evidence(record: Dictionary) -> String:
 	return "UNKNOWN"
 
 func refresh_comparison(records: Array) -> void:
+	hypothesis_plan={}
+	hypothesis_summary.text=""
 	var left: Dictionary={}
 	var right: Dictionary={}
 	var options: PackedStringArray=[]
@@ -790,6 +803,7 @@ func refresh_comparison(records: Array) -> void:
 	comparison_picker.disabled=left.is_empty() or options.is_empty()
 	comparison_summary.text="Recover two independent physical specimens to compare earned evidence." if comparison_picker.disabled else "Choose a second specimen. Unknowns remain unknown."
 	if right.is_empty():
+		hypothesis_button.disabled=true
 		return
 	var lines: Array[String]=["A: "+research_lot+" | B: "+comparison_lot,
 		"Original collected mass: "+comparison_value(left,"collected_mass_kg","kg")+" / "+comparison_value(right,"collected_mass_kg","kg"),
@@ -807,6 +821,71 @@ func refresh_comparison(records: Array) -> void:
 	lines[-1]+=" / "+(("melted" if right["phase_melted"] else "no melting observed") if right.has("phase_melted") else "UNKNOWN")
 	lines.append("Comparison does not establish composition, hardness or identical materials. Test conditions and geometry matter.")
 	comparison_summary.text="\n".join(lines)
+	refresh_hypothesis(left,right)
+
+# Suggest an existing native question, never invent a measurement or authorize work.
+func refresh_hypothesis(left: Dictionary,right: Dictionary) -> void:
+	var a: String=left["lot"]
+	var b: String=right["lot"]
+	var da: float=ProcessObservation.optical_diameter(left)
+	var db: float=ProcessObservation.optical_diameter(right)
+	var notes: Array[String]=["HYPOTHESES // tentative, not material identification"]
+	if da>0.0 and db>0.0 and is_equal_approx(da,db):
+		notes.append("Matching diameter proxies do not establish equal composition or internal structure.")
+	var same_load_difference: bool=false
+	for pair in [[left,right],[right,left]]:
+		var f: Variant=pair[0].get("fracture_at_n")
+		var n: Variant=pair[1].get("no_fracture_at_n")
+		if (f is float or f is int) and (n is float or n is int) and is_finite(float(f)) and is_finite(float(n)) and f>0 and n>=f:
+			same_load_difference=true
+	if same_load_difference:
+		notes.append("Contrasting fracture evidence: one fractured at a load the other survived. Possible differences in defects, structure or composition; contact geometry remains a confounder.")
+	# Prefer nondestructive missing paired observations; require remaining
+	# physical material and native question readiness, never replay a receipt.
+	for spec in [["optical_observation","inspect","Compare dimensions before attributing differences to material."],
+		["resistance_ohm","electrical","Different electrical response could distinguish the specimens under controlled contacts."],
+		["temperature_rise_k","thermal","Compare response to the modeled heat pulse; mass and geometry can affect it."],
+		["volume_proxy_cm3","measure_density","Measure apparent density using the earned instrument; porosity and geometry may affect the result."]]:
+		for pair in [[left,right],[right,left]]:
+			var target: Dictionary=pair[0]
+			var peer: Dictionary=pair[1]
+			var lot: String=target["lot"]
+			if target.has(spec[0]) or not peer.has(spec[0]) or host.sim.get_inventory_kg(lot)<=0.0:
+				continue
+			for q in host.sim.get_research_questions(lot):
+				if q.get("id")==spec[1] and q.get("state") in ["ready","blocked","future instrument"]:
+					hypothesis_plan={"lot":lot,"id":q["id"],"state":q["state"]}
+					notes.append("Testable next question for "+lot+": "+String(q["question"])+" ["+String(q["state"])+"]")
+					notes.append(String(spec[2])+" "+String(q["explanation"]))
+					break
+			if not hypothesis_plan.is_empty():
+				break
+		if not hypothesis_plan.is_empty():
+			break
+	if hypothesis_plan.is_empty():
+		notes.append("No missing paired nondestructive test is currently offered for retained original material. Recover more specimens or develop instruments; historical evidence cannot be retested.")
+	notes.append("No causal conclusion from these observations alone.")
+	hypothesis_summary.text="\n".join(notes)
+	hypothesis_button.disabled=hypothesis_plan.is_empty()
+
+func select_hypothesis_experiment() -> void:
+	if active_module!="Research" or not research_available() or hypothesis_plan.is_empty():
+		return
+	var wanted: Dictionary=hypothesis_plan.duplicate()
+	refresh_comparison(host.sim.get_research_knowledge())
+	if hypothesis_plan!=wanted:
+		return
+	# Navigation only. Native experiment action and gates remain separate.
+	for i in range(sample_picker.item_count):
+		if sample_picker.get_item_text(i)==wanted["lot"]:
+			pick_sample(i)
+			for j in range(research_rows.size()):
+				if research_rows[j].get("id")==wanted["id"]:
+					question_picker.select(j)
+					question_picker.ensure_current_is_visible()
+					pick_question(j)
+					return
+			return
 
 func pick_comparison(index: int) -> void:
 	if active_module!="Research" or index<0 or index>comparison_options.size() or not research_available():

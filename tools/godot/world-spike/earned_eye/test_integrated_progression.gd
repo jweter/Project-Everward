@@ -521,6 +521,17 @@ func run() -> void:
 	t.pick_comparison(t.comparison_options.find("awakening-lot-03")+1)
 	check(t.comparison_summary.text.contains("Apparent density: 464.088 kg/m3 / UNKNOWN"),"measured density never copied to unmeasured lot")
 	check(eye.sim.save_json()==compare_save,"metrology comparison read-only")
+	check(not t.hypothesis_plan.is_empty() and not t.hypothesis_button.disabled,"retained pair gets a missing measurement hypothesis")
+	var planned: Dictionary=t.hypothesis_plan.duplicate()
+	check(planned.get("lot")=="awakening-lot-03","hypothesis selects unmeasured retained lot")
+	t.hypothesis_button.pressed.emit()
+	check(t.research_lot==planned["lot"] and t.research_id==planned["id"],"hypothesis navigates to exact native question")
+	check(t.research_run.disabled==(planned["state"]!="ready"),"hypothesis respects native gate")
+	check(eye.sim.save_json()==compare_save,"hypothesis selection never executes experiment")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)==sample:
+			t.pick_sample(i)
+			break
 	var measured_receipt: Dictionary=t.specimen_receipt(sample)
 	var before_view: String=eye.sim.save_json()
 	eye._refresh()

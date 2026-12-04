@@ -508,15 +508,23 @@ func run() -> void:
 	check(t.comparison_summary.text.contains("Apparent density: UNKNOWN / UNKNOWN"),"unearned density remains unknown")
 	check(t.comparison_summary.text.contains("zero = historical evidence") and t.comparison_summary.text.contains("0.420 / 0.000 kg"),"historical consumed specimen distinguished")
 	check(t.comparison_summary.text.contains("does not establish composition"),"no identity inference")
+	check(t.hypothesis_summary.text.contains("Matching diameter proxies") and t.hypothesis_summary.text.contains("Contrasting fracture evidence"),"hypothesis grounded in independently earned observations")
+	check(t.hypothesis_summary.text.contains("confounder") and t.hypothesis_summary.text.contains("No causal conclusion"),"hypothesis states limitations")
+	check(t.hypothesis_plan.is_empty() and t.hypothesis_button.disabled,"no retest of consumed original lot")
+	var hypothesis_before: String=t.hypothesis_summary.text
+	t.hypothesis_button.pressed.emit()
+	check(eye.sim.save_json()==comparison_save,"blocked hypothesis cannot mutate native state")
 	var comparison_text: String=t.comparison_summary.text
 	t.refresh()
 	check(t.comparison_lot=="fracture-lot" and t.comparison_summary.text==comparison_text,"comparison persists across refresh")
+	check(t.hypothesis_summary.text==hypothesis_before,"hypothesis deterministic across refresh")
 	check(eye.sim.save_json()==comparison_save,"comparison read-only")
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="fracture-lot":
 			t.pick_sample(i)
 			break
 	check(t.comparison_lot.is_empty() and not t.comparison_options.has("fracture-lot"),"self comparison refused")
+	check(t.hypothesis_plan.is_empty() and t.hypothesis_summary.text.is_empty() and t.hypothesis_button.disabled,"self comparison clears hypothesis")
 	var final_save: String = eye.sim.save_json()
 	check(eye.sim.load_json(final_save), "reload both knowledge records")
 	t.refresh()
