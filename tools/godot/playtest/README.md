@@ -79,3 +79,22 @@ approach, carry, intake, research, hibernation. Each is labeled in the evidence 
 exact build identity, extension identity, wall time and native ticks, but a render remains REVIEW_REQUIRED,
 not proof of aesthetic quality. Missing frames, stale directories and failed renderer preconditions
 are not passes. The normal 160x90 optical render target and the HUD remain unchanged.
+
+
+### Inspect a verified Windows candidate before activation
+
+The existing updater creates a verified manifest only after its native build,
+parity, clean import and headless playtest gates. Its explicit owner promotion
+prompt remains authoritative. A retained candidate can be checked without a
+production active pointer:
+
+```powershell
+powershell.exe -NoProfile -File tools/godot/playtest/launch_everward.ps1 -Root C:/IronGod/Everward -CandidateRepo <candidate-repo> -Check
+powershell.exe -NoProfile -File tools/godot/playtest/launch_everward.ps1 -Root C:/IronGod/Everward -CandidateRepo <candidate-repo> -Smoke
+```
+
+Candidate mode accepts only one of Check or Smoke, never normal or legacy play.
+It validates the updater manifest, source identity, clean checkout, native
+DLL hash, engine path and opening scene; Smoke then launches the real headless
+scene with a 30-second timeout. Neither command writes an active pointer,
+installs launch scripts, approves promotion or claims rendered quality.

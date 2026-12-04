@@ -1,7 +1,10 @@
 # Installed beside the existing updater; never promotes a build.
-param([switch]$Check,[switch]$Smoke,[switch]$Legacy,[string]$Root=$PSScriptRoot)
+param([switch]$Check,[switch]$Smoke,[switch]$Legacy,[string]$Root=$PSScriptRoot,[string]$CandidateRepo)
 $ErrorActionPreference='Stop'
 try {
+    if($CandidateRepo -and ($Legacy -or (!$Check -and !$Smoke) -or ($Check -and $Smoke))){
+        throw 'Candidate inspection requires exactly one of -Check or -Smoke and cannot launch a graphical or legacy session.'
+    }
     if($Legacy){
         $engine='C:\IronGod\TestTemp\godot-spike\godot-voxel\godot.windows.editor.x86_64.exe'
         $project='C:\IronGod\TestTemp\slice-ev11\repo\tools\godot\world-spike'
@@ -11,9 +14,13 @@ try {
         if(!$Check){ & $engine --path $project -- --sim; exit $LASTEXITCODE }
         exit 0
     }
-    $pointer=Join-Path $Root 'active-repo.txt'
-    if(!(Test-Path -LiteralPath $pointer -PathType Leaf)){throw 'No verified Genesis build is active. Use Everward Update and approve promotion after verification. For the old flight diagnostic use -Legacy explicitly.'}
-    $repo=Get-Content -LiteralPath $pointer -TotalCount 1
+    if($CandidateRepo){
+        $repo=$CandidateRepo
+    }else{
+        $pointer=Join-Path $Root 'active-repo.txt'
+        if(!(Test-Path -LiteralPath $pointer -PathType Leaf)){throw 'No verified Genesis build is active. Use Everward Update and approve promotion after verification. For the old flight diagnostic use -Legacy explicitly.'}
+        $repo=Get-Content -LiteralPath $pointer -TotalCount 1
+    }
     if([string]::IsNullOrWhiteSpace($repo)){throw 'Empty active build pointer.'}
     $repo=(Resolve-Path -LiteralPath $repo).Path
     $manifest=Join-Path (Split-Path -Parent $repo) 'verified.json'
@@ -32,6 +39,7 @@ try {
     $project=Join-Path $repo 'tools\godot\world-spike'
     $scene='res://earned_eye/awakening.tscn'
     if(!(Test-Path -LiteralPath (Join-Path $project 'project.godot') -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $project 'earned_eye\awakening.tscn') -PathType Leaf)){throw 'Verified build has no Genesis awakening scene.'}
+    if($CandidateRepo){Write-Host 'CANDIDATE INSPECTION ONLY: no promotion or graphical launch.'}
     Write-Host "GENESIS LAUNCH TARGET: $sha $scene"
     if($Smoke){
         $temp=Join-Path ([IO.Path]::GetTempPath()) ('everward-startup-'+[guid]::NewGuid())
