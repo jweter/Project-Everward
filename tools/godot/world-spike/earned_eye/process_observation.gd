@@ -27,6 +27,11 @@ var cell_mount: Node3D
 var fixture_camera: Camera3D
 const PROCESS_FOV:=34.0
 const CELL_FOV:=24.0
+var inspect_bar: HBoxContainer
+var inspect_buttons: Array[Button]=[]
+var inspect_yaw:=0.0
+var inspect_zoom:=0.0
+var inspect_key:=""
 
 func mount() -> void:
 	var title := Label.new()
@@ -36,6 +41,15 @@ func mount() -> void:
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status)
+	inspect_bar=HBoxContainer.new()
+	add_child(inspect_bar)
+	for label in ["Rotate left","Rotate right","Zoom in","Zoom out","Reset view"]:
+		var button:=Button.new()
+		button.text=label
+		button.pressed.connect(inspect_command.bind(label))
+		inspect_bar.add_child(button)
+		inspect_buttons.append(button)
+	inspect_bar.hide()
 	feed = SubViewport.new()
 	feed.name = "FixtureModelViewport"
 	feed.size = Vector2i(480, 270)
@@ -224,20 +238,65 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	for x in [-0.98,0.98]:
 		box(cell_mount,Vector3(x,0.11,0),Vector3(0.16,0.20,1.25),steel)
 
+# Camera-only controls; no simulation API is called here.
+func inspect_command(command: String) -> void:
+	if not inspect_bar.is_visible_in_tree() or not cell_rig.visible or display_state.is_empty():
+		return
+	match command:
+		"Rotate left": inspect_yaw=wrapf(inspect_yaw-30.0,-180.0,180.0)
+		"Rotate right": inspect_yaw=wrapf(inspect_yaw+30.0,-180.0,180.0)
+		"Zoom in": inspect_zoom=maxf(-2.0,inspect_zoom-2.0)
+		"Zoom out": inspect_zoom=minf(8.0,inspect_zoom+2.0)
+		"Reset view":
+			inspect_yaw=0.0
+			inspect_zoom=0.0
+		_: return
+	apply_inspection()
+
+func inside_frame(node: Node3D, safe: Rect2) -> bool:
+	if not node.is_visible_in_tree():
+		return true
+	if node is MeshInstance3D:
+		for i in range(8):
+			var point: Vector3=node.to_global(node.mesh.get_aabb().get_endpoint(i))
+			if fixture_camera.is_position_behind(point) or not safe.has_point(fixture_camera.unproject_position(point)):
+				return false
+	for child in node.get_children():
+		if child is Node3D and not inside_frame(child,safe):
+			return false
+	return true
+
+func apply_inspection() -> void:
+	var installed: bool=display_state.get("module_installed",false)
+	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
+	fixture_camera.look_at(Vector3(0,0.38 if installed else 0.52,0))
+	fixture_camera.fov=(28.5 if installed else CELL_FOV)+inspect_zoom
+	var size:=Vector2(feed.size)
+	var safe:=Rect2(size*0.04,size*0.92)
+	# Widen only if necessary to keep every visible mesh envelope inside.
+	while not inside_frame(cell_rig,safe) and fixture_camera.fov<55.0:
+		fixture_camera.fov+=0.5
+
 func present_cell(record: Dictionary) -> void:
-	clear_view("Native cell receipt unavailable.")
 	var roles: Variant=record.get("roles")
 	if not (roles is PackedStringArray) or roles.size()!=4 or String(record.get("lot","")).is_empty():
+		clear_view("Native cell receipt unavailable.")
 		return
 	for role in roles:
 		if role.strip_edges().is_empty():
+			clear_view("Native cell receipt unavailable.")
 			return
 	if record.get("assembled_tick",0)<=0 or (record.get("module_installed",false) and not record.get("module_manufactured",false)):
+		clear_view("Native cell receipt unavailable.")
 		return
 	for field in ["buffered_j","charge_input_j","load_output_j"]:
 		var v: Variant=record.get(field)
 		if not (v is float or v is int) or not is_finite(float(v)) or v<0:
+			clear_view("Native cell receipt unavailable.")
 			return
+	# Never hide a valid inspection bar during refresh: BaseButton cancels
+	# pending mouse presses and focus on visibility loss.
+	process_rig.hide()
 	display_state=record.duplicate(true)
 	cell_rig.show()
 	var packaged: bool=record.get("module_manufactured",false)
@@ -249,6 +308,13 @@ func present_cell(record: Dictionary) -> void:
 	cell_contacts.visible=not packaged and record.get("measured_tick",0)>0
 	cell_case.visible=packaged
 	cell_mount.visible=installed
+	var next_key:=String(record["lot"])+":"+str(packaged)+":"+str(installed)
+	if inspect_key!=next_key:
+		inspect_yaw=0.0
+		inspect_zoom=0.0
+	inspect_key=next_key
+	inspect_bar.show()
+	apply_inspection()
 	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
 	status.text="%s | %s\nCell buffer %.1f J | cumulative input %.1f J | isolated load %.1f J"%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
 	if packaged:
@@ -259,6 +325,11 @@ func present_cell(record: Dictionary) -> void:
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
 func clear_view(message: String) -> void:
+	inspect_bar.hide()
+	inspect_key=""
+	inspect_yaw=0.0
+	inspect_zoom=0.0
+	fixture_camera.position=Vector3(2.7,2.4,3.8)
 	process_rig.hide()
 	cell_rig.hide()
 	cell_layers.hide()
@@ -299,6 +370,10 @@ func present_tray(telemetry: Dictionary) -> void:
 		return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	inspect_key=""
+	inspect_yaw=0.0
+	inspect_zoom=0.0
+	fixture_camera.position=Vector3(2.7,2.4,3.8)
 	fixture_camera.fov=PROCESS_FOV
 	fixture_camera.look_at(Vector3(0,0.45,0))
 	heater.hide()
@@ -333,8 +408,6 @@ func present_tray(telemetry: Dictionary) -> void:
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Dictionary={}) -> void:
-	cell_rig.hide()
-	process_rig.hide()
 	if not enabled:
 		clear_view("Observation closed. Simulation continues independently.")
 		return
@@ -347,6 +420,8 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	if telemetry.is_empty():
 		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
 		return
+	cell_rig.hide()
+	inspect_bar.hide()
 	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
 		return
@@ -384,6 +459,10 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 			return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	inspect_key=""
+	inspect_yaw=0.0
+	inspect_zoom=0.0
+	fixture_camera.position=Vector3(2.7,2.4,3.8)
 	fixture_camera.fov=PROCESS_FOV
 	fixture_camera.look_at(Vector3(0,0.45,0))
 	metrology_head.hide()

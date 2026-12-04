@@ -19,6 +19,8 @@ var battery_output:=""
 var battery_frames: Array[String]=[]
 
 func setup_battery_capture() -> bool:
+	# Fixed test viewport for deterministic GUI hit testing in both modes.
+	root.size=Vector2i(960,540)
 	var args:=OS.get_cmdline_user_args()
 	if not "--capture-battery" in args:
 		return true
@@ -70,6 +72,62 @@ func battery_capture(label: String,lab: VBoxContainer) -> void:
 	var safe:=Rect2(size*0.04,size*0.92)
 	check(not points.is_empty() and safe.encloses(bounds) and bounds.size.y>=size.y*0.60,label+" fixture fills 60% of height with safe margins")
 	print("BATTERY_FRAME ",label," bounds=",bounds," viewport=",size)
+	check(view.inspect_bar.visible and view.inspect_buttons.size()==5,label+" inspection controls available")
+	# Use real GUI input, not a manually emitted pressed signal.
+	await process_frame
+	t.module_scroll.ensure_control_visible(view.inspect_bar)
+	await process_frame
+	var button: Button=view.inspect_buttons[1]
+	var pos:=button.get_global_rect().get_center()
+	var motion:=InputEventMouseMotion.new()
+	motion.position=pos
+	motion.global_position=pos
+	root.push_input(motion,true)
+	print("INSPECTION_INPUT ",label," root=",root.size," button=",button.get_global_rect()," scroll=",t.module_scroll.get_global_rect()," pos=",pos)
+	var down:=InputEventMouseButton.new()
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.position=pos
+	down.global_position=pos
+	down.pressed=true
+	down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(down,true)
+	check(button.is_pressed(),label+" real mouse down reaches button")
+	await process_frame
+	t.refresh_process_view()
+	check(button.is_pressed() and button.has_focus(),label+" refresh retains pending press and focus")
+	var up:=InputEventMouseButton.new()
+	up.button_index=MOUSE_BUTTON_LEFT
+	up.position=pos
+	up.global_position=pos
+	up.pressed=false
+	root.push_input(up,true)
+	check(view.inspect_yaw==30.0,label+" real mouse release rotates once")
+	view.inspect_buttons[4].pressed.emit()
+	var initial: Transform3D=view.fixture_camera.transform
+	for i in range(12):
+		view.inspect_buttons[1].pressed.emit()
+		check(view.inside_frame(view.cell_rig,safe),label+" full orbit safe "+str(i))
+	check(is_zero_approx(view.inspect_yaw),label+" full orbit returns to origin")
+	view.inspect_buttons[0].pressed.emit()
+	view.inspect_buttons[3].pressed.emit()
+	var rotated: Transform3D=view.fixture_camera.transform
+	var zoomed: float=view.fixture_camera.fov
+	t.refresh_process_view()
+	check(view.inspect_yaw==-30.0 and view.inspect_zoom==2.0 and view.fixture_camera.transform.is_equal_approx(rotated) and is_equal_approx(view.fixture_camera.fov,zoomed),label+" refresh preserves inspection")
+	for i in range(8):
+		view.inspect_buttons[2].pressed.emit()
+	check(view.inspect_zoom==-2.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom in")
+	for i in range(8):
+		view.inspect_buttons[3].pressed.emit()
+	check(view.inspect_zoom==8.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom out")
+	view.inspect_buttons[4].pressed.emit()
+	check(view.fixture_camera.transform.is_equal_approx(initial) and view.inspect_zoom==0.0 and view.inspect_yaw==0.0,label+" reset restores original")
+	view.inspect_buttons[1].pressed.emit()
+	view.present(true,false,{},receipt)
+	view.inspect_buttons[1].pressed.emit()
+	check(not view.inspect_bar.visible and view.inspect_yaw==0.0 and view.display_state.is_empty(),label+" offline ignores control")
+	t.refresh_process_view()
+	check(view.fixture_camera.transform.is_equal_approx(initial) and eye.sim.save_json()==saved,label+" offline recovery read-only reset")
 	if battery_evidence!=null:
 		await process_frame
 		await process_frame
