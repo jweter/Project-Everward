@@ -51,10 +51,10 @@ func present(enabled: bool,online: bool) -> void:
 	camera.global_position=hardware.core.to_global(center+Vector3(0,0.15,-2.1))
 	camera.look_at(hardware.core.to_global(center),hardware.core.global_basis.y.normalized())
 	var lines: Array[String]=["INSTALLED HARDWARE // REAR CORE"]
-	for kind in ["tray","battery","metrology","collector","drive"]:
+	for kind in ["tray","battery","metrology","collector","drive","screen"]:
 		if not hardware.installed.has(kind):
 			lines.append("%s: empty mount" % kind.capitalize())
 			continue
 		var item: Dictionary=hardware.installed[kind]
-		lines.append("%s: %s | %.3f kg | %s" % [kind.capitalize(),item["lot"],item["mass_kg"],"+%.2f kg storage" % item["capacity_kg"] if kind=="tray" else "+%.2f J reserve capacity" % item["capacity_j"] if kind=="battery" else "+%.3f W peak" % item["peak_w"] if kind=="collector" else "%.0f N force proxy" % item["force_n"] if kind=="drive" else "apparent-density instrument"])
+		lines.append("%s: %s | %.3f kg | %s" % [kind.capitalize(),item["lot"],item["mass_kg"],"+%.2f kg storage" % item["capacity_kg"] if kind=="tray" else "+%.2f J reserve capacity" % item["capacity_j"] if kind=="battery" else "+%.3f W peak" % item["peak_w"] if kind=="collector" else "%.0f N force proxy" % item["force_n"] if kind=="drive" else "fragment classification attachment" if kind=="screen" else "apparent-density instrument"])
 	status.text="\n".join(lines)
