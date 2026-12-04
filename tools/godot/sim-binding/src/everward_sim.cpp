@@ -355,6 +355,19 @@ Array EverwardSim::get_research_knowledge() const {
                 d["collector_peak_w"]=everward::simulation::collector_peak_w(r->solar_stages[2].measurement);
             }
             d["collector_installed"]=r->solar_stages.size()==4;
+            if (r->fragment_screen_install_tick) {
+                d["fragment_screen_installed"]=true;
+                d["fragment_screen_install_tick"]=*r->fragment_screen_install_tick;
+            }
+            if (r->fragment_screen) {
+                const auto& f=*r->fragment_screen;
+                d["fragment_screen_tick"]=f.tick;
+                d["fragment_screen_feed_kg"]=f.feed_kg;
+                d["fragment_fine_kg"]=f.fine_kg;
+                d["fragment_coarse_kg"]=f.feed_kg-f.fine_kg;
+                d["fragment_fine_lot"]=String(everward::simulation::fragment_fine_lot(k.lot_id).c_str());
+                d["fragment_coarse_lot"]=String(everward::simulation::fragment_coarse_lot(k.lot_id).c_str());
+            }
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
                 d["metrology_install_tick"]=r->metrology_install->end_tick;
@@ -478,6 +491,29 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=stage.energy_j;
                 row["detail"]="Modeled response at 1000 W/m2 and 10 ohm load; dark reference zero.";
                 journal.emplace_back(stage.end_tick,row);
+            }
+            if (r->fragment_screen_install_tick) {
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="fragment screen";
+                row["outcome"]="screen installed";
+                row["tick"]=*r->fragment_screen_install_tick;
+                row["mass_kg"]=r->refinement_evidence->balance.retained_kg();
+                row["energy_j"]=everward::simulation::fragment_screen_install_j;
+                row["detail"]="Conductor committed to logical particle-size classification attachment.";
+                journal.emplace_back(*r->fragment_screen_install_tick,row);
+            }
+            if (r->fragment_screen) {
+                const auto& f=*r->fragment_screen;
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="fragment classification";
+                row["outcome"]="fine and coarse fractions stored";
+                row["tick"]=f.tick;
+                row["mass_kg"]=f.feed_kg;
+                row["energy_j"]=everward::simulation::fragment_screen_test_j;
+                row["detail"]=String("Modeled fine ")+String::num(f.fine_kg,6)+" kg; coarse "+String::num(f.feed_kg-f.fine_kg,6)+" kg. Particle-size proxy; composition unknown.";
+                journal.emplace_back(f.tick,row);
             }
             for (bool install:{true,false}) {
                 const auto& stage=install?r->metrology_install:r->metrology_measure;

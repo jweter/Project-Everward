@@ -514,7 +514,7 @@ func run() -> void:
 	check(separation.get("question_id") == "fragments" and separation.get("state") == "INSTRUMENT REQUIRED", "fracture changes recommendation to separation")
 	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "independent lot conclusions retained")
 	check(instrument_project(t,"higher_load").get("state")=="INSTRUMENT REQUIRED" and not instrument_project(t,"higher_load").has("question_id"),"bounded maximum creates nonexecutable higher-force instrument gap")
-	check(instrument_project(t,"fragments").get("state")=="INSTRUMENT REQUIRED" and instrument_project(t,"fragments").get("why","").contains("fracture-lot"),"fragment receipt identifies missing separation instrument")
+	check(instrument_project(t,"fragments").get("state")=="RESEARCH REQUIRED" and not instrument_project(t,"fragments").has("question_id"),"fragment receipt identifies screen project without qualified part")
 	var comparison_save: String=eye.sim.save_json()
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="terminal-lot":
@@ -832,6 +832,40 @@ func run() -> void:
 		check(not electrical_save.is_empty() and eye.sim.load_json(electrical_save) and twin.load_json(electrical_save), "electrical stage checkpoint")
 	check(t.research_journal.text.contains("Electrical QC:") and t.research_journal.text.contains("electrical QC passed"), "electrical QC visible")
 	var before_collector: String=eye.sim.save_json()
+	# Branch from earned precursor; the original campaign history is restored for other tests.
+	check(eye.sim.get_inventory_kg("campaign-fragments:fracture-lot")==0.31,"intact fragment lot available")
+	t.refresh()
+	check(instrument_project(t,"fragments").get("lot")=="cast-source" and instrument_project(t,"fragments").get("question_id")=="install_fragment_screen","screen project links qualified precursor")
+	check(eye.sim.seat_campaign_crusher("cast-source"),"seat screen precursor")
+	t.refresh()
+	t.pick_question(find_question(t,"install_fragment_screen"))
+	check(not t.research_run.disabled,"earned screen installation ready")
+	var screen_energy: float=eye.sim.get_stored_energy_j()
+	t.research_run.pressed.emit()
+	check(eye.sim.get_stored_energy_j()==screen_energy-200.0 and eye.sim.get_inventory_kg("campaign-electrical:cast-source")==0,"screen installation debits energy and conductor")
+	check(instrument_project(t,"fragments").get("state")=="PROTOTYPE INSTALLED","native receipt marks screen installed")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="fracture-lot":
+			t.pick_sample(i)
+			break
+	t.pick_question(find_question(t,"fragments"))
+	check(not t.research_run.disabled,"installed screen enables fragment classification")
+	var sort_energy: float=eye.sim.get_stored_energy_j()
+	var sort_mass: float=eye.sim.get_storage_used_kg()
+	t.research_run.pressed.emit()
+	var fine: float=eye.sim.get_inventory_kg("campaign-sieve-fine:fracture-lot")
+	var coarse: float=eye.sim.get_inventory_kg("campaign-sieve-coarse:fracture-lot")
+	check(fine>0.0 and coarse>0.0 and is_equal_approx(fine+coarse,0.31) and is_equal_approx(eye.sim.get_storage_used_kg(),sort_mass),"classification conserves all mass")
+	check(eye.sim.get_stored_energy_j()==sort_energy-50.0 and eye.sim.get_inventory_kg("campaign-fragments:fracture-lot")==0.0,"classification debits energy and input")
+	check(t.research_journal.text.contains("Fragment classification:") and t.research_run.disabled,"receipt shown and replay disabled")
+	var sorted_save: String=eye.sim.save_json()
+	check(not sorted_save.is_empty() and eye.sim.load_json(sorted_save) and eye.sim.save_json()==sorted_save,"classification save roundtrip")
+	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
+	t.refresh()
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="cast-source":
+			t.pick_sample(i)
+			break
 	# Preserve exact native decimal provenance instead of reparsing through Godot JSON.
 	var opening_checkpoint:=before_collector
 	for field in ["stored_energy_j","energy_capacity_j","energy_generation_w","power_allocated_propulsion_w"]:

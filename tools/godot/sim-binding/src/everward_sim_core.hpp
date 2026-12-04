@@ -235,7 +235,7 @@ public:
     bool add_specimen(const std::string& id, double x, double y, double z,
                       double radius, const std::string& lot, double mass) {
         if (specimen_research_preview_ || research_bench_) return false;
-        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || battery_reserved(lot) || solar_reserved(lot) || specimen_identity_used(id,lot)) return false;
+        if (lot.starts_with("campaign-fragments:") || lot.starts_with("campaign-cast:") || refinement_reserved(lot) || tray_reserved(lot) || link_reserved(lot) || battery_reserved(lot) || solar_reserved(lot) || fragment_screen_reserved(lot) || specimen_identity_used(id,lot)) return false;
         if (id.empty() || lot.empty() || find_body(id) || deposits_.count(id) ||
             !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(radius) || radius <= 0 ||
@@ -464,7 +464,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
-        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || solar_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
+        if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || solar_reserved(material_id) || fragment_screen_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
             remaining_kg < 0.0 || !std::isfinite(kg_per_cycle) || kg_per_cycle <= 0.0) {
@@ -1183,6 +1183,50 @@ public:
         if (s.stored_energy_j<collector_work_j[stage]) return "Insufficient stored energy";
         return {};
     }
+    [[nodiscard]] bool fragment_screen_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.fragment_screen_install_tick) return true;
+        return false;
+    }
+    [[nodiscard]] std::string fragment_screen_blocker(const std::string& lot,bool install) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (install) {
+            if (fragment_screen_installed()) return "Fragment screen already installed";
+            if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                link_kind(r.link_stages[0].measurement)!=1 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                inventory_kg(campaign_link_lot(lot))!=r.refinement_evidence->balance.retained_kg())
+                return "Available QC-passed conductor required";
+            if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot))
+                return "Seat conductor in zero-load fixture";
+        } else {
+            if (!fragment_screen_installed()) return "Install fragment screen from QC-passed conductor";
+            if (r.fragment_screen) return "Classification already recorded";
+            if (r.crush_trials.empty() || !r.crush_trials.back().fractured ||
+                inventory_kg(campaign_fragment_lot(lot))!=r.collected_mass_kg)
+                return "Complete original fragment lot required";
+            if (!campaign_crusher_lot_.empty() || !campaign_optical_lot_.empty())
+                return "Release other specimen fixtures first";
+            const auto& a=rig_.arm(ManipulatorArmId::Port);
+            if (!a.is_deployed || a.is_deploying || a.is_stowing || !a.tool_attached)
+                return "Deployed port tool required to transfer fragments";
+            if (specimen_identity_used("",fragment_fine_lot(lot)) || specimen_identity_used("",fragment_coarse_lot(lot)) ||
+                inventory_kg(fragment_fine_lot(lot))!=0.0 || inventory_kg(fragment_coarse_lot(lot))!=0.0)
+                return "Classification output identity already used";
+        }
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Stationary probe required";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and optical fixture required";
+        if (s.stored_energy_j<(install?fragment_screen_install_j:fragment_screen_test_j))
+            return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool metrology_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.metrology_install) return true;
         return false;
@@ -1587,6 +1631,20 @@ public:
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
             }
+            if (r.link_stages.size()==3) {
+                const auto reason=fragment_screen_blocker(lot,true);
+                questions.push_back({"install_fragment_screen","Install primitive fragment screen",
+                    r.fragment_screen_install_tick?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.fragment_screen_install_tick?"Recorded screen installation":reason.empty()?"Commit QC-passed conductor to a logical screen attachment; 200 J.":reason,std::nullopt});
+            }
+            if (r.fragment_screen) {
+                questions.push_back({"fragments","Can I separate the fragments?",ResearchQuestionState::Investigated,
+                    std::nullopt,"Two particle-size proxy fractions recorded; composition unknown.",std::nullopt});
+            } else if (fragment_screen_installed()) for (auto& q:questions) if (q.id=="fragments") {
+                const auto reason=fragment_screen_blocker(lot,false);
+                q.state=reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked;
+                q.explanation=reason.empty()?"Classify complete fragment lot into modeled fine/coarse fractions; 50 J.":reason;
+            }
             if (phase_cycle_ || tray_job_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
                 q.state = ResearchQuestionState::Blocked;
                 q.explanation = "Phase cycle active; wait for cooldown";
@@ -1628,6 +1686,32 @@ public:
                 const auto reason=metrology_blocker(lot,install);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?7:8,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if ((id=="install_fragment_screen" || id=="fragments") && !research_bench_ && !specimen_research_preview_) {
+                const bool install=id=="install_fragment_screen";
+                const auto reason=fragment_screen_blocker(lot,install);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                if (install) {
+                    staged.consume_stored_material_kg(campaign_link_lot(lot),r.refinement_evidence->balance.retained_kg());
+                    staged.consume_stored_energy_j(fragment_screen_install_j);
+                    runtime_=std::move(staged);
+                    r.fragment_screen_install_tick=runtime_.tick();
+                    release_campaign_crusher();
+                } else {
+                    const double mass=r.collected_mass_kg;
+                    const double fine=fragment_fine_kg_v1(r.source_body_id,mass);
+                    if (!std::isfinite(fine) || fine<=0 || fine>=mass)
+                        return {false,"Invalid modeled fraction",std::nullopt};
+                    staged.consume_stored_material_kg(campaign_fragment_lot(lot),mass);
+                    staged.add_stored_material_kg(fine,fragment_fine_lot(lot));
+                    staged.add_stored_material_kg(mass-fine,fragment_coarse_lot(lot));
+                    staged.consume_stored_energy_j(fragment_screen_test_j);
+                    runtime_=std::move(staged);
+                    r.fragment_screen=SpecimenProvenance::FragmentScreenEvidence{runtime_.tick(),mass,fine};
+                }
                 return {true,{},std::nullopt};
             }
             if (id == "bias_pulse" && !research_bench_ && !specimen_research_preview_) {
@@ -2315,7 +2399,7 @@ private:
         // Unqualified manufactured lots must remain available for explicit
         // qualification; the legacy generic repair draw cannot consume them.
         for (const auto& c:experimental_cells_) for (const auto& role:c.role_lots) if (role==lot) return false;
-        return !solar_reserved(lot) && !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
+        return !fragment_screen_reserved(lot) && !solar_reserved(lot) && !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
         if (awakening_energy_active() && (runtime_.snapshot().power_allocated_computation_w<25.0 || stored_energy_j()<=0.0)) return;

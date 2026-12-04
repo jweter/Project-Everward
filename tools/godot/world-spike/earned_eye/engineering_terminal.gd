@@ -674,6 +674,11 @@ func refresh_research() -> void:
 				entries_text.append("Collector load QC: %.3f W at reference light | %s" % [record["collector_peak_w"],"PASS" if record["collector_peak_w"]>0 else "FAIL"])
 			if record.get("collector_installed",false):
 				entries_text.append("Solar collector installed; native generation enabled.")
+			if record.get("fragment_screen_installed",false):
+				entries_text.append("Primitive fragment screen installed; QC-passed conductor committed to fixture.")
+			if record.has("fragment_screen_tick"):
+				entries_text.append("Fragment classification: %.6f kg feed = %.6f kg fine + %.6f kg coarse | 50 J | modeled size classes, composition unknown."%[record["fragment_screen_feed_kg"],record["fragment_fine_kg"],record["fragment_coarse_kg"]])
+				entries_text.append("Stored outputs: "+String(record["fragment_fine_lot"])+" / "+String(record["fragment_coarse_lot"]))
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):

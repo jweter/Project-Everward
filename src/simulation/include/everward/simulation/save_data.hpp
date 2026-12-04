@@ -124,6 +124,9 @@ struct SpecimenProvenance {
     };
     std::optional<BiasPulseEvidence> bias_pulse;
     std::optional<TrayStage> metrology_install, metrology_measure;
+    std::optional<std::int64_t> fragment_screen_install_tick;
+    struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
+    std::optional<FragmentScreenEvidence> fragment_screen;
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
 };
@@ -155,6 +158,16 @@ inline bool metrology_radius_supported(double radius_m) {
 inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
+// Fictional two-bin screen model, not a spatial particle solver or composition assay.
+inline constexpr double fragment_screen_install_j=200.0, fragment_screen_test_j=50.0;
+inline std::string fragment_fine_lot(const std::string& lot) { return "campaign-sieve-fine:"+lot; }
+inline std::string fragment_coarse_lot(const std::string& lot) { return "campaign-sieve-coarse:"+lot; }
+inline bool fragment_screen_reserved(const std::string& lot) {
+    return lot.starts_with("campaign-sieve-fine:") || lot.starts_with("campaign-sieve-coarse:");
+}
+inline double fragment_fine_kg_v1(const std::string& source,double mass) {
+    return mass*static_cast<double>(25+link_hash("sieve-v1:"+source)%51)/100.0;
+}
 // Provisional fictional two-terminal response, not bulk material conductivity.
 inline double campaign_resistance_v1(const std::string& source) {
     std::uint32_t h = 2166136261u;
@@ -1073,6 +1086,14 @@ namespace detail {
                 }
                 e.set("crush_trials",std::move(trials));
             }
+            if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
+            if (r.fragment_screen) {
+                JsonValue v=JsonValue::make_object();
+                v.set("tick",detail::int64_to_json(r.fragment_screen->tick));
+                v.set("feed_kg",JsonValue(r.fragment_screen->feed_kg));
+                v.set("fine_kg",JsonValue(r.fragment_screen->fine_kg));
+                e.set("fragment_screen_v1",std::move(v));
+            }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
@@ -1415,7 +1436,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1530,6 +1551,31 @@ namespace detail {
                         throw std::runtime_error("invalid metrology timing/work");
                     *dst=m;
                 }
+            }
+            if (const auto* v=e.find("fragment_screen_install_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                    link_kind(r.link_stages[0].measurement)!=1 ||
+                    !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                    tick<r.link_stages[2].end_tick)
+                    throw std::runtime_error("invalid fragment screen installation");
+                r.fragment_screen_install_tick=tick;
+            }
+            if (const auto* v=e.find("fragment_screen_v1")) {
+                SpecimenProvenance::FragmentScreenEvidence f{detail::int64_from_json(v->require("tick")),
+                    v->require("feed_kg").as_double(),v->require("fine_kg").as_double()};
+                if (r.crush_trials.empty() || !r.crush_trials.back().fractured ||
+                    f.tick<r.crush_trials.back().tick || f.feed_kg!=r.collected_mass_kg ||
+                    !std::isfinite(f.fine_kg) || f.fine_kg<=0.0 || f.fine_kg>=f.feed_kg ||
+                    f.fine_kg!=fragment_fine_kg_v1(r.source_body_id,f.feed_kg))
+                    throw std::runtime_error("invalid fragment classification evidence");
+                const auto& inv=data.probe.material_inventory_kg;
+                const auto kg=[&](const std::string& lot){const auto it=inv.find(lot);return it==inv.end()?0.0:it->second;};
+                if (kg(campaign_fragment_lot(r.lot_id))!=0.0 ||
+                    kg(fragment_fine_lot(r.lot_id))!=f.fine_kg ||
+                    kg(fragment_coarse_lot(r.lot_id))!=f.feed_kg-f.fine_kg)
+                    throw std::runtime_error("fragment screen mass ledger");
+                r.fragment_screen=f;
             }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
@@ -1698,10 +1744,24 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.metrology_measure &&
         (!instrument_tick || r.metrology_measure->start_tick<*instrument_tick))
         throw std::runtime_error("measurement without installed instrument");
+    std::optional<std::int64_t> screen_tick;
+    for (const auto& r:data.specimen_provenance) if (r.fragment_screen_install_tick) {
+        if (screen_tick) throw std::runtime_error("duplicate fragment screen");
+        screen_tick=r.fragment_screen_install_tick;
+    }
+    for (const auto& r:data.specimen_provenance) if (r.fragment_screen &&
+        (!screen_tick || r.fragment_screen->tick<*screen_tick))
+        throw std::runtime_error("fragment classification without installed screen");
+    for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
+        if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+            return r.fragment_screen && (fragment_fine_lot(r.lot_id)==lot || fragment_coarse_lot(r.lot_id)==lot);
+        })) throw std::runtime_error("orphan fragment classification output");
+    }
     for (const auto& r:data.specimen_provenance) {
         if (r.link_stages.size()<2) continue;
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
+        if (r.fragment_screen_install_tick) {if (consumed) throw std::runtime_error("fragment screen precursor reused"); consumed=true;}
         if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
             if (consumed) throw std::runtime_error("collector precursor reused");
@@ -1788,9 +1848,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -1890,6 +1950,9 @@ namespace detail {
             if ((r.metrology_install && r.metrology_install->end_tick>save.simulation_tick) ||
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
+            if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||
+                (r.fragment_screen && r.fragment_screen->tick>save.simulation_tick))
+                throw std::runtime_error("future fragment screen evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");
