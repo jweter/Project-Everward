@@ -196,7 +196,7 @@ func finish() -> void:
 		check(non_wait>=0 and recharge_ticks>0 and stage_ticks.size()==4,"complete pacing ledger")
 		print("OPENING_PACING ",JSON.stringify({"total_ticks":total,"recharge_ticks":recharge_ticks,"non_wait_ticks":non_wait,"recharge_clicks":recharge_clicks,"recharge_cycles":recharge_cycles,"milestones":stage_ticks}))
 	if battery_evidence!=null:
-		check(battery_frames.size()==8,"four paired battery checkpoints captured")
+		check(battery_frames.size()==9,"four paired battery checkpoints and metrology captured")
 		battery_evidence.report["frames"]=battery_frames
 		battery_evidence.report["visual_status"]="REVIEW_REQUIRED"
 		battery_evidence.report["scenario"]="actual integrated campaign; accelerated native stepping"
@@ -504,6 +504,8 @@ func run() -> void:
 	t.show_module("Recovery")
 	r.tool_button.pressed.emit()
 	t.show_module("Research")
+	var pre_measurement: Dictionary=t.specimen_receipt(sample)
+	check(not pre_measurement.is_empty() and t.process_view.metrology_text(pre_measurement).is_empty(),"installed metrology alone does not disclose volume")
 	if not experiment("measure_density"):
 		finish()
 		return
@@ -512,6 +514,35 @@ func run() -> void:
 		if rec.get("lot")==sample and rec.has("volume_proxy_cm3"):
 			found=check(rec["volume_proxy_cm3"]==905.0 and absf(rec["density_proxy_kg_m3"]-420000.0/905.0)<1e-8,"earned apparent density")
 	check(found and eye.sim.get_inventory_kg(sample)==0.42,"nondestructive sample measurement")
+	t.refresh()
+	check(t.specimen_summary.text.contains("905 cm3") and t.specimen_summary.text.contains("464.1 kg/m3"),"earned metrology displayed in research summary")
+	var measured_receipt: Dictionary=t.specimen_receipt(sample)
+	var before_view: String=eye.sim.save_json()
+	eye._refresh()
+	t.specimen_view_button.pressed.emit()
+	var met_view: VBoxContainer=t.process_view
+	check(met_view.specimen_rig.visible and met_view.volume_gauge.visible and met_view.status.text.contains("905 cm3"),"earned volume envelope visible")
+	for i in range(12):
+		met_view.inspect_buttons[1].pressed.emit()
+		check(met_view.inside_frame(met_view.specimen_rig,Rect2(Vector2(met_view.feed.size)*0.04,Vector2(met_view.feed.size)*0.92)),"metrology envelope safe orbit "+str(i))
+	var malformed: Dictionary=measured_receipt.duplicate(true)
+	malformed["density_proxy_kg_m3"]=1.0
+	check(met_view.metrology_text(malformed).is_empty(),"inconsistent density refused")
+	malformed=measured_receipt.duplicate(true)
+	malformed["remaining_kg"]=0.1
+	check(met_view.metrology_text(malformed)==met_view.metrology_text(measured_receipt),"density uses original collected mass")
+	if battery_evidence!=null:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var met_frame:=root.get_texture().get_image()
+		check(met_frame!=null and not met_frame.is_empty(),"metrology real viewport")
+		if met_frame!=null and not met_frame.is_empty():
+			var file: String="00_metrology_specimen.png"
+			if check(met_frame.save_png(battery_output.path_join(file))==OK,"metrology screenshot saved"):
+				battery_frames.append(file)
+	t.show_module("Research")
+	check(eye.sim.save_json()==before_view and not met_view.specimen_rig.visible,"metrology inspection read-only")
 	check(eye.sim.get_inventory_kg("awakening-lot-03")==0.42,"unused third sample retained")
 	check(eye.sim.get_awakening_energy()["collector_peak_w"]==p["collector_peak_w"],"collector survives instrument research")
 	var final: String=eye.sim.save_json()

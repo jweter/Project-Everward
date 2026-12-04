@@ -319,6 +319,12 @@ func run() -> void:
 	check(sv.status.text.contains("0.120000 m") and sv.status.text.contains("actual shape, surface texture and composition unknown"),"only native measured proxy and limitations displayed")
 	var sr: Dictionary=t.specimen_receipt("terminal-lot")
 	check(is_equal_approx(sv.optical_diameter(sr),0.12),"native diameter parsed")
+	check(sv.diameter_gauge.visible and sv.diameter_gauge.get_child_count()==12 and sv.status.text.contains("12.000 mm each"),"diameter gauge uses measured dimension")
+	check(not sv.volume_gauge.visible and sv.status.text.contains("Volume and apparent density: UNKNOWN"),"unearned volume and density hidden")
+	var incomplete: Dictionary=sr.duplicate(true)
+	incomplete["volume_proxy_cm3"]=905.0
+	incomplete["density_proxy_kg_m3"]=420000.0/905.0
+	check(sv.metrology_text(incomplete).is_empty(),"numbers without measurement receipt rejected")
 	for i in range(12):
 		sv.inspect_buttons[1].pressed.emit()
 		check(sv.inside_frame(sv.specimen_rig,Rect2(Vector2(sv.feed.size)*0.04,Vector2(sv.feed.size)*0.92)),"specimen orbit safe "+str(i))

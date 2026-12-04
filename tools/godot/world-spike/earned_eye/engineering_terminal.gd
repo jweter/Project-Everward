@@ -704,6 +704,8 @@ func refresh_specimen_summary() -> void:
 	lines.append("Electrical: "+("%.3f ohm (two-terminal)"%record["resistance_ohm"] if record.has("resistance_ohm") else "UNKNOWN"))
 	lines.append("Thermal: "+("rise %.3f K (pulse)"%record["temperature_rise_k"] if record.has("temperature_rise_k") else "UNKNOWN"))
 	lines.append("Phase behavior: "+("melted and resolidified" if record["phase_melted"] else "no melting observed under test") if record.has("phase_melted") else "Phase behavior: UNKNOWN")
+	var metrology: String=ProcessObservation.metrology_text(record)
+	lines.append(metrology if not metrology.is_empty() else "Volume and apparent density: UNKNOWN until measured")
 	lines.append("Composition and hardness: UNKNOWN")
 	var counts: Dictionary={"ready":0,"blocked":0,"future instrument":0,"investigated":0}
 	for q in research_rows:
