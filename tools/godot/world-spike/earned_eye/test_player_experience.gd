@@ -1,8 +1,61 @@
 extends SceneTree
 var checks:=0
 var failures:=0
+const Evidence=preload("res://evidence.gd")
+var evidence: RefCounted
+var output_dir:=""
+var capture_requested:=false
+var frame_names: Array[String]=[]
+var capture_error:=""
+func setup_evidence() -> bool:
+	var args:=OS.get_cmdline_user_args()
+	if "--openingtest" not in args:
+		return true
+	for arg in args:
+		if arg.begins_with("--out="):
+			output_dir=arg.substr(6)
+	capture_requested="--capture-opening" in args
+	if output_dir.is_empty() or not output_dir.is_absolute_path() or not DirAccess.dir_exists_absolute(output_dir):
+		printerr("OPENING_EVIDENCE_FAIL: fresh absolute output directory required")
+		quit(2)
+		return false
+	var dir:=DirAccess.open(output_dir)
+	if not dir.get_files().is_empty():
+		printerr("OPENING_EVIDENCE_FAIL: directory already holds files")
+		quit(2)
+		return false
+	evidence=Evidence.new("openingtest",args)
+	evidence.report["capture_requested"]=capture_requested
+	if capture_requested and (DisplayServer.get_name()=="headless" or "--exclusive" not in args):
+		evidence.precondition("admitted renderer",false,"capture needs non-headless exclusive invocation")
+		evidence.finish(output_dir,"renderer not available or exclusive flag absent")
+		quit(2)
+		return false
+	return true
+
+func capture(label: String,eye: Node) -> void:
+	if evidence==null:
+		return
+	evidence.event("checkpoint",label)
+	if not capture_requested or not capture_error.is_empty():
+		return
+	await settle()
+	await RenderingServer.frame_post_draw
+	var frame:=root.get_texture().get_image()
+	if frame==null or frame.is_empty() or frame.get_width()<640 or frame.get_height()<360:
+		capture_error="missing or undersized root viewport at "+label
+		return
+	var file:=label+".png"
+	if frame.save_png(output_dir.path_join(file))!=OK:
+		capture_error="PNG write failed at "+label
+		return
+	frame_names.append(file)
+	evidence.event("frame",file)
+
 func check(ok: bool, label: String) -> void:
 	checks+=1
+	if evidence!=null:
+		evidence.check(label,ok,"actual opening regression")
 	if not ok:
 		failures+=1
 		printerr("PLAYER_EXPERIENCE_FAIL "+label)
@@ -12,6 +65,8 @@ func settle() -> void:
 	await process_frame
 	await process_frame
 func run() -> void:
+	if not setup_evidence():
+		return
 	root.size=Vector2i(960,540)
 	var eye=load("res://earned_eye/awakening.tscn").instantiate()
 	eye.running=false
@@ -19,6 +74,10 @@ func run() -> void:
 	await settle()
 	var t=eye.terminal
 	var r=t.recovery
+	if evidence!=null:
+		evidence.sim_tick=func(): return eye.sim.get_tick() if eye.ready_for_boot else -1
+		evidence.precondition("native opening initialized",eye.ready_for_boot,"actual awakening scene")
+	await capture("01_blind",eye)
 	check(eye.ready_for_boot and t.menu.visible and not eye.eye_online,"blind opening")
 	check(t.guidance_button.text=="Restore eye","clear first action")
 	var cues=eye.interface_cues
@@ -30,6 +89,7 @@ func run() -> void:
 	check(eye.eye_online and not t.menu.visible and eye.image.visible,"explicit first eye reveals world, not opaque menu")
 	check(eye.sim.get_stored_energy_j()==initial_energy and eye.sim.get_storage_used_kg()==0,"no manufactured reward")
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
+	await capture("02_first_eye",eye)
 	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
 	eye._refresh()
 	eye._refresh()
@@ -68,6 +128,7 @@ func run() -> void:
 				await settle()
 				check(t.module_scroll.get_global_rect().encloses(target.get_global_rect()),"reachable by scroll "+target.text+" "+str(dimensions))
 	t.show_module("Recovery")
+	await capture("03_recovery",eye)
 	r.action.pressed.emit()
 	t.refresh()
 	check(t.guidance_button.text=="View eye","acquisition has view action")
@@ -104,6 +165,8 @@ func run() -> void:
 	var held_visible:=0
 	var saw_delivery_feedback:=false
 	var link_error:=0.0
+	var captured_approach:=false
+	var captured_carry:=false
 	for i in range(600):
 		eye.step(0.25)
 		var points: Array=eye.sim.get_arm_points(0)
@@ -125,6 +188,12 @@ func run() -> void:
 			held_samples+=1
 			if eye.camera.is_position_in_frustum(tip):
 				held_visible+=1
+		if not captured_approach and r.state=="approach" and eye.camera.is_position_in_frustum(tip):
+			captured_approach=true
+			await capture("04_approach",eye)
+		if not captured_carry and eye.sim.get_held_specimen(0)==r.TARGET:
+			captured_carry=true
+			await capture("05_carry",eye)
 		if r.state in ["complete","blocked"]:
 			break
 	check(r.state=="complete" and eye.sim.get_inventory_kg(r.LOT)==0.42,"first acquisition with terminal hidden")
@@ -135,6 +204,7 @@ func run() -> void:
 	check(saw_delivery_feedback,"eye HUD reports real carrying state")
 	eye._refresh()
 	check(eye.status.text.contains("Specimen recovered"),"eye HUD reports real intake")
+	await capture("06_intake",eye)
 	check(cues.last_event=="intake" and cues.played_count==2 and cues.event_count==3,"grasp and intake one-shot cues")
 	var count: int=cues.played_count
 	eye._refresh()
@@ -163,12 +233,25 @@ func run() -> void:
 	t.guidance_button.pressed.emit()
 	check(t.active_module=="Research","guidance navigates, does not run science")
 	check(eye.sim.get_research_knowledge().size()==1,"only physical receipt")
+	await capture("07_research",eye)
 	check(eye.hibernate(),"hibernate by explicit command")
 	t.refresh()
 	check(t.guidance_button.text=="Power" and not eye.eye_online,"hibernate explains recovery")
 	check(not eye.native_arm.visible,"optical isolation hides arm reconstruction")
 	check(not cues.player.playing,"optical loss silences feedback")
 	check(not eye.set_work_view(false) and eye.work_view,"offline view switch refused")
+	await capture("08_hibernation",eye)
+	if evidence!=null:
+		evidence.report["frames"]=frame_names
+		evidence.report["visual_status"]="NOT_RUN" if not capture_requested else "REVIEW_REQUIRED"
+		if capture_requested:
+			evidence.precondition("eight fresh frames",frame_names.size()==8 and capture_error.is_empty(),capture_error)
+		evidence.report["final_tick"]=eye.sim.get_tick()
+		evidence.report["final_reserve_j"]=eye.sim.get_stored_energy_j()
+		evidence.sim_tick=Callable()
+		var result: String=evidence.finish(output_dir)
+		if result!="PASS":
+			failures+=1
 	eye.queue_free()
 	await create_timer(0.5).timeout
 	await settle()

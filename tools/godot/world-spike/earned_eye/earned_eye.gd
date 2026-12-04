@@ -40,6 +40,9 @@ var eye_online := false
 var research_demo := "--research-demo" in OS.get_cmdline_user_args()
 
 func _ready() -> void:
+	if "--verify-opening-startup" in OS.get_cmdline_user_args():
+		# Deferred so every early boot refusal is checked too.
+		call_deferred("_verify_opening_startup")
 	# Build the opaque interface before importing geometry or starting simulation.
 	_build_interface()
 	_mount_terminal()
@@ -92,6 +95,16 @@ func _ready() -> void:
 		last_command = "Optical housing or camera unavailable. Boot refused."
 	_refresh()
 	terminal.refresh()
+
+# Explicit developer smoke of the real scene launch, not a replacement scene.
+func _verify_opening_startup() -> void:
+	var ok:=integrated_awakening and not research_demo and ready_for_boot and sim!=null
+	ok=ok and get_tree().current_scene==self and scene_file_path=="res://earned_eye/awakening.tscn"
+	if ok:
+		ok=not eye_online and not image.visible and terminal.menu.visible and terminal.guidance_button.text=="Restore eye"
+		ok=ok and sim.get_storage_used_kg()==0.0 and not sim.get_awakening_energy()["ground_trial_active"]
+	print("OPENING_STARTUP_", "PASS" if ok else "FAIL", " scene=",scene_file_path)
+	get_tree().quit(0 if ok else 1)
 
 # Presentation-only framing of the existing optical head. It never moves the
 # camera origin, changes sensor power, reads new native data, or runs the clock.

@@ -24,7 +24,7 @@ RUNNER = HERE / "run_playtest.py"
 
 # Writes a run's evidence into --out: PNGs of a believable size, then a report.json, then the exit code asked for.
 STUB = '''
-import json, sys
+import json, sys, struct
 from pathlib import Path
 args = sys.argv[1:]
 cfg = json.loads(Path(sys.argv[0]).with_name("stub.json").read_text())
@@ -32,11 +32,17 @@ out = Path(next(a.split("=", 1)[1] for a in args if a.startswith("--out=")))
 mode = next(a[2:] for a in args if a.startswith("--") and a[2:] in cfg["modes"])
 spec = cfg["modes"][mode]
 out.mkdir(parents=True, exist_ok=True)
-for i in range(spec["frames"]):
+names = []
+if mode == "openingtest":
+    names = ["01_blind", "02_first_eye", "03_recovery", "04_approach", "05_carry", "06_intake", "07_research", "08_hibernation"][:spec["frames"]]
+    for name in names:
+        # Minimal header fixture for the runner's structural check, not rendered imagery.
+        (out / (name + ".png")).write_bytes(bytes.fromhex("89504e470d0a1a0a") + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 960, 540))
+for i in range(spec["frames"] if mode != "openingtest" else 0):
     (out / ("%s_%02d.png" % (mode, i))).write_bytes(b"\\x89PNG" + b"\\0" * 40000)
 if spec.get("report", True):
     (out / "report.json").write_text(json.dumps({
-        "schema": "everward.godot.evidence/1", "verdict": spec.get("verdict", "PASS"),
+        "frames": [n + ".png" for n in names], "schema": "everward.godot.evidence/1", "verdict": spec.get("verdict", "PASS"),
         "reasons": spec.get("reasons", []), "build": {"commit": "stub", "known": True, "dirty": False},
         "engine": {"version": "4.7.2.stub"},
         "checks": [{"name": "check %d" % i, "ok": i not in spec.get("failed", []), "detail": "stub"}
@@ -245,6 +251,24 @@ def an_unlaunchable_executable_is_an_environment_failure(d: Path) -> None:
     assert "could not launch" in loop["reason"], loop["reason"]
     assert code == 2, code
 
+
+@case
+def opening_headless_never_claims_visual(d: Path) -> None:
+    stub=make_stub(d, {"openingtest": {"frames": 0}})
+    code, _, summary=run(stub,d/"out","--modes=openingtest")
+    assert code==0 and result(summary,"openingtest")["visual"].startswith("NOT_RUN")
+
+@case
+def opening_render_requires_all_named_frames(d: Path) -> None:
+    stub=make_stub(d, {"openingtest": {"frames": 7}})
+    code, _, summary=run(stub,d/"out","--modes=openingtest","--rendered","--exclusive")
+    assert code==2 and summary["runs"][-1]["classification"]=="ENVIRONMENT_FAILURE"
+
+@case
+def opening_eight_frames_require_review(d: Path) -> None:
+    stub=make_stub(d, {"openingtest": {"frames": 8}})
+    code, _, summary=run(stub,d/"out","--modes=openingtest","--rendered","--exclusive")
+    assert code==0 and summary["runs"][-1]["classification"]=="REVIEW_REQUIRED"
 
 def main() -> int:
     failed = []
