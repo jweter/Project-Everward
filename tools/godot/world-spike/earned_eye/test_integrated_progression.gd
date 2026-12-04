@@ -13,6 +13,49 @@ var stage_ticks: Dictionary={}
 var stage_start:=0
 var stage_wait_start:=0
 var stage_name:="collector"
+const Evidence=preload("res://evidence.gd")
+var battery_evidence: RefCounted
+var battery_output:=""
+var battery_frames: Array[String]=[]
+
+func setup_battery_capture() -> bool:
+	var args:=OS.get_cmdline_user_args()
+	if not "--capture-battery" in args:
+		return true
+	for arg in args:
+		if arg.begins_with("--out="):
+			battery_output=arg.substr(6)
+	if DisplayServer.get_name()=="headless" or not "--exclusive" in args or not battery_output.is_absolute_path() or not DirAccess.dir_exists_absolute(battery_output):
+		printerr("BATTERY_CAPTURE_REFUSED: admitted renderer and fresh absolute directory required")
+		return false
+	var dir:=DirAccess.open(battery_output)
+	if not dir.get_files().is_empty() or not dir.get_directories().is_empty():
+		printerr("BATTERY_CAPTURE_REFUSED: output directory not empty")
+		return false
+	root.size=Vector2i(960,540)
+	battery_evidence=Evidence.new("battery_capture",args)
+	return true
+
+func battery_capture(label: String,lab: VBoxContainer) -> void:
+	if battery_evidence==null:
+		return
+	var saved: String=eye.sim.save_json()
+	await process_frame
+	await process_frame
+	t.module_scroll.ensure_control_visible(lab.cell_diagram)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	check(not saved.is_empty() and eye.sim.save_json()==saved,label+" capture read-only")
+	var visible_rect: Rect2=t.module_scroll.get_global_rect()
+	var diagram_rect: Rect2=lab.cell_diagram.get_global_rect()
+	check(lab.cell_diagram.is_visible_in_tree() and visible_rect.encloses(diagram_rect),label+" schematic fully visible")
+	var frame:=root.get_texture().get_image()
+	var ok: bool=frame!=null and not frame.is_empty() and frame.get_width()>=640 and frame.get_height()>=360
+	check(ok,label+" root viewport")
+	if ok:
+		var file:=label+".png"
+		if check(frame.save_png(battery_output.path_join(file))==OK,label+" PNG written"):
+			battery_frames.append(file)
 func milestone(next: String) -> void:
 	var now: int=eye.sim.get_tick()
 	var idle: int=recharge_ticks-stage_wait_start
@@ -35,6 +78,8 @@ func wait_cycle(count: int=1) -> bool:
 	return true
 func check(ok: bool,label: String) -> bool:
 	checks+=1
+	if battery_evidence!=null:
+		battery_evidence.check(label,ok,"integrated progression")
 	if not ok:
 		failures+=1
 		printerr("PROGRESSION_FAIL "+label)
@@ -49,6 +94,13 @@ func finish() -> void:
 		var non_wait: int=total-recharge_ticks
 		check(non_wait>=0 and recharge_ticks>0 and stage_ticks.size()==4,"complete pacing ledger")
 		print("OPENING_PACING ",JSON.stringify({"total_ticks":total,"recharge_ticks":recharge_ticks,"non_wait_ticks":non_wait,"recharge_clicks":recharge_clicks,"recharge_cycles":recharge_cycles,"milestones":stage_ticks}))
+	if battery_evidence!=null:
+		check(battery_frames.size()==4,"four battery checkpoints captured")
+		battery_evidence.report["frames"]=battery_frames
+		battery_evidence.report["visual_status"]="REVIEW_REQUIRED"
+		battery_evidence.report["scenario"]="actual integrated campaign; accelerated native stepping"
+		if battery_evidence.finish(battery_output)!="PASS":
+			failures+=1
 	print("INTEGRATED_PROGRESSION_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)
 func acquire(index: int) -> bool:
@@ -178,6 +230,9 @@ func surface_y(node: MeshInstance3D, x: float, z: float) -> float:
 	return highest
 
 func run() -> void:
+	if not setup_battery_capture():
+		quit(2)
+		return
 	if not verify_recharge_batch():
 		finish()
 		return
@@ -362,7 +417,7 @@ func run() -> void:
 	check(not final.is_empty() and eye.sim.load_json(final) and eye.sim.save_json()==final,"combined installed state roundtrip")
 	milestone("battery")
 	print("CAMPAIGN_METROLOGY_PASS reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
-	if not battery_campaign() or not mobility_campaign():
+	if not await battery_campaign() or not mobility_campaign():
 		finish()
 		return
 	finish()
@@ -475,6 +530,7 @@ func battery_campaign() -> bool:
 	t.show_module("Research")
 	t.refresh()
 	var lab: VBoxContainer=t.cell_lab
+	check(not lab.cell_diagram.visible and lab.diagram_state.is_empty(),"no schematic before native cell exists")
 	for i in range(4):
 		if not choose(lab.role_pickers[i],roles[i]):
 			return false
@@ -485,6 +541,11 @@ func battery_campaign() -> bool:
 	var cell_id: String="campaign-cell:"+roles[0]
 	if not check(eye.sim.get_inventory_kg(cell_id)==0.08 and eye.sim.get_stored_energy_j()==reserve-80.0,"sealed cell conserves mass and assembly energy"):
 		return false
+	check(lab.cell_diagram.visible and lab.diagram_state==eye.sim.get_test_cells()[0],"assembly diagram uses native receipt")
+	check(lab.diagram_measurement.text.contains("not yet measured"),"no fabricated electrical measurement")
+	await battery_capture("01_assembled",lab)
+	for i in range(4):
+		check(lab.diagram_roles[i].text.contains(roles[i]),"actual role provenance "+roles[i])
 	for lot in roles:
 		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
 	for step in ["measure","charge","discharge","charge","discharge","thermal"]:
@@ -495,8 +556,12 @@ func battery_campaign() -> bool:
 			return false
 		reserve=eye.sim.get_stored_energy_j()
 		lab.run_button.pressed.emit()
+		check(lab.diagram_state==eye.sim.get_test_cells()[0],"diagram reflects recorded "+step)
+		check(lab.diagram_measurement.text.contains("Measured:"),"only earned measurement displayed")
 		if step=="charge":
 			check(eye.sim.get_stored_energy_j()==reserve-200.0,"charge costs real bus energy")
+			if eye.sim.get_test_cells()[0]["cycles"]==0:
+				await battery_capture("02_charged",lab)
 		elif step=="discharge":
 			check(eye.sim.get_stored_energy_j()==reserve,"isolated discharge cannot charge bus")
 	var cell: Dictionary=eye.sim.get_test_cells()[0]
@@ -530,6 +595,8 @@ func battery_campaign() -> bool:
 	check(eye.sim.get_energy_capacity_j()==capacity and eye.sim.get_stored_energy_j()==reserve-150.0,"packaging no capacity or charge credit")
 	t.refresh()
 	check(not eye.installed_hardware.parts["battery"].visible,"banked module not mounted")
+	check(lab.diagram_package.text.contains("BANKED / NOT INSTALLED") and lab.diagram_state==cell,"banked module receipt distinct from installation")
+	await battery_capture("03_banked",lab)
 	eye.step(0.05)
 	t.show_module("Research")
 	lab.refresh()
@@ -544,6 +611,16 @@ func battery_campaign() -> bool:
 	check(eye.installed_hardware.parts["battery"].visible and eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["collector"].visible,"three earned components coexist")
 	check(cell["load_output_j"]==258.0 and cell["charge_input_j"]==400.0 and cell["module_capacity_j"]==64.5,"capacity derives from measured discharge and derating")
 	check(not eye.sim.run_cell_step(cell_id,"install_battery"),"duplicate installation refused")
+	check(lab.diagram_package.text.contains("Module INSTALLED") and lab.diagram_state==cell,"installed module receipt")
+	await battery_capture("04_installed",lab)
+	var diagram_save: String=eye.sim.save_json()
+	for i in range(5):
+		lab.refresh()
+	check(eye.sim.save_json()==diagram_save,"receipt diagram refresh is read-only")
+	lab.show_cell_receipt({})
+	check(not lab.cell_diagram.visible and lab.diagram_state.is_empty(),"missing receipt clears diagram")
+	lab.refresh()
+	check(lab.cell_diagram.visible and lab.diagram_state==cell,"diagram restored from native record")
 	var receipts:=0
 	for rec in eye.sim.get_research_knowledge():
 		if rec.get("provenance")=="physical intake receipt":
@@ -552,6 +629,8 @@ func battery_campaign() -> bool:
 	check(receipts==9,"nine unique physical receipts")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"combined battery state roundtrip")
+	lab.refresh()
+	check(lab.diagram_state==eye.sim.get_test_cells()[0] and lab.diagram_package.text.contains("Module INSTALLED"),"receipt diagram restored after reload")
 	milestone("mobility")
 	print("CAMPAIGN_BATTERY_PASS capacity_added_j=",cell["module_capacity_j"]," module_mass_kg=",cell["module_mass_kg"]," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0
