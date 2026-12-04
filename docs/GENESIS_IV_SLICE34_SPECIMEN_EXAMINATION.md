@@ -1,0 +1,5 @@
+# Genesis IV, Slice 34 — Evidence-driven specimen examination
+
+The Research terminal adds a selected-lot evidence summary with native provenance, remaining original mass versus historical evidence, measured appearance/mechanical/electrical/thermal/phase observations, explicit unknowns and a question-state count. The existing evidence planner supplies the prioritized question and rationale; the native question list provides its current gate. Select recommended investigation navigates only; execution remains an explicit separate action. No hidden chemistry or native simulation mutation, no invented specimen geometry. The summary is not yet a 3D specimen viewer.
+
+Azathoth headless research 708/708 (seven new assertions: empty inventory, acquired provenance/unknowns, recommendation, blocked navigation and save equality, updated optical evidence, read-only next question, historical consumed lot), integrated campaign 605/605, player experience 101/101. Final native tick 31921105076 and reserve 76070.4143116163 J unchanged. Depends on Slice 33 PR #587. Human layout review remains open. No active installation, owner controls, budget or schedule changes.
