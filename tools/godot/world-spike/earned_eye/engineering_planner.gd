@@ -115,6 +115,83 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 	entry["question_id"] = question_id
 	return entry
 
+# Native question gates distinguish a blocked existing experiment from an
+# instrument that has no executable implementation. Never invent a recipe.
+static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	var records: Array=[]
+	var installed: Dictionary={}
+	for record in s.get("campaign_research",[]):
+		if record.get("provenance")!="physical intake receipt" or String(record.get("lot","")).is_empty():
+			continue
+		records.append(record)
+		if known_number(record.get("metrology_install_tick")) and record["metrology_install_tick"]>0:
+			installed=record
+	records.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return String(a["lot"])<String(b["lot"]))
+	if records.is_empty():
+		return result
+	# The existing metrology attachment has an implemented manufacturing path.
+	# Surface/shape analysis, chemistry and new fixture designs remain research.
+	var metrology:=project("instrument:metrology","Quantitative metrology attachment",68,
+		"Optical diameter alone does not establish apparent density.",
+		"Reserve an intact unheated sample for later density testing. Recover a separate precursor; characterize, refine, qualify, form and inspect a conductor; install the attachment in the existing fixture. Native gate controls each stage.",
+		"RESEARCH REQUIRED")
+	var best: Dictionary={}
+	var best_rank: int=-1
+	var order:=["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","install_metrology"]
+	for record in records:
+		# Native catalog display order is not manufacturing prerequisite order.
+		for id in order:
+			var q: Dictionary={}
+			for native_question in record.get("questions",[]):
+				if native_question.get("id")==id:
+					q=native_question
+					break
+			var stage: int=order.find(id)
+			if not q.get("state") in ["ready","blocked"]:
+				continue
+			if stage==4 and not record.get("phase_melted",false):
+				continue
+			if int(record.get("tray_stage_count",0))>0:
+				continue
+			# A known insulator or failed QC is not a conductor candidate.
+			if int(record.get("electrical_stage_count",0))>0 and record.get("electrical_kind")!="conductor":
+				continue
+			if int(record.get("electrical_stage_count",0))>=3 and not record.get("electrical_qc_pass",false):
+				continue
+			# Require the appropriate live input inventory, not historical mass.
+			var input_key: String="intact_mass_kg" if stage<5 else ("refined_available_kg" if stage<7 else "electrical_available_kg")
+			if not known_number(record.get(input_key)) or record[input_key]<=0.0:
+				continue
+			var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
+			if rank>best_rank:
+				best_rank=rank
+				best={"lot":record["lot"],"question_id":id,"state":q["state"],"reason":q.get("explanation","")}
+			break
+	if not installed.is_empty():
+		metrology["state"]="PROTOTYPE INSTALLED"
+		metrology["score"]=18
+		metrology["why"]="Native installation receipt: "+String(installed["lot"])+". Individual density measurements still require their own experiment."
+	elif not best.is_empty():
+		metrology["lot"]=best["lot"]
+		metrology["question_id"]=best["question_id"]
+		metrology["state"]="EXPERIMENT AVAILABLE" if best["state"]=="ready" else "RESEARCH BLOCKED"
+		metrology["requirements"]+="\nCandidate: "+String(best["lot"])+" | Native gate: "+String(best["reason"])
+	result.append(metrology)
+	for spec in [["burn","Reaction observation fixture","Controlled heating and an appropriate oxidizing environment; reaction observation, containment and calibration are not yet implemented."],["fragments","Fragment separation instrument","A verified separation method for the retained fragment lot is not implemented. Do not infer composition from fracture."],["higher_load","Higher-force mechanical fixture","A stronger verified load path, calibrated force and sample restraint are needed. No executable upgrade recipe."]]:
+		var lots: Array[String]=[]
+		for record in records:
+			for q in record.get("questions",[]):
+				if q.get("id")!=spec[0]:
+					continue
+				var gap: bool=q.get("state")=="future instrument" or (spec[0]=="higher_load" and q.get("state")=="blocked" and known_number(record.get("no_fracture_at_n")) and record["no_fracture_at_n"]>=750.0)
+				if gap:
+					lots.append(record["lot"])
+		if not lots.is_empty():
+			result.append(project("instrument:"+String(spec[0]),spec[1],62 if spec[0]!="burn" else 35,
+				"Unanswered native question for: "+", ".join(lots),spec[2],"INSTRUMENT REQUIRED"))
+	return result
+
 static func recommend(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
 	var ready := bool(s.get("ready", false))
@@ -164,6 +241,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		var next := research_project(record, record.get("questions", []))
 		if not next.is_empty():
 			result.append(next)
+	result.append_array(instrument_projects(s))
 	for entry in result:
 		var dependency := Dependencies.for_project(entry["id"],s)
 		if not dependency.is_empty():

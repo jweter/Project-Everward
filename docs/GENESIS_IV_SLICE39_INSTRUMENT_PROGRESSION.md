@@ -1,0 +1,5 @@
+# Genesis IV Slice 39 — Evidence-driven instrument progression
+
+Adds engineering projects from native campaign questions and receipts: existing quantitative metrology manufacture/install path, and explicitly unimplemented higher-force, fragment separation and reaction observation instruments. Metrology candidate selection uses actual current input inventory for the specific stage, excludes known nonconductors, failed QC and tray commitments, links to an existing native question and recognizes installed receipt. Preserve an intact unheated measurement sample; use a separate precursor. Candidate selection is heuristic advice, not a reservation or guaranteed recipe. Navigation does not execute work. No new native instrument physics or construction authorization; unsupported instruments have no executable link.
+
+Azathoth headless Godot 4.7.2: research 759/759, integrated 632/632, player 101/101, engineering 60/60, survival 21/21 (7 new assertions). Native final tick 31921105076 and reserve 76070.4143116163 J unchanged. Rendered layout acceptance pending; no active installation, owner controls, schedules or budgets changed.
