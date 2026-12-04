@@ -35,7 +35,8 @@ var index := 0
 var commanded := false
 var command_tick := 0
 var paused := false
-var message := "Restore the optical feed before requesting a local sample."
+const INITIAL_MESSAGE := "Restore the optical feed before requesting a local sample."
+var message := INITIAL_MESSAGE
 var status: Label
 var action: Button
 var pause_button: Button
@@ -200,7 +201,7 @@ func refresh() -> void:
 	tool_button.text="Remove processing tool" if attached else "Fit processing tool (native fixture)"
 	tool_button.disabled = not valid or not done or not online or state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty()
 	research_button.disabled = not done
-	var location := "Local intake target available (authored crash-site proxy)." if online else "Local target telemetry withheld: optical feed offline."
+	var location := "Local specimen registered. Select a specimen to recover." if online else "Local target telemetry withheld: optical feed offline."
 	if online and not done and host.sim.get_body_center(target()).is_empty():
 		location = "No registered local intake target."
 	elif online and not done and not at_source_station(selected):
@@ -209,7 +210,10 @@ func refresh() -> void:
 
 	if done:
 		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot."
-	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",message]
+	var feedback:=message
+	if message==INITIAL_MESSAGE and online:
+		feedback="Select Acquire local specimen. The arm will approach, grasp and deliver the sample."
+	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",feedback]
 
 func start_or_retry() -> void:
 	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected)):

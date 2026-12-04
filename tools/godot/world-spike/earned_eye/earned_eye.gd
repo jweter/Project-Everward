@@ -126,6 +126,12 @@ func _mount_terminal() -> void:
 	terminal = EngineeringTerminal.new()
 	add_child(terminal)
 	terminal.mount(self)
+	if integrated_awakening and not research_demo:
+		terminal.menu.visibility_changed.connect(_sync_hud_visibility)
+		_sync_hud_visibility()
+
+func _sync_hud_visibility() -> void:
+	status_panel.visible=not terminal.menu.visible
 
 func _build_interface() -> void:
 	var layer := CanvasLayer.new()
@@ -313,7 +319,10 @@ func step(delta: float) -> void:
 			last_command = "Native simulation tick refused. Optical feed disabled."
 	_refresh()
 	if integrated_awakening and not research_demo and terminal.recovery != null:
+		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
+		if terminal.recovery.state!=previous_state:
+			_refresh()
 
 func route_optical_power(enable: bool) -> bool:
 	if not ready_for_boot or sim == null:

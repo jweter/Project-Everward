@@ -80,6 +80,7 @@ func run() -> void:
 	await capture("01_blind",eye)
 	check(eye.ready_for_boot and t.menu.visible and not eye.eye_online,"blind opening")
 	check(t.guidance_button.text=="Restore eye","clear first action")
+	check(not eye.status_panel.visible,"HUD hidden behind onboard computer")
 	var cues=eye.interface_cues
 	check(cues!=null and not cues.enabled and cues.played_count==0,"silent initial opening")
 	for cue in cues.cues.values():
@@ -89,6 +90,7 @@ func run() -> void:
 	check(eye.eye_online and not t.menu.visible and eye.image.visible,"explicit first eye reveals world, not opaque menu")
 	check(eye.sim.get_stored_energy_j()==initial_energy and eye.sim.get_storage_used_kg()==0,"no manufactured reward")
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
+	check(eye.status_panel.visible,"HUD restored with optical view")
 	await capture("02_first_eye",eye)
 	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
 	eye._refresh()
@@ -110,6 +112,8 @@ func run() -> void:
 	t.guidance_button.pressed.emit()
 	await settle()
 	check(t.active_module=="Recovery" and not r.action.disabled,"first recovery reachable")
+	check(not eye.status_panel.visible and not r.status.text.contains(r.INITIAL_MESSAGE),"online recovery has current guidance and hidden HUD")
+	check(r.plot.custom_minimum_size.y>=200,"metric reconstruction given usable height")
 	for dimensions in [Vector2i(960,540),Vector2i(1280,720)]:
 		root.size=dimensions
 		await settle()
@@ -191,8 +195,9 @@ func run() -> void:
 		if not captured_approach and r.state=="approach" and eye.camera.is_position_in_frustum(tip):
 			captured_approach=true
 			await capture("04_approach",eye)
-		if not captured_carry and eye.sim.get_held_specimen(0)==r.TARGET:
+		if not captured_carry and r.state=="delivery" and eye.sim.get_held_specimen(0)==r.TARGET:
 			captured_carry=true
+			check(eye.status.text.contains("carrying specimen to intake"),"carry checkpoint HUD matches native delivery")
 			await capture("05_carry",eye)
 		if r.state in ["complete","blocked"]:
 			break
