@@ -232,6 +232,9 @@ func _build_world() -> bool:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, -35, 0)
 	sun.light_energy = 1.2
+	if integrated_awakening and not research_demo:
+		sun.shadow_enabled=true
+		sun.directional_shadow_max_distance=24.0
 	add_child(sun)
 	world_sun = sun
 	if integrated_awakening and not research_demo:
