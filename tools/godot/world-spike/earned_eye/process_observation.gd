@@ -20,6 +20,7 @@ var residue: MeshInstance3D
 var display_state: Dictionary = {}
 var process_rig: Node3D
 var cell_rig: Node3D
+var specimen_rig: Node3D
 var cell_layers: Node3D
 var cell_contacts: Node3D
 var cell_case: Node3D
@@ -123,6 +124,14 @@ func _build_fixture() -> void:
 	var melt := material(Color(0.64,0.66,0.68),0.0,0.25)
 	var copper:=material(Color(0.47,0.29,0.18),0.45,0.48)
 	var dark:=material(Color(0.10,0.12,0.13),0.1,0.7)
+	specimen_rig=Node3D.new()
+	stage.add_child(specimen_rig)
+	var sphere:=SphereMesh.new()
+	sphere.radius=0.72
+	sphere.height=1.44
+	sphere.radial_segments=32
+	sphere.rings=16
+	part(specimen_rig,sphere,Vector3(0,0.72,0),material(Color(0.55,0.55,0.55),0.0,0.85))
 	cell_rig=Node3D.new()
 	stage.add_child(cell_rig)
 	build_cell_rig(steel,dark)
@@ -240,7 +249,7 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 
 # Camera-only controls; no simulation API is called here.
 func inspect_command(command: String) -> void:
-	if not inspect_bar.is_visible_in_tree() or not (cell_rig.visible or process_rig.visible) or display_state.is_empty():
+	if not inspect_bar.is_visible_in_tree() or not (cell_rig.visible or process_rig.visible or specimen_rig.visible) or display_state.is_empty():
 		return
 	match command:
 		"Rotate left": inspect_yaw=wrapf(inspect_yaw-30.0,-180.0,180.0)
@@ -269,15 +278,15 @@ func inside_frame(node: Node3D, safe: Rect2) -> bool:
 func apply_inspection() -> void:
 	var is_cell:=cell_rig.visible
 	var installed: bool=is_cell and display_state.get("module_installed",false)
-	var target_y: float=(0.38 if installed else 0.52) if is_cell else 0.45
-	var base_fov: float=(28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV
+	var target_y: float=0.72 if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
+	var base_fov: float=24.0 if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
 	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
 	fixture_camera.look_at(Vector3(0,target_y,0))
 	fixture_camera.fov=base_fov+inspect_zoom
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
-	var rig: Node3D=cell_rig if is_cell else process_rig
+	var rig: Node3D=specimen_rig if specimen_rig.visible else (cell_rig if is_cell else process_rig)
 	while not inside_frame(rig,safe) and fixture_camera.fov<55.0:
 		fixture_camera.fov+=0.5
 
@@ -309,6 +318,7 @@ func present_cell(record: Dictionary) -> void:
 	# Never hide a valid inspection bar during refresh: BaseButton cancels
 	# pending mouse presses and focus on visibility loss.
 	process_rig.hide()
+	specimen_rig.hide()
 	display_state=record.duplicate(true)
 	cell_rig.show()
 	var packaged: bool=record.get("module_manufactured",false)
@@ -338,6 +348,7 @@ func clear_view(message: String) -> void:
 	fixture_camera.position=Vector3(2.7,2.4,3.8)
 	process_rig.hide()
 	cell_rig.hide()
+	specimen_rig.hide()
 	cell_layers.hide()
 	cell_contacts.hide()
 	cell_case.hide()
@@ -408,12 +419,49 @@ func present_tray(telemetry: Dictionary) -> void:
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
-func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Dictionary={}) -> void:
+# The native campaign records a spherical diameter proxy, not a scanned mesh.
+# Parse only its explicit evidence format. Never reveal hidden profile data.
+static func optical_diameter(record: Dictionary) -> float:
+	var observed: Variant=record.get("optical_observation")
+	if not observed is String:
+		return 0.0
+	var prefix: String="Native spherical geometry proxy: diameter "
+	if not observed.begins_with(prefix):
+		return 0.0
+	var tail: String=observed.substr(prefix.length())
+	var end:=tail.find(" m")
+	if end<=0:
+		return 0.0
+	var number:=tail.substr(0,end)
+	if not number.is_valid_float():
+		return 0.0
+	var diameter:=number.to_float()
+	return diameter if is_finite(diameter) and diameter>0.0 else 0.0
+
+func present_specimen(record: Dictionary) -> void:
+	var diameter:=optical_diameter(record)
+	var mass: Variant=record.get("remaining_kg")
+	if diameter<=0.0 or String(record.get("lot","")).strip_edges().is_empty() or not (mass is float or mass is int) or not is_finite(float(mass)) or mass<=0.0 or record.get("provenance")!="physical intake receipt":
+		clear_view("Specimen proxy unavailable. A retained physical lot and completed optical measurement are required.")
+		return
+	cell_rig.hide()
+	process_rig.hide()
+	specimen_rig.show()
+	display_state=record.duplicate(true)
+	begin_inspection("specimen:"+String(record["lot"]))
+	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | remaining original mass %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[record["lot"],diameter,mass]
+	screen.show()
+	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+
+func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Dictionary={}, specimen: Dictionary={}) -> void:
 	if not enabled:
 		clear_view("Observation closed. Simulation continues independently.")
 		return
 	if not camera_online:
 		clear_view("Optical feed offline. Research diagnostics remain available.")
+		return
+	if telemetry.is_empty() and not specimen.is_empty():
+		present_specimen(specimen)
 		return
 	if telemetry.is_empty() and not cell.is_empty():
 		present_cell(cell)
@@ -422,6 +470,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
 		return
 	cell_rig.hide()
+	specimen_rig.hide()
 	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
 		return
