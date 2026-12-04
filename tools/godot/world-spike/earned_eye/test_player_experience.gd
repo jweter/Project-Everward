@@ -91,6 +91,7 @@ func run() -> void:
 	check(eye.sim.get_stored_energy_j()==initial_energy and eye.sim.get_storage_used_kg()==0,"no manufactured reward")
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
 	check(eye.status_panel.visible,"HUD restored with optical view")
+	check(eye.native_arm.collars.size()==6 and eye.native_arm.fingers.size()==2 and eye.world_sun.shadow_enabled,"mechanical detailing and bounded shadows")
 	await capture("02_first_eye",eye)
 	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
 	eye._refresh()
@@ -198,6 +199,7 @@ func run() -> void:
 		if not captured_carry and r.state=="delivery" and eye.sim.get_held_specimen(0)==r.TARGET:
 			captured_carry=true
 			check(eye.status.text.contains("carrying specimen to intake"),"carry checkpoint HUD matches native delivery")
+			check(eye.native_arm.gripped_id==r.TARGET and eye.native_arm.fingers[0].visible and eye.native_arm.fingers[1].visible,"native held specimen drives provisional jaw state")
 			await capture("05_carry",eye)
 		if r.state in ["complete","blocked"]:
 			break
@@ -230,9 +232,11 @@ func run() -> void:
 	r.tool_button.pressed.emit()
 	eye._refresh()
 	check(eye.native_arm.tool.visible and eye.sim.get_arm_state(0)["tool_attached"],"attachment appears only after native fitting")
+	check(not eye.native_arm.fingers[0].visible and not eye.native_arm.fingers[1].visible,"processing attachment replaces jaw presentation")
 	r.tool_button.pressed.emit()
 	eye._refresh()
 	check(not eye.native_arm.tool.visible and not eye.sim.get_arm_state(0)["tool_attached"],"tool removal reflected")
+	check(eye.native_arm.fingers[0].visible and eye.native_arm.fingers[1].visible,"jaw presentation returns after tool removal")
 	t.toggle()
 	check(t.guidance_button.text=="Research","acquired material leads to investigation")
 	t.guidance_button.pressed.emit()
