@@ -507,7 +507,16 @@ func refresh_process_view() -> void:
 		return
 	# Recheck the native power and integrity gate, not a cached UI flag.
 	var online: bool = host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
-	process_view.present(true,online,host.sim.get_phase_cycle() if online else {})
+	var phase: Dictionary=host.sim.get_phase_cycle() if online else {}
+	var cell: Dictionary={}
+	# Active experiments take precedence; use only a fresh native receipt, not cached UI data.
+	if online and phase.is_empty() and cell_lab!=null and not host.sim.is_research_bench() and host.sim.has_method("get_test_cells"):
+		var selected: String=cell_lab._selected_text(cell_lab.cell_picker)
+		for record in host.sim.get_test_cells():
+			if record.get("lot")==selected:
+				cell=record
+				break
+	process_view.present(true,online,phase,cell)
 
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")

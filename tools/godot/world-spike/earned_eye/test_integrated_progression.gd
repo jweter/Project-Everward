@@ -37,9 +37,31 @@ func setup_battery_capture() -> bool:
 	return true
 
 func battery_capture(label: String,lab: VBoxContainer) -> void:
+	var saved: String=eye.sim.save_json()
+	var receipt: Dictionary=lab.diagram_state
+	t.show_module("Observe")
+	var view: VBoxContainer=t.process_view
+	check(view.screen.visible and view.cell_rig.visible and not view.process_rig.visible and view.display_state==receipt,label+" fresh selected receipt")
+	var packaged: bool=receipt.get("module_manufactured",false)
+	var installed: bool=receipt.get("module_installed",false)
+	check(view.cell_layers.visible==not packaged and view.cell_case.visible==packaged and view.cell_mount.visible==installed and view.cell_contacts.visible==(not packaged and receipt.get("measured_tick",0)>0),label+" correct fixture state")
+	view.present(true,false,{},receipt)
+	check(not view.screen.visible and not view.cell_rig.visible and view.display_state.is_empty() and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED,label+" offline clears fixture")
+	t.refresh_process_view()
+	check(view.screen.visible and view.display_state==receipt,label+" native gate restores fixture")
+	if battery_evidence!=null:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var rendered:=root.get_texture().get_image()
+		if check(rendered!=null and not rendered.is_empty(),label+" real fixture viewport"):
+			var file:=label+"_fixture.png"
+			if check(rendered.save_png(battery_output.path_join(file))==OK,label+" fixture PNG"):
+				battery_frames.append(file)
+	t.show_module("Research")
+	check(eye.sim.save_json()==saved and not view.cell_rig.visible and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED,label+" read-only and closed")
 	if battery_evidence==null:
 		return
-	var saved: String=eye.sim.save_json()
 	await process_frame
 	await process_frame
 	t.module_scroll.ensure_control_visible(lab.cell_diagram)
@@ -95,7 +117,7 @@ func finish() -> void:
 		check(non_wait>=0 and recharge_ticks>0 and stage_ticks.size()==4,"complete pacing ledger")
 		print("OPENING_PACING ",JSON.stringify({"total_ticks":total,"recharge_ticks":recharge_ticks,"non_wait_ticks":non_wait,"recharge_clicks":recharge_clicks,"recharge_cycles":recharge_cycles,"milestones":stage_ticks}))
 	if battery_evidence!=null:
-		check(battery_frames.size()==4,"four battery checkpoints captured")
+		check(battery_frames.size()==8,"four paired battery checkpoints captured")
 		battery_evidence.report["frames"]=battery_frames
 		battery_evidence.report["visual_status"]="REVIEW_REQUIRED"
 		battery_evidence.report["scenario"]="actual integrated campaign; accelerated native stepping"
