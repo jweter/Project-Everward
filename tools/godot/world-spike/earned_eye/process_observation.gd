@@ -146,7 +146,16 @@ func present_tray(telemetry: Dictionary) -> void:
 	var progress: Variant = telemetry.get("work_fraction")
 	var energy: Variant = telemetry.get("input_j")
 	var stage := String(telemetry.get("state",""))
-	if not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in ["tray proof test","tray forming","tray dimensional QC","tray installation","electrical qualification","electrical forming","electrical QC","instrument installation","volume measurement","photovoltaic screening","collector forming","collector load QC","collector installation","actuator force test","drive fabrication and installation"]:
+	var operation := String(telemetry.get("operation",""))
+	var lot: Variant=telemetry.get("lot")
+	var valid_stages: Dictionary={
+		"tray component":["tray proof test","tray forming","tray dimensional QC","tray installation"],
+		"electrical component":["electrical qualification","electrical forming","electrical QC"],
+		"metrology":["instrument installation","volume measurement"],
+		"solar collector":["photovoltaic screening","collector forming","collector load QC","collector installation"],
+		"ground drive":["actuator force test","drive fabrication and installation"]
+	}
+	if not (lot is String) or lot.strip_edges().is_empty() or not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in valid_stages.get(operation,[]):
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
@@ -185,7 +194,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 		clear_view("Optical feed offline. Research diagnostics remain available.")
 		return
 	if telemetry.is_empty():
-		clear_view("No active thermal, casting or refining process. Completed results are in Research.")
+		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
 		return
 	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
