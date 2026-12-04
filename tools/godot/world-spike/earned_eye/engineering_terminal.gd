@@ -477,7 +477,8 @@ func follow_guidance() -> void:
 			if host.route_optical_power(true) and host.eye_online:
 				menu.hide()
 		"view":
-			menu.hide()
+			if host.set_work_view(true):
+				menu.hide()
 		_:
 			show_module(g["module"])
 	refresh_guidance()
