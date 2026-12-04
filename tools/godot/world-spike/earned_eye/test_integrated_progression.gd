@@ -19,6 +19,8 @@ var battery_output:=""
 var battery_frames: Array[String]=[]
 
 func setup_battery_capture() -> bool:
+	# Fixed test viewport for deterministic GUI hit testing in both modes.
+	root.size=Vector2i(960,540)
 	var args:=OS.get_cmdline_user_args()
 	if not "--capture-battery" in args:
 		return true
@@ -71,6 +73,36 @@ func battery_capture(label: String,lab: VBoxContainer) -> void:
 	check(not points.is_empty() and safe.encloses(bounds) and bounds.size.y>=size.y*0.60,label+" fixture fills 60% of height with safe margins")
 	print("BATTERY_FRAME ",label," bounds=",bounds," viewport=",size)
 	check(view.inspect_bar.visible and view.inspect_buttons.size()==5,label+" inspection controls available")
+	# Use real GUI input, not a manually emitted pressed signal.
+	await process_frame
+	t.module_scroll.ensure_control_visible(view.inspect_bar)
+	await process_frame
+	var button: Button=view.inspect_buttons[1]
+	var pos:=button.get_global_rect().get_center()
+	var motion:=InputEventMouseMotion.new()
+	motion.position=pos
+	motion.global_position=pos
+	root.push_input(motion,true)
+	print("INSPECTION_INPUT ",label," root=",root.size," button=",button.get_global_rect()," scroll=",t.module_scroll.get_global_rect()," pos=",pos)
+	var down:=InputEventMouseButton.new()
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.position=pos
+	down.global_position=pos
+	down.pressed=true
+	down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(down,true)
+	check(button.is_pressed(),label+" real mouse down reaches button")
+	await process_frame
+	t.refresh_process_view()
+	check(button.is_pressed() and button.has_focus(),label+" refresh retains pending press and focus")
+	var up:=InputEventMouseButton.new()
+	up.button_index=MOUSE_BUTTON_LEFT
+	up.position=pos
+	up.global_position=pos
+	up.pressed=false
+	root.push_input(up,true)
+	check(view.inspect_yaw==30.0,label+" real mouse release rotates once")
+	view.inspect_buttons[4].pressed.emit()
 	var initial: Transform3D=view.fixture_camera.transform
 	for i in range(12):
 		view.inspect_buttons[1].pressed.emit()

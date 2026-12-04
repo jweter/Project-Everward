@@ -278,22 +278,25 @@ func apply_inspection() -> void:
 		fixture_camera.fov+=0.5
 
 func present_cell(record: Dictionary) -> void:
-	var previous_key:=inspect_key
-	var previous_yaw:=inspect_yaw
-	var previous_zoom:=inspect_zoom
-	clear_view("Native cell receipt unavailable.")
 	var roles: Variant=record.get("roles")
 	if not (roles is PackedStringArray) or roles.size()!=4 or String(record.get("lot","")).is_empty():
+		clear_view("Native cell receipt unavailable.")
 		return
 	for role in roles:
 		if role.strip_edges().is_empty():
+			clear_view("Native cell receipt unavailable.")
 			return
 	if record.get("assembled_tick",0)<=0 or (record.get("module_installed",false) and not record.get("module_manufactured",false)):
+		clear_view("Native cell receipt unavailable.")
 		return
 	for field in ["buffered_j","charge_input_j","load_output_j"]:
 		var v: Variant=record.get(field)
 		if not (v is float or v is int) or not is_finite(float(v)) or v<0:
+			clear_view("Native cell receipt unavailable.")
 			return
+	# Never hide a valid inspection bar during refresh: BaseButton cancels
+	# pending mouse presses and focus on visibility loss.
+	process_rig.hide()
 	display_state=record.duplicate(true)
 	cell_rig.show()
 	var packaged: bool=record.get("module_manufactured",false)
@@ -305,10 +308,11 @@ func present_cell(record: Dictionary) -> void:
 	cell_contacts.visible=not packaged and record.get("measured_tick",0)>0
 	cell_case.visible=packaged
 	cell_mount.visible=installed
-	inspect_key=String(record["lot"])+":"+str(packaged)+":"+str(installed)
-	if previous_key==inspect_key:
-		inspect_yaw=previous_yaw
-		inspect_zoom=previous_zoom
+	var next_key:=String(record["lot"])+":"+str(packaged)+":"+str(installed)
+	if inspect_key!=next_key:
+		inspect_yaw=0.0
+		inspect_zoom=0.0
+	inspect_key=next_key
 	inspect_bar.show()
 	apply_inspection()
 	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
@@ -404,9 +408,6 @@ func present_tray(telemetry: Dictionary) -> void:
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Dictionary={}) -> void:
-	cell_rig.hide()
-	process_rig.hide()
-	inspect_bar.hide()
 	if not enabled:
 		clear_view("Observation closed. Simulation continues independently.")
 		return
@@ -419,6 +420,8 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	if telemetry.is_empty():
 		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
 		return
+	cell_rig.hide()
+	inspect_bar.hide()
 	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
 		return
