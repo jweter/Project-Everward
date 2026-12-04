@@ -5,7 +5,7 @@ var probe := Vector2.ZERO
 var online := false
 
 func _ready() -> void:
-	custom_minimum_size=Vector2(0,130)
+	custom_minimum_size=Vector2(0,200)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func set_readout(available: bool, position: PackedFloat64Array, samples: Array[Dictionary]) -> void:
@@ -26,7 +26,15 @@ func _draw() -> void:
 	var scale_factor:=minf((size.x-80.0)/5.5,(size.y-40.0)/8.0)
 	if scale_factor<=0.0:
 		return
-	var origin:=Vector2(30,24+4.0*scale_factor)
+	var origin:=Vector2(size.x*0.5-2.75*scale_factor,24+4.0*scale_factor)
+	# Center a metric grid instead of packing the entire reconstruction against the left edge.
+	for x in range(6):
+		draw_line(origin+Vector2(x*scale_factor,-4*scale_factor),origin+Vector2(x*scale_factor,4*scale_factor),Color(0.13,0.23,0.25))
+	for z in range(-4,5):
+		draw_line(origin+Vector2(0,z*scale_factor),origin+Vector2(5.5*scale_factor,z*scale_factor),Color(0.13,0.23,0.25))
+	draw_string(font,origin+Vector2(5.5*scale_factor+8,4),"X (m)",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color(0.65,0.82,0.82))
+	draw_string(font,origin+Vector2(-35,-4*scale_factor+8),"Z (m)",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color(0.65,0.82,0.82))
+	draw_string(font,Vector2(12,size.y-9),"Grid: 1 m",HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color(0.65,0.82,0.82))
 	draw_line(origin+Vector2(0,-4*scale_factor),origin+Vector2(0,4*scale_factor),Color(0.25,0.42,0.44))
 	draw_line(origin,origin+Vector2(5.5*scale_factor,0),Color(0.25,0.42,0.44))
 	var probe_pixel:=origin+Vector2(probe.x,-probe.y)*scale_factor

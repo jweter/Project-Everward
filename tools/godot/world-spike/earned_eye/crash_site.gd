@@ -24,10 +24,39 @@ func seed_native(sim: Object) -> bool:
 			return false
 	return true
 
-func material(color: Color) -> StandardMaterial3D:
-	var m:=StandardMaterial3D.new()
-	m.albedo_color=color
-	m.roughness=1.0
+# Broad albedo variation survives the damaged 160x90 sensor; no displacement
+# or collision changes. Procedural color is artistic, not scientific evidence.
+func material(color: Color) -> ShaderMaterial:
+	var shader:=Shader.new()
+	shader.code="""
+shader_type spatial;
+uniform vec4 base_color : source_color = vec4(0.31,0.29,0.26,1.0);
+varying vec3 world_point;
+float hash3(vec3 p) {
+	return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
+}
+float noise3(vec3 p) {
+	vec3 i=floor(p);
+	vec3 f=fract(p);
+	f=f*f*(3.0-2.0*f);
+	float a=mix(hash3(i),hash3(i+vec3(1,0,0)),f.x);
+	float b=mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x);
+	float c=mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x);
+	float d=mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x);
+	return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
+}
+void vertex() { world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
+void fragment() {
+	float coarse=noise3(world_point*0.65);
+	float strata=noise3(world_point*vec3(1.8,6.0,1.8));
+	float grain=noise3(world_point*9.0);
+	ALBEDO=base_color.rgb*(0.48+0.80*coarse+0.30*strata+0.13*grain);
+	ROUGHNESS=1.0;
+}
+"""
+	var m:=ShaderMaterial.new()
+	m.shader=shader
+	m.set_shader_parameter("base_color",color)
 	return m
 
 func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
