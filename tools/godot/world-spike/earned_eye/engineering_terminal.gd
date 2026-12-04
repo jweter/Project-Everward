@@ -367,6 +367,8 @@ func snapshot() -> Dictionary:
 					continue
 				var entry: Dictionary = record.duplicate()
 				entry["questions"] = host.sim.get_research_questions(entry["lot"])
+				if entry.has("electrical_lot"):
+					entry["electrical_available_kg"]=host.sim.get_inventory_kg(entry["electrical_lot"])
 				records.append(entry)
 			s["campaign_research"] = records
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():

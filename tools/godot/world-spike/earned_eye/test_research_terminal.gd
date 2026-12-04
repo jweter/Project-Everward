@@ -103,6 +103,12 @@ func find_question(t: CanvasLayer, id: String) -> int:
 		if t.research_rows[i]["id"] == id:
 			return i
 	return -1
+func instrument_project(t: CanvasLayer,id: String) -> Dictionary:
+	for entry in t.entries:
+		if entry["id"]=="instrument:"+id:
+			return entry
+	return {}
+
 func recommendation(t: CanvasLayer, lot: String) -> Dictionary:
 	for entry in t.entries:
 		if entry["id"] == "research:" + lot:
@@ -173,6 +179,7 @@ func run() -> void:
 		return
 	var t: CanvasLayer = eye.terminal
 	check(t.entries.size() == 6, "bench does not seed engineering advice")
+	check(instrument_project(t,"metrology").is_empty(),"bench never unlocks instrument planning")
 	t.show_module("Research")
 	check(t.research_body.visible and t.sample_picker.item_count == 2, "research tab displays two bench lots")
 	check(t.research_info.text.contains("DEVELOPER RESEARCH BENCH"), "fixture disclosed")
@@ -258,6 +265,16 @@ func run() -> void:
 	t.research_link.pressed.emit()
 	check(t.active_module == "Research" and t.research_id == "inspect", "battery opens exact prerequisite question")
 	check(eye.sim.save_json() == before_dependency, "dependency navigation does not mutate native state")
+	var instrument:=instrument_project(t,"metrology")
+	check(instrument.get("lot")=="terminal-lot" and instrument.get("question_id")=="inspect" and instrument.get("state")=="RESEARCH BLOCKED","metrology route follows acquired precursor and native gate")
+	check(instrument_project(t,"burn").get("state")=="INSTRUMENT REQUIRED" and not instrument_project(t,"burn").has("question_id"),"unimplemented reaction fixture has no executable action")
+	t.show_module("Engineering")
+	for i in t.entries.size():
+		if t.entries[i]["id"]=="instrument:metrology":
+			t.inspect_index(i)
+			break
+	t.research_link.pressed.emit()
+	check(t.active_module=="Research" and t.research_lot=="terminal-lot" and t.research_id=="inspect" and t.research_run.disabled and eye.sim.save_json()==before_dependency,"instrument navigation read-only and gated")
 	check(t.entries[0]["id"] == "optics" or t.entries[0]["id"] == "arm" or t.entries[0]["id"] == "solar", "survival priorities preserved")
 	var plan_before: String = eye.sim.save_json()
 	t.show_module("Engineering")
@@ -495,6 +512,8 @@ func run() -> void:
 	var separation := recommendation(t,"fracture-lot")
 	check(separation.get("question_id") == "fragments" and separation.get("state") == "INSTRUMENT REQUIRED", "fracture changes recommendation to separation")
 	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "independent lot conclusions retained")
+	check(instrument_project(t,"higher_load").get("state")=="INSTRUMENT REQUIRED" and not instrument_project(t,"higher_load").has("question_id"),"bounded maximum creates nonexecutable higher-force instrument gap")
+	check(instrument_project(t,"fragments").get("state")=="INSTRUMENT REQUIRED" and instrument_project(t,"fragments").get("why","").contains("fracture-lot"),"fragment receipt identifies missing separation instrument")
 	var comparison_save: String=eye.sim.save_json()
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="terminal-lot":

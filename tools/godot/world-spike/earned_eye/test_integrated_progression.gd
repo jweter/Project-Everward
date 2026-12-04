@@ -486,6 +486,12 @@ func run() -> void:
 			finish()
 			return
 	check(eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["collector"].visible,"collector and metrology coexist")
+	var metrology_project: Dictionary={}
+	for entry in t.entries:
+		if entry["id"]=="instrument:metrology":
+			metrology_project=entry
+			break
+	check(metrology_project.get("state")=="PROTOTYPE INSTALLED" and not metrology_project.has("question_id") and metrology_project.get("why","").contains(conductor),"planner recognizes actual metrology installation receipt")
 	check(eye.sim.get_inventory_kg("campaign-electrical:"+conductor)==0,"independent conductor committed")
 	if not recharge():
 		finish()
