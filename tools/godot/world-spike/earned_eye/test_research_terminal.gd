@@ -495,6 +495,28 @@ func run() -> void:
 	var separation := recommendation(t,"fracture-lot")
 	check(separation.get("question_id") == "fragments" and separation.get("state") == "INSTRUMENT REQUIRED", "fracture changes recommendation to separation")
 	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "independent lot conclusions retained")
+	var comparison_save: String=eye.sim.save_json()
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="terminal-lot":
+			t.pick_sample(i)
+			break
+	check(not t.comparison_picker.disabled and t.comparison_options.has("fracture-lot") and not t.comparison_options.has("terminal-lot"),"comparison offers distinct physical receipts")
+	t.pick_comparison(t.comparison_options.find("fracture-lot")+1)
+	check(t.comparison_summary.text.contains("A: terminal-lot | B: fracture-lot"),"comparison uses selected lots")
+	check(t.comparison_summary.text.contains("120.000 mm / 120.000 mm"),"equal optical proxies independently earned")
+	check(t.comparison_summary.text.contains("no fracture at") and t.comparison_summary.text.contains("fracture at"),"mechanical evidence differs without identification")
+	check(t.comparison_summary.text.contains("Apparent density: UNKNOWN / UNKNOWN"),"unearned density remains unknown")
+	check(t.comparison_summary.text.contains("zero = historical evidence") and t.comparison_summary.text.contains("0.420 / 0.000 kg"),"historical consumed specimen distinguished")
+	check(t.comparison_summary.text.contains("does not establish composition"),"no identity inference")
+	var comparison_text: String=t.comparison_summary.text
+	t.refresh()
+	check(t.comparison_lot=="fracture-lot" and t.comparison_summary.text==comparison_text,"comparison persists across refresh")
+	check(eye.sim.save_json()==comparison_save,"comparison read-only")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="fracture-lot":
+			t.pick_sample(i)
+			break
+	check(t.comparison_lot.is_empty() and not t.comparison_options.has("fracture-lot"),"self comparison refused")
 	var final_save: String = eye.sim.save_json()
 	check(eye.sim.load_json(final_save), "reload both knowledge records")
 	t.refresh()

@@ -26,6 +26,10 @@ var question_picker: ItemList
 var research_info: Label
 var research_journal: Label
 var specimen_summary: Label
+var comparison_picker: OptionButton
+var comparison_summary: Label
+var comparison_lot:=""
+var comparison_options: PackedStringArray=[]
 var specimen_next: Button
 var specimen_view_button: Button
 var observed_specimen_lot:=""
@@ -240,6 +244,15 @@ func mount(eye: Node) -> void:
 	specimen_next.disabled=true
 	specimen_next.pressed.connect(select_specimen_next)
 	info_box.add_child(specimen_next)
+	var compare_title:=Label.new()
+	compare_title.text="COMPARE INDEPENDENT SPECIMENS"
+	info_box.add_child(compare_title)
+	comparison_picker=OptionButton.new()
+	comparison_picker.item_selected.connect(pick_comparison)
+	info_box.add_child(comparison_picker)
+	comparison_summary=Label.new()
+	comparison_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(comparison_summary)
 	specimen_view_button=Button.new()
 	specimen_view_button.text="Examine recorded optical proxy"
 	specimen_view_button.disabled=true
@@ -567,11 +580,13 @@ func refresh_research() -> void:
 	specimen_next_id=""
 	specimen_next.disabled=true
 	if not research_available():
+		refresh_comparison([])
 		specimen_view_button.disabled=true
 		research_info.text = "Native research interface unavailable."
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
+		refresh_comparison([])
 		specimen_view_button.disabled=true
 		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
@@ -729,6 +744,75 @@ func refresh_specimen_summary() -> void:
 		lines.append("No prioritized question. Review the remaining question list.")
 	specimen_summary.text="\n".join(lines)
 	specimen_view_button.disabled=specimen_receipt(research_lot).is_empty()
+	refresh_comparison(host.sim.get_research_knowledge() if host.sim.has_method("get_research_knowledge") else [])
+
+# Comparison is evidence-only. No material identity or relative ranking is inferred.
+func comparison_value(record: Dictionary, field: String, unit: String) -> String:
+	var value: Variant=record.get(field)
+	if not (value is int or value is float) or not is_finite(float(value)) or value<0.0:
+		return "UNKNOWN"
+	return "%.3f %s"%[value,unit]
+
+func mechanical_evidence(record: Dictionary) -> String:
+	if record.has("fracture_at_n"):
+		return "fracture at "+comparison_value(record,"fracture_at_n","N")
+	if record.has("no_fracture_at_n"):
+		return "no fracture at "+comparison_value(record,"no_fracture_at_n","N")
+	return "UNKNOWN"
+
+func refresh_comparison(records: Array) -> void:
+	var left: Dictionary={}
+	var right: Dictionary={}
+	var options: PackedStringArray=[]
+	for record in records:
+		if record.get("provenance")!="physical intake receipt":
+			continue
+		var lot: String=record.get("lot","")
+		if lot.is_empty():
+			continue
+		if lot==research_lot:
+			left=record
+		elif not options.has(lot):
+			options.append(lot)
+			if lot==comparison_lot:
+				right=record
+	options.sort()
+	if options!=comparison_options or comparison_picker.item_count==0:
+		comparison_options=options
+		comparison_picker.clear()
+		comparison_picker.add_item("Choose a second specimen")
+		for lot in options:
+			comparison_picker.add_item(lot)
+	if not options.has(comparison_lot) or left.is_empty():
+		comparison_lot=""
+		right={}
+	comparison_picker.select(options.find(comparison_lot)+1)
+	comparison_picker.disabled=left.is_empty() or options.is_empty()
+	comparison_summary.text="Recover two independent physical specimens to compare earned evidence." if comparison_picker.disabled else "Choose a second specimen. Unknowns remain unknown."
+	if right.is_empty():
+		return
+	var lines: Array[String]=["A: "+research_lot+" | B: "+comparison_lot,
+		"Original collected mass: "+comparison_value(left,"collected_mass_kg","kg")+" / "+comparison_value(right,"collected_mass_kg","kg"),
+		"Remaining original mass: %.3f / %.3f kg (zero = historical evidence)"%[host.sim.get_inventory_kg(research_lot),host.sim.get_inventory_kg(comparison_lot)]]
+	var a: float=ProcessObservation.optical_diameter(left)
+	var b: float=ProcessObservation.optical_diameter(right)
+	lines.append("Diameter proxy: "+("%.3f mm"%(a*1000.0) if a>0.0 else "UNKNOWN")+" / "+("%.3f mm"%(b*1000.0) if b>0.0 else "UNKNOWN"))
+	lines.append("Two-terminal resistance: "+comparison_value(left,"resistance_ohm","ohm")+" / "+comparison_value(right,"resistance_ohm","ohm"))
+	lines.append("Temperature rise (pulse): "+comparison_value(left,"temperature_rise_k","K")+" / "+comparison_value(right,"temperature_rise_k","K"))
+	lines.append("Mechanical: "+mechanical_evidence(left)+" / "+mechanical_evidence(right))
+	var ma: String=ProcessObservation.metrology_text(left)
+	var mb: String=ProcessObservation.metrology_text(right)
+	lines.append("Apparent density: "+(comparison_value(left,"density_proxy_kg_m3","kg/m3") if not ma.is_empty() else "UNKNOWN")+" / "+(comparison_value(right,"density_proxy_kg_m3","kg/m3") if not mb.is_empty() else "UNKNOWN"))
+	lines.append("Phase behavior: "+("melted" if left["phase_melted"] else "no melting observed") if left.has("phase_melted") else "Phase behavior: UNKNOWN")
+	lines[-1]+=" / "+(("melted" if right["phase_melted"] else "no melting observed") if right.has("phase_melted") else "UNKNOWN")
+	lines.append("Comparison does not establish composition, hardness or identical materials. Test conditions and geometry matter.")
+	comparison_summary.text="\n".join(lines)
+
+func pick_comparison(index: int) -> void:
+	if active_module!="Research" or index<0 or index>comparison_options.size() or not research_available():
+		return
+	comparison_lot=comparison_options[index-1] if index>0 else ""
+	refresh_comparison(host.sim.get_research_knowledge())
 
 func specimen_receipt(lot: String) -> Dictionary:
 	if lot.is_empty() or not research_available() or host.sim.is_research_bench() or not host.sim.has_method("get_research_knowledge") or host.sim.get_inventory_kg(lot)<=0.0:
