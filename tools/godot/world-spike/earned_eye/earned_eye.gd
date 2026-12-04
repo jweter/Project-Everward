@@ -23,6 +23,8 @@ var specimen_markers: Dictionary = {}
 var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
+const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
+var native_arm: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
@@ -159,12 +161,12 @@ func _build_world() -> bool:
 	# Actual model socket, not a third-person camera. A provisional low-res
 	# sensor points outward along the core-to-optics axis.
 	camera = Camera3D.new()
-	camera.fov = 53.0
+	camera.fov = 82.0 if integrated_awakening and not research_demo else 53.0
 	camera.near = 0.05
 	camera.far = 100.0
 	feed.add_child(camera)
 	camera.global_position = eye.global_position + facing * 0.4
-	camera.look_at(camera.global_position + facing - Vector3.UP * 0.15)
+	camera.look_at(camera.global_position + facing - Vector3.UP * (0.55 if integrated_awakening and not research_demo else 0.15))
 	camera.current = true
 	initial_optical_position = camera.global_position
 	var env := WorldEnvironment.new()
@@ -182,6 +184,11 @@ func _build_world() -> bool:
 	add_child(sun)
 	world_sun = sun
 	if integrated_awakening and not research_demo:
+		native_arm=NativeArmVisual.new()
+		native_arm.name="NativePortManipulator"
+		add_child(native_arm)
+		if not native_arm.mount(wreck):
+			return false
 		crash_site=CrashSite.new()
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
@@ -354,5 +361,22 @@ func _refresh() -> void:
 		if world_environment != null:
 			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
+	if native_arm!=null:
+		native_arm.sync(sim if ready_for_boot else null,eye_online)
 	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
-	status.text = phase + "\n" + telemetry + "\n" + last_command + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")
+	var action_feedback:=last_command
+	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
+		var recovery=terminal.recovery
+		if recovery.state=="blocked":
+			action_feedback="Recovery interrupted. "+recovery.message
+		elif recovery.paused:
+			action_feedback="Recovery paused. Open Recovery to resume."
+		elif recovery.state=="deploy":
+			action_feedback="Recovery: deploying manipulator."
+		elif recovery.state=="approach":
+			action_feedback="Recovery: approaching selected specimen."
+		elif recovery.state=="delivery":
+			action_feedback="Recovery: carrying specimen to intake."
+		elif recovery.state=="complete":
+			action_feedback="Specimen recovered. Open Research to investigate."
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "")

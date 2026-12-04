@@ -58,11 +58,56 @@ func run() -> void:
 	check(t.guidance_button.text=="View eye","acquisition has view action")
 	t.guidance_button.pressed.emit()
 	check(not t.menu.visible,"observe acquisition without menu")
+	var moved:=false
+	var saw_held:=false
+	var initial_tip: Vector3=eye.native_arm.joints[3].global_position
+	var worst_error:=0.0
+	var samples:=0
+	var visible_samples:=0
+	var saw_delivery_feedback:=false
+	var link_error:=0.0
 	for i in range(600):
 		eye.step(0.25)
+		var points: Array=eye.sim.get_arm_points(0)
+		for j in range(4):
+			worst_error=maxf(worst_error,eye.native_arm.joints[j].global_position.distance_to(eye.native_point(points[j])))
+		for j in range(3):
+			var link: MeshInstance3D=eye.native_arm.links[j]
+			if link.visible:
+				var half: Vector3=link.global_basis.y*0.5
+				link_error=maxf(link_error,maxf((link.global_position-half).distance_to(eye.native_point(points[j])),(link.global_position+half).distance_to(eye.native_point(points[j+1]))))
+		saw_delivery_feedback=saw_delivery_feedback or eye.status.text.contains("carrying specimen to intake")
+		var tip: Vector3=eye.native_arm.joints[3].global_position
+		moved=moved or tip.distance_to(initial_tip)>0.1
+		samples+=1
+		if eye.camera.is_position_in_frustum(tip):
+			visible_samples+=1
+		if eye.sim.get_held_specimen(0)==r.TARGET:
+			saw_held=true
 		if r.state in ["complete","blocked"]:
 			break
 	check(r.state=="complete" and eye.sim.get_inventory_kg(r.LOT)==0.42,"first acquisition with terminal hidden")
+	check(moved and saw_held and worst_error<=0.00001,"native arm visual follows deployed approach and carry")
+	check(not eye.native_arm.authored_shoulder.visible,"no duplicate static arm")
+	check(visible_samples>=20,"fixed opening lens covers at least twenty sampled acquisition poses")
+	check(link_error<=0.00001,"link ends match native joints")
+	check(saw_delivery_feedback,"eye HUD reports real carrying state")
+	eye._refresh()
+	check(eye.status.text.contains("Specimen recovered"),"eye HUD reports real intake")
+	var checkpoint: String=eye.sim.save_json()
+	check(not checkpoint.is_empty(),"native stationary checkpoint")
+	eye.native_arm.sync(eye.sim,true)
+	check(eye.sim.save_json()==checkpoint,"visual update cannot mutate native state")
+	check(eye.sim.load_json(checkpoint),"reload physical state")
+	eye._refresh()
+	check(eye.native_arm.joints[3].global_position.distance_to(eye.native_point(eye.sim.get_arm_points(0)[3]))<=0.00001,"visual pose restored after save load")
+	print("ARM_VISUAL_ALIGNMENT max_error_m=",worst_error," link_error_m=",link_error," tip_in_frustum=",visible_samples,"/",samples)
+	r.tool_button.pressed.emit()
+	eye._refresh()
+	check(eye.native_arm.tool.visible and eye.sim.get_arm_state(0)["tool_attached"],"attachment appears only after native fitting")
+	r.tool_button.pressed.emit()
+	eye._refresh()
+	check(not eye.native_arm.tool.visible and not eye.sim.get_arm_state(0)["tool_attached"],"tool removal reflected")
 	t.toggle()
 	check(t.guidance_button.text=="Research","acquired material leads to investigation")
 	t.guidance_button.pressed.emit()
@@ -71,6 +116,7 @@ func run() -> void:
 	check(eye.hibernate(),"hibernate by explicit command")
 	t.refresh()
 	check(t.guidance_button.text=="Power" and not eye.eye_online,"hibernate explains recovery")
+	check(not eye.native_arm.visible,"optical isolation hides arm reconstruction")
 	eye.queue_free()
 	print("PLAYER_EXPERIENCE_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)
