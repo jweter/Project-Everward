@@ -24,6 +24,9 @@ var cell_layers: Node3D
 var cell_contacts: Node3D
 var cell_case: Node3D
 var cell_mount: Node3D
+var fixture_camera: Camera3D
+const PROCESS_FOV:=34.0
+const CELL_FOV:=24.0
 
 func mount() -> void:
 	var title := Label.new()
@@ -86,10 +89,11 @@ func _build_fixture() -> void:
 	env.environment.ambient_light_energy = 0.65
 	stage.add_child(env)
 	var camera := Camera3D.new()
+	fixture_camera=camera
 	stage.add_child(camera)
 	camera.position = Vector3(2.7,2.4,3.8)
 	camera.look_at(Vector3(0,0.45,0))
-	camera.fov = 34
+	camera.fov = PROCESS_FOV
 	camera.current = true
 	var key := DirectionalLight3D.new()
 	stage.add_child(key)
@@ -190,10 +194,13 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	cell_contacts=Node3D.new()
 	cell_layers.add_child(cell_contacts)
 	var terminal_mat:=material(Color(0.65,0.54,0.28),0.5,0.4)
+	# Contacts meet opposite electrode plates, not separator/electrolyte.
 	for side in [-1,1]:
+		var contact_y: float=0.36 if side==-1 else 1.02
 		box(cell_contacts,Vector3(side*0.88,0.24,0),Vector3(0.24,0.22,0.34),terminal_mat)
-		box(cell_contacts,Vector3(side*1.05,0.54,0),Vector3(0.12,0.72,0.13),dark)
-		box(cell_contacts,Vector3(side*0.83,0.85,0),Vector3(0.55,0.12,0.13),terminal_mat)
+		box(cell_contacts,Vector3(side*0.98,(0.24+contact_y)*0.5,0),Vector3(0.12,contact_y-0.24+0.12,0.13),dark)
+		box(cell_contacts,Vector3(side*0.83,contact_y,0),Vector3(0.36,0.08,0.15),terminal_mat)
+		box(cell_contacts,Vector3(side*0.71,contact_y,0),Vector3(0.10,0.12,0.22),terminal_mat)
 	cell_case=Node3D.new()
 	cell_rig.add_child(cell_case)
 	box(cell_case,Vector3(0,0.47,0),Vector3(1.75,0.85,1.16),dark)
@@ -201,6 +208,16 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	for x in [-0.67,0.67]:
 		box(cell_case,Vector3(x,1.04,0),Vector3(0.23,0.14,0.32),terminal_mat)
 		box(cell_case,Vector3(x,0.48,0.59),Vector3(0.10,0.72,0.05),steel)
+		for z in [-0.44,0.44]:
+			var bolt:=CylinderMesh.new()
+			bolt.top_radius=0.045
+			bolt.bottom_radius=0.045
+			bolt.height=0.035
+			bolt.radial_segments=6
+			part(cell_case,bolt,Vector3(x,0.994,z),dark)
+	# Insulating terminal collars are illustrative, not claimed materials.
+	for x in [-0.67,0.67]:
+		box(cell_case,Vector3(x,0.99,0),Vector3(0.30,0.05,0.40),dark)
 	cell_mount=Node3D.new()
 	cell_case.add_child(cell_mount)
 	box(cell_mount,Vector3(0,-0.02,0),Vector3(2.15,0.14,1.44),steel)
@@ -225,12 +242,19 @@ func present_cell(record: Dictionary) -> void:
 	cell_rig.show()
 	var packaged: bool=record.get("module_manufactured",false)
 	var installed: bool=record.get("module_installed",false)
+	# The mounting base extends lower and wider than the bare cell.
+	fixture_camera.fov=28.5 if installed else CELL_FOV
+	fixture_camera.look_at(Vector3(0,0.38 if installed else 0.52,0))
 	cell_layers.visible=not packaged
 	cell_contacts.visible=not packaged and record.get("measured_tick",0)>0
 	cell_case.visible=packaged
 	cell_mount.visible=installed
 	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
-	status.text="%s | %s\nCurrent cell buffer %.1f J | cumulative bus input %.1f J | isolated load %.1f J\nSchematic role colors, bottom to top: positive, separator, electrolyte, negative."%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
+	status.text="%s | %s\nCell buffer %.1f J | cumulative input %.1f J | isolated load %.1f J"%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
+	if packaged:
+		status.text+="\nHousing and mount are illustrative; measured capacity is in Research."
+	else:
+		status.text+="\nBottom to top: positive, separator, electrolyte, negative."
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
@@ -275,6 +299,8 @@ func present_tray(telemetry: Dictionary) -> void:
 		return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	fixture_camera.fov=PROCESS_FOV
+	fixture_camera.look_at(Vector3(0,0.45,0))
 	heater.hide()
 	separation_channel.hide()
 	forming_head.visible=stage in ["tray forming","electrical forming","collector forming"]
@@ -358,6 +384,8 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 			return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	fixture_camera.fov=PROCESS_FOV
+	fixture_camera.look_at(Vector3(0,0.45,0))
 	metrology_head.hide()
 	var casting := operation == "cast blank"
 	heater.show()

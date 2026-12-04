@@ -36,6 +36,18 @@ func setup_battery_capture() -> bool:
 	battery_evidence=Evidence.new("battery_capture",args)
 	return true
 
+# Project the actual visible mesh envelopes, not a nominal model size.
+func projected_fixture_bounds(node: Node3D, camera: Camera3D, points: Array[Vector2]) -> void:
+	if not node.is_visible_in_tree():
+		return
+	if node is MeshInstance3D:
+		var bounds: AABB=node.mesh.get_aabb()
+		for i in range(8):
+			points.append(camera.unproject_position(node.to_global(bounds.get_endpoint(i))))
+	for child in node.get_children():
+		if child is Node3D:
+			projected_fixture_bounds(child,camera,points)
+
 func battery_capture(label: String,lab: VBoxContainer) -> void:
 	var saved: String=eye.sim.save_json()
 	var receipt: Dictionary=lab.diagram_state
@@ -49,6 +61,15 @@ func battery_capture(label: String,lab: VBoxContainer) -> void:
 	check(not view.screen.visible and not view.cell_rig.visible and view.display_state.is_empty() and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED,label+" offline clears fixture")
 	t.refresh_process_view()
 	check(view.screen.visible and view.display_state==receipt,label+" native gate restores fixture")
+	var points: Array[Vector2]=[]
+	projected_fixture_bounds(view.cell_rig,view.fixture_camera,points)
+	var bounds:=Rect2(points[0],Vector2.ZERO) if not points.is_empty() else Rect2()
+	for point in points:
+		bounds=bounds.expand(point)
+	var size: Vector2=Vector2(view.feed.size)
+	var safe:=Rect2(size*0.04,size*0.92)
+	check(not points.is_empty() and safe.encloses(bounds) and bounds.size.y>=size.y*0.60,label+" fixture fills 60% of height with safe margins")
+	print("BATTERY_FRAME ",label," bounds=",bounds," viewport=",size)
 	if battery_evidence!=null:
 		await process_frame
 		await process_frame
