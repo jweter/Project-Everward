@@ -739,6 +739,8 @@ func refresh_specimen_summary() -> void:
 	lines.append("Phase behavior: "+("melted and resolidified" if record["phase_melted"] else "no melting observed under test") if record.has("phase_melted") else "Phase behavior: UNKNOWN")
 	var metrology: String=ProcessObservation.metrology_text(record)
 	lines.append(metrology if not metrology.is_empty() else "Volume and apparent density: UNKNOWN until measured")
+	if record.has("fragment_screen_tick"):
+		lines.append("Classified descendants: %.6f kg fine / %.6f kg coarse | no independent fraction measurements yet."%[record["fragment_fine_kg"],record["fragment_coarse_kg"]])
 	lines.append("Composition and hardness: UNKNOWN")
 	var counts: Dictionary={"ready":0,"blocked":0,"future instrument":0,"investigated":0}
 	for q in research_rows:
@@ -761,7 +763,9 @@ func refresh_specimen_summary() -> void:
 	if specimen_next_id.is_empty():
 		lines.append("No prioritized question. Review the remaining question list.")
 	specimen_summary.text="\n".join(lines)
-	specimen_view_button.disabled=specimen_receipt(research_lot).is_empty()
+	var view_receipt:=specimen_receipt(research_lot)
+	specimen_view_button.disabled=view_receipt.is_empty()
+	specimen_view_button.text="Examine retained fractions" if view_receipt.has("fragment_screen_tick") else "Examine recorded optical proxy"
 	refresh_comparison(host.sim.get_research_knowledge() if host.sim.has_method("get_research_knowledge") else [])
 
 # Comparison is evidence-only. No material identity or relative ranking is inferred.
@@ -901,12 +905,18 @@ func pick_comparison(index: int) -> void:
 	refresh_comparison(host.sim.get_research_knowledge())
 
 func specimen_receipt(lot: String) -> Dictionary:
-	if lot.is_empty() or not research_available() or host.sim.is_research_bench() or not host.sim.has_method("get_research_knowledge") or host.sim.get_inventory_kg(lot)<=0.0:
+	if lot.is_empty() or not research_available() or host.sim.is_research_bench() or not host.sim.has_method("get_research_knowledge"):
 		return {}
 	for row in host.sim.get_research_knowledge():
-		if row.get("lot")==lot and row.get("provenance")=="physical intake receipt" and ProcessObservation.optical_diameter(row)>0.0:
-			var receipt: Dictionary=row.duplicate(true)
-			receipt["remaining_kg"]=host.sim.get_inventory_kg(lot)
+		if row.get("lot")!=lot or row.get("provenance")!="physical intake receipt":
+			continue
+		var receipt: Dictionary=row.duplicate(true)
+		if row.has("fragment_screen_tick"):
+			receipt["fine_remaining_kg"]=host.sim.get_inventory_kg("campaign-sieve-fine:"+lot)
+			receipt["coarse_remaining_kg"]=host.sim.get_inventory_kg("campaign-sieve-coarse:"+lot)
+			return receipt if ProcessObservation.valid_fraction_receipt(receipt) else {}
+		receipt["remaining_kg"]=host.sim.get_inventory_kg(lot)
+		if receipt["remaining_kg"]>0 and ProcessObservation.optical_diameter(row)>0.0:
 			return receipt
 	return {}
 

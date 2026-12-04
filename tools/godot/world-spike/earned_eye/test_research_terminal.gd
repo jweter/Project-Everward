@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+1,"all nine fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+3,"all eleven fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -730,7 +730,7 @@ func run() -> void:
 	check(not refinement_save.is_empty() and eye.sim.load_json(refinement_save) and eye.sim.save_json()==refinement_save, "persistent refinement roundtrip")
 	var capacity_before: float = eye.sim.get_storage_capacity_kg()
 	var hardware: Node3D = eye.installed_hardware
-	check(hardware != null and hardware.mounts.size()==5,"actual wreck mounts resolved")
+	check(hardware != null and hardware.mounts.size()==6,"actual wreck mounts resolved")
 	if hardware==null:
 		quit(1)
 		return
@@ -832,6 +832,7 @@ func run() -> void:
 		check(not electrical_save.is_empty() and eye.sim.load_json(electrical_save) and twin.load_json(electrical_save), "electrical stage checkpoint")
 	check(t.research_journal.text.contains("Electrical QC:") and t.research_journal.text.contains("electrical QC passed"), "electrical QC visible")
 	var before_collector: String=eye.sim.save_json()
+	check(not hardware.parts["screen"].visible,"uninstalled screen hidden")
 	# Branch from earned precursor; the original campaign history is restored for other tests.
 	check(eye.sim.get_inventory_kg("campaign-fragments:fracture-lot")==0.31,"intact fragment lot available")
 	t.refresh()
@@ -844,6 +845,22 @@ func run() -> void:
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==screen_energy-200.0 and eye.sim.get_inventory_kg("campaign-electrical:cast-source")==0,"screen installation debits energy and conductor")
 	check(instrument_project(t,"fragments").get("state")=="PROTOTYPE INSTALLED","native receipt marks screen installed")
+	check(hardware.parts["screen"].visible and hardware.parts["screen"].get_meta("installed_lot")=="campaign-electrical:cast-source","earned screen mounts at native receipt")
+	t.show_module("Hardware")
+	check(t.hardware_view.screen.visible and t.hardware_view.status.text.contains("fragment classification attachment"),"installed hardware readout")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var hardware_frame:=root.get_texture().get_image()
+		check(hardware_frame!=null and not hardware_frame.is_empty(),"screen hardware actual rendered viewport")
+		if hardware_frame!=null and not hardware_frame.is_empty():
+			var file: String="09_screen_hardware.png"
+			var saved: bool=hardware_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"screen hardware PNG")
+			if saved:
+				science_frames.append(file)
+	t.show_module("Research")
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="fracture-lot":
 			t.pick_sample(i)
@@ -860,8 +877,64 @@ func run() -> void:
 	check(t.research_journal.text.contains("Fragment classification:") and t.research_run.disabled,"receipt shown and replay disabled")
 	var sorted_save: String=eye.sim.save_json()
 	check(not sorted_save.is_empty() and eye.sim.load_json(sorted_save) and eye.sim.save_json()==sorted_save,"classification save roundtrip")
+	t.refresh()
+	check(not t.specimen_view_button.disabled and t.specimen_view_button.text.contains("fractions"),"retained fractions unlock viewer")
+	await process_frame
+	t.module_scroll.ensure_control_visible(t.specimen_view_button)
+	await process_frame
+	var fraction_button: Button=t.specimen_view_button
+	var fraction_pos:=fraction_button.get_global_rect().get_center()
+	var fraction_motion:=InputEventMouseMotion.new()
+	fraction_motion.position=fraction_pos
+	fraction_motion.global_position=fraction_pos
+	root.push_input(fraction_motion,true)
+	var fraction_down:=InputEventMouseButton.new()
+	fraction_down.button_index=MOUSE_BUTTON_LEFT
+	fraction_down.position=fraction_pos
+	fraction_down.global_position=fraction_pos
+	fraction_down.pressed=true
+	fraction_down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(fraction_down,true)
+	check(fraction_button.is_pressed(),"fraction viewer real mouse down")
+	t.refresh_research()
+	check(fraction_button.is_pressed() and not fraction_button.disabled,"fraction refresh preserves press")
+	var fraction_release:=InputEventMouseButton.new()
+	fraction_release.button_index=MOUSE_BUTTON_LEFT
+	fraction_release.position=fraction_pos
+	fraction_release.global_position=fraction_pos
+	root.push_input(fraction_release,true)
+	check(view.fraction_bins.is_visible_in_tree() and not view.specimen_sphere.visible and not view.diameter_gauge.visible,"classified fractions not original sphere")
+	check(view.status.text.contains("Particle diameters") and view.status.text.contains("UNKNOWN"),"no invented fraction properties")
+	check(is_equal_approx(view.fraction_bars[0].scale.y,fine/(fine+coarse)) and is_equal_approx(view.fraction_bars[1].scale.y,coarse/(fine+coarse)),"bars reflect recorded mass shares")
+	for i in range(12):
+		view.inspect_buttons[1].pressed.emit()
+		check(view.inside_frame(view.specimen_rig,Rect2(Vector2(view.feed.size)*0.04,Vector2(view.feed.size)*0.92)),"fraction orbit fits "+str(i))
+	var receipt: Dictionary=t.specimen_receipt("fracture-lot")
+	var invalid_fraction: Dictionary=receipt.duplicate(true)
+	invalid_fraction["fine_remaining_kg"]=0.0
+	view.present(true,true,{}, {},invalid_fraction)
+	check(not view.specimen_rig.visible and not view.screen.visible,"missing fraction hides reconstruction")
+	t.refresh_process_view()
+	check(view.fraction_bins.is_visible_in_tree() and eye.sim.save_json()==sorted_save,"fraction view read-only")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var fraction_frame:=root.get_texture().get_image()
+		check(fraction_frame!=null and not fraction_frame.is_empty(),"fractions actual rendered viewport")
+		if fraction_frame!=null and not fraction_frame.is_empty():
+			var file: String="10_fraction_examination.png"
+			var saved: bool=fraction_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"fraction PNG")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==sorted_save,"rendered fractions read-only")
+	view.present(true,false,{}, {},receipt)
+	check(not view.screen.visible and view.display_state.is_empty(),"optical gate clears fractions")
+	t.show_module("Research")
 	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
 	t.refresh()
+	check(not hardware.parts["screen"].visible and not hardware.parts["screen"].has_meta("installed_lot"),"rollback removes screen and receipt metadata")
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="cast-source":
 			t.pick_sample(i)

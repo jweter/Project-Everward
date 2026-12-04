@@ -21,6 +21,9 @@ var display_state: Dictionary = {}
 var process_rig: Node3D
 var cell_rig: Node3D
 var specimen_rig: Node3D
+var specimen_sphere: MeshInstance3D
+var fraction_bins: Node3D
+var fraction_bars: Array[MeshInstance3D]=[]
 var diameter_gauge: Node3D
 var volume_gauge: Node3D
 var cell_layers: Node3D
@@ -133,7 +136,19 @@ func _build_fixture() -> void:
 	sphere.height=1.44
 	sphere.radial_segments=32
 	sphere.rings=16
-	part(specimen_rig,sphere,Vector3(0,0.72,0),material(Color(0.55,0.55,0.55),0.0,0.85))
+	specimen_sphere=part(specimen_rig,sphere,Vector3(0,0.72,0),material(Color(0.55,0.55,0.55),0.0,0.85))
+	# Schematic equal-sized bins; colored bars encode mass share, not particle geometry.
+	fraction_bins=Node3D.new()
+	specimen_rig.add_child(fraction_bins)
+	for i in range(2):
+		var x: float=-0.67+1.34*i
+		box(fraction_bins,Vector3(x,0.0,0),Vector3(1.2,0.12,1.1),steel)
+		for side in [-1,1]:
+			box(fraction_bins,Vector3(x+0.56*side,0.30,0),Vector3(0.08,0.6,1.1),steel)
+			box(fraction_bins,Vector3(x,0.30,0.51*side),Vector3(1.04,0.6,0.08),steel)
+		var color:=Color(0.20,0.76,0.78) if i==0 else Color(0.72,0.53,0.30)
+		fraction_bars.append(box(fraction_bins,Vector3(x,0.30,0),Vector3(0.97,0.48,0.92),material(color,0.0,0.85)))
+	fraction_bins.hide()
 	# Dimension markers are a schematic overlay on the normalized proxy.
 	var gauge_mat:=material(Color(0.20,0.76,0.78),0.0,0.6)
 	diameter_gauge=Node3D.new()
@@ -300,8 +315,8 @@ func inside_frame(node: Node3D, safe: Rect2) -> bool:
 func apply_inspection() -> void:
 	var is_cell:=cell_rig.visible
 	var installed: bool=is_cell and display_state.get("module_installed",false)
-	var target_y: float=0.72 if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
-	var base_fov: float=24.0 if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
+	var target_y: float=(0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
+	var base_fov: float=(34.0 if fraction_bins.visible else 24.0) if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
 	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
 	fixture_camera.look_at(Vector3(0,target_y,0))
 	fixture_camera.fov=base_fov+inspect_zoom
@@ -476,7 +491,46 @@ static func metrology_text(record: Dictionary) -> String:
 		return ""
 	return "Earned metrology: %.0f cm3 spherical volume proxy | %.1f kg/m3 apparent density (original %.3f kg)"%[volume,density,mass]
 
+static func valid_fraction_receipt(record: Dictionary) -> bool:
+	if record.get("provenance")!="physical intake receipt" or String(record.get("lot","")).strip_edges().is_empty():
+		return false
+	var tick: Variant=record.get("fragment_screen_tick")
+	if not tick is int or tick<=0:
+		return false
+	for key in ["fragment_screen_feed_kg","fragment_fine_kg","fragment_coarse_kg","fine_remaining_kg","coarse_remaining_kg"]:
+		var n: Variant=record.get(key)
+		if not (n is float or n is int) or not is_finite(float(n)) or n<=0:
+			return false
+	var lot: String=record["lot"]
+	return record.get("fragment_fine_lot")=="campaign-sieve-fine:"+lot and record.get("fragment_coarse_lot")=="campaign-sieve-coarse:"+lot and is_equal_approx(float(record["fragment_fine_kg"])+float(record["fragment_coarse_kg"]),float(record["fragment_screen_feed_kg"])) and is_equal_approx(float(record["fine_remaining_kg"]),float(record["fragment_fine_kg"])) and is_equal_approx(float(record["coarse_remaining_kg"]),float(record["fragment_coarse_kg"]))
+
+func present_fractions(record: Dictionary) -> void:
+	if not valid_fraction_receipt(record):
+		clear_view("Retained fraction evidence unavailable.")
+		return
+	cell_rig.hide()
+	process_rig.hide()
+	specimen_rig.show()
+	specimen_sphere.hide()
+	diameter_gauge.hide()
+	volume_gauge.hide()
+	fraction_bins.show()
+	display_state=record.duplicate(true)
+	var feed_mass: float=record["fragment_screen_feed_kg"]
+	for i in range(2):
+		var mass: float=record["fragment_fine_kg"] if i==0 else record["fragment_coarse_kg"]
+		var ratio: float=mass/feed_mass
+		fraction_bars[i].scale.y=ratio
+		fraction_bars[i].position.y=0.06+0.24*ratio
+	begin_inspection("fractions:"+String(record["lot"]))
+	status.text="%s | RECORDED CLASSIFICATION\nFeed %.6f kg | Fine (cyan) %.6f kg / %.1f%% | Coarse (amber) %.6f kg / %.1f%%\nBars represent mass share only. Particle diameters, density, chemistry and individual fraction responses remain UNKNOWN."%[record["lot"],feed_mass,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
+	screen.show()
+	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+
 func present_specimen(record: Dictionary) -> void:
+	if record.has("fragment_screen_tick"):
+		present_fractions(record)
+		return
 	var diameter:=optical_diameter(record)
 	var mass: Variant=record.get("remaining_kg")
 	if diameter<=0.0 or String(record.get("lot","")).strip_edges().is_empty() or not (mass is float or mass is int) or not is_finite(float(mass)) or mass<=0.0 or record.get("provenance")!="physical intake receipt":
@@ -485,6 +539,8 @@ func present_specimen(record: Dictionary) -> void:
 	cell_rig.hide()
 	process_rig.hide()
 	specimen_rig.show()
+	specimen_sphere.show()
+	fraction_bins.hide()
 	display_state=record.duplicate(true)
 	var measured:=metrology_text(record)
 	diameter_gauge.show()

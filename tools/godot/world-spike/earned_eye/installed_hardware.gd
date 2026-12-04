@@ -14,7 +14,7 @@ func mount_to(wreck: Node3D) -> bool:
 	if mesh == null or mesh.mesh == null:
 		return false
 	var faces := mesh.mesh.get_faces()
-	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05),"collector": Vector2(0.0,-0.22),"drive": Vector2(0.30,-0.24)}
+	var locations := {"tray": Vector2(-0.30,0.05),"battery": Vector2(0.30,0.05),"metrology": Vector2(0.0,0.05),"collector": Vector2(0.0,-0.22),"drive": Vector2(0.30,-0.24),"screen": Vector2(-0.30,-0.24)}
 	var hits := {}
 	for kind in locations:
 		var xy: Vector2 = locations[kind]
@@ -36,12 +36,12 @@ func mount_to(wreck: Node3D) -> bool:
 	core.add_child(self)
 	for kind in hits:
 		var socket := Marker3D.new()
-		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket","collector":"CollectorSocket","drive":"DriveSocket"}[kind]
+		socket.name = {"tray":"AuxiliaryTraySocket","battery":"AuxiliaryBatterySocket","metrology":"MetrologySocket","collector":"CollectorSocket","drive":"DriveSocket","screen":"FragmentScreenSocket"}[kind]
 		add_child(socket)
 		socket.position = hits[kind]
 		mounts[kind]=socket
 		var part := Node3D.new()
-		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector","drive":"InstalledDrive"}[kind]
+		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector","drive":"InstalledDrive","screen":"InstalledFragmentScreen"}[kind]
 		socket.add_child(part)
 		parts[kind]=part
 		if kind=="tray":
@@ -52,6 +52,8 @@ func mount_to(wreck: Node3D) -> bool:
 			build_metrology(part)
 		elif kind=="collector":
 			build_collector(part)
+		elif kind=="screen":
+			build_screen(part)
 		else:
 			build_drive(part)
 		part.hide()
@@ -125,12 +127,26 @@ func build_drive(part: Node3D) -> void:
 	for y in [-0.055,0.055]:
 		box(part,Vector3(0,y,-0.14),Vector3(0.13,0.025,0.04),frame)
 
+# Compact two-bin screen housing. Provisional visual envelope, no new collision geometry.
+func build_screen(part: Node3D) -> void:
+	var metal:=material(Color(0.53,0.58,0.62),0.65)
+	var dark:=material(Color(0.16,0.19,0.21),0.45)
+	box(part,Vector3.ZERO,Vector3(0.18,0.16,0.018),metal)
+	box(part,Vector3(0,0,-0.05),Vector3(0.16,0.13,0.08),dark)
+	for x in [-0.066,0.0,0.066]:
+		box(part,Vector3(x,-0.022,-0.096),Vector3(0.012,0.072,0.045),metal)
+	box(part,Vector3(0,-0.06,-0.096),Vector3(0.145,0.012,0.045),metal)
+	for x in range(7):
+		box(part,Vector3(-0.063+0.021*x,0.037,-0.096),Vector3(0.008,0.034,0.012),metal)
+
 func sync(sim: Object) -> void:
 	var next := {}
 	if sim != null and sim.has_method("get_research_knowledge") and sim.has_method("get_test_cells") and not sim.is_research_bench():
 		for r in sim.get_research_knowledge():
 			if r.get("provenance")=="physical intake receipt" and r.get("tray_installed",false):
 				next["tray"]={"lot":r["tray_lot"],"mass_kg":r["tray_mass_kg"],"capacity_kg":0.5}
+			if r.get("provenance")=="physical intake receipt" and r.get("fragment_screen_installed",false) and r.has("electrical_lot") and r.has("electrical_mass_kg"):
+				next["screen"]={"lot":r["electrical_lot"],"mass_kg":r["electrical_mass_kg"]}
 			if r.get("metrology_installed",false):
 				next["metrology"]={"lot":r["electrical_lot"],"mass_kg":r["electrical_mass_kg"]}
 			if r.get("collector_installed",false):
