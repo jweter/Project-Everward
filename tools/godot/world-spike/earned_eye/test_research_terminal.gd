@@ -11,6 +11,7 @@ var science_checkpoints: Array[Dictionary]=[]
 const SCIENCE_FRAMES=["01_solid","02_heating","03_optics_offline","04_liquid","05_cast_cooling","06_separation","07_tray_forming","08_metrology"]
 
 func setup_science_capture() -> bool:
+	root.size=Vector2i(960,540)
 	var args:=OS.get_cmdline_user_args()
 	capture_science="--capture-science" in args
 	if not capture_science:
@@ -40,6 +41,25 @@ func science_frame(label: String, eye: Node, view: VBoxContainer, online: bool=t
 	check(view.screen.visible==online and view.display_state==(phase if online else {}),label+" earned telemetry gate")
 	check(view.feed.render_target_update_mode==(SubViewport.UPDATE_ALWAYS if online else SubViewport.UPDATE_DISABLED),label+" viewport gate")
 	science_checkpoints.append({"name":label,"tick":tick,"reserve_j":energy,"optical_view":online,"telemetry":phase.duplicate(true) if online else {}})
+	check(view.inspect_bar.visible==online,label+" inspection availability")
+	if online:
+		var saved: String=eye.sim.save_json()
+		var size: Vector2=Vector2(view.feed.size)
+		var safe:=Rect2(size*0.04,size*0.92)
+		view.inspect_buttons[4].pressed.emit()
+		for i in range(12):
+			view.inspect_buttons[1].pressed.emit()
+			check(view.inside_frame(view.process_rig,safe),label+" orbit safe "+str(i))
+		check(is_zero_approx(view.inspect_yaw),label+" orbit closes")
+		view.inspect_buttons[1].pressed.emit()
+		view.inspect_buttons[2].pressed.emit()
+		var pose: Transform3D=view.fixture_camera.transform
+		view.present(true,true,phase)
+		check(view.inspect_yaw==30.0 and view.inspect_zoom==-2.0 and view.fixture_camera.transform.is_equal_approx(pose),label+" refresh preserves orbit and zoom")
+		check(view.inside_frame(view.process_rig,safe),label+" zoom safe")
+		check(eye.sim.save_json()==saved,label+" inspection read-only")
+	else:
+		check(view.inspect_key.is_empty() and is_zero_approx(view.inspect_yaw),label+" offline clears inspection")
 	if not capture_science:
 		return
 	await process_frame
@@ -446,6 +466,34 @@ func run() -> void:
 	check(view.screen.visible and view.feed.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "earned eye enables live model")
 	check(view.display_state == eye.sim.get_phase_cycle() and view.solid.visible and not view.liquid.visible, "initial solid and native telemetry")
 	check(view.heater.visible and not view.forming_head.visible and not view.separation_channel.visible and view.liquid.mesh==view.rectangular_pool,"casting selects thermal fixture and matching rectangular mold")
+	# Real GUI press/release separated by an actual frame and native refresh.
+	await process_frame
+	t.module_scroll.ensure_control_visible(view.inspect_bar)
+	await process_frame
+	view.inspect_buttons[4].pressed.emit()
+	var rotate: Button=view.inspect_buttons[1]
+	var click_pos:=rotate.get_global_rect().get_center()
+	var motion:=InputEventMouseMotion.new()
+	motion.position=click_pos
+	motion.global_position=click_pos
+	root.push_input(motion,true)
+	var down:=InputEventMouseButton.new()
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.position=click_pos
+	down.global_position=click_pos
+	down.pressed=true
+	down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(down,true)
+	check(rotate.is_pressed(),"active fixture real mouse down")
+	await process_frame
+	t.refresh_process_view()
+	check(rotate.is_pressed() and rotate.has_focus(),"active fixture refresh retains input")
+	var release_event:=InputEventMouseButton.new()
+	release_event.button_index=MOUSE_BUTTON_LEFT
+	release_event.position=click_pos
+	release_event.global_position=click_pos
+	root.push_input(release_event,true)
+	check(view.inspect_yaw==30.0,"active fixture real mouse release rotates")
 	await science_frame("01_solid",eye,view)
 	var start: Dictionary = eye.sim.get_phase_cycle()
 	var energy_at_start: float = eye.sim.get_stored_energy_j()

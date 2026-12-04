@@ -240,7 +240,7 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 
 # Camera-only controls; no simulation API is called here.
 func inspect_command(command: String) -> void:
-	if not inspect_bar.is_visible_in_tree() or not cell_rig.visible or display_state.is_empty():
+	if not inspect_bar.is_visible_in_tree() or not (cell_rig.visible or process_rig.visible) or display_state.is_empty():
 		return
 	match command:
 		"Rotate left": inspect_yaw=wrapf(inspect_yaw-30.0,-180.0,180.0)
@@ -267,15 +267,27 @@ func inside_frame(node: Node3D, safe: Rect2) -> bool:
 	return true
 
 func apply_inspection() -> void:
-	var installed: bool=display_state.get("module_installed",false)
+	var is_cell:=cell_rig.visible
+	var installed: bool=is_cell and display_state.get("module_installed",false)
+	var target_y: float=(0.38 if installed else 0.52) if is_cell else 0.45
+	var base_fov: float=(28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV
 	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
-	fixture_camera.look_at(Vector3(0,0.38 if installed else 0.52,0))
-	fixture_camera.fov=(28.5 if installed else CELL_FOV)+inspect_zoom
+	fixture_camera.look_at(Vector3(0,target_y,0))
+	fixture_camera.fov=base_fov+inspect_zoom
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
-	while not inside_frame(cell_rig,safe) and fixture_camera.fov<55.0:
+	var rig: Node3D=cell_rig if is_cell else process_rig
+	while not inside_frame(rig,safe) and fixture_camera.fov<55.0:
 		fixture_camera.fov+=0.5
+
+func begin_inspection(next_key: String) -> void:
+	if inspect_key!=next_key:
+		inspect_yaw=0.0
+		inspect_zoom=0.0
+	inspect_key=next_key
+	inspect_bar.show()
+	apply_inspection()
 
 func present_cell(record: Dictionary) -> void:
 	var roles: Variant=record.get("roles")
@@ -308,13 +320,7 @@ func present_cell(record: Dictionary) -> void:
 	cell_contacts.visible=not packaged and record.get("measured_tick",0)>0
 	cell_case.visible=packaged
 	cell_mount.visible=installed
-	var next_key:=String(record["lot"])+":"+str(packaged)+":"+str(installed)
-	if inspect_key!=next_key:
-		inspect_yaw=0.0
-		inspect_zoom=0.0
-	inspect_key=next_key
-	inspect_bar.show()
-	apply_inspection()
+	begin_inspection("cell:"+String(record["lot"])+":"+str(packaged)+":"+str(installed))
 	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
 	status.text="%s | %s\nCell buffer %.1f J | cumulative input %.1f J | isolated load %.1f J"%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
 	if packaged:
@@ -370,12 +376,6 @@ func present_tray(telemetry: Dictionary) -> void:
 		return
 	display_state = telemetry.duplicate()
 	process_rig.show()
-	inspect_key=""
-	inspect_yaw=0.0
-	inspect_zoom=0.0
-	fixture_camera.position=Vector3(2.7,2.4,3.8)
-	fixture_camera.fov=PROCESS_FOV
-	fixture_camera.look_at(Vector3(0,0.45,0))
 	heater.hide()
 	separation_channel.hide()
 	forming_head.visible=stage in ["tray forming","electrical forming","collector forming"]
@@ -404,6 +404,7 @@ func present_tray(telemetry: Dictionary) -> void:
 		blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
 	blank.position.y = 0.44+0.11*blank.scale.y
 	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [telemetry["lot"],stage,100.0*progress,energy]
+	begin_inspection("process:"+String(lot)+":"+operation)
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
@@ -421,7 +422,6 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
 		return
 	cell_rig.hide()
-	inspect_bar.hide()
 	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
 		present_tray(telemetry)
 		return
@@ -459,12 +459,6 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 			return
 	display_state = telemetry.duplicate()
 	process_rig.show()
-	inspect_key=""
-	inspect_yaw=0.0
-	inspect_zoom=0.0
-	fixture_camera.position=Vector3(2.7,2.4,3.8)
-	fixture_camera.fov=PROCESS_FOV
-	fixture_camera.look_at(Vector3(0,0.45,0))
 	metrology_head.hide()
 	var casting := operation == "cast blank"
 	heater.show()
@@ -497,5 +491,6 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [lot,operation,state,temperature,100.0*f,joules]
 	if refining:
 		status.text += "\nSeparation work %.1f%% | %.3f kg in reject compartment (provisional until cooldown)" % [100.0*separation_progress,separated]
+	begin_inspection("process:"+lot+":"+operation)
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
