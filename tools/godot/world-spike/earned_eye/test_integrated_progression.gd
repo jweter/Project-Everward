@@ -165,6 +165,18 @@ func verify_recharge_batch() -> bool:
 	candidate.queue_free()
 	return failures==0
 
+# Intersect the actual authored cap, not merely the AABB of the rock.
+func surface_y(node: MeshInstance3D, x: float, z: float) -> float:
+	var a:=Vector3(x,node.position.y+node.mesh.get_aabb().end.y+0.01,z)-node.position
+	var b:=Vector3(x,node.position.y+node.mesh.get_aabb().position.y-0.01,z)-node.position
+	var highest: float=-INF
+	var faces: PackedVector3Array=node.mesh.get_faces()
+	for i in range(0,faces.size(),3):
+		var hit=Geometry3D.segment_intersects_triangle(a,b,faces[i],faces[i+1],faces[i+2])
+		if hit!=null:
+			highest=maxf(highest,hit.y+node.position.y)
+	return highest
+
 func run() -> void:
 	if not verify_recharge_batch():
 		finish()
@@ -190,9 +202,19 @@ func run() -> void:
 	for source in r.SOURCES:
 		var center: Vector3=site.point(source["position"])
 		var shelf: MeshInstance3D=site.shelves[source["id"]]
-		check(is_equal_approx(shelf.position.y+shelf.mesh.size.y/2.0,center.y-0.06) and site.floor_surface_y<center.y-0.06,"original source lower tangent and floor clearance")
+		var shelf_bounds: AABB=shelf.mesh.get_aabb()
 		var support: MeshInstance3D=site.buttresses[source["id"]]
-		check(is_equal_approx(support.position.y-support.mesh.size.y/2.0,site.floor_surface_y) and support.position.x+support.mesh.size.x/2.0<center.x-0.06,"outcrop grounded and behind specimen")
+		var support_bounds: AABB=support.mesh.get_aabb()
+		check(shelf.mesh is ArrayMesh and support.mesh is ArrayMesh and shelf.mesh.get_faces().size()==144 and support.mesh.get_faces().size()==144,"faceted closed outcrop surfaces")
+		check(is_equal_approx(shelf.position.y+shelf_bounds.end.y,center.y-0.06) and site.floor_surface_y<center.y-0.06,"original source lower tangent and floor clearance")
+		check(is_equal_approx(support.position.y+support_bounds.position.y,site.floor_surface_y) and support.position.x+support_bounds.end.x<center.x-0.06,"outcrop grounded and behind specimen")
+		check(is_equal_approx(shelf_bounds.size.x,0.34) and is_equal_approx(shelf_bounds.size.z,0.08) and is_equal_approx(support_bounds.size.x,0.18) and is_equal_approx(support_bounds.size.z,0.08),"fractured geometry preserves verified envelope")
+		check(is_equal_approx(surface_y(shelf,center.x,center.z),center.y-0.06),"actual top triangles meet specimen lower tangent")
+		# ArrayMesh vertex quantization can move a cap by tens of micrometers.
+		# A 0.1 mm absolute allowance is small relative to the 5 mm overlap probe.
+		check(absf(surface_y(support,support.position.x,center.z)-(center.y-0.11))<=0.0001,"actual outcrop top reaches shelf height")
+		var overlap_x: float=center.x-0.315
+		check(absf(surface_y(shelf,overlap_x,center.z)-(center.y-0.06))<=0.0001 and absf(surface_y(support,overlap_x,center.z)-(center.y-0.11))<=0.0001,"actual shelf and support overlap at their joint")
 
 
 	if not check(eye.route_optical_power(true),"restore optics"):

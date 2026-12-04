@@ -70,6 +70,53 @@ func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector
 	node.position=center
 	return node
 
+# A closed, faceted rock prism, constrained to the previously verified box.
+# Rings are ordered clockwise from above (Godot front-face convention).
+# Flat caps retain exact contact planes; the intermediate ring gives a
+# fractured profile without expanding into the native acquisition path.
+func fracture_ring(half: Vector3, y: float, cut: float, waist: float) -> PackedVector3Array:
+	var x:=half.x
+	var z:=half.z
+	var a:=x*cut
+	var b:=z*cut
+	return PackedVector3Array([
+		Vector3(-x+a,y,-z*waist),Vector3(x-a,y,-z),
+		Vector3(x,y,-z+b),Vector3(x,y,z-b),
+		Vector3(x-a,y,z*waist),Vector3(-x+a,y,z),
+		Vector3(-x,y,z-b),Vector3(-x,y,-z+b)
+	])
+
+func triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	surface.add_vertex(a)
+	surface.add_vertex(b)
+	surface.add_vertex(c)
+
+func fractured_mesh(label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
+	var half:=dimensions*0.5
+	var rings: Array[PackedVector3Array]=[
+		fracture_ring(half,-half.y,0.21,0.78),
+		fracture_ring(half*Vector3(1.0,1.0,0.83),half.y*0.19,0.32,0.91),
+		fracture_ring(half,half.y,0.35,0.70)
+	]
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for i in range(8):
+		var j: int=(i+1)%8
+		triangle(st,Vector3(0,-half.y,0),rings[0][j],rings[0][i])
+		triangle(st,Vector3(0,half.y,0),rings[2][i],rings[2][j])
+		for k in range(2):
+			triangle(st,rings[k][i],rings[k][j],rings[k+1][j])
+			triangle(st,rings[k][i],rings[k+1][j],rings[k+1][i])
+	st.generate_normals()
+	var node:=MeshInstance3D.new()
+	node.name=label
+	node.mesh=st.commit()
+	node.material_override=mat
+	add_child(node)
+	node.position=center
+	return node
+
 func build(sources: Array) -> void:
 	var ground:=material(Color(0.31,0.29,0.26))
 	var shelf_mat:=material(Color(0.26,0.25,0.23))
@@ -84,13 +131,13 @@ func build(sources: Array) -> void:
 	# native collision geometry; don't use them to claim physical support.
 	for source in sources:
 		var center:=point(source["position"])
-		var shelf:=box_mesh(self,"Shelf_"+source["id"],center+Vector3(-0.15,-RADIUS-0.03,0),Vector3(0.34,0.06,0.08),shelf_mat)
+		var shelf:=fractured_mesh("Shelf_"+source["id"],center+Vector3(-0.15,-RADIUS-0.03,0),Vector3(0.34,0.06,0.08),shelf_mat)
 		shelves[source["id"]]=shelf
 		# Grounded rock mass behind each shelf, outside the specimen volume.
 		# Never shift the native specimen to make the artwork fit.
 		var top: float=center.y-RADIUS-0.05
 		var height: float=top-floor_surface_y
-		var buttress:=box_mesh(self,"Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
+		var buttress:=fractured_mesh("Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
 		buttresses[source["id"]]=buttress
 
 	for rock in ROCKS:
