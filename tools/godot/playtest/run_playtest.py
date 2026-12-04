@@ -30,18 +30,20 @@ import html
 import json
 import os
 import subprocess
+import struct
 import sys
 from pathlib import Path
 
 SCHEMA = "everward.godot.playtest/1"
 HERE = Path(__file__).resolve().parent
 WORLD = HERE.parent / "world-spike"
-DEFAULT_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "exploretest", "controltest"]
+DEFAULT_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "exploretest", "controltest", "openingtest"]
 MACHINE_JUDGED_VISUAL = "visualtest"   # checks the frames themselves; the others only capture them
 # How many usable frames a rendered mode has to save before its result means anything. This is per mode because the
 # modes photograph different amounts: --firstloop takes 9 screenshots across the loop, --visualtest takes 3 and
 # inspects them. One flat minimum of 5 classified every successful --visualtest as ENVIRONMENT_FAILURE (Codex #458).
 RENDERED_FRAMES_MIN = {"visualtest": 3, "firstloop": 5}
+OPENING_FRAMES = ("01_blind", "02_first_eye", "03_recovery", "04_approach", "05_carry", "06_intake", "07_research", "08_hibernation")
 RENDERED_FRAMES_MIN_DEFAULT = 3  # a rendered mode nobody has characterised still has to produce something to look at
 
 
@@ -74,6 +76,26 @@ def _text(stream) -> str:
     return stream if isinstance(stream, str) else stream.decode("utf-8", "replace")
 
 
+def opening_frames(run_dir: Path, started: float, report: dict) -> list[str]:
+    """The low-res/black frames may compress below 20 KB; check exact names and PNG IHDR."""
+    names = []
+    for stem in OPENING_FRAMES:
+        path = run_dir / (stem + ".png")
+        try:
+            if path.stat().st_mtime < started:
+                continue
+            with path.open("rb") as f:
+                header = f.read(24)
+            if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+                continue
+            w, h = struct.unpack(">II", header[16:24])
+            if w >= 640 and h >= 360 and path.name in report.get("frames", []):
+                names.append(path.name)
+        except OSError:
+            continue
+    return names
+
+
 def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeout: int, min_ram: float,
              extra: list[str] | None = None) -> dict:
     run_dir = out / (mode + ("-rendered" if rendered else ""))
@@ -88,6 +110,11 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
                 "reason": f"run directory already holds evidence ({', '.join(stale[:4])}); use a fresh --out"}
     cmd = [godot] + ([] if rendered else ["--headless"]) + ["--path", str(WORLD), "--", f"--{mode}",
                                                           f"--out={run_dir.as_posix()}", f"--seed={seed}"] + (extra or [])
+    if mode == "openingtest":
+        cmd = [godot] + ([] if rendered else ["--headless"]) + [
+            "--path", str(WORLD), "--script", "res://earned_eye/test_player_experience.gd",
+            "--", "--openingtest", f"--out={run_dir.as_posix()}"] + (
+                ["--capture-opening", "--exclusive"] if rendered else [])
     entry = {"mode": mode, "rendered": rendered, "command": subprocess.list2cmdline(cmd), "out": str(run_dir),
              "visual": "NOT_RUN (headless: no rendered frame exists)" if not rendered else "NOT_INSPECTED"}
     ram = free_ram_gb()
@@ -156,6 +183,10 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
                         if f.stat().st_size > 20000 and f.stat().st_mtime >= started.timestamp())
         entry["frames"] = frames
         least = RENDERED_FRAMES_MIN.get(mode, RENDERED_FRAMES_MIN_DEFAULT)
+        if mode == "openingtest":
+            frames = opening_frames(run_dir, started.timestamp(), report)
+            entry["frames"] = frames
+            least = len(OPENING_FRAMES)
         if len(frames) < least:
             entry["visual"] = f"ENVIRONMENT_FAILURE ({len(frames)} of the {least} frames this mode saves)"
             if entry["classification"] == "PASS":
@@ -190,6 +221,11 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
 # nothing about whether any of it feels right, and no amount of checks will. These are the specific things to go and
 # try on the machine afterwards -- named so they can be done in a minute, not "see if it feels good".
 FEEL = {
+    "openingtest": [
+        "Review 01_blind and 02_first_eye: does the transition from darkness to the first image feel earned?",
+        "Review 03_recovery through 06_intake: can you see the arm, the actual sample, and understand progress?",
+        "Review 07_research and 08_hibernation: is the next question or recovery action clear without instructions?",
+    ],
     "firstloop": [
         "Hold P through the whole auto-approach and watch the last metre: does the arm settle, or snap into the "
         "mining pose?",
@@ -312,7 +348,9 @@ def main() -> int:
         return 2
     runs = [run_mode(a.godot, m, out, False, a.seed, a.timeout, a.min_free_ram_gb,
                      a.mode_arg + ([f"--steps={a.explore_steps}"] if m == "exploretest" else [])) for m in modes]
-    if a.rendered:
+    if a.rendered and "openingtest" in modes:
+        runs.append(run_mode(a.godot, "openingtest", out, True, a.seed, a.timeout, a.min_free_ram_gb))
+    if a.rendered and modes != ["openingtest"]:
         runs.append(run_mode(a.godot, "visualtest", out, True, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg))
         runs.append(run_mode(a.godot, "firstloop", out, True, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg))
     for r in runs:

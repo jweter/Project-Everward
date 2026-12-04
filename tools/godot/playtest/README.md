@@ -57,3 +57,25 @@ export feature tag).
 4. Optional local vision review through Ollama, advisory only, if it runs acceptably on Azathoth.
 5. Iron God: run the headless suite unattended under worker authority and post `playtest.json` summaries through the
    approved mailbox; repair handoffs cite the failing run's reproduction command.
+
+
+## Genesis opening launch and visual review
+
+The player opening is `res://earned_eye/awakening.tscn`, not the legacy world-spike default with `--sim`.
+Launch explicitly with `godot --path tools/godot/world-spike res://earned_eye/awakening.tscn`.
+For actual scene startup verification add `--headless` before `--path` and `-- --verify-opening-startup`
+after the scene. A PASS confirms the scene is current, native boot succeeded, optics are off, empty inventory
+and the Restore eye guidance is visible. It does not test the renderer.
+
+```
+python tools/godot/playtest/run_playtest.py --godot <exe> --modes openingtest
+python tools/godot/playtest/run_playtest.py --godot <exe> --modes openingtest --rendered --exclusive
+```
+
+Openingtest is also part of the default headless suite. The exclusive rendered invocation is for an
+authorized idle graphical session only. It captures eight unedited root viewport PNGs from the real
+awakening scene, through the same control-path regression: blind, first eye, recovery terminal,
+approach, carry, intake, research, hibernation. Each is labeled in the evidence report. It records
+exact build identity, extension identity, wall time and native ticks, but a render remains REVIEW_REQUIRED,
+not proof of aesthetic quality. Missing frames, stale directories and failed renderer preconditions
+are not passes. The normal 160x90 optical render target and the HUD remain unchanged.

@@ -136,6 +136,7 @@ jobs:
           test_project="$RUNNER_TEMP/earned-eye"
           mkdir -p "$test_project"/{bin,earned_eye,wreck_preview}
           cp tools/godot/world-spike/earned_eye/*.gd tools/godot/world-spike/earned_eye/*.tscn "$test_project/earned_eye/"
+          cp tools/godot/world-spike/evidence.gd "$test_project/"
           cp tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb "$test_project/wreck_preview/"
           cp tools/godot/sim-binding/project/everward_sim.gdextension "$test_project/"
           cp tools/godot/sim-binding/project/bin/everward_sim.linux.template_debug.x86_64.so "$test_project/bin/"
@@ -152,6 +153,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
+          "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
 
 
       - name: Verify interactive MAPS preview through native simulation
