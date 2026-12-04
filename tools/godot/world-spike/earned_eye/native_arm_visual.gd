@@ -45,11 +45,11 @@ func detail_box(parent: Node3D,label: String,dimensions: Vector3,position: Vecto
 	return part
 
 func decorate_link(link: MeshInstance3D,index: int) -> void:
-	# All detail is within the existing approximate link envelope. Local Y
+	# Rails intentionally protrude slightly outside the opaque link shell. Local Y
 	# follows normalized native segment length; never change the endpoints.
 	var radius:=0.085 if index<2 else 0.038
 	for side in [-1.0,1.0]:
-		detail_box(link,"StructuralRail",Vector3(radius*0.42,0.70,radius*0.64),Vector3(side*radius*0.68,0,0),grip_material)
+		detail_box(link,"StructuralRailLeft" if side<0.0 else "StructuralRailRight",Vector3(radius*0.42,0.70,radius*0.64),Vector3(side*radius*1.04,0,0),grip_material)
 	for y in [-0.40,0.40]:
 		var collar:=cylinder("BearingCollar",radius*1.10,joint_material)
 		remove_child(collar)

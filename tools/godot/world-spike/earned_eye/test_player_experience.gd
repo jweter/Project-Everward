@@ -92,6 +92,15 @@ func run() -> void:
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
 	check(eye.status_panel.visible,"HUD restored with optical view")
 	check(eye.native_arm.collars.size()==6 and eye.native_arm.fingers.size()==2 and eye.world_sun.shadow_enabled,"mechanical detailing and bounded shadows")
+	for link in eye.native_arm.links:
+		var exposed:=0
+		for rail in link.get_children():
+			if rail.name.begins_with("StructuralRail"):
+				var bounds: AABB=rail.mesh.get_aabb()
+				var exterior: float=absf(rail.position.x)+bounds.size.x*0.5
+				if exterior>link.mesh.top_radius*1.15:
+					exposed+=1
+		check(exposed==2,"both structural rails protrude beyond opaque link")
 	await capture("02_first_eye",eye)
 	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
 	eye._refresh()
