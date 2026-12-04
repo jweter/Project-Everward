@@ -25,6 +25,9 @@ var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
 var research_journal: Label
+var specimen_summary: Label
+var specimen_next: Button
+var specimen_next_id:=""
 var research_run: Button
 var research_stage: Button
 var crusher_seat: Button
@@ -227,6 +230,14 @@ func mount(eye: Node) -> void:
 	info_scroll.add_child(info_box)
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	specimen_summary=Label.new()
+	specimen_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(specimen_summary)
+	specimen_next=Button.new()
+	specimen_next.text="Select recommended investigation"
+	specimen_next.disabled=true
+	specimen_next.pressed.connect(select_specimen_next)
+	info_box.add_child(specimen_next)
 	info_box.add_child(research_info)
 	research_journal = Label.new()
 	research_journal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -535,6 +546,9 @@ func refresh_research() -> void:
 	crusher_release.disabled = true
 	crusher_status.text = ""
 	research_journal.text = ""
+	specimen_summary.text="SPECIMEN // No acquired material to examine."
+	specimen_next_id=""
+	specimen_next.disabled=true
 	if not research_available():
 		research_info.text = "Native research interface unavailable."
 		return
@@ -649,6 +663,63 @@ func refresh_research() -> void:
 			var force := (" | %.0f N" % o["force_n"]) if o.has("force_n") else ""
 			entries_text.append("%s: %s%s | %.0f J | %.3f kg\n%s" % [o["test"],o["outcome"],force,o["energy_j"],o["mass_kg"],o["detail"]])
 	research_journal.text = "\n\n".join(entries_text)
+	refresh_specimen_summary()
+
+# Read only: the physical lot and native receipts are the authority.
+# Unknown properties are never inferred from its ID, mass or a visual proxy.
+func refresh_specimen_summary() -> void:
+	var record: Dictionary={}
+	if host.sim.has_method("get_research_knowledge"):
+		for row in host.sim.get_research_knowledge():
+			if row.get("lot")==research_lot:
+				record=row
+				break
+	var mass: float=host.sim.get_inventory_kg(research_lot)
+	var lines: Array[String]=["SPECIMEN // "+research_lot,
+		"Current original lot: %.3f kg | %s"%[mass,"present in inventory" if mass>0.0 else "no original mass remaining; historical evidence only"],
+		"Origin: "+String(record.get("provenance","receipt unavailable"))]
+	if record.has("source_body_id"):
+		lines.append("Collected from "+String(record["source_body_id"]))
+	lines.append("Appearance: "+String(record.get("optical_observation","UNKNOWN — perform optical investigation")))
+	lines.append("Mechanical: "+("fractured at %.0f N"%record["fracture_at_n"] if record.has("fracture_at_n") else ("no fracture at %.0f N"%record["no_fracture_at_n"] if record.has("no_fracture_at_n") else "UNKNOWN")))
+	lines.append("Electrical: "+("%.3f ohm (two-terminal)"%record["resistance_ohm"] if record.has("resistance_ohm") else "UNKNOWN"))
+	lines.append("Thermal: "+("rise %.3f K (pulse)"%record["temperature_rise_k"] if record.has("temperature_rise_k") else "UNKNOWN"))
+	lines.append("Phase behavior: "+("melted and resolidified" if record["phase_melted"] else "no melting observed under test") if record.has("phase_melted") else "Phase behavior: UNKNOWN")
+	lines.append("Composition and hardness: UNKNOWN")
+	var counts: Dictionary={"ready":0,"blocked":0,"future instrument":0,"investigated":0}
+	for q in research_rows:
+		var state: String=q.get("state","")
+		if counts.has(state):
+			counts[state]+=1
+	lines.append("Questions: %d ready | %d blocked | %d need instrument | %d investigated"%[counts["ready"],counts["blocked"],counts["future instrument"],counts["investigated"]])
+	specimen_next_id=""
+	specimen_next.disabled=true
+	for entry in entries:
+		if entry.get("id")!="research:"+research_lot:
+			continue
+		for q in research_rows:
+			if q.get("id")==entry.get("question_id") and q.get("state")!="investigated":
+				specimen_next_id=q["id"]
+				lines.append("NEXT: %s [%s]\n%s\n%s"%[q["question"],q["state"],entry.get("why",""),q["explanation"]])
+				specimen_next.disabled=false
+				break
+		break
+	if specimen_next_id.is_empty():
+		lines.append("No prioritized question. Review the remaining question list.")
+	specimen_summary.text="\n".join(lines)
+
+func select_specimen_next() -> void:
+	if active_module!="Research" or not research_available() or specimen_next_id.is_empty():
+		return
+	# Select only. Execution still requires an explicit player action and native gate.
+	var wanted:=specimen_next_id
+	refresh_research()
+	for i in range(research_rows.size()):
+		if research_rows[i].get("id")==wanted and specimen_next_id==wanted:
+			question_picker.select(i)
+			question_picker.ensure_current_is_visible()
+			pick_question(i)
+			return
 
 func pick_sample(index: int) -> void:
 	if index < 0 or index >= sample_picker.item_count:
