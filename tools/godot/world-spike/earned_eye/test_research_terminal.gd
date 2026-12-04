@@ -445,6 +445,7 @@ func run() -> void:
 	var view: VBoxContainer = t.process_view
 	check(view.screen.visible and view.feed.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "earned eye enables live model")
 	check(view.display_state == eye.sim.get_phase_cycle() and view.solid.visible and not view.liquid.visible, "initial solid and native telemetry")
+	check(view.heater.visible and not view.forming_head.visible and not view.separation_channel.visible and view.liquid.mesh==view.rectangular_pool,"casting selects thermal fixture and matching rectangular mold")
 	await science_frame("01_solid",eye,view)
 	var start: Dictionary = eye.sim.get_phase_cycle()
 	var energy_at_start: float = eye.sim.get_stored_energy_j()
@@ -458,6 +459,7 @@ func run() -> void:
 	check(eye.sim.allocate_power(0,0.0) and twin.allocate_power(0,0.0), "disconnect camera in active process")
 	t.refresh_process_view()
 	check(not view.screen.visible and view.display_state.is_empty() and view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED, "power loss immediately clears visual state")
+	check(not view.heater.visible and not view.forming_head.visible and not view.separation_channel.visible,"power loss clears specialized fixture models")
 	await science_frame("03_optics_offline",eye,view,false)
 	check(eye.sim.advance_ticks(1000000) and twin.advance_ticks(1000000), "process advances while blind")
 	check(eye.sim.allocate_power(0,50.0) and twin.allocate_power(0,50.0), "restore camera power")
@@ -477,6 +479,9 @@ func run() -> void:
 				await science_frame("04_liquid",eye,view)
 			if not saw_molded and view.blank.visible and view.display_state["state"] == "cooling":
 				saw_molded=true
+				var solid_top: float=view.blank.position.y+0.11*view.blank.scale.y
+				var liquid_bottom: float=view.liquid.position.y-0.10*view.liquid.scale.y
+				check(absf(solid_top-liquid_bottom)<0.001,"cooling cast solid and liquid proxy layers meet without overlap")
 				await science_frame("05_cast_cooling",eye,view)
 		if saw_liquid and saw_molded:
 			break
@@ -517,6 +522,7 @@ func run() -> void:
 	eye._refresh()
 	t.show_module("Observe")
 	check(view.screen.visible and not view.residue.visible, "no rejected material from heating alone")
+	check(view.heater.visible and view.separation_channel.visible and not view.forming_head.visible and view.liquid.mesh==view.circular_pool,"refinement selects round pool and schematic reject channel")
 	var separating := false
 	for i in range(300):
 		if eye.sim.get_phase_cycle().is_empty():
@@ -567,6 +573,7 @@ func run() -> void:
 		check(view.screen.visible and view.display_state == eye.sim.get_phase_cycle() and view.blank.visible, "camera-gated tray observation")
 		if stage==1:
 			check(view.display_state.get("state")=="tray forming","actual tray forming checkpoint")
+			check(view.forming_head.visible and not view.heater.visible and not view.separation_channel.visible,"forming selects static press die without thermal or separation apparatus")
 			await science_frame("07_tray_forming",eye,view)
 			var native_state: Dictionary=eye.sim.get_phase_cycle()
 			var native_tick: int=eye.sim.get_tick()
@@ -781,6 +788,7 @@ func run() -> void:
 	check(eye.sim.advance_ticks(200000),"native measurement advances")
 	t.refresh_process_view()
 	check(view.screen.visible and view.display_state.get("state")=="volume measurement","live measurement geometry")
+	check(view.metrology_head.visible and not view.forming_head.visible and not view.heater.visible and not view.separation_channel.visible,"metrology uses only earned measurement fixture")
 	check(not view.display_state.has("volume_proxy_cm3"),"no final result before work completion")
 	await science_frame("08_metrology",eye,view)
 	t.menu.hide()

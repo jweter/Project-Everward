@@ -7,6 +7,11 @@ var status: Label
 var metrology_head: Node3D
 var solid: MeshInstance3D
 var liquid: MeshInstance3D
+var circular_pool: CylinderMesh
+var rectangular_pool: BoxMesh
+var heater: Node3D
+var forming_head: Node3D
+var separation_channel: Node3D
 var blank: MeshInstance3D
 var round_mold: MeshInstance3D
 var cast_mold: Node3D
@@ -78,16 +83,22 @@ func _build_fixture() -> void:
 	stage.add_child(camera)
 	camera.position = Vector3(2.7,2.4,3.8)
 	camera.look_at(Vector3(0,0.45,0))
-	camera.fov = 37
+	camera.fov = 34
 	camera.current = true
 	var key := DirectionalLight3D.new()
 	stage.add_child(key)
 	key.rotation_degrees = Vector3(-55,-35,0)
-	key.light_energy = 1.3
-	var steel := material(Color(0.36,0.36,0.36),0.65,0.42)
-	var refractory := material(Color(0.20,0.20,0.20),0.0,0.88)
+	key.light_energy = 1.5
+	var fill:=DirectionalLight3D.new()
+	stage.add_child(fill)
+	fill.rotation_degrees=Vector3(-28,125,0)
+	fill.light_energy=0.55
+	var steel := material(Color(0.42,0.45,0.47),0.55,0.42)
+	var refractory := material(Color(0.23,0.22,0.19),0.0,0.88)
 	var sample := material(Color(0.59,0.59,0.59),0.0,0.82)
-	var melt := material(Color(0.48,0.48,0.48),0.0,0.25)
+	var melt := material(Color(0.64,0.66,0.68),0.0,0.25)
+	var copper:=material(Color(0.47,0.29,0.18),0.45,0.48)
+	var dark:=material(Color(0.10,0.12,0.13),0.1,0.7)
 	box(stage,Vector3(0,-0.12,0),Vector3(2.8,0.24,2.0),steel)
 	for x in [-1.15,1.15]:
 		box(stage,Vector3(x,0.57,-0.65),Vector3(0.15,1.35,0.18),steel)
@@ -116,7 +127,34 @@ func _build_fixture() -> void:
 	pool.top_radius = 0.52
 	pool.bottom_radius = 0.52
 	pool.height = 0.20
+	circular_pool=pool
+	rectangular_pool=BoxMesh.new()
+	rectangular_pool.size=Vector3(1.10,0.20,0.68)
 	liquid = part(stage,pool,Vector3(0,0.48,0),melt)
+	# Distinct logical fixtures. Heater rails and feed lines are schematic,
+	# not evidence of particular installed technology or temperatures.
+	heater=Node3D.new()
+	stage.add_child(heater)
+	for x in [-0.87,0.87]:
+		box(heater,Vector3(x,0.35,0),Vector3(0.10,0.19,1.34),copper)
+		for z in [-0.50,0.0,0.50]:
+			box(heater,Vector3(x,0.34,z),Vector3(0.16,0.26,0.09),refractory)
+	box(heater,Vector3(0,0.35,-0.74),Vector3(1.75,0.10,0.10),copper)
+	forming_head=Node3D.new()
+	stage.add_child(forming_head)
+	box(forming_head,Vector3(0,1.14,-0.50),Vector3(0.48,0.23,0.40),dark)
+	box(forming_head,Vector3(0,1.23,-0.29),Vector3(0.30,0.16,0.75),steel)
+	var ram:=CylinderMesh.new()
+	ram.top_radius=0.10
+	ram.bottom_radius=0.10
+	ram.height=0.42
+	part(forming_head,ram,Vector3(0,1.02,0),steel)
+	box(forming_head,Vector3(0,0.84,0),Vector3(0.75,0.12,0.54),steel)
+	separation_channel=Node3D.new()
+	stage.add_child(separation_channel)
+	box(separation_channel,Vector3(0.69,0.38,0.34),Vector3(0.43,0.09,0.20),steel)
+	for z in [0.22,0.46]:
+		box(separation_channel,Vector3(0.69,0.45,z),Vector3(0.43,0.12,0.04),steel)
 	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),sample)
 	residue_tray = box(stage,Vector3(0.94,0.16,0.55),Vector3(0.60,0.12,0.68),steel)
 	residue = box(stage,Vector3(0.94,0.29,0.55),Vector3(0.48,0.14,0.54),refractory)
@@ -141,6 +179,9 @@ func clear_view(message: String) -> void:
 	cast_mold.hide()
 	residue_tray.hide()
 	residue.hide()
+	heater.hide()
+	forming_head.hide()
+	separation_channel.hide()
 
 func present_tray(telemetry: Dictionary) -> void:
 	var progress: Variant = telemetry.get("work_fraction")
@@ -159,6 +200,10 @@ func present_tray(telemetry: Dictionary) -> void:
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
+	heater.hide()
+	separation_channel.hide()
+	forming_head.visible=stage in ["tray forming","electrical forming","collector forming"]
+	# Static schematic die: don't fabricate ram travel from abstract work fraction.
 	metrology_head.visible = telemetry.get("operation")=="metrology"
 	round_mold.hide()
 	cast_mold.show()
@@ -234,6 +279,10 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	display_state = telemetry.duplicate()
 	metrology_head.hide()
 	var casting := operation == "cast blank"
+	heater.show()
+	forming_head.hide()
+	separation_channel.visible=refining
+	liquid.mesh=rectangular_pool if casting else circular_pool
 	residue_tray.visible = refining
 	residue.visible = refining and separated > 0.0 and state != "aborted cooldown"
 	residue.scale.y = maxf(0.001,separated/feed_mass)
@@ -254,6 +303,9 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary) -> void:
 	var retained_fraction := 1.0-separated/feed_mass if state != "aborted cooldown" else 1.0
 	liquid.scale.y = maxf(0.001,f*retained_fraction)
 	liquid.position.y = 0.44+0.10*f*retained_fraction
+	# In the cooling cast, the remaining liquid rests above the formed solid.
+	if molded:
+		liquid.position.y+=0.22*(1.0-f)
 	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [lot,operation,state,temperature,100.0*f,joules]
 	if refining:
 		status.text += "\nSeparation work %.1f%% | %.3f kg in reject compartment (provisional until cooldown)" % [100.0*separation_progress,separated]
