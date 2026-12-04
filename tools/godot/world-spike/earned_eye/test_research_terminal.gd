@@ -2,8 +2,79 @@ extends SceneTree
 const Scene = preload("res://earned_eye/earned_eye.tscn")
 var checks := 0
 var failures := 0
+const ScienceEvidence=preload("res://evidence.gd")
+var science_evidence: RefCounted
+var capture_science:=false
+var capture_dir:=""
+var science_frames: Array[String]=[]
+var science_checkpoints: Array[Dictionary]=[]
+const SCIENCE_FRAMES=["01_solid","02_heating","03_optics_offline","04_liquid","05_cast_cooling","06_separation","07_tray_forming","08_metrology"]
+
+func setup_science_capture() -> bool:
+	var args:=OS.get_cmdline_user_args()
+	capture_science="--capture-science" in args
+	if not capture_science:
+		return true
+	for arg in args:
+		if arg.begins_with("--out="):
+			capture_dir=arg.substr(6)
+	if DisplayServer.get_name()=="headless" or "--exclusive" not in args:
+		printerr("SCIENCE_CAPTURE_REFUSED: requires admitted exclusive renderer")
+		return false
+	if not capture_dir.is_absolute_path() or not DirAccess.dir_exists_absolute(capture_dir):
+		printerr("SCIENCE_CAPTURE_REFUSED: fresh absolute output directory required")
+		return false
+	var dir:=DirAccess.open(capture_dir)
+	if not dir.get_files().is_empty() or not dir.get_directories().is_empty():
+		printerr("SCIENCE_CAPTURE_REFUSED: output directory not empty")
+		return false
+	root.size=Vector2i(960,540)
+	science_evidence=ScienceEvidence.new("science_capture",args)
+	return true
+
+func science_frame(label: String, eye: Node, view: VBoxContainer, online: bool=true) -> void:
+	var phase: Dictionary=eye.sim.get_phase_cycle()
+	var tick: int=eye.sim.get_tick()
+	var energy: float=eye.sim.get_stored_energy_j()
+	check(not phase.is_empty() and not phase.get("operation","").is_empty(),label+" native process active")
+	check(view.screen.visible==online and view.display_state==(phase if online else {}),label+" earned telemetry gate")
+	check(view.feed.render_target_update_mode==(SubViewport.UPDATE_ALWAYS if online else SubViewport.UPDATE_DISABLED),label+" viewport gate")
+	science_checkpoints.append({"name":label,"tick":tick,"reserve_j":energy,"optical_view":online,"telemetry":phase.duplicate(true) if online else {}})
+	if not capture_science:
+		return
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+	check(eye.sim.get_tick()==tick and eye.sim.get_stored_energy_j()==energy and eye.sim.get_phase_cycle()==phase,label+" capture is read-only")
+	var frame:=root.get_texture().get_image()
+	var valid: bool=frame!=null and not frame.is_empty() and frame.get_width()>=640 and frame.get_height()>=360
+	check(valid,label+" real root viewport")
+	if valid:
+		var file:=label+".png"
+		var saved: bool=frame.save_png(capture_dir.path_join(file))==OK
+		check(saved,label+" PNG written")
+		if saved:
+			science_frames.append(file)
+
+func finish_science_capture() -> void:
+	var names: Array=[]
+	for item in science_checkpoints:
+		names.append(item["name"])
+	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
+	if not capture_science:
+		return
+	check(science_frames.size()==SCIENCE_FRAMES.size(),"all eight fresh rendered files")
+	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
+	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
+	science_evidence.report["frames"]=science_frames
+	science_evidence.report["science_checkpoints"]=science_checkpoints
+	if science_evidence.finish(capture_dir)!="PASS":
+		failures+=1
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
+	if science_evidence!=null:
+		science_evidence.check(label,ok,"research regression")
 	if not ok:
 		failures += 1
 		printerr("RESEARCH_FAIL " + label)
@@ -41,6 +112,9 @@ func same_evidence_advice(a: Dictionary, b: Dictionary) -> bool:
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
+	if not setup_science_capture():
+		quit(2)
+		return
 	var ordinary = Scene.instantiate()
 	ordinary.running = false
 	ordinary.research_demo = false
@@ -371,6 +445,7 @@ func run() -> void:
 	var view: VBoxContainer = t.process_view
 	check(view.screen.visible and view.feed.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "earned eye enables live model")
 	check(view.display_state == eye.sim.get_phase_cycle() and view.solid.visible and not view.liquid.visible, "initial solid and native telemetry")
+	await science_frame("01_solid",eye,view)
 	var start: Dictionary = eye.sim.get_phase_cycle()
 	var energy_at_start: float = eye.sim.get_stored_energy_j()
 	for i in range(10):
@@ -379,9 +454,11 @@ func run() -> void:
 	check(eye.sim.advance_ticks(1000000) and twin.advance_ticks(1000000), "advance both runs")
 	t.refresh_process_view()
 	check(view.display_state == eye.sim.get_phase_cycle() and view.display_state["input_j"] > 0.0, "live temperature and energy update")
+	await science_frame("02_heating",eye,view)
 	check(eye.sim.allocate_power(0,0.0) and twin.allocate_power(0,0.0), "disconnect camera in active process")
 	t.refresh_process_view()
 	check(not view.screen.visible and view.display_state.is_empty() and view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED, "power loss immediately clears visual state")
+	await science_frame("03_optics_offline",eye,view,false)
 	check(eye.sim.advance_ticks(1000000) and twin.advance_ticks(1000000), "process advances while blind")
 	check(eye.sim.allocate_power(0,50.0) and twin.allocate_power(0,50.0), "restore camera power")
 	eye._refresh()
@@ -395,8 +472,12 @@ func run() -> void:
 		check(eye.sim.advance_ticks(500000) and twin.advance_ticks(500000), "advance matching process steps")
 		t.refresh_process_view()
 		if not view.display_state.is_empty():
-			saw_liquid = saw_liquid or (view.liquid.visible and view.display_state["liquid_fraction"] > 0.0)
-			saw_molded = saw_molded or (view.blank.visible and view.display_state["state"] == "cooling")
+			if not saw_liquid and view.liquid.visible and view.display_state["liquid_fraction"] > 0.0:
+				saw_liquid=true
+				await science_frame("04_liquid",eye,view)
+			if not saw_molded and view.blank.visible and view.display_state["state"] == "cooling":
+				saw_molded=true
+				await science_frame("05_cast_cooling",eye,view)
 		if saw_liquid and saw_molded:
 			break
 	check(saw_liquid and saw_molded, "native liquid fraction and cooling drive reforming geometry")
@@ -447,6 +528,7 @@ func run() -> void:
 			break
 	check(separating and view.residue.visible and view.liquid.visible, "live separated material visualization")
 	check(view.display_state == eye.sim.get_phase_cycle(), "view reflects native separation telemetry")
+	await science_frame("06_separation",eye,view)
 	check(eye.sim.get_inventory_kg("cast-source") == 0.31 and eye.sim.get_inventory_kg("campaign-refined:cast-source") == 0, "provisional separation not banked before cooldown")
 	t.menu.hide()
 	check(eye.sim.advance_ticks(300000000) and twin.advance_ticks(300000000), "refinement completes unattended")
@@ -483,6 +565,25 @@ func run() -> void:
 		check(eye.sim.advance_ticks(500000), "advance tray work")
 		t.refresh_process_view()
 		check(view.screen.visible and view.display_state == eye.sim.get_phase_cycle() and view.blank.visible, "camera-gated tray observation")
+		if stage==1:
+			check(view.display_state.get("state")=="tray forming","actual tray forming checkpoint")
+			await science_frame("07_tray_forming",eye,view)
+			var native_state: Dictionary=eye.sim.get_phase_cycle()
+			var native_tick: int=eye.sim.get_tick()
+			var bad: Dictionary=native_state.duplicate()
+			bad.erase("lot")
+			view.present(true,true,bad)
+			check(not view.screen.visible and view.display_state.is_empty() and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED,"missing lot clears previously valid model")
+			bad=native_state.duplicate()
+			bad["lot"]=" "
+			view.present(true,true,bad)
+			check(not view.screen.visible and view.display_state.is_empty(),"blank lot rejected")
+			bad=native_state.duplicate()
+			bad["operation"]="solar collector"
+			view.present(true,true,bad)
+			check(not view.screen.visible and view.display_state.is_empty(),"mismatched operation and stage rejected")
+			t.refresh_process_view()
+			check(view.screen.visible and view.display_state==native_state and eye.sim.get_tick()==native_tick,"valid telemetry restores view without advancing work")
 		t.menu.hide()
 		check(eye.sim.advance_ticks(10000000), "tray work completes unattended")
 		t.menu.show()
@@ -681,6 +782,7 @@ func run() -> void:
 	t.refresh_process_view()
 	check(view.screen.visible and view.display_state.get("state")=="volume measurement","live measurement geometry")
 	check(not view.display_state.has("volume_proxy_cm3"),"no final result before work completion")
+	await science_frame("08_metrology",eye,view)
 	t.menu.hide()
 	check(eye.sim.advance_ticks(1000000),"complete measurement unattended")
 	t.menu.show()
@@ -692,6 +794,7 @@ func run() -> void:
 	check(not meter_save.is_empty() and eye.sim.load_json(meter_save) and eye.sim.save_json()==meter_save,"metrology persistent roundtrip")
 	check(eye.sim.seat_campaign_crusher("meter-lot") and not eye.sim.run_research_question("meter-lot","measure_density")["accepted"],"duplicate measurement refused")
 	eye.sim.release_campaign_crusher()
+	finish_science_capture()
 	eye.queue_free()
 	print("RESEARCH_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
