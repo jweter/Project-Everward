@@ -32,7 +32,15 @@ func blocking_mesh(origin: Vector3,tip: Vector3) -> String:
 					nearest=ratio
 					label=str(node.get_path())
 	return label
+func coverage_pass(count: int, clear: int, held_count: int, held_clear: int) -> bool:
+	# Absolute minima prevent a short route from passing; fractions prevent a longer,
+	# more obstructed route from passing merely by accumulating enough clear poses.
+	return count>=30 and clear>=22 and held_count>=24 and held_clear>=16 and clear*30>=count*22 and held_clear*24>=held_count*16
 func run() -> void:
+	if not coverage_pass(30,22,24,16) or coverage_pass(60,22,24,16) or coverage_pass(40,30,36,16) or coverage_pass(29,29,24,24) or coverage_pass(30,30,23,23):
+		push_error("Occlusion coverage gate self-test failed")
+		quit(1)
+		return
 	var eye=load("res://earned_eye/awakening.tscn").instantiate()
 	eye.running=false
 	root.add_child(eye)
@@ -69,4 +77,4 @@ func run() -> void:
 		if r.state in ["complete","blocked"]:
 			break
 	print("OCCLUSION ",JSON.stringify({"mesh_count":meshes.size(),"frustum":count,"clear":clear,"blocked":blocked,"held":held_count,"held_clear":held_clear,"blockers":hits,"route_state":r.state}))
-	quit(0 if r.state=="complete" and count>=30 and clear>=22 and held_count>=24 and held_clear>=16 else 1)
+	quit(0 if r.state=="complete" and coverage_pass(count,clear,held_count,held_clear) else 1)
