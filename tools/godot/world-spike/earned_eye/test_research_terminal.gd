@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size(),"all eight fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+1,"all nine fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -156,6 +156,7 @@ func run() -> void:
 	check(ordinary.sim.get_storage_used_kg() == 0.0, "no free material in normal scene")
 	check(ot.research_info.text.contains("No acquired research samples") and ot.research_run.disabled, "ordinary research blocked")
 	check(ot.specimen_next.disabled and ot.specimen_summary.text.contains("No acquired"),"empty inventory no specimen advice")
+	check(ot.specimen_view_button.disabled,"empty inventory no optical viewer")
 	check(not ordinary.sim.setup_research_bench(), "normal Fix_It runtime rejects bench initialization")
 	ot.show_module("Observe")
 	check(not ot.process_view.screen.visible and ot.process_view.feed.render_target_update_mode == SubViewport.UPDATE_DISABLED, "blind startup blocks instrument view")
@@ -239,6 +240,7 @@ func run() -> void:
 	check(initial.get("state") == "RESEARCH BLOCKED", "staging required")
 	check(t.specimen_summary.text.contains("0.420 kg") and t.specimen_summary.text.contains("terminal-source") and t.specimen_summary.text.contains("Appearance: UNKNOWN"),"collected specimen summary preserves provenance and unknowns")
 	check(t.specimen_next_id=="inspect" and not t.specimen_next.disabled,"specimen recommends optical test")
+	check(t.specimen_view_button.disabled and t.specimen_receipt("terminal-lot").is_empty(),"unmeasured specimen cannot reveal geometry")
 	var before_summary: String=eye.sim.save_json()
 	t.specimen_next.pressed.emit()
 	check(t.research_id=="inspect" and t.research_run.disabled and eye.sim.save_json()==before_summary,"recommendation selects blocked question without work")
@@ -288,6 +290,68 @@ func run() -> void:
 	var after_summary: String=eye.sim.save_json()
 	t.specimen_next.pressed.emit()
 	check(t.research_id=="electrical" and eye.sim.save_json()==after_summary,"select next investigation is read-only")
+	check(not t.specimen_view_button.disabled,"earned measured specimen opens viewer")
+	eye._refresh()
+	await process_frame
+	var view_button: Button=t.specimen_view_button
+	var view_pos:=view_button.get_global_rect().get_center()
+	var view_motion:=InputEventMouseMotion.new()
+	view_motion.position=view_pos
+	view_motion.global_position=view_pos
+	root.push_input(view_motion,true)
+	var view_down:=InputEventMouseButton.new()
+	view_down.button_index=MOUSE_BUTTON_LEFT
+	view_down.position=view_pos
+	view_down.global_position=view_pos
+	view_down.pressed=true
+	view_down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	root.push_input(view_down,true)
+	check(view_button.is_pressed(),"specimen viewer actual mouse down")
+	t.refresh_research()
+	check(view_button.is_pressed() and not view_button.disabled,"valid refresh preserves specimen button press")
+	var view_up:=InputEventMouseButton.new()
+	view_up.button_index=MOUSE_BUTTON_LEFT
+	view_up.position=view_pos
+	view_up.global_position=view_pos
+	root.push_input(view_up,true)
+	var sv: VBoxContainer=t.process_view
+	check(t.active_module=="Observe" and sv.specimen_rig.visible and sv.screen.visible and not sv.cell_rig.visible and not sv.process_rig.visible,"selected specimen reconstruction exclusive")
+	check(sv.status.text.contains("0.120000 m") and sv.status.text.contains("actual shape, surface texture and composition unknown"),"only native measured proxy and limitations displayed")
+	var sr: Dictionary=t.specimen_receipt("terminal-lot")
+	check(is_equal_approx(sv.optical_diameter(sr),0.12),"native diameter parsed")
+	for i in range(12):
+		sv.inspect_buttons[1].pressed.emit()
+		check(sv.inside_frame(sv.specimen_rig,Rect2(Vector2(sv.feed.size)*0.04,Vector2(sv.feed.size)*0.92)),"specimen orbit safe "+str(i))
+	sv.inspect_buttons[1].pressed.emit()
+	t.refresh_process_view()
+	check(sv.inspect_yaw==30.0 and sv.display_state==sr,"specimen refresh preserves angle")
+	sv.present(true,false,{}, {},sr)
+	check(not sv.specimen_rig.visible and not sv.screen.visible and sv.display_state.is_empty() and not sv.inspect_bar.visible,"optical loss clears specimen")
+	var invalid:=sr.duplicate(true)
+	invalid["remaining_kg"]=0.0
+	sv.present(true,true,{}, {},invalid)
+	check(not sv.specimen_rig.visible and sv.display_state.is_empty(),"consumed specimen proxy refused")
+	invalid=sr.duplicate(true)
+	invalid["optical_observation"]="unverified diameter 0.12 m"
+	sv.present(true,true,{}, {},invalid)
+	check(not sv.specimen_rig.visible,"unverified geometry refused")
+	t.refresh_process_view()
+	check(sv.specimen_rig.visible and eye.sim.save_json()==after_summary,"inspection is read-only")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var specimen_frame:=root.get_texture().get_image()
+		check(specimen_frame!=null and not specimen_frame.is_empty(),"specimen viewport rendered")
+		if specimen_frame!=null and not specimen_frame.is_empty():
+			var file: String="00_specimen_proxy.png"
+			var saved: bool=specimen_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"specimen PNG saved")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==after_summary,"specimen capture read-only")
+	t.show_module("Research")
+	check(t.observed_specimen_lot.is_empty() and not sv.specimen_rig.visible,"leaving viewer clears selection")
 	battery = project_dependency(t,"battery")
 	check(dependency_state(battery,"optical") == "EVIDENCE RECORDED", "optical prerequisite satisfied")
 	check(battery["next"].get("question_id") == "electrical", "battery next research changes to electrical test")

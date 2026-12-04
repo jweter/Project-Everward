@@ -27,6 +27,8 @@ var research_info: Label
 var research_journal: Label
 var specimen_summary: Label
 var specimen_next: Button
+var specimen_view_button: Button
+var observed_specimen_lot:=""
 var specimen_next_id:=""
 var research_run: Button
 var research_stage: Button
@@ -238,6 +240,11 @@ func mount(eye: Node) -> void:
 	specimen_next.disabled=true
 	specimen_next.pressed.connect(select_specimen_next)
 	info_box.add_child(specimen_next)
+	specimen_view_button=Button.new()
+	specimen_view_button.text="Examine recorded optical proxy"
+	specimen_view_button.disabled=true
+	specimen_view_button.pressed.connect(open_specimen_view)
+	sample_row.add_child(specimen_view_button)
 	info_box.add_child(research_info)
 	research_journal = Label.new()
 	research_journal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -382,6 +389,8 @@ func show_module(module: String) -> void:
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
+	if module!="Observe":
+		observed_specimen_lot=""
 	active_module = module
 	engineering_body.visible = module == "Engineering"
 	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
@@ -520,6 +529,14 @@ func refresh_process_view() -> void:
 	var online: bool = host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
 	var phase: Dictionary=host.sim.get_phase_cycle() if online else {}
 	var cell: Dictionary={}
+	var specimen: Dictionary={}
+	if online and phase.is_empty() and not observed_specimen_lot.is_empty():
+		specimen=specimen_receipt(observed_specimen_lot)
+		if specimen.is_empty():
+			process_view.clear_view("Specimen proxy unavailable. Return to Research to select a retained measured specimen.")
+			return
+		process_view.present(true,online,phase,{},specimen)
+		return
 	# Active experiments take precedence; use only a fresh native receipt, not cached UI data.
 	if online and phase.is_empty() and cell_lab!=null and not host.sim.is_research_bench() and host.sim.has_method("get_test_cells"):
 		var selected: String=cell_lab._selected_text(cell_lab.cell_picker)
@@ -550,10 +567,12 @@ func refresh_research() -> void:
 	specimen_next_id=""
 	specimen_next.disabled=true
 	if not research_available():
+		specimen_view_button.disabled=true
 		research_info.text = "Native research interface unavailable."
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
+		specimen_view_button.disabled=true
 		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
 	var selected := samples.find(research_lot)
@@ -707,6 +726,23 @@ func refresh_specimen_summary() -> void:
 	if specimen_next_id.is_empty():
 		lines.append("No prioritized question. Review the remaining question list.")
 	specimen_summary.text="\n".join(lines)
+	specimen_view_button.disabled=specimen_receipt(research_lot).is_empty()
+
+func specimen_receipt(lot: String) -> Dictionary:
+	if lot.is_empty() or not research_available() or host.sim.is_research_bench() or not host.sim.has_method("get_research_knowledge") or host.sim.get_inventory_kg(lot)<=0.0:
+		return {}
+	for row in host.sim.get_research_knowledge():
+		if row.get("lot")==lot and row.get("provenance")=="physical intake receipt" and ProcessObservation.optical_diameter(row)>0.0:
+			var receipt: Dictionary=row.duplicate(true)
+			receipt["remaining_kg"]=host.sim.get_inventory_kg(lot)
+			return receipt
+	return {}
+
+func open_specimen_view() -> void:
+	if active_module!="Research" or specimen_receipt(research_lot).is_empty():
+		return
+	observed_specimen_lot=research_lot
+	show_module("Observe")
 
 func select_specimen_next() -> void:
 	if active_module!="Research" or not research_available() or specimen_next_id.is_empty():
