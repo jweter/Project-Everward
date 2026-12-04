@@ -140,10 +140,15 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 	var best_rank: int=-1
 	var order:=["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","install_metrology"]
 	for record in records:
-		for q in record.get("questions",[]):
-			var id: String=q.get("id","")
+		# Native catalog display order is not manufacturing prerequisite order.
+		for id in order:
+			var q: Dictionary={}
+			for native_question in record.get("questions",[]):
+				if native_question.get("id")==id:
+					q=native_question
+					break
 			var stage: int=order.find(id)
-			if stage<0 or not q.get("state") in ["ready","blocked"]:
+			if not q.get("state") in ["ready","blocked"]:
 				continue
 			if stage==4 and not record.get("phase_melted",false):
 				continue

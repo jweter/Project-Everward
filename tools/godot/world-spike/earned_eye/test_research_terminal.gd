@@ -379,6 +379,7 @@ func run() -> void:
 	check(dependency_state(battery,"optical") == "EVIDENCE RECORDED", "optical prerequisite satisfied")
 	check(battery["next"].get("question_id") == "electrical", "battery next research changes to electrical test")
 	check(dependency_state(battery,"conductivity") == "RESEARCH BLOCKED", "optics does not establish electrical properties")
+	check(instrument_project(t,"metrology").get("question_id")=="electrical","metrology follows electrical prerequisite before melt")
 	var campaign_save: String = eye.sim.save_json()
 	check(not campaign_save.is_empty() and eye.sim.load_json(campaign_save), "ordinary campaign save reload")
 	t.refresh()
