@@ -21,6 +21,8 @@ var display_state: Dictionary = {}
 var process_rig: Node3D
 var cell_rig: Node3D
 var specimen_rig: Node3D
+var diameter_gauge: Node3D
+var volume_gauge: Node3D
 var cell_layers: Node3D
 var cell_contacts: Node3D
 var cell_case: Node3D
@@ -132,6 +134,26 @@ func _build_fixture() -> void:
 	sphere.radial_segments=32
 	sphere.rings=16
 	part(specimen_rig,sphere,Vector3(0,0.72,0),material(Color(0.55,0.55,0.55),0.0,0.85))
+	# Dimension markers are a schematic overlay on the normalized proxy.
+	var gauge_mat:=material(Color(0.20,0.76,0.78),0.0,0.6)
+	diameter_gauge=Node3D.new()
+	specimen_rig.add_child(diameter_gauge)
+	box(diameter_gauge,Vector3(0,-0.12,0),Vector3(1.44,0.025,0.035),gauge_mat)
+	for i in range(11):
+		var h:=0.15 if i in [0,5,10] else 0.07
+		box(diameter_gauge,Vector3(-0.72+0.144*i,-0.12+h*0.5,0),Vector3(0.022,h,0.035),gauge_mat)
+	volume_gauge=Node3D.new()
+	specimen_rig.add_child(volume_gauge)
+	# A transparent wire envelope is an illustrative metrology reference,
+	# not a measurement of true bounding dimensions.
+	for x in [-0.74,0.74]:
+		for z in [-0.74,0.74]:
+			box(volume_gauge,Vector3(x,0.72,z),Vector3(0.018,1.48,0.018),gauge_mat)
+	for y in [-0.02,1.46]:
+		for x in [-0.74,0.74]:
+			box(volume_gauge,Vector3(x,y,0),Vector3(0.018,0.018,1.48),gauge_mat)
+		for z in [-0.74,0.74]:
+			box(volume_gauge,Vector3(0,y,z),Vector3(1.48,0.018,0.018),gauge_mat)
 	cell_rig=Node3D.new()
 	stage.add_child(cell_rig)
 	build_cell_rig(steel,dark)
@@ -438,6 +460,22 @@ static func optical_diameter(record: Dictionary) -> float:
 	var diameter:=number.to_float()
 	return diameter if is_finite(diameter) and diameter>0.0 else 0.0
 
+# Volume/density remain unavailable until an actual completed native receipt.
+# Density uses ORIGINAL collected mass, never the current remainder.
+static func metrology_text(record: Dictionary) -> String:
+	var tick: Variant=record.get("metrology_measure_tick")
+	var volume: Variant=record.get("volume_proxy_cm3")
+	var density: Variant=record.get("density_proxy_kg_m3")
+	var mass: Variant=record.get("collected_mass_kg")
+	if not (tick is int) or tick<=0:
+		return ""
+	for value in [volume,density,mass]:
+		if not (value is int or value is float) or not is_finite(float(value)) or value<=0.0:
+			return ""
+	if not is_equal_approx(float(density),float(mass)*1e6/float(volume)):
+		return ""
+	return "Earned metrology: %.0f cm3 spherical volume proxy | %.1f kg/m3 apparent density (original %.3f kg)"%[volume,density,mass]
+
 func present_specimen(record: Dictionary) -> void:
 	var diameter:=optical_diameter(record)
 	var mass: Variant=record.get("remaining_kg")
@@ -448,8 +486,12 @@ func present_specimen(record: Dictionary) -> void:
 	process_rig.hide()
 	specimen_rig.show()
 	display_state=record.duplicate(true)
+	var measured:=metrology_text(record)
+	diameter_gauge.show()
+	volume_gauge.visible=not measured.is_empty()
 	begin_inspection("specimen:"+String(record["lot"]))
-	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | remaining original mass %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[record["lot"],diameter,mass]
+	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | 10 gauge divisions (%.3f mm each) | remaining %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[record["lot"],diameter,diameter*100.0,mass]
+	status.text+="\n"+(measured if not measured.is_empty() else "Volume and apparent density: UNKNOWN until measured with earned metrology instrument.")
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
