@@ -376,6 +376,80 @@ func capture_opening_checkpoint() -> String:
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
 
+func checkpoint_world_matches(probe: Object) -> bool:
+	var receipts: Dictionary={}
+	for rec in probe.get_research_knowledge():
+		if rec.get("provenance")=="physical intake receipt":
+			receipts[rec["lot"]]=rec
+	var expected: Dictionary={}
+	for source in terminal.recovery.SOURCES:
+		expected[source["lot"]]=true
+		var center: PackedFloat64Array=probe.get_body_center(source["id"])
+		var receipt: Dictionary=receipts.get(source["lot"],{})
+		if center.size()==3:
+			if not receipt.is_empty():
+				return false
+			for axis in range(3):
+				if not is_equal_approx(center[axis],float(source["position"][axis])):
+					return false
+		elif receipt.get("source_body_id")!=source["id"] or not is_equal_approx(float(receipt.get("collected_mass_kg",-1.0)),float(source["mass"])):
+			return false
+	for lot in receipts:
+		if not expected.has(lot):
+			return false
+	for rock in CrashSite.ROCKS:
+		var center: PackedFloat64Array=probe.get_body_center(rock["id"])
+		if center.size()!=3:
+			return false
+		for axis in range(3):
+			if not is_equal_approx(center[axis],float(rock["native"][axis])):
+				return false
+	return true
+
+func restore_opening_checkpoint(checkpoint: String) -> bool:
+	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.length()>8388608:
+		return false
+	var data: Variant=JSON.parse_string(checkpoint)
+	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
+		return false
+	var source: Variant=data.get("selected_source")
+	var goal: Variant=data.get("reserve_target")
+	if not (source is int or source is float) or not (goal is int or goal is float) or not is_finite(float(source)) or not is_finite(float(goal)):
+		return false
+	if source!=floorf(source) or source<0 or source>=terminal.recovery.SOURCES.size() or goal!=floorf(goal) or goal<0 or goal>=terminal.recovery.RECHARGE_TARGETS.size():
+		return false
+	var native: String=data["native"]
+	var candidate: Object=ClassDB.instantiate("EverwardSim")
+	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+		return false
+	if not sim.load_json(native):
+		return false
+	var panel=terminal.recovery
+	panel.selected=int(source)
+	panel.state="idle"
+	panel.route.clear()
+	panel.index=0
+	panel.commanded=false
+	panel.command_tick=0
+	panel.paused=false
+	panel.resume_state=""
+	panel.message="Checkpoint restored. Verify systems before continuing."
+	panel.select_recharge_target(int(goal))
+	last_command="Opening checkpoint restored."
+	terminal.research_lot=""
+	terminal.research_id=""
+	terminal.research_message=""
+	terminal.comparison_lot=""
+	terminal.chosen_id=""
+	terminal.inspected_id=""
+	terminal.last_energy=null
+	terminal.observed_delta=null
+	_refresh()
+	set_work_view(false) if eye_online else false
+	terminal.show_module("Recovery")
+	terminal.refresh()
+	return sim.save_json()==native
+
 func hibernate() -> bool:
 	if survival_energy().is_empty():
 		return false
