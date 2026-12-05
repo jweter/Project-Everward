@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+4,"all twelve fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+5,"all thirteen fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -964,6 +964,38 @@ func run() -> void:
 			if saved:
 				science_frames.append(file)
 		check(eye.sim.save_json()==fraction_measured_save,"fraction electrical capture read-only")
+	t.show_module("Research")
+	check(t.research_journal.text.contains("Fine fraction heat response (10 J pulse): UNKNOWN") and t.research_journal.text.contains("Coarse fraction heat response (10 J pulse): UNKNOWN"),"electrical evidence does not grant thermal evidence")
+	t.pick_question(find_question(t,"fine_thermal"))
+	check(not t.research_run.disabled,"fine thermal independent question ready")
+	var heat_energy: float=eye.sim.get_stored_energy_j()
+	t.research_run.pressed.emit()
+	check(not t.research_journal.text.contains("Fine fraction heat response (10 J pulse): UNKNOWN") and t.research_journal.text.contains("Coarse fraction heat response (10 J pulse): UNKNOWN"),"fine heat test does not disclose coarse")
+	check(t.research_run.disabled and eye.sim.get_stored_energy_j()==heat_energy-50.0,"fine heat cost and replay gate")
+	t.pick_question(find_question(t,"coarse_thermal"))
+	check(not t.research_run.disabled,"coarse thermal independent question ready")
+	t.research_run.pressed.emit()
+	check(not t.research_journal.text.contains("Coarse fraction heat response (10 J pulse): UNKNOWN"),"coarse thermal independently earned")
+	check(eye.sim.get_stored_energy_j()==heat_energy-100.0 and eye.sim.get_storage_used_kg()==fraction_mass_before,"both heat tests conserve material and debit energy")
+	var heated_save: String=eye.sim.save_json()
+	check(eye.sim.load_json(heated_save) and eye.sim.save_json()==heated_save,"fraction heat evidence persists")
+	t.refresh()
+	t.specimen_view_button.pressed.emit()
+	check(view.status.text.contains("Fine fraction heat response") and view.status.text.contains("Coarse fraction heat response") and not view.status.text.contains("pulse): UNKNOWN"),"both earned heat results shown")
+	check(eye.sim.save_json()==heated_save,"thermal inspection read-only")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var heat_frame:=root.get_texture().get_image()
+		check(heat_frame!=null and not heat_frame.is_empty(),"fraction thermal real viewport")
+		if heat_frame!=null and not heat_frame.is_empty():
+			var file: String="12_fraction_thermal.png"
+			var saved: bool=heat_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"fraction thermal PNG")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==heated_save,"fraction thermal capture read-only")
 	t.show_module("Research")
 	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
 	t.refresh()

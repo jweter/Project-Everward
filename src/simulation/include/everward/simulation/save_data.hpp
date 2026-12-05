@@ -129,6 +129,8 @@ struct SpecimenProvenance {
     std::optional<FragmentScreenEvidence> fragment_screen;
     struct FractionElectricalEvidence { std::int64_t tick{}; double resistance_ohm{}; };
     std::array<std::optional<FractionElectricalEvidence>,2> fraction_electrical{};
+    struct FractionThermalEvidence { std::int64_t tick{}; double rise_k{}; };
+    std::array<std::optional<FractionThermalEvidence>,2> fraction_thermal{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
 };
@@ -175,6 +177,14 @@ inline constexpr double fraction_electrical_energy_j=25.0;
 inline double fraction_resistance_v1(const std::string& source,bool coarse) {
     const auto h=link_hash(std::string("packed-bed-v1:")+(coarse?"coarse:":"fine:")+source);
     return h%2==0 ? 20.0+double(h%181) : 1000.0+double(h%99001);
+}
+// Versioned fictional lumped thermal response: 10 J deposited, 40 J fixture overhead.
+// Restrict feed mass to at least 10 g (maximum modeled rise 2.5 K).
+inline constexpr double fraction_thermal_energy_j=50.0, fraction_heat_pulse_j=10.0, fraction_thermal_min_kg=0.01;
+inline double fraction_thermal_rise_v1(const std::string& source,bool coarse,double mass) {
+    const auto h=link_hash(std::string("fraction-heat-v1:")+(coarse?"coarse:":"fine:")+source);
+    const double effective_response=400.0+double(h%601);
+    return fraction_heat_pulse_j/(mass*effective_response);
 }
 // Provisional fictional two-terminal response, not bulk material conductivity.
 inline double campaign_resistance_v1(const std::string& source) {
@@ -1109,6 +1119,13 @@ namespace detail {
                 v.set("resistance_ohm",JsonValue(f.resistance_ohm));
                 e.set(i==0?"fine_electrical_v1":"coarse_electrical_v1",std::move(v));
             }
+            for (std::size_t i=0;i<2;++i) if (r.fraction_thermal[i]) {
+                const auto& f=*r.fraction_thermal[i];
+                JsonValue v=JsonValue::make_object();
+                v.set("tick",detail::int64_to_json(f.tick));
+                v.set("rise_k",JsonValue(f.rise_k));
+                e.set(i==0?"fine_thermal_v1":"coarse_thermal_v1",std::move(v));
+            }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
@@ -1599,6 +1616,17 @@ namespace detail {
                     throw std::runtime_error("invalid independent fraction electrical evidence");
                 r.fraction_electrical[i]=f;
             }
+            for (std::size_t i=0;i<2;++i) if (const auto* v=e.find(i==0?"fine_thermal_v1":"coarse_thermal_v1")) {
+                SpecimenProvenance::FractionThermalEvidence f{detail::int64_from_json(v->require("tick")),v->require("rise_k").as_double()};
+                if (!r.fragment_screen || f.tick<r.fragment_screen->tick)
+                    throw std::runtime_error("fraction thermal evidence before classification");
+                const auto& screen=*r.fragment_screen;
+                const double mass=i==0?screen.fine_kg:screen.feed_kg-screen.fine_kg;
+                if (mass<fraction_thermal_min_kg || !std::isfinite(f.rise_k) ||
+                    f.rise_k!=fraction_thermal_rise_v1(r.source_body_id,i==1,mass))
+                    throw std::runtime_error("invalid fraction thermal evidence");
+                r.fraction_thermal[i]=f;
+            }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -1977,6 +2005,8 @@ namespace detail {
                 throw std::runtime_error("future fragment screen evidence");
             for (const auto& f:r.fraction_electrical) if (f && f->tick>save.simulation_tick)
                 throw std::runtime_error("future fraction electrical evidence");
+            for (const auto& f:r.fraction_thermal) if (f && f->tick>save.simulation_tick)
+                throw std::runtime_error("future fraction thermal evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");
