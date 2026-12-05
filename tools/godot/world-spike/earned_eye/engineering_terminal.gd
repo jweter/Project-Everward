@@ -516,7 +516,9 @@ func guidance_state() -> Dictionary:
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
 	if p["hibernate"]:
-		return {"text":"Circuits isolated. Recharge in Recovery, or restart CPU in Power.","label":"Power","module":"Power","enabled":true}
+		if recovery!=null and recovery.can_wait_to_target():
+			return {"text":"Circuits isolated. Recharge toward the selected reserve in Recovery; restart CPU explicitly afterward.","label":"Recharge","module":"Recovery","enabled":true}
+		return {"text":"Circuits isolated. Review reserve and restart CPU explicitly in Power when ready.","label":"Power","module":"Power","enabled":true}
 	if host.sim.get_power_allocations()[2]<25.0:
 		return {"text":"Computation is isolated. Review CPU power before restoring the eye.","label":"Power","module":"Power","enabled":true}
 	if not host.eye_online:
