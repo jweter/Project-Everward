@@ -927,6 +927,30 @@ func run() -> void:
 	check(t.xrf_spectrum.validated_channels(legacy_xrf).size()==3,"legacy XRF channels stay readable")
 	legacy_xrf["xrf_model_version"]=3
 	check(t.xrf_spectrum.validated_channels(legacy_xrf).is_empty(),"unsupported XRF model withheld")
+	# Earn a genuinely independent comparison spectrum, not synthetic evidence.
+	check(eye.sim.run_research_question("terminal-lot","scan_xrf")["accepted"],"second physical specimen earns independent XRF scan")
+	var paired_save: String=eye.sim.save_json()
+	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-900.0 and eye.sim.get_storage_used_kg()==xrf_mass,"paired XRF scan cost and mass")
+	t.refresh()
+	var other_xrf: Dictionary={}
+	for record in eye.sim.get_research_knowledge():
+		if record.get("lot")=="terminal-lot":
+			other_xrf=record
+			break
+	var comparison: String=t.xrf_spectrum.comparison_text(xrf_record,other_xrf)
+	check(comparison.contains("Acquired form: fragments / intact") and comparison.contains("Different specimen forms"),"XRF comparison identifies acquisition conditions")
+	check(comparison.contains("Ti:") and comparison.contains("Zn:") and comparison.contains("not concentrations"),"paired channel counts and limitation")
+	check(t.xrf_spectrum.comparison_text(xrf_record,xrf_record).is_empty(),"self comparison refused")
+	var partial_xrf: Dictionary=other_xrf.duplicate(true)
+	partial_xrf["xrf_model_version"]=1
+	partial_xrf["xrf_channels"]=[other_xrf["xrf_channels"][2],other_xrf["xrf_channels"][4],other_xrf["xrf_channels"][5]]
+	check(t.xrf_spectrum.comparison_text(xrf_record,partial_xrf).contains("Ti: %d / UNKNOWN"%xrf_record["xrf_channels"][0]["counts"]),"legacy missing channel is unknown")
+	t.pick_comparison(t.comparison_options.find("terminal-lot")+1)
+	check(t.comparison_summary.text.contains("XRF diagnostic counts") and eye.sim.save_json()==paired_save,"actual comparison panel is read-only")
+	check(eye.sim.load_json(xrf_ui_save),"restore first scan for independent regression")
+	t.refresh()
+	check(t.comparison_summary.text.contains("UNKNOWN until both specimens"),"rollback removes second spectrum")
+	t.pick_comparison(0)
 	var invalid_xrf: Dictionary=xrf_record.duplicate(true)
 	invalid_xrf["xrf_channels"][0]["counts"]=-1
 	t.xrf_spectrum.present(invalid_xrf)

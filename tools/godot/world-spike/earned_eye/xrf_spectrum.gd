@@ -34,6 +34,30 @@ static func validated_channels(record: Dictionary) -> Array[Dictionary]:
 		result.append({"element":symbols[i],"energy_kev":energies[i],"counts":count})
 	return result
 
+# Compare earned evidence by element; absent channels are not zero counts.
+static func comparison_text(left: Dictionary,right: Dictionary) -> String:
+	if String(left.get("lot","")).is_empty() or left.get("lot")==right.get("lot"):
+		return ""
+	var a:=validated_channels(left)
+	var b:=validated_channels(right)
+	if a.is_empty() or b.is_empty():
+		return "XRF comparison: UNKNOWN until both specimens have earned scans."
+	var lines: Array[String]=["XRF diagnostic counts (A / B) | modeled v%d / v%d"%[left["xrf_model_version"],right["xrf_model_version"]],
+		"Acquired form: "+String(left["xrf_scan_scope"])+" / "+String(right["xrf_scan_scope"])]
+	var av: Dictionary={}
+	var bv: Dictionary={}
+	for row in a:
+		av[row["element"]]=row["counts"]
+	for row in b:
+		bv[row["element"]]=row["counts"]
+	for symbol in V2_SYMBOLS:
+		if av.has(symbol) or bv.has(symbol):
+			lines.append("%s: %s / %s"%[symbol,str(av[symbol]) if av.has(symbol) else "UNKNOWN",str(bv[symbol]) if bv.has(symbol) else "UNKNOWN"])
+	if left["xrf_scan_scope"]!=right["xrf_scan_scope"]:
+		lines.append("Different specimen forms; preparation and geometry can confound counts.")
+	lines.append("Counts are not concentrations or proof of enrichment, purity, or compound identity.")
+	return "\n".join(lines)
+
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
 	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""

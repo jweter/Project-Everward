@@ -879,6 +879,8 @@ func refresh_comparison(records: Array) -> void:
 	lines.append("Apparent density: "+(comparison_value(left,"density_proxy_kg_m3","kg/m3") if not ma.is_empty() else "UNKNOWN")+" / "+(comparison_value(right,"density_proxy_kg_m3","kg/m3") if not mb.is_empty() else "UNKNOWN"))
 	lines.append("Phase behavior: "+("melted" if left["phase_melted"] else "no melting observed") if left.has("phase_melted") else "Phase behavior: UNKNOWN")
 	lines[-1]+=" / "+(("melted" if right["phase_melted"] else "no melting observed") if right.has("phase_melted") else "UNKNOWN")
+	if left.has("xrf_scan_tick") or right.has("xrf_scan_tick"):
+		lines.append(XrfSpectrum.comparison_text(left,right))
 	lines.append("Comparison does not establish composition, hardness or identical materials. Test conditions and geometry matter.")
 	comparison_summary.text="\n".join(lines)
 	refresh_hypothesis(left,right)
