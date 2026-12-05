@@ -527,6 +527,8 @@ func present_fractions(record: Dictionary) -> void:
 	for fraction in ["fine","coarse"]:
 		var value: Variant=record.get(fraction+"_resistance_ohm")
 		status.text+="\n%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"]
+		var rise: Variant=record.get(fraction+"_rise_k")
+		status.text+="\n%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"]
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 

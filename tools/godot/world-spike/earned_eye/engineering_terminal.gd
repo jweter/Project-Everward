@@ -683,6 +683,10 @@ func refresh_research() -> void:
 					var value: Variant=record.get(fraction+"_resistance_ohm")
 					entries_text.append("%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"])
 				entries_text.append("Packed-bed contact measurements do not establish bulk conductivity or composition.")
+				for fraction in ["fine","coarse"]:
+					var rise: Variant=record.get(fraction+"_rise_k")
+					entries_text.append("%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"])
+				entries_text.append("Temperature rise depends on mass and apparent thermal response; no intrinsic heat capacity or composition established.")
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):

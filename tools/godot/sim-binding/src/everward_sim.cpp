@@ -372,6 +372,11 @@ Array EverwardSim::get_research_knowledge() const {
                     d[i==0?"fine_electrical_tick":"coarse_electrical_tick"]=m.tick;
                     d[i==0?"fine_resistance_ohm":"coarse_resistance_ohm"]=m.resistance_ohm;
                 }
+                for (std::size_t i=0;i<2;++i) if (r->fraction_thermal[i]) {
+                    const auto& m=*r->fraction_thermal[i];
+                    d[i==0?"fine_thermal_tick":"coarse_thermal_tick"]=m.tick;
+                    d[i==0?"fine_rise_k":"coarse_rise_k"]=m.rise_k;
+                }
             }
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
@@ -530,6 +535,18 @@ Array EverwardSim::get_research_observations() const {
                 row["mass_kg"]=i==0?r->fragment_screen->fine_kg:r->fragment_screen->feed_kg-r->fragment_screen->fine_kg;
                 row["energy_j"]=everward::simulation::fraction_electrical_energy_j;
                 row["detail"]=String("1 V contact screening: ")+String::num(f.resistance_ohm,3)+" ohm; composition and bulk conductivity unknown.";
+                journal.emplace_back(f.tick,row);
+            }
+            for (std::size_t i=0;i<2;++i) if (r->fraction_thermal[i]) {
+                const auto& f=*r->fraction_thermal[i];
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=i==0?"fine fraction thermal":"coarse fraction thermal";
+                row["outcome"]="modeled heat response recorded";
+                row["tick"]=f.tick;
+                row["mass_kg"]=i==0?r->fragment_screen->fine_kg:r->fragment_screen->feed_kg-r->fragment_screen->fine_kg;
+                row["energy_j"]=everward::simulation::fraction_thermal_energy_j;
+                row["detail"]=String("10 J heat pulse; 40 J overhead; rise ")+String::num(f.rise_k,6)+" K. Not intrinsic heat capacity.";
                 journal.emplace_back(f.tick,row);
             }
             for (bool install:{true,false}) {

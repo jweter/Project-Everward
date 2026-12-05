@@ -1,0 +1,5 @@
+# Genesis IV Slice 43 — Independent fraction thermal characterization
+
+Separate native thermal receipts for classified fine and coarse fractions. Existing retained-fraction fixture gates apply; minimum 0.01 kg. Each experiment debits 50 J (10 J modeled deposited heat, 40 J overhead), no mass consumption. Versioned fictional lumped response uses fraction-specific effective response and actual fraction mass; no intrinsic heat capacity, conductivity or composition inference. Maximum modeled rise 2.5 K. Results persist independently, reject replay, invalid or premature evidence, and remain unknown until earned. Research and Observe display both separately. Native MSVC specimen smoke PASS: 0.095276 K fine and 0.052479 K coarse for the 0.420 kg feed; exact save roundtrip and tamper/power refusal. Rebuilt candidate extension. Headless research 817/817; integrated and remaining suite verification separate. No active installation, owner control, budget or schedule changes.
+
+Final headless: 817/817 research, 632/632 integrated, 101/101 player, 60/60 engineering, 21/21 survival. Integrated native tick 31921105076 and reserve 76070.4143116163 J unchanged.
