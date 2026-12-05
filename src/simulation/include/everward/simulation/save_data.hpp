@@ -125,7 +125,8 @@ struct SpecimenProvenance {
     std::optional<BiasPulseEvidence> bias_pulse;
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::optional<std::int64_t> fragment_screen_install_tick;
-    std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick;
+    std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
+    bool xrf_scan_fragments{};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
     std::optional<FragmentScreenEvidence> fragment_screen;
     struct FractionElectricalEvidence { std::int64_t tick{}; double resistance_ohm{}; };
@@ -170,6 +171,18 @@ inline constexpr double fragment_screen_install_j=200.0, fragment_screen_test_j=
 inline constexpr double xrf_install_j=500.0, xrf_calibration_j=100.0;
 // Synthetic reference check, not a certified concentration calibration.
 inline constexpr std::array<double,2> xrf_reference_kev{6.40,8.05};
+inline constexpr double xrf_scan_j=150.0;
+inline constexpr std::array<double,3> xrf_line_kev{6.40,8.05,8.64};
+inline constexpr std::array<const char*,3> xrf_line_element{"Fe","Cu","Zn"};
+// Fictional deterministic three-channel response, not a calibrated composition model.
+inline std::array<int,3> xrf_counts_v1(const std::string& source) {
+    std::array<int,3> counts{};
+    for (std::size_t i=0;i<counts.size();++i) {
+        const auto h=link_hash(std::string("xrf-channel-v1:")+xrf_line_element[i]+":"+source);
+        counts[i]=h%3==0?int(h%16):100+int(h%901);
+    }
+    return counts;
+}
 inline std::string fragment_fine_lot(const std::string& lot) { return "campaign-sieve-fine:"+lot; }
 inline std::string fragment_coarse_lot(const std::string& lot) { return "campaign-sieve-coarse:"+lot; }
 inline std::string fraction_coupon_lot(const std::string& lot,bool coarse) { return std::string(coarse?"campaign-coupon-coarse:":"campaign-coupon-fine:")+lot; }
@@ -1121,6 +1134,12 @@ namespace detail {
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
             if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
+            if (r.xrf_scan_tick) {
+                JsonValue v=JsonValue::make_object();
+                v.set("tick",detail::int64_to_json(*r.xrf_scan_tick));
+                v.set("scope",JsonValue(std::string(r.xrf_scan_fragments?"fragments":"intact")));
+                e.set("xrf_scan_v1",std::move(v));
+            }
             if (r.fragment_screen) {
                 JsonValue v=JsonValue::make_object();
                 v.set("tick",detail::int64_to_json(r.fragment_screen->tick));
@@ -1687,6 +1706,20 @@ namespace detail {
                     throw std::runtime_error("invalid coupon electrical evidence");
                 r.coupon_electrical[i]=f;
             }
+            if (const auto* v=e.find("xrf_scan_v1")) {
+                const auto tick=detail::int64_from_json(v->require("tick"));
+                const auto scope=v->require("scope").as_string();
+                const bool fractured=!r.crush_trials.empty() && r.crush_trials.back().fractured;
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<r.delivery_tick ||
+                    (scope!="intact" && scope!="fragments") ||
+                    (scope=="fragments" && (!fractured || tick<r.crush_trials.back().tick)) ||
+                    (scope=="intact" && fractured && tick>r.crush_trials.back().tick) ||
+                    (r.fragment_screen && tick>r.fragment_screen->tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid XRF specimen scope");
+                r.xrf_scan_tick=tick;
+                r.xrf_scan_fragments=scope=="fragments";
+            }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -1854,11 +1887,15 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.metrology_measure &&
         (!instrument_tick || r.metrology_measure->start_tick<*instrument_tick))
         throw std::runtime_error("measurement without installed instrument");
-    std::optional<std::int64_t> xrf_tick;
+    std::optional<std::int64_t> xrf_tick,xrf_ref_tick;
     for (const auto& r:data.specimen_provenance) if (r.xrf_install_tick) {
         if (xrf_tick) throw std::runtime_error("duplicate XRF installation");
         xrf_tick=r.xrf_install_tick;
+        xrf_ref_tick=r.xrf_calibration_tick;
     }
+    for (const auto& r:data.specimen_provenance) if (r.xrf_scan_tick &&
+        (!xrf_ref_tick || *r.xrf_scan_tick<*xrf_ref_tick))
+        throw std::runtime_error("XRF scan without prior reference check");
     std::optional<std::int64_t> screen_tick;
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen_install_tick) {
         if (screen_tick) throw std::runtime_error("duplicate fragment screen");
@@ -2070,6 +2107,7 @@ namespace detail {
                 throw std::runtime_error("future metrology evidence");
             if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
+            if (r.xrf_scan_tick && *r.xrf_scan_tick>save.simulation_tick) throw std::runtime_error("future XRF scan");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||
                 (r.fragment_screen && r.fragment_screen->tick>save.simulation_tick))
                 throw std::runtime_error("future fragment screen evidence");

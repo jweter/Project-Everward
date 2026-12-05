@@ -690,6 +690,11 @@ func refresh_research() -> void:
 				entries_text.append("XRF prototype installed | 500 J | abstract module, no elemental evidence yet.")
 			if record.has("xrf_calibration_tick"):
 				entries_text.append("XRF energy-axis reference check: Fe 6.40 keV / Cu 8.05 keV | 100 J | synthetic reference, not concentration calibration.")
+			if record.has("xrf_scan_tick"):
+				entries_text.append("XRF (X-ray fluorescence spectroscopy) | "+String(record["xrf_scan_scope"])+" | 150 J | historical diagnostic channel counts")
+				for peak in record["xrf_channels"]:
+					entries_text.append("%s %.2f keV: %d modeled counts"%[peak["element"],peak["energy_kev"],peak["counts"]])
+				entries_text.append("No concentrations or compound identity established. Unmodeled elements remain UNKNOWN.")
 			if record.get("fragment_screen_installed",false):
 				entries_text.append("Primitive fragment screen installed; QC-passed conductor committed to fixture.")
 			if record.has("fragment_screen_tick"):

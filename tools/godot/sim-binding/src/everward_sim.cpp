@@ -355,6 +355,20 @@ Array EverwardSim::get_research_knowledge() const {
                 d["collector_peak_w"]=everward::simulation::collector_peak_w(r->solar_stages[2].measurement);
             }
             d["collector_installed"]=r->solar_stages.size()==4;
+            if (r->xrf_scan_tick) {
+                d["xrf_scan_tick"]=*r->xrf_scan_tick;
+                d["xrf_scan_scope"]=r->xrf_scan_fragments?"fragments":"intact";
+                Array channels;
+                const auto counts=everward::simulation::xrf_counts_v1(r->source_body_id);
+                for (std::size_t i=0;i<counts.size();++i) {
+                    Dictionary peak;
+                    peak["element"]=everward::simulation::xrf_line_element[i];
+                    peak["energy_kev"]=everward::simulation::xrf_line_kev[i];
+                    peak["counts"]=counts[i];
+                    channels.append(peak);
+                }
+                d["xrf_channels"]=channels;
+            }
             if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
             if (r->xrf_calibration_tick) {
                 d["xrf_calibration_tick"]=*r->xrf_calibration_tick;
@@ -518,6 +532,17 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=stage.energy_j;
                 row["detail"]="Modeled response at 1000 W/m2 and 10 ohm load; dark reference zero.";
                 journal.emplace_back(stage.end_tick,row);
+            }
+            if (r->xrf_scan_tick) {
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="XRF (X-ray fluorescence spectroscopy)";
+                row["outcome"]="qualitative three-channel spectrum recorded";
+                row["tick"]=*r->xrf_scan_tick;
+                row["mass_kg"]=r->collected_mass_kg;
+                row["energy_j"]=everward::simulation::xrf_scan_j;
+                row["detail"]="Fictional Fe/Cu/Zn diagnostic counts; concentrations and unmodeled elements unknown.";
+                journal.emplace_back(*r->xrf_scan_tick,row);
             }
             if (r->xrf_calibration_tick) {
                 Dictionary row;
