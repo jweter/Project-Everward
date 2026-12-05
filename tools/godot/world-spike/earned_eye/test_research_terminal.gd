@@ -983,6 +983,16 @@ func run() -> void:
 	t.specimen_view_button.pressed.emit()
 	check(view.status.text.contains("Fine fraction heat response") and view.status.text.contains("Coarse fraction heat response") and not view.status.text.contains("pulse): UNKNOWN"),"both earned heat results shown")
 	check(eye.sim.save_json()==heated_save,"thermal inspection read-only")
+	var analyzed: Dictionary=view.fraction_analysis(view.display_state)
+	check(is_equal_approx(analyzed.get("fine_conductance_s",0.0),1.0/49696.0) and is_equal_approx(analyzed.get("coarse_conductance_s",0.0),1.0/72.0),"contact conductance derived independently")
+	check(is_equal_approx(analyzed.get("fine_response_j_kg_k",0.0),10.0/(fine*float(view.display_state["fine_rise_k"]))) and is_equal_approx(analyzed.get("coarse_response_j_kg_k",0.0),10.0/(coarse*float(view.display_state["coarse_rise_k"]))),"heat response normalized by actual fraction mass")
+	var incomplete_analysis: Dictionary=view.display_state.duplicate(true)
+	incomplete_analysis.erase("coarse_thermal_tick")
+	check(not view.fraction_analysis(incomplete_analysis).has("coarse_response_j_kg_k"),"unearned thermal result not derived")
+	incomplete_analysis["fine_resistance_ohm"]=0.0
+	check(not view.fraction_analysis(incomplete_analysis).has("fine_conductance_s"),"zero resistance rejected")
+	check(view.fraction_analysis_text(view.display_state).contains("packing/contact geometry") and view.fraction_analysis_text(view.display_state).contains("690.22"),"ratio and confounder displayed")
+	check(eye.sim.save_json()==heated_save,"derived analysis read-only")
 	if capture_science:
 		await process_frame
 		await process_frame

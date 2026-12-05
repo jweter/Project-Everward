@@ -504,6 +504,43 @@ static func valid_fraction_receipt(record: Dictionary) -> bool:
 	var lot: String=record["lot"]
 	return record.get("fragment_fine_lot")=="campaign-sieve-fine:"+lot and record.get("fragment_coarse_lot")=="campaign-sieve-coarse:"+lot and is_equal_approx(float(record["fragment_fine_kg"])+float(record["fragment_coarse_kg"]),float(record["fragment_screen_feed_kg"])) and is_equal_approx(float(record["fine_remaining_kg"]),float(record["fragment_fine_kg"])) and is_equal_approx(float(record["coarse_remaining_kg"]),float(record["fragment_coarse_kg"]))
 
+# Derived quantities use measured mass and independently earned receipts only.
+static func fraction_analysis(record: Dictionary) -> Dictionary:
+	if record.get("provenance")!="physical intake receipt":
+		return {}
+	var tick: Variant=record.get("fragment_screen_tick")
+	if not tick is int or tick<=0:
+		return {}
+	var result: Dictionary={}
+	for fraction in ["fine","coarse"]:
+		var mass: Variant=record.get("fragment_"+fraction+"_kg")
+		if not (mass is float or mass is int) or not is_finite(float(mass)) or mass<=0:
+			return {}
+		for spec in [["electrical","resistance_ohm"],["thermal","rise_k"]]:
+			var stamp: Variant=record.get(fraction+"_"+spec[0]+"_tick")
+			var value: Variant=record.get(fraction+"_"+spec[1])
+			if stamp is int and stamp>=tick and (value is float or value is int) and is_finite(float(value)) and value>0:
+				var derived: float=1.0/float(value) if spec[0]=="electrical" else 10.0/(float(mass)*float(value))
+				if is_finite(derived) and derived>0:
+					result[fraction+("_conductance_s" if spec[0]=="electrical" else "_response_j_kg_k")]=derived
+	return result
+
+static func fraction_analysis_text(record: Dictionary) -> String:
+	var a:=fraction_analysis(record)
+	var lines: Array[String]=["Derived apparent responses (not intrinsic material properties):"]
+	for fraction in ["fine","coarse"]:
+		var g: String="%.3f mS"%(1000.0*a[fraction+"_conductance_s"]) if a.has(fraction+"_conductance_s") else "UNKNOWN"
+		var c: String="%.1f J/(kg K)"%a[fraction+"_response_j_kg_k"] if a.has(fraction+"_response_j_kg_k") else "UNKNOWN"
+		lines.append("%s: contact conductance %s | mass-normalized heat response %s"%[fraction.capitalize(),g,c])
+	if a.has("fine_conductance_s") and a.has("coarse_conductance_s"):
+		var ratio: float=maxf(a["fine_conductance_s"],a["coarse_conductance_s"])/minf(a["fine_conductance_s"],a["coarse_conductance_s"])
+		if is_finite(ratio):
+			lines.append("Contact conductance ratio %.2fx; packing/contact geometry confounds comparison."%ratio)
+	if a.has("fine_response_j_kg_k") and a.has("coarse_response_j_kg_k"):
+		lines.append("Normalize unequal masses before interpreting equal-pulse temperature rise; heat losses remain unknown.")
+	lines.append("No chemical identity, bulk conductivity or intrinsic heat capacity established.")
+	return "\n".join(lines)
+
 func present_fractions(record: Dictionary) -> void:
 	if not valid_fraction_receipt(record):
 		clear_view("Retained fraction evidence unavailable.")

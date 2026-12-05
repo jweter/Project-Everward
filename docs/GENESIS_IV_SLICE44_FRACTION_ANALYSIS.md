@@ -1,0 +1,3 @@
+# Genesis IV Slice 44 — Quantitative comparative fraction analysis
+
+Research computes contact conductance (1/R) and mass-normalized apparent thermal response (10 J/(mass × rise)) from independently earned receipts. Rejects missing/invalid measurements, explicitly notes packing/contact geometry, heat losses, and unknown intrinsic properties. Comparison is read-only. Godot headless research 823/823 passed, six additional checks. Depends on Slice 43 #597. No installation changes.

@@ -687,6 +687,7 @@ func refresh_research() -> void:
 					var rise: Variant=record.get(fraction+"_rise_k")
 					entries_text.append("%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"])
 				entries_text.append("Temperature rise depends on mass and apparent thermal response; no intrinsic heat capacity or composition established.")
+				entries_text.append(ProcessObservation.fraction_analysis_text(record))
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):
