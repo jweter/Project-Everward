@@ -694,6 +694,9 @@ func refresh_research() -> void:
 						var tested: bool=record.has(fraction+"_coupon_electrical_tick") and (coupon_resistance is float or coupon_resistance is int)
 						entries_text.append("%s coupon: %s | %.6f kg banked | 100 J. Prior fraction measurements are historical; %s"%[fraction.capitalize(),record[fraction+"_coupon_lot"],host.sim.get_inventory_kg(record[fraction+"_coupon_lot"]),"coupon contact resistance %.3f ohm (1 V proxy); other properties UNKNOWN."%coupon_resistance if tested else "coupon properties UNKNOWN."])
 
+				var comparison: String=ProcessObservation.coupon_comparison_text(record)
+				if not comparison.is_empty():
+					entries_text.append(comparison)
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):
