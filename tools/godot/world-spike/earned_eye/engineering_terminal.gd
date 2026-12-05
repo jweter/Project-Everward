@@ -51,6 +51,7 @@ var crusher_status: Label
 var research_lot := ""
 var research_id := ""
 var research_rows: Array = []
+var displayed_research_ids: PackedStringArray=[]
 var research_message := ""
 var module_tabs: HBoxContainer
 var module_scroll: ScrollContainer
@@ -591,8 +592,6 @@ func research_available() -> bool:
 func refresh_research() -> void:
 	if cell_lab != null:
 		cell_lab.refresh()
-	sample_picker.clear()
-	question_picker.clear()
 	research_rows.clear()
 	research_run.disabled = true
 	research_stage.disabled = true
@@ -606,6 +605,9 @@ func refresh_research() -> void:
 	specimen_next_id=""
 	specimen_next.disabled=true
 	if not research_available():
+		sample_picker.clear()
+		question_picker.clear()
+		displayed_research_ids.clear()
 		refresh_comparison([])
 		specimen_view_button.disabled=true
 		method_reference.text=""
@@ -615,6 +617,9 @@ func refresh_research() -> void:
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
+		sample_picker.clear()
+		question_picker.clear()
+		displayed_research_ids.clear()
 		refresh_comparison([])
 		specimen_view_button.disabled=true
 		method_reference.text=""
@@ -627,9 +632,18 @@ func refresh_research() -> void:
 		selected = 0
 		research_lot = samples[0]
 		research_id = ""
-	for lot in samples:
-		sample_picker.add_item(lot)
-	sample_picker.select(selected)
+	var same_samples: bool=sample_picker.item_count==samples.size()
+	if same_samples:
+		for i in range(samples.size()):
+			if sample_picker.get_item_text(i)!=samples[i]:
+				same_samples=false
+				break
+	if not same_samples:
+		sample_picker.clear()
+		for lot in samples:
+			sample_picker.add_item(lot)
+	if sample_picker.selected!=selected:
+		sample_picker.select(selected)
 	research_stage.disabled = not host.sim.has_method("can_stage_campaign_optics") or not host.sim.can_stage_campaign_optics(research_lot)
 	if host.sim.has_method("get_campaign_crusher_lot"):
 		var seated: String = host.sim.get_campaign_crusher_lot()
@@ -652,15 +666,27 @@ func refresh_research() -> void:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
 	var selected_question := -1
+	var ids: PackedStringArray=[]
+	for q in research_rows:
+		ids.append(String(q["id"]))
+	var rebuild: bool=ids!=displayed_research_ids or question_picker.item_count!=ids.size()
+	if rebuild:
+		question_picker.clear()
+		displayed_research_ids=ids
 	for i in research_rows.size():
 		var q: Dictionary = research_rows[i]
-		question_picker.add_item("%s [%s]" % [q["question"],q["state"]])
+		var label: String="%s [%s]" % [q["question"],q["state"]]
+		if rebuild:
+			question_picker.add_item(label)
+		elif question_picker.get_item_text(i)!=label:
+			question_picker.set_item_text(i,label)
 		if q["id"] == research_id:
 			selected_question = i
 	if selected_question < 0 and not research_rows.is_empty():
 		selected_question = 0
 	if selected_question >= 0:
-		question_picker.select(selected_question)
+		if not question_picker.is_selected(selected_question):
+			question_picker.select(selected_question)
 		pick_question(selected_question)
 	else:
 		method_reference.text=""
