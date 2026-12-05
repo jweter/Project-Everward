@@ -1,0 +1,3 @@
+# Genesis IV Slice 51 — Earned XRF prototype
+
+Install an abstract fictional X-ray fluorescence spectroscopy module using an independently earned QC-passed conductor and 500 J. Existing fixture, power, stationary and inventory gates apply. Persistent native receipt is unique, chronological, and consumes the conductor exactly once. Installation does not establish calibration, elemental evidence, or actual radiation hardware design. No physical source construction is specified. Existing saves without the optional receipt remain valid. Research and journal name XRF accurately. Native tests cover pre-seat refusal, installation, energy/material debit, roundtrip, replay and precursor reuse refusal. Calibration and spectral acquisition are separate slices.

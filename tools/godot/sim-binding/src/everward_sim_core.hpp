@@ -1183,6 +1183,32 @@ public:
         if (s.stored_energy_j<collector_work_j[stage]) return "Insufficient stored energy";
         return {};
     }
+    [[nodiscard]] bool xrf_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.xrf_install_tick) return true;
+        return false;
+    }
+    [[nodiscard]] std::string xrf_install_blocker(const std::string& lot) const {
+        if (xrf_installed()) return "XRF prototype already installed";
+        // Reuse the native conductor/fixture installation prerequisites, not screen ownership.
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical precursor required";
+        const auto& r=it->second;
+        if (r.link_stages.size()!=3 || !r.refinement_evidence || link_kind(r.link_stages[0].measurement)!=1 ||
+            !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+            inventory_kg(campaign_link_lot(lot))!=r.refinement_evidence->balance.retained_kg())
+            return "Available QC-passed conductor required";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot))
+            return "Seat conductor in zero-load fixture";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12 || !s.computation_operational ||
+            s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Stationary powered CPU and optical fixture required";
+        if (s.stored_energy_j<xrf_install_j) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool fragment_screen_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.fragment_screen_install_tick) return true;
         return false;
@@ -1665,6 +1691,10 @@ public:
                     std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
             }
             if (r.link_stages.size()==3) {
+                const auto xrf_reason=xrf_install_blocker(lot);
+                questions.push_back({"install_xrf","Install XRF (X-ray fluorescence spectroscopy) prototype",
+                    r.xrf_install_tick?ResearchQuestionState::Investigated:xrf_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.xrf_install_tick?"Modeled XRF module installed; no elemental evidence yet":xrf_reason.empty()?"Commit QC-passed conductor to abstract prototype; 500 J. No real hardware design.":xrf_reason,std::nullopt});
                 const auto reason=fragment_screen_blocker(lot,true);
                 questions.push_back({"install_fragment_screen","Install primitive fragment screen",
                     r.fragment_screen_install_tick?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
@@ -1800,6 +1830,18 @@ public:
                 staged.consume_stored_energy_j(fraction_electrical_energy_j);
                 runtime_=std::move(staged);
                 r.fraction_electrical[coarse?1:0]=SpecimenProvenance::FractionElectricalEvidence{runtime_.tick(),resistance};
+                return {true,{},std::nullopt};
+            }
+            if (id=="install_xrf") {
+                const auto reason=xrf_install_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_material_kg(campaign_link_lot(lot),r.refinement_evidence->balance.retained_kg());
+                staged.consume_stored_energy_j(xrf_install_j);
+                runtime_=std::move(staged);
+                r.xrf_install_tick=runtime_.tick();
+                release_campaign_crusher();
                 return {true,{},std::nullopt};
             }
             if ((id=="install_fragment_screen" || id=="fragments") && !research_bench_ && !specimen_research_preview_) {

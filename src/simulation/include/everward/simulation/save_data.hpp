@@ -125,6 +125,7 @@ struct SpecimenProvenance {
     std::optional<BiasPulseEvidence> bias_pulse;
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::optional<std::int64_t> fragment_screen_install_tick;
+    std::optional<std::int64_t> xrf_install_tick;
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
     std::optional<FragmentScreenEvidence> fragment_screen;
     struct FractionElectricalEvidence { std::int64_t tick{}; double resistance_ohm{}; };
@@ -166,6 +167,7 @@ inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
 // Fictional two-bin screen model, not a spatial particle solver or composition assay.
 inline constexpr double fragment_screen_install_j=200.0, fragment_screen_test_j=50.0;
+inline constexpr double xrf_install_j=500.0;
 inline std::string fragment_fine_lot(const std::string& lot) { return "campaign-sieve-fine:"+lot; }
 inline std::string fragment_coarse_lot(const std::string& lot) { return "campaign-sieve-coarse:"+lot; }
 inline std::string fraction_coupon_lot(const std::string& lot,bool coarse) { return std::string(coarse?"campaign-coupon-coarse:":"campaign-coupon-fine:")+lot; }
@@ -1115,6 +1117,7 @@ namespace detail {
                 e.set("crush_trials",std::move(trials));
             }
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
+            if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
             if (r.fragment_screen) {
                 JsonValue v=JsonValue::make_object();
                 v.set("tick",detail::int64_to_json(r.fragment_screen->tick));
@@ -1603,6 +1606,15 @@ namespace detail {
                     *dst=m;
                 }
             }
+            if (const auto* v=e.find("xrf_install_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                    link_kind(r.link_stages[0].measurement)!=1 ||
+                    !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                    tick<=0 || tick<r.link_stages[2].end_tick)
+                    throw std::runtime_error("invalid XRF installation");
+                r.xrf_install_tick=tick;
+            }
             if (const auto* v=e.find("fragment_screen_install_v1")) {
                 const auto tick=detail::int64_from_json(*v);
                 if (r.link_stages.size()!=3 || !r.refinement_evidence ||
@@ -1833,6 +1845,11 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.metrology_measure &&
         (!instrument_tick || r.metrology_measure->start_tick<*instrument_tick))
         throw std::runtime_error("measurement without installed instrument");
+    std::optional<std::int64_t> xrf_tick;
+    for (const auto& r:data.specimen_provenance) if (r.xrf_install_tick) {
+        if (xrf_tick) throw std::runtime_error("duplicate XRF installation");
+        xrf_tick=r.xrf_install_tick;
+    }
     std::optional<std::int64_t> screen_tick;
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen_install_tick) {
         if (screen_tick) throw std::runtime_error("duplicate fragment screen");
@@ -1852,6 +1869,7 @@ namespace detail {
         if (r.link_stages.size()<2) continue;
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
+        if (r.xrf_install_tick) {if (consumed) throw std::runtime_error("XRF precursor reused"); consumed=true;}
         if (r.fragment_screen_install_tick) {if (consumed) throw std::runtime_error("fragment screen precursor reused"); consumed=true;}
         if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
@@ -2041,6 +2059,7 @@ namespace detail {
             if ((r.metrology_install && r.metrology_install->end_tick>save.simulation_tick) ||
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
+            if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||
                 (r.fragment_screen && r.fragment_screen->tick>save.simulation_tick))
                 throw std::runtime_error("future fragment screen evidence");
