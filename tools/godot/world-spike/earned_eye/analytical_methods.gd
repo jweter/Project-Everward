@@ -1,7 +1,7 @@
 extends RefCounted
 # Educational metadata only. Native IDs, states, and transaction gates remain authoritative.
 const METHODS = {
-	"scan_xrf":["XRF (X-ray fluorescence spectroscopy)","Measure modeled characteristic Fe, Cu and Zn energy channels; counts versus keV.","Qualitative screening only; not concentration, compound identity or crystalline structure."],
+	"scan_xrf":["XRF (X-ray fluorescence spectroscopy)","Measure versioned characteristic K-alpha channels (Ti, Mn, Fe, Ni, Cu, Zn in model v2); counts versus keV.","Qualitative screening only; not concentration, compound identity or crystalline structure."],
 	"calibrate_xrf":["XRF energy-axis reference check","Compare nominal characteristic Fe and Cu lines with the synthetic reference.","Modeled reference check only; no concentration calibration or certified reference material."],
 	"install_xrf":["XRF (X-ray fluorescence spectroscopy) prototype installation","Commit an earned conductor to an abstract in-game module.","Installation only; no real equipment design or analytical result."],
 	"inspect":["Visual inspection / optical metrology","Observe a staged specimen with optics; geometric diameter proxy in m.","Not microscopy or spectroscopy; shape and composition are not established."],

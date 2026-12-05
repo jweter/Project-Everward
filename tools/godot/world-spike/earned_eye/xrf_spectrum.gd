@@ -4,6 +4,8 @@ var channels: Array[Dictionary]=[]
 var scope: String=""
 const SYMBOLS=["Fe","Cu","Zn"]
 const ENERGIES=[6.40,8.05,8.64]
+const V2_SYMBOLS=["Ti","Mn","Fe","Ni","Cu","Zn"]
+const V2_ENERGIES=[4.51,5.90,6.40,7.48,8.05,8.64]
 
 func _ready() -> void:
 	custom_minimum_size=Vector2(0,144)
@@ -14,17 +16,22 @@ static func validated_channels(record: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var tick: Variant=record.get("xrf_scan_tick")
 	var data: Variant=record.get("xrf_channels")
-	if record.get("provenance")!="physical intake receipt" or not tick is int or tick<=0 or record.get("xrf_scan_scope") not in ["intact","fragments"] or not data is Array or data.size()!=3:
+	var version: Variant=record.get("xrf_model_version")
+	if not version is int or version not in [1,2]:
 		return result
-	for i in range(3):
+	var symbols: Array=V2_SYMBOLS if version==2 else SYMBOLS
+	var energies: Array=V2_ENERGIES if version==2 else ENERGIES
+	if record.get("provenance")!="physical intake receipt" or not tick is int or tick<=0 or record.get("xrf_scan_scope") not in ["intact","fragments"] or not data is Array or data.size()!=symbols.size():
+		return result
+	for i in range(symbols.size()):
 		if not data[i] is Dictionary:
 			return []
 		var row: Dictionary=data[i]
 		var e: Variant=row.get("energy_kev")
 		var count: Variant=row.get("counts")
-		if row.get("element")!=SYMBOLS[i] or not (e is float or e is int) or not is_finite(float(e)) or not is_equal_approx(float(e),ENERGIES[i]) or not count is int or count<0 or count>1000:
+		if row.get("element")!=symbols[i] or not (e is float or e is int) or not is_finite(float(e)) or not is_equal_approx(float(e),energies[i]) or not count is int or count<0 or count>1000:
 			return []
-		result.append({"element":SYMBOLS[i],"energy_kev":ENERGIES[i],"counts":count})
+		result.append({"element":symbols[i],"energy_kev":energies[i],"counts":count})
 	return result
 
 func present(record: Dictionary) -> void:
@@ -49,16 +56,18 @@ func _draw() -> void:
 	var top: float=36.0
 	var bottom: float=size.y-40.0
 	var width: float=right-left
+	var low: float=4.0 if channels.size()==6 else 6.0
+	var span: float=5.2 if channels.size()==6 else 3.2
 	for count in [0,500,1000]:
 		var y: float=bottom-(bottom-top)*float(count)/1000.0
 		draw_line(Vector2(left,y),Vector2(right,y),Color(0.28,0.34,0.38),1.0)
 		draw_string(font,Vector2(3,y+4),str(count),HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
 	for row in channels:
-		var x: float=left+width*(float(row["energy_kev"])-6.0)/3.2
+		var x: float=left+width*(float(row["energy_kev"])-low)/span
 		var y: float=bottom-(bottom-top)*float(row["counts"])/1000.0
 		draw_line(Vector2(x,bottom),Vector2(x,y),trace,3.0)
 		draw_circle(Vector2(x,y),3.0,trace)
-		var label: String="%s %d"%[row["element"],row["counts"]]
+		var label: String=String(row["element"]) if channels.size()==6 else "%s %d"%[row["element"],row["counts"]]
 		draw_string(font,Vector2(clampf(x-20,left,right-48),maxf(top,y-6)),label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
 		draw_string(font,Vector2(x-12,bottom+14),"%.2f"%row["energy_kev"],HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
 	draw_string(font,Vector2(left,size.y-9),"Photon energy (keV) | counts, not wt%",HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
