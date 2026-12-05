@@ -56,7 +56,7 @@ static func describe(id: String) -> String:
 		return ""
 	return "METHOD REFERENCE | "+String(m[0])+"\nPrinciple: "+String(m[1])+"\nLimits: "+String(m[2])+"\nSimulation: simplified modeled capability; native state determines availability."
 static func reference_text() -> String:
-	var lines: Array[String]=["ANALYTICAL METHOD REFERENCE","Educational reference only. These advanced instruments are NOT IMPLEMENTED; reading this does not unlock equipment or evidence."]
+	var lines: Array[String]=["ANALYTICAL METHOD REFERENCE","Educational references do not unlock equipment or evidence. XRF has a native qualitative prototype; other advanced methods are NOT IMPLEMENTED."]
 	for m in FUTURE:
 		lines.append("%s - %s\n%s\nLimits: %s"%m)
 	return "\n\n".join(lines)

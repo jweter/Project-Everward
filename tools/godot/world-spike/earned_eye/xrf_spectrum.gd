@@ -1,0 +1,64 @@
+extends Control
+# Three discrete diagnostic channels only; no interpolated or measured continuum.
+var channels: Array[Dictionary]=[]
+var scope: String=""
+const SYMBOLS=["Fe","Cu","Zn"]
+const ENERGIES=[6.40,8.05,8.64]
+
+func _ready() -> void:
+	custom_minimum_size=Vector2(0,144)
+	size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	mouse_filter=Control.MOUSE_FILTER_IGNORE
+
+static func validated_channels(record: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	var tick: Variant=record.get("xrf_scan_tick")
+	var data: Variant=record.get("xrf_channels")
+	if record.get("provenance")!="physical intake receipt" or not tick is int or tick<=0 or record.get("xrf_scan_scope") not in ["intact","fragments"] or not data is Array or data.size()!=3:
+		return result
+	for i in range(3):
+		if not data[i] is Dictionary:
+			return []
+		var row: Dictionary=data[i]
+		var e: Variant=row.get("energy_kev")
+		var count: Variant=row.get("counts")
+		if row.get("element")!=SYMBOLS[i] or not (e is float or e is int) or not is_finite(float(e)) or not is_equal_approx(float(e),ENERGIES[i]) or not count is int or count<0 or count>1000:
+			return []
+		result.append({"element":SYMBOLS[i],"energy_kev":ENERGIES[i],"counts":count})
+	return result
+
+func present(record: Dictionary) -> void:
+	var next:=validated_channels(record)
+	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""
+	if channels!=next or scope!=next_scope:
+		channels=next
+		scope=next_scope
+		queue_redraw()
+	visible=not channels.is_empty()
+
+func _draw() -> void:
+	if channels.is_empty() or size.x<150.0:
+		return
+	var font:=ThemeDB.fallback_font
+	var ink:=Color(0.82,0.92,0.94)
+	var trace:=Color(0.28,0.82,0.78)
+	draw_rect(Rect2(Vector2.ZERO,size),Color(0.065,0.10,0.12))
+	draw_string(font,Vector2(10,16),"XRF | modeled K-alpha channels",HORIZONTAL_ALIGNMENT_LEFT,-1,13,ink)
+	var left: float=44.0
+	var right: float=size.x-25.0
+	var top: float=36.0
+	var bottom: float=size.y-40.0
+	var width: float=right-left
+	for count in [0,500,1000]:
+		var y: float=bottom-(bottom-top)*float(count)/1000.0
+		draw_line(Vector2(left,y),Vector2(right,y),Color(0.28,0.34,0.38),1.0)
+		draw_string(font,Vector2(3,y+4),str(count),HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
+	for row in channels:
+		var x: float=left+width*(float(row["energy_kev"])-6.0)/3.2
+		var y: float=bottom-(bottom-top)*float(row["counts"])/1000.0
+		draw_line(Vector2(x,bottom),Vector2(x,y),trace,3.0)
+		draw_circle(Vector2(x,y),3.0,trace)
+		var label: String="%s %d"%[row["element"],row["counts"]]
+		draw_string(font,Vector2(clampf(x-20,left,right-48),maxf(top,y-6)),label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
+		draw_string(font,Vector2(x-12,bottom+14),"%.2f"%row["energy_kev"],HORIZONTAL_ALIGNMENT_LEFT,-1,10,ink)
+	draw_string(font,Vector2(left,size.y-9),"Photon energy (keV) | counts, not wt%",HORIZONTAL_ALIGNMENT_LEFT,-1,11,ink)
