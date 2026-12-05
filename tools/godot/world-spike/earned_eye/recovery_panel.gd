@@ -45,6 +45,11 @@ var recharge_button: Button
 var recharge_batch_button: Button
 var recharge_target_button: Button
 var recharge_target_picker: OptionButton
+var checkpoint_save_button: Button
+var checkpoint_load_button: Button
+var checkpoint_dialog: ConfirmationDialog
+var checkpoint_path: String="user://genesis-opening-v1.json"
+var checkpoint_action: String=""
 var recharge_target_fraction: float=0.90
 const RECHARGE_TARGETS: Array[float]=[0.50,0.75,0.90,1.0]
 const RECHARGE_CYCLE_TICKS:=600000000
@@ -105,6 +110,18 @@ func mount(eye: Node) -> void:
 	recharge_target_button.pressed.connect(wait_to_target)
 	recharge_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_target_button)
+	checkpoint_save_button=Button.new()
+	checkpoint_save_button.text="Save opening checkpoint"
+	checkpoint_save_button.pressed.connect(ask_checkpoint.bind("save"))
+	commands.add_child(checkpoint_save_button)
+	checkpoint_load_button=Button.new()
+	checkpoint_load_button.text="Load opening checkpoint"
+	checkpoint_load_button.pressed.connect(ask_checkpoint.bind("load"))
+	commands.add_child(checkpoint_load_button)
+	checkpoint_dialog=ConfirmationDialog.new()
+	checkpoint_dialog.confirmed.connect(commit_checkpoint)
+	checkpoint_dialog.canceled.connect(func(): checkpoint_action="")
+	add_child(checkpoint_dialog)
 	add_child(status)
 	refresh()
 
@@ -175,6 +192,27 @@ func recharge_blocker() -> String:
 func can_wait_for_recharge() -> bool:
 	return recharge_blocker().is_empty()
 
+func ask_checkpoint(action_id: String) -> void:
+	if action_id not in ["save","load"] or not host.opening_checkpoint_blocker().is_empty():
+		return
+	if action_id=="load" and not FileAccess.file_exists(checkpoint_path):
+		return
+	checkpoint_action=action_id
+	checkpoint_dialog.dialog_text="Save this opening state? This replaces the existing opening checkpoint, if any." if action_id=="save" else "Restore the saved opening checkpoint? Unsaved progress will be replaced."
+	checkpoint_dialog.popup_centered()
+
+func commit_checkpoint() -> void:
+	var requested:=checkpoint_action
+	checkpoint_action=""
+	if not host.opening_checkpoint_blocker().is_empty():
+		message="Checkpoint refused: "+host.opening_checkpoint_blocker()
+	elif requested=="save":
+		var data: String=host.capture_opening_checkpoint()
+		message="Opening checkpoint saved and verified." if host.write_checkpoint_file(checkpoint_path,data) else "Checkpoint not saved; prior file preserved if present."
+	elif requested=="load":
+		message="Opening checkpoint restored." if host.restore_opening_checkpoint(host.read_checkpoint_file(checkpoint_path)) else "Checkpoint refused; current campaign unchanged."
+	refresh()
+
 func select_recharge_target(index: int) -> void:
 	if index<0 or index>=RECHARGE_TARGETS.size():
 		return
@@ -232,6 +270,11 @@ func refresh() -> void:
 	recharge_batch_button.disabled=recharge_button.disabled
 	recharge_target_button.disabled=not can_wait_to_target()
 	recharge_target_button.text="Recharge toward %.0f%% reserve"%(100.0*recharge_target_fraction)
+	var checkpoint_blocker: String=host.opening_checkpoint_blocker()
+	checkpoint_save_button.disabled=not checkpoint_blocker.is_empty()
+	checkpoint_load_button.disabled=checkpoint_save_button.disabled or not FileAccess.file_exists(checkpoint_path)
+	checkpoint_save_button.tooltip_text=checkpoint_blocker
+	checkpoint_load_button.tooltip_text=checkpoint_blocker
 	var blocker:=recharge_blocker()
 	recharge_button.tooltip_text=blocker
 	recharge_batch_button.tooltip_text=blocker
