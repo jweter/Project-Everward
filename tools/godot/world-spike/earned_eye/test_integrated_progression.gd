@@ -770,6 +770,20 @@ func mobility_campaign() -> bool:
 	check(eye.sim.get_position()[0]==moved[0],"translated position persists")
 	r.refresh()
 	check(r.action.disabled,"survey resource cannot be recovered twice")
+	var campaign_checkpoint: String=eye.capture_opening_checkpoint()
+	var fresh_path: String="user://genesis-campaign-test-"+str(Time.get_ticks_usec())+".json"
+	check(not campaign_checkpoint.is_empty() and eye.write_checkpoint_file(fresh_path,campaign_checkpoint),"progressed campaign disk checkpoint")
+	var resumed=Scene.instantiate()
+	resumed.running=false
+	get_root().add_child(resumed)
+	check(resumed.ready_for_boot and resumed.sim.get_storage_used_kg()==0.0,"fresh opening before resume")
+	check(resumed.restore_opening_checkpoint(resumed.read_checkpoint_file(fresh_path)),"fresh scene restores progressed campaign")
+	check(resumed.sim.save_json()==checkpoint and resumed.sim.get_position()[0]==moved[0],"fresh resume preserves exact native ledger and position")
+	check(resumed.installed_hardware.parts["collector"].visible and resumed.installed_hardware.parts["metrology"].visible and resumed.installed_hardware.parts["battery"].visible and resumed.installed_hardware.parts["drive"].visible,"earned hardware rehydrates in fresh scene")
+	check(resumed.terminal.recovery.selected==10 and resumed.terminal.recovery.delivered() and resumed.terminal.recovery.action.disabled,"restored survey receipt prevents duplicate intake")
+	check(not resumed.specimen_markers["survey-specimen-01"].visible,"spent source geometry remains absent")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(fresh_path))==OK,"remove isolated campaign checkpoint")
+	resumed.queue_free()
 	milestone("complete")
 	print("CAMPAIGN_MOBILITY_PASS displacement_m=",distance," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0
