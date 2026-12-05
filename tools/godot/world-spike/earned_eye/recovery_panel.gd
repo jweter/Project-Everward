@@ -150,19 +150,30 @@ func select_source(i: int) -> void:
 	message="Selected local specimen."
 	refresh()
 
-func can_wait_for_recharge() -> bool:
-	if not ready_native() or state not in ["idle","complete"]:
-		return false
+func recharge_blocker() -> String:
+	if not ready_native():
+		return "Native opening unavailable."
+	if state not in ["idle","complete"]:
+		return "Finish or recover the active acquisition."
 	var power: Dictionary=host.survival_energy()
-	if power.is_empty() or not power.get("hibernate",false) or power["reserve_j"]>=power["capacity_j"] or power.get("ground_trial_active",false):
-		return false
+	if power.is_empty():
+		return "Native power telemetry unavailable."
+	if power.get("ground_trial_active",false):
+		return "Stop ground motion first."
+	if not power.get("hibernate",false):
+		return "Isolate powered circuits in Power (Hibernate)."
+	if power["reserve_j"]>=power["capacity_j"]:
+		return "Battery reserve is full."
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
-		return false
+		return "Finish or release the active fixture."
 	for i in [0,1]:
 		var arm: Dictionary=host.sim.get_arm_state(i)
 		if arm.get("deploying",false) or arm.get("stowing",false):
-			return false
-	return true
+			return "Wait for arm deployment or stow to finish."
+	return ""
+
+func can_wait_for_recharge() -> bool:
+	return recharge_blocker().is_empty()
 
 func select_recharge_target(index: int) -> void:
 	if index<0 or index>=RECHARGE_TARGETS.size():
@@ -221,6 +232,10 @@ func refresh() -> void:
 	recharge_batch_button.disabled=recharge_button.disabled
 	recharge_target_button.disabled=not can_wait_to_target()
 	recharge_target_button.text="Recharge toward %.0f%% reserve"%(100.0*recharge_target_fraction)
+	var blocker:=recharge_blocker()
+	recharge_button.tooltip_text=blocker
+	recharge_batch_button.tooltip_text=blocker
+	recharge_target_button.tooltip_text=blocker if not blocker.is_empty() else "Selected reserve reached." if not can_wait_to_target() else "At most sixteen native cycles; stops at selected reserve."
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:
