@@ -43,6 +43,9 @@ var pause_button: Button
 var research_button: Button
 var recharge_button: Button
 var recharge_batch_button: Button
+var recharge_target_button: Button
+const RECHARGE_CYCLE_TICKS:=600000000
+const RECHARGE_TARGET_LIMIT:=16
 var tool_button: Button
 
 func mount(eye: Node) -> void:
@@ -88,6 +91,11 @@ func mount(eye: Node) -> void:
 	recharge_batch_button.pressed.connect(wait_for_recharge.bind(4))
 	recharge_batch_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_batch_button)
+	recharge_target_button=Button.new()
+	recharge_target_button.text="Recharge toward 90% reserve"
+	recharge_target_button.pressed.connect(wait_to_target)
+	recharge_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(recharge_target_button)
 	add_child(status)
 	refresh()
 
@@ -147,6 +155,25 @@ func can_wait_for_recharge() -> bool:
 			return false
 	return true
 
+func can_wait_to_target() -> bool:
+	return can_wait_for_recharge() and host.sim.get_stored_energy_j()<0.90*host.sim.get_energy_capacity_j()
+
+func wait_to_target() -> void:
+	if not can_wait_to_target() or host.sim.save_json().is_empty():
+		message="Target recharge refused: reserve reached or active work/circuits prevent waiting."
+	else:
+		var before: float=host.sim.get_stored_energy_j()
+		var tick_before: int=host.sim.get_tick()
+		var completed:=0
+		for cycle in range(RECHARGE_TARGET_LIMIT):
+			if not can_wait_to_target() or not host.sim.advance_ticks(RECHARGE_CYCLE_TICKS):
+				break
+			completed+=1
+		message="Target wait: %d cycles, %.2f simulated min, reserve change %+.2f kJ. Restart circuits explicitly."%[completed,float(host.sim.get_tick()-tick_before)/60000000.0,(host.sim.get_stored_energy_j()-before)/1000.0]
+	host._refresh()
+	host.terminal.refresh()
+	refresh()
+
 func wait_for_recharge(cycles: int=1) -> void:
 	if cycles not in [1,4] or not can_wait_for_recharge() or host.sim.save_json().is_empty():
 		message="Recharge wait refused: finish active work and isolate powered circuits."
@@ -176,6 +203,7 @@ func refresh() -> void:
 		state="complete" if done else "idle"
 	recharge_button.disabled=not can_wait_for_recharge()
 	recharge_batch_button.disabled=recharge_button.disabled
+	recharge_target_button.disabled=not can_wait_to_target()
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:
