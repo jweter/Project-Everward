@@ -12,6 +12,8 @@ var grip_material: StandardMaterial3D
 var fingers: Array[MeshInstance3D]=[]
 var collars: Array[MeshInstance3D]=[]
 var gripped_id: String=""
+var xrf_attachment: Node3D
+var xrf_receipt: Dictionary={}
 
 func material(color: Color, metal: float) -> StandardMaterial3D:
 	var m:=StandardMaterial3D.new()
@@ -82,6 +84,17 @@ func mount(wreck: Node3D) -> bool:
 		decorate_link(links[i],i)
 	mount_link=cylinder("ProvisionalMountAdapter",0.065,joint_material)
 	tool=cylinder("ProcessingAttachment",0.075,frame_material)
+	# Cosmetic module beside the existing tool; no change to native reach or collision.
+	xrf_attachment=Node3D.new()
+	xrf_attachment.name="XRFPrototypeHousing"
+	add_child(xrf_attachment)
+	var housing:=material(Color(0.19,0.25,0.29),0.45)
+	var trim:=material(Color(0.48,0.72,0.74),0.25)
+	detail_box(xrf_attachment,"MountBracket",Vector3(0.15,0.09,0.10),Vector3(0.06,0,0),joint_material)
+	detail_box(xrf_attachment,"InstrumentHousing",Vector3(0.10,0.20,0.13),Vector3(0.13,0,0),housing)
+	detail_box(xrf_attachment,"IdentificationBand",Vector3(0.102,0.035,0.132),Vector3(0.13,0.06,0),trim)
+	detail_box(xrf_attachment,"InstrumentFace",Vector3(0.08,0.025,0.09),Vector3(0.13,0.10,0),frame_material)
+	xrf_attachment.hide()
 	for i in range(2):
 		fingers.append(detail_box(self,"GripperFinger%d"%i,Vector3(0.035,0.14,0.045),Vector3.ZERO,grip_material))
 		fingers[i].hide()
@@ -102,6 +115,10 @@ func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 	link.global_transform=Transform3D(Basis(x,y*length,z),(a+b)*0.5)
 
 func sync(sim: Object,online: bool) -> void:
+	xrf_attachment.hide()
+	xrf_receipt.clear()
+	if xrf_attachment.has_meta("installed_lot"):
+		xrf_attachment.remove_meta("installed_lot")
 	visible=online and sim!=null
 	if not visible:
 		return
@@ -134,3 +151,20 @@ func sync(sim: Object,online: bool) -> void:
 		place_link(tool,wrist,tip)
 	else:
 		tool.hide()
+	if not state.get("tool_attached",false) or not state.get("deployed",false) or state.get("deploying",false) or state.get("stowing",false) or direction.length_squared()<0.9 or not sim.has_method("get_research_knowledge") or sim.is_research_bench():
+		return
+	for record in sim.get_research_knowledge():
+		var tick: Variant=record.get("xrf_install_tick")
+		var mass: Variant=record.get("electrical_mass_kg")
+		var lot: String=String(record.get("lot",""))
+		if record.get("provenance")!="physical intake receipt" or not tick is int or tick<=0 or lot.is_empty() or record.get("electrical_lot")!="campaign-electrical:"+lot or not (mass is int or mass is float) or not is_finite(float(mass)) or mass<=0:
+			continue
+		# Fail closed on ambiguous receipts; native validation normally forbids duplicates.
+		if not xrf_receipt.is_empty():
+			xrf_receipt.clear()
+			return
+		xrf_receipt={"lot":record["electrical_lot"],"mass_kg":mass,"reference_checked":record.has("xrf_calibration_tick")}
+	if not xrf_receipt.is_empty():
+		xrf_attachment.global_transform=Transform3D(Basis(side,direction,side.cross(direction).normalized()),(wrist+tip)*0.5)
+		xrf_attachment.set_meta("installed_lot",xrf_receipt["lot"])
+		xrf_attachment.show()
