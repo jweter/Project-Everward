@@ -450,6 +450,33 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.refresh()
 	return sim.save_json()==native
 
+const CHECKPOINT_MAX_BYTES:=8388608
+static func read_checkpoint_file(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return ""
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_length()<=0 or file.get_length()>CHECKPOINT_MAX_BYTES:
+		return ""
+	return file.get_as_text()
+
+static func write_checkpoint_file(path: String,checkpoint: String) -> bool:
+	if checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
+		return false
+	var temp: String=path+".stage-"+str(Time.get_ticks_usec())
+	if FileAccess.file_exists(temp):
+		return false
+	var file:=FileAccess.open(temp,FileAccess.WRITE)
+	if file==null:
+		return false
+	file.store_string(checkpoint)
+	file.flush()
+	var ok: bool=file.get_error()==OK
+	file.close()
+	if not ok or read_checkpoint_file(temp)!=checkpoint:
+		return false
+	# Never remove the existing checkpoint to make a replacement succeed.
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path))==OK and read_checkpoint_file(path)==checkpoint
+
 func hibernate() -> bool:
 	if survival_energy().is_empty():
 		return false

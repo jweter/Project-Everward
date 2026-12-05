@@ -337,6 +337,15 @@ func verify_recharge_batch() -> bool:
 	corrupt=envelope.duplicate(true)
 	corrupt["native"]="{}"
 	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid native state refused")
+	var test_path: String="user://genesis-checkpoint-test-"+str(Time.get_ticks_usec())+".json"
+	check(not FileAccess.file_exists(test_path),"fresh isolated checkpoint slot")
+	check(candidate.write_checkpoint_file(test_path,checkpoint) and candidate.read_checkpoint_file(test_path)==checkpoint,"durable checkpoint staged and read back")
+	check(not candidate.write_checkpoint_file(test_path,"") and candidate.read_checkpoint_file(test_path)==checkpoint,"empty replacement preserves prior checkpoint")
+	check(candidate.sim.load_json(target_save),"later checkpoint test state")
+	var later: String=candidate.capture_opening_checkpoint()
+	check(candidate.write_checkpoint_file(test_path,later) and candidate.read_checkpoint_file(test_path)==later,"verified replacement checkpoint")
+	check(candidate.restore_opening_checkpoint(candidate.read_checkpoint_file(test_path)) and candidate.sim.save_json()==target_save,"disk checkpoint restoration")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))==OK,"remove isolated test artifact")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
