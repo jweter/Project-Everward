@@ -430,7 +430,12 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			return false
 	for rock in CrashSite.ROCKS:
 		var center: PackedFloat64Array=probe.get_body_center(rock["id"])
-		if center.size()!=3:
+		if center.size()!=3 or not bodies.has(rock["id"]):
+			return false
+		# Visible geometry uses the authored radius, so a native save must
+		# not introduce a different collision sphere at the same center.
+		var rock_body: Dictionary=bodies[rock["id"]]
+		if not checkpoint_scalar_matches(rock_body.get("radius_m"),float(rock["radius"])):
 			return false
 		for axis in range(3):
 			if not is_equal_approx(center[axis],float(rock["native"][axis])):
