@@ -941,6 +941,14 @@ func run() -> void:
 	check(eye.sim.load_json(xrf_ui_save) and eye.sim.save_json()==xrf_ui_save,"XRF evidence survives exact save roundtrip")
 	t.refresh()
 	check(t.xrf_spectrum.visible and eye.sim.save_json()==xrf_ui_save,"spectrum refresh is read-only")
+	var selected_sample_index: int=t.sample_picker.selected
+	var selected_question_index: int=find_question(t,"scan_xrf")
+	t.sample_picker.set_item_metadata(selected_sample_index,"sample-stability-probe")
+	t.question_picker.set_item_metadata(selected_question_index,"question-stability-probe")
+	t.refresh()
+	check(t.sample_picker.selected==selected_sample_index and t.sample_picker.get_item_metadata(selected_sample_index)=="sample-stability-probe","unchanged sample picker preserves items")
+	check(t.question_picker.is_selected(selected_question_index) and t.question_picker.get_item_metadata(selected_question_index)=="question-stability-probe","unchanged question picker preserves items")
+	check(t.research_lot=="fracture-lot" and t.research_id=="scan_xrf" and eye.sim.save_json()==xrf_ui_save,"selection stable and read-only")
 	var xrf_record: Dictionary={}
 	for record in eye.sim.get_research_knowledge():
 		if record.get("lot")=="fracture-lot":
