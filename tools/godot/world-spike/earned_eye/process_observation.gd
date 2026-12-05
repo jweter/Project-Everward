@@ -523,7 +523,10 @@ func present_fractions(record: Dictionary) -> void:
 		fraction_bars[i].scale.y=ratio
 		fraction_bars[i].position.y=0.06+0.24*ratio
 	begin_inspection("fractions:"+String(record["lot"]))
-	status.text="%s | RECORDED CLASSIFICATION\nFeed %.6f kg | Fine (cyan) %.6f kg / %.1f%% | Coarse (amber) %.6f kg / %.1f%%\nBars represent mass share only. Particle diameters, density, chemistry and individual fraction responses remain UNKNOWN."%[record["lot"],feed_mass,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
+	status.text="%s | RECORDED CLASSIFICATION\nFeed %.6f kg | Fine (cyan) %.6f kg / %.1f%% | Coarse (amber) %.6f kg / %.1f%%\nBars represent mass share only. Particle diameters, density and chemistry remain UNKNOWN."%[record["lot"],feed_mass,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
+	for fraction in ["fine","coarse"]:
+		var value: Variant=record.get(fraction+"_resistance_ohm")
+		status.text+="\n%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"]
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 

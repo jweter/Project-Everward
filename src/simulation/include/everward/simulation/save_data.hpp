@@ -127,6 +127,8 @@ struct SpecimenProvenance {
     std::optional<std::int64_t> fragment_screen_install_tick;
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
     std::optional<FragmentScreenEvidence> fragment_screen;
+    struct FractionElectricalEvidence { std::int64_t tick{}; double resistance_ohm{}; };
+    std::array<std::optional<FractionElectricalEvidence>,2> fraction_electrical{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
 };
@@ -167,6 +169,12 @@ inline bool fragment_screen_reserved(const std::string& lot) {
 }
 inline double fragment_fine_kg_v1(const std::string& source,double mass) {
     return mass*static_cast<double>(25+link_hash("sieve-v1:"+source)%51)/100.0;
+}
+// Fictional standardized packed-bed contact screening, independent by fraction.
+inline constexpr double fraction_electrical_energy_j=25.0;
+inline double fraction_resistance_v1(const std::string& source,bool coarse) {
+    const auto h=link_hash(std::string("packed-bed-v1:")+(coarse?"coarse:":"fine:")+source);
+    return h%2==0 ? 20.0+double(h%181) : 1000.0+double(h%99001);
 }
 // Provisional fictional two-terminal response, not bulk material conductivity.
 inline double campaign_resistance_v1(const std::string& source) {
@@ -1094,6 +1102,13 @@ namespace detail {
                 v.set("fine_kg",JsonValue(r.fragment_screen->fine_kg));
                 e.set("fragment_screen_v1",std::move(v));
             }
+            for (std::size_t i=0;i<2;++i) if (r.fraction_electrical[i]) {
+                const auto& f=*r.fraction_electrical[i];
+                JsonValue v=JsonValue::make_object();
+                v.set("tick",detail::int64_to_json(f.tick));
+                v.set("resistance_ohm",JsonValue(f.resistance_ohm));
+                e.set(i==0?"fine_electrical_v1":"coarse_electrical_v1",std::move(v));
+            }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
@@ -1577,6 +1592,13 @@ namespace detail {
                     throw std::runtime_error("fragment screen mass ledger");
                 r.fragment_screen=f;
             }
+            for (std::size_t i=0;i<2;++i) if (const auto* v=e.find(i==0?"fine_electrical_v1":"coarse_electrical_v1")) {
+                SpecimenProvenance::FractionElectricalEvidence f{detail::int64_from_json(v->require("tick")),v->require("resistance_ohm").as_double()};
+                if (!r.fragment_screen || f.tick<r.fragment_screen->tick ||
+                    !std::isfinite(f.resistance_ohm) || f.resistance_ohm!=fraction_resistance_v1(r.source_body_id,i==1))
+                    throw std::runtime_error("invalid independent fraction electrical evidence");
+                r.fraction_electrical[i]=f;
+            }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -1953,6 +1975,8 @@ namespace detail {
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||
                 (r.fragment_screen && r.fragment_screen->tick>save.simulation_tick))
                 throw std::runtime_error("future fragment screen evidence");
+            for (const auto& f:r.fraction_electrical) if (f && f->tick>save.simulation_tick)
+                throw std::runtime_error("future fraction electrical evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");

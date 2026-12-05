@@ -367,6 +367,11 @@ Array EverwardSim::get_research_knowledge() const {
                 d["fragment_coarse_kg"]=f.feed_kg-f.fine_kg;
                 d["fragment_fine_lot"]=String(everward::simulation::fragment_fine_lot(k.lot_id).c_str());
                 d["fragment_coarse_lot"]=String(everward::simulation::fragment_coarse_lot(k.lot_id).c_str());
+                for (std::size_t i=0;i<2;++i) if (r->fraction_electrical[i]) {
+                    const auto& m=*r->fraction_electrical[i];
+                    d[i==0?"fine_electrical_tick":"coarse_electrical_tick"]=m.tick;
+                    d[i==0?"fine_resistance_ohm":"coarse_resistance_ohm"]=m.resistance_ohm;
+                }
             }
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
@@ -513,6 +518,18 @@ Array EverwardSim::get_research_observations() const {
                 row["mass_kg"]=f.feed_kg;
                 row["energy_j"]=everward::simulation::fragment_screen_test_j;
                 row["detail"]=String("Modeled fine ")+String::num(f.fine_kg,6)+" kg; coarse "+String::num(f.feed_kg-f.fine_kg,6)+" kg. Particle-size proxy; composition unknown.";
+                journal.emplace_back(f.tick,row);
+            }
+            for (std::size_t i=0;i<2;++i) if (r->fraction_electrical[i]) {
+                const auto& f=*r->fraction_electrical[i];
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=i==0?"fine fraction electrical":"coarse fraction electrical";
+                row["outcome"]="packed-bed contact resistance recorded";
+                row["tick"]=f.tick;
+                row["mass_kg"]=i==0?r->fragment_screen->fine_kg:r->fragment_screen->feed_kg-r->fragment_screen->fine_kg;
+                row["energy_j"]=everward::simulation::fraction_electrical_energy_j;
+                row["detail"]=String("1 V contact screening: ")+String::num(f.resistance_ohm,3)+" ohm; composition and bulk conductivity unknown.";
                 journal.emplace_back(f.tick,row);
             }
             for (bool install:{true,false}) {
