@@ -115,6 +115,39 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 	entry["question_id"] = question_id
 	return entry
 
+# One actionable stage per fraction; no automatic destructive processing.
+static func fraction_projects(record: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary]=[]
+	if record.get("provenance")!="physical intake receipt" or not record.has("fragment_screen_tick"):
+		return result
+	var lot: String=String(record.get("lot",""))
+	if lot.is_empty():
+		return result
+	for fraction in ["fine","coarse"]:
+		var ids: Array[String]=[fraction+"_electrical",fraction+"_thermal","compact_"+fraction,fraction+"_coupon_electrical"]
+		var reasons: Array[String]=["Establish independent packed-bed contact response.","Establish independent mass-aware heat response.","Optional modeled compaction for a paired before/after experiment; consumes the loose fraction, preserves mass.","Measure the manufactured coupon; powder resistance is historical, not a coupon rating."]
+		for i in range(ids.size()):
+			var id: String=ids[i]
+			var native: Dictionary={}
+			for q in record.get("questions",[]):
+				if q.get("id")==id:
+					native=q
+					break
+			if native.is_empty():
+				break
+			if native.get("state")=="investigated":
+				continue
+			if native.get("state") not in ["ready","blocked"]:
+				break
+			var state: String="EXPERIMENT AVAILABLE" if native["state"]=="ready" else "RESEARCH BLOCKED"
+			var entry:=project("fraction:"+lot+":"+fraction,String(native["question"])+" ["+lot+"]",64 if i!=2 else 56,reasons[i],
+				"Native gate: "+String(native.get("explanation","Unavailable"))+" | No material identity or component qualification.",state)
+			entry["lot"]=lot
+			entry["question_id"]=id
+			result.append(entry)
+			break
+	return result
+
 # Native question gates distinguish a blocked existing experiment from an
 # instrument that has no executable implementation. Never invent a recipe.
 static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
@@ -271,6 +304,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		var next := research_project(record, record.get("questions", []))
 		if not next.is_empty():
 			result.append(next)
+		result.append_array(fraction_projects(record))
 	result.append_array(instrument_projects(s))
 	for entry in result:
 		var dependency := Dependencies.for_project(entry["id"],s)

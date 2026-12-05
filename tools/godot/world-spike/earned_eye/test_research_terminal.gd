@@ -1039,6 +1039,32 @@ func run() -> void:
 	check(t.research_run.disabled,"coupon measurement replay blocked")
 	var tested_coupon_save: String=eye.sim.save_json()
 	check(eye.sim.load_json(tested_coupon_save) and eye.sim.save_json()==tested_coupon_save,"coupon test receipt roundtrip")
+	t.refresh()
+	var coupon_record: Dictionary={}
+	for record in eye.sim.get_research_knowledge():
+		if record.get("lot")=="fracture-lot":
+			coupon_record=record
+			break
+	var paired: Dictionary=view.coupon_comparison(coupon_record,"coarse")
+	check(not paired.is_empty() and is_equal_approx(paired.get("ratio",0.0),float(coupon_record["coarse_coupon_resistance_ohm"])/float(coupon_record["coarse_resistance_ohm"])),"paired coupon ratio uses earned results")
+	check(view.coupon_comparison(coupon_record,"fine").is_empty(),"unmanufactured fine coupon cannot be compared")
+	var forged_pair: Dictionary=coupon_record.duplicate(true)
+	forged_pair["coarse_coupon_electrical_tick"]=int(forged_pair["coarse_compact_tick"])-1
+	check(view.coupon_comparison(forged_pair,"coarse").is_empty(),"premature comparison rejected")
+	forged_pair=coupon_record.duplicate(true)
+	forged_pair["coarse_coupon_resistance_ohm"]=0.0
+	check(view.coupon_comparison(forged_pair,"coarse").is_empty(),"zero contact resistance rejected")
+	check(t.research_journal.text.contains("after/before") and t.research_journal.text.contains("contact area and geometry"),"paired comparison states confounders")
+	var pending_fine: Dictionary={}
+	var pending_coarse: Dictionary={}
+	for entry in t.entries:
+		if entry["id"]=="fraction:fracture-lot:fine":
+			pending_fine=entry
+		if entry["id"]=="fraction:fracture-lot:coarse":
+			pending_coarse=entry
+	check(pending_fine.get("question_id")=="compact_fine" and pending_fine.get("why","").contains("Optional"),"remaining fine fraction offers optional next investigation")
+	check(pending_coarse.is_empty(),"completed coarse coupon not proposed again")
+	check(eye.sim.save_json()==tested_coupon_save,"analysis and engineering recommendations read-only")
 	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
 	t.refresh()
 	check(not hardware.parts["screen"].visible and not hardware.parts["screen"].has_meta("installed_lot"),"rollback removes screen and receipt metadata")

@@ -559,6 +559,43 @@ static func fraction_analysis_text(record: Dictionary) -> String:
 	lines.append("No chemical identity, bulk conductivity or intrinsic heat capacity established.")
 	return "\n".join(lines)
 
+# Before/after contact results are a paired experiment, not a bulk property.
+static func coupon_comparison(record: Dictionary,fraction: String) -> Dictionary:
+	if fraction not in ["fine","coarse"] or record.get("provenance")!="physical intake receipt":
+		return {}
+	var lot: String=String(record.get("lot",""))
+	var classified: Variant=record.get("fragment_screen_tick")
+	var powder_tick: Variant=record.get(fraction+"_electrical_tick")
+	var compact_tick: Variant=record.get(fraction+"_compact_tick")
+	var coupon_tick: Variant=record.get(fraction+"_coupon_electrical_tick")
+	if lot.is_empty() or not classified is int or not powder_tick is int or not compact_tick is int or not coupon_tick is int:
+		return {}
+	if classified<=0 or powder_tick<classified or compact_tick<powder_tick or coupon_tick<compact_tick or record.get(fraction+"_coupon_lot")!="campaign-coupon-"+fraction+":"+lot:
+		return {}
+	var before: Variant=record.get(fraction+"_resistance_ohm")
+	var after: Variant=record.get(fraction+"_coupon_resistance_ohm")
+	for value in [before,after]:
+		if not (value is float or value is int) or not is_finite(float(value)) or value<=0.0:
+			return {}
+	var ratio: float=float(after)/float(before)
+	if not is_finite(ratio) or ratio<=0.0:
+		return {}
+	return {"powder_ohm":float(before),"coupon_ohm":float(after),"ratio":ratio}
+
+static func coupon_comparison_text(record: Dictionary) -> String:
+	var lines: Array[String]=[]
+	for fraction in ["fine","coarse"]:
+		if not record.has(fraction+"_compact_tick"):
+			continue
+		var result:=coupon_comparison(record,fraction)
+		if result.is_empty():
+			lines.append(fraction.capitalize()+" coupon comparison: UNKNOWN until independently measured.")
+		else:
+			lines.append("%s: powder %.3f ohm -> coupon %.3f ohm | after/before %.6f"%[fraction.capitalize(),result["powder_ohm"],result["coupon_ohm"],result["ratio"]])
+	if not lines.is_empty():
+		lines.append("Paired contact screening only: packing, contact area and geometry can affect resistance. Do not infer purity, bulk conductivity, or component qualification.")
+	return "\n".join(lines)
+
 func present_fractions(record: Dictionary) -> void:
 	if not valid_fraction_receipt(record):
 		clear_view("Retained fraction evidence unavailable.")
