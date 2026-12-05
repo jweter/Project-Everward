@@ -402,6 +402,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if rec.get("provenance")=="physical intake receipt":
 			receipts[rec["lot"]]=rec
 	var expected: Dictionary={}
+	var expected_bodies: Dictionary={}
 	for source in terminal.recovery.SOURCES:
 		expected[source["lot"]]=true
 		var center: PackedFloat64Array=probe.get_body_center(source["id"])
@@ -409,6 +410,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if center.size()==3:
 			if not receipt.is_empty() or not bodies.has(source["id"]):
 				return false
+			expected_bodies[source["id"]]=true
 			var body: Dictionary=bodies[source["id"]]
 			if body.get("material_id")!=source["lot"]:
 				return false
@@ -430,11 +432,23 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			return false
 	for rock in CrashSite.ROCKS:
 		var center: PackedFloat64Array=probe.get_body_center(rock["id"])
-		if center.size()!=3:
+		if center.size()!=3 or not bodies.has(rock["id"]):
+			return false
+		# Visible geometry uses the authored radius, so a native save must
+		# not introduce a different collision sphere at the same center.
+		expected_bodies[rock["id"]]=true
+		var rock_body: Dictionary=bodies[rock["id"]]
+		if not checkpoint_scalar_matches(rock_body.get("radius_m"),float(rock["radius"])):
 			return false
 		for axis in range(3):
 			if not is_equal_approx(center[axis],float(rock["native"][axis])):
 				return false
+	# Every native collision body must have corresponding scene geometry.
+	if bodies.size()!=expected_bodies.size():
+		return false
+	for body_id in bodies:
+		if not expected_bodies.has(body_id):
+			return false
 	return true
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
