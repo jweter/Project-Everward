@@ -376,7 +376,27 @@ func capture_opening_checkpoint() -> String:
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
 
+static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
+	if not (value is float or value is int):
+		return false
+	return is_finite(float(value)) and absf(float(value)-expected)<=1e-12
+
 func checkpoint_world_matches(probe: Object) -> bool:
+	# Native load has already validated and canonicalized this save. The
+	# opening scene additionally requires its fixed authored source contract.
+	# A general native save can legitimately contain other masses or lots;
+	# those must not replace the opening's remaining acquisition targets.
+	var native_save: Variant=JSON.parse_string(probe.save_json())
+	if not native_save is Dictionary or not native_save.get("probes") is Array:
+		return false
+	var probes: Array=native_save["probes"]
+	if probes.size()!=1 or not probes[0] is Dictionary or not probes[0].get("static_bodies") is Array:
+		return false
+	var bodies: Dictionary={}
+	for body in probes[0]["static_bodies"]:
+		if not body is Dictionary or not body.get("body_id") is String or bodies.has(body["body_id"]):
+			return false
+		bodies[body["body_id"]]=body
 	var receipts: Dictionary={}
 	for rec in probe.get_research_knowledge():
 		if rec.get("provenance")=="physical intake receipt":
@@ -387,7 +407,18 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		var center: PackedFloat64Array=probe.get_body_center(source["id"])
 		var receipt: Dictionary=receipts.get(source["lot"],{})
 		if center.size()==3:
-			if not receipt.is_empty():
+			if not receipt.is_empty() or not bodies.has(source["id"]):
+				return false
+			var body: Dictionary=bodies[source["id"]]
+			if body.get("material_id")!=source["lot"]:
+				return false
+			# Godot's JSON reader may round a canonical native double by
+			# one ULP (e.g. 0.059999999999999998). Allow only a tiny
+			# serialization tolerance, not a physically different source.
+			if not checkpoint_scalar_matches(body.get("sample_mass_kg"),float(source["mass"])) or not checkpoint_scalar_matches(body.get("radius_m"),CrashSite.RADIUS):
+				return false
+			var velocity: Variant=body.get("velocity_mps")
+			if not velocity is Dictionary or velocity.get("x")!=0.0 or velocity.get("y")!=0.0 or velocity.get("z")!=0.0:
 				return false
 			for axis in range(3):
 				if not is_equal_approx(center[axis],float(source["position"][axis])):
