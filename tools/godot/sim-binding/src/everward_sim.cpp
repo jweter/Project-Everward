@@ -356,6 +356,13 @@ Array EverwardSim::get_research_knowledge() const {
             }
             d["collector_installed"]=r->solar_stages.size()==4;
             if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
+            if (r->xrf_calibration_tick) {
+                d["xrf_calibration_tick"]=*r->xrf_calibration_tick;
+                d["xrf_reference_kev"]=PackedFloat64Array();
+                PackedFloat64Array refs;
+                for (double e:everward::simulation::xrf_reference_kev) refs.push_back(e);
+                d["xrf_reference_kev"]=refs;
+            }
             if (r->fragment_screen_install_tick) {
                 d["fragment_screen_installed"]=true;
                 d["fragment_screen_install_tick"]=*r->fragment_screen_install_tick;
@@ -511,6 +518,17 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=stage.energy_j;
                 row["detail"]="Modeled response at 1000 W/m2 and 10 ohm load; dark reference zero.";
                 journal.emplace_back(stage.end_tick,row);
+            }
+            if (r->xrf_calibration_tick) {
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="XRF reference check";
+                row["outcome"]="synthetic energy-axis reference recorded";
+                row["tick"]=*r->xrf_calibration_tick;
+                row["mass_kg"]=0.0;
+                row["energy_j"]=everward::simulation::xrf_calibration_j;
+                row["detail"]="Nominal Fe 6.40 keV and Cu 8.05 keV; modeled reference check, not concentration calibration.";
+                journal.emplace_back(*r->xrf_calibration_tick,row);
             }
             if (r->xrf_install_tick) {
                 Dictionary row;
