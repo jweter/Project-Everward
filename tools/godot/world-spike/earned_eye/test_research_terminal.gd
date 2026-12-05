@@ -947,6 +947,14 @@ func run() -> void:
 			xrf_record=record
 			break
 	check(xrf_record.get("xrf_model_version")==2 and xrf_record["xrf_channels"][0]["element"]=="Ti","new scan earns six versioned channels")
+	check(t.method_reference.text.contains("source "+String(xrf_record["source_body_id"])) and t.method_reference.text.contains("Current matching-form inventory"),"XRF evidence identifies original physical source")
+	var wrong_scope: Dictionary=xrf_record.duplicate(true)
+	wrong_scope["delivery_tick"]=int(wrong_scope["xrf_scan_tick"])+1
+	check(t.xrf_spectrum.validated_channels(wrong_scope).is_empty(),"scan before delivery refused")
+	wrong_scope=xrf_record.duplicate(true)
+	wrong_scope["source_body_id"]=""
+	check(t.xrf_spectrum.validated_channels(wrong_scope).is_empty(),"missing physical source refused")
+	check(t.xrf_spectrum.scope_summary(xrf_record,0.0).contains("Historical scope only"),"historical scan cannot identify processed descendants")
 	var legacy_xrf: Dictionary=xrf_record.duplicate(true)
 	legacy_xrf["xrf_model_version"]=1
 	legacy_xrf["xrf_channels"]=[xrf_record["xrf_channels"][2],xrf_record["xrf_channels"][4],xrf_record["xrf_channels"][5]]

@@ -16,6 +16,9 @@ static func validated_channels(record: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var tick: Variant=record.get("xrf_scan_tick")
 	var data: Variant=record.get("xrf_channels")
+	var delivery: Variant=record.get("delivery_tick")
+	if String(record.get("lot","")).is_empty() or String(record.get("source_body_id","")).is_empty() or not delivery is int or delivery<0 or not tick is int or tick<delivery:
+		return result
 	var version: Variant=record.get("xrf_model_version")
 	if not version is int or version not in [1,2]:
 		return result
@@ -94,6 +97,22 @@ static func receipt_feedback(id: String,lot: String,records: Array) -> String:
 		if tick is int and tick>0:
 			return "Recorded: %s | %s | tick %d."%[labels[id],lot,tick]
 	return "Native command accepted; XRF receipt not yet visible. Do not infer completion."
+
+static func scope_summary(record: Dictionary,current_mass: Variant) -> String:
+	if validated_channels(record).is_empty():
+		return ""
+	var mass: Variant=record.get("collected_mass_kg")
+	if not (mass is int or mass is float) or not is_finite(float(mass)) or mass<=0.0:
+		return ""
+	var lines: Array[String]=["Specimen "+String(record["lot"])+" | source "+String(record["source_body_id"]),
+		"Acquired "+String(record["xrf_scan_scope"])+" | %.6f kg original | scan tick %d"%[mass,record["xrf_scan_tick"]]]
+	if not (current_mass is int or current_mass is float) or not is_finite(float(current_mass)) or current_mass<0.0:
+		lines.append("Current matching-form inventory: UNKNOWN.")
+	else:
+		lines.append("Current matching-form inventory: %.6f kg."%current_mass)
+		if not is_equal_approx(float(current_mass),float(mass)):
+			lines.append("Historical scope only; processed or missing material cannot inherit this spectrum.")
+	return "\n".join(lines)
 
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
