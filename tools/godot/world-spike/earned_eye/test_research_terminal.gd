@@ -981,9 +981,13 @@ func run() -> void:
 	check(t.xrf_spectrum.comparison_text(xrf_record,partial_xrf).contains("Ti: %d / UNKNOWN"%xrf_record["xrf_channels"][0]["counts"]),"legacy missing channel is unknown")
 	t.pick_comparison(t.comparison_options.find("terminal-lot")+1)
 	check(t.comparison_summary.text.contains("XRF diagnostic counts") and eye.sim.save_json()==paired_save,"actual comparison panel is read-only")
+	var catalog: String=t.module_text("Knowledge",t.latest_snapshot)
+	check(catalog.contains("EARNED XRF EVIDENCE | 2 specimen scans") and catalog.contains("fracture-lot | fragments | model v2") and catalog.contains("terminal-lot | intact | model v2"),"Knowledge indexes both earned specimens")
+	check(catalog.find("fracture-lot | fragments")<catalog.find("terminal-lot | intact") and eye.sim.save_json()==paired_save,"catalog deterministic and read-only")
 	check(eye.sim.load_json(xrf_ui_save),"restore first scan for independent regression")
 	t.refresh()
 	check(t.comparison_summary.text.contains("UNKNOWN until both specimens"),"rollback removes second spectrum")
+	check(t.module_text("Knowledge",t.latest_snapshot).contains("EARNED XRF EVIDENCE | 1 specimen scans"),"Knowledge catalog removes rolled back scan")
 	t.pick_comparison(0)
 	var invalid_xrf: Dictionary=xrf_record.duplicate(true)
 	invalid_xrf["xrf_channels"][0]["counts"]=-1
