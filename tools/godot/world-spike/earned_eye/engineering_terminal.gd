@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const Methods = preload("res://earned_eye/analytical_methods.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -24,6 +25,7 @@ var cell_lab: VBoxContainer
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
+var method_reference: Label
 var research_journal: Label
 var specimen_summary: Label
 var comparison_picker: OptionButton
@@ -239,6 +241,11 @@ func mount(eye: Node) -> void:
 	info_scroll.add_child(info_box)
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(research_info)
+	method_reference=Label.new()
+	method_reference.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(method_reference)
+	method_reference.hide()
 	specimen_summary=Label.new()
 	specimen_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(specimen_summary)
@@ -269,7 +276,6 @@ func mount(eye: Node) -> void:
 	specimen_view_button.disabled=true
 	specimen_view_button.pressed.connect(open_specimen_view)
 	sample_row.add_child(specimen_view_button)
-	info_box.add_child(research_info)
 	research_journal = Label.new()
 	research_journal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(research_journal)
@@ -595,12 +601,16 @@ func refresh_research() -> void:
 	if not research_available():
 		refresh_comparison([])
 		specimen_view_button.disabled=true
+		method_reference.text=""
+		method_reference.hide()
 		research_info.text = "Native research interface unavailable."
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
 		refresh_comparison([])
 		specimen_view_button.disabled=true
+		method_reference.text=""
+		method_reference.hide()
 		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
 	var selected := samples.find(research_lot)
@@ -644,6 +654,8 @@ func refresh_research() -> void:
 		question_picker.select(selected_question)
 		pick_question(selected_question)
 	else:
+		method_reference.text=""
+		method_reference.hide()
 		research_info.text = "No research questions for this sample."
 	var entries_text: Array[String] = ["SCIENTIFIC KNOWLEDGE | Acquisition and evidence"]
 	if host.sim.has_method("get_research_knowledge"):
@@ -972,6 +984,8 @@ func pick_question(index: int) -> void:
 		return
 	var q: Dictionary = research_rows[index]
 	research_id = q["id"]
+	method_reference.text=Methods.describe(research_id)
+	method_reference.visible=not method_reference.text.is_empty()
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
 	research_run.disabled = q["state"] != "ready"
 
@@ -1037,7 +1051,7 @@ func module_text(module: String, s: Dictionary) -> String:
 				number_text(integrity.get("thermal"), 100.0, "%"), "active" if s.get("eye_online", false) else "offline"]
 		"Knowledge":
 			return "KNOWLEDGE / OBSERVATION\n\nLocation: unidentified\nVisual observation: %s\nEnvironmental composition: unknown\nAtmosphere: unknown\nResource deposits: unverified\n\nAn optical feed is not chemical analysis or a mapped world. Recorded specimen evidence is available in Research; engineering recommendations use campaign receipts only." % [
-				"live feed available" if s.get("eye_online", false) else "not currently available"]
+				"live feed available" if s.get("eye_online", false) else "not currently available"] + "\n\n" + Methods.reference_text()
 	return ""
 
 func inspect_index(index: int) -> void:
@@ -1046,6 +1060,9 @@ func inspect_index(index: int) -> void:
 	var item := entries[index]
 	inspected_id = item["id"]
 	detail.text = "%s\n\n%s\n\nREASON\n%s\n\nPREREQUISITES\n%s\n\nSelection records intent only. No materials consumed and no hardware granted." % [item["title"],item["state"],item["why"],item["requirements"]]
+	var method_text: String=Methods.describe(String(item.get("question_id","")))
+	if not method_text.is_empty():
+		detail.text+="\n\n"+method_text
 	power_button.visible = inspected_id == "optics"
 	power_button.disabled = item["state"] != "POWER TEST AVAILABLE"
 	var dependency: Dictionary = item.get("dependencies",{})
