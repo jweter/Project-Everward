@@ -783,7 +783,7 @@ func refresh_specimen_summary() -> void:
 	specimen_summary.text="\n".join(lines)
 	var view_receipt:=specimen_receipt(research_lot)
 	specimen_view_button.disabled=view_receipt.is_empty()
-	specimen_view_button.text="Examine retained fractions" if view_receipt.has("fragment_screen_tick") else "Examine recorded optical proxy"
+	specimen_view_button.text=("Examine retained fractions and coupons" if view_receipt.has("fine_compact_tick") or view_receipt.has("coarse_compact_tick") else "Examine retained fractions") if view_receipt.has("fragment_screen_tick") else "Examine recorded optical proxy"
 	refresh_comparison(host.sim.get_research_knowledge() if host.sim.has_method("get_research_knowledge") else [])
 
 # Comparison is evidence-only. No material identity or relative ranking is inferred.
@@ -932,6 +932,8 @@ func specimen_receipt(lot: String) -> Dictionary:
 		if row.has("fragment_screen_tick"):
 			receipt["fine_remaining_kg"]=host.sim.get_inventory_kg("campaign-sieve-fine:"+lot)
 			receipt["coarse_remaining_kg"]=host.sim.get_inventory_kg("campaign-sieve-coarse:"+lot)
+			for fraction in ["fine","coarse"]:
+				receipt[fraction+"_coupon_remaining_kg"]=host.sim.get_inventory_kg("campaign-coupon-"+fraction+":"+lot)
 			return receipt if ProcessObservation.valid_fraction_receipt(receipt) else {}
 		receipt["remaining_kg"]=host.sim.get_inventory_kg(lot)
 		if receipt["remaining_kg"]>0 and ProcessObservation.optical_diameter(row)>0.0:

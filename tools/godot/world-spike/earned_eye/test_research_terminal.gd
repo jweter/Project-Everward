@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+5,"all thirteen fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+6,"all fourteen fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -1028,7 +1028,7 @@ func run() -> void:
 	var coupon_save: String=eye.sim.save_json()
 	check(eye.sim.load_json(coupon_save) and eye.sim.save_json()==coupon_save,"coupon receipt persists")
 	t.refresh()
-	check(t.specimen_view_button.disabled,"live two-fraction view withheld after processing")
+	check(not t.specimen_view_button.disabled and t.specimen_view_button.text.contains("coupons"),"processed descendants remain inspectable")
 	check(find_question(t,"fine_coupon_electrical")==-1,"unmanufactured fine coupon has no question")
 	t.pick_question(find_question(t,"coarse_coupon_electrical"))
 	check(not t.research_run.disabled,"manufactured coupon has independent contact test")
@@ -1065,6 +1065,48 @@ func run() -> void:
 	check(pending_fine.get("question_id")=="compact_fine" and pending_fine.get("why","").contains("Optional"),"remaining fine fraction offers optional next investigation")
 	check(pending_coarse.is_empty(),"completed coarse coupon not proposed again")
 	check(eye.sim.save_json()==tested_coupon_save,"analysis and engineering recommendations read-only")
+	t.specimen_view_button.pressed.emit()
+	check(view.fraction_bars[0].visible and not view.coupon_plates[0].visible and not view.fraction_bars[1].visible and view.coupon_plates[1].visible,"mixed inventory shows loose fine and coupon coarse")
+	check(view.status.text.contains("historical") and view.status.text.contains("after/before") and view.status.text.contains("not measured dimensions"),"processed view preserves history and limitations")
+	var invalid_coupon_view: Dictionary=view.display_state.duplicate(true)
+	invalid_coupon_view["coarse_coupon_remaining_kg"]=0.0
+	view.present(true,true,{}, {},invalid_coupon_view)
+	check(not view.screen.visible,"missing banked coupon refuses reconstruction")
+	t.refresh_process_view()
+	check(view.screen.visible and eye.sim.save_json()==tested_coupon_save,"processed view read-only")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var coupon_frame:=root.get_texture().get_image()
+		check(coupon_frame!=null and not coupon_frame.is_empty(),"coupon actual viewport")
+		if coupon_frame!=null and not coupon_frame.is_empty():
+			var file: String="13_coupon_comparison.png"
+			var saved: bool=coupon_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"coupon PNG")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==tested_coupon_save,"coupon capture read-only")
+	var wrong_coupon: Dictionary=view.display_state.duplicate(true)
+	wrong_coupon["coarse_coupon_lot"]="campaign-coupon-coarse:other-lot"
+	check(not view.valid_fraction_receipt(wrong_coupon),"foreign coupon identity refused")
+	var double_count: Dictionary=view.display_state.duplicate(true)
+	double_count["coarse_remaining_kg"]=coarse
+	check(not view.valid_fraction_receipt(double_count),"coupon and original cannot both be counted")
+	view.present(true,false,{}, {},view.display_state)
+	check(not view.screen.visible and view.display_state.is_empty(),"optical gate clears processed inventory view")
+	t.show_module("Research")
+	t.pick_question(find_question(t,"compact_fine"))
+	check(not t.research_run.disabled,"fine compaction remains available after coarse measurement")
+	t.research_run.pressed.emit()
+	var both_coupons_save: String=eye.sim.save_json()
+	t.specimen_view_button.pressed.emit()
+	check(view.coupon_plates[0].visible and view.coupon_plates[1].visible and not view.fraction_bars[0].visible and not view.fraction_bars[1].visible,"both coupons show independently")
+	check(view.status.text.contains("Fine coupon comparison: UNKNOWN") and eye.sim.save_json()==both_coupons_save,"untested fine coupon remains unknown")
+	check(eye.sim.load_json(tested_coupon_save),"restore mixed inventory")
+	t.refresh_process_view()
+	check(view.fraction_bars[0].visible and not view.coupon_plates[0].visible and view.coupon_plates[1].visible,"rollback resets displayed material form")
+	t.show_module("Research")
 	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
 	t.refresh()
 	check(not hardware.parts["screen"].visible and not hardware.parts["screen"].has_meta("installed_lot"),"rollback removes screen and receipt metadata")

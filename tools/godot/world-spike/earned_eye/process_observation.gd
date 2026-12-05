@@ -26,6 +26,7 @@ var specimen_rig: Node3D
 var specimen_sphere: MeshInstance3D
 var fraction_bins: Node3D
 var fraction_bars: Array[MeshInstance3D]=[]
+var coupon_plates: Array[MeshInstance3D]=[]
 var diameter_gauge: Node3D
 var volume_gauge: Node3D
 var cell_layers: Node3D
@@ -154,6 +155,8 @@ func _build_fixture() -> void:
 			box(fraction_bins,Vector3(x,0.30,0.51*side),Vector3(1.04,0.6,0.08),steel)
 		var color:=Color(0.20,0.76,0.78) if i==0 else Color(0.72,0.53,0.30)
 		fraction_bars.append(box(fraction_bins,Vector3(x,0.30,0),Vector3(0.97,0.48,0.92),material(color,0.0,0.85)))
+		coupon_plates.append(box(fraction_bins,Vector3(x,0.14,0),Vector3(0.82,0.16,0.70),material(color,0.35,0.5)))
+		coupon_plates[i].hide()
 	fraction_bins.hide()
 	# Dimension markers are a schematic overlay on the normalized proxy.
 	var gauge_mat:=material(Color(0.20,0.76,0.78),0.0,0.6)
@@ -515,12 +518,33 @@ static func valid_fraction_receipt(record: Dictionary) -> bool:
 	var tick: Variant=record.get("fragment_screen_tick")
 	if not tick is int or tick<=0:
 		return false
-	for key in ["fragment_screen_feed_kg","fragment_fine_kg","fragment_coarse_kg","fine_remaining_kg","coarse_remaining_kg"]:
+	for key in ["fragment_screen_feed_kg","fragment_fine_kg","fragment_coarse_kg"]:
 		var n: Variant=record.get(key)
 		if not (n is float or n is int) or not is_finite(float(n)) or n<=0:
 			return false
 	var lot: String=record["lot"]
-	return record.get("fragment_fine_lot")=="campaign-sieve-fine:"+lot and record.get("fragment_coarse_lot")=="campaign-sieve-coarse:"+lot and is_equal_approx(float(record["fragment_fine_kg"])+float(record["fragment_coarse_kg"]),float(record["fragment_screen_feed_kg"])) and is_equal_approx(float(record["fine_remaining_kg"]),float(record["fragment_fine_kg"])) and is_equal_approx(float(record["coarse_remaining_kg"]),float(record["fragment_coarse_kg"]))
+	if not is_equal_approx(float(record["fragment_fine_kg"])+float(record["fragment_coarse_kg"]),float(record["fragment_screen_feed_kg"])):
+		return false
+	for fraction in ["fine","coarse"]:
+		if record.get("fragment_"+fraction+"_lot")!="campaign-sieve-"+fraction+":"+lot:
+			return false
+		var remaining: Variant=record.get(fraction+"_remaining_kg")
+		var coupon: Variant=record.get(fraction+"_coupon_remaining_kg",0.0)
+		var mass: float=record["fragment_"+fraction+"_kg"]
+		for value in [remaining,coupon]:
+			if not (value is float or value is int) or not is_finite(float(value)) or value<0.0:
+				return false
+		if record.has(fraction+"_compact_tick"):
+			var compact: Variant=record[fraction+"_compact_tick"]
+			var electrical: Variant=record.get(fraction+"_electrical_tick")
+			var thermal: Variant=record.get(fraction+"_thermal_tick")
+			if not compact is int or not electrical is int or not thermal is int or electrical<tick or thermal<tick or compact<electrical or compact<thermal:
+				return false
+			if record.get(fraction+"_coupon_lot")!="campaign-coupon-"+fraction+":"+lot or remaining!=0.0 or not is_equal_approx(float(coupon),mass):
+				return false
+		elif coupon!=0.0 or not is_equal_approx(float(remaining),mass):
+			return false
+	return true
 
 # Derived quantities use measured mass and independently earned receipts only.
 static func fraction_analysis(record: Dictionary) -> Dictionary:
@@ -612,18 +636,29 @@ func present_fractions(record: Dictionary) -> void:
 	for i in range(2):
 		var mass: float=record["fragment_fine_kg"] if i==0 else record["fragment_coarse_kg"]
 		var ratio: float=mass/feed_mass
+		var fraction: String="fine" if i==0 else "coarse"
+		var compacted: bool=record.has(fraction+"_compact_tick")
+		fraction_bars[i].visible=not compacted
+		coupon_plates[i].visible=compacted
 		fraction_bars[i].scale.y=ratio
 		fraction_bars[i].position.y=0.06+0.24*ratio
+	var fine_form: String="coupon" if record.has("fine_compact_tick") else "loose"
+	var coarse_form: String="coupon" if record.has("coarse_compact_tick") else "loose"
 	set_compact_layout(true)
-	compact_header.text="%s | %.1f g fine / %.1f g coarse | Scroll below for measurements."%[record["lot"],1000.0*record["fragment_fine_kg"],1000.0*record["fragment_coarse_kg"]]
+	compact_header.text="%s | %.1f g fine (%s) / %.1f g coarse (%s)"%[record["lot"],1000.0*record["fragment_fine_kg"],fine_form,1000.0*record["fragment_coarse_kg"],coarse_form]
 	begin_inspection("fractions:"+String(record["lot"]))
-	status.text="%s | RECORDED CLASSIFICATION\nFeed %.6f kg | Fine (cyan) %.6f kg / %.1f%% | Coarse (amber) %.6f kg / %.1f%%\nBars represent mass share only. Particle diameters, density and chemistry remain UNKNOWN."%[record["lot"],feed_mass,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
+	status.text="%s | CURRENT DESCENDANT INVENTORY\nFeed %.6f kg | Fine (cyan, %s) %.6f kg / %.1f%% | Coarse (amber, %s) %.6f kg / %.1f%%\nLoose bars encode mass share only; plates are schematic coupon proxies, not measured dimensions. Particle diameters, density and chemistry remain UNKNOWN."%[record["lot"],feed_mass,fine_form,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,coarse_form,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
 	for fraction in ["fine","coarse"]:
 		var value: Variant=record.get(fraction+"_resistance_ohm")
 		status.text+="\n%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"]
 		var rise: Variant=record.get(fraction+"_rise_k")
 		status.text+="\n%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"]
+		if record.has(fraction+"_compact_tick"):
+			status.text+="\n%s loose-fraction results above are historical; coupon thermal, mechanical and chemical properties UNKNOWN."%fraction.capitalize()
 	status.text+="\n"+fraction_analysis_text(record)
+	var paired_text:=coupon_comparison_text(record)
+	if not paired_text.is_empty():
+		status.text+="\n"+paired_text
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
