@@ -341,6 +341,7 @@ func verify_recharge_batch() -> bool:
 	check(candidate.sim.get_tick()-near_full_tick<=600020000,"full reserve stops remaining cycles")
 	panel.refresh()
 	check(panel.recharge_button.disabled and panel.recharge_batch_button.disabled,"full reserve disables waits")
+	check(panel.recharge_blocker()=="Battery reserve is full.","full battery explanation")
 	var full: String=candidate.sim.save_json()
 	panel.recharge_batch_button.pressed.emit()
 	check(candidate.sim.save_json()==full,"full reserve request no-op")
@@ -471,6 +472,7 @@ func run() -> void:
 	r.recharge_button.pressed.emit()
 	r.recharge_batch_button.pressed.emit()
 	check(r.recharge_button.disabled and r.recharge_batch_button.disabled and eye.sim.get_tick()==powered_tick,"powered waits refused")
+	check(r.recharge_blocker().contains("Isolate powered circuits"),"powered wait explains recovery action")
 	var lot:="awakening-lot-02"
 	if not check(select_lot(lot),"select physically acquired second lot"):
 		finish()
