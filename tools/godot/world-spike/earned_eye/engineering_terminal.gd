@@ -1092,7 +1092,7 @@ func module_text(module: String, s: Dictionary) -> String:
 				number_text(integrity.get("thermal"), 100.0, "%"), "active" if s.get("eye_online", false) else "offline"]
 		"Knowledge":
 			return "KNOWLEDGE / OBSERVATION\n\nLocation: unidentified\nVisual observation: %s\nEnvironmental composition: unknown\nAtmosphere: unknown\nResource deposits: unverified\n\nAn optical feed is not chemical analysis or a mapped world. Recorded specimen evidence is available in Research; engineering recommendations use campaign receipts only." % [
-				"live feed available" if s.get("eye_online", false) else "not currently available"] + "\n\n" + Methods.reference_text()
+				"live feed available" if s.get("eye_online", false) else "not currently available"] + "\n\n" + XrfSpectrum.catalog_text(s.get("campaign_research",[])) + "\n\n" + Methods.reference_text()
 	return ""
 
 func inspect_index(index: int) -> void:

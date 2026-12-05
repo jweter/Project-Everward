@@ -114,6 +114,22 @@ static func scope_summary(record: Dictionary,current_mass: Variant) -> String:
 			lines.append("Historical scope only; processed or missing material cannot inherit this spectrum.")
 	return "\n".join(lines)
 
+static func catalog_text(records: Array) -> String:
+	var entries: Array[String]=[]
+	for record in records:
+		var measured:=validated_channels(record)
+		if measured.is_empty():
+			continue
+		entries.append("%s | %s | model v%d | %d channels | tick %d"%[record["lot"],record["xrf_scan_scope"],record["xrf_model_version"],measured.size(),record["xrf_scan_tick"]])
+	entries.sort()
+	var lines: Array[String]=["EARNED XRF EVIDENCE | %d specimen scans"%entries.size()]
+	if entries.is_empty():
+		lines.append("No verified specimen spectra recorded.")
+	else:
+		lines.append_array(entries)
+		lines.append("Select a specimen in Research to inspect its recorded channel counts. No concentration or chemical identity inferred.")
+	return "\n".join(lines)
+
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
 	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""
