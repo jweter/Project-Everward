@@ -166,7 +166,9 @@ func milestone(next: String) -> void:
 	stage_name=next
 func wait_cycle(count: int=1) -> bool:
 	var start: int=eye.sim.get_tick()
-	if count==4:
+	if count==16:
+		r.recharge_target_button.pressed.emit()
+	elif count==4:
 		r.recharge_batch_button.pressed.emit()
 	else:
 		r.recharge_button.pressed.emit()
@@ -194,6 +196,7 @@ func finish() -> void:
 		var total: int=eye.sim.get_tick()
 		var non_wait: int=total-recharge_ticks
 		check(non_wait>=0 and recharge_ticks>0 and stage_ticks.size()==4,"complete pacing ledger")
+		check(recharge_clicks<recharge_cycles,"target waits reduce repeated player actions")
 		print("OPENING_PACING ",JSON.stringify({"total_ticks":total,"recharge_ticks":recharge_ticks,"non_wait_ticks":non_wait,"recharge_clicks":recharge_clicks,"recharge_cycles":recharge_cycles,"milestones":stage_ticks}))
 	if battery_evidence!=null:
 		check(battery_frames.size()==9,"four paired battery checkpoints and metrology captured")
@@ -832,12 +835,13 @@ func recharge() -> bool:
 	t.show_module("Power")
 	t.sleep_button.pressed.emit()
 	t.show_module("Recovery")
+	r.select_recharge_target(2)
 	for i in range(17):
 		if eye.sim.get_stored_energy_j()>=110000:
 			break
 		if not check(not r.recharge_button.disabled,"idle recharge available"):
 			return false
-		if not wait_cycle():
+		if not wait_cycle(16 if r.can_wait_to_target() else 1):
 			return check(false,"native recharge refused")
 	if not check(eye.sim.get_stored_energy_j()>=110000,"earned sufficient processing reserve"):
 		return false
