@@ -381,6 +381,11 @@ Array EverwardSim::get_research_knowledge() const {
                     d[i==0?"fine_compact_tick":"coarse_compact_tick"]=*r->fraction_compact_tick[i];
                     d[i==0?"fine_coupon_lot":"coarse_coupon_lot"]=String(everward::simulation::fraction_coupon_lot(k.lot_id,i==1).c_str());
                 }
+                for (std::size_t i=0;i<2;++i) if (r->coupon_electrical[i]) {
+                    const auto& m=*r->coupon_electrical[i];
+                    d[i==0?"fine_coupon_electrical_tick":"coarse_coupon_electrical_tick"]=m.tick;
+                    d[i==0?"fine_coupon_resistance_ohm":"coarse_coupon_resistance_ohm"]=m.resistance_ohm;
+                }
             }
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
@@ -563,6 +568,18 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=everward::simulation::fraction_compact_energy_j;
                 row["detail"]="Modeled compaction; mass retained, coupon properties unknown.";
                 journal.emplace_back(*r->fraction_compact_tick[i],row);
+            }
+            for (std::size_t i=0;i<2;++i) if (r->coupon_electrical[i]) {
+                const auto& f=*r->coupon_electrical[i];
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=i==0?"fine coupon electrical":"coarse coupon electrical";
+                row["outcome"]="coupon contact resistance recorded";
+                row["tick"]=f.tick;
+                row["mass_kg"]=i==0?r->fragment_screen->fine_kg:r->fragment_screen->feed_kg-r->fragment_screen->fine_kg;
+                row["energy_j"]=everward::simulation::coupon_electrical_energy_j;
+                row["detail"]=String("1 V modeled coupon screening: ")+String::num(f.resistance_ohm,3)+" ohm; bulk conductivity and chemistry unknown.";
+                journal.emplace_back(f.tick,row);
             }
             for (bool install:{true,false}) {
                 const auto& stage=install?r->metrology_install:r->metrology_measure;
