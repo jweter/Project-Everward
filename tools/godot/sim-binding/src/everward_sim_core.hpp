@@ -1231,6 +1231,22 @@ public:
         if (it->second.xrf_calibration_tick) return "Reference check already recorded";
         return xrf_idle_blocker(xrf_calibration_j);
     }
+    [[nodiscard]] std::string xrf_scan_blocker(const std::string& lot) const {
+        if (!xrf_calibrated()) return "Complete installed XRF reference check first";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.xrf_scan_tick) return "XRF spectrum already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version || (r.phase_evidence && r.phase_evidence->melted) || r.cast_evidence || r.refinement_evidence || r.fragment_screen)
+            return "Unprocessed physical specimen or complete original fragments required";
+        const bool fragmented=!r.crush_trials.empty() && r.crush_trials.back().fractured;
+        if (inventory_kg(fragmented?campaign_fragment_lot(lot):lot)!=r.collected_mass_kg)
+            return "Complete original specimen mass required";
+        const auto& a=rig_.arm(ManipulatorArmId::Port);
+        if (!a.is_deployed || a.is_deploying || a.is_stowing || !a.tool_attached)
+            return "Deployed port tool required";
+        return xrf_idle_blocker(xrf_scan_j);
+    }
     [[nodiscard]] bool fragment_screen_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.fragment_screen_install_tick) return true;
         return false;
@@ -1712,6 +1728,12 @@ public:
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
             }
+            if (xrf_installed()) {
+                const auto scan_reason=xrf_scan_blocker(lot);
+                questions.push_back({"scan_xrf","Acquire XRF elemental screening spectrum",
+                    r.xrf_scan_tick?ResearchQuestionState::Investigated:scan_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.xrf_scan_tick?"Recorded three-channel qualitative spectrum":scan_reason.empty()?"150 J; modeled Fe/Cu/Zn channels, not concentration or compound identity.":scan_reason,std::nullopt});
+            }
             if (r.link_stages.size()==3) {
                 const auto xrf_reason=xrf_install_blocker(lot);
                 questions.push_back({"install_xrf","Install XRF (X-ray fluorescence spectroscopy) prototype",
@@ -1858,6 +1880,17 @@ public:
                 staged.consume_stored_energy_j(fraction_electrical_energy_j);
                 runtime_=std::move(staged);
                 r.fraction_electrical[coarse?1:0]=SpecimenProvenance::FractionElectricalEvidence{runtime_.tick(),resistance};
+                return {true,{},std::nullopt};
+            }
+            if (id=="scan_xrf") {
+                const auto reason=xrf_scan_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(xrf_scan_j);
+                runtime_=std::move(staged);
+                r.xrf_scan_tick=runtime_.tick();
+                r.xrf_scan_fragments=!r.crush_trials.empty() && r.crush_trials.back().fractured;
                 return {true,{},std::nullopt};
             }
             if (id=="calibrate_xrf") {
