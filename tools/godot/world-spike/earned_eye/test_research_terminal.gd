@@ -876,10 +876,13 @@ func run() -> void:
 			break
 	t.pick_question(find_question(t,"calibrate_xrf"))
 	check(not t.research_run.disabled,"reference check ready")
+	check(not t.entries.any(func(item): return String(item["id"]).begins_with("xrf:scan:")),"no screening recommendations before reference")
 	check(t.method_reference.text.contains("Reference check required") and not t.xrf_spectrum.visible,"unverified reference is clearly distinguished from installed housing")
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-600.0 and t.research_journal.text.contains("synthetic reference"),"reference check recorded")
 	check(instrument_project(t,"xrf").get("state")=="PROTOTYPE REFERENCE CHECKED","reference check advances planner")
+	check(t.entries.any(func(item): return item["id"]=="xrf:scan:fracture-lot" and item["question_id"]=="scan_xrf" and item["state"]=="EXPERIMENT AVAILABLE"),"earned reference enables retained-fragment screening project")
+	check(not t.entries.any(func(item): return item["id"]=="xrf:scan:cast-source"),"consumed conductor not proposed for screening")
 	check(arm_visual.xrf_receipt.get("reference_checked",false),"hardware reference status tracks receipt")
 	check(t.method_reference.text.contains("Synthetic energy-axis reference: Fe 6.40 keV | Cu 8.05 keV") and t.method_reference.text.contains("Not concentration calibration"),"reference panel exposes earned reference and limitation")
 	var reference_record: Dictionary={}
@@ -923,6 +926,7 @@ func run() -> void:
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-750.0 and eye.sim.get_storage_used_kg()==xrf_mass,"scan energy debited, mass conserved")
 	check(t.research_run.disabled and t.xrf_spectrum.visible and t.xrf_spectrum.channels.size()==6,"recorded channels visible, replay disabled")
+	check(not t.entries.any(func(item): return item["id"]=="xrf:scan:fracture-lot"),"completed scan removed from engineering queue")
 	check(t.research_journal.text.contains("No concentrations or compound identity") and t.research_journal.text.contains("6.40 keV"),"method and limitations shown")
 	var xrf_ui_save: String=eye.sim.save_json()
 	check(eye.sim.load_json(xrf_ui_save) and eye.sim.save_json()==xrf_ui_save,"XRF evidence survives exact save roundtrip")
