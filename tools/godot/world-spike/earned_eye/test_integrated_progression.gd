@@ -366,6 +366,20 @@ func verify_recharge_batch() -> bool:
 		corrupt=envelope.duplicate(true)
 		corrupt["native"]=canonical
 		check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"scene refuses altered "+mutation_label+" without mutation")
+	# Native saves may legitimately contain additional bodies in other scenes,
+	# but this authored opening cannot render or safely accept them.
+	var extra: Dictionary=JSON.parse_string(start)
+	var unexpected: Dictionary=extra["probes"][0]["static_bodies"][0].duplicate(true)
+	unexpected["body_id"]="unexpected-checkpoint-obstacle"
+	unexpected["radius_m"]=1.0
+	extra["probes"][0]["static_bodies"].append(unexpected)
+	var extra_probe: Object=ClassDB.instantiate("EverwardSim")
+	if not check(extra_probe!=null and extra_probe.load_json(JSON.stringify(extra,"",false,true)),"native accepts additional collision body"):
+		candidate.queue_free()
+		return false
+	corrupt=envelope.duplicate(true)
+	corrupt["native"]=extra_probe.save_json()
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"scene refuses unexpected collision body without mutation")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
