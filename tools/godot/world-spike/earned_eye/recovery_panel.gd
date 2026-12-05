@@ -44,6 +44,9 @@ var research_button: Button
 var recharge_button: Button
 var recharge_batch_button: Button
 var recharge_target_button: Button
+var recharge_target_picker: OptionButton
+var recharge_target_fraction: float=0.90
+const RECHARGE_TARGETS: Array[float]=[0.50,0.75,0.90,1.0]
 const RECHARGE_CYCLE_TICKS:=600000000
 const RECHARGE_TARGET_LIMIT:=16
 var tool_button: Button
@@ -92,7 +95,13 @@ func mount(eye: Node) -> void:
 	recharge_batch_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_batch_button)
 	recharge_target_button=Button.new()
-	recharge_target_button.text="Recharge toward 90% reserve"
+	recharge_target_button.text="Recharge toward selected reserve"
+	recharge_target_picker=OptionButton.new()
+	for fraction in RECHARGE_TARGETS:
+		recharge_target_picker.add_item("%.0f%% reserve"%(fraction*100.0))
+	recharge_target_picker.select(2)
+	recharge_target_picker.item_selected.connect(select_recharge_target)
+	commands.add_child(recharge_target_picker)
 	recharge_target_button.pressed.connect(wait_to_target)
 	recharge_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_target_button)
@@ -155,8 +164,15 @@ func can_wait_for_recharge() -> bool:
 			return false
 	return true
 
+func select_recharge_target(index: int) -> void:
+	if index<0 or index>=RECHARGE_TARGETS.size():
+		return
+	recharge_target_fraction=RECHARGE_TARGETS[index]
+	recharge_target_picker.select(index)
+	refresh()
+
 func can_wait_to_target() -> bool:
-	return can_wait_for_recharge() and host.sim.get_stored_energy_j()<0.90*host.sim.get_energy_capacity_j()
+	return can_wait_for_recharge() and host.sim.get_stored_energy_j()<recharge_target_fraction*host.sim.get_energy_capacity_j()
 
 func wait_to_target() -> void:
 	if not can_wait_to_target() or host.sim.save_json().is_empty():
@@ -204,6 +220,7 @@ func refresh() -> void:
 	recharge_button.disabled=not can_wait_for_recharge()
 	recharge_batch_button.disabled=recharge_button.disabled
 	recharge_target_button.disabled=not can_wait_to_target()
+	recharge_target_button.text="Recharge toward %.0f%% reserve"%(100.0*recharge_target_fraction)
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:

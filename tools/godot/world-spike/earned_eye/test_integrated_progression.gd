@@ -313,6 +313,16 @@ func verify_recharge_batch() -> bool:
 		panel.recharge_button.pressed.emit()
 	check(candidate.sim.save_json()==target_save,"target wait identical to individual cycles")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
+	var selection_before: String=candidate.sim.save_json()
+	panel.select_recharge_target(0)
+	check(panel.recharge_target_fraction==0.50 and candidate.sim.save_json()==selection_before,"choose reserve without advancing time")
+	panel.select_recharge_target(-1)
+	panel.select_recharge_target(99)
+	check(panel.recharge_target_fraction==0.50,"invalid reserve goal refused")
+	panel.recharge_target_button.pressed.emit()
+	check(candidate.sim.get_stored_energy_j()>=0.50*candidate.sim.get_energy_capacity_j(),"selected reserve reached")
+	check(candidate.sim.load_json(batch),"restore after alternate target")
+	panel.select_recharge_target(2)
 	var invalid_before: String=candidate.sim.save_json()
 	panel.wait_for_recharge(99)
 	check(candidate.sim.save_json()==invalid_before,"unbounded wait refused")
@@ -345,6 +355,14 @@ func surface_y(node: MeshInstance3D, x: float, z: float) -> float:
 	return highest
 
 func run() -> void:
+	if "--recharge-only" in OS.get_cmdline_user_args():
+		var ok:=verify_recharge_batch()
+		if ok:
+			print("INTEGRATED_PROGRESSION_PASS checks=",checks)
+		else:
+			printerr("PROGRESSION_FAIL recharge-only")
+		quit(0 if ok else 1)
+		return
 	if not setup_battery_capture():
 		quit(2)
 		return
