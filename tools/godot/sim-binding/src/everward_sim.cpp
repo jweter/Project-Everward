@@ -359,14 +359,20 @@ Array EverwardSim::get_research_knowledge() const {
                 d["xrf_scan_tick"]=*r->xrf_scan_tick;
                 d["xrf_scan_scope"]=r->xrf_scan_fragments?"fragments":"intact";
                 Array channels;
-                const auto counts=everward::simulation::xrf_counts_v1(r->source_body_id);
-                for (std::size_t i=0;i<counts.size();++i) {
-                    Dictionary peak;
-                    peak["element"]=everward::simulation::xrf_line_element[i];
-                    peak["energy_kev"]=everward::simulation::xrf_line_kev[i];
-                    peak["counts"]=counts[i];
-                    channels.append(peak);
-                }
+                d["xrf_model_version"]=r->xrf_scan_model_version;
+                const auto append_channels=[&](const auto& counts,const auto& elements,const auto& energies) {
+                    for (std::size_t i=0;i<counts.size();++i) {
+                        Dictionary peak;
+                        peak["element"]=elements[i];
+                        peak["energy_kev"]=energies[i];
+                        peak["counts"]=counts[i];
+                        channels.append(peak);
+                    }
+                };
+                if (r->xrf_scan_model_version==2)
+                    append_channels(everward::simulation::xrf_counts_v2(r->source_body_id),everward::simulation::xrf_line_element_v2,everward::simulation::xrf_line_kev_v2);
+                else
+                    append_channels(everward::simulation::xrf_counts_v1(r->source_body_id),everward::simulation::xrf_line_element,everward::simulation::xrf_line_kev);
                 d["xrf_channels"]=channels;
             }
             if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
@@ -537,11 +543,11 @@ Array EverwardSim::get_research_observations() const {
                 Dictionary row;
                 row["lot"]=String(k.lot_id.c_str());
                 row["test"]="XRF (X-ray fluorescence spectroscopy)";
-                row["outcome"]="qualitative three-channel spectrum recorded";
+                row["outcome"]=r->xrf_scan_model_version==2?"qualitative six-channel spectrum recorded":"qualitative three-channel spectrum recorded";
                 row["tick"]=*r->xrf_scan_tick;
                 row["mass_kg"]=r->collected_mass_kg;
                 row["energy_j"]=everward::simulation::xrf_scan_j;
-                row["detail"]="Fictional Fe/Cu/Zn diagnostic counts; concentrations and unmodeled elements unknown.";
+                row["detail"]=r->xrf_scan_model_version==2?"Fictional Ti/Mn/Fe/Ni/Cu/Zn diagnostic counts; concentrations and unmodeled elements unknown.":"Fictional Fe/Cu/Zn diagnostic counts; concentrations and unmodeled elements unknown.";
                 journal.emplace_back(*r->xrf_scan_tick,row);
             }
             if (r->xrf_calibration_tick) {

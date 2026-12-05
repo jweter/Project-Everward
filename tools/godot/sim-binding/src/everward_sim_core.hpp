@@ -1732,7 +1732,7 @@ public:
                 const auto scan_reason=xrf_scan_blocker(lot);
                 questions.push_back({"scan_xrf","Acquire XRF elemental screening spectrum",
                     r.xrf_scan_tick?ResearchQuestionState::Investigated:scan_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
-                    std::nullopt,r.xrf_scan_tick?"Recorded three-channel qualitative spectrum":scan_reason.empty()?"150 J; modeled Fe/Cu/Zn channels, not concentration or compound identity.":scan_reason,std::nullopt});
+                    std::nullopt,r.xrf_scan_tick?"Recorded qualitative spectrum (versioned channels)":scan_reason.empty()?"150 J; six modeled Ti/Mn/Fe/Ni/Cu/Zn channels, not concentration or compound identity.":scan_reason,std::nullopt});
             }
             if (r.link_stages.size()==3) {
                 const auto xrf_reason=xrf_install_blocker(lot);
@@ -1890,6 +1890,7 @@ public:
                 staged.consume_stored_energy_j(xrf_scan_j);
                 runtime_=std::move(staged);
                 r.xrf_scan_tick=runtime_.tick();
+                r.xrf_scan_model_version=2;
                 r.xrf_scan_fragments=!r.crush_trials.empty() && r.crush_trials.back().fractured;
                 return {true,{},std::nullopt};
             }

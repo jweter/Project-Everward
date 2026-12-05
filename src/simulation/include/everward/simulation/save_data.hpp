@@ -127,6 +127,7 @@ struct SpecimenProvenance {
     std::optional<std::int64_t> fragment_screen_install_tick;
     std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
     bool xrf_scan_fragments{};
+    int xrf_scan_model_version{1};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
     std::optional<FragmentScreenEvidence> fragment_screen;
     struct FractionElectricalEvidence { std::int64_t tick{}; double resistance_ohm{}; };
@@ -179,6 +180,18 @@ inline std::array<int,3> xrf_counts_v1(const std::string& source) {
     std::array<int,3> counts{};
     for (std::size_t i=0;i<counts.size();++i) {
         const auto h=link_hash(std::string("xrf-channel-v1:")+xrf_line_element[i]+":"+source);
+        counts[i]=h%3==0?int(h%16):100+int(h%901);
+    }
+    return counts;
+}
+// V2 keeps the old three diagnostic counts unchanged and adds independent channels.
+inline constexpr std::array<double,6> xrf_line_kev_v2{4.51,5.90,6.40,7.48,8.05,8.64};
+inline constexpr std::array<const char*,6> xrf_line_element_v2{"Ti","Mn","Fe","Ni","Cu","Zn"};
+inline std::array<int,6> xrf_counts_v2(const std::string& source) {
+    const auto legacy=xrf_counts_v1(source);
+    std::array<int,6> counts{0,0,legacy[0],0,legacy[1],legacy[2]};
+    for (std::size_t i:{std::size_t{0},std::size_t{1},std::size_t{3}}) {
+        const auto h=link_hash(std::string("xrf-channel-v2:")+xrf_line_element_v2[i]+":"+source);
         counts[i]=h%3==0?int(h%16):100+int(h%901);
     }
     return counts;
@@ -1138,7 +1151,7 @@ namespace detail {
                 JsonValue v=JsonValue::make_object();
                 v.set("tick",detail::int64_to_json(*r.xrf_scan_tick));
                 v.set("scope",JsonValue(std::string(r.xrf_scan_fragments?"fragments":"intact")));
-                e.set("xrf_scan_v1",std::move(v));
+                e.set(r.xrf_scan_model_version==2?"xrf_scan_v2":"xrf_scan_v1",std::move(v));
             }
             if (r.fragment_screen) {
                 JsonValue v=JsonValue::make_object();
@@ -1706,7 +1719,10 @@ namespace detail {
                     throw std::runtime_error("invalid coupon electrical evidence");
                 r.coupon_electrical[i]=f;
             }
-            if (const auto* v=e.find("xrf_scan_v1")) {
+            if (e.find("xrf_scan_v1") && e.find("xrf_scan_v2"))
+                throw std::runtime_error("duplicate XRF scan model");
+            if (const auto* v=e.find("xrf_scan_v2")?e.find("xrf_scan_v2"):e.find("xrf_scan_v1")) {
+                r.xrf_scan_model_version=e.find("xrf_scan_v2")?2:1;
                 const auto tick=detail::int64_from_json(v->require("tick"));
                 const auto scope=v->require("scope").as_string();
                 const bool fractured=!r.crush_trials.empty() && r.crush_trials.back().fractured;

@@ -909,7 +909,7 @@ func run() -> void:
 	var xrf_mass: float=eye.sim.get_storage_used_kg()
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-750.0 and eye.sim.get_storage_used_kg()==xrf_mass,"scan energy debited, mass conserved")
-	check(t.research_run.disabled and t.xrf_spectrum.visible and t.xrf_spectrum.channels.size()==3,"recorded channels visible, replay disabled")
+	check(t.research_run.disabled and t.xrf_spectrum.visible and t.xrf_spectrum.channels.size()==6,"recorded channels visible, replay disabled")
 	check(t.research_journal.text.contains("No concentrations or compound identity") and t.research_journal.text.contains("6.40 keV"),"method and limitations shown")
 	var xrf_ui_save: String=eye.sim.save_json()
 	check(eye.sim.load_json(xrf_ui_save) and eye.sim.save_json()==xrf_ui_save,"XRF evidence survives exact save roundtrip")
@@ -920,6 +920,13 @@ func run() -> void:
 		if record.get("lot")=="fracture-lot":
 			xrf_record=record
 			break
+	check(xrf_record.get("xrf_model_version")==2 and xrf_record["xrf_channels"][0]["element"]=="Ti","new scan earns six versioned channels")
+	var legacy_xrf: Dictionary=xrf_record.duplicate(true)
+	legacy_xrf["xrf_model_version"]=1
+	legacy_xrf["xrf_channels"]=[xrf_record["xrf_channels"][2],xrf_record["xrf_channels"][4],xrf_record["xrf_channels"][5]]
+	check(t.xrf_spectrum.validated_channels(legacy_xrf).size()==3,"legacy XRF channels stay readable")
+	legacy_xrf["xrf_model_version"]=3
+	check(t.xrf_spectrum.validated_channels(legacy_xrf).is_empty(),"unsupported XRF model withheld")
 	var invalid_xrf: Dictionary=xrf_record.duplicate(true)
 	invalid_xrf["xrf_channels"][0]["counts"]=-1
 	t.xrf_spectrum.present(invalid_xrf)
