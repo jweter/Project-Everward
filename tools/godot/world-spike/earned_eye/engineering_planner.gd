@@ -250,6 +250,23 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 		xrf["state"]="EXPERIMENT AVAILABLE" if xrf_candidate["state"]=="ready" else "RESEARCH BLOCKED"
 		xrf["requirements"]+="\nNative gate: "+String(xrf_candidate["question"]["explanation"])
 	result.append(xrf)
+	if xrf_install.has("xrf_calibration_tick"):
+		for record in records:
+			if record.has("xrf_scan_tick") or (float(record.get("intact_mass_kg",0.0))<=0.0 and float(record.get("fragment_mass_kg",0.0))<=0.0):
+				continue
+			for q in record.get("questions",[]):
+				if q.get("id")!="scan_xrf" or q.get("state") not in ["ready","blocked"]:
+					continue
+				var lot: String=record["lot"]
+				var ready: bool=q["state"]=="ready"
+				var screening:=project("xrf:scan:"+lot,"XRF screening — "+lot,63 if ready else 45,
+					"Independent nondestructive elemental diagnostic channels for retained physical material.",
+					"150 J; no material consumed. Native gate: "+String(q["explanation"]),
+					"EXPERIMENT AVAILABLE" if ready else "RESEARCH BLOCKED")
+				screening["lot"]=lot
+				screening["question_id"]="scan_xrf"
+				result.append(screening)
+				break
 	if has_fragments or not screen_installed.is_empty():
 		var screen:=project("instrument:fragments","Primitive fragment screen",67,
 			"Fractured material can be separated into modeled fine and coarse fractions.",
