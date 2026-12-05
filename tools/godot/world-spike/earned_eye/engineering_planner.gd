@@ -217,6 +217,39 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 		metrology["state"]="EXPERIMENT AVAILABLE" if best["state"]=="ready" else "RESEARCH BLOCKED"
 		metrology["requirements"]+="\nCandidate: "+String(best["lot"])+" | Native gate: "+String(best["reason"])
 	result.append(metrology)
+	var xrf:=project("instrument:xrf","XRF - X-ray fluorescence spectroscopy",66,
+		"Elemental screening can guide further investigation without establishing compound identity.",
+		"Separate QC-passed conductor, abstract prototype (500 J), synthetic reference check (100 J), then physical specimen screening (150 J). Native gates control availability.",
+		"RESEARCH REQUIRED")
+	var xrf_install: Dictionary={}
+	var xrf_candidate: Dictionary={}
+	for record in records:
+		if known_number(record.get("xrf_install_tick")) and record["xrf_install_tick"]>0:
+			xrf_install=record
+		for q in record.get("questions",[]):
+			if q.get("id")=="install_xrf" and q.get("state") in ["ready","blocked"] and record.get("electrical_kind")=="conductor" and record.get("electrical_qc_pass",false) and record.get("electrical_available_kg",0.0)>0:
+				if xrf_candidate.is_empty() or (xrf_candidate["state"]!="ready" and q["state"]=="ready"):
+					xrf_candidate={"lot":record["lot"],"question":q,"state":q["state"]}
+	if not xrf_install.is_empty():
+		xrf["state"]="REFERENCE CHECK REQUIRED"
+		xrf["why"]="Native XRF installation receipt: "+String(xrf_install["lot"])
+		if xrf_install.has("xrf_calibration_tick"):
+			xrf["state"]="PROTOTYPE REFERENCE CHECKED"
+			xrf["score"]=18
+			xrf["why"]+=". Individual sample spectra must be independently earned."
+		else:
+			for q in xrf_install.get("questions",[]):
+				if q.get("id")=="calibrate_xrf" and q.get("state") in ["ready","blocked"]:
+					xrf["lot"]=xrf_install["lot"]
+					xrf["question_id"]=q["id"]
+					xrf["state"]="EXPERIMENT AVAILABLE" if q["state"]=="ready" else "RESEARCH BLOCKED"
+					xrf["requirements"]+="\nNative gate: "+String(q["explanation"])
+	elif not xrf_candidate.is_empty():
+		xrf["lot"]=xrf_candidate["lot"]
+		xrf["question_id"]="install_xrf"
+		xrf["state"]="EXPERIMENT AVAILABLE" if xrf_candidate["state"]=="ready" else "RESEARCH BLOCKED"
+		xrf["requirements"]+="\nNative gate: "+String(xrf_candidate["question"]["explanation"])
+	result.append(xrf)
 	if has_fragments or not screen_installed.is_empty():
 		var screen:=project("instrument:fragments","Primitive fragment screen",67,
 			"Fractured material can be separated into modeled fine and coarse fractions.",

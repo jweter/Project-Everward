@@ -1,6 +1,7 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
+const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -26,6 +27,7 @@ var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
 var method_reference: Label
+var xrf_spectrum: Control
 var research_journal: Label
 var specimen_summary: Label
 var comparison_picker: OptionButton
@@ -242,6 +244,9 @@ func mount(eye: Node) -> void:
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(research_info)
+	xrf_spectrum=XrfSpectrum.new()
+	info_box.add_child(xrf_spectrum)
+	xrf_spectrum.hide()
 	method_reference=Label.new()
 	method_reference.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info_box.add_child(method_reference)
@@ -603,6 +608,7 @@ func refresh_research() -> void:
 		specimen_view_button.disabled=true
 		method_reference.text=""
 		method_reference.hide()
+		xrf_spectrum.present({})
 		research_info.text = "Native research interface unavailable."
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
@@ -611,6 +617,7 @@ func refresh_research() -> void:
 		specimen_view_button.disabled=true
 		method_reference.text=""
 		method_reference.hide()
+		xrf_spectrum.present({})
 		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
 	var selected := samples.find(research_lot)
@@ -656,6 +663,7 @@ func refresh_research() -> void:
 	else:
 		method_reference.text=""
 		method_reference.hide()
+		xrf_spectrum.present({})
 		research_info.text = "No research questions for this sample."
 	var entries_text: Array[String] = ["SCIENTIFIC KNOWLEDGE | Acquisition and evidence"]
 	if host.sim.has_method("get_research_knowledge"):
@@ -995,6 +1003,13 @@ func pick_question(index: int) -> void:
 	research_id = q["id"]
 	method_reference.text=Methods.describe(research_id)
 	method_reference.visible=not method_reference.text.is_empty()
+	var spectrum_record: Dictionary={}
+	if research_id=="scan_xrf" and host.sim.has_method("get_research_knowledge"):
+		for record in host.sim.get_research_knowledge():
+			if record.get("lot")==research_lot:
+				spectrum_record=record
+				break
+	xrf_spectrum.present(spectrum_record)
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
 	research_run.disabled = q["state"] != "ready"
 

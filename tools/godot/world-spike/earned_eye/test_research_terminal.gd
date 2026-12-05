@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+6,"all fourteen fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+7,"all fifteen fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -839,6 +839,81 @@ func run() -> void:
 		check(not electrical_save.is_empty() and eye.sim.load_json(electrical_save) and twin.load_json(electrical_save), "electrical stage checkpoint")
 	check(t.research_journal.text.contains("Electrical QC:") and t.research_journal.text.contains("electrical QC passed"), "electrical QC visible")
 	var before_collector: String=eye.sim.save_json()
+	# Separate branch of the earned conductor; never consume the same part twice.
+	check(instrument_project(t,"xrf").get("question_id")=="install_xrf","XRF planner identifies earned precursor")
+	check(not t.xrf_spectrum.visible,"no XRF spectrum before measurement")
+	check(eye.sim.seat_campaign_crusher("cast-source"),"seat XRF precursor")
+	t.refresh()
+	t.pick_question(find_question(t,"install_xrf"))
+	check(not t.research_run.disabled,"XRF installation ready")
+	var xrf_initial_energy: float=eye.sim.get_stored_energy_j()
+	t.research_run.pressed.emit()
+	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-500.0 and eye.sim.get_inventory_kg("campaign-electrical:cast-source")==0.0,"XRF installation debits part and energy")
+	check(instrument_project(t,"xrf").get("question_id")=="calibrate_xrf","XRF planner offers reference check")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="fracture-lot":
+			t.pick_sample(i)
+			break
+	t.pick_question(find_question(t,"scan_xrf"))
+	check(t.research_run.disabled and not t.xrf_spectrum.visible,"uncalibrated XRF cannot acquire spectrum")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="cast-source":
+			t.pick_sample(i)
+			break
+	t.pick_question(find_question(t,"calibrate_xrf"))
+	check(not t.research_run.disabled,"reference check ready")
+	t.research_run.pressed.emit()
+	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-600.0 and t.research_journal.text.contains("synthetic reference"),"reference check recorded")
+	check(instrument_project(t,"xrf").get("state")=="PROTOTYPE REFERENCE CHECKED","reference check advances planner")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="fracture-lot":
+			t.pick_sample(i)
+			break
+	t.pick_question(find_question(t,"scan_xrf"))
+	check(not t.research_run.disabled and not t.xrf_spectrum.visible,"earned XRF scan ready but no evidence yet")
+	var xrf_mass: float=eye.sim.get_storage_used_kg()
+	t.research_run.pressed.emit()
+	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-750.0 and eye.sim.get_storage_used_kg()==xrf_mass,"scan energy debited, mass conserved")
+	check(t.research_run.disabled and t.xrf_spectrum.visible and t.xrf_spectrum.channels.size()==3,"recorded channels visible, replay disabled")
+	check(t.research_journal.text.contains("No concentrations or compound identity") and t.research_journal.text.contains("6.40 keV"),"method and limitations shown")
+	var xrf_ui_save: String=eye.sim.save_json()
+	check(eye.sim.load_json(xrf_ui_save) and eye.sim.save_json()==xrf_ui_save,"XRF evidence survives exact save roundtrip")
+	t.refresh()
+	check(t.xrf_spectrum.visible and eye.sim.save_json()==xrf_ui_save,"spectrum refresh is read-only")
+	var xrf_record: Dictionary={}
+	for record in eye.sim.get_research_knowledge():
+		if record.get("lot")=="fracture-lot":
+			xrf_record=record
+			break
+	var invalid_xrf: Dictionary=xrf_record.duplicate(true)
+	invalid_xrf["xrf_channels"][0]["counts"]=-1
+	t.xrf_spectrum.present(invalid_xrf)
+	check(not t.xrf_spectrum.visible,"invalid channel withheld")
+	t.refresh()
+	check(t.xrf_spectrum.visible,"native receipt restores chart")
+	if capture_science:
+		await process_frame
+		var xrf_scroll: ScrollContainer=t.xrf_spectrum.get_parent().get_parent()
+		xrf_scroll.ensure_control_visible(t.xrf_spectrum)
+		t.module_scroll.ensure_control_visible(xrf_scroll)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var xrf_frame:=root.get_texture().get_image()
+		check(xrf_frame!=null and not xrf_frame.is_empty(),"XRF rendered viewport")
+		if xrf_frame!=null and not xrf_frame.is_empty():
+			var file: String="14_xrf_screening.png"
+			var saved: bool=xrf_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"XRF PNG")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==xrf_ui_save,"XRF capture is read-only")
+	check(eye.sim.load_json(before_collector),"restore separate precursor baseline")
+	t.refresh()
+	check(not t.xrf_spectrum.visible,"rollback removes spectrum")
+	for i in range(t.sample_picker.item_count):
+		if t.sample_picker.get_item_text(i)=="cast-source":
+			t.pick_sample(i)
+			break
 	check(not hardware.parts["screen"].visible,"uninstalled screen hidden")
 	# Branch from earned precursor; the original campaign history is restored for other tests.
 	check(eye.sim.get_inventory_kg("campaign-fragments:fracture-lot")==0.31,"intact fragment lot available")
