@@ -290,6 +290,13 @@ func verify_recharge_batch() -> bool:
 		return false
 	var panel: VBoxContainer=candidate.terminal.recovery
 	var start: String=candidate.sim.save_json()
+	var checkpoint: String=candidate.capture_opening_checkpoint()
+	var envelope: Variant=JSON.parse_string(checkpoint)
+	check(envelope is Dictionary and envelope.get("version")==1 and envelope.get("native")==start,"opening envelope preserves exact native state")
+	check(candidate.sim.save_json()==start,"checkpoint capture does not advance time")
+	panel.state="approach"
+	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("acquisition"),"active route cannot checkpoint")
+	panel.state="idle"
 	var start_tick: int=candidate.sim.get_tick()
 	panel.recharge_batch_button.pressed.emit()
 	var batch: String=candidate.sim.save_json()
