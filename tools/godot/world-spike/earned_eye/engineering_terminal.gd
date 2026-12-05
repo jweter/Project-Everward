@@ -688,6 +688,9 @@ func refresh_research() -> void:
 					entries_text.append("%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"])
 				entries_text.append("Temperature rise depends on mass and apparent thermal response; no intrinsic heat capacity or composition established.")
 				entries_text.append(ProcessObservation.fraction_analysis_text(record))
+				for fraction in ["fine","coarse"]:
+					if record.has(fraction+"_compact_tick"):
+						entries_text.append("%s coupon: %s | %.6f kg banked | 100 J. Prior fraction measurements are historical; coupon properties UNKNOWN."%[fraction.capitalize(),record[fraction+"_coupon_lot"],host.sim.get_inventory_kg(record[fraction+"_coupon_lot"])])
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):
@@ -749,7 +752,7 @@ func refresh_specimen_summary() -> void:
 	var metrology: String=ProcessObservation.metrology_text(record)
 	lines.append(metrology if not metrology.is_empty() else "Volume and apparent density: UNKNOWN until measured")
 	if record.has("fragment_screen_tick"):
-		lines.append("Classified descendants: %.6f kg fine / %.6f kg coarse | no independent fraction measurements yet."%[record["fragment_fine_kg"],record["fragment_coarse_kg"]])
+		lines.append("Classified descendants: %.6f kg fine / %.6f kg coarse. See individual experimental receipts."%[record["fragment_fine_kg"],record["fragment_coarse_kg"]])
 	lines.append("Composition and hardness: UNKNOWN")
 	var counts: Dictionary={"ready":0,"blocked":0,"future instrument":0,"investigated":0}
 	for q in research_rows:
