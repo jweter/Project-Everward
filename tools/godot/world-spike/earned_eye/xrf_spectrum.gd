@@ -6,6 +6,7 @@ const SYMBOLS=["Fe","Cu","Zn"]
 const ENERGIES=[6.40,8.05,8.64]
 const V2_SYMBOLS=["Ti","Mn","Fe","Ni","Cu","Zn"]
 const V2_ENERGIES=[4.51,5.90,6.40,7.48,8.05,8.64]
+const ELEMENT_NAMES={"Ti":"Titanium","Mn":"Manganese","Fe":"Iron","Ni":"Nickel","Cu":"Copper","Zn":"Zinc"}
 
 func _ready() -> void:
 	custom_minimum_size=Vector2(0,144)
@@ -128,6 +129,22 @@ static func catalog_text(records: Array) -> String:
 	else:
 		lines.append_array(entries)
 		lines.append("Select a specimen in Research to inspect its recorded channel counts. No concentration or chemical identity inferred.")
+	return "\n".join(lines)
+
+static func report_text(record: Dictionary) -> String:
+	var measured:=validated_channels(record)
+	if measured.is_empty():
+		return ""
+	var mass: Variant=record.get("collected_mass_kg")
+	if not (mass is float or mass is int) or not is_finite(float(mass)) or mass<=0.0:
+		return ""
+	var lines: Array[String]=["XRF — X-RAY FLUORESCENCE SPECTROSCOPY",
+		"%s | source %s | %s | %.6f kg"%[record["lot"],record["source_body_id"],record["xrf_scan_scope"],mass],
+		"Model v%d | scan tick %d | 150 J, nondestructive."%[record["xrf_model_version"],record["xrf_scan_tick"]],
+		"Characteristic K-alpha energy (keV) / fictional channel counts"]
+	for peak in measured:
+		lines.append("%s (%s): %.2f keV / %d counts"%[ELEMENT_NAMES[peak["element"]],peak["element"],peak["energy_kev"],peak["counts"]])
+	lines.append("Synthetic energy-axis reference only. No validated detection limit, uncertainty interval or concentration calibration. Low or zero counts do not prove absence. Geometry and matrix effects are not resolved. Compound identity and unmodeled elements remain unknown.")
 	return "\n".join(lines)
 
 func present(record: Dictionary) -> void:
