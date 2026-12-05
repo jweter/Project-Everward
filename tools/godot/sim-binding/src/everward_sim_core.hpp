@@ -1227,7 +1227,7 @@ public:
             return "Insufficient stored energy";
         return {};
     }
-    [[nodiscard]] std::string fraction_electrical_blocker(const std::string& lot,bool coarse,bool thermal=false,bool compact=false) const {
+    [[nodiscard]] std::string fraction_electrical_blocker(const std::string& lot,bool coarse,bool thermal=false,bool compact=false,bool coupon=false) const {
         if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
             holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty() ||
             !campaign_crusher_lot_.empty() || !campaign_optical_lot_.empty())
@@ -1236,14 +1236,17 @@ public:
         if (it==specimen_receipts_.end() || !it->second.fragment_screen || !fragment_screen_installed())
             return "Complete physical fragment classification first";
         const auto& r=it->second;
-        if (compact) {
+        if (coupon) {
+            if (!r.fraction_compact_tick[coarse?1:0]) return "Manufacture selected test coupon first";
+            if (r.coupon_electrical[coarse?1:0]) return "Coupon measurement already recorded";
+        } else if (compact) {
             if (r.fraction_compact_tick[coarse?1:0]) return "Fraction already processed";
             if (!r.fraction_electrical[coarse?1:0] || !r.fraction_thermal[coarse?1:0]) return "Complete selected fraction electrical and thermal measurements";
             if (inventory_kg(fraction_coupon_lot(lot,coarse))!=0.0) return "Coupon identity already used";
         } else if (thermal?r.fraction_thermal[coarse?1:0].has_value():r.fraction_electrical[coarse?1:0].has_value()) return "Fraction measurement already recorded";
         const auto& f=*r.fragment_screen;
-        if (inventory_kg(coarse?fragment_coarse_lot(lot):fragment_fine_lot(lot))!=(coarse?f.feed_kg-f.fine_kg:f.fine_kg))
-            return "Complete selected fraction required";
+        if (inventory_kg(coupon?fraction_coupon_lot(lot,coarse):(coarse?fragment_coarse_lot(lot):fragment_fine_lot(lot)))!=(coarse?f.feed_kg-f.fine_kg:f.fine_kg))
+            return coupon?"Complete selected coupon required":"Complete selected fraction required";
         if (thermal && (coarse?f.feed_kg-f.fine_kg:f.fine_kg)<fraction_thermal_min_kg)
             return "Thermal fixture requires at least 10 g";
         const auto& a=rig_.arm(ManipulatorArmId::Port);
@@ -1254,7 +1257,7 @@ public:
         if (!s.computation_operational || s.power_allocated_computation_w<25 ||
             !s.sensors_operational || s.power_allocated_sensors_w<50)
             return "Powered CPU and optical fixture required";
-        if (s.stored_energy_j<(compact?fraction_compact_energy_j:thermal?fraction_thermal_energy_j:fraction_electrical_energy_j)) return "Insufficient stored energy";
+        if (s.stored_energy_j<(coupon?coupon_electrical_energy_j:compact?fraction_compact_energy_j:thermal?fraction_thermal_energy_j:fraction_electrical_energy_j)) return "Insufficient stored energy";
         return {};
     }
     [[nodiscard]] bool metrology_installed() const {
@@ -1688,6 +1691,14 @@ public:
                     questions.push_back({coarse?"compact_coarse":"compact_fine",coarse?"Compact coarse fraction into test coupon":"Compact fine fraction into test coupon",
                         compact_done?ResearchQuestionState::Investigated:compact_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                         std::nullopt,compact_done?"Coupon banked; original measurements historical":compact_reason.empty()?"100 J modeled compaction; full selected mass retained in new coupon. Coupon properties unknown.":compact_reason,std::nullopt});
+                    if (compact_done) {
+                        const auto coupon_reason=fraction_electrical_blocker(lot,coarse,false,false,true);
+                        const bool coupon_done=r.coupon_electrical[coarse?1:0].has_value();
+                        questions.push_back({coarse?"coarse_coupon_electrical":"fine_coupon_electrical",
+                            coarse?"Measure coarse coupon contact resistance":"Measure fine coupon contact resistance",
+                            coupon_done?ResearchQuestionState::Investigated:coupon_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                            std::nullopt,coupon_done?"Independent coupon response recorded":coupon_reason.empty()?"Modeled 1 V coupon contact screening; 25 J. Geometry and contact effects remain unknown.":coupon_reason,std::nullopt});
+                    }
                 }
             } else if (fragment_screen_installed()) for (auto& q:questions) if (q.id=="fragments") {
                 const auto reason=fragment_screen_blocker(lot,false);
@@ -1735,6 +1746,18 @@ public:
                 const auto reason=metrology_blocker(lot,install);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?7:8,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id=="fine_coupon_electrical" || id=="coarse_coupon_electrical") {
+                const bool coarse=id=="coarse_coupon_electrical";
+                const auto reason=fraction_electrical_blocker(lot,coarse,false,false,true);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                const auto resistance=coupon_resistance_v1(r.source_body_id,coarse);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(coupon_electrical_energy_j);
+                runtime_=std::move(staged);
+                r.coupon_electrical[coarse?1:0]=SpecimenProvenance::FractionElectricalEvidence{runtime_.tick(),resistance};
                 return {true,{},std::nullopt};
             }
             if (id=="compact_fine" || id=="compact_coarse") {

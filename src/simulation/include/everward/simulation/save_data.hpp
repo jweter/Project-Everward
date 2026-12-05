@@ -132,6 +132,7 @@ struct SpecimenProvenance {
     struct FractionThermalEvidence { std::int64_t tick{}; double rise_k{}; };
     std::array<std::optional<FractionThermalEvidence>,2> fraction_thermal{};
     std::array<std::optional<std::int64_t>,2> fraction_compact_tick{};
+    std::array<std::optional<FractionElectricalEvidence>,2> coupon_electrical{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
 };
@@ -188,6 +189,12 @@ inline double fraction_thermal_rise_v1(const std::string& source,bool coarse,dou
     const auto h=link_hash(std::string("fraction-heat-v1:")+(coarse?"coarse:":"fine:")+source);
     const double effective_response=400.0+double(h%601);
     return fraction_heat_pulse_j/(mass*effective_response);
+}
+// Separate versioned compacted-coupon contact response, not inherited powder data.
+inline constexpr double coupon_electrical_energy_j=25.0;
+inline double coupon_resistance_v1(const std::string& source,bool coarse) {
+    const auto h=link_hash(std::string("coupon-contact-v1:")+(coarse?"coarse:":"fine:")+source);
+    return h%2==0 ? 20.0+double(h%181) : 1000.0+double(h%99001);
 }
 // Provisional fictional two-terminal response, not bulk material conductivity.
 inline double campaign_resistance_v1(const std::string& source) {
@@ -1131,6 +1138,13 @@ namespace detail {
             }
             for (std::size_t i=0;i<2;++i) if (r.fraction_compact_tick[i])
                 e.set(i==0?"fine_compact_v1":"coarse_compact_v1",detail::int64_to_json(*r.fraction_compact_tick[i]));
+            for (std::size_t i=0;i<2;++i) if (r.coupon_electrical[i]) {
+                const auto& f=*r.coupon_electrical[i];
+                JsonValue v=JsonValue::make_object();
+                v.set("tick",detail::int64_to_json(f.tick));
+                v.set("resistance_ohm",JsonValue(f.resistance_ohm));
+                e.set(i==0?"fine_coupon_electrical_v1":"coarse_coupon_electrical_v1",std::move(v));
+            }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
@@ -1645,6 +1659,13 @@ namespace detail {
                     throw std::runtime_error("fraction processing without characterization");
                 r.fraction_compact_tick[i]=tick;
             }
+            for (std::size_t i=0;i<2;++i) if (const auto* v=e.find(i==0?"fine_coupon_electrical_v1":"coarse_coupon_electrical_v1")) {
+                SpecimenProvenance::FractionElectricalEvidence f{detail::int64_from_json(v->require("tick")),v->require("resistance_ohm").as_double()};
+                if (!r.fraction_compact_tick[i] || f.tick<*r.fraction_compact_tick[i] ||
+                    !std::isfinite(f.resistance_ohm) || f.resistance_ohm!=coupon_resistance_v1(r.source_body_id,i==1))
+                    throw std::runtime_error("invalid coupon electrical evidence");
+                r.coupon_electrical[i]=f;
+            }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -2029,6 +2050,8 @@ namespace detail {
                 throw std::runtime_error("future fraction thermal evidence");
             for (const auto& tick:r.fraction_compact_tick) if (tick && *tick>save.simulation_tick)
                 throw std::runtime_error("future fraction processing evidence");
+            for (const auto& f:r.coupon_electrical) if (f && f->tick>save.simulation_tick)
+                throw std::runtime_error("future coupon electrical evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");
