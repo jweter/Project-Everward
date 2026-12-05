@@ -876,10 +876,23 @@ func run() -> void:
 			break
 	t.pick_question(find_question(t,"calibrate_xrf"))
 	check(not t.research_run.disabled,"reference check ready")
+	check(t.method_reference.text.contains("Reference check required") and not t.xrf_spectrum.visible,"unverified reference is clearly distinguished from installed housing")
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-600.0 and t.research_journal.text.contains("synthetic reference"),"reference check recorded")
 	check(instrument_project(t,"xrf").get("state")=="PROTOTYPE REFERENCE CHECKED","reference check advances planner")
 	check(arm_visual.xrf_receipt.get("reference_checked",false),"hardware reference status tracks receipt")
+	check(t.method_reference.text.contains("Synthetic energy-axis reference: Fe 6.40 keV | Cu 8.05 keV") and t.method_reference.text.contains("Not concentration calibration"),"reference panel exposes earned reference and limitation")
+	var reference_record: Dictionary={}
+	for record in eye.sim.get_research_knowledge():
+		if record.get("lot")=="cast-source":
+			reference_record=record
+			break
+	var reference_forged: Dictionary=reference_record.duplicate(true)
+	reference_forged["xrf_reference_kev"]=PackedFloat64Array([1.0,8.05])
+	check(t.xrf_spectrum.reference_summary(reference_forged).contains("invalid"),"malformed reference withheld")
+	reference_forged=reference_record.duplicate(true)
+	reference_forged["xrf_calibration_tick"]=int(reference_forged["xrf_install_tick"])-1
+	check(t.xrf_spectrum.reference_summary(reference_forged).contains("invalid"),"premature reference withheld")
 	var xrf_hardware_save: String=eye.sim.save_json()
 	t.show_module("Hardware")
 	check(t.hardware_view.xrf_focus.visible and t.hardware_view.status.text.contains("X-ray fluorescence spectroscopy"),"XRF hardware listed")
