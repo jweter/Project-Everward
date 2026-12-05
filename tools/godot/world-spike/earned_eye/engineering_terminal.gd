@@ -1019,6 +1019,9 @@ func pick_question(index: int) -> void:
 		if not reference.is_empty():
 			method_reference.text+="\n\n"+reference
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
+	var budget: String=XrfSpectrum.energy_preview(research_id,String(q["state"]),host.sim.get_stored_energy_j())
+	if not budget.is_empty():
+		research_info.text+="\n"+budget
 	research_run.disabled = q["state"] != "ready"
 
 func crusher_command(action: String) -> void:

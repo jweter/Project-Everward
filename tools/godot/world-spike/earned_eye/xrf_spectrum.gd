@@ -71,6 +71,17 @@ static func reference_summary(record: Dictionary) -> String:
 		return "Reference receipt unavailable or invalid."
 	return "Synthetic energy-axis reference: Fe %.2f keV | Cu %.2f keV | recorded tick %d.\nNot concentration calibration; no certified standard, matrix correction or uncertainty estimate."%[peaks[0],peaks[1],tick]
 
+static func energy_preview(id: String,state: String,reserve: Variant) -> String:
+	var costs: Dictionary={"install_xrf":500.0,"calibrate_xrf":100.0,"scan_xrf":150.0}
+	if not costs.has(id) or state not in ["ready","blocked"]:
+		return ""
+	var cost: float=costs[id]
+	if not (reserve is float or reserve is int) or not is_finite(float(reserve)) or reserve<0.0:
+		return "Transaction: %.0f J | current reserve unknown."%cost
+	if float(reserve)<cost:
+		return "Transaction: %.0f J | reserve %.1f J | shortfall %.1f J. Native gates apply."%[cost,reserve,cost-reserve]
+	return "Transaction: %.0f J | reserve after transaction %.1f J (excludes other loads and charging). Native gates apply."%[cost,float(reserve)-cost]
+
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
 	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""
