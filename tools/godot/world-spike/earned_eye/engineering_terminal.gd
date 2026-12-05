@@ -1008,12 +1008,16 @@ func pick_question(index: int) -> void:
 	method_reference.text=Methods.describe(research_id)
 	method_reference.visible=not method_reference.text.is_empty()
 	var spectrum_record: Dictionary={}
-	if research_id=="scan_xrf" and host.sim.has_method("get_research_knowledge"):
+	if research_id in ["scan_xrf","calibrate_xrf"] and host.sim.has_method("get_research_knowledge"):
 		for record in host.sim.get_research_knowledge():
 			if record.get("lot")==research_lot:
 				spectrum_record=record
 				break
-	xrf_spectrum.present(spectrum_record)
+	xrf_spectrum.present(spectrum_record if research_id=="scan_xrf" else {})
+	if research_id=="calibrate_xrf":
+		var reference: String=XrfSpectrum.reference_summary(spectrum_record)
+		if not reference.is_empty():
+			method_reference.text+="\n\n"+reference
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
 	research_run.disabled = q["state"] != "ready"
 

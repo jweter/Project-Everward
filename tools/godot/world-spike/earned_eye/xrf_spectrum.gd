@@ -58,6 +58,19 @@ static func comparison_text(left: Dictionary,right: Dictionary) -> String:
 	lines.append("Counts are not concentrations or proof of enrichment, purity, or compound identity.")
 	return "\n".join(lines)
 
+# The native reference check is a separate earned receipt, not a certified calibration.
+static func reference_summary(record: Dictionary) -> String:
+	var install: Variant=record.get("xrf_install_tick")
+	if record.get("provenance")!="physical intake receipt" or not install is int or install<=0:
+		return ""
+	var tick: Variant=record.get("xrf_calibration_tick")
+	var peaks: Variant=record.get("xrf_reference_kev")
+	if tick==null:
+		return "Reference check required. Installation alone does not establish analytical readiness."
+	if not tick is int or tick<install or not peaks is PackedFloat64Array or peaks.size()!=2 or not is_equal_approx(peaks[0],6.40) or not is_equal_approx(peaks[1],8.05):
+		return "Reference receipt unavailable or invalid."
+	return "Synthetic energy-axis reference: Fe %.2f keV | Cu %.2f keV | recorded tick %d.\nNot concentration calibration; no certified standard, matrix correction or uncertainty estimate."%[peaks[0],peaks[1],tick]
+
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
 	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""
