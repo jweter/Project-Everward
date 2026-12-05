@@ -82,6 +82,19 @@ static func energy_preview(id: String,state: String,reserve: Variant) -> String:
 		return "Transaction: %.0f J | reserve %.1f J | shortfall %.1f J. Native gates apply."%[cost,reserve,cost-reserve]
 	return "Transaction: %.0f J | reserve after transaction %.1f J (excludes other loads and charging). Native gates apply."%[cost,float(reserve)-cost]
 
+static func receipt_feedback(id: String,lot: String,records: Array) -> String:
+	var fields: Dictionary={"install_xrf":"xrf_install_tick","calibrate_xrf":"xrf_calibration_tick","scan_xrf":"xrf_scan_tick"}
+	var labels: Dictionary={"install_xrf":"XRF installation","calibrate_xrf":"XRF synthetic reference check","scan_xrf":"XRF diagnostic spectrum"}
+	if not fields.has(id):
+		return ""
+	for record in records:
+		if record.get("provenance")!="physical intake receipt" or record.get("lot")!=lot:
+			continue
+		var tick: Variant=record.get(fields[id])
+		if tick is int and tick>0:
+			return "Recorded: %s | %s | tick %d."%[labels[id],lot,tick]
+	return "Native command accepted; XRF receipt not yet visible. Do not infer completion."
+
 func present(record: Dictionary) -> void:
 	var next:=validated_channels(record)
 	var next_scope: String=String(record.get("xrf_scan_scope","")) if not next.is_empty() else ""
