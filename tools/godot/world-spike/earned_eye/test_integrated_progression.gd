@@ -299,6 +299,20 @@ func verify_recharge_batch() -> bool:
 	for i in range(4):
 		panel.recharge_button.pressed.emit()
 	check(candidate.sim.save_json()==batch,"four single cycles and one batch identical native state")
+	check(candidate.sim.load_json(start),"restore before target wait")
+	panel.refresh()
+	check(not panel.recharge_target_button.disabled,"target recharge offered from low reserve")
+	panel.recharge_target_button.pressed.emit()
+	var target_save: String=candidate.sim.save_json()
+	check(candidate.sim.get_stored_energy_j()>=0.9*candidate.sim.get_energy_capacity_j() and candidate.sim.get_tick()-start_tick<=16*600020000,"target wait earns reserve with bounded cycles")
+	check(candidate.sim.get_awakening_energy()["hibernate"] and panel.recharge_target_button.disabled,"target wait never restarts or repeats at target")
+	check(candidate.sim.load_json(start),"restore before manual target equivalence")
+	for cycle in range(16):
+		if candidate.sim.get_stored_energy_j()>=0.90*candidate.sim.get_energy_capacity_j():
+			break
+		panel.recharge_button.pressed.emit()
+	check(candidate.sim.save_json()==target_save,"target wait identical to individual cycles")
+	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var invalid_before: String=candidate.sim.save_json()
 	panel.wait_for_recharge(99)
 	check(candidate.sim.save_json()==invalid_before,"unbounded wait refused")
