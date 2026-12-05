@@ -377,6 +377,10 @@ Array EverwardSim::get_research_knowledge() const {
                     d[i==0?"fine_thermal_tick":"coarse_thermal_tick"]=m.tick;
                     d[i==0?"fine_rise_k":"coarse_rise_k"]=m.rise_k;
                 }
+                for (std::size_t i=0;i<2;++i) if (r->fraction_compact_tick[i]) {
+                    d[i==0?"fine_compact_tick":"coarse_compact_tick"]=*r->fraction_compact_tick[i];
+                    d[i==0?"fine_coupon_lot":"coarse_coupon_lot"]=String(everward::simulation::fraction_coupon_lot(k.lot_id,i==1).c_str());
+                }
             }
             if (r->metrology_install) {
                 d["metrology_installed"]=true;
@@ -548,6 +552,17 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=everward::simulation::fraction_thermal_energy_j;
                 row["detail"]=String("10 J heat pulse; 40 J overhead; rise ")+String::num(f.rise_k,6)+" K. Not intrinsic heat capacity.";
                 journal.emplace_back(f.tick,row);
+            }
+            for (std::size_t i=0;i<2;++i) if (r->fraction_compact_tick[i]) {
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]=i==0?"fine fraction compaction":"coarse fraction compaction";
+                row["outcome"]="test coupon stored";
+                row["tick"]=*r->fraction_compact_tick[i];
+                row["mass_kg"]=i==0?r->fragment_screen->fine_kg:r->fragment_screen->feed_kg-r->fragment_screen->fine_kg;
+                row["energy_j"]=everward::simulation::fraction_compact_energy_j;
+                row["detail"]="Modeled compaction; mass retained, coupon properties unknown.";
+                journal.emplace_back(*r->fraction_compact_tick[i],row);
             }
             for (bool install:{true,false}) {
                 const auto& stage=install?r->metrology_install:r->metrology_measure;

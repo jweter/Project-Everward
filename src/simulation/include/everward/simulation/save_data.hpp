@@ -131,6 +131,7 @@ struct SpecimenProvenance {
     std::array<std::optional<FractionElectricalEvidence>,2> fraction_electrical{};
     struct FractionThermalEvidence { std::int64_t tick{}; double rise_k{}; };
     std::array<std::optional<FractionThermalEvidence>,2> fraction_thermal{};
+    std::array<std::optional<std::int64_t>,2> fraction_compact_tick{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
 };
@@ -166,8 +167,10 @@ inline std::string campaign_fragment_lot(const std::string& lot) { return "campa
 inline constexpr double fragment_screen_install_j=200.0, fragment_screen_test_j=50.0;
 inline std::string fragment_fine_lot(const std::string& lot) { return "campaign-sieve-fine:"+lot; }
 inline std::string fragment_coarse_lot(const std::string& lot) { return "campaign-sieve-coarse:"+lot; }
+inline std::string fraction_coupon_lot(const std::string& lot,bool coarse) { return std::string(coarse?"campaign-coupon-coarse:":"campaign-coupon-fine:")+lot; }
+inline constexpr double fraction_compact_energy_j=100.0;
 inline bool fragment_screen_reserved(const std::string& lot) {
-    return lot.starts_with("campaign-sieve-fine:") || lot.starts_with("campaign-sieve-coarse:");
+    return lot.starts_with("campaign-sieve-fine:") || lot.starts_with("campaign-sieve-coarse:") || lot.starts_with("campaign-coupon-fine:") || lot.starts_with("campaign-coupon-coarse:");
 }
 inline double fragment_fine_kg_v1(const std::string& source,double mass) {
     return mass*static_cast<double>(25+link_hash("sieve-v1:"+source)%51)/100.0;
@@ -1126,6 +1129,8 @@ namespace detail {
                 v.set("rise_k",JsonValue(f.rise_k));
                 e.set(i==0?"fine_thermal_v1":"coarse_thermal_v1",std::move(v));
             }
+            for (std::size_t i=0;i<2;++i) if (r.fraction_compact_tick[i])
+                e.set(i==0?"fine_compact_v1":"coarse_compact_v1",detail::int64_to_json(*r.fraction_compact_tick[i]));
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
             for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
@@ -1603,10 +1608,16 @@ namespace detail {
                     throw std::runtime_error("invalid fragment classification evidence");
                 const auto& inv=data.probe.material_inventory_kg;
                 const auto kg=[&](const std::string& lot){const auto it=inv.find(lot);return it==inv.end()?0.0:it->second;};
-                if (kg(campaign_fragment_lot(r.lot_id))!=0.0 ||
-                    kg(fragment_fine_lot(r.lot_id))!=f.fine_kg ||
-                    kg(fragment_coarse_lot(r.lot_id))!=f.feed_kg-f.fine_kg)
+                if (kg(campaign_fragment_lot(r.lot_id))!=0.0)
                     throw std::runtime_error("fragment screen mass ledger");
+                for (std::size_t i=0;i<2;++i) {
+                    const double mass=i==0?f.fine_kg:f.feed_kg-f.fine_kg;
+                    const auto input=i==0?fragment_fine_lot(r.lot_id):fragment_coarse_lot(r.lot_id);
+                    const auto output=fraction_coupon_lot(r.lot_id,i==1);
+                    const bool compact=e.find(i==0?"fine_compact_v1":"coarse_compact_v1")!=nullptr;
+                    if (kg(input)!=(compact?0.0:mass) || kg(output)!=(compact?mass:0.0))
+                        throw std::runtime_error("fraction processing mass ledger");
+                }
                 r.fragment_screen=f;
             }
             for (std::size_t i=0;i<2;++i) if (const auto* v=e.find(i==0?"fine_electrical_v1":"coarse_electrical_v1")) {
@@ -1626,6 +1637,13 @@ namespace detail {
                     f.rise_k!=fraction_thermal_rise_v1(r.source_body_id,i==1,mass))
                     throw std::runtime_error("invalid fraction thermal evidence");
                 r.fraction_thermal[i]=f;
+            }
+            for (std::size_t i=0;i<2;++i) if (const auto* v=e.find(i==0?"fine_compact_v1":"coarse_compact_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.fragment_screen || !r.fraction_electrical[i] || !r.fraction_thermal[i] ||
+                    tick<r.fraction_electrical[i]->tick || tick<r.fraction_thermal[i]->tick)
+                    throw std::runtime_error("fraction processing without characterization");
+                r.fraction_compact_tick[i]=tick;
             }
             if (r.drive_test && (r.link_stages.size()!=3 || !r.refinement_evidence ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
@@ -1804,7 +1822,9 @@ namespace detail {
         throw std::runtime_error("fragment classification without installed screen");
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
         if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
-            return r.fragment_screen && (fragment_fine_lot(r.lot_id)==lot || fragment_coarse_lot(r.lot_id)==lot);
+            return r.fragment_screen && (fragment_fine_lot(r.lot_id)==lot || fragment_coarse_lot(r.lot_id)==lot ||
+                (r.fraction_compact_tick[0] && fraction_coupon_lot(r.lot_id,false)==lot) ||
+                (r.fraction_compact_tick[1] && fraction_coupon_lot(r.lot_id,true)==lot));
         })) throw std::runtime_error("orphan fragment classification output");
     }
     for (const auto& r:data.specimen_provenance) {
@@ -2007,6 +2027,8 @@ namespace detail {
                 throw std::runtime_error("future fraction electrical evidence");
             for (const auto& f:r.fraction_thermal) if (f && f->tick>save.simulation_tick)
                 throw std::runtime_error("future fraction thermal evidence");
+            for (const auto& tick:r.fraction_compact_tick) if (tick && *tick>save.simulation_tick)
+                throw std::runtime_error("future fraction processing evidence");
             if (r.bias_pulse && r.bias_pulse->tick > save.simulation_tick) throw std::runtime_error("future electrochemical bias evidence");
             if (r.bias_pulse && r.phase_evidence && r.bias_pulse->tick > r.phase_evidence->start_tick)
                 throw std::runtime_error("electrochemical bias after phase processing");
