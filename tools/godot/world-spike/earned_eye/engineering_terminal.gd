@@ -1014,6 +1014,11 @@ func pick_question(index: int) -> void:
 				spectrum_record=record
 				break
 	xrf_spectrum.present(spectrum_record if research_id=="scan_xrf" else {})
+	if research_id=="scan_xrf" and xrf_spectrum.visible:
+		var inventory_lot: String=("campaign-fragments:" if spectrum_record["xrf_scan_scope"]=="fragments" else "")+research_lot
+		var scope: String=XrfSpectrum.scope_summary(spectrum_record,host.sim.get_inventory_kg(inventory_lot))
+		if not scope.is_empty():
+			method_reference.text+="\n\n"+scope
 	if research_id=="calibrate_xrf":
 		var reference: String=XrfSpectrum.reference_summary(spectrum_record)
 		if not reference.is_empty():
