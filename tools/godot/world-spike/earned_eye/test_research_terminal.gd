@@ -993,6 +993,16 @@ func run() -> void:
 	check(not view.fraction_analysis(incomplete_analysis).has("fine_conductance_s"),"zero resistance rejected")
 	check(view.fraction_analysis_text(view.display_state).contains("packing/contact geometry") and view.fraction_analysis_text(view.display_state).contains("690.22"),"ratio and confounder displayed")
 	check(eye.sim.save_json()==heated_save,"derived analysis read-only")
+	await process_frame
+	await process_frame
+	var viewport_rect: Rect2=view.screen.get_global_rect()
+	var scroll_rect: Rect2=t.module_scroll.get_global_rect()
+	check(view.compact_layout and view.compact_header.visible and view.status.get_index()>view.screen.get_index(),"compact fraction layout keeps long results below viewer")
+	check(scroll_rect.encloses(viewport_rect),"fraction viewport fully visible without scrolling at 960x540")
+	check(view.status.text.contains("mass-normalized heat response"),"full derived measurements retained below viewer")
+	var view_order: int=view.status.get_index()
+	t.refresh_process_view()
+	check(view.status.get_index()==view_order and view.compact_layout,"steady-state refresh retains layout")
 	if capture_science:
 		await process_frame
 		await process_frame

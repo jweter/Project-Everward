@@ -1,0 +1,3 @@
+# Genesis IV Slice 46 — Compact laboratory interface
+
+The fraction viewer places a concise mass summary, orbit controls and 3D reconstruction before the long scrollable measurement ledger. The full readout includes raw and derived responses without hiding unknowns. Layout switches only on mode changes; per-frame refresh preserves input. Four additional checks verify viewport enclosure at 960x540, result retention, ordering and stable refresh. Headless research 834/834 passed. Depends on #599. No native changes or installed-game promotion. Rendered and broader regression verification recorded in PR.

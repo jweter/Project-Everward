@@ -4,6 +4,8 @@ extends VBoxContainer
 var feed: SubViewport
 var screen: TextureRect
 var status: Label
+var compact_header: Label
+var compact_layout:=false
 var metrology_head: Node3D
 var solid: MeshInstance3D
 var liquid: MeshInstance3D
@@ -44,6 +46,10 @@ func mount() -> void:
 	title.text = "MAPS // INSTRUMENT OBSERVATION"
 	title.add_theme_font_size_override("font_size", 20)
 	add_child(title)
+	compact_header=Label.new()
+	compact_header.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(compact_header)
+	compact_header.hide()
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status)
@@ -377,7 +383,19 @@ func present_cell(record: Dictionary) -> void:
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
+# Keep the interactive viewport above the long, scrollable evidence readout.
+# Reorder only when switching modes, never during steady-state input refresh.
+func set_compact_layout(enabled: bool) -> void:
+	if compact_layout==enabled:
+		return
+	compact_layout=enabled
+	compact_header.visible=enabled
+	move_child(status,screen.get_index() if enabled else compact_header.get_index()+1)
+	if not enabled:
+		compact_header.text=""
+
 func clear_view(message: String) -> void:
+	set_compact_layout(false)
 	inspect_bar.hide()
 	inspect_key=""
 	inspect_yaw=0.0
@@ -559,6 +577,8 @@ func present_fractions(record: Dictionary) -> void:
 		var ratio: float=mass/feed_mass
 		fraction_bars[i].scale.y=ratio
 		fraction_bars[i].position.y=0.06+0.24*ratio
+	set_compact_layout(true)
+	compact_header.text="%s | %.1f g fine / %.1f g coarse | Scroll below for measurements."%[record["lot"],1000.0*record["fragment_fine_kg"],1000.0*record["fragment_coarse_kg"]]
 	begin_inspection("fractions:"+String(record["lot"]))
 	status.text="%s | RECORDED CLASSIFICATION\nFeed %.6f kg | Fine (cyan) %.6f kg / %.1f%% | Coarse (amber) %.6f kg / %.1f%%\nBars represent mass share only. Particle diameters, density and chemistry remain UNKNOWN."%[record["lot"],feed_mass,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
 	for fraction in ["fine","coarse"]:
@@ -566,6 +586,7 @@ func present_fractions(record: Dictionary) -> void:
 		status.text+="\n%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"]
 		var rise: Variant=record.get(fraction+"_rise_k")
 		status.text+="\n%s fraction heat response (10 J pulse): %s"%[fraction.capitalize(),"%.6f K"%rise if record.has(fraction+"_thermal_tick") and (rise is float or rise is int) else "UNKNOWN"]
+	status.text+="\n"+fraction_analysis_text(record)
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
@@ -601,8 +622,11 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		clear_view("Optical feed offline. Research diagnostics remain available.")
 		return
 	if telemetry.is_empty() and not specimen.is_empty():
+		if not specimen.has("fragment_screen_tick"):
+			set_compact_layout(false)
 		present_specimen(specimen)
 		return
+	set_compact_layout(false)
 	if telemetry.is_empty() and not cell.is_empty():
 		present_cell(cell)
 		return
