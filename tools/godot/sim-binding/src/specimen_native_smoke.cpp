@@ -480,6 +480,23 @@ int main() {
         assert(electrical_component.release_campaign_crusher());
         const auto link_save=electrical_component.save_json();
         // Classifier consumes an independently earned QC-passed part, not raw material.
+        SimCore xrf;
+        assert(xrf.load_json(link_save));
+        assert(!xrf.xrf_installed());
+        const auto xrf_before=xrf.save_json();
+        assert(!xrf.run_research_question("lot-second","install_xrf").accepted && xrf.save_json()==xrf_before);
+        assert(xrf.seat_campaign_crusher("lot-second"));
+        const auto xrf_energy=xrf.stored_energy_j();
+        assert(xrf.run_research_question("lot-second","install_xrf").accepted);
+        assert(xrf.xrf_installed() && xrf.stored_energy_j()==xrf_energy-xrf_install_j);
+        assert(xrf.inventory_kg(campaign_link_lot("lot-second"))==0);
+        const auto xrf_saved=xrf.save_json();
+        assert(xrf.load_json(xrf_saved) && xrf.save_json()==xrf_saved);
+        assert(!xrf.run_research_question("lot-second","install_xrf").accepted && xrf.save_json()==xrf_saved);
+        auto reused_xrf=deserialize_save_game(xrf_saved);
+        for(auto& r:reused_xrf.probes[0].specimen_provenance) if(r.xrf_install_tick) r.fragment_screen_install_tick=r.xrf_install_tick;
+        assert(!xrf.load_json(serialize_save_game(reused_xrf)) && xrf.save_json()==xrf_saved);
+        std::printf("XRF_INSTALL_NATIVE_PASS\n");
         SimCore screen;
         assert(screen.load_json(link_save));
         assert(screen.inventory_kg(campaign_fragment_lot("unknown-lot"))==.42);

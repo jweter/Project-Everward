@@ -686,6 +686,8 @@ func refresh_research() -> void:
 				entries_text.append("Collector load QC: %.3f W at reference light | %s" % [record["collector_peak_w"],"PASS" if record["collector_peak_w"]>0 else "FAIL"])
 			if record.get("collector_installed",false):
 				entries_text.append("Solar collector installed; native generation enabled.")
+			if record.has("xrf_install_tick"):
+				entries_text.append("XRF prototype installed | 500 J | abstract module, no elemental evidence yet.")
 			if record.get("fragment_screen_installed",false):
 				entries_text.append("Primitive fragment screen installed; QC-passed conductor committed to fixture.")
 			if record.has("fragment_screen_tick"):

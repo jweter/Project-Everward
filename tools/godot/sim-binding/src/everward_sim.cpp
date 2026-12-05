@@ -355,6 +355,7 @@ Array EverwardSim::get_research_knowledge() const {
                 d["collector_peak_w"]=everward::simulation::collector_peak_w(r->solar_stages[2].measurement);
             }
             d["collector_installed"]=r->solar_stages.size()==4;
+            if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
             if (r->fragment_screen_install_tick) {
                 d["fragment_screen_installed"]=true;
                 d["fragment_screen_install_tick"]=*r->fragment_screen_install_tick;
@@ -510,6 +511,17 @@ Array EverwardSim::get_research_observations() const {
                 row["energy_j"]=stage.energy_j;
                 row["detail"]="Modeled response at 1000 W/m2 and 10 ohm load; dark reference zero.";
                 journal.emplace_back(stage.end_tick,row);
+            }
+            if (r->xrf_install_tick) {
+                Dictionary row;
+                row["lot"]=String(k.lot_id.c_str());
+                row["test"]="XRF prototype installation";
+                row["outcome"]="abstract module installed";
+                row["tick"]=*r->xrf_install_tick;
+                row["mass_kg"]=r->refinement_evidence->balance.retained_kg();
+                row["energy_j"]=everward::simulation::xrf_install_j;
+                row["detail"]="Modeled installation; no elemental evidence or real hardware design.";
+                journal.emplace_back(*r->xrf_install_tick,row);
             }
             if (r->fragment_screen_install_tick) {
                 Dictionary row;
