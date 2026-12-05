@@ -1209,6 +1209,28 @@ public:
         if (s.stored_energy_j<xrf_install_j) return "Insufficient stored energy";
         return {};
     }
+    [[nodiscard]] bool xrf_calibrated() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.xrf_install_tick && r.xrf_calibration_tick) return true;
+        return false;
+    }
+    [[nodiscard]] std::string xrf_idle_blocker(double energy_j) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty() ||
+            !campaign_crusher_lot_.empty() || !campaign_optical_lot_.empty())
+            return "Release other fixtures first";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12 || !s.computation_operational ||
+            s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Stationary powered CPU and optical fixture required";
+        if (s.stored_energy_j<energy_j) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] std::string xrf_calibration_blocker(const std::string& lot) const {
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.xrf_install_tick) return "Install XRF prototype first";
+        if (it->second.xrf_calibration_tick) return "Reference check already recorded";
+        return xrf_idle_blocker(xrf_calibration_j);
+    }
     [[nodiscard]] bool fragment_screen_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.fragment_screen_install_tick) return true;
         return false;
@@ -1695,6 +1717,12 @@ public:
                 questions.push_back({"install_xrf","Install XRF (X-ray fluorescence spectroscopy) prototype",
                     r.xrf_install_tick?ResearchQuestionState::Investigated:xrf_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,r.xrf_install_tick?"Modeled XRF module installed; no elemental evidence yet":xrf_reason.empty()?"Commit QC-passed conductor to abstract prototype; 500 J. No real hardware design.":xrf_reason,std::nullopt});
+                if (r.xrf_install_tick) {
+                    const auto ref_reason=xrf_calibration_blocker(lot);
+                    questions.push_back({"calibrate_xrf","Check XRF energy-axis reference",
+                        r.xrf_calibration_tick?ResearchQuestionState::Investigated:ref_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                        std::nullopt,r.xrf_calibration_tick?"Synthetic reference check recorded; not concentration calibration":ref_reason.empty()?"Check fictional built-in Fe/Cu reference peaks; 100 J.":ref_reason,std::nullopt});
+                }
                 const auto reason=fragment_screen_blocker(lot,true);
                 questions.push_back({"install_fragment_screen","Install primitive fragment screen",
                     r.fragment_screen_install_tick?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
@@ -1830,6 +1858,16 @@ public:
                 staged.consume_stored_energy_j(fraction_electrical_energy_j);
                 runtime_=std::move(staged);
                 r.fraction_electrical[coarse?1:0]=SpecimenProvenance::FractionElectricalEvidence{runtime_.tick(),resistance};
+                return {true,{},std::nullopt};
+            }
+            if (id=="calibrate_xrf") {
+                const auto reason=xrf_calibration_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(xrf_calibration_j);
+                runtime_=std::move(staged);
+                r.xrf_calibration_tick=runtime_.tick();
                 return {true,{},std::nullopt};
             }
             if (id=="install_xrf") {

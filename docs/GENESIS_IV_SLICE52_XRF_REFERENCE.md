@@ -1,0 +1,3 @@
+# Genesis IV Slice 52 — XRF reference check
+
+A separate native synthetic reference-check transaction costs 100 J, requires installed module, idle stationary powered fixtures, and records a chronological receipt bound to the installation. Nominal Fe and Cu energies 6.40 and 8.05 keV are educational model constants, not measured real reference peaks or concentration calibration. No specimen result is generated. See NIST X-ray Transition Energies database (https://physics.nist.gov/PhysRefData/XrayTrans/Html/search.html). Save/load validates installation prerequisite, chronology, future evidence and refuses replay. Native regression tests exercise uninstalled/unpowered/wrong-lot rejection, debit, roundtrip and forged reference refusal.
