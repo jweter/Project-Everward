@@ -28,6 +28,9 @@ var question_picker: ItemList
 var research_info: Label
 var method_reference: Label
 var xrf_spectrum: Control
+var xrf_report_button: CheckButton
+var xrf_report: Label
+var xrf_report_lot: String=""
 var research_journal: Label
 var specimen_summary: Label
 var comparison_picker: OptionButton
@@ -315,6 +318,16 @@ func mount(eye: Node) -> void:
 	research_run.disabled = true
 	research_run.pressed.connect(run_research)
 	research_right.add_child(research_run)
+	xrf_report_button=CheckButton.new()
+	xrf_report_button.text="Show scientific XRF report"
+	xrf_report_button.hide()
+	research_right.add_child(xrf_report_button)
+	xrf_report=Label.new()
+	xrf_report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	xrf_report.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	xrf_report.hide()
+	research_body.add_child(xrf_report)
+	xrf_report_button.toggled.connect(func(enabled: bool): xrf_report.visible=enabled and not xrf_report.text.is_empty())
 	cell_lab = CellLabPanel.new()
 	research_body.add_child(cell_lab)
 	cell_lab.mount(host)
@@ -613,6 +626,7 @@ func refresh_research() -> void:
 		method_reference.text=""
 		method_reference.hide()
 		xrf_spectrum.present({})
+		present_xrf_report({})
 		research_info.text = "Native research interface unavailable."
 		return
 	var samples: PackedStringArray = host.sim.get_research_samples()
@@ -625,6 +639,7 @@ func refresh_research() -> void:
 		method_reference.text=""
 		method_reference.hide()
 		xrf_spectrum.present({})
+		present_xrf_report({})
 		research_info.text = "No acquired research samples. Restore a manipulator and acquire a sample first. Acquire a physical specimen before investigating it."
 		return
 	var selected := samples.find(research_lot)
@@ -692,6 +707,7 @@ func refresh_research() -> void:
 		method_reference.text=""
 		method_reference.hide()
 		xrf_spectrum.present({})
+		present_xrf_report({})
 		research_info.text = "No research questions for this sample."
 	var entries_text: Array[String] = ["SCIENTIFIC KNOWLEDGE | Acquisition and evidence"]
 	if host.sim.has_method("get_research_knowledge"):
@@ -1026,6 +1042,16 @@ func pick_sample(index: int) -> void:
 	research_message = ""
 	refresh_research()
 
+func present_xrf_report(record: Dictionary) -> void:
+	var report: String=XrfSpectrum.report_text(record)
+	var lot: String=String(record.get("lot","")) if not report.is_empty() else ""
+	if lot!=xrf_report_lot or report.is_empty():
+		xrf_report_button.set_pressed_no_signal(false)
+	xrf_report_lot=lot
+	xrf_report.text=report
+	xrf_report_button.visible=not report.is_empty()
+	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
+
 func pick_question(index: int) -> void:
 	if index < 0 or index >= research_rows.size():
 		return
@@ -1040,6 +1066,7 @@ func pick_question(index: int) -> void:
 				spectrum_record=record
 				break
 	xrf_spectrum.present(spectrum_record if research_id=="scan_xrf" else {})
+	present_xrf_report(spectrum_record if research_id=="scan_xrf" else {})
 	if research_id=="scan_xrf" and xrf_spectrum.visible:
 		var inventory_lot: String=("campaign-fragments:" if spectrum_record["xrf_scan_scope"]=="fragments" else "")+research_lot
 		var scope: String=XrfSpectrum.scope_summary(spectrum_record,host.sim.get_inventory_kg(inventory_lot))

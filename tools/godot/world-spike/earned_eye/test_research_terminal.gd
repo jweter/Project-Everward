@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+8,"all sixteen fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+9,"all seventeen fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -924,6 +924,7 @@ func run() -> void:
 			break
 	t.pick_question(find_question(t,"scan_xrf"))
 	check(not t.research_run.disabled and not t.xrf_spectrum.visible,"earned XRF scan ready but no evidence yet")
+	check(not t.xrf_report_button.visible and not t.xrf_report.visible,"unmeasured specimen has no report")
 	check(t.research_info.text.contains("Transaction: 150 J") and t.research_info.text.contains("reserve after transaction"),"live screening energy preview")
 	check(t.xrf_spectrum.energy_preview("scan_xrf","blocked",100.0).contains("shortfall 50.0 J"),"energy shortfall shown")
 	check(t.xrf_spectrum.energy_preview("calibrate_xrf","ready",NAN).contains("reserve unknown"),"invalid reserve never predicted")
@@ -1019,9 +1020,30 @@ func run() -> void:
 			if saved:
 				science_frames.append(file)
 		check(eye.sim.save_json()==xrf_ui_save,"XRF capture is read-only")
+	check(t.xrf_report_button.visible and not t.xrf_report.visible,"earned report initially collapsed")
+	t.xrf_report_button.button_pressed=true
+	check(t.xrf_report.visible and t.xrf_report.text.contains("Titanium (Ti): 4.51 keV") and t.xrf_report.text.contains("Zinc (Zn): 8.64 keV"),"full scientific report names elements and energies")
+	check(t.xrf_report.text.contains("no validated detection limit") or t.xrf_report.text.contains("No validated detection limit"),"report teaches analytical uncertainty")
+	t.refresh()
+	check(t.xrf_report.visible and eye.sim.save_json()==xrf_ui_save,"report preserves visibility and is read-only")
+	if capture_science:
+		await process_frame
+		t.module_scroll.ensure_control_visible(t.xrf_report)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var report_frame:=root.get_texture().get_image()
+		check(report_frame!=null and not report_frame.is_empty(),"XRF scientific report viewport")
+		if report_frame!=null and not report_frame.is_empty():
+			var file: String="16_xrf_scientific_report.png"
+			var saved: bool=report_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"XRF report PNG")
+			if saved:
+				science_frames.append(file)
+	check(eye.sim.save_json()==xrf_ui_save,"report capture read-only")
 	check(eye.sim.load_json(before_collector),"restore separate precursor baseline")
 	t.refresh()
 	check(not t.xrf_spectrum.visible,"rollback removes spectrum")
+	check(not t.xrf_report_button.visible and not t.xrf_report.visible and t.xrf_report.text.is_empty(),"rollback removes stale scientific report")
 	check(not arm_visual.xrf_attachment.visible and not arm_visual.xrf_attachment.has_meta("installed_lot"),"rollback removes XRF hardware")
 	arm_visual.authored_shoulder.show()
 	eye.native_arm=null
