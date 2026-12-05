@@ -679,6 +679,10 @@ func refresh_research() -> void:
 			if record.has("fragment_screen_tick"):
 				entries_text.append("Fragment classification: %.6f kg feed = %.6f kg fine + %.6f kg coarse | 50 J | modeled size classes, composition unknown."%[record["fragment_screen_feed_kg"],record["fragment_fine_kg"],record["fragment_coarse_kg"]])
 				entries_text.append("Stored outputs: "+String(record["fragment_fine_lot"])+" / "+String(record["fragment_coarse_lot"]))
+				for fraction in ["fine","coarse"]:
+					var value: Variant=record.get(fraction+"_resistance_ohm")
+					entries_text.append("%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"])
+				entries_text.append("Packed-bed contact measurements do not establish bulk conductivity or composition.")
 			if record.get("metrology_installed",false):
 				entries_text.append("Metrology attachment installed; conductor consumed into fixture.")
 			if record.has("volume_proxy_cm3"):

@@ -1227,6 +1227,30 @@ public:
             return "Insufficient stored energy";
         return {};
     }
+    [[nodiscard]] std::string fraction_electrical_blocker(const std::string& lot,bool coarse) const {
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ ||
+            holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty() ||
+            !campaign_crusher_lot_.empty() || !campaign_optical_lot_.empty())
+            return "Release other fixtures first";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.fragment_screen || !fragment_screen_installed())
+            return "Complete physical fragment classification first";
+        const auto& r=it->second;
+        if (r.fraction_electrical[coarse?1:0]) return "Fraction measurement already recorded";
+        const auto& f=*r.fragment_screen;
+        if (inventory_kg(coarse?fragment_coarse_lot(lot):fragment_fine_lot(lot))!=(coarse?f.feed_kg-f.fine_kg:f.fine_kg))
+            return "Complete selected fraction required";
+        const auto& a=rig_.arm(ManipulatorArmId::Port);
+        if (!a.is_deployed || a.is_deploying || a.is_stowing || !a.tool_attached)
+            return "Deployed port tool required";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Stationary probe required";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 ||
+            !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and optical fixture required";
+        if (s.stored_energy_j<fraction_electrical_energy_j) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool metrology_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.metrology_install) return true;
         return false;
@@ -1640,6 +1664,14 @@ public:
             if (r.fragment_screen) {
                 questions.push_back({"fragments","Can I separate the fragments?",ResearchQuestionState::Investigated,
                     std::nullopt,"Two particle-size proxy fractions recorded; composition unknown.",std::nullopt});
+                for (bool coarse:{false,true}) {
+                    const auto reason=fraction_electrical_blocker(lot,coarse);
+                    const bool done=r.fraction_electrical[coarse?1:0].has_value();
+                    questions.push_back({coarse?"coarse_electrical":"fine_electrical",
+                        coarse?"Measure coarse fraction resistance":"Measure fine fraction resistance",
+                        done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                        std::nullopt,done?"Independent packed-bed contact result recorded":reason.empty()?"Modeled 1 V packed-bed contact screening; 25 J. Not bulk conductivity.":reason,std::nullopt});
+                }
             } else if (fragment_screen_installed()) for (auto& q:questions) if (q.id=="fragments") {
                 const auto reason=fragment_screen_blocker(lot,false);
                 q.state=reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked;
@@ -1686,6 +1718,18 @@ public:
                 const auto reason=metrology_blocker(lot,install);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?7:8,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id=="fine_electrical" || id=="coarse_electrical") {
+                const bool coarse=id=="coarse_electrical";
+                const auto reason=fraction_electrical_blocker(lot,coarse);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                const auto resistance=fraction_resistance_v1(r.source_body_id,coarse);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(fraction_electrical_energy_j);
+                runtime_=std::move(staged);
+                r.fraction_electrical[coarse?1:0]=SpecimenProvenance::FractionElectricalEvidence{runtime_.tick(),resistance};
                 return {true,{},std::nullopt};
             }
             if ((id=="install_fragment_screen" || id=="fragments") && !research_bench_ && !specimen_research_preview_) {

@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+3,"all eleven fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+4,"all twelve fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -931,6 +931,39 @@ func run() -> void:
 		check(eye.sim.save_json()==sorted_save,"rendered fractions read-only")
 	view.present(true,false,{}, {},receipt)
 	check(not view.screen.visible and view.display_state.is_empty(),"optical gate clears fractions")
+	t.show_module("Research")
+	check(t.research_journal.text.contains("Fine fraction resistance (1 V contact proxy): UNKNOWN") and t.research_journal.text.contains("Coarse fraction resistance (1 V contact proxy): UNKNOWN"),"classification alone grants no electrical evidence")
+	t.pick_question(find_question(t,"fine_electrical"))
+	check(not t.research_run.disabled,"fine fraction independent electrical question ready")
+	var fraction_energy_before: float=eye.sim.get_stored_energy_j()
+	var fraction_mass_before: float=eye.sim.get_storage_used_kg()
+	t.research_run.pressed.emit()
+	check(t.research_journal.text.contains("Fine fraction resistance (1 V contact proxy):") and not t.research_journal.text.contains("Fine fraction resistance (1 V contact proxy): UNKNOWN") and t.research_journal.text.contains("Coarse fraction resistance (1 V contact proxy): UNKNOWN"),"fine experiment does not reveal coarse result")
+	check(t.research_run.disabled and eye.sim.get_stored_energy_j()==fraction_energy_before-25.0,"fine result debited once")
+	t.pick_question(find_question(t,"coarse_electrical"))
+	check(not t.research_run.disabled,"coarse fraction independent question ready")
+	t.research_run.pressed.emit()
+	check(not t.research_journal.text.contains("Coarse fraction resistance (1 V contact proxy): UNKNOWN"),"coarse result independently earned")
+	check(eye.sim.get_stored_energy_j()==fraction_energy_before-50.0 and eye.sim.get_storage_used_kg()==fraction_mass_before,"both experiments conserve material and debit energy")
+	var fraction_measured_save: String=eye.sim.save_json()
+	check(eye.sim.load_json(fraction_measured_save) and eye.sim.save_json()==fraction_measured_save,"fraction measurement persistence")
+	t.refresh()
+	t.specimen_view_button.pressed.emit()
+	check(view.status.text.contains("Fine fraction resistance") and view.status.text.contains("Coarse fraction resistance") and not view.status.text.contains("proxy): UNKNOWN"),"fraction observation shows both earned measurements")
+	check(eye.sim.save_json()==fraction_measured_save,"fraction inspection remains read-only")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var electrical_frame:=root.get_texture().get_image()
+		check(electrical_frame!=null and not electrical_frame.is_empty(),"fraction electrical real viewport")
+		if electrical_frame!=null and not electrical_frame.is_empty():
+			var file: String="11_fraction_electrical.png"
+			var saved: bool=electrical_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"fraction electrical PNG")
+			if saved:
+				science_frames.append(file)
+		check(eye.sim.save_json()==fraction_measured_save,"fraction electrical capture read-only")
 	t.show_module("Research")
 	check(eye.sim.load_json(before_collector),"restore independent precursor baseline")
 	t.refresh()
