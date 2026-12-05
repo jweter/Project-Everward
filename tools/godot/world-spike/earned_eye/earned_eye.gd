@@ -350,6 +350,32 @@ func set_survival_circuit(subsystem: int, enabled: bool) -> bool:
 	terminal.refresh()
 	return accepted
 
+# Native saves alone are not a player scene checkpoint. Scope this envelope to
+# the authored opening, at a quiescent boundary only.
+func opening_checkpoint_blocker() -> String:
+	if not integrated_awakening or research_demo or not ready_for_boot or sim==null or terminal.recovery==null:
+		return "Opening campaign unavailable."
+	if terminal.recovery.state not in ["idle","complete"]:
+		return "Finish or recover acquisition before checkpointing."
+	if survival_energy().get("ground_trial_active",false):
+		return "Stop ground movement first."
+	if not sim.get_phase_cycle().is_empty() or not sim.get_campaign_crusher_lot().is_empty():
+		return "Finish or release the fixture first."
+	for arm_index in [0,1]:
+		var arm: Dictionary=sim.get_arm_state(arm_index)
+		if arm.get("deploying",false) or arm.get("stowing",false):
+			return "Wait for arm motion to settle."
+	return ""
+
+func capture_opening_checkpoint() -> String:
+	if not opening_checkpoint_blocker().is_empty():
+		return ""
+	var native: String=sim.save_json()
+	if native.is_empty():
+		return ""
+	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
+		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
+
 func hibernate() -> bool:
 	if survival_energy().is_empty():
 		return false
