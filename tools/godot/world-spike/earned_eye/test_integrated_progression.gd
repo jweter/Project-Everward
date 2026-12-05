@@ -327,6 +327,16 @@ func verify_recharge_batch() -> bool:
 			break
 		panel.recharge_button.pressed.emit()
 	check(candidate.sim.save_json()==target_save,"target wait identical to individual cycles")
+	check(candidate.restore_opening_checkpoint(checkpoint) and candidate.sim.save_json()==start,"opening checkpoint restores exact native state")
+	var corrupt: Dictionary=envelope.duplicate(true)
+	corrupt["selected_source"]=999
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid selection leaves live state unchanged")
+	corrupt=envelope.duplicate(true)
+	corrupt["scene"]="diagnostic"
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"wrong scene refused")
+	corrupt=envelope.duplicate(true)
+	corrupt["native"]="{}"
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid native state refused")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
