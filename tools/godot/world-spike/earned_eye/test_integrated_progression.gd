@@ -337,6 +337,31 @@ func verify_recharge_batch() -> bool:
 	corrupt=envelope.duplicate(true)
 	corrupt["native"]="{}"
 	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid native state refused")
+	# Mutate only one authored source property, then round-trip through the
+	# real native loader so the scene guard cannot pass just because the
+	# serialized text was noncanonical.
+	for mutation in [
+			{"key":"sample_mass_kg","value":0.0},
+			{"key":"material_id","value":"wrong-opening-lot"},
+			{"key":"radius_m","value":0.07},
+			{"key":"velocity_mps","value":{"x":0.01,"y":0.0,"z":0.0}}]:
+		var altered: Dictionary=JSON.parse_string(start)
+		var found:=false
+		for body in altered["probes"][0]["static_bodies"]:
+			if body["body_id"]==panel.SOURCES[0]["id"]:
+				body[mutation["key"]]=mutation["value"]
+				found=true
+				break
+		check(found,"authored source present for "+mutation["key"])
+		var native_probe: Object=ClassDB.instantiate("EverwardSim")
+		if not check(native_probe!=null and native_probe.load_json(JSON.stringify(altered,"",false,true)),"native accepts altered "+mutation["key"]):
+			candidate.queue_free()
+			return false
+		var canonical: String=native_probe.save_json()
+		check(not canonical.is_empty() and canonical!=start,"canonical altered "+mutation["key"])
+		corrupt=envelope.duplicate(true)
+		corrupt["native"]=canonical
+		check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"scene refuses altered "+mutation["key"]+" without mutation")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
