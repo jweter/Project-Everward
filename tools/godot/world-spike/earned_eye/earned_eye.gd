@@ -376,6 +376,11 @@ func capture_opening_checkpoint() -> String:
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
 
+static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
+	if not (value is float or value is int):
+		return false
+	return is_finite(float(value)) and absf(float(value)-expected)<=1e-12
+
 func checkpoint_world_matches(probe: Object) -> bool:
 	# Native load has already validated and canonicalized this save. The
 	# opening scene additionally requires its fixed authored source contract.
@@ -405,7 +410,12 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			if not receipt.is_empty() or not bodies.has(source["id"]):
 				return false
 			var body: Dictionary=bodies[source["id"]]
-			if body.get("material_id")!=source["lot"] or body.get("sample_mass_kg")!=source["mass"] or body.get("radius_m")!=CrashSite.RADIUS:
+			if body.get("material_id")!=source["lot"]:
+				return false
+			# Godot's JSON reader may round a canonical native double by
+			# one ULP (e.g. 0.059999999999999998). Allow only a tiny
+			# serialization tolerance, not a physically different source.
+			if not checkpoint_scalar_matches(body.get("sample_mass_kg"),float(source["mass"])) or not checkpoint_scalar_matches(body.get("radius_m"),CrashSite.RADIUS):
 				return false
 			var velocity: Variant=body.get("velocity_mps")
 			if not velocity is Dictionary or velocity.get("x")!=0.0 or velocity.get("y")!=0.0 or velocity.get("z")!=0.0:
