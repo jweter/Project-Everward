@@ -1047,7 +1047,8 @@ func run_research() -> void:
 		return
 	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
 	if result["accepted"]:
-		research_message = "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Process started. Native work continues in simulation; results bank after completion."
+		var feedback: String=XrfSpectrum.receipt_feedback(research_id,research_lot,host.sim.get_research_knowledge() if host.sim.has_method("get_research_knowledge") else [])
+		research_message = feedback if not feedback.is_empty() else "Recorded: " + String(result["observation"]["detail"]) if result.has("observation") else "Process started. Native work continues in simulation; results bank after completion."
 	else:
 		research_message = "Refused: " + String(result["refusal"])
 	refresh()
