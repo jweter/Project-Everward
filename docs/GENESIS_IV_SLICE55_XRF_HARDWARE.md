@@ -1,0 +1,3 @@
+# Genesis IV Slice 55 — Port-mounted XRF presentation
+
+Provisional cosmetic sidecar housing follows the native port wrist/tool transform. Requires a unique physical XRF installation receipt, deployed attached tool and active optics; clears on rollback, missing receipt or optics loss. Hardware panel offers a close-up of the actual scene mesh and distinguishes installed from reference-checked. Native tool geometry, reach, mass ledger, collision and scan gates unchanged. No real radiation apparatus design or remote scanning capability. Research fixture mounts the same visual class used by integrated Awakening, 904/904 headless checks; 11 additional assertions. Broader/rendered verification separate. Depends on #608.

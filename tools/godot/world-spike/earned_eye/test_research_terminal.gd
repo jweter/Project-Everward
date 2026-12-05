@@ -83,7 +83,7 @@ func finish_science_capture() -> void:
 	check(names==SCIENCE_FRAMES,"all eight distinct science checkpoints reached in order")
 	if not capture_science:
 		return
-	check(science_frames.size()==SCIENCE_FRAMES.size()+7,"all fifteen fresh rendered files")
+	check(science_frames.size()==SCIENCE_FRAMES.size()+8,"all sixteen fresh rendered files")
 	science_evidence.report["visual_status"]="REVIEW_REQUIRED"
 	science_evidence.report["scenario"]="research regression; accelerated native steps and test-only setup, not an uninterrupted player campaign"
 	science_evidence.report["frames"]=science_frames
@@ -839,6 +839,13 @@ func run() -> void:
 		check(not electrical_save.is_empty() and eye.sim.load_json(electrical_save) and twin.load_json(electrical_save), "electrical stage checkpoint")
 	check(t.research_journal.text.contains("Electrical QC:") and t.research_journal.text.contains("electrical QC passed"), "electrical QC visible")
 	var before_collector: String=eye.sim.save_json()
+	# Research fixture uses the same native arm visual as the integrated opening.
+	var arm_visual=preload("res://earned_eye/native_arm_visual.gd").new()
+	eye.add_child(arm_visual)
+	check(arm_visual.mount(eye.wreck_model),"actual XRF visual arm mount")
+	eye.native_arm=arm_visual
+	t.refresh()
+	check(not arm_visual.xrf_attachment.visible,"no unearned XRF housing")
 	# Separate branch of the earned conductor; never consume the same part twice.
 	check(instrument_project(t,"xrf").get("question_id")=="install_xrf","XRF planner identifies earned precursor")
 	check(not t.xrf_spectrum.visible,"no XRF spectrum before measurement")
@@ -850,6 +857,13 @@ func run() -> void:
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-500.0 and eye.sim.get_inventory_kg("campaign-electrical:cast-source")==0.0,"XRF installation debits part and energy")
 	check(instrument_project(t,"xrf").get("question_id")=="calibrate_xrf","XRF planner offers reference check")
+	check(arm_visual.xrf_attachment.is_visible_in_tree() and arm_visual.xrf_attachment.get_meta("installed_lot","")=="campaign-electrical:cast-source","earned XRF housing follows port tool")
+	check(not arm_visual.xrf_receipt.get("reference_checked",true),"installation does not imply reference check")
+	var pose_before: String=eye.sim.save_json()
+	arm_visual.sync(eye.sim,false)
+	check(not arm_visual.xrf_attachment.visible and arm_visual.xrf_receipt.is_empty(),"optics loss clears XRF visual")
+	arm_visual.sync(eye.sim,true)
+	check(arm_visual.xrf_attachment.visible and eye.sim.save_json()==pose_before,"visual restore read-only")
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="fracture-lot":
 			t.pick_sample(i)
@@ -865,6 +879,27 @@ func run() -> void:
 	t.research_run.pressed.emit()
 	check(eye.sim.get_stored_energy_j()==xrf_initial_energy-600.0 and t.research_journal.text.contains("synthetic reference"),"reference check recorded")
 	check(instrument_project(t,"xrf").get("state")=="PROTOTYPE REFERENCE CHECKED","reference check advances planner")
+	check(arm_visual.xrf_receipt.get("reference_checked",false),"hardware reference status tracks receipt")
+	var xrf_hardware_save: String=eye.sim.save_json()
+	t.show_module("Hardware")
+	check(t.hardware_view.xrf_focus.visible and t.hardware_view.status.text.contains("X-ray fluorescence spectroscopy"),"XRF hardware listed")
+	t.hardware_view.xrf_focus.button_pressed=true
+	check(t.hardware_view.status.text.contains("PORT XRF PROTOTYPE") and is_equal_approx(t.hardware_view.camera.size,0.40),"XRF close-up selected")
+	if capture_science:
+		await process_frame
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var xrf_hardware_frame:=root.get_texture().get_image()
+		check(xrf_hardware_frame!=null and not xrf_hardware_frame.is_empty(),"XRF hardware rendered")
+		if xrf_hardware_frame!=null and not xrf_hardware_frame.is_empty():
+			var file: String="15_xrf_hardware.png"
+			var saved: bool=xrf_hardware_frame.save_png(capture_dir.path_join(file))==OK
+			check(saved,"XRF hardware PNG")
+			if saved:
+				science_frames.append(file)
+	check(eye.sim.save_json()==xrf_hardware_save,"hardware inspection read-only")
+	t.hardware_view.xrf_focus.button_pressed=false
+	t.show_module("Research")
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="fracture-lot":
 			t.pick_sample(i)
@@ -910,6 +945,10 @@ func run() -> void:
 	check(eye.sim.load_json(before_collector),"restore separate precursor baseline")
 	t.refresh()
 	check(not t.xrf_spectrum.visible,"rollback removes spectrum")
+	check(not arm_visual.xrf_attachment.visible and not arm_visual.xrf_attachment.has_meta("installed_lot"),"rollback removes XRF hardware")
+	arm_visual.authored_shoulder.show()
+	eye.native_arm=null
+	arm_visual.queue_free()
 	for i in range(t.sample_picker.item_count):
 		if t.sample_picker.get_item_text(i)=="cast-source":
 			t.pick_sample(i)

@@ -402,6 +402,8 @@ func refresh(sample_energy: bool = false) -> void:
 	latest_snapshot = s
 	if host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
+	if host.native_arm!=null:
+		host.native_arm.sync(host.sim if host.ready_for_boot else null,host.eye_online)
 	telemetry.text = "BATTERY %s | STORED MATERIAL %s | OPTICS %s\nCapacity / solar fragment output: unverified | Environment: unidentified" % [
 		number_text(energy,0.001,"kJ"),number_text(s.get("stored_kg"),1.0,"kg"),"FEED ACTIVE" if host.eye_online else "OFFLINE"]
 	if not s.get("survival_energy",{}).is_empty():

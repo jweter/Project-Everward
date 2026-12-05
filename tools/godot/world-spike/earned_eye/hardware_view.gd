@@ -5,12 +5,18 @@ var feed: SubViewport
 var screen: TextureRect
 var status: Label
 var camera: Camera3D
+var xrf_focus: CheckButton
 
 func mount(eye: Node) -> void:
 	host=eye
 	status=Label.new()
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(status)
+	xrf_focus=CheckButton.new()
+	xrf_focus.text="Inspect port XRF attachment"
+	xrf_focus.hide()
+	add_child(xrf_focus)
+	xrf_focus.toggled.connect(func(_enabled: bool): present(true,host.eye_online))
 	feed=SubViewport.new()
 	feed.name="InstalledHardwareViewport"
 	feed.size=Vector2i(640,360)
@@ -40,6 +46,11 @@ func mount(eye: Node) -> void:
 func present(enabled: bool,online: bool) -> void:
 	var hardware: Node3D=host.installed_hardware
 	var active:=enabled and online and hardware!=null and hardware.core!=null
+	var arm: Node3D=host.native_arm
+	var xrf_available: bool=active and arm!=null and arm.xrf_attachment.is_visible_in_tree()
+	xrf_focus.visible=xrf_available
+	if not xrf_available:
+		xrf_focus.set_pressed_no_signal(false)
 	screen.visible=active
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if not active:
@@ -57,4 +68,17 @@ func present(enabled: bool,online: bool) -> void:
 			continue
 		var item: Dictionary=hardware.installed[kind]
 		lines.append("%s: %s | %.3f kg | %s" % [kind.capitalize(),item["lot"],item["mass_kg"],"+%.2f kg storage" % item["capacity_kg"] if kind=="tray" else "+%.2f J reserve capacity" % item["capacity_j"] if kind=="battery" else "+%.3f W peak" % item["peak_w"] if kind=="collector" else "%.0f N force proxy" % item["force_n"] if kind=="drive" else "fragment classification attachment" if kind=="screen" else "apparent-density instrument"])
+	if xrf_available:
+		lines.append("XRF (X-ray fluorescence spectroscopy): %s | %.3f kg precursor | %s"%[arm.xrf_receipt["lot"],arm.xrf_receipt["mass_kg"],"reference checked" if arm.xrf_receipt["reference_checked"] else "reference check required"])
+		if xrf_focus.button_pressed:
+			var target: Vector3=arm.xrf_attachment.to_global(Vector3(0.10,0,0))
+			var basis: Basis=arm.xrf_attachment.global_basis
+			camera.size=0.40
+			camera.global_position=target+basis.x.normalized()*0.65+basis.z.normalized()*0.45+basis.y.normalized()*0.12
+			camera.look_at(target,basis.y.normalized())
+			lines=["PORT XRF PROTOTYPE | "+String(arm.xrf_receipt["lot"]),"Reference checked" if arm.xrf_receipt["reference_checked"] else "Reference check required","Provisional housing only; not a new native collision shape or actual instrument design."]
+		else:
+			camera.size=1.05
+	else:
+		camera.size=1.05
 	status.text="\n".join(lines)
