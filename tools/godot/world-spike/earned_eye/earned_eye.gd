@@ -376,6 +376,125 @@ func capture_opening_checkpoint() -> String:
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
 
+static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
+	if not (value is float or value is int):
+		return false
+	return is_finite(float(value)) and absf(float(value)-expected)<=1e-12
+
+func checkpoint_world_matches(probe: Object) -> bool:
+	# Native load has already validated and canonicalized this save. The
+	# opening scene additionally requires its fixed authored source contract.
+	# A general native save can legitimately contain other masses or lots;
+	# those must not replace the opening's remaining acquisition targets.
+	var native_save: Variant=JSON.parse_string(probe.save_json())
+	if not native_save is Dictionary or not native_save.get("probes") is Array:
+		return false
+	var probes: Array=native_save["probes"]
+	if probes.size()!=1 or not probes[0] is Dictionary or not probes[0].get("static_bodies") is Array:
+		return false
+	var bodies: Dictionary={}
+	for body in probes[0]["static_bodies"]:
+		if not body is Dictionary or not body.get("body_id") is String or bodies.has(body["body_id"]):
+			return false
+		bodies[body["body_id"]]=body
+	var receipts: Dictionary={}
+	for rec in probe.get_research_knowledge():
+		if rec.get("provenance")=="physical intake receipt":
+			receipts[rec["lot"]]=rec
+	var expected: Dictionary={}
+	var expected_bodies: Dictionary={}
+	for source in terminal.recovery.SOURCES:
+		expected[source["lot"]]=true
+		var center: PackedFloat64Array=probe.get_body_center(source["id"])
+		var receipt: Dictionary=receipts.get(source["lot"],{})
+		if center.size()==3:
+			if not receipt.is_empty() or not bodies.has(source["id"]):
+				return false
+			expected_bodies[source["id"]]=true
+			var body: Dictionary=bodies[source["id"]]
+			if body.get("material_id")!=source["lot"]:
+				return false
+			# Godot's JSON reader may round a canonical native double by
+			# one ULP (e.g. 0.059999999999999998). Allow only a tiny
+			# serialization tolerance, not a physically different source.
+			if not checkpoint_scalar_matches(body.get("sample_mass_kg"),float(source["mass"])) or not checkpoint_scalar_matches(body.get("radius_m"),CrashSite.RADIUS):
+				return false
+			var velocity: Variant=body.get("velocity_mps")
+			if not velocity is Dictionary or velocity.get("x")!=0.0 or velocity.get("y")!=0.0 or velocity.get("z")!=0.0:
+				return false
+			for axis in range(3):
+				if not is_equal_approx(center[axis],float(source["position"][axis])):
+					return false
+		elif receipt.get("source_body_id")!=source["id"] or not is_equal_approx(float(receipt.get("collected_mass_kg",-1.0)),float(source["mass"])):
+			return false
+	for lot in receipts:
+		if not expected.has(lot):
+			return false
+	for rock in CrashSite.ROCKS:
+		var center: PackedFloat64Array=probe.get_body_center(rock["id"])
+		if center.size()!=3 or not bodies.has(rock["id"]):
+			return false
+		# Visible geometry uses the authored radius, so a native save must
+		# not introduce a different collision sphere at the same center.
+		expected_bodies[rock["id"]]=true
+		var rock_body: Dictionary=bodies[rock["id"]]
+		if not checkpoint_scalar_matches(rock_body.get("radius_m"),float(rock["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(center[axis],float(rock["native"][axis])):
+				return false
+	# Every native collision body must have corresponding scene geometry.
+	if bodies.size()!=expected_bodies.size():
+		return false
+	for body_id in bodies:
+		if not expected_bodies.has(body_id):
+			return false
+	return true
+
+func restore_opening_checkpoint(checkpoint: String) -> bool:
+	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.length()>8388608:
+		return false
+	var data: Variant=JSON.parse_string(checkpoint)
+	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
+		return false
+	var source: Variant=data.get("selected_source")
+	var goal: Variant=data.get("reserve_target")
+	if not (source is int or source is float) or not (goal is int or goal is float) or not is_finite(float(source)) or not is_finite(float(goal)):
+		return false
+	if source!=floorf(source) or source<0 or source>=terminal.recovery.SOURCES.size() or goal!=floorf(goal) or goal<0 or goal>=terminal.recovery.RECHARGE_TARGETS.size():
+		return false
+	var native: String=data["native"]
+	var candidate: Object=ClassDB.instantiate("EverwardSim")
+	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+		return false
+	if not sim.load_json(native):
+		return false
+	var panel=terminal.recovery
+	panel.selected=int(source)
+	panel.state="idle"
+	panel.route.clear()
+	panel.index=0
+	panel.commanded=false
+	panel.command_tick=0
+	panel.paused=false
+	panel.resume_state=""
+	panel.message="Checkpoint restored. Verify systems before continuing."
+	panel.select_recharge_target(int(goal))
+	last_command="Opening checkpoint restored."
+	terminal.research_lot=""
+	terminal.research_id=""
+	terminal.research_message=""
+	terminal.comparison_lot=""
+	terminal.chosen_id=""
+	terminal.inspected_id=""
+	terminal.last_energy=null
+	terminal.observed_delta=null
+	_refresh()
+	set_work_view(false) if eye_online else false
+	terminal.show_module("Recovery")
+	terminal.refresh()
+	return sim.save_json()==native
+
 func hibernate() -> bool:
 	if survival_energy().is_empty():
 		return false

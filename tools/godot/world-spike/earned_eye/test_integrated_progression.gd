@@ -327,6 +327,59 @@ func verify_recharge_batch() -> bool:
 			break
 		panel.recharge_button.pressed.emit()
 	check(candidate.sim.save_json()==target_save,"target wait identical to individual cycles")
+	check(candidate.restore_opening_checkpoint(checkpoint) and candidate.sim.save_json()==start,"opening checkpoint restores exact native state")
+	var corrupt: Dictionary=envelope.duplicate(true)
+	corrupt["selected_source"]=999
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid selection leaves live state unchanged")
+	corrupt=envelope.duplicate(true)
+	corrupt["scene"]="diagnostic"
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"wrong scene refused")
+	corrupt=envelope.duplicate(true)
+	corrupt["native"]="{}"
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid native state refused")
+	# Mutate only one authored source property, then round-trip through the
+	# real native loader so the scene guard cannot pass just because the
+	# serialized text was noncanonical.
+	for mutation in [
+			{"key":"sample_mass_kg","value":0.0},
+			{"key":"material_id","value":"wrong-opening-lot"},
+			{"key":"radius_m","value":0.07},
+			{"key":"velocity_mps","value":{"x":0.01,"y":0.0,"z":0.0}},
+			{"key":"radius_m","value":100.0,"body_id":"crash-rock-01"},
+			{"key":"radius_m","value":0.01,"body_id":"crash-rock-01"}]:
+		var altered: Dictionary=JSON.parse_string(start)
+		var target_id: String=mutation.get("body_id",panel.SOURCES[0]["id"])
+		var mutation_label: String=mutation["key"]+" of "+target_id
+		var found:=false
+		for body in altered["probes"][0]["static_bodies"]:
+			if body["body_id"]==target_id:
+				body[mutation["key"]]=mutation["value"]
+				found=true
+				break
+		check(found,"authored body present for "+mutation_label)
+		var native_probe: Object=ClassDB.instantiate("EverwardSim")
+		if not check(native_probe!=null and native_probe.load_json(JSON.stringify(altered,"",false,true)),"native accepts altered "+mutation_label):
+			candidate.queue_free()
+			return false
+		var canonical: String=native_probe.save_json()
+		check(not canonical.is_empty() and canonical!=start,"canonical altered "+mutation_label)
+		corrupt=envelope.duplicate(true)
+		corrupt["native"]=canonical
+		check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"scene refuses altered "+mutation_label+" without mutation")
+	# Native saves may legitimately contain additional bodies in other scenes,
+	# but this authored opening cannot render or safely accept them.
+	var extra: Dictionary=JSON.parse_string(start)
+	var unexpected: Dictionary=extra["probes"][0]["static_bodies"][0].duplicate(true)
+	unexpected["body_id"]="unexpected-checkpoint-obstacle"
+	unexpected["radius_m"]=1.0
+	extra["probes"][0]["static_bodies"].append(unexpected)
+	var extra_probe: Object=ClassDB.instantiate("EverwardSim")
+	if not check(extra_probe!=null and extra_probe.load_json(JSON.stringify(extra,"",false,true)),"native accepts additional collision body"):
+		candidate.queue_free()
+		return false
+	corrupt=envelope.duplicate(true)
+	corrupt["native"]=extra_probe.save_json()
+	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"scene refuses unexpected collision body without mutation")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
