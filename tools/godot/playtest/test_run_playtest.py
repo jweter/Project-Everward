@@ -24,7 +24,7 @@ RUNNER = HERE / "run_playtest.py"
 
 # Writes a run's evidence into --out: PNGs of a believable size, then a report.json, then the exit code asked for.
 STUB = '''
-import json, sys, struct
+import json, sys, struct, zlib
 from pathlib import Path
 args = sys.argv[1:]
 cfg = json.loads(Path(sys.argv[0]).with_name("stub.json").read_text())
@@ -32,14 +32,27 @@ out = Path(next(a.split("=", 1)[1] for a in args if a.startswith("--out=")))
 mode = next(a[2:] for a in args if a.startswith("--") and a[2:] in cfg["modes"])
 spec = cfg["modes"][mode]
 out.mkdir(parents=True, exist_ok=True)
+def chunk(kind, data):
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+w, h = 640, 360
+raw = (bytes(w + 1)) * h
+# Uncompressed grayscale PNG preserves the normal-mode minimum file size.
+png = bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 0 if mode != "openingtest" else 9)) + chunk(b"IEND", b"")
+fault = spec.get("frame_fault")
+if fault == "truncated":
+    png = png[:-12]
+elif fault == "bad_crc":
+    png = png[:-1] + bytes([png[-1] ^ 1])
+elif fault == "fake":
+    png = bytes.fromhex("89504e470d0a1a0a") + bytes(40000)
 names = []
 if mode == "openingtest":
     names = ["01_blind", "02_first_eye", "03_recovery", "04_approach", "05_carry", "06_intake", "07_research", "08_hibernation"][:spec["frames"]]
     for name in names:
-        # Minimal header fixture for the runner's structural check, not rendered imagery.
-        (out / (name + ".png")).write_bytes(bytes.fromhex("89504e470d0a1a0a") + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 960, 540))
+        (out / (name + ".png")).write_bytes(png)
 for i in range(spec["frames"] if mode != "openingtest" else 0):
-    (out / ("%s_%02d.png" % (mode, i))).write_bytes(b"\\x89PNG" + b"\\0" * 40000)
+    (out / ("%s_%02d.png" % (mode, i))).write_bytes(png)
 if spec.get("report", True):
     (out / "report.json").write_text(json.dumps({
         "frames": [n + ".png" for n in names], "schema": "everward.godot.evidence/1", "verdict": spec.get("verdict", "PASS"),
@@ -269,6 +282,25 @@ def opening_eight_frames_require_review(d: Path) -> None:
     stub=make_stub(d, {"openingtest": {"frames": 8}})
     code, _, summary=run(stub,d/"out","--modes=openingtest","--rendered","--exclusive")
     assert code==0 and summary["runs"][-1]["classification"]=="REVIEW_REQUIRED"
+
+@case
+def corrupt_rendered_frames_are_not_verified(d: Path) -> None:
+    for fault in ("truncated", "bad_crc", "fake"):
+        stub = make_stub(d, {"visualtest": {"frames": 3, "frame_fault": fault}})
+        code, _, summary = run(stub, d / fault, "--modes=,", "--rendered", "--exclusive")
+        visual = result(summary, "visualtest")
+        assert visual["classification"] == "ENVIRONMENT_FAILURE", visual
+        assert not visual["frames"] and code == 2
+
+
+@case
+def incomplete_opening_pngs_do_not_count(d: Path) -> None:
+    stub = make_stub(d, {"openingtest": {"frames": 8, "frame_fault": "truncated"}})
+    code, _, summary = run(stub, d / "out", "--modes=openingtest", "--rendered", "--exclusive")
+    rendered = summary["runs"][-1]
+    assert code == 2 and rendered["classification"] == "ENVIRONMENT_FAILURE"
+    assert not rendered["frames"]
+
 
 def main() -> int:
     failed = []

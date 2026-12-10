@@ -32,6 +32,7 @@ import os
 import subprocess
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 SCHEMA = "everward.godot.playtest/1"
@@ -76,20 +77,53 @@ def _text(stream) -> str:
     return stream if isinstance(stream, str) else stream.decode("utf-8", "replace")
 
 
+def png_dimensions(path: Path) -> tuple[int, int] | None:
+    """Check a bounded PNG container, including chunk CRCs; not a pixel decoder."""
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(32 * 1024 * 1024 + 1)
+    except OSError:
+        return None
+    if len(data) > 32 * 1024 * 1024 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    offset = 8
+    dimensions = None
+    has_data = False
+    while offset + 12 <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + 12 + length
+        if end > len(data):
+            return None
+        chunk = data[offset + 4:end - 4]
+        if zlib.crc32(chunk) != struct.unpack_from(">I", data, end - 4)[0]:
+            return None
+        if offset == 8:
+            if kind != b"IHDR" or length != 13:
+                return None
+            w, h = struct.unpack_from(">II", chunk, 4)
+            if not (0 < w <= 16384 and 0 < h <= 16384):
+                return None
+            dimensions = (w, h)
+        elif kind == b"IHDR":
+            return None
+        elif kind == b"IDAT" and length:
+            has_data = True
+        elif kind == b"IEND":
+            return dimensions if length == 0 and has_data and end == len(data) else None
+        offset = end
+    return None
+
+
 def opening_frames(run_dir: Path, started: float, report: dict) -> list[str]:
-    """The low-res/black frames may compress below 20 KB; check exact names and PNG IHDR."""
+    """The low-res/black frames may compress below 20 KB; check exact names and PNG container integrity."""
     names = []
     for stem in OPENING_FRAMES:
         path = run_dir / (stem + ".png")
         try:
             if path.stat().st_mtime < started:
                 continue
-            with path.open("rb") as f:
-                header = f.read(24)
-            if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
-                continue
-            w, h = struct.unpack(">II", header[16:24])
-            if w >= 640 and h >= 360 and path.name in report.get("frames", []):
+            dimensions = png_dimensions(path)
+            if dimensions and dimensions[0] >= 640 and dimensions[1] >= 360 and path.name in report.get("frames", []):
                 names.append(path.name)
         except OSError:
             continue
@@ -180,7 +214,8 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
     if rendered:
         judged = mode == MACHINE_JUDGED_VISUAL
         frames = sorted(str(f.name) for f in run_dir.glob("*.png")
-                        if f.stat().st_size > 20000 and f.stat().st_mtime >= started.timestamp())
+                        if f.stat().st_size > 20000 and f.stat().st_mtime >= started.timestamp()
+                        and png_dimensions(f) is not None)
         entry["frames"] = frames
         least = RENDERED_FRAMES_MIN.get(mode, RENDERED_FRAMES_MIN_DEFAULT)
         if mode == "openingtest":
