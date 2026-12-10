@@ -1,0 +1,18 @@
+# FL Studio production companion — Everward
+
+Status: owner-approved planning direction, 2026-12-09 Central; no audio assets or local DAW integration verified. Supplement [Audio Direction](AUDIO_DIRECTION.md), [Generative Audio Production Plan](GENERATIVE_AUDIO_PRODUCTION_PLAN.md) and [A0 #355](https://github.com/jweter/Project-Everward/issues/355). Follow active Godot runtime and authoritative simulation; older Unreal-specific instructions are historical, not a mandate to switch engines. Cross-repo capability roadmap: https://github.com/jweter/project-orchestrator/blob/main/docs/FL_STUDIO_AUDIO_ROADMAP.md (proposed companion, pending PR review).
+
+## Outcome
+Produce original, reusable game audio and music using optional local FL Studio Producer Edition and deterministic source generators. The game and CI must run without FL Studio. Audio reflects earned perception; it does not determine gameplay outcomes.
+
+## Work sequence
+1. **EA-0, preflight (depends on Iron God AUDIO-0/1):** verify installed edition, plugins and render from a saved original fixture. Confirm provenance and redistribution rights. No installation/activation by agents.
+2. **EA-1, A0 first:** Gen-1 near silence, no continuous music by default, no fake vacuum propulsion, safety/interface alerts with visual/text alternatives regardless of perception. Produce small original alert and diagnostics bank and integrate only through current authoritative event/seed/bus contract. Verify event dedup, mute/settings, save/load, pause, interrupted loops and absent capability.
+3. **EA-2, A1 machinery:** render original relay, charge, motor, contact and manipulator sounds. Use real event/capability state; no unearned motors/propulsion, fake environmental sound or fabricated observations. Test one real opening-scene event through native Godot capture; inspect mix, fatigue and latency.
+4. **EA-3, earned perception (A2):** map simulation telemetry and scientific observations to intentional sonification (frequency, amplitude, rhythm); captions/visuals remain independent. Gate by actual sensor and interpretation capability. Use deterministic generated fixtures to prove monotonic mapping, input ranges and missing-data behavior.
+5. **EA-4, music (A3+):** propose an original four-note Fix_It motif and variations from sparse to richer electronic/orchestral arrangements, optional owner-recorded guitar. The First Awakening theme can be authored now but must not override Gen-1 silence; use only when canon permits (e.g. later earned composition, menu or trailer subject to owner review). Develop adaptive layers keyed to simulation and preserve musical continuity. Later A4/A5 lineage creativity is not an immediate requirement.
+
+## Asset and acceptance rules
+Use original MIDI/PCM source, optional saved FLP templates, WAV masters and Godot-compatible derivatives. Record exact source/render/plugin versions, hashes, author, rights, sample rate/channels/duration, clipping, silence and loop boundaries. Only publish redistributable assets; no proprietary plugin binaries, private recordings, unlicensed samples or commercial stems. Respect repository size/storage policy. Keep editable source locally when rights/dependencies restrict publication. CI validates deterministic fixtures and runtime event/capability gating without DAW. Actual native auditory review and capture are separate from passing unit tests; mark planned, implemented, merged, native-verified separately.
+
+First slice: EA-1 design/fixture aligned to #355; do not close existing audio gates solely because a WAV exists. Keep owner settings, resource budgets, and existing A0–A5 order intact.
