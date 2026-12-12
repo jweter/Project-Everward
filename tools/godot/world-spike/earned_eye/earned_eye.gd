@@ -452,7 +452,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	return true
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
-	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.length()>8388608:
+	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
 		return false
 	var data: Variant=JSON.parse_string(checkpoint)
 	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
@@ -518,9 +518,13 @@ static func write_checkpoint_file(path: String,checkpoint: String) -> bool:
 	var ok: bool=file.get_error()==OK
 	file.close()
 	if not ok or read_checkpoint_file(temp)!=checkpoint:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
 		return false
 	# Never remove the existing checkpoint to make a replacement succeed.
-	return DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path))==OK and read_checkpoint_file(path)==checkpoint
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp),ProjectSettings.globalize_path(path))!=OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
+		return false
+	return read_checkpoint_file(path)==checkpoint
 
 func hibernate() -> bool:
 	if survival_energy().is_empty():

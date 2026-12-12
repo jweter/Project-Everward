@@ -384,6 +384,20 @@ func verify_recharge_batch() -> bool:
 	check(not FileAccess.file_exists(test_path),"fresh isolated checkpoint slot")
 	check(candidate.write_checkpoint_file(test_path,checkpoint) and candidate.read_checkpoint_file(test_path)==checkpoint,"durable checkpoint staged and read back")
 	check(not candidate.write_checkpoint_file(test_path,"") and candidate.read_checkpoint_file(test_path)==checkpoint,"empty replacement preserves prior checkpoint")
+	# Force a rename failure without touching a real player slot. A directory
+	# cannot be replaced with the staged file; only our stage may be removed.
+	var blocked_path: String=test_path+"-blocked"
+	check(DirAccess.make_dir_absolute(ProjectSettings.globalize_path(blocked_path))==OK,"create isolated blocked destination")
+	check(not candidate.write_checkpoint_file(blocked_path,checkpoint),"directory destination refuses checkpoint")
+	check(DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(blocked_path)),"failed replacement preserves destination")
+	var stage_prefix: String=blocked_path.get_file()+".stage-"
+	var stage_count:=0
+	for filename in DirAccess.get_files_at("user://"):
+		if filename.begins_with(stage_prefix):
+			stage_count+=1
+	check(stage_count==0,"failed replacement leaves no staged checkpoint")
+	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(blocked_path))==OK,"remove isolated blocked destination")
+	check(candidate.read_checkpoint_file(test_path)==checkpoint,"failed unrelated save preserves valid checkpoint")
 	check(candidate.sim.load_json(target_save),"later checkpoint test state")
 	var later: String=candidate.capture_opening_checkpoint()
 	check(candidate.write_checkpoint_file(test_path,later) and candidate.read_checkpoint_file(test_path)==later,"verified replacement checkpoint")
