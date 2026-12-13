@@ -21,6 +21,7 @@ const SOURCES := [
 ]
 var selected := 0
 var picker: OptionButton
+var next_source: Button
 var plot: Control
 const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
 func target() -> String:
@@ -61,10 +62,18 @@ func mount(eye: Node) -> void:
 	var heading := Label.new()
 	heading.text = "FIX_IT // FIRST RECOVERY"
 	add_child(heading)
+	var sources := HBoxContainer.new()
+	add_child(sources)
 	picker=OptionButton.new()
-	add_child(picker)
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sources.add_child(picker)
+	next_source = Button.new()
+	next_source.text = "Next local [N]"
+	next_source.pressed.connect(cycle_local)
+	sources.add_child(next_source)
 	picker.item_selected.connect(select_source)
 	plot=RecoveryPlot.new()
+	plot.source_clicked.connect(select_plot_source)
 	add_child(plot)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -86,7 +95,7 @@ func mount(eye: Node) -> void:
 	commands.add_child(tool_button)
 	research_button = Button.new()
 	research_button.text = "Open Research"
-	research_button.pressed.connect(func(): host.terminal.show_module("Research"))
+	research_button.pressed.connect(inspect_delivery)
 	research_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(research_button)
 	recharge_button=Button.new()
@@ -166,6 +175,69 @@ func select_source(i: int) -> void:
 	paused=false
 	message="Selected local specimen."
 	refresh()
+
+# Cycling is a selection only. Use current bodies, station and motion, never
+# the placement list alone. Acquisition still needs a separate order.
+func next_index() -> int:
+	if not optical_online() or state not in ["idle", "complete"]:
+		return -1
+	for step in range(1, SOURCES.size()):
+		var i := (selected + step) % SOURCES.size()
+		if at_source_station(i) and host.sim.get_body_center(SOURCES[i].id).size() == 3:
+			return i
+	return -1
+
+func cycle_local() -> void:
+	var i := next_index()
+	if i >= 0:
+		select_source(i)
+		host._refresh()
+
+func select_plot_source(i: int) -> void:
+	if optical_online() and state in ["idle", "complete"] and i >= 0 and i < SOURCES.size():
+		if host.sim.get_body_center(SOURCES[i].id).size() == 3:
+			select_source(i)
+			host._refresh()
+
+func source_name(i: int) -> String:
+	return "Survey station specimen" if SOURCES[i].has("station_x") else "Local specimen %02d" % [i + 1]
+
+func acquisition_allowed() -> bool:
+	if not optical_online() or state not in ["idle", "blocked"]:
+		return false
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return false
+	return (state == "blocked" or at_source_station(selected)) and host.sim.get_body_center(target()).size() == 3 and not delivered()
+
+func optical_prompt() -> String:
+	if not optical_online():
+		return ""
+	if state == "complete":
+		return "Specimen recovered. Tab: open computer" + ("   N: next local specimen" if next_index() >= 0 else "")
+	var name_text := source_name(selected)
+	var center: PackedFloat64Array = host.sim.get_body_center(target())
+	if center.size() != 3:
+		return "Source unavailable. N: next local specimen"
+	if not at_source_station(selected):
+		return name_text + "   Outside this station. N: next local specimen"
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return name_text + "   Finish or release the fixture before acquisition."
+	var arm: Array = host.sim.get_arm_points(0)
+	if arm.size() == 4:
+		var gap: float = host.native_point(arm[2]).distance_to(host.native_point(center))
+		name_text += "   Wrist to center %.2f m" % gap
+	return name_text + "   N: next   G: acquire"
+
+func inspect_delivery() -> void:
+	if not delivered() or not host.sim.get_research_samples().has(lot()):
+		host.terminal.show_module("Research")
+		return
+	var terminal = host.terminal
+	if terminal.research_lot != lot():
+		terminal.research_lot = lot()
+		terminal.research_id = ""
+		terminal.research_message = ""
+	terminal.show_module("Research")
 
 func recharge_blocker() -> String:
 	if not ready_native():
@@ -288,18 +360,21 @@ func refresh() -> void:
 			var source: Dictionary=SOURCES[i]
 			var center: PackedFloat64Array=host.sim.get_body_center(source["id"])
 			var present: bool=center.size()==3
-			if present:
-				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected})
 			var nearby:=at_source_station(i)
-			var name: String="Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i+1]
+			if present:
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby})
+			var name: String=source_name(i)
 			picker.add_item("%s — %s" % [name,"recovered/unavailable" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
 	else:
 		picker.add_item("Optical feed offline")
-	plot.set_readout(online,host.sim.get_position() if online else PackedFloat64Array(),plot_points)
+	plot.set_readout(online,host.sim.get_position() if online else PackedFloat64Array(),plot_points,state in ["idle", "complete"])
 	picker.disabled=not online or state not in ["idle","complete"]
-	action.text = "Acquire local specimen" if state == "idle" else "Retry current native route"
-	action.disabled = not valid or not online or done or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected))
+	next_source.disabled = next_index() < 0
+	next_source.tooltip_text = "Select another uncollected specimen at this station. No arm motion." if not next_source.disabled else "No other local target available while stationary, with optics on and the arm idle."
+	action.text = "Recovered" if done else "Acquire local specimen" if state == "idle" else "Retry current native route"
+	action.disabled = not acquisition_allowed()
+	action.tooltip_text = "Finish or release the fixture first." if valid and (not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty()) else ""
 	pause_button.text = "Resume acquisition" if paused else "Pause after current waypoint"
 	pause_button.disabled = not valid or done or state in ["idle","blocked"]
 	var attached: bool=valid and host.sim.get_arm_state(0).get("tool_attached",false)
@@ -321,7 +396,7 @@ func refresh() -> void:
 	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",feedback]
 
 func start_or_retry() -> void:
-	if not optical_online() or delivered() or not state in ["idle","blocked"] or host.sim.get_body_center(target()).is_empty() or (state=="idle" and not at_source_station(selected)):
+	if not acquisition_allowed():
 		return
 	paused = false
 	if state == "blocked":
