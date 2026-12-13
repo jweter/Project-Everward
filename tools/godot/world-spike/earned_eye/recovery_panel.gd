@@ -218,6 +218,8 @@ func select_recharge_target(index: int) -> void:
 		return
 	recharge_target_fraction=RECHARGE_TARGETS[index]
 	recharge_target_picker.select(index)
+	if host.interface_cues != null and host.ready_for_boot:
+		host._refresh()
 	refresh()
 
 func can_wait_to_target() -> bool:

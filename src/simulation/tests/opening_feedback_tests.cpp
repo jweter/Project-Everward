@@ -34,13 +34,16 @@ int main() {
     state.eye_online = true;
     assert(!listener.observe(state, mix)); // same tick and identity
     state.holding = true;
-    assert(listener.observe(state, mix)->name == "grasp");
+    const auto grasp = listener.observe(state, mix);
+    assert(grasp && grasp->name == "grasp");
     state.holding = false;
     assert(!listener.observe(state, mix)); // release is not delivery
     ++state.receipts;
-    assert(listener.observe(state, mix)->name == "intake");
+    const auto intake = listener.observe(state, mix);
+    assert(intake && intake->name == "intake");
     state.recovery_blocked = true;
-    assert(listener.observe(state, mix)->name == "interrupted");
+    const auto interrupted = listener.observe(state, mix);
+    assert(interrupted && interrupted->name == "interrupted");
     state.tick = 16667;
     assert(!listener.observe(state, mix));
 
@@ -88,7 +91,8 @@ int main() {
     auto again = replay.observe(state, mix);
     assert(again && again->event.stable_audio_seed == critical->event.stable_audio_seed);
     assert(again->event.event_id == critical->event.event_id);
-    assert(listener.observe(state, mix)->event.event_id == again->event.event_id);
+    const auto rewound = listener.observe(state, mix);
+    assert(rewound && rewound->event.event_id == again->event.event_id);
     std::cout << "Opening feedback tests passed\n";
     return 0;
 }
