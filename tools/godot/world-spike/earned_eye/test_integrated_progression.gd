@@ -213,11 +213,27 @@ func acquire(index: int) -> bool:
 	r.picker.item_selected.emit(index)
 	if not check(r.selected==index and not r.action.disabled,"source selectable: "+str(index)):
 		return false
-	r.action.pressed.emit()
+	if index == 1:
+		t.menu.hide()
+		var order := InputEventKey.new()
+		order.pressed = true
+		order.keycode = KEY_G
+		eye._unhandled_key_input(order)
+		check(r.state == "deploy" and eye.work_view, "optical G starts native route in work view")
+		t.menu.show()
+	else:
+		r.action.pressed.emit()
 	for i in range(600):
 		eye.step(0.25)
 		if r.state in ["complete","blocked"]:
 			break
+	if index == 1:
+		var before: String = eye.sim.save_json()
+		r.research_button.pressed.emit()
+		t.refresh()
+		check(t.active_module == "Research" and t.research_lot == r.lot() and t.sample_picker.get_item_text(t.sample_picker.selected) == r.lot(), "Open Research follows second physical intake")
+		check(eye.sim.save_json() == before and r.next_index() == 2, "research navigation is read-only and cycling skips consumed bodies")
+		t.show_module("Recovery")
 	return check(r.state=="complete" and r.delivered(),"physical intake "+str(index)+": "+r.message)
 func select_lot(lot: String) -> bool:
 	t.show_module("Research")
@@ -779,6 +795,7 @@ func mobility_campaign() -> bool:
 		if rec.get("provenance")=="physical intake receipt":
 			receipts+=1
 	check(receipts==11,"eleven unique physical receipts")
+	check(r.next_index() == -1 and r.next_source.disabled, "no cycling after final delivery")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"surveyed state roundtrip")
 	check(eye.sim.get_position()[0]==moved[0],"translated position persists")

@@ -85,6 +85,12 @@ func run() -> void:
 	check(cues!=null and not cues.enabled and cues.played_count==0,"silent initial opening")
 	for cue in cues.cues.values():
 		check(cue is AudioStreamWAV and cue.data.size()>0 and cue.get_length()<0.3,"bounded synthesized UI tone")
+	var next_key := InputEventKey.new()
+	next_key.keycode = KEY_N
+	next_key.pressed = true
+	Input.parse_input_event(next_key)
+	await settle()
+	check(r.selected == 0 and r.next_index() == -1 and not r.plot.selectable, "no selection while blind")
 	var initial_energy: float=eye.sim.get_stored_energy_j()
 	t.guidance_button.pressed.emit()
 	check(eye.eye_online and not t.menu.visible and eye.image.visible,"explicit first eye reveals world, not opaque menu")
@@ -106,6 +112,13 @@ func run() -> void:
 	eye._refresh()
 	eye._refresh()
 	check(cues.event_count==1,"no repeated cue on refresh")
+	var before_pick: String = eye.sim.save_json()
+	Input.parse_input_event(next_key)
+	await settle()
+	check(r.selected == 1 and eye.status.text.contains("Local specimen 02") and eye.status.text.contains("Wrist to center"), "N changes the optical target and shows wrist range")
+	for i in range(9):
+		r.cycle_local()
+	check(r.selected == 0 and not before_pick.is_empty() and eye.sim.save_json() == before_pick, "station-aware cycle wraps without advancing the simulation")
 	var mute_key:=InputEventKey.new()
 	mute_key.keycode=KEY_M
 	mute_key.pressed=true
@@ -124,6 +137,23 @@ func run() -> void:
 	check(t.active_module=="Recovery" and not r.action.disabled,"first recovery reachable")
 	check(not eye.status_panel.visible and not r.status.text.contains(r.INITIAL_MESSAGE),"online recovery has current guidance and hidden HUD")
 	check(r.plot.custom_minimum_size.y>=200,"metric reconstruction given usable height")
+	t.module_scroll.ensure_control_visible(r.plot)
+	await settle()
+	for source in r.plot.points:
+		check(r.plot.nearest_source(r.plot.pixel_of(source.point)) == source.index, "distinct map hit " + str(source.index))
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = r.plot.global_position + r.plot.pixel_of(r.plot.points[9].point)
+	Input.parse_input_event(click)
+	await settle()
+	click.pressed = false
+	Input.parse_input_event(click)
+	await settle()
+	check(r.selected == 9 and r.picker.selected == 9 and r.state == "idle", "mouse selects without acquisition")
+	Input.parse_input_event(next_key)
+	await settle()
+	check(r.selected == 0 and eye.sim.save_json() == before_pick, "panel N skips remote station and preserves simulation")
 	for dimensions in [Vector2i(960,540),Vector2i(1280,720)]:
 		root.size=dimensions
 		await settle()
@@ -145,6 +175,9 @@ func run() -> void:
 	await capture("03_recovery",eye)
 	r.action.pressed.emit()
 	t.refresh()
+	r.cycle_local()
+	r.select_plot_source(3)
+	check(r.selected == 0 and r.next_source.disabled and not r.plot.selectable, "route locks selection")
 	check(t.guidance_button.text=="View eye","acquisition has view action")
 	t.guidance_button.pressed.emit()
 	check(not t.menu.visible,"observe acquisition without menu")

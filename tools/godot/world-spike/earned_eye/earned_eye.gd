@@ -551,6 +551,15 @@ func hibernate() -> bool:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
+			var route = terminal.recovery
+			if event.keycode == KEY_N:
+				route.cycle_local()
+				return
+			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
+				route.start_or_retry()
+				set_work_view(true)
+				return
 		if event.keycode == KEY_O:
 			route_optical_power(true)
 		elif event.keycode == KEY_X:
@@ -629,8 +638,8 @@ func _refresh() -> void:
 			action_feedback="Recovery: approaching selected specimen."
 		elif recovery.state=="delivery":
 			action_feedback="Recovery: carrying specimen to intake."
-		elif recovery.state=="complete":
-			action_feedback="Specimen recovered. Open Research to investigate."
+		elif recovery.state in ["idle", "complete"]:
+			action_feedback = recovery.optical_prompt()
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)

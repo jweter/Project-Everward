@@ -368,6 +368,10 @@ func toggle() -> void:
 		refresh()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and menu.visible and active_module == "Recovery" and recovery != null and not host.research_demo:
+		recovery.cycle_local()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
 		toggle()
 		get_viewport().set_input_as_handled()
@@ -567,6 +571,11 @@ func follow_guidance() -> void:
 		"view":
 			if host.set_work_view(true):
 				menu.hide()
+		"Research":
+			if active_module != "Research" and recovery != null and recovery.delivered():
+				recovery.inspect_delivery()
+			else:
+				show_module("Research")
 		_:
 			show_module(g["module"])
 	refresh_guidance()
