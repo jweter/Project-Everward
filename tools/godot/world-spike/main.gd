@@ -1411,14 +1411,34 @@ func _run_visualtest() -> void:
 	var frames := 0
 	var worst_frame_ms := 0.0
 	var mem0 := OS.get_static_memory_usage()
+	var static_peak := mem0
 	var elapsed := 0.0
+	# Keep the simulation window and existing gate. Separately measure time
+	# between process frames, including stalls the game delta may clamp.
+	var intervals: Array[int] = []
+	var previous_us := Time.get_ticks_usec()
 	while elapsed < 4.0:
 		var dt := await _tick_seconds()
+		var now_us := Time.get_ticks_usec()
+		intervals.append(now_us - previous_us)
+		previous_us = now_us
+		static_peak = maxi(static_peak, OS.get_static_memory_usage())
 		elapsed += dt
 		frames += 1
 		worst_frame_ms = maxf(worst_frame_ms, dt * 1000.0)
 	var fps := float(frames) / maxf(0.001, elapsed)
 	var grew_mb := float(OS.get_static_memory_usage() - mem0) / 1048576.0
+	evidence.report["frame_pacing"] = {
+		"window": "visualtest/steady-arm-v1",
+		"intervals_us": intervals,
+		"static_peak_bytes": static_peak,
+		"resolution": [img.get_width(), img.get_height()],
+		"cpu": OS.get_processor_name(),
+		"driver": RenderingServer.get_current_rendering_driver_name(),
+		"vsync": int(DisplayServer.window_get_vsync_mode()),
+		"fps_limit": Engine.max_fps,
+		"physics_hz": Engine.physics_ticks_per_second,
+	}
 	check.call("the frame rate holds", fps >= 15.0 and worst_frame_ms <= 400.0,
 		"%.1f FPS over %.1f s, worst frame %.0f ms, renderer %s" % [fps, elapsed, worst_frame_ms, RenderingServer.get_video_adapter_name()])
 	check.call("memory is steady while drawing", grew_mb <= 150.0,

@@ -98,3 +98,27 @@ It validates the updater manifest, source identity, clean checkout, native
 DLL hash, engine path and opening scene; Smoke then launches the real headless
 scene with a 30-second timeout. Neither command writes an active pointer,
 installs launch scripts, approves promotion or claims rendered quality.
+
+### Compare steady rendered frames (#358)
+
+The rendered `visualtest` records wall-clock microseconds between Godot process
+frames in its existing steady-arm window. Keep the raw `report.json` beside the
+rest of each capture. After two rendered runs, supply each visualtest report
+directly. Omit the baseline to summarize a single capture.
+
+```sh
+python tools/godot/playtest/frame_pacing.py current/visualtest-rendered/report.json --baseline previous/visualtest-rendered/report.json
+```
+
+The comparison reports nearest-rank p50, p95 and p99, the longest interval,
+average FPS, the reciprocal of the mean of the slowest 1% of frames, and peak
+sampled Godot static memory. Deltas are current minus baseline. A slower result
+is a prompt to repeat the test under matching conditions. It sets no new
+hardware budget. The original simulation-delta checks and verdict remain intact.
+
+A failing visualtest returns 1. Missing evidence, dirty builds, a headless
+session or different recorded hardware, engine and timing settings return 2.
+Check driver versions, power mode, competing work and graphical settings
+before interpreting a difference. This measures the steady diagnostic scene.
+GPU presentation, audio underruns, whole-process memory, the full campaign and
+cross-preset mechanical equivalence still need separate measurements.
