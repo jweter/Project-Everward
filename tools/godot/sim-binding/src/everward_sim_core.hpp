@@ -1992,6 +1992,7 @@ public:
             return {false,"Unknown research question",std::nullopt};
         } catch (const std::exception&) { return {false,"Experiment failed",std::nullopt}; }
     }
+    [[nodiscard]] std::size_t intake_receipt_count() const { return specimen_receipts_.size(); }
     [[nodiscard]] std::optional<SpecimenProvenance> specimen_provenance(const std::string& lot) const {
         const auto it = specimen_receipts_.find(lot);
         return it == specimen_receipts_.end() ? std::nullopt : std::optional<SpecimenProvenance>(it->second);

@@ -26,6 +26,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
+    ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
+                         &EverwardSim::poll_opening_cue);
     ClassDB::bind_method(D_METHOD("start_ground_trial","direction"),&EverwardSim::start_ground_trial);
     ClassDB::bind_method(D_METHOD("stop_ground_trial"),&EverwardSim::stop_ground_trial);
     ClassDB::bind_method(D_METHOD("get_battery_manufacture_blocker","lot","conductor","insulator"),&EverwardSim::get_battery_manufacture_blocker);
@@ -126,7 +128,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("load_research_checkpoint", "json"), &EverwardSim::load_research_checkpoint);
 }
 
-void EverwardSim::reset() { core_.reset(); }
+void EverwardSim::reset() { core_.reset(); feedback_ = {}; }
 bool EverwardSim::setup_research_bench() { return core_.setup_research_bench(); }
 bool EverwardSim::setup_specimen_research_preview(double x,double y,double z) { return core_.setup_specimen_research_preview(x,y,z); }
 bool EverwardSim::seat_preview_crusher() { return core_.seat_preview_crusher(); }
@@ -284,6 +286,35 @@ double EverwardSim::get_energy_capacity_j() const {return core_.energy_capacity_
 bool EverwardSim::configure_awakening_energy() {return core_.configure_awakening_energy();}
 bool EverwardSim::start_ground_trial(int direction) {return core_.start_ground_trial(direction);}
 bool EverwardSim::stop_ground_trial() {return core_.stop_ground_trial();}
+Dictionary EverwardSim::poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain) {
+    using namespace everward::simulation;
+    Dictionary out;
+    if (!core_.awakening_energy_active()) return out;
+    const auto draw = core_.power_allocations();
+    const auto health = core_.integrity();
+    const double reserve = core_.stored_energy_j(), capacity = core_.energy_capacity_j();
+    // Match the opening's optical power proxy. No renderer-supplied claims
+    // about inventory, the camera, battery state, time or installed sensors.
+    const bool online = reserve > 0 && draw[0] >= 50.0 && draw[2] >= 25.0 &&
+                        health.sensors > 0 && health.computation > 0;
+    const OpeningReadout readout{core_.tick(), opening_reserve_band(reserve, capacity), online,
+        !core_.held_specimen(0).empty(), core_.intake_receipt_count(), recovery_blocked,
+        draw[0] + draw[1] + draw[2] + draw[3] == 0.0, reserve / capacity, target};
+    AudioMixSettings mix;
+    mix.bus(AudioBus::Interface).volume = std::isfinite(interface_gain) ? interface_gain : 0.0;
+    mix.bus(AudioBus::EssentialAlerts).volume = std::isfinite(alert_gain) ? alert_gain : 0.0;
+    const auto cue = feedback_.observe(readout, mix);
+    if (!cue) return out;
+    out["name"] = String(cue->name.c_str());
+    out["id"] = String(cue->event.event_id.c_str());
+    out["tick"] = cue->event.simulation_tick;
+    out["seed"] = static_cast<int64_t>(cue->event.stable_audio_seed);
+    out["bus"] = String(bus_name(cue->delivery.bus));
+    out["gain"] = cue->delivery.gain;
+    out["text"] = String(cue->delivery.text_equivalent.c_str());
+    return out;
+}
+
 Dictionary EverwardSim::get_awakening_energy() const {
     Dictionary d;
     if (!core_.awakening_energy_active()) return d;
@@ -303,8 +334,10 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["charge_fraction"]=reserve/capacity;
     d["reserve_j"]=reserve;
     d["capacity_j"]=capacity;
-    d["critical"]=reserve<=0.1*capacity;
-    d["depleted"]=reserve<=0;
+    const auto band = everward::simulation::opening_reserve_band(reserve, capacity);
+    d["critical"] = band != everward::simulation::ReserveBand::Normal;
+    d["depleted"] = band == everward::simulation::ReserveBand::Empty;
+    d["warning"] = String(everward::simulation::reserve_warning(band));
     d["hibernate"]=load==0;
     if (load>gen) d["seconds_at_current_load"]=reserve/(load-gen);
     return d;
@@ -1075,7 +1108,11 @@ double EverwardSim::get_storage_used_kg() const { return core_.storage_used_kg()
 double EverwardSim::get_storage_capacity_kg() const { return core_.storage_capacity_kg(); }
 bool EverwardSim::has_deposit() const { return core_.has_deposit(); }
 String EverwardSim::save_json() const { return String::utf8(core_.save_json().c_str()); }
-bool EverwardSim::load_json(const String& json) { return core_.load_json(std::string(json.utf8().get_data())); }
+bool EverwardSim::load_json(const String& json) {
+    if (!core_.load_json(std::string(json.utf8().get_data()))) return false;
+    feedback_ = {};
+    return true;
+}
 String EverwardSim::save_research_checkpoint() const { return String::utf8(core_.save_research_checkpoint().c_str()); }
 bool EverwardSim::load_research_checkpoint(const String& json) { return core_.load_research_checkpoint(std::string(json.utf8().get_data())); }
 

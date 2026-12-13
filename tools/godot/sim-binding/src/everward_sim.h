@@ -4,6 +4,7 @@
 // single precision by default), so positions are returned as PackedFloat64Array.
 
 #include "everward_sim_core.hpp"
+#include "everward/simulation/opening_feedback.hpp"
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
@@ -52,6 +53,7 @@ public:
     double get_energy_capacity_j() const;
     bool configure_awakening_energy();
     Dictionary get_awakening_energy() const;
+    Dictionary poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain);
     bool start_ground_trial(int direction);
     bool stop_ground_trial();
     String get_battery_manufacture_blocker(const String& lot,const String& conductor,const String& insulator) const;
@@ -149,6 +151,7 @@ public:
 
 private:
     everward::binding::SimCore core_;
+    everward::simulation::OpeningFeedback feedback_;
 };
 
 }  // namespace godot
