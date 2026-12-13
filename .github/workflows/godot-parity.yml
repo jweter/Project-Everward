@@ -10,6 +10,7 @@ on:
     paths:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
+      - "tools/godot/audio/**"
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
@@ -19,6 +20,7 @@ on:
     paths:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
+      - "tools/godot/audio/**"
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
@@ -154,6 +156,9 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
+          audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
+          python tools/godot/audio/verify_kit.py "$audio_kit"
           "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
           "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
 
