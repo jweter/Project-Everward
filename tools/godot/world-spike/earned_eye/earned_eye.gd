@@ -45,10 +45,12 @@ func _ready() -> void:
 		call_deferred("_verify_opening_startup")
 	# Build the opaque interface before importing geometry or starting simulation.
 	_build_interface()
-	_mount_terminal()
 	if integrated_awakening and not research_demo:
-		interface_cues=InterfaceCues.new()
+		interface_cues = InterfaceCues.new()
 		add_child(interface_cues)
+		if get_tree().current_scene == self:
+			interface_cues.load_preferences(InterfaceCues.MIX_PATH)
+	_mount_terminal()
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -102,6 +104,7 @@ func _verify_opening_startup() -> void:
 	ok=ok and get_tree().current_scene==self and scene_file_path=="res://earned_eye/awakening.tscn"
 	if ok:
 		ok=not eye_online and not image.visible and terminal.menu.visible and terminal.guidance_button.text=="Restore eye"
+		ok=ok and interface_cues.preference_path == InterfaceCues.MIX_PATH
 		ok=ok and sim.get_storage_used_kg()==0.0 and not sim.get_awakening_energy()["ground_trial_active"]
 	print("OPENING_STARTUP_", "PASS" if ok else "FAIL", " scene=",scene_file_path)
 	get_tree().quit(0 if ok else 1)
@@ -338,7 +341,11 @@ func route_optical_power(enable: bool) -> bool:
 func survival_energy() -> Dictionary:
 	if sim == null or not ready_for_boot or not sim.has_method("get_awakening_energy"):
 		return {}
-	return sim.get_awakening_energy()
+	var power: Dictionary = sim.get_awakening_energy()
+	# An older installed binding can still show critical telemetry during an update.
+	if not power.is_empty() and not power.has("warning"):
+		power["warning"] = "Critical reserve." if power.critical else ""
+	return power
 
 func set_survival_circuit(subsystem: int, enabled: bool) -> bool:
 	if survival_energy().is_empty() or subsystem not in [0,2,3]:
@@ -469,6 +476,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	if not sim.load_json(native):
 		return false
+	if interface_cues != null:
+		interface_cues.stop()
 	var panel=terminal.recovery
 	panel.selected=int(source)
 	panel.state="idle"
@@ -624,7 +633,11 @@ func _refresh() -> void:
 			action_feedback="Specimen recovered. Open Research to investigate."
 	if interface_cues!=null:
 		var route=terminal.recovery
-		var holding: bool=eye_online and not sim.get_held_specimen(0).is_empty()
-		interface_cues.observe(eye_online,route.state,holding)
+		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
+		terminal.reserve_strip.present(power, route.recharge_target_fraction)
+		if not power.is_empty() and power.critical:
+			telemetry = "%s  %.2f kJ | NET %+.1f W | Tab: computer" % [power.warning, energy / 1000.0, power.net_w]
+		elif not power.is_empty() and power.hibernate and power.reserve_j >= power.capacity_j * route.recharge_target_fraction:
+			action_feedback = "Reserve target reached. Open Power to restart the CPU."
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   M: UI tones" if interface_cues!=null else "")

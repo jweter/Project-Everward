@@ -58,6 +58,8 @@ var displayed_research_ids: PackedStringArray=[]
 var research_message := ""
 var module_tabs: HBoxContainer
 var module_scroll: ScrollContainer
+const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
+var reserve_strip: HBoxContainer
 var guidance: Label
 var guidance_button: Button
 var engineering_body: HBoxContainer
@@ -115,6 +117,9 @@ func mount(eye: Node) -> void:
 	telemetry = Label.new()
 	telemetry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(telemetry)
+	if host.interface_cues != null:
+		reserve_strip = ReserveStrip.new()
+		layout.add_child(reserve_strip)
 	module_tabs = HBoxContainer.new()
 	layout.add_child(module_tabs)
 	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
@@ -217,6 +222,9 @@ func mount(eye: Node) -> void:
 		reverse_button.pressed.connect(request_trial.bind(-1))
 		brake_button.pressed.connect(func(): host.sim.stop_ground_trial(); refresh())
 		mobility_buttons.hide()
+		if host.interface_cues != null:
+			host.interface_cues.add_controls(header, content)
+			header.move_child(close, -1)
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
@@ -494,6 +502,8 @@ func refresh_survival_buttons() -> void:
 	var p: Dictionary = latest_snapshot.get("survival_energy",{})
 	survival_buttons.visible = active_module=="Power" and not p.is_empty()
 	mobility_buttons.visible=survival_buttons.visible
+	if host.interface_cues != null:
+		host.interface_cues.levels.visible = active_module == "Power"
 	stow_button.disabled=p.get("drive_force_n",0.0)<=0 or p.get("ground_trial_active",false)
 	forward_button.disabled=not String(p.get("ground_trial_blocker","unavailable")).is_empty()
 	reverse_button.disabled=forward_button.disabled
@@ -519,6 +529,11 @@ func guidance_state() -> Dictionary:
 		if recovery!=null and recovery.can_wait_to_target():
 			return {"text":"Circuits isolated. Recharge toward the selected reserve in Recovery; restart CPU explicitly afterward.","label":"Recharge","module":"Recovery","enabled":true}
 		return {"text":"Circuits isolated. Review reserve and restart CPU explicitly in Power when ready.","label":"Power","module":"Power","enabled":true}
+	if p["critical"]:
+		var advice := "Review loads in Power before starting more work."
+		if p["net_w"] < 0:
+			advice = "Power is draining. Review loads before hibernating. Active work may stop."
+		return {"text":advice,"label":"Power","module":"Power","enabled":true}
 	if host.sim.get_power_allocations()[2]<25.0:
 		return {"text":"Computation is isolated. Review CPU power before restoring the eye.","label":"Power","module":"Power","enabled":true}
 	if not host.eye_online:
@@ -531,8 +546,6 @@ func guidance_state() -> Dictionary:
 		return {"text":"An image. Investigate the nearby physical specimens.","label":"Recovery","module":"Recovery","enabled":true}
 	if not host.sim.get_phase_cycle().is_empty():
 		return {"text":"Experiment in progress. Observe or continue other available work.","label":"Observe","module":"Observe","enabled":true}
-	if p["critical"]:
-		return {"text":"Reserve is critical. Consider hibernation before more work.","label":"Power","module":"Power","enabled":true}
 	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
 
 func refresh_guidance() -> void:
