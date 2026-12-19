@@ -604,12 +604,7 @@ func guidance_state() -> Dictionary:
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
 		return goal
-	# No Engineering project chosen yet: point at the top-ranked candidate by
-	# name instead of a flat generic line, so the player has a concrete next
-	# screen even before picking a long-term goal.
-	if not entries.is_empty():
-		return {"text":"No project selected. Top candidate: "+String(entries[0]["title"])+" — review it in Engineering, or choose a question freely in Research.","label":"Engineering","module":"Engineering","enabled":true}
-	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
+	return {"text":Planner.no_project_fallback_text(entries),"label":"Engineering" if not entries.is_empty() else "Research","module":"Engineering" if not entries.is_empty() else "Research","enabled":true}
 
 # Select a destination only, never execute a recipe. Refresh from live native
 # observations before following a target; the selected research gate stays visible.

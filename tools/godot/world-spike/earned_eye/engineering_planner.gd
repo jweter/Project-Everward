@@ -443,3 +443,12 @@ static func project_target(item: Dictionary) -> Dictionary:
 	if item.has("lot") and item.has("question_id"):
 		return item
 	return item.get("dependencies",{}).get("next",{})
+
+# D01: when no Engineering project is chosen yet, name the top-ranked
+# candidate instead of a flat generic line. Pure text decision, independent
+# of which earlier live-state guard (power, optics, phase cycle...) decided
+# this message is the one to show.
+static func no_project_fallback_text(entries: Array) -> String:
+	if entries.is_empty():
+		return "Material recovered. Choose a question in Research, or review Engineering."
+	return "No project selected. Top candidate: "+String(entries[0]["title"])+" — review it in Engineering, or choose a question freely in Research."

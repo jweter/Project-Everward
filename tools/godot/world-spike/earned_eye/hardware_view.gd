@@ -6,6 +6,14 @@ var screen: TextureRect
 var status: Label
 var camera: Camera3D
 var xrf_focus: CheckButton
+var zoom_in_button: Button
+var zoom_out_button: Button
+var reset_view_button: Button
+var zoom_factor: float=1.0
+const MIN_ZOOM_FACTOR: float=0.4
+const MAX_ZOOM_FACTOR: float=2.5
+var last_enabled: bool=false
+var last_online: bool=false
 
 func mount(eye: Node) -> void:
 	host=eye
@@ -37,11 +45,31 @@ func mount(eye: Node) -> void:
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	screen.custom_minimum_size.y=130
 	add_child(screen)
+	var zoom_row:=HBoxContainer.new()
+	add_child(zoom_row)
+	zoom_out_button=Button.new()
+	zoom_out_button.text="Zoom out"
+	zoom_out_button.pressed.connect(func(): adjust_zoom(1.25))
+	zoom_row.add_child(zoom_out_button)
+	zoom_in_button=Button.new()
+	zoom_in_button.text="Zoom in"
+	zoom_in_button.pressed.connect(func(): adjust_zoom(1.0/1.25))
+	zoom_row.add_child(zoom_in_button)
+	reset_view_button=Button.new()
+	reset_view_button.text="Reset view"
+	reset_view_button.pressed.connect(func():
+		zoom_factor=1.0
+		present(last_enabled,last_online))
+	zoom_row.add_child(reset_view_button)
 	var note:=Label.new()
 	note.text="Engineering reconstruction of the mounted hardware, not a physical external camera. Geometry is provisional; native installation receipts alone grant capacity."
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(note)
 	present(false,false)
+
+func adjust_zoom(factor: float) -> void:
+	zoom_factor=clampf(zoom_factor*factor,MIN_ZOOM_FACTOR,MAX_ZOOM_FACTOR)
+	present(last_enabled,last_online)
 
 func present(enabled: bool,online: bool) -> void:
 	var hardware: Node3D=host.installed_hardware
@@ -56,10 +84,24 @@ func present(enabled: bool,online: bool) -> void:
 	if not active:
 		status.text="Hardware inspection unavailable: restore optics and open Hardware." if hardware!=null else "Mount geometry unavailable."
 		return
-	var a: Vector3=hardware.mounts["tray"].position
-	var b: Vector3=hardware.mounts["battery"].position
-	var center: Vector3=(a+b)*0.5
-	camera.global_position=hardware.core.to_global(center+Vector3(0,0.15,-2.1))
+	last_enabled=enabled
+	last_online=online
+	# Frame every mount, not only tray/battery: the collector/drive/screen row
+	# sits well below them and was previously cropped out of view entirely.
+	var min_x: float=INF
+	var max_x: float=-INF
+	var min_y: float=INF
+	var max_y: float=-INF
+	for kind in hardware.mounts:
+		var p: Vector3=hardware.mounts[kind].position
+		min_x=minf(min_x,p.x)
+		max_x=maxf(max_x,p.x)
+		min_y=minf(min_y,p.y)
+		max_y=maxf(max_y,p.y)
+	var center: Vector3=Vector3((min_x+max_x)*0.5,(min_y+max_y)*0.5,0.0)
+	var base_size: float=maxf(max_x-min_x,max_y-min_y)*0.65+0.2
+	camera.size=base_size*zoom_factor
+	camera.global_position=hardware.core.to_global(center+Vector3(0,0,-2.1))
 	camera.look_at(hardware.core.to_global(center),hardware.core.global_basis.y.normalized())
 	var lines: Array[String]=["INSTALLED HARDWARE // REAR CORE"]
 	for kind in ["tray","battery","metrology","collector","drive","screen"]:
@@ -78,7 +120,7 @@ func present(enabled: bool,online: bool) -> void:
 			camera.look_at(target,basis.y.normalized())
 			lines=["PORT XRF PROTOTYPE | "+String(arm.xrf_receipt["lot"]),"Reference checked" if arm.xrf_receipt["reference_checked"] else "Reference check required","Provisional housing only; not a new native collision shape or actual instrument design."]
 		else:
-			camera.size=1.05
+			camera.size=base_size*zoom_factor
 	else:
-		camera.size=1.05
+		camera.size=base_size*zoom_factor
 	status.text="\n".join(lines)

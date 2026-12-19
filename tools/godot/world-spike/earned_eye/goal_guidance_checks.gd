@@ -49,4 +49,7 @@ static func verify() -> Array[Dictionary]:
 	conductor["questions"].append(question("form_collector","investigated"))
 	conductor["questions"].append(question("inspect_collector","ready"))
 	results.append({"name":"formed collector advances solar but is unavailable for drive","ok":Planner.prototype_goal("solar",s).get("question_id")=="inspect_collector" and Planner.prototype_goal("propulsion",s).get("state")=="acquire"})
+	# D01: no-project-selected fallback names the top candidate, not a flat generic line.
+	results.append({"name":"no-project fallback names the top-ranked candidate","ok":Planner.no_project_fallback_text([{"title":"Solar collector"},{"title":"Ground drive"}])=="No project selected. Top candidate: Solar collector — review it in Engineering, or choose a question freely in Research."})
+	results.append({"name":"no-project fallback with no candidates stays the original generic line","ok":Planner.no_project_fallback_text([])=="Material recovered. Choose a question in Research, or review Engineering."})
 	return results

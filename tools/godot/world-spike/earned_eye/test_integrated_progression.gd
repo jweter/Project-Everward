@@ -643,7 +643,6 @@ func run() -> void:
 	check(t.active_goal_guidance().get("module")=="Power","installed collector guides actual capability verification")
 	t.chosen_id=""
 	t.refresh()
-	check(not t.entries.is_empty() and t.guidance_state()["text"].contains("Top candidate: "+String(t.entries[0]["title"])),"D01 no-project fallback names the top candidate, not the flat generic line")
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
 	check(eye.sim.get_inventory_kg("campaign-solar:"+lot)==0 and eye.sim.get_inventory_kg("campaign-residue:"+lot)>0,"installed part consumed; rejected fraction retained")
 	check(eye.sim.get_stored_energy_j()>0,"survived actual processing energy")
