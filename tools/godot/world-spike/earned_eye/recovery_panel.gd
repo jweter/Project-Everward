@@ -362,9 +362,22 @@ func refresh() -> void:
 	if valid:
 		var power: Dictionary=host.survival_energy()
 		if not power.is_empty():
-			charge_text+="\nReserve %.2f / %.2f kJ | Net %+.1f W" % [float(power["reserve_j"])/1000.0,float(power["capacity_j"])/1000.0,float(power["net_w"])]
+			var reserve: float=float(power["reserve_j"])
+			var capacity: float=float(power["capacity_j"])
+			var net: float=float(power["net_w"])
+			var progress: float=0.0 if capacity<=0.0 else 100.0*reserve/capacity
+			charge_text+="\nReserve %.2f / %.2f kJ (%.0f%%) | Net %+.1f W" % [reserve/1000.0,capacity/1000.0,progress,net]
 			if power.get("hibernate",false):
 				charge_text+=" | Passive charging when sunlight is available."
+			if net>0.0:
+				var target_fraction: float=recharge_target_fraction if recharge_target_picker!=null else 1.0
+				for seconds_to in [[capacity-reserve,100.0],[target_fraction*capacity-reserve,target_fraction*100.0]]:
+					if seconds_to[0]<=0.0:
+						continue
+					charge_text+=" | ETA %.0f%%: ~%.1f min" % [seconds_to[1],(seconds_to[0]/net)/60.0]
+				charge_text+=" (assumes current generation holds; actual rate varies with sun exposure, not yet a day/night forecast)"
+			elif reserve<capacity:
+				charge_text+=" | No net charge at the current rate; ETA unavailable."
 	recharge_status.text=charge_text
 	recharge_button.tooltip_text=blocker
 	recharge_batch_button.tooltip_text=blocker

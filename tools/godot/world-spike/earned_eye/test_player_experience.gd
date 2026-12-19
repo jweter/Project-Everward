@@ -166,6 +166,11 @@ func run() -> void:
 			if module=="Recovery":
 				targets.assign([r.action,r.pause_button,r.tool_button,r.research_button,r.recharge_button,r.recharge_batch_button])
 			elif module=="Research":
+				# Cell lab is collapsed by default (D13); expand it so its
+				# controls are actually laid out before checking reachability.
+				if not t.cell_lab_toggle.button_pressed:
+					t.cell_lab_toggle.button_pressed=true
+					await settle()
 				targets.assign([t.research_stage,t.research_run,t.cell_lab.assembly_button,t.cell_lab.run_button,t.cell_lab.pack_button])
 			for target in targets:
 				t.module_scroll.ensure_control_visible(target)

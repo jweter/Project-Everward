@@ -23,6 +23,7 @@ var process_view: VBoxContainer
 var host: Node
 var research_body: VBoxContainer
 var cell_lab: VBoxContainer
+var cell_lab_toggle: Button
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
@@ -369,7 +370,19 @@ func mount(eye: Node) -> void:
 	xrf_report.hide()
 	research_body.add_child(xrf_report)
 	xrf_report_button.toggled.connect(func(enabled: bool): xrf_report.visible=enabled and not xrf_report.text.is_empty())
+	# Separate, collapsed-by-default section: the cell lab's four-role bench
+	# otherwise overwhelms ordinary single-specimen Research by default.
+	cell_lab_toggle=Button.new()
+	cell_lab_toggle.toggle_mode=true
+	cell_lab_toggle.text="▸ Experimental Cell Lab (optional, separate from single-specimen research)"
+	research_body.add_child(cell_lab_toggle)
 	cell_lab = CellLabPanel.new()
+	cell_lab.visible=false
+	cell_lab_toggle.toggled.connect(func(enabled: bool):
+		cell_lab.visible=enabled
+		cell_lab_toggle.text=("▾ " if enabled else "▸ ")+"Experimental Cell Lab (optional, separate from single-specimen research)"
+		if enabled:
+			cell_lab.refresh())
 	research_body.add_child(cell_lab)
 	cell_lab.mount(host)
 	research_body.hide()
@@ -591,6 +604,11 @@ func guidance_state() -> Dictionary:
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
 		return goal
+	# No Engineering project chosen yet: point at the top-ranked candidate by
+	# name instead of a flat generic line, so the player has a concrete next
+	# screen even before picking a long-term goal.
+	if not entries.is_empty():
+		return {"text":"No project selected. Top candidate: "+String(entries[0]["title"])+" — review it in Engineering, or choose a question freely in Research.","label":"Engineering","module":"Engineering","enabled":true}
 	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
 
 # Select a destination only, never execute a recipe. Refresh from live native
@@ -617,8 +635,10 @@ func active_goal_guidance() -> Dictionary:
 						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"]}
 					if host.survival_energy().get("drive_force_n",0.0)<=0.0:
 						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Restore ground mobility first.","label":"Engineering","module":"Engineering","enabled":true}
-					return {"text":"GOAL: "+title+" — Uncollected source at X=%.3f m. Current X=%.3f m. Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"]]+note,"label":"Power","module":"Power","enabled":true}
-				return {"text":"GOAL: "+title+" — No uncollected sources detected. Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
+					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
+					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
+					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Power","module":"Power","enabled":true}
+				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
 		var target:=Planner.project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
@@ -633,15 +653,19 @@ func next_goal_source() -> Dictionary:
 	if recovery==null or not recovery.optical_online():
 		return {}
 	var remote: Dictionary={}
+	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
 	for i in recovery.SOURCES.size():
 		if host.sim.get_body_center(recovery.SOURCES[i]["id"]).size()!=3:
+			recovered+=1
 			continue
-		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0]}
+		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
 		if source["local"]:
 			return source
 		if remote.is_empty() or absf(source["station"]-pos[0])<absf(remote["station"]-pos[0]):
 			remote=source
+	if not remote.is_empty():
+		remote["recovered_count"]=recovered
 	return remote
 
 func focus_research_target(target: Dictionary) -> bool:

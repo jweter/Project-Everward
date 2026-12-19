@@ -56,5 +56,14 @@ Status: OWNER PLAYTEST COMPLETE; remediation required before next owner review. 
 - Added deterministic advisor regressions (spent component, exact shortfall, alternative candidate, installed goal, separate routes, formed collector) and native integrated goal-selection, collector-stage navigation, no-mutating-selection, completion and checkpoint restoration checks. Local isolated Godot script parsing and six pure advisor cases passed. Full native-backed CI and rendered layout on this candidate remain required.
 - **Still open:** full recovery station directional mapping, contextual cell lab, complete per-test multi-blocker/energy estimates, catalog and hardware visualization, exact-head CI, and fresh/resumed human journey. D01–D16 remain open; do not request an owner retest until release gate passes.
 
+## Implementation increment — D01/D08/D12/D13 follow-up (this PR)
+
+- D01: when no Engineering project is chosen yet, the guidance line now names the top-ranked candidate by title instead of the flat "Material recovered. Choose a question..." text.
+- D08: the recharge status line now shows reserve as a percentage alongside kJ, and — when net charge is positive — an ETA to full and to the selected target reserve, explicitly caveated as assuming the current generation rate holds (not a day/night forecast); when net charge is not positive it says so explicitly instead of a silent omission.
+- D12: the remote-source recommendation now names a travel direction (+X/-X) relative to the current position and, when applicable, how many specimens are already recovered and unavailable, instead of bare coordinates.
+- D13: the Experimental Cell Lab is now a collapsed-by-default, explicitly labeled, player-toggled section separate from ordinary single-specimen Research, so it no longer occupies screen space by default.
+- Regression additions: a goal-text assertion for D01's fallback, two D08 recharge-status text assertions, and an updated reachability check (`test_player_experience.gd`) that expands the cell lab before checking its controls, since it is no longer visible by default.
+- **Not closed:** D02/D07/D11 remain only "mostly done" per the post-#643 review; D15 (material catalog) and D16 (hardware visual) are not started — both are net-new UI, not touched by this increment. Do not mark D01–D16 done; native/Godot CI on this exact head and a human playtest are still required.
+
 ## Scope boundaries
 Preserve owner-approved two-hour *meaningful* recovery experience, scientific uncertainty, scarcity, physical manipulation, deliberate energy and material accounting. Avoid adding late-game systems as a substitute for fixing this experience; do not simplify science into free upgrades. Exact design/animation choices and future pooling implementation remain proposals. No current owner approval for new schema, scheduler changes, paid Claude work, or automatic deployment.

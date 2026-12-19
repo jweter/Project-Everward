@@ -317,6 +317,9 @@ func verify_recharge_batch() -> bool:
 	panel.state="approach"
 	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("acquisition"),"active route cannot checkpoint")
 	panel.state="idle"
+	panel.refresh()
+	check(panel.recharge_status.text.contains("%)"),"D08 reserve percentage shown alongside kJ")
+	check(panel.recharge_status.text.contains("ETA") or panel.recharge_status.text.contains("No net charge"),"D08 charging ETA or explicit no-charge reason shown")
 	var start_tick: int=candidate.sim.get_tick()
 	panel.recharge_batch_button.pressed.emit()
 	var batch: String=candidate.sim.save_json()
@@ -640,6 +643,7 @@ func run() -> void:
 	check(t.active_goal_guidance().get("module")=="Power","installed collector guides actual capability verification")
 	t.chosen_id=""
 	t.refresh()
+	check(not t.entries.is_empty() and t.guidance_state()["text"].contains("Top candidate: "+String(t.entries[0]["title"])),"D01 no-project fallback names the top candidate, not the flat generic line")
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
 	check(eye.sim.get_inventory_kg("campaign-solar:"+lot)==0 and eye.sim.get_inventory_kg("campaign-residue:"+lot)>0,"installed part consumed; rejected fraction retained")
 	check(eye.sim.get_stored_energy_j()>0,"survived actual processing energy")
