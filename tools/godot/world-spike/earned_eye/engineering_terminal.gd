@@ -246,6 +246,10 @@ func mount(eye: Node) -> void:
 	var research_right := VBoxContainer.new()
 	research_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	research_split.add_child(research_right)
+	# Pin the selected question and native readiness above the scrollable evidence log.
+	research_info = Label.new()
+	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	research_right.add_child(research_info)
 	var info_scroll := ScrollContainer.new()
 	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	info_scroll.custom_minimum_size.y=156
@@ -253,9 +257,6 @@ func mount(eye: Node) -> void:
 	var info_box := VBoxContainer.new()
 	info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_scroll.add_child(info_box)
-	research_info = Label.new()
-	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_box.add_child(research_info)
 	xrf_spectrum=XrfSpectrum.new()
 	info_box.add_child(xrf_spectrum)
 	xrf_spectrum.hide()
@@ -530,6 +531,8 @@ func guidance_state() -> Dictionary:
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
 	if p["hibernate"]:
+		if recovery!=null and not recovery.recharge_blocker().is_empty() and p["reserve_j"]<p["capacity_j"]:
+			return {"text":"Circuits isolated. "+recovery.recharge_blocker(),"label":"Recovery","module":"Recovery","enabled":true}
 		if recovery!=null and recovery.can_wait_to_target():
 			return {"text":"Circuits isolated. Recharge toward the selected reserve in Recovery; restart CPU explicitly afterward.","label":"Recharge","module":"Recovery","enabled":true}
 		return {"text":"Circuits isolated. Review reserve and restart CPU explicitly in Power when ready.","label":"Power","module":"Power","enabled":true}
