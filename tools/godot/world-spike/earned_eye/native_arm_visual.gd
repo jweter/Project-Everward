@@ -111,7 +111,16 @@ func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 	var y:=delta/length
 	var reference:=Vector3.FORWARD if absf(y.dot(Vector3.FORWARD))<0.95 else Vector3.RIGHT
 	var x:=y.cross(reference).normalized()
+	if links.size() >= 3 and link == links[2] and link.has_meta("wrist_frame"):
+		var prior: Basis = link.get_meta("wrist_frame")
+		if prior.y.dot(y) > -0.99999:
+			x = Quaternion(prior.y, y) * prior.x
+		else:
+			x = prior.x
+		x = x.slide(y).normalized()
 	var z:=x.cross(y).normalized()
+	if links.size() >= 3 and link == links[2]:
+		link.set_meta("wrist_frame", Basis(x, y, z))
 	link.global_transform=Transform3D(Basis(x,y*length,z),(a+b)*0.5)
 
 func sync(sim: Object,online: bool) -> void:
@@ -136,6 +145,11 @@ func sync(sim: Object,online: bool) -> void:
 	var tip:=joints[3].global_position
 	var wrist:=joints[2].global_position
 	gripped_id=sim.get_held_specimen(0)
+	if not links[2].visible:
+		for jaw in fingers:
+			jaw.hide()
+		tool.hide()
+		return
 	var direction: Vector3=(tip-wrist).normalized()
 	var side:=links[2].global_basis.x.normalized()
 	for i in range(2):
