@@ -42,6 +42,7 @@ var status: Label
 var action: Button
 var pause_button: Button
 var research_button: Button
+var recharge_status: Label
 var recharge_button: Button
 var recharge_batch_button: Button
 var recharge_target_button: Button
@@ -80,6 +81,9 @@ func mount(eye: Node) -> void:
 	var commands:=GridContainer.new()
 	commands.columns=2
 	add_child(commands)
+	recharge_status=Label.new()
+	recharge_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(recharge_status)
 	action = Button.new()
 	action.pressed.connect(start_or_retry)
 	action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -253,8 +257,12 @@ func recharge_blocker() -> String:
 		return "Isolate powered circuits in Power (Hibernate)."
 	if power["reserve_j"]>=power["capacity_j"]:
 		return "Battery reserve is full."
-	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
-		return "Finish or release the active fixture."
+	var process: Dictionary=host.sim.get_phase_cycle()
+	if not process.is_empty():
+		return "Active process: %s (%s). Restore required power and finish work in Research; do not abort unless intended." % [str(process.get("operation","processing")),str(process.get("lot","unknown lot"))]
+	var seated: String=host.sim.get_campaign_crusher_lot()
+	if not seated.is_empty():
+		return "Fixture occupied by %s. Restart CPU in Power, open Research and select Release, then Hibernate." % seated
 	for i in [0,1]:
 		var arm: Dictionary=host.sim.get_arm_state(i)
 		if arm.get("deploying",false) or arm.get("stowing",false):
@@ -350,6 +358,14 @@ func refresh() -> void:
 	checkpoint_save_button.tooltip_text=checkpoint_blocker
 	checkpoint_load_button.tooltip_text=checkpoint_blocker
 	var blocker:=recharge_blocker()
+	var charge_text: String="ACCELERATED RECHARGE: Ready" if blocker.is_empty() else "ACCELERATED RECHARGE: Blocked — "+blocker
+	if valid:
+		var power: Dictionary=host.survival_energy()
+		if not power.is_empty():
+			charge_text+="\nReserve %.2f / %.2f kJ | Net %+.1f W" % [float(power["reserve_j"])/1000.0,float(power["capacity_j"])/1000.0,float(power["net_w"])]
+			if power.get("hibernate",false):
+				charge_text+=" | Passive charging when sunlight is available."
+	recharge_status.text=charge_text
 	recharge_button.tooltip_text=blocker
 	recharge_batch_button.tooltip_text=blocker
 	recharge_target_button.tooltip_text=blocker if not blocker.is_empty() else "Selected reserve reached." if not can_wait_to_target() else "At most sixteen native cycles; stops at selected reserve."

@@ -1364,7 +1364,7 @@ public:
         if (it==specimen_receipts_.end() || !it->second.refinement_evidence) return "Refined feedstock required";
         const auto& r=it->second;
         if (!r.link_stages.empty()) return "Lot committed to electrical recipe";
-        if (!tray_feed_eligible(r.refinement_evidence->balance)) return "Recipe requires 0.10-0.50 kg and at least 90% modeled target fraction";
+        if (!tray_feed_eligible(r.refinement_evidence->balance)) return component_feed_blocker(r.refinement_evidence->balance,inventory_kg(campaign_refined_lot(lot)));
         if (stage<0 || stage>3 || r.tray_stages.size()!=static_cast<std::size_t>(stage)) return "Complete preceding tray stages";
         if (stage>0 && !tray_proof_pass(r.tray_stages[0])) return "Proof test failed; feedstock not qualified";
         if (stage==3 && (!tray_qc_pass(r.tray_stages[2]) || tray_installed())) return "QC failed or auxiliary tray already installed";
@@ -1381,7 +1381,7 @@ public:
         if (it==specimen_receipts_.end() || !it->second.refinement_evidence) return "Refined feedstock required";
         const auto& r=it->second;
         if (!r.tray_stages.empty()) return "Lot committed to tray recipe";
-        if (!link_feed_eligible(r.refinement_evidence->balance)) return "Recipe requires 0.10-0.50 kg and at least 90% modeled target fraction";
+        if (!link_feed_eligible(r.refinement_evidence->balance)) return component_feed_blocker(r.refinement_evidence->balance,inventory_kg(campaign_refined_lot(lot)));
         if (stage<0 || stage>=3 || r.link_stages.size()!=static_cast<std::size_t>(stage)) return "Complete preceding electrical stages";
         if (stage>0 && link_kind(r.link_stages[0].measurement)==0) return "Neither conductor nor insulator qualified at 1 V";
         if (stage==1 && specimen_identity_used("",campaign_link_lot(lot))) return "Electrical part identity occupied";
@@ -1648,6 +1648,18 @@ public:
         separation_input_j_ = 0;
         return true;
     }
+    // Known work debit, not standby draw or a promise that a process will complete.
+    [[nodiscard]] std::optional<double> research_work_j(const std::string& lot,const MaterialResearchQuestion& q) const {
+        if (q.state==ResearchQuestionState::Investigated || q.state==ResearchQuestionState::FutureInstrument) return std::nullopt;
+        if (q.id=="inspect") return PrimitiveMaterialLab::inspect_energy_j;
+        if (q.id=="electrical") return PrimitiveMaterialLab::electrical_energy_j;
+        if (q.test==PrimitiveTest::Crush) return PrimitiveMaterialLab::crush_energy_j;
+        if (q.id=="thermal" && inventory_kg(lot)>0.0) return thermal_test_energy_j(inventory_kg(lot));
+        if (q.id=="bias_pulse") return campaign_bias_pulse_energy_j;
+        for (std::size_t i=0;i<tray_question.size();++i) if (q.id==tray_question[i]) return tray_work_j[i];
+        for (std::size_t i=0;i<link_question.size();++i) if (q.id==link_question[i]) return link_work_j[i];
+        return std::nullopt; // variable phase cycle and other work: no speculative price
+    }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
         if (specimen_research_preview_) {
             if (!preview_sample_delivered_ || lot != "opaque-preview-lot") return {};
@@ -1665,14 +1677,14 @@ public:
                 r.electrical_tick ? ResearchQuestionState::Investigated :
                 !r.mechanical_model_version ? ResearchQuestionState::FutureInstrument :
                 blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
-                PrimitiveTest::Electrical,r.electrical_tick ? PrimitiveMaterialLab::electrical_detail() :
+                PrimitiveTest::Electrical,r.electrical_tick ? ("Measured "+std::to_string(*r.electrical_resistance_ohm)+" ohm at 1 V. "+PrimitiveMaterialLab::electrical_detail()) :
                 blocked.empty() ? "Measure two-terminal resistance at 1 V." : blocked,std::nullopt});
             const auto thermal_blocked = research_lab_.blocker(lot,PrimitiveTest::Thermal,runtime_,rig_,equipment);
             questions.push_back({"thermal","How does it respond to heat?",
                 r.thermal_tick ? ResearchQuestionState::Investigated :
                 !r.mechanical_model_version ? ResearchQuestionState::FutureInstrument :
                 thermal_blocked.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
-                PrimitiveTest::Thermal,r.thermal_tick ? PrimitiveMaterialLab::thermal_detail() :
+                PrimitiveTest::Thermal,r.thermal_tick ? ("Measured rise "+std::to_string(*r.thermal_rise_millikelvin/1000.0)+" K. "+PrimitiveMaterialLab::thermal_detail()) :
                 thermal_blocked.empty() ? "Apply controlled 1000 J/kg heat pulse." : thermal_blocked,std::nullopt});
             const auto bias_reason = bias_pulse_blocker(lot);
             questions.push_back({"bias_pulse","Does reversing a bias reveal polarization?",
@@ -1702,15 +1714,15 @@ public:
             questions.push_back({"refine","Separate and refine material",
                 r.refinement_evidence ? ResearchQuestionState::Investigated :
                 refine_reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
-                std::nullopt,r.refinement_evidence ? "Retained and rejected fractions banked." :
+                std::nullopt,r.refinement_evidence ? ("Banked "+std::to_string(1000*r.refinement_evidence->balance.retained_kg())+" g refined feed; "+std::to_string(100*r.refinement_evidence->balance.product_purity())+"% modeled target fraction. Residue retained.") :
                 refine_reason.empty() ? "Run modeled binary separation at melt; keep both fractions." : refine_reason,std::nullopt});
             if (r.refinement_evidence) for (int i=0;i<4;++i) {
                 const auto reason=tray_blocker(lot,i);
-                questions.push_back({tray_question[i],tray_operation[i],r.tray_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run the scoped tray recipe stage.":reason,std::nullopt});
+                questions.push_back({tray_question[i],tray_operation[i],r.tray_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,r.tray_stages.size()>static_cast<std::size_t>(i)?(i==0?(tray_proof_pass(r.tray_stages[0])?"Tray proof passed.":"Tray proof failed."):i==1?"Tray formed.":i==2?(tray_qc_pass(r.tray_stages[2])?"Tray dimensional QC passed.":"Tray dimensional QC failed."):"Auxiliary tray installed."):reason.empty()?"Run the scoped tray recipe stage.":reason,std::nullopt});
             }
             if (r.refinement_evidence) for (int i=0;i<3;++i) {
                 const auto reason=link_blocker(lot,i);
-                questions.push_back({link_question[i],link_operation[i],r.link_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Run scoped electrical component stage at 1 V.":reason,std::nullopt});
+                questions.push_back({link_question[i],link_operation[i],r.link_stages.size()>static_cast<std::size_t>(i)?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,r.link_stages.size()>static_cast<std::size_t>(i)?(i==0?(link_kind(r.link_stages[0].measurement)==0?"Electrical qualification failed.":"Electrical feed qualified."):i==1?"Electrical part formed.":link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement)?"Electrical QC passed.":"Electrical QC failed."):reason.empty()?"Run scoped electrical component stage at 1 V.":reason,std::nullopt});
             }
             if (r.link_stages.size()==3) for(bool install:{false,true}) {
                 const auto reason=drive_blocker(lot,install);

@@ -357,8 +357,89 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		result.append_array(fraction_projects(record))
 	result.append_array(instrument_projects(s))
 	for entry in result:
+		var prototype := prototype_goal(entry["id"],s)
+		if not prototype.is_empty():
+			entry["prototype"]=prototype
 		var dependency := Dependencies.for_project(entry["id"],s)
 		if not dependency.is_empty():
 			entry["dependencies"] = dependency
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]) if a["score"] != b["score"] else String(a["id"]) < String(b["id"]))
 	return result
+
+# Prototype routes are distinct from the long-term production qualification DAG.
+# Only earned observations, live inventory and native question gates participate.
+const COMPONENT_PATH := ["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical"]
+const PROTOTYPE_PATHS := {"solar":["qualify_pv","form_collector","inspect_collector","install_collector"],"propulsion":["qualify_drive","install_drive"]}
+const PURPOSES := {"inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked."}
+
+static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
+	if not PROTOTYPE_PATHS.has(id):
+		return {}
+	var power: Dictionary=s.get("survival_energy",{})
+	if (id=="solar" and positive_value(power.get("collector_peak_w"))) or (id=="propulsion" and positive_value(power.get("drive_force_n"))):
+		return {"state":"complete","reason":"Prototype installed. Verify the actual capability in Power."}
+	var route: Array=COMPONENT_PATH+PROTOTYPE_PATHS[id]
+	var best: Dictionary={}
+	var best_rank: int=-1
+	var rejected: Array[String]=[]
+	var records: Array=s.get("campaign_research",[]).duplicate()
+	records.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return String(a.get("lot",""))<String(b.get("lot","")))
+	for record in records:
+		var lot: String=record.get("lot","")
+		if record.get("provenance")!="physical intake receipt" or lot.is_empty():
+			continue
+		var why: String=""
+		if record.get("tray_stage_count",0)>0:
+			why="committed to tray fabrication"
+		elif record.has("phase_melted") and not record["phase_melted"]:
+			why="did not melt under the available phase test"
+		elif record.get("electrical_stage_count",0)>0 and record.get("electrical_kind")!="conductor":
+			why="not a qualified conductor"
+		elif record.get("electrical_stage_count",0)>=3 and not record.get("electrical_qc_pass",false):
+			why="electrical QC did not pass"
+		elif record.has("refined_lot") and record.get("electrical_stage_count",0)<2 and not positive_value(record.get("refined_available_kg")):
+			why="refined stock no longer available"
+		elif record.get("electrical_stage_count",0)>=2 and not positive_value(record.get("electrical_available_kg")) and not (id=="solar" and positive_value(record.get("collector_available_kg"))):
+			why="electrical part already consumed or unavailable"
+		elif not record.has("refined_lot") and not positive_value(record.get("intact_mass_kg")):
+			why="no intact precursor remains"
+		if not why.is_empty():
+			rejected.append(lot+": "+why)
+			continue
+		var questions: Dictionary={}
+		for q in record.get("questions",[]):
+			questions[q["id"]]=q
+		for stage in route.size():
+			var q: Dictionary=questions.get(route[stage],{})
+			if q.is_empty():
+				break
+			if q.get("state")=="investigated":
+				continue
+			if q.get("state") not in ["ready","blocked"]:
+				break
+			var reason: String=q.get("explanation","")
+			# Native gate explicitly reports recipe/observed qualification failure;
+			# don't advise endlessly repeating the same impossible setup.
+			if reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy"):
+				rejected.append(lot+": "+reason)
+				break
+			var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
+			if rank>best_rank:
+				best_rank=rank
+				best={"lot":lot,"question_id":q["id"],"question":q["question"],"state":q["state"],"reason":reason,"purpose":PURPOSES[route[stage]],"stage":stage+1,"total":route.size()}
+			break
+	if best.is_empty():
+		return {"state":"acquire","reason":"Recover another unspent physical specimen; no current lot can advance this route.","excluded":rejected}
+	best["excluded"]=rejected
+	return best
+
+static func positive_value(value: Variant) -> bool:
+	return known_number(value) and float(value)>0.0
+
+static func project_target(item: Dictionary) -> Dictionary:
+	if item.has("prototype"):
+		var route: Dictionary=item["prototype"]
+		return route if route.has("question_id") else {}
+	if item.has("lot") and item.has("question_id"):
+		return item
+	return item.get("dependencies",{}).get("next",{})

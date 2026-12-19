@@ -381,7 +381,8 @@ func capture_opening_checkpoint() -> String:
 	if native.is_empty():
 		return ""
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
-		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected})
+		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected,
+		"active_project":terminal.chosen_id})
 
 static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
 	if not (value is float or value is int):
@@ -464,6 +465,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	var data: Variant=JSON.parse_string(checkpoint)
 	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
 		return false
+	var active_project: Variant=data.get("active_project","")
+	if not active_project is String or active_project.length()>128:
+		return false
 	var source: Variant=data.get("selected_source")
 	var goal: Variant=data.get("reserve_target")
 	if not (source is int or source is float) or not (goal is int or goal is float) or not is_finite(float(source)) or not is_finite(float(goal)):
@@ -494,7 +498,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.research_id=""
 	terminal.research_message=""
 	terminal.comparison_lot=""
-	terminal.chosen_id=""
+	terminal.chosen_id=active_project
+	terminal.seen_question_states.clear()
+	terminal.newly_ready_questions.clear()
 	terminal.inspected_id=""
 	terminal.last_energy=null
 	terminal.observed_delta=null
