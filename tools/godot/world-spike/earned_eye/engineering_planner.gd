@@ -448,6 +448,22 @@ static func project_target(item: Dictionary) -> Dictionary:
 # candidate instead of a flat generic line. Pure text decision, independent
 # of which earlier live-state guard (power, optics, phase cycle...) decided
 # this message is the one to show.
+# Owner feedback (2026-12-19, post-#644): the blocked/investigated note in
+# Research wasn't readable at a glance. One shared traffic-light mapping for
+# every question-state color, used by both the question list and the pinned
+# detail text, so they never disagree: red = blocked, yellow = ready (not yet
+# done), green = investigated (done), gray = not yet relevant.
+static func status_color(state: String) -> Color:
+	match state:
+		"blocked":
+			return Color("ff6b6b")
+		"ready":
+			return Color("ffd166")
+		"investigated":
+			return Color("6bcf7f")
+		_:
+			return Color("b8c7c7")
+
 static func no_project_fallback_text(entries: Array) -> String:
 	if entries.is_empty():
 		return "Material recovered. Choose a question in Research, or review Engineering."
