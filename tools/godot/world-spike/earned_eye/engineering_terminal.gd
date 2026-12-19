@@ -1176,9 +1176,11 @@ func pick_question(index: int) -> void:
 		if not reference.is_empty():
 			method_reference.text+="\n\n"+reference
 	var state: String = q["state"]
-	var feedback: String = research_message if state!="investigated" else ""
-	if state=="investigated":
+	# Keep a receipt-confirmed result for this selection; discard setup/start
+	# text once native evidence has arrived. Selection changes clear all feedback.
+	if state=="investigated" and not research_message.begins_with("Recorded:"):
 		research_message=""
+	var feedback: String = research_message
 	research_info.add_theme_color_override("font_color",Color("78e8d2") if state in ["ready","investigated"] else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],state,q["explanation"],feedback]
 	var budget: String=XrfSpectrum.energy_preview(research_id,String(q["state"]),host.sim.get_stored_energy_j())
