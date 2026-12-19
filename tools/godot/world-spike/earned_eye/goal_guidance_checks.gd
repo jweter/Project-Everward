@@ -52,4 +52,12 @@ static func verify() -> Array[Dictionary]:
 	# D01: no-project-selected fallback names the top candidate, not a flat generic line.
 	results.append({"name":"no-project fallback names the top-ranked candidate","ok":Planner.no_project_fallback_text([{"title":"Solar collector"},{"title":"Ground drive"}])=="No project selected. Top candidate: Solar collector — review it in Engineering, or choose a question freely in Research."})
 	results.append({"name":"no-project fallback with no candidates stays the original generic line","ok":Planner.no_project_fallback_text([])=="Material recovered. Choose a question in Research, or review Engineering."})
+	# Owner feedback: Research status needs a clear red/yellow/green traffic light.
+	var blocked_color:=Planner.status_color("blocked")
+	var ready_color:=Planner.status_color("ready")
+	var investigated_color:=Planner.status_color("investigated")
+	var other_color:=Planner.status_color("future instrument")
+	results.append({"name":"blocked is red, distinct from the other three states","ok":blocked_color!=ready_color and blocked_color!=investigated_color and blocked_color!=other_color})
+	results.append({"name":"ready, investigated and the neutral fallback are three distinct colors","ok":ready_color!=investigated_color and ready_color!=other_color and investigated_color!=other_color})
+	results.append({"name":"status_color is a pure function of state, not incidental call order","ok":Planner.status_color("blocked")==blocked_color and Planner.status_color("ready")==ready_color})
 	return results

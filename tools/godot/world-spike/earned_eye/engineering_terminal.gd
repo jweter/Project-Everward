@@ -908,7 +908,7 @@ func refresh_research() -> void:
 		elif question_picker.get_item_text(i)!=label:
 			question_picker.set_item_text(i,label)
 		var state: String=q["state"]
-		question_picker.set_item_custom_fg_color(i,Color("78e8d2") if state=="ready" else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
+		question_picker.set_item_custom_fg_color(i,Planner.status_color(state))
 		question_picker.set_item_tooltip(i,label+"\n"+String(q["explanation"]))
 		if q["id"] == research_id:
 			selected_question = i
@@ -1306,7 +1306,7 @@ func pick_question(index: int) -> void:
 	if state=="investigated" and not research_message.begins_with("Recorded:"):
 		research_message=""
 	var feedback: String = research_message
-	research_info.add_theme_color_override("font_color",Color("78e8d2") if state in ["ready","investigated"] else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
+	research_info.add_theme_color_override("font_color",Planner.status_color(state))
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],state,q["explanation"],feedback]
 	if Planner.PURPOSES.has(research_id):
 		research_info.text+="\nPurpose: "+Planner.PURPOSES[research_id]
