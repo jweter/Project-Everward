@@ -121,6 +121,24 @@ func run() -> void:
 	check(t.data_label.text.contains("Sensors: 100.00 W"), "power reads actual native allocation")
 	t.show_module("Materials")
 	check(t.data_label.text.contains("Storage capacity: " + t.number_text(eye.sim.get_storage_capacity_kg(), 1.0, "kg")), "capacity reads native storage")
+	# D15: material catalog lists recovered physical lots by actual status.
+	var catalog_sample: String=t.module_text("Materials",{"campaign_research":[
+		{"lot":"awakening-lot-02","provenance":"physical intake receipt","electrical_stage_count":3,"electrical_kind":"conductor","electrical_qc_pass":true,"electrical_available_kg":0.0},
+		{"lot":"awakening-lot-11","provenance":"physical intake receipt","refined_lot":"refined:awakening-lot-11","refined_available_kg":0.0996},
+		{"lot":"synthetic-bench-01","provenance":"research bench fixture"},
+	]})
+	check(catalog_sample.contains("RECOVERED MATERIAL CATALOG | 2 specimen(s)"),"catalog counts only physically recovered lots, not bench fixtures")
+	check(catalog_sample.contains("awakening-lot-02 | physical intake receipt | electrical QC passed"),"catalog shows committed-and-qualified lot status")
+	check(catalog_sample.contains("awakening-lot-11 | physical intake receipt | 99.600 g refined feed on hand"),"catalog shows mass actually on hand, not original mass")
+	check(not catalog_sample.contains("synthetic-bench-01"),"catalog never lists non-physical records")
+	var catalog_other_states: String=t.module_text("Materials",{"campaign_research":[
+		{"lot":"awakening-lot-04","provenance":"physical intake receipt","intact_mass_kg":0.25},
+		{"lot":"awakening-lot-03","provenance":"physical intake receipt","phase_melted":false},
+		{"lot":"awakening-lot-01","provenance":"physical intake receipt"},
+	]})
+	check(catalog_other_states.contains("awakening-lot-04 | physical intake receipt | 0.250 kg intact, not yet processed"),"catalog shows unprocessed intact mass")
+	check(catalog_other_states.contains("awakening-lot-03 | physical intake receipt | did not melt under the available phase test"),"catalog shows a negative bounded result, not silence")
+	check(catalog_other_states.contains("awakening-lot-01 | physical intake receipt | fully consumed; no remaining form"),"catalog never resurrects a fully consumed lot")
 	t.show_module("Diagnostics")
 	check(t.data_label.text.contains("CPU integrity: " + t.number_text(eye.sim.get_integrity()["computation"], 100.0, "%")), "diagnostics reads actual integrity")
 	check(t.data_label.text.contains("Propulsion hardware: absent"), "legacy drive cannot imply installed propulsion")

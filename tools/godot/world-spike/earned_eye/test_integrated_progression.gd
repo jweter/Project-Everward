@@ -317,6 +317,9 @@ func verify_recharge_batch() -> bool:
 	panel.state="approach"
 	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("acquisition"),"active route cannot checkpoint")
 	panel.state="idle"
+	panel.refresh()
+	check(panel.recharge_status.text.contains("%)"),"D08 reserve percentage shown alongside kJ")
+	check(panel.recharge_status.text.contains("ETA") or panel.recharge_status.text.contains("No net charge"),"D08 charging ETA or explicit no-charge reason shown")
 	var start_tick: int=candidate.sim.get_tick()
 	panel.recharge_batch_button.pressed.emit()
 	var batch: String=candidate.sim.save_json()

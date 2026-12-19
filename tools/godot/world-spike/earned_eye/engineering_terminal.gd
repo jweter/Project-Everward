@@ -2,6 +2,7 @@ extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
+const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -23,6 +24,7 @@ var process_view: VBoxContainer
 var host: Node
 var research_body: VBoxContainer
 var cell_lab: VBoxContainer
+var cell_lab_toggle: Button
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
@@ -369,7 +371,19 @@ func mount(eye: Node) -> void:
 	xrf_report.hide()
 	research_body.add_child(xrf_report)
 	xrf_report_button.toggled.connect(func(enabled: bool): xrf_report.visible=enabled and not xrf_report.text.is_empty())
+	# Separate, collapsed-by-default section: the cell lab's four-role bench
+	# otherwise overwhelms ordinary single-specimen Research by default.
+	cell_lab_toggle=Button.new()
+	cell_lab_toggle.toggle_mode=true
+	cell_lab_toggle.text="▸ Experimental Cell Lab (optional, separate from single-specimen research)"
+	research_body.add_child(cell_lab_toggle)
 	cell_lab = CellLabPanel.new()
+	cell_lab.visible=false
+	cell_lab_toggle.toggled.connect(func(enabled: bool):
+		cell_lab.visible=enabled
+		cell_lab_toggle.text=("▾ " if enabled else "▸ ")+"Experimental Cell Lab (optional, separate from single-specimen research)"
+		if enabled:
+			cell_lab.refresh())
 	research_body.add_child(cell_lab)
 	cell_lab.mount(host)
 	research_body.hide()
@@ -591,7 +605,11 @@ func guidance_state() -> Dictionary:
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
 		return goal
-	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
+	# Destination stays Research (the immediate, always-actionable next step)
+	# even when the text also names a top Engineering candidate; only the
+	# text changes, so early-game guidance still goes where there is
+	# something to do right now.
+	return {"text":Planner.no_project_fallback_text(entries),"label":"Research","module":"Research","enabled":true}
 
 # Select a destination only, never execute a recipe. Refresh from live native
 # observations before following a target; the selected research gate stays visible.
@@ -617,8 +635,10 @@ func active_goal_guidance() -> Dictionary:
 						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"]}
 					if host.survival_energy().get("drive_force_n",0.0)<=0.0:
 						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Restore ground mobility first.","label":"Engineering","module":"Engineering","enabled":true}
-					return {"text":"GOAL: "+title+" — Uncollected source at X=%.3f m. Current X=%.3f m. Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"]]+note,"label":"Power","module":"Power","enabled":true}
-				return {"text":"GOAL: "+title+" — No uncollected sources detected. Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
+					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
+					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
+					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Power","module":"Power","enabled":true}
+				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
 		var target:=Planner.project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
@@ -633,15 +653,19 @@ func next_goal_source() -> Dictionary:
 	if recovery==null or not recovery.optical_online():
 		return {}
 	var remote: Dictionary={}
+	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
 	for i in recovery.SOURCES.size():
 		if host.sim.get_body_center(recovery.SOURCES[i]["id"]).size()!=3:
+			recovered+=1
 			continue
-		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0]}
+		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
 		if source["local"]:
 			return source
 		if remote.is_empty() or absf(source["station"]-pos[0])<absf(remote["station"]-pos[0]):
 			remote=source
+	if not remote.is_empty():
+		remote["recovered_count"]=recovered
 	return remote
 
 func focus_research_target(target: Dictionary) -> bool:
@@ -1362,8 +1386,8 @@ func module_text(module: String, s: Dictionary) -> String:
 				lines.append("Local ground traction only; flight remains locked. 4 s / 400 J per trial.")
 			return "\n".join(lines)
 		"Materials":
-			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition, available recipes and fabrication capability remain unverified. Stored mass alone is not a construction-ready inventory." % [
-				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg")]
+			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [
+				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]))]
 		"Diagnostics":
 			return "SYSTEM DIAGNOSTICS\n\nCPU integrity: %s\nSensor integrity: %s\nThermal integrity: %s\nOptical feed: %s\nPropulsion hardware: absent in opening wreck\n\nLegacy native drive integrity is not evidence of installed hardware. No thrust commands exposed in this scene." % [
 				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),
