@@ -1,0 +1,52 @@
+extends RefCounted
+## Deterministic UI advisory tests. These are synthetic read-only observations,
+## not gameplay saves or evidence that the authored specimens have these traits.
+const Planner=preload("res://earned_eye/engineering_planner.gd")
+
+static func question(id: String, state: String, reason: String="") -> Dictionary:
+	return {"id":id,"question":id,"state":state,"explanation":reason}
+
+static func refined(lot: String) -> Dictionary:
+	var questions: Array=[]
+	for id in Planner.COMPONENT_PATH.slice(0,5):
+		questions.append(question(id,"investigated"))
+	questions.append(question("qualify_electrical","blocked","Seat the processed lot at the fixture"))
+	return {"lot":lot,"provenance":"physical intake receipt","intact_mass_kg":0.0,"phase_melted":true,"refined_lot":"refined:"+lot,"refined_available_kg":0.2,"questions":questions}
+
+static func verify() -> Array[Dictionary]:
+	var results: Array[Dictionary]=[]
+	var short:=refined("lot-11")
+	short["refined_available_kg"]=0.0996
+	short["questions"][-1]=question("qualify_electrical","blocked","Recipe needs 100 g. Shortfall: 0.400 g.")
+	var available:=refined("lot-04")
+	var spent:=refined("lot-02")
+	spent.merge({"electrical_stage_count":3,"electrical_kind":"conductor","electrical_qc_pass":true,"electrical_available_kg":0.0},true)
+	var s: Dictionary={"campaign_research":[spent,short,available]}
+	var next:=Planner.prototype_goal("solar",s)
+	results.append({"name":"solar chooses available refined candidate instead of consumed or undersized lots","ok":next.get("lot")=="lot-04" and next.get("question_id")=="qualify_electrical" and next.get("state")=="blocked"})
+	results.append({"name":"exclusions name the native 0.400 g shortage and consumed part","ok":str(next.get("excluded")).contains("0.400 g") and str(next.get("excluded")).contains("already consumed")})
+	s["campaign_research"]=[spent,short]
+	next=Planner.prototype_goal("solar",s)
+	results.append({"name":"no viable stock requests another physical candidate","ok":next.get("state")=="acquire" and not next.has("question_id")})
+	s["survival_energy"]={"collector_peak_w":1.4}
+	results.append({"name":"installed capability supersedes incomplete production DAG","ok":Planner.prototype_goal("solar",s).get("state")=="complete"})
+	s.erase("survival_energy")
+	var conductor:=refined("conductor")
+	conductor.merge({"electrical_stage_count":3,"electrical_kind":"conductor","electrical_qc_pass":true,"electrical_available_kg":0.2},true)
+	for id in ["qualify_electrical","form_electrical","inspect_electrical"]:
+		# Replace qualification's old blocker with earned evidence.
+		if id=="qualify_electrical":
+			conductor["questions"][-1]=question(id,"investigated")
+		else:
+			conductor["questions"].append(question(id,"investigated"))
+	conductor["questions"].append(question("qualify_drive","ready"))
+	conductor["questions"].append(question("qualify_pv","ready"))
+	s["campaign_research"]=[conductor]
+	results.append({"name":"same qualified part supports alternative unexecuted goals","ok":Planner.prototype_goal("solar",s).get("question_id")=="qualify_pv" and Planner.prototype_goal("propulsion",s).get("question_id")=="qualify_drive"})
+	conductor["electrical_available_kg"]=0.0
+	conductor["collector_available_kg"]=0.2
+	conductor["questions"][-1]=question("qualify_pv","investigated")
+	conductor["questions"].append(question("form_collector","investigated"))
+	conductor["questions"].append(question("inspect_collector","ready"))
+	results.append({"name":"formed collector advances solar but is unavailable for drive","ok":Planner.prototype_goal("solar",s).get("question_id")=="inspect_collector" and Planner.prototype_goal("propulsion",s).get("state")=="acquire"})
+	return results

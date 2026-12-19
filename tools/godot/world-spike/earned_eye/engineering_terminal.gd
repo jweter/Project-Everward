@@ -26,7 +26,7 @@ var cell_lab: VBoxContainer
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
-var research_power_row: HBoxContainer
+var research_power_row: HFlowContainer
 var research_circuit_buttons: Dictionary = {}
 var research_tool_button: Button
 var research_power_feedback: Label
@@ -61,6 +61,8 @@ var research_lot := ""
 var research_id := ""
 var research_rows: Array = []
 var displayed_research_ids: PackedStringArray=[]
+var seen_question_states: Dictionary={}
+var newly_ready_questions: Dictionary={}
 var research_message := ""
 var module_tabs: HBoxContainer
 var module_scroll: ScrollContainer
@@ -240,6 +242,9 @@ func mount(eye: Node) -> void:
 	sample_title.text = "Sample:"
 	sample_row.add_child(sample_title)
 	sample_picker = OptionButton.new()
+	sample_picker.fit_to_longest_item=false
+	sample_picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	sample_picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	sample_picker.item_selected.connect(pick_sample)
 	sample_row.add_child(sample_picker)
 	var research_split := HBoxContainer.new()
@@ -247,7 +252,7 @@ func mount(eye: Node) -> void:
 	research_body.add_child(research_split)
 	question_picker = ItemList.new()
 	question_picker.custom_minimum_size=Vector2(265,156)
-	question_picker.item_selected.connect(pick_question)
+	question_picker.item_selected.connect(acknowledge_question)
 	research_split.add_child(question_picker)
 	var research_right := VBoxContainer.new()
 	research_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -257,7 +262,7 @@ func mount(eye: Node) -> void:
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_right.add_child(research_info)
 	# Keep prerequisites beside the selected experiment, not in another tab.
-	research_power_row = HBoxContainer.new()
+	research_power_row = HFlowContainer.new()
 	research_right.add_child(research_power_row)
 	for pair in [[2,"CPU"],[0,"Optics"],[3,"Thermal"]]:
 		var control := Button.new()
@@ -434,6 +439,8 @@ func snapshot() -> Dictionary:
 				entry["questions"] = host.sim.get_research_questions(entry["lot"])
 				if entry.has("electrical_lot"):
 					entry["electrical_available_kg"]=host.sim.get_inventory_kg(entry["electrical_lot"])
+				if entry.has("collector_lot"):
+					entry["collector_available_kg"]=host.sim.get_inventory_kg(entry["collector_lot"])
 				records.append(entry)
 			s["campaign_research"] = records
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
@@ -469,7 +476,8 @@ func refresh(sample_energy: bool = false) -> void:
 	var selected := 0
 	for i in entries.size():
 		var item := entries[i]
-		projects.add_item(String(item["title"]))
+		projects.add_item(String(item["title"])+(" [ACTIVE]" if item["id"]==chosen_id else ""))
+		projects.set_item_tooltip(i,String(item["title"]))
 		if item["id"] == inspected_id:
 			selected = i
 	projects.select(selected)
@@ -580,7 +588,76 @@ func guidance_state() -> Dictionary:
 		return {"text":"An image. Investigate the nearby physical specimens.","label":"Recovery","module":"Recovery","enabled":true}
 	if not host.sim.get_phase_cycle().is_empty():
 		return {"text":"Experiment in progress. Observe or continue other available work.","label":"Observe","module":"Observe","enabled":true}
+	var goal:=active_goal_guidance()
+	if not goal.is_empty():
+		return goal
 	return {"text":"Material recovered. Choose a question in Research, or review Engineering.","label":"Research","module":"Research","enabled":true}
+
+# Select a destination only, never execute a recipe. Refresh from live native
+# observations before following a target; the selected research gate stays visible.
+func active_goal_guidance() -> Dictionary:
+	if chosen_id.is_empty():
+		return {}
+	for item in entries:
+		if item["id"]!=chosen_id:
+			continue
+		var title: String=item["title"]
+		var route: Dictionary=item.get("prototype",{})
+		if item["state"]=="PROTOTYPE INSTALLED" and route.is_empty():
+			return {"text":"GOAL: "+title+" — Prototype installed. Review its receipt and actual capability.","label":"Hardware","module":"Hardware","enabled":true}
+		if not route.is_empty():
+			if route["state"]=="complete":
+				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true}
+			if route["state"]=="acquire":
+				var excluded: Array=route.get("excluded",[])
+				var source:=next_goal_source()
+				var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
+				if source.has("index"):
+					if source.get("local",false):
+						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"]}
+					if host.survival_energy().get("drive_force_n",0.0)<=0.0:
+						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Restore ground mobility first.","label":"Engineering","module":"Engineering","enabled":true}
+					return {"text":"GOAL: "+title+" — Uncollected source at X=%.3f m. Current X=%.3f m. Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"]]+note,"label":"Power","module":"Power","enabled":true}
+				return {"text":"GOAL: "+title+" — No uncollected sources detected. Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
+		var target:=Planner.project_target(item)
+		if target.has("lot") and target.has("question_id"):
+			var label: String=target.get("question",target["question_id"])
+			var context: String=target.get("purpose","Review the experiment and its native requirements.")
+			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
+		if chosen_id=="endurance":
+			return {"text":"GOAL: Preserve reserve — review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true}
+		return {"text":"GOAL: "+title+" — review its requirements or change your project.","label":"Engineering","module":"Engineering","enabled":true}
+	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
+
+func next_goal_source() -> Dictionary:
+	if recovery==null or not recovery.optical_online():
+		return {}
+	var remote: Dictionary={}
+	var pos: PackedFloat64Array=host.sim.get_position()
+	for i in recovery.SOURCES.size():
+		if host.sim.get_body_center(recovery.SOURCES[i]["id"]).size()!=3:
+			continue
+		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0]}
+		if source["local"]:
+			return source
+		if remote.is_empty() or absf(source["station"]-pos[0])<absf(remote["station"]-pos[0]):
+			remote=source
+	return remote
+
+func focus_research_target(target: Dictionary) -> bool:
+	if not research_available() or not target.has("lot") or not target.has("question_id") or not host.sim.get_research_samples().has(target["lot"]):
+		return false
+	for q in host.sim.get_research_questions(target["lot"]):
+		if q["id"]==target["question_id"] and q["state"] in ["ready","blocked"]:
+			research_lot=target["lot"]
+			research_id=target["question_id"]
+			research_message=""
+			show_module("Research")
+			question_picker.ensure_current_is_visible()
+			question_picker.grab_focus()
+			module_scroll.ensure_control_visible(research_info)
+			return true
+	return false
 
 func refresh_guidance() -> void:
 	if guidance==null or not host.integrated_awakening:
@@ -589,8 +666,11 @@ func refresh_guidance() -> void:
 	guidance.text=g["text"]
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
+	guidance.add_theme_color_override("font_color",Color("78e8d2") if g["module"]=="goal_research" else Color("e0efec"))
+	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
 
 func follow_guidance() -> void:
+	refresh()
 	var g:=guidance_state()
 	if not g["enabled"]:
 		return
@@ -601,6 +681,12 @@ func follow_guidance() -> void:
 		"view":
 			if host.set_work_view(true):
 				menu.hide()
+		"goal_research":
+			focus_research_target(g["target"])
+		"goal_recovery":
+			show_module("Recovery")
+			recovery.select_source(g["index"])
+			recovery.action.grab_focus()
 		"Research":
 			if active_module != "Research" and recovery != null and recovery.delivered():
 				recovery.inspect_delivery()
@@ -670,12 +756,13 @@ func refresh_research_controls() -> void:
 		var circuit: int=pair[0]
 		var button: Button=research_circuit_buttons[circuit]
 		var energized: bool=allocation[circuit]>0.0
-		button.text="%s %s (%.0f W) • %s"%[pair[1],"ON" if energized else "OFF",allocation[circuit],"Off" if energized else "On"]
+		button.text="%s %s · %.0f W"%[pair[1],"ON" if energized else "OFF",allocation[circuit]]
+		button.tooltip_text="Click to switch %s %s."%[pair[1],"off" if energized else "on"]
 		button.disabled=not energized and power["depleted"]
 		button.add_theme_color_override("font_color",Color("78e8d2") if energized else Color("ffbf75"))
 	var arm: Dictionary=host.sim.get_arm_state(0)
 	var attached: bool=arm.get("tool_attached",false)
-	research_tool_button.text="Tool fitted • Remove" if attached else "Tool missing • Fit"
+	research_tool_button.text="Remove tool" if attached else "Fit tool"
 	research_tool_button.disabled=recovery==null or not recovery.delivered() or not recovery.optical_online() or recovery.state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty()
 	research_tool_button.tooltip_text="Release the fixture, finish physical intake/active work, and power optics before changing the tool."
 	research_work_bar.max_value=power["capacity_j"]
@@ -784,7 +871,14 @@ func refresh_research() -> void:
 		displayed_research_ids=ids
 	for i in research_rows.size():
 		var q: Dictionary = research_rows[i]
-		var label: String="%s [%s]" % [q["question"],q["state"]]
+		var key: String=research_lot+":"+String(q["id"])
+		var old_state: String=seen_question_states.get(key,"")
+		if q["state"]=="ready" and old_state=="blocked":
+			newly_ready_questions[key]=true
+		elif q["state"]!="ready":
+			newly_ready_questions.erase(key)
+		seen_question_states[key]=q["state"]
+		var label: String=("NEW • " if newly_ready_questions.has(key) else "")+"[%s] %s" % [q["state"],q["question"]]
 		if rebuild:
 			question_picker.add_item(label)
 		elif question_picker.get_item_text(i)!=label:
@@ -1149,6 +1243,13 @@ func present_xrf_report(record: Dictionary) -> void:
 	xrf_report_button.visible=not report.is_empty()
 	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
 
+func acknowledge_question(index: int) -> void:
+	if index<0 or index>=research_rows.size():
+		return
+	newly_ready_questions.erase(research_lot+":"+String(research_rows[index]["id"]))
+	pick_question(index)
+	refresh_research()
+
 func pick_question(index: int) -> void:
 	if index < 0 or index >= research_rows.size():
 		return
@@ -1183,6 +1284,13 @@ func pick_question(index: int) -> void:
 	var feedback: String = research_message
 	research_info.add_theme_color_override("font_color",Color("78e8d2") if state in ["ready","investigated"] else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],state,q["explanation"],feedback]
+	if Planner.PURPOSES.has(research_id):
+		research_info.text+="\nPurpose: "+Planner.PURPOSES[research_id]
+	if research_id=="install_metrology":
+		research_info.text+="\nInstallation consumes the conductor; it will not be available for a drive or collector."
+	if research_id=="qualify_tray":
+		research_info.text+="\nThis commits the refined lot to the tray rather than electrical fabrication."
+
 	var budget: String=XrfSpectrum.energy_preview(research_id,String(q["state"]),host.sim.get_stored_energy_j())
 	if not budget.is_empty():
 		research_info.text+="\n"+budget
@@ -1286,27 +1394,31 @@ func inspect_index(index: int) -> void:
 				lines.append("[%s] %s" % [row["state"],row["title"]])
 				lines.append("  " + row["reason"])
 			detail.text += "\n" + "\n".join(lines)
-	research_link.visible = (item.has("lot") and item.has("question_id")) or not dependency.get("next",{}).is_empty()
+	var prototype: Dictionary=item.get("prototype",{})
+	if not prototype.is_empty():
+		detail.text+="\n\nOPENING PROTOTYPE ROUTE"
+		if prototype.has("question_id"):
+			detail.text+="\nStep %d/%d: %s • %s\n%s\nNative: %s"%[prototype["stage"],prototype["total"],prototype["question"],prototype["lot"],prototype["purpose"],prototype["reason"]]
+		else:
+			detail.text+="\n"+String(prototype["reason"])
+		for exclusion in prototype.get("excluded",[]):
+			detail.text+="\nUnavailable: "+String(exclusion)
+	research_link.visible = not Planner.project_target(item).is_empty()
 
 func open_related_research() -> void:
+	refresh()
 	for item in entries:
-		if item["id"] != inspected_id:
-			continue
-		var target: Dictionary = item if item.has("lot") and item.has("question_id") else item.get("dependencies",{}).get("next",{})
-		if target.has("lot") and target.has("question_id"):
-			research_lot = target["lot"]
-			research_id = target["question_id"]
-			research_message = ""
-			show_module("Research")
+		if item["id"]==inspected_id:
+			focus_research_target(Planner.project_target(item))
 			return
 
 func select_inspected() -> void:
 	if not inspected_id.is_empty():
 		chosen_id = inspected_id
-	update_active()
+	refresh()
 
 func update_active() -> void:
-	selected_label.text = "ACTIVE PROJECT: none selected"
+	selected_label.text = "ACTIVE PROJECT: none selected" if chosen_id.is_empty() else "ACTIVE PROJECT: review Engineering"
 	for item in entries:
 		if item["id"] == chosen_id:
 			selected_label.text = "ACTIVE PROJECT: %s // %s" % [item["title"],item["state"]]

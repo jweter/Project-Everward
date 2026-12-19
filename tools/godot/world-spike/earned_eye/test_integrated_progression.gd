@@ -1,5 +1,7 @@
 extends SceneTree
 const Scene = preload("res://earned_eye/awakening.tscn")
+const Planner = preload("res://earned_eye/engineering_planner.gd")
+const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
 var t: CanvasLayer
@@ -307,6 +309,7 @@ func verify_recharge_batch() -> bool:
 		return false
 	var panel: VBoxContainer=candidate.terminal.recovery
 	var start: String=candidate.sim.save_json()
+	candidate.terminal.chosen_id="solar"
 	var checkpoint: String=candidate.capture_opening_checkpoint()
 	var envelope: Variant=JSON.parse_string(checkpoint)
 	check(envelope is Dictionary and envelope.get("version")==1 and envelope.get("native")==start,"opening envelope preserves exact native state")
@@ -344,7 +347,9 @@ func verify_recharge_batch() -> bool:
 			break
 		panel.recharge_button.pressed.emit()
 	check(candidate.sim.save_json()==target_save,"target wait identical to individual cycles")
+	candidate.terminal.chosen_id="propulsion"
 	check(candidate.restore_opening_checkpoint(checkpoint) and candidate.sim.save_json()==start,"opening checkpoint restores exact native state")
+	check(candidate.terminal.chosen_id=="solar","checkpoint restores player goal, not incidental selection")
 	var corrupt: Dictionary=envelope.duplicate(true)
 	corrupt["selected_source"]=999
 	check(not candidate.restore_opening_checkpoint(JSON.stringify(corrupt)) and candidate.sim.save_json()==start,"invalid selection leaves live state unchanged")
@@ -611,12 +616,30 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
+	for fixture in GoalChecks.verify():
+		check(fixture["ok"],fixture["name"])
+	t.show_module("Engineering")
+	for i in t.entries.size():
+		if t.entries[i]["id"]=="solar":
+			t.inspect_index(i)
+			break
+	var before_goal: String=eye.sim.save_json()
+	t.select_button.pressed.emit()
+	check(t.chosen_id=="solar" and t.guidance.text.contains("GOAL: Solar collector"),"active solar goal guides the player")
+	t.guidance_button.pressed.emit()
+	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"goal navigation selects exact lot/question without executing")
 	for id in ["electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","qualify_pv","form_collector","inspect_collector","install_collector"]:
+		t.refresh()
+		var target: Dictionary=t.active_goal_guidance().get("target",{})
+		check(target.get("lot")==lot and target.get("question_id")==id,"goal follows real collector prerequisite: "+id+" "+str(target))
 		if not experiment(id):
 			finish()
 			return
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
+	check(t.active_goal_guidance().get("module")=="Power","installed collector guides actual capability verification")
+	t.chosen_id=""
+	t.refresh()
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
 	check(eye.sim.get_inventory_kg("campaign-solar:"+lot)==0 and eye.sim.get_inventory_kg("campaign-residue:"+lot)>0,"installed part consumed; rejected fraction retained")
 	check(eye.sim.get_stored_energy_j()>0,"survived actual processing energy")
