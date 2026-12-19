@@ -335,6 +335,7 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["charge_fraction"]=reserve/capacity;
     d["reserve_j"]=reserve;
     d["capacity_j"]=capacity;
+    d["critical_reserve_j"]=everward::simulation::opening_critical_reserve_j(capacity);
     const auto band = everward::simulation::opening_reserve_band(reserve, capacity);
     d["critical"] = band != everward::simulation::ReserveBand::Normal;
     d["depleted"] = band == everward::simulation::ReserveBand::Empty;

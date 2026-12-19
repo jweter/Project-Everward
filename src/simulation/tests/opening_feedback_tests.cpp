@@ -9,6 +9,8 @@
 using namespace everward::simulation;
 
 int main() {
+    assert(opening_critical_reserve_j(120000) == 12000);
+    assert(opening_critical_reserve_j(120064.5) > 12001);
     assert(opening_reserve_band(0, 120000) == ReserveBand::Empty);
     assert(opening_reserve_band(12000, 120000) == ReserveBand::Critical);
     assert(opening_reserve_band(12001, 120000) == ReserveBand::Normal);
