@@ -604,7 +604,11 @@ func guidance_state() -> Dictionary:
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
 		return goal
-	return {"text":Planner.no_project_fallback_text(entries),"label":"Engineering" if not entries.is_empty() else "Research","module":"Engineering" if not entries.is_empty() else "Research","enabled":true}
+	# Destination stays Research (the immediate, always-actionable next step)
+	# even when the text also names a top Engineering candidate; only the
+	# text changes, so early-game guidance still goes where there is
+	# something to do right now.
+	return {"text":Planner.no_project_fallback_text(entries),"label":"Research","module":"Research","enabled":true}
 
 # Select a destination only, never execute a recipe. Refresh from live native
 # observations before following a target; the selected research gate stays visible.
