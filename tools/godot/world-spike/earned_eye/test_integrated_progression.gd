@@ -252,6 +252,7 @@ func experiment(id: String,seat: bool=true) -> bool:
 		if t.research_rows[i]["id"]!=id:
 			continue
 		t.pick_question(i)
+		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent(),"current experiment detail pinned outside history scroll")
 		if not check(not t.research_run.disabled,id+" ready: "+t.research_info.text):
 			return false
 		t.research_run.pressed.emit()
@@ -463,6 +464,7 @@ func verify_recharge_batch() -> bool:
 	panel.refresh()
 	check(panel.recharge_button.disabled and panel.recharge_batch_button.disabled,"full reserve disables waits")
 	check(panel.recharge_blocker()=="Battery reserve is full.","full battery explanation")
+	check(panel.recharge_status.text.contains("Blocked") and panel.recharge_status.text.contains("Battery reserve is full."),"full reserve reason visible without tooltip")
 	var full: String=candidate.sim.save_json()
 	panel.recharge_batch_button.pressed.emit()
 	check(candidate.sim.save_json()==full,"full reserve request no-op")
@@ -594,6 +596,7 @@ func run() -> void:
 	r.recharge_batch_button.pressed.emit()
 	check(r.recharge_button.disabled and r.recharge_batch_button.disabled and eye.sim.get_tick()==powered_tick,"powered waits refused")
 	check(r.recharge_blocker().contains("Isolate powered circuits"),"powered wait explains recovery action")
+	check(r.recharge_status.text.contains("Isolate powered circuits"),"powered wait blocker persistently visible")
 	var lot:="awakening-lot-02"
 	if not check(select_lot(lot),"select physically acquired second lot"):
 		finish()
