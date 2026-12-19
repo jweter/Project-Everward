@@ -736,6 +736,12 @@ int main() {
         assert(solar.allocate_power(0,50));
         for(int stage=0;stage<4;++stage) {
             assert(solar.seat_campaign_crusher("lot-second"));
+            bool found_work=false;
+            for (const auto& q:solar.research_questions("lot-second")) if (q.id==collector_questions[stage]) {
+                found_work=true;
+                assert(solar.research_work_j("lot-second",q)==collector_work_j[stage]);
+            }
+            assert(found_work);
             assert(solar.run_research_question("lot-second",collector_questions[stage]).accepted);
             assert(solar.advance_ticks(5000000) && !solar.tray_job());
             const auto r=solar.specimen_provenance("lot-second");
@@ -773,6 +779,18 @@ int main() {
         assert(!drive.start_ground_trial(1) && !drive.set_velocity(1,0,0));
         assert(drive.seat_campaign_crusher("lot-second"));
         assert(!drive.run_research_question("lot-second","install_drive").accepted);
+        bool drive_work_found=false, install_work_found=false;
+        for (const auto& q:drive.research_questions("lot-second")) {
+            if (q.id=="qualify_drive") {
+                drive_work_found=true;
+                assert(drive.research_work_j("lot-second",q)==drive_test_j);
+            }
+            if(q.id=="install_drive") {
+                install_work_found=true;
+                assert(drive.research_work_j("lot-second",q)==drive_install_j);
+            }
+        }
+        assert(drive_work_found && install_work_found);
         assert(drive.run_research_question("lot-second","qualify_drive").accepted);
         assert(drive.advance_ticks(2000000));
         assert(drive.specimen_provenance("lot-second")->drive_test->measurement==182);
@@ -812,6 +830,12 @@ int main() {
         assert(metrology.load_json(link_save));
         assert(!metrology.run_research_question("lot-second","install_metrology").accepted);
         assert(metrology.seat_campaign_crusher("lot-second"));
+        bool metrology_work_found=false;
+        for (const auto& q:metrology.research_questions("lot-second")) if(q.id=="install_metrology") {
+            metrology_work_found=true;
+            assert(metrology.research_work_j("lot-second",q)==metrology_install_j);
+        }
+        assert(metrology_work_found);
         assert(metrology.run_research_question("lot-second","install_metrology").accepted);
         assert(metrology.advance_ticks(500000) && metrology.tray_job());
         assert(metrology.allocate_power(0,0) && metrology.advance_ticks(1000000));
@@ -836,6 +860,12 @@ int main() {
         assert(metrology.deliver_specimen(0) && metrology.stage_campaign_optics("meter-lot"));
         assert(metrology.run_research_question("meter-lot","inspect").accepted);
         assert(metrology.attach_tool(0) && metrology.seat_campaign_crusher("meter-lot"));
+        bool measure_work_found=false;
+        for (const auto& q:metrology.research_questions("meter-lot")) if(q.id=="measure_density") {
+            measure_work_found=true;
+            assert(metrology.research_work_j("meter-lot",q)==metrology_measure_j);
+        }
+        assert(measure_work_found);
         assert(metrology.run_research_question("meter-lot","measure_density").accepted);
         assert(metrology.advance_ticks(250000) && metrology.tray_job() && metrology.save_json().empty());
         assert(metrology.release_campaign_crusher() && !metrology.specimen_provenance("meter-lot")->metrology_measure);

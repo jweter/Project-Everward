@@ -1658,6 +1658,12 @@ public:
         if (q.id=="bias_pulse") return campaign_bias_pulse_energy_j;
         for (std::size_t i=0;i<tray_question.size();++i) if (q.id==tray_question[i]) return tray_work_j[i];
         for (std::size_t i=0;i<link_question.size();++i) if (q.id==link_question[i]) return link_work_j[i];
+        for (std::size_t i=0;i<collector_questions.size();++i)
+            if (q.id==collector_questions[i]) return collector_work_j[i];
+        if (q.id=="qualify_drive") return drive_test_j;
+        if (q.id=="install_drive") return drive_install_j;
+        if (q.id=="install_metrology") return metrology_install_j;
+        if (q.id=="measure_density") return metrology_measure_j;
         return std::nullopt; // variable phase cycle and other work: no speculative price
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {

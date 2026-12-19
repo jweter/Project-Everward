@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
 const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
@@ -791,7 +792,7 @@ func refresh_research_controls() -> void:
 	research_tool_button.tooltip_text="Release the fixture, finish physical intake/active work, and power optics before changing the tool."
 	research_work_bar.max_value=power["capacity_j"]
 	research_work_bar.value=power["reserve_j"]
-	research_work_label.text="Reserve %.2f / %.2f kJ • net %+.1f W"%[power["reserve_j"]/1000.0,power["capacity_j"]/1000.0,power["net_w"]]
+	research_work_label.text=ResearchEnergy.base_text(power)
 
 func toggle_research_circuit(circuit: int) -> void:
 	if active_module!="Research" or not research_available() or not research_circuit_buttons.has(circuit) or research_circuit_buttons[circuit].disabled:
@@ -1320,15 +1321,8 @@ func pick_question(index: int) -> void:
 		research_info.text+="\n"+budget
 	if research_work_label.visible:
 		var power: Dictionary=latest_snapshot["survival_energy"]
-		var reserve: float=power["reserve_j"]
-		research_work_label.text="Reserve %.2f / %.2f kJ • net %+.1f W"%[reserve/1000.0,power["capacity_j"]/1000.0,power["net_w"]]
-		if q.has("work_j"):
-			var cost: float=q["work_j"]
-			research_work_label.text+=" | Work %.0f J • %s"%[cost,"enough for work debit (standby extra)" if reserve>=cost else "insufficient reserve"]
-		elif research_id in ["melt","cast_blank","refine"] and state!="investigated":
-			research_work_label.text+=" | Variable heating work; standby draw is additional. Recharge before long processing."
-		if power.has("seconds_at_current_load"):
-			research_work_label.text+=" | ~%.1f min to empty if light/load hold"%(power["seconds_at_current_load"]/60.0)
+		var active: bool=host.sim.has_method("get_phase_cycle") and not host.sim.get_phase_cycle().is_empty()
+		research_work_label.text=ResearchEnergy.describe(power,q,active)
 	research_run.disabled = state != "ready"
 
 func crusher_command(action: String) -> void:

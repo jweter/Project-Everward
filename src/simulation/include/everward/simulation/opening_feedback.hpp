@@ -13,9 +13,13 @@ namespace everward::simulation {
 // establishes a baseline. Persistent warnings are also available without sound.
 enum class ReserveBand { Normal, Critical, Empty };
 
+[[nodiscard]] inline double opening_critical_reserve_j(double capacity) noexcept {
+    return 0.1 * capacity;
+}
+
 [[nodiscard]] inline ReserveBand opening_reserve_band(double joules, double capacity) noexcept {
     if (joules <= 0.0) return ReserveBand::Empty;
-    return joules <= 0.1 * capacity ? ReserveBand::Critical : ReserveBand::Normal;
+    return joules <= opening_critical_reserve_j(capacity) ? ReserveBand::Critical : ReserveBand::Normal;
 }
 
 [[nodiscard]] inline const char* reserve_warning(ReserveBand band) noexcept {

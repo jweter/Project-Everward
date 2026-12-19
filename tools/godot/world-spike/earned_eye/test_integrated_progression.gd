@@ -2,6 +2,7 @@ extends SceneTree
 const Scene = preload("res://earned_eye/awakening.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
+const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
 var t: CanvasLayer
@@ -255,6 +256,11 @@ func experiment(id: String,seat: bool=true) -> bool:
 			continue
 		t.pick_question(i)
 		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent(),"current experiment detail pinned outside history scroll")
+		if id in ["qualify_pv","form_collector","inspect_collector","install_collector","qualify_drive","install_drive","install_metrology","measure_density"]:
+			var power: Dictionary=eye.sim.get_awakening_energy()
+			var work: Dictionary=t.research_rows[i]
+			check(power.has("critical_reserve_j") and absf(power["critical_reserve_j"]-0.1*power["capacity_j"])<0.001,id+" native critical reserve")
+			check(work.has("work_j") and t.research_work_label.text.contains("Work ") and t.research_work_label.text.contains("after work alone"),id+" real work forecast")
 		if not check(not t.research_run.disabled,id+" ready: "+t.research_info.text):
 			return false
 		t.research_run.pressed.emit()
@@ -619,7 +625,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():

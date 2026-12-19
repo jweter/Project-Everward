@@ -24,12 +24,13 @@ fixture/power/energy, material comparison and hardware readability did not.
 Owner stopped before solar extension; no exact laptop build SHA recorded.
 The [remediation register](OWNER_PLAYTEST_2026-12-19_REMEDIATION.md) and
 [roadmap R1–R5](ROADMAP.md) now define the next playable candidate. Implementation
-in draft PR #643; D01–D16 remain open until independently verified. Do not invite
-the owner to repeat routine exploratory troubleshooting.
-R2 extends the draft with native-backed prototype goal guidance, direct research/
-recovery navigation, consuming-route warnings, goal persistence and responsive
-research controls. Prior head passed research/integrated tests but failed the
-960×540 pinned-navigation gate; new exact-head parity remains required.
+merged in #643 with Claude Code's subsequent #645 status-color refinement;
+D01–D16 remain open until independently verified. Do not invite the owner to
+repeat routine exploratory troubleshooting. The merged base passed Godot parity
+and other push workflows. The follow-up D07 slice adds native research work
+forecasts, critical reserve and conditional remaining energy; exact new-head
+CI/rendered evidence and all remaining release criteria are still required.
+See the remediation register for the per-defect acceptance criteria and evidence.
 
 **Historical baseline only:** the following long-form material documents the earlier Unreal implementation and August 2026 first-playtest baseline. Its dated SHA, old Unreal requirements and old local acceptance steps are **not** current production instructions; it is preserved to protect design lessons and mechanical provenance.
 
