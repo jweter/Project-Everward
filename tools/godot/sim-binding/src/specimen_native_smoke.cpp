@@ -4,6 +4,27 @@
 using namespace everward::binding;
 int main() {
     {
+        // Owner playtest lot 11: actual authored separation recipe, not a rounded UI quantity.
+        const auto b=campaign_refinement_plan("survey-specimen-01",0.120);
+        assert(std::abs(b.retained_kg()-0.0996)<1e-12);
+        assert(!tray_feed_eligible(b) && !link_feed_eligible(b));
+        const auto why=component_feed_blocker(b,b.retained_kg());
+        assert(why.find("99.600 g")!=std::string::npos);
+        assert(why.find("100.000")!=std::string::npos);
+        assert(why.find("Shortfall: 0.400 g")!=std::string::npos);
+        assert(why.find("97.29%")!=std::string::npos);
+        // Exact boundary, and one representable step below it, remain distinct.
+        const RefinementPlan exact{0.125,0.100,0.09375,0.00625};
+        assert(exact.retained_kg()==component_min_feed_kg);
+        assert(tray_feed_eligible(exact) && link_feed_eligible(exact));
+        assert(component_feed_blocker(exact,exact.retained_kg()).empty());
+        auto under=exact;
+        under.retained_impurity_kg-=1e-10;
+        assert(!tray_feed_eligible(under) && !link_feed_eligible(under));
+        assert(component_feed_blocker(under,under.retained_kg()).find("Shortfall")!=std::string::npos);
+    }
+
+    {
         using namespace everward::simulation;
         SimCore opening;
         assert(opening.configure_awakening_energy() && !opening.configure_awakening_energy());
@@ -446,6 +467,9 @@ int main() {
         assert(!electrical_component.run_research_question("lot-second","qualify_electrical").accepted);
         assert(!electrical_component.add_specimen("fake-link",0,0,0,.06,campaign_link_lot("lot-second"),.1));
         assert(electrical_component.seat_campaign_crusher("lot-second"));
+        for (const auto& q:electrical_component.research_questions("lot-second")) {
+            if (q.id=="qualify_electrical") assert(electrical_component.research_work_j("lot-second",q)==100.0);
+        }
         assert(!electrical_component.run_research_question("lot-second","form_electrical").accepted);
         assert(electrical_component.run_research_question("lot-second","qualify_electrical").accepted);
         assert(electrical_component.advance_ticks(500000) && electrical_component.tray_job());

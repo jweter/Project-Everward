@@ -18,6 +18,15 @@ This file is the durable operational continuation record for human and scheduled
 
 **Next highest-value work:** finish the missing G3 first-loop contract and re-map each #378 G01–G13 item to Godot with genuine exact-head evidence; close world deposit persistence and remaining failure/refusal routes; keep scan → mine → stored material/energy → Fix_It → restored capability readable and repeatable; build the Prime A art/HUD/audio experience and record frame-time spikes as well as averages. Prioritize failed CI/reviews and incomplete active PRs first. See `GODOT_PATH_PLAN.md`, `ENGINE_DIRECTION.md`, `ROADMAP.md` and current GitHub state.
 
+**December 19 owner recovery gate (latest manual evidence):** physical acquisition,
+research, electrical processing and actual ground trial succeeded; next-step,
+fixture/power/energy, material comparison and hardware readability did not.
+Owner stopped before solar extension; no exact laptop build SHA recorded.
+The [remediation register](OWNER_PLAYTEST_2026-12-19_REMEDIATION.md) and
+[roadmap R1–R5](ROADMAP.md) now define the next playable candidate. Implementation
+in draft PR #643; D01–D16 remain open until independently verified. Do not invite
+the owner to repeat routine exploratory troubleshooting.
+
 **Historical baseline only:** the following long-form material documents the earlier Unreal implementation and August 2026 first-playtest baseline. Its dated SHA, old Unreal requirements and old local acceptance steps are **not** current production instructions; it is preserved to protect design lessons and mechanical provenance.
 
 ## Verified local foundation

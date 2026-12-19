@@ -31,6 +31,19 @@
 
 The long-range first-playable proof remains **one probe → one star system → industrial bootstrap → one successor → first interstellar departure**. Do not leap past the immediate recovery/mining loop merely because later features are easier.
 
+## Active next playable candidate — owner playtest remediation (2026-12-19)
+
+Prioritize the [December 19 remediation register](OWNER_PLAYTEST_2026-12-19_REMEDIATION.md)
+and the R1–R5 packages in [ROADMAP.md](ROADMAP.md) over adding unrelated late-game
+systems. [PR #643](https://github.com/jweter/Project-Everward/pull/643) is the draft
+implementation branch; issues [#640](https://github.com/jweter/Project-Everward/issues/640),
+[#641](https://github.com/jweter/Project-Everward/issues/641), and
+[#642](https://github.com/jweter/Project-Everward/issues/642) track all sixteen
+owner findings. Complete R1, then R2, then R3/R4 and R5. Preserve the verified
+01/02/11 physical progression, no duplicate resources, evidence-only research,
+and all native gates. Never treat a merge or a headless parse as human acceptance.
+No owner playtest request until the full candidate is verified and deliverable.
+
 ## Parallel-compatible work
 
 The P0/P1/R0–R6 professional quality backlog, audio, accessibility, low-spec performance and procedural mechanism art are active as *complementary disciplines*, not licenses to replace the missing gameplay dependency. Favor improvements that directly make the current Godot loop more credible, operable, informative and enjoyable. If a local Godot runtime test is unavailable, genuinely independent reversible code/docs/test work can progress without declaring the dependent acceptance gate passed.

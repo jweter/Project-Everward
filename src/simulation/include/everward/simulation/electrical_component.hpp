@@ -30,7 +30,7 @@ inline bool link_qc_pass(double feed,double output) {
     return link_kind(feed)!=0 && link_kind(feed)==link_kind(output);
 }
 inline bool link_feed_eligible(const RefinementPlan& b) {
-    return b.valid() && b.retained_kg()>=0.10 && b.retained_kg()<=0.50 && b.product_purity()>=0.90;
+    return tray_feed_eligible(b);
 }
 inline std::string campaign_link_lot(const std::string& lot) {return "campaign-electrical:"+lot;}
 inline bool link_reserved(const std::string& lot) {return lot.starts_with("campaign-electrical:");}

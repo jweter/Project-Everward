@@ -818,6 +818,34 @@ func mobility_campaign() -> bool:
 	check(not resumed.specimen_markers["survey-specimen-01"].visible,"spent source geometry remains absent")
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(fresh_path))==OK,"remove isolated campaign checkpoint")
 	resumed.queue_free()
+	# Reproduce the owner's exact 99.6 g refusal without fabricating a receipt.
+	if not recharge() or not inspect_lot("awakening-lot-11") or not fit_fixture():
+		return false
+	t.show_module("Research")
+	check(t.research_power_row.visible and t.research_circuit_buttons[3].text.contains("ON"),"contextual research circuit state")
+	t.research_circuit_buttons[3].pressed.emit()
+	check(eye.sim.get_power_allocations()[3]==0 and t.research_circuit_buttons[3].text.contains("OFF"),"research thermal switch uses native allocation")
+	t.research_circuit_buttons[3].pressed.emit()
+	check(eye.sim.get_power_allocations()[3]==25,"research thermal restart")
+	for id in ["thermal","melt","refine"]:
+		if id in ["melt","refine"] and not recharge():
+			return false
+		if not experiment(id):
+			return false
+	t.show_module("Research")
+	t.refresh()
+	t.crusher_seat.pressed.emit()
+	for id in ["qualify_electrical","qualify_tray"]:
+		for i in range(t.research_rows.size()):
+			if t.research_rows[i]["id"]!=id:
+				continue
+			t.pick_question(i)
+			check(t.research_run.disabled and t.research_info.text.contains("99.600 g") and t.research_info.text.contains("Shortfall: 0.400 g"),id+" exact feed blocker")
+			check(t.research_work_label.text.contains("100 J"),id+" native work budget")
+			var reserve: float=eye.sim.get_stored_energy_j()
+			t.research_run.pressed.emit()
+			check(eye.sim.get_stored_energy_j()==reserve and eye.sim.get_phase_cycle().is_empty(),id+" blocked action spends nothing")
+	t.crusher_release.pressed.emit()
 	milestone("complete")
 	print("CAMPAIGN_MOBILITY_PASS displacement_m=",distance," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0

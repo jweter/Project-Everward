@@ -14,6 +14,30 @@ The R0–R6 cross-disciplinary production quality layer remains in force: gamepl
 
 **Historical context:** the October/early-November Unreal-first priorities and benchmark exit artifacts remain useful as historical implementation evidence; they do not authorize new Unreal gameplay work.
 
+## G3 owner-playtest recovery milestone — December 19, 2026 (P0/P1, before next owner build)
+
+The owner demonstrated physical recovery, meaningful bounded scientific observations,
+refinement, component manufacture and actual ground movement, but repeatedly needed
+external instructions and could not resolve the survey lot's 99.6 g feedstock gate.
+The December 19 [owner playtest remediation register](OWNER_PLAYTEST_2026-12-19_REMEDIATION.md)
+is the acceptance checklist for the **next playable version**, not optional polish.
+Keep the existing simulation, scientific uncertainty, hardware costs and deliberate choices.
+
+| Ordered work package | Required outcome | Tracking |
+|---|---|---|
+| R1 — Readiness and results | Pinned blockers/results, native circuit/fixture controls, work/reserve telemetry, clear recharge and exact feed thresholds (D02, D05–D10) | [#640](https://github.com/jweter/Project-Everward/issues/640) |
+| R2 — Goal-led recovery | Selected goal → evidence requirements → recommended next control, newly available actions, active tab, meaningful consumption choices, reachable survey guidance, separate cell lab (D01, D03–D04, D11–D14) | [#640](https://github.com/jweter/Project-Everward/issues/640) |
+| R3 — Recovered material knowledge | Comparative catalog, usable quantities and lineage, observed vs unknown properties, candidate vs qualified evidence; persist data (D15) | [#641](https://github.com/jweter/Project-Everward/issues/641) |
+| R4 — Hardware comprehension | Framed, legible, labeled native-backed hardware view; installed and empty mounts, orientation and actual improvements (D16) | [#642](https://github.com/jweter/Project-Everward/issues/642) |
+| R5 — Candidate verification | Exact-head native + Godot parity, fresh and resumed journey, survey/refine refusal, earned viable solar path, rendered UI and input/readability regression, no unresolved D01–D16 acceptance checks | [PR #643](https://github.com/jweter/Project-Everward/pull/643) and remediation register |
+
+**Release gate:** do not request another owner test until all D01–D16 checks have
+machine-owned verification, required CI/review gates pass, and a candidate build
+with provenance is available. No auto-run, auto-merge of failed checks, paid test
+or schedule changes; preserve free exploration. R1 is in implementation; R2–R5
+remain open. This is a G3/G4 player-experience dependency, not a change to the
+long-term phase order.
+
 ## Phase 0 — Project Constitution
 
 **Status:** complete.

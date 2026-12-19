@@ -26,6 +26,12 @@ var cell_lab: VBoxContainer
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
+var research_power_row: HBoxContainer
+var research_circuit_buttons: Dictionary = {}
+var research_tool_button: Button
+var research_power_feedback: Label
+var research_work_label: Label
+var research_work_bar: ProgressBar
 var method_reference: Label
 var xrf_spectrum: Control
 var xrf_report_button: CheckButton
@@ -250,6 +256,27 @@ func mount(eye: Node) -> void:
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_right.add_child(research_info)
+	# Keep prerequisites beside the selected experiment, not in another tab.
+	research_power_row = HBoxContainer.new()
+	research_right.add_child(research_power_row)
+	for pair in [[2,"CPU"],[0,"Optics"],[3,"Thermal"]]:
+		var control := Button.new()
+		control.pressed.connect(toggle_research_circuit.bind(pair[0]))
+		research_power_row.add_child(control)
+		research_circuit_buttons[pair[0]]=control
+	research_tool_button=Button.new()
+	research_tool_button.pressed.connect(toggle_research_tool)
+	research_power_row.add_child(research_tool_button)
+	research_power_feedback=Label.new()
+	research_power_feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	research_right.add_child(research_power_feedback)
+	research_work_label=Label.new()
+	research_work_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	research_right.add_child(research_work_label)
+	research_work_bar=ProgressBar.new()
+	research_work_bar.show_percentage=false
+	research_work_bar.custom_minimum_size.y=8
+	research_right.add_child(research_work_bar)
 	var info_scroll := ScrollContainer.new()
 	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	info_scroll.custom_minimum_size.y=156
@@ -629,7 +656,47 @@ func refresh_process_view() -> void:
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")
 
+func refresh_research_controls() -> void:
+	var power: Dictionary = latest_snapshot.get("survival_energy",{})
+	var online: bool = research_available() and not power.is_empty()
+	research_power_row.visible=online
+	research_work_bar.visible=online
+	research_power_feedback.visible=online
+	research_work_label.visible=online
+	if not online:
+		return
+	var allocation: PackedFloat64Array=host.sim.get_power_allocations()
+	for pair in [[2,"CPU"],[0,"Optics"],[3,"Thermal"]]:
+		var circuit: int=pair[0]
+		var button: Button=research_circuit_buttons[circuit]
+		var energized: bool=allocation[circuit]>0.0
+		button.text="%s %s (%.0f W) • %s"%[pair[1],"ON" if energized else "OFF",allocation[circuit],"Off" if energized else "On"]
+		button.disabled=not energized and power["depleted"]
+		button.add_theme_color_override("font_color",Color("78e8d2") if energized else Color("ffbf75"))
+	var arm: Dictionary=host.sim.get_arm_state(0)
+	var attached: bool=arm.get("tool_attached",false)
+	research_tool_button.text="Tool fitted • Remove" if attached else "Tool missing • Fit"
+	research_tool_button.disabled=recovery==null or not recovery.delivered() or not recovery.optical_online() or recovery.state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty()
+	research_tool_button.tooltip_text="Release the fixture, finish physical intake/active work, and power optics before changing the tool."
+	research_work_bar.max_value=power["capacity_j"]
+	research_work_bar.value=power["reserve_j"]
+	research_work_label.text="Reserve %.2f / %.2f kJ • net %+.1f W"%[power["reserve_j"]/1000.0,power["capacity_j"]/1000.0,power["net_w"]]
+
+func toggle_research_circuit(circuit: int) -> void:
+	if active_module!="Research" or not research_available() or not research_circuit_buttons.has(circuit) or research_circuit_buttons[circuit].disabled:
+		return
+	var accepted: bool=host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
+	research_power_feedback.text="Circuit updated." if accepted else host.last_command
+
+func toggle_research_tool() -> void:
+	if active_module!="Research" or research_tool_button.disabled:
+		return
+	recovery.fit_tool()
+	research_power_feedback.text=recovery.message
+	refresh()
+
 func refresh_research() -> void:
+	refresh_research_controls()
 	if cell_lab != null:
 		cell_lab.refresh()
 	research_rows.clear()
@@ -722,6 +789,9 @@ func refresh_research() -> void:
 			question_picker.add_item(label)
 		elif question_picker.get_item_text(i)!=label:
 			question_picker.set_item_text(i,label)
+		var state: String=q["state"]
+		question_picker.set_item_custom_fg_color(i,Color("78e8d2") if state=="ready" else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
+		question_picker.set_item_tooltip(i,label+"\n"+String(q["explanation"]))
 		if q["id"] == research_id:
 			selected_question = i
 	if selected_question < 0 and not research_rows.is_empty():
@@ -1083,6 +1153,8 @@ func pick_question(index: int) -> void:
 	if index < 0 or index >= research_rows.size():
 		return
 	var q: Dictionary = research_rows[index]
+	if research_id != q["id"]:
+		research_message=""
 	research_id = q["id"]
 	method_reference.text=Methods.describe(research_id)
 	method_reference.visible=not method_reference.text.is_empty()
@@ -1103,11 +1175,27 @@ func pick_question(index: int) -> void:
 		var reference: String=XrfSpectrum.reference_summary(spectrum_record)
 		if not reference.is_empty():
 			method_reference.text+="\n\n"+reference
-	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],q["state"],q["explanation"],research_message]
+	var state: String = q["state"]
+	var feedback: String = research_message if state!="investigated" else ""
+	if state=="investigated":
+		research_message=""
+	research_info.add_theme_color_override("font_color",Color("78e8d2") if state in ["ready","investigated"] else Color("ffbf75") if state=="blocked" else Color("b8c7c7"))
+	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],state,q["explanation"],feedback]
 	var budget: String=XrfSpectrum.energy_preview(research_id,String(q["state"]),host.sim.get_stored_energy_j())
 	if not budget.is_empty():
 		research_info.text+="\n"+budget
-	research_run.disabled = q["state"] != "ready"
+	if research_work_label.visible:
+		var power: Dictionary=latest_snapshot["survival_energy"]
+		var reserve: float=power["reserve_j"]
+		research_work_label.text="Reserve %.2f / %.2f kJ • net %+.1f W"%[reserve/1000.0,power["capacity_j"]/1000.0,power["net_w"]]
+		if q.has("work_j"):
+			var cost: float=q["work_j"]
+			research_work_label.text+=" | Work %.0f J • %s"%[cost,"enough for work debit (standby extra)" if reserve>=cost else "insufficient reserve"]
+		elif research_id in ["melt","cast_blank","refine"] and state!="investigated":
+			research_work_label.text+=" | Variable heating work; standby draw is additional. Recharge before long processing."
+		if power.has("seconds_at_current_load"):
+			research_work_label.text+=" | ~%.1f min to empty if light/load hold"%(power["seconds_at_current_load"]/60.0)
+	research_run.disabled = state != "ready"
 
 func crusher_command(action: String) -> void:
 	if active_module != "Research" or not research_available() or not host.sim.has_method("seat_campaign_crusher"):

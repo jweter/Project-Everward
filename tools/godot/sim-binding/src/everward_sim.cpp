@@ -154,6 +154,7 @@ Array EverwardSim::get_research_questions(const String& lot) const {
             q.state == everward::simulation::ResearchQuestionState::FutureInstrument ? "future instrument" : "blocked";
         d["explanation"] = String(q.explanation.c_str());
         if (q.observed_force_n) d["observed_force_n"] = *q.observed_force_n;
+        if (const auto work=core_.research_work_j(lot.utf8().get_data(),q)) d["work_j"]=*work;
         out.push_back(d);
     }
     return out;
