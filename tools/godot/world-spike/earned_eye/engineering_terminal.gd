@@ -2,6 +2,7 @@ extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
+const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -1385,8 +1386,8 @@ func module_text(module: String, s: Dictionary) -> String:
 				lines.append("Local ground traction only; flight remains locked. 4 s / 400 J per trial.")
 			return "\n".join(lines)
 		"Materials":
-			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition, available recipes and fabrication capability remain unverified. Stored mass alone is not a construction-ready inventory." % [
-				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg")]
+			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [
+				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]))]
 		"Diagnostics":
 			return "SYSTEM DIAGNOSTICS\n\nCPU integrity: %s\nSensor integrity: %s\nThermal integrity: %s\nOptical feed: %s\nPropulsion hardware: absent in opening wreck\n\nLegacy native drive integrity is not evidence of installed hardware. No thrust commands exposed in this scene." % [
 				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),
