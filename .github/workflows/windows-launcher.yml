@@ -26,9 +26,12 @@ jobs:
       - name: Verify read-only launch and install contracts
         shell: powershell
         run: |
-          & ./tools/godot/playtest/test_launch_everward.ps1
-          & ./tools/godot/playtest/test_install_everward_launcher.ps1
+          & powershell.exe -NoProfile -File ./tools/godot/playtest/test_launch_everward.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell.exe -NoProfile -File ./tools/godot/playtest/test_install_everward_launcher.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify update delegation using only disposable local fixtures
         shell: powershell
         run: |
-          & ./tools/godot/playtest/test_update_everward_launcher.ps1
+          & powershell.exe -NoProfile -File ./tools/godot/playtest/test_update_everward_launcher.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

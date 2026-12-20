@@ -81,3 +81,5 @@ try{
     foreach($name in $priorConfig.Keys){[Environment]::SetEnvironmentVariable($name,$priorConfig[$name],'Process')}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
 }
+# Expected refusal cases intentionally return nonzero; the assertions above own test truth.
+exit 0
