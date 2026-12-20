@@ -377,7 +377,11 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		return {}
 	var power: Dictionary=s.get("survival_energy",{})
 	if (id=="solar" and positive_value(power.get("collector_peak_w"))) or (id=="propulsion" and positive_value(power.get("drive_force_n"))):
-		return {"state":"complete","reason":"Prototype installed. Verify the actual capability in Power."}
+		# D11: name the actual unlocked capability, not a generic
+		# "verify the capability" -- the owner finding specifically asked
+		# what an installed milestone unlocks.
+		var unlocked: String="%.3f W of additional native solar generation"%power["collector_peak_w"] if id=="solar" else "%.0f N bounded ground-drive mobility (flight remains locked)"%power["drive_force_n"]
+		return {"state":"complete","reason":"Collector installed and generating "+unlocked+"." if id=="solar" else "Drive installed; unlocks "+unlocked+". Verify in Power."}
 	var route: Array=COMPONENT_PATH+PROTOTYPE_PATHS[id]
 	var best: Dictionary={}
 	var best_rank: int=-1
@@ -461,6 +465,22 @@ static func status_color(state: String) -> Color:
 			return Color("ffd166")
 		"investigated":
 			return Color("6bcf7f")
+		_:
+			return Color("b8c7c7")
+
+# D02: the Engineering project list carries its own, larger state vocabulary
+# (every literal string `project()`/`research_project()` can set below) and
+# had no color coding at all -- only Research questions did. Same red/
+# yellow/green semantics as status_color(): red = needs attention/blocked,
+# yellow = actionable now, green = already achieved/operating.
+static func project_status_color(state: String) -> Color:
+	match state:
+		"OPERATING","PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED","EVIDENCE RECORDED","PROTOTYPE REFERENCE CHECKED":
+			return Color("6bcf7f")
+		"EXPERIMENT AVAILABLE","POWER TEST AVAILABLE":
+			return Color("ffd166")
+		"DIAGNOSE","RESEARCH REQUIRED","RESEARCH BLOCKED","BLOCKED BY PREREQUISITES","MISSING EVIDENCE","INSTRUMENT REQUIRED","REFERENCE CHECK REQUIRED","CRITICAL","POWER DEFICIT":
+			return Color("ff6b6b")
 		_:
 			return Color("b8c7c7")
 

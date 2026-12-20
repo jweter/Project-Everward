@@ -60,4 +60,24 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"blocked is red, distinct from the other three states","ok":blocked_color!=ready_color and blocked_color!=investigated_color and blocked_color!=other_color})
 	results.append({"name":"ready, investigated and the neutral fallback are three distinct colors","ok":ready_color!=investigated_color and ready_color!=other_color and investigated_color!=other_color})
 	results.append({"name":"status_color is a pure function of state, not incidental call order","ok":Planner.status_color("blocked")==blocked_color and Planner.status_color("ready")==ready_color})
+	# D02: the Engineering project list has a much larger state vocabulary
+	# than Research questions; every literal state project()/research_project()
+	# can set must land in exactly one of the three traffic-light colors
+	# (never the neutral fallback, which would mean an un-colored gap).
+	var project_states:=["DIAGNOSE","OPERATING","POWER TEST AVAILABLE","PROTOTYPE INSTALLED","RESEARCH REQUIRED","CRITICAL","POWER DEFICIT","GROUND PROTOTYPE INSTALLED","EXPERIMENT AVAILABLE","RESEARCH BLOCKED","EVIDENCE RECORDED","BLOCKED BY PREREQUISITES","MISSING EVIDENCE","INSTRUMENT REQUIRED","REFERENCE CHECK REQUIRED","PROTOTYPE REFERENCE CHECKED"]
+	var neutral:=Color("b8c7c7")
+	var all_colored:=true
+	for state in project_states:
+		if Planner.project_status_color(state)==neutral:
+			all_colored=false
+	results.append({"name":"every known Engineering project state gets a real traffic-light color, not the unknown fallback","ok":all_colored})
+	results.append({"name":"an unrecognized project state still falls back to neutral rather than guessing","ok":Planner.project_status_color("SOME_FUTURE_STATE_NOT_YET_WRITTEN")==neutral})
+	results.append({"name":"achieved/operating project states are green like investigated research","ok":Planner.project_status_color("OPERATING")==Planner.status_color("investigated")})
+	results.append({"name":"actionable-now project states are yellow like ready research","ok":Planner.project_status_color("EXPERIMENT AVAILABLE")==Planner.status_color("ready")})
+	results.append({"name":"blocked/needs-attention project states are red like blocked research","ok":Planner.project_status_color("RESEARCH BLOCKED")==Planner.status_color("blocked") and Planner.project_status_color("CRITICAL")==Planner.status_color("blocked")})
+	# D11: an installed prototype names the specific capability it unlocked.
+	var installed_drive:=Planner.prototype_goal("propulsion",{"survival_energy":{"drive_force_n":182.0}})
+	results.append({"name":"installed ground drive names its actual force and that flight stays locked","ok":installed_drive.get("state")=="complete" and String(installed_drive.get("reason","")).contains("182 N") and String(installed_drive.get("reason","")).contains("flight remains locked")})
+	var installed_collector:=Planner.prototype_goal("solar",{"survival_energy":{"collector_peak_w":2.5}})
+	results.append({"name":"installed collector names its actual generation, not a generic 'verify capability' line","ok":installed_collector.get("state")=="complete" and String(installed_collector.get("reason","")).contains("2.500 W") and not String(installed_collector.get("reason","")).contains("Verify the actual capability")})
 	return results

@@ -29,6 +29,11 @@ func run() -> void:
 	check(t.menu.visible and not eye.image.visible, "usable before first eye")
 	check(t.entries.size() == 6 and t.projects.item_count == 6, "six selectable projects")
 	check(t.entries[0]["id"] == "optics", "blind start prioritizes perception")
+	# D02: state visible in the list label itself and color-coded, not only
+	# on hover/inspection.
+	var optics_state: String=t.entries[0]["state"]
+	check(t.projects.get_item_text(0)=="[%s] Optical head recovery"%optics_state,"project list shows state in the visible label")
+	check(t.projects.get_item_custom_fg_color(0)==Planner.project_status_color(optics_state) and t.projects.get_item_custom_fg_color(0)==Color("ffd166"),"actionable-now project state is colored yellow")
 	check(t.chosen_id.is_empty(), "recommendation does not auto-select")
 	var before: String = eye.sim.save_json()
 	t.inspect_index(index_for(t,"battery"))

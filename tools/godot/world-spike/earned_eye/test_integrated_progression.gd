@@ -646,7 +646,10 @@ func run() -> void:
 			return
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
-	check(t.active_goal_guidance().get("module")=="Power","installed collector guides actual capability verification")
+	var installed_goal: Dictionary=t.active_goal_guidance()
+	check(installed_goal.get("module")=="Power","installed collector guides actual capability verification")
+	var installed_text: String=String(installed_goal.get("text",""))
+	check(installed_text.contains("1.429 W") and installed_text.contains("additional native solar generation"),"D11 names the actual unlocked capability, not a generic line")
 	t.chosen_id=""
 	t.refresh()
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
