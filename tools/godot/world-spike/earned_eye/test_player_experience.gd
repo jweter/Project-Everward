@@ -264,9 +264,15 @@ func run() -> void:
 	var count: int=cues.played_count
 	eye._refresh()
 	check(cues.played_count==count,"no duplicate intake cue")
+	check(int(cues.machine_heard.get("servo",0))>0 and cues.machine_heard.get("heater",0)==0 and cues.machine_heard.get("drive",0)==0,"real arm motion played the motor sound, and nothing else ran: "+str(cues.machine_heard))
+	check(not cues.machine_players["servo"].playing,"motor sound stops when the arm is still")
 	Input.parse_input_event(mute_key)
 	await settle()
 	check(not cues.enabled and not cues.player.playing,"mute stops UI cue")
+	var any_machine:=false
+	for p in cues.machine_players.values():
+		any_machine=any_machine or p.playing
+	check(not any_machine,"mute stops machine sounds")
 	var light: float=clampf(float(eye.survival_energy()["irradiance_w_m2"])/1000.0,0.0,1.0)
 	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light)),"background follows native illumination")
 	var checkpoint: String=eye.sim.save_json()

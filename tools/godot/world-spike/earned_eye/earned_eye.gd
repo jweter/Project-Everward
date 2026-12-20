@@ -668,6 +668,7 @@ func _refresh() -> void:
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
+		interface_cues.observe_machine(sim if ready_for_boot else null)
 		terminal.reserve_strip.present(power, route.recharge_target_fraction)
 		if not power.is_empty() and power.critical:
 			telemetry = "%s  %.2f kJ | NET %+.1f W | Tab: computer" % [power.warning, energy / 1000.0, power.net_w]

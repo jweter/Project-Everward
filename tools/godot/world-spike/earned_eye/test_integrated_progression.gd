@@ -12,6 +12,7 @@ const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const ConsumptionChecks = preload("res://earned_eye/consumption_warnings_checks.gd")
 const ReadinessChecks = preload("res://earned_eye/research_readiness_checks.gd")
 const PlanChecks = preload("res://earned_eye/engineering_plan_checks.gd")
+const MachineChecks = preload("res://earned_eye/machine_sounds_checks.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
 const FeedChecks = preload("res://earned_eye/optical_feed_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
@@ -748,7 +749,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify()+UnlockChecks.verify()+JoseChecks.verify()+FeedChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify()+UnlockChecks.verify()+JoseChecks.verify()+FeedChecks.verify()+MachineChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():

@@ -1,6 +1,8 @@
 # Everward — Generative Audio Production Plan
 
 **Status:** Implementation roadmap; no MetaSounds, Quartz, audio assets or Unreal runtime behavior are certified by this document.
+
+**Godot implementation note (2026-12-20):** the first A1 machine cues exist in `tools/godot/world-spike/earned_eye/machine_sounds.gd`: arm motor, fixture seat and release, heater, fixture forming and ground drive. They are synthesized in code, follow observed native state only, sit behind the existing master switch (a fresh start stays silent) and have their own Machine level in Power. Their sound quality has not been reviewed by a person.
 **Design authority:** AUDIO_DIRECTION.md and existing simulation sensorium capability contract. Complements PRODUCTION_QUALITY_GATES.md. 
 **Priority:** P0 for basic essential cues + mining/repair, P1 for evolved sensing and a bounded algorithmic composer, P2 for lineage culture, P3 for optional neural models.
 
