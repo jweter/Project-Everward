@@ -287,6 +287,11 @@ func experiment(id: String,seat: bool=true) -> bool:
 		check(t.research_consumption.visible==consumes and (not consumes or (t.research_consumption.text.contains(t.research_lot) and t.research_run.text.contains("uses up material"))) and t.research_run.text.begins_with("Run selected experiment"),id+" D11 consumption warning shown only for consuming steps: "+t.research_consumption.text)
 		t.research_run.pressed.emit()
 		var active: bool=not eye.sim.get_phase_cycle().is_empty()
+		if active and id.ends_with("_lens"):
+			var cycle: Dictionary=eye.sim.get_phase_cycle()
+			check(cycle.get("operation")=="optical lens" and String(cycle.get("state","")).begins_with("lens") and cycle.get("work_fraction",-1.0)>=0.0 and cycle.get("work_fraction",2.0)<=1.0,id+" live process telemetry names the lens stage: "+str(cycle))
+			t.refresh()
+			check(t.crusher_status.text.contains(String(cycle["state"])),id+" fixture status shows the lens stage: "+t.crusher_status.text)
 		if active:
 			t.show_module("Observe")
 			# Accelerate only elapsed native time, never change stored energy,

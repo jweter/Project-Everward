@@ -438,7 +438,8 @@ func present_tray(telemetry: Dictionary) -> void:
 		"electrical component":["electrical qualification","electrical forming","electrical QC"],
 		"metrology":["instrument installation","volume measurement"],
 		"solar collector":["photovoltaic screening","collector forming","collector load QC","collector installation"],
-		"ground drive":["actuator force test","drive fabrication and installation"]
+		"ground drive":["actuator force test","drive fabrication and installation"],
+		"optical lens":["lens transmission test","lens forming","lens resolution QC","lens installation"]
 	}
 	if not (lot is String) or lot.strip_edges().is_empty() or not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in valid_stages.get(operation,[]):
 		clear_view("Native component telemetry unavailable.")
@@ -463,6 +464,8 @@ func present_tray(telemetry: Dictionary) -> void:
 		solid.scale = Vector3.ONE
 		solid.position.y = 0.70
 		metrology_head.position.y = lerpf(0.28,0.0,float(progress))
+	elif telemetry.get("operation") == "optical lens":
+		blank.scale = Vector3(lerpf(1.0,0.7,float(progress)) if stage == "lens forming" else (0.7 if stage != "lens transmission test" else 1.0),0.25,lerpf(1.0,0.7,float(progress)) if stage == "lens forming" else (0.7 if stage != "lens transmission test" else 1.0))
 	elif telemetry.get("operation") == "ground drive":
 		blank.scale=Vector3(0.8,lerpf(0.2,0.75,float(progress)),0.8)
 	elif telemetry.get("operation") == "solar collector":
@@ -707,7 +710,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		return
 	cell_rig.hide()
 	specimen_rig.hide()
-	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
+	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive","optical lens"]:
 		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated

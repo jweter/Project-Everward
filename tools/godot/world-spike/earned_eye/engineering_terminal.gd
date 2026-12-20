@@ -1065,13 +1065,13 @@ func refresh_research() -> void:
 		if host.sim.has_method("get_phase_cycle"):
 			var cycle: Dictionary = host.sim.get_phase_cycle()
 			if not cycle.is_empty():
-				if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"]:
+				if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive","optical lens"]:
 					crusher_status.text = "%s | %s | %.1f%% work | %.1f J" % [cycle["lot"],cycle["state"],100.0*cycle["work_fraction"],cycle["input_j"]]
 				else:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
-				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive"] else "Abort / cool"
+				crusher_release.text = "Abort" if cycle.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive","optical lens"] else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
 	research_rows = host.sim.get_research_questions(research_lot)
