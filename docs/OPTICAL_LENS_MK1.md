@@ -1,10 +1,6 @@
 # Optical Lens Mk I
 
-<<<<<<< HEAD
 Status: **slices 1 and 2 implemented (native recipe, save/load, Engineering plan, Research purpose text, and a camera feed that renders at the installed resolution). Not human-playtested.** Tracks [#356](https://github.com/jweter/Project-Everward/issues/356) and the first application in [Generation Origin and Evolution](GENERATION_ORIGIN_AND_EVOLUTION.md#first-proposed-application-basic-optical-lens-mk-i).
-=======
-Status: **slice 1 implemented (native recipe, save/load, Godot journey test). Not human-playtested.** Slice 2, the Research/Engineering presentation and the camera that actually uses the new resolution, is not built yet. Tracks [#356](https://github.com/jweter/Project-Everward/issues/356) and the first application in [Generation Origin and Evolution](GENERATION_ORIGIN_AND_EVOLUTION.md#first-proposed-application-basic-optical-lens-mk-i).
->>>>>>> origin/main
 
 Owner approval: 2026-12-20, the owner chose the lens as the next build and approved the new save fields. Older saves still load because the fields are additive.
 
@@ -62,7 +58,6 @@ The lens is made from a lot's **cast blank** (the existing `cast_blank` step: me
 - `specimen_native_smoke.cpp`: the full route on `second-low`, checking per-stage energy, mass ledger, save/load round trip, and forged resolution, duplicated lens and unspent blank saves refused.
 - `test_integrated_progression.gd`: the lot 11 alternative route through the real terminal in a resumed scene (inspect, thermal, melt, cast, then the four lens stages). Expects an installed 285 px lens, a 100 g blank remaining and 8 g of scrap.
 
-<<<<<<< HEAD
 ## Presentation (slice 2)
 
 - Engineering → Optical head recovery lists the lens route in order on the lot furthest along it: inspect, thermal, melt, cast blank, then the four lens stages, with the native blocker on the current step. A lot whose blank failed transmission or whose lens failed QC is skipped.
@@ -74,10 +69,3 @@ The lens is made from a lot's **cast blank** (the existing `cast_blank` step: me
 ## Not done yet
 
 - A rendered readability check of the 285 px feed on the owner's hardware.
-=======
-## Next (slice 2)
-
-- Engineering optics plan steps and Research purpose text for the lens.
-- The camera renders at the installed `resolution_px`, with a before/after comparison against the old optic.
-- Rendered readability check.
->>>>>>> origin/main
