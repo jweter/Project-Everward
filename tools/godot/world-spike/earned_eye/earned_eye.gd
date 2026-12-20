@@ -33,6 +33,8 @@ var native_arm: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
+const VisualQuality = preload("res://earned_eye/visual_quality.gd")
+var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
 var running := true
 var last_command := "O: route power to the damaged optical head. X: disconnect optics."
@@ -240,6 +242,8 @@ func _build_world() -> bool:
 		sun.directional_shadow_max_distance=24.0
 	add_child(sun)
 	world_sun = sun
+	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
+	VisualQuality.apply(world_environment, world_sun, graphics_preset)
 	if integrated_awakening and not research_demo:
 		native_arm=NativeArmVisual.new()
 		native_arm.name="NativePortManipulator"
@@ -622,6 +626,7 @@ func _refresh() -> void:
 			world_sun.light_energy = 1.2*light_fraction
 		if world_environment != null:
 			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
+			VisualQuality.apply_light(world_environment, light_fraction)
 			if integrated_awakening and not research_demo:
 				# Presentation only: no inferred atmosphere, stars or new sensor data.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)

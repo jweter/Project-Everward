@@ -45,13 +45,32 @@ float noise3(vec3 p) {
 	float d=mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x);
 	return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
 }
-void vertex() { world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
+varying vec3 world_normal;
+void vertex() {
+	world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	world_normal=normalize((MODEL_MATRIX*vec4(NORMAL,0.0)).xyz);
+}
+// Layered rock relief: broad lumps, layered strata and fine grit.
+float relief(vec3 p) {
+	return 0.55*noise3(p*1.3)+0.30*noise3(p*vec3(2.2,7.5,2.2))+0.15*noise3(p*11.0);
+}
 void fragment() {
 	float coarse=noise3(world_point*0.65);
 	float strata=noise3(world_point*vec3(1.8,6.0,1.8));
 	float grain=noise3(world_point*9.0);
-	ALBEDO=base_color.rgb*(0.48+0.80*coarse+0.30*strata+0.13*grain);
-	ROUGHNESS=1.0;
+	// Surface-detail normals from the relief gradient (presentation only;
+	// collision and contact geometry are unchanged).
+	float e=0.03;
+	float h=relief(world_point);
+	vec3 grad=vec3(relief(world_point+vec3(e,0,0))-h,relief(world_point+vec3(0,e,0))-h,relief(world_point+vec3(0,0,e))-h)/e;
+	vec3 n=normalize(world_normal-0.22*(grad-dot(grad,world_normal)*world_normal));
+	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
+	// Recesses read darker and rougher; exposed faces slightly brighter.
+	float cavity=smoothstep(0.25,0.75,h);
+	ALBEDO=base_color.rgb*(0.48+0.80*coarse+0.30*strata+0.13*grain)*mix(0.86,1.06,cavity);
+	ROUGHNESS=mix(1.0,0.82,cavity*grain);
+	AO=mix(0.75,1.0,cavity);
+	AO_LIGHT_AFFECT=0.35;
 }
 """
 	var m:=ShaderMaterial.new()
