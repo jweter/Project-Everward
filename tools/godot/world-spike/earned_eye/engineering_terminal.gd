@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const Readiness = preload("res://earned_eye/research_readiness.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
@@ -31,6 +32,9 @@ var cell_lab_toggle: Button
 var sample_picker: OptionButton
 var question_picker: ItemList
 var research_info: Label
+## Every setup requirement for the selected question at once; rows only navigate.
+var readiness_box: VBoxContainer
+var readiness_rows: Array[Dictionary] = []
 var research_power_row: HFlowContainer
 var research_circuit_buttons: Dictionary = {}
 var research_tool_button: Button
@@ -296,6 +300,8 @@ func mount(eye: Node) -> void:
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_right.add_child(research_info)
+	readiness_box = VBoxContainer.new()
+	research_right.add_child(readiness_box)
 	# Keep prerequisites beside the selected experiment, not in another tab.
 	research_power_row = HFlowContainer.new()
 	research_right.add_child(research_power_row)
@@ -1467,6 +1473,70 @@ func pick_question(index: int) -> void:
 		var active: bool=host.sim.has_method("get_phase_cycle") and not host.sim.get_phase_cycle().is_empty()
 		research_work_label.text=ResearchEnergy.describe(power,q,active)
 	research_run.disabled = state != "ready"
+	show_readiness(q)
+
+func readiness_context() -> Dictionary:
+	var ctx := {"lot":research_lot}
+	if not research_available() or not host.sim.has_method("get_power_allocations"):
+		return ctx
+	var allocation: PackedFloat64Array=host.sim.get_power_allocations()
+	if allocation.size() > 3:
+		ctx["optics_on"]=allocation[0]>0.0
+		ctx["cpu_on"]=allocation[2]>0.0
+		ctx["thermal_on"]=allocation[3]>0.0
+	var power: Dictionary=latest_snapshot.get("survival_energy",{})
+	ctx["reserve_j"]=float(power.get("reserve_j",host.sim.get_stored_energy_j()))
+	ctx["depleted"]=bool(power.get("depleted",false))
+	ctx["inventory_kg"]=host.sim.get_inventory_kg(research_lot)
+	ctx["tool_fitted"]=bool(host.sim.get_arm_state(0).get("tool_attached",false))
+	if host.sim.has_method("get_campaign_crusher_lot"):
+		ctx["fixture_lot"]=host.sim.get_campaign_crusher_lot()
+		ctx["fixture_load_n"]=host.sim.get_campaign_crusher_load_n()
+	return ctx
+
+func show_readiness(q: Dictionary) -> void:
+	for child in readiness_box.get_children():
+		readiness_box.remove_child(child)
+		child.queue_free()
+	readiness_rows = []
+	if not host.integrated_awakening or host.sim.is_research_bench():
+		return
+	readiness_rows = Readiness.checks(q, readiness_context())
+	if readiness_rows.is_empty():
+		return
+	var head := Label.new()
+	head.text = Readiness.summary(readiness_rows)
+	readiness_box.add_child(head)
+	for r in readiness_rows:
+		var line := Button.new()
+		line.flat = true
+		line.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.text = Readiness.row_text(r)
+		line.add_theme_color_override("font_color", Readiness.color(r))
+		line.disabled = String(r["fix"]).is_empty()
+		line.tooltip_text = "Show the control that fixes this." if not line.disabled else ""
+		line.pressed.connect(focus_readiness_fix.bind(String(r["fix"])))
+		readiness_box.add_child(line)
+
+## Navigation only: focus the existing control. Nothing is switched or run.
+func focus_readiness_fix(fix: String) -> Control:
+	var target: Control = null
+	match fix:
+		"cpu": target = research_circuit_buttons.get(2)
+		"optics": target = research_circuit_buttons.get(0)
+		"thermal": target = research_circuit_buttons.get(3)
+		"tool": target = research_tool_button
+		"stage": target = research_stage
+		"seat": target = crusher_seat
+		"release": target = crusher_release
+		"load": target = crusher_low
+		"recharge", "recovery":
+			show_module("Recovery" if recovery != null else "Power")
+			return null
+	if target != null and target.is_visible_in_tree():
+		target.grab_focus()
+	return target
 
 func crusher_command(action: String) -> void:
 	if active_module != "Research" or not research_available() or not host.sim.has_method("seat_campaign_crusher"):

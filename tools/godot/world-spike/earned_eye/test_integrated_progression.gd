@@ -4,6 +4,7 @@ const Planner = preload("res://earned_eye/engineering_planner.gd")
 const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
 const PurposeChecks = preload("res://earned_eye/purpose_guidance_checks.gd")
 const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
+const ReadinessChecks = preload("res://earned_eye/research_readiness_checks.gd")
 const PlanChecks = preload("res://earned_eye/engineering_plan_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
@@ -265,6 +266,13 @@ func experiment(id: String,seat: bool=true) -> bool:
 			check(work.has("work_j") and t.research_work_label.text.contains("Work ") and t.research_work_label.text.contains("after work alone"),id+" real work forecast")
 		if not check(not t.research_run.disabled,id+" ready: "+t.research_info.text):
 			return false
+		# The readiness checklist must agree with the simulation on every real
+		# ready stage: a ready experiment never shows a NEEDED row.
+		var needed: Array=[]
+		for r in t.readiness_rows:
+			if not r["ok"]:
+				needed.append(r["label"])
+		check(not t.readiness_rows.is_empty() and needed.is_empty() and t.readiness_box.get_child_count()==t.readiness_rows.size()+1,id+" readiness checklist all met when native says ready "+str(needed))
 		t.research_run.pressed.emit()
 		var active: bool=not eye.sim.get_phase_cycle().is_empty()
 		if active:
@@ -627,7 +635,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+PlanChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():
