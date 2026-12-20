@@ -197,6 +197,15 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        if (job->stage>=15) {
+            static constexpr const char* lens_states[4]{"lens transmission test","lens forming","lens resolution QC","lens installation"};
+            const auto i=static_cast<std::size_t>(job->stage-15);
+            d["operation"]="optical lens";
+            d["state"]=lens_states[i];
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/everward::simulation::lens_work_j[i];
+            return d;
+        }
         if (job->stage>=13) {
             d["operation"]="ground drive";
             d["state"]=job->stage==13?"actuator force test":"drive fabrication and installation";
