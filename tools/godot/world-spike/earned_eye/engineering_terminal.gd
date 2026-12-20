@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
@@ -632,33 +633,51 @@ func guidance_state() -> Dictionary:
 		if recovery!=null and not recovery.recharge_blocker().is_empty() and p["reserve_j"]<p["capacity_j"]:
 			return {"text":"Circuits isolated. "+recovery.recharge_blocker(),"label":"Recovery","module":"Recovery","enabled":true}
 		if recovery!=null and recovery.can_wait_to_target():
-			return {"text":"Circuits isolated. Recharge toward the selected reserve in Recovery; restart CPU explicitly afterward.","label":"Recharge","module":"Recovery","enabled":true}
-		return {"text":"Circuits isolated. Review reserve and restart CPU explicitly in Power when ready.","label":"Power","module":"Power","enabled":true}
+			return {"text":"Circuits isolated. Build up reserve before restarting computation.","label":"Recharge","module":"Recovery","enabled":true,"control":"Recovery → Recharge toward selected reserve; then Power → CPU ON"}
+		return {"text":"Circuits isolated. Review reserve before restarting computation.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON (when reserve is sufficient)"}
 	if p["critical"]:
 		var advice := "Review loads in Power before starting more work."
 		if p["net_w"] < 0:
 			advice = "Power is draining. Review loads before hibernating. Active work may stop."
-		return {"text":advice,"label":"Power","module":"Power","enabled":true}
+		return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and turn off unused loads"}
 	if host.sim.get_power_allocations()[2]<25.0:
-		return {"text":"Computation is isolated. Review CPU power before restoring the eye.","label":"Power","module":"Power","enabled":true}
+		return {"text":"Computation is isolated. Restore the computer before using the eye.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
 	if not host.eye_online:
-		return {"text":"No image. Restore optical power before attempting recovery.","label":"Restore eye","module":"eye","enabled":true}
+		return {"text":"NEED: A working optical feed so the probe can find materials. Test the surviving camera; no new optical hardware is available yet.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
 	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
-		return {"text":"Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true}
+		return {"text":"Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 	if recovery!=null and recovery.state=="blocked":
-		return {"text":"Acquisition interrupted. Read the native refusal and retry when ready.","label":"Recovery","module":"Recovery","enabled":true}
+		return {"text":"Acquisition interrupted. Read the native refusal before retrying.","label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
-		return {"text":"An image. Investigate the nearby physical specimens.","label":"Recovery","module":"Recovery","enabled":true}
+		return {"text":"NEED: Physical material to investigate for future repairs. Recover a nearby specimen; its properties are still unknown.","label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → select a local specimen → Acquire local specimen"}
 	if not host.sim.get_phase_cycle().is_empty():
-		return {"text":"Experiment in progress. Observe or continue other available work.","label":"Observe","module":"Observe","enabled":true}
+		return {"text":"Experiment in progress. Observe the work and wait for its measured result.","label":"Observe","module":"Observe","enabled":true,"control":"Observe → current process"}
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
 		return goal
-	# Destination stays Research (the immediate, always-actionable next step)
-	# even when the text also names a top Engineering candidate; only the
-	# text changes, so early-game guidance still goes where there is
-	# something to do right now.
-	return {"text":Planner.no_project_fallback_text(entries),"label":"Research","module":"Research","enabled":true}
+	# A suggestion offers a real experiment, without selecting a project
+	# or silently committing scarce material on the player's behalf.
+	if chosen_id.is_empty():
+		for item in entries:
+			var target:=live_project_target(item)
+			if not target.is_empty():
+				return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":item}
+	return {"text":"No actionable project route found. Review acquired samples and their native requirements, or choose a goal in Engineering.","label":"Research","module":"Research","enabled":true,"control":"Research → choose specimen → choose investigation"}
+
+# Planner targets include several record shapes. Resolve the exact current
+# native question before displaying a button or naming it in the guide.
+func live_project_target(item: Dictionary) -> Dictionary:
+	var target:=Planner.project_target(item).duplicate()
+	if not research_available() or not target.has("lot") or not target.has("question_id") or not host.sim.get_research_samples().has(target["lot"]):
+		return {}
+	for q in host.sim.get_research_questions(target["lot"]):
+		if q["id"]==target["question_id"] and q["state"] in ["ready","blocked"]:
+			target["question"]=q["question"]
+			target["state"]=q["state"]
+			target["reason"]=q["explanation"]
+			target["purpose"]=String(target.get("purpose",Planner.PURPOSES.get(q["id"],item["why"])))
+			return target
+	return {}
 
 # Select a destination only, never execute a recipe. Refresh from live native
 # observations before following a target; the selected research gate stays visible.
@@ -677,28 +696,28 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"GOAL: "+title+" — "+String(item["why"]),"label":"Hardware","module":"Hardware","enabled":true}
 		if not route.is_empty():
 			if route["state"]=="complete":
-				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true}
+				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true,"control":"Power → review installed capability"}
 			if route["state"]=="acquire":
 				var excluded: Array=route.get("excluded",[])
 				var source:=next_goal_source()
 				var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
 				if source.has("index"):
 					if source.get("local",false):
-						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"]}
+						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"],"control":"Recovery → "+String(source["name"])+" → Acquire local specimen"}
 					if host.survival_energy().get("drive_force_n",0.0)<=0.0:
-						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Restore ground mobility first.","label":"Engineering","module":"Engineering","enabled":true}
+						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Ground mobility is needed first.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → Propulsion and ground mobility → review requirements"}
 					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
 					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
 					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Power","module":"Power","enabled":true}
 				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
-		var target:=Planner.project_target(item)
+		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
 			var context: String=target.get("purpose","Review the experiment and its native requirements.")
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
-			return {"text":"GOAL: Preserve reserve — review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true}
-		return {"text":"GOAL: "+title+" — review its requirements or change your project.","label":"Engineering","module":"Engineering","enabled":true}
+			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
+		return {"text":"No runnable experiment for this project yet. Review its requirements or change your project.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
 
 func next_goal_source() -> Dictionary:
@@ -730,16 +749,74 @@ func focus_research_target(target: Dictionary) -> bool:
 			research_message=""
 			show_module("Research")
 			question_picker.ensure_current_is_visible()
-			question_picker.grab_focus()
-			module_scroll.ensure_control_visible(research_info)
+			var focus: Control=question_picker
+			if q["state"]=="ready" and not research_run.disabled:
+				focus=research_run
+			else:
+				var live: Dictionary=target.duplicate()
+				live["state"]=q["state"]
+				live["reason"]=q["explanation"]
+				match research_setup_step(live):
+					"Thermal OFF (turn on)":
+						if not research_circuit_buttons[3].disabled:
+							focus=research_circuit_buttons[3]
+					"Optics OFF (turn on)":
+						if not research_circuit_buttons[0].disabled:
+							focus=research_circuit_buttons[0]
+					"Fit tool", "Remove tool":
+						if not research_tool_button.disabled:
+							focus=research_tool_button
+					"Stage specimen for optical inspection":
+						if not research_stage.disabled:
+							focus=research_stage
+					"Release":
+						if not crusher_release.disabled:
+							focus=crusher_release
+					"Seat / test contacts":
+						if not crusher_seat.disabled:
+							focus=crusher_seat
+			focus.grab_focus()
+			module_scroll.ensure_control_visible(focus)
 			return true
 	return false
+
+# Only name a known setup control when the native target is blocked and the
+# corresponding observed setup is available. All other refusals stay visible
+# in the native selected question; never advertise a guessed recipe.
+func research_setup_step(target: Dictionary) -> String:
+	if target.get("state")!="blocked" or not research_available() or not host.integrated_awakening or host.sim.is_research_bench():
+		return ""
+	var lot: String=target.get("lot","")
+	var p: Dictionary=host.survival_energy()
+	var allocations: PackedFloat64Array=host.sim.get_power_allocations()
+	var arm: Dictionary=host.sim.get_arm_state(0)
+	var fixture: String=host.sim.get_campaign_crusher_lot()
+	var idle: bool=host.sim.get_phase_cycle().is_empty()
+	var tool_available: bool=recovery!=null and recovery.delivered() and recovery.optical_online() and recovery.state in ["idle","complete"] and idle and fixture.is_empty() and arm.get("deployed",false) and not arm.get("deploying",false) and not arm.get("stowing",false)
+	var setup: Dictionary={
+		"thermal_off":not p.is_empty() and not p.get("depleted",true) and allocations[3]<=0,
+		"optics_off":not p.is_empty() and not p.get("depleted",true) and allocations[0]<=0,
+		"can_stage":host.sim.can_stage_campaign_optics(lot),
+		"can_fit_tool":tool_available and not arm.get("tool_attached",false),
+		"can_remove_tool":tool_available and arm.get("tool_attached",false),
+		"can_seat":fixture.is_empty() and host.sim.can_seat_campaign_crusher(lot),
+		"can_release":idle and not fixture.is_empty() and (fixture!=lot or host.sim.get_campaign_crusher_load_n()>0 or String(target.get("reason","")).to_lower().begins_with("release "))
+	}
+	return PurposeGuide.setup_control(target,setup)
 
 func refresh_guidance() -> void:
 	if guidance==null or not host.integrated_awakening:
 		return
 	var g:=guidance_state()
-	guidance.text=g["text"]
+	var project: Dictionary=g.get("suggested_project",{})
+	for item in entries:
+		if item["id"]==chosen_id:
+			project=item
+			break
+	var target: Dictionary=g.get("target",{})
+	var setup: String=research_setup_step(target)
+	guidance.text=PurposeGuide.describe(g,project,not chosen_id.is_empty(),setup)
+	guidance.tooltip_text=String(target.get("reason",""))
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
 	guidance.add_theme_color_override("font_color",Color("78e8d2") if g["module"]=="goal_research" else Color("e0efec"))
