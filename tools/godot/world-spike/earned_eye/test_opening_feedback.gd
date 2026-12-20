@@ -63,7 +63,13 @@ func run() -> void:
 	var restart = spawn_eye()
 	restart.interface_cues.load_preferences(path)
 	var prefs = restart.interface_cues
-	check(prefs.enabled and prefs.master.button_pressed and prefs.interface_picker.selected == 0 and prefs.alert_picker.selected == 2, "fresh scene reads saved choices")
+	cues.machine_picker.item_selected.emit(1)
+	restart.interface_cues.load_preferences(path)
+	check(prefs.enabled and prefs.master.button_pressed and prefs.interface_picker.selected == 0 and prefs.alert_picker.selected == 2 and prefs.machine_level == 1 and prefs.machine_picker.selected == 1, "fresh scene reads saved choices, machine level included")
+	check(eye.write_checkpoint_file(path, '{"version":1,"enabled":true,"interface":1,"alerts":2}'), "prepare a version 1 preference")
+	restart.interface_cues.load_preferences(path)
+	check(prefs.enabled and prefs.interface_level == 1 and prefs.machine_level == prefs.MACHINE_DEFAULT, "older preferences still load, machine sounds at the default level")
+	prefs.machine_picker.item_selected.emit(1)
 	restart.queue_free()
 	await process_frame
 	check(eye.route_optical_power(true), "restore optical feed")
@@ -108,7 +114,7 @@ func run() -> void:
 	paused = false
 	eye.step(0.0)
 	check(cues.played_count == 2, "unpause does not replay")
-	for malformed in ["{", '{"version":2,"enabled":true,"interface":2,"alerts":3}', '{"version":1,"enabled":true,"interface":0.5,"alerts":3}']:
+	for malformed in ["{", '{"version":2,"enabled":true,"interface":2,"alerts":3}', '{"version":3,"enabled":true,"interface":2,"alerts":3,"machine":2}', '{"version":2,"enabled":true,"interface":2,"alerts":3,"machine":7}', '{"version":1,"enabled":true,"interface":0.5,"alerts":3}']:
 		check(eye.write_checkpoint_file(path, malformed), "prepare malformed preference")
 		cues.load_preferences(path)
 		check(not cues.enabled and not cues.master.button_pressed, "invalid preferences default to silence")
