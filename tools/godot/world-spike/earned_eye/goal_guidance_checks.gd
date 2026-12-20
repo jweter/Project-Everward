@@ -2,6 +2,7 @@ extends RefCounted
 ## Deterministic UI advisory tests. These are synthetic read-only observations,
 ## not gameplay saves or evidence that the authored specimens have these traits.
 const Planner=preload("res://earned_eye/engineering_planner.gd")
+const Catalog=preload("res://earned_eye/material_catalog.gd")
 
 static func question(id: String, state: String, reason: String="") -> Dictionary:
 	return {"id":id,"question":id,"state":state,"explanation":reason}
@@ -80,4 +81,28 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"installed ground drive names its actual force and that flight stays locked","ok":installed_drive.get("state")=="complete" and String(installed_drive.get("reason","")).contains("182 N") and String(installed_drive.get("reason","")).contains("flight remains locked")})
 	var installed_collector:=Planner.prototype_goal("solar",{"survival_energy":{"collector_peak_w":2.5}})
 	results.append({"name":"installed collector names its peak rating (not a generic 'verify capability' line) without implying that is the current output","ok":installed_collector.get("state")=="complete" and String(installed_collector.get("reason","")).contains("2.500 W peak rating") and not String(installed_collector.get("reason","")).contains("Verify the actual capability")})
+	# D15: intentionally different synthetic samples with historical and current masses.
+	var historic: Dictionary={"lot":"lot-spent","provenance":"physical intake receipt","collected_mass_kg":0.31,"intact_mass_kg":0.0,"resistance_ohm":84.0,"test_voltage_v":1.0,"electrical_kind":"conductor","electrical_stage_count":3,"electrical_qc_pass":true,"electrical_available_kg":0.0,"refined_available_kg":0.0,"refined_lot":"refined-spent"}
+	var thermal: Dictionary={"lot":"lot-thermal","provenance":"physical intake receipt","collected_mass_kg":0.12,"intact_mass_kg":0.0,"refined_available_kg":0.0996,"refined_lot":"refined-thermal","refined_mass_kg":0.0996,"refined_purity":0.9729,"residue_mass_kg":0.0204,"catalog_lineage":[{"lot":"residue-thermal","label":"Residue","available_kg":0.0204}],"temperature_rise_k":1.55,"catalog_thermal_receipt":{"temperature_rise_k":1.55,"initial_temperature_k":293.15,"mass_kg":0.12,"heat_input_j":120.0},"phase_melted":true,"phase_peak_k":414.0,"phase_input_j":12353.8}
+	var untreated: Dictionary={"lot":"lot-unknown","provenance":"physical intake receipt","intact_mass_kg":0.25}
+	var bench: Dictionary={"lot":"bench","provenance":"developer bench (authored specimen)","resistance_ohm":1.0,"intact_mass_kg":1.0}
+	var lots: Array=[historic,thermal,untreated,bench]
+	var before:=lots.duplicate(true)
+	var all_text:=Catalog.catalog_text(lots)
+	results.append({"name":"catalog distinguishes recovered original mass, current stock and only physical receipts","ok":all_text.contains("310.000 g | original stock now: 0.000 g") and all_text.contains("99.600 g") and not all_text.contains("bench")})
+	results.append({"name":"catalog pairs thermal result with actual receipt conditions rather than cumulative energy","ok":all_text.contains("rise 1.550 K | initial 293.150 K | tested mass 120.000 g | heat input 120.000 J")})
+	results.append({"name":"catalog includes derivative identity and current available residue","ok":all_text.contains("Residue (residue-thermal): 20.400 g in inventory")})
+	var electrical_text:=Catalog.catalog_text(lots,"electrical")
+	results.append({"name":"electrical filter shows historical qualification not live stock, and leaves unknowns unranked","ok":electrical_text.contains("lot-spent") and electrical_text.contains("formed part now 0.000 g") and not electrical_text.contains("lot-unknown") and not electrical_text.contains("lot-thermal")})
+	var thermal_text:=Catalog.catalog_text(lots,"thermal")
+	results.append({"name":"thermal filter shows measured response only, not untested or unrelated lots","ok":thermal_text.contains("lot-thermal") and not thermal_text.contains("lot-unknown") and not thermal_text.contains("lot-spent")})
+	var stock_text:=Catalog.catalog_text(lots,"stock")
+	results.append({"name":"available-stock filter excludes spent lots but includes near-threshold and untreated stock","ok":stock_text.contains("lot-thermal") and stock_text.contains("lot-unknown") and not stock_text.contains("lot-spent")})
+	results.append({"name":"empty evidence filter does not infer that untested stock is unsuitable","ok":Catalog.catalog_text(lots,"mechanical").contains("Unknown properties do not demonstrate suitability or unsuitability")})
+	results.append({"name":"material filtering and display do not mutate any source receipt","ok":lots==before})
+	results.append({"name":"a missing original quantity remains unknown rather than consumed","ok":Catalog.row_text({"lot":"unknown","provenance":"physical intake receipt"}).contains("available original mass UNKNOWN")})
+	var insulator: Dictionary={"lot":"insulator","provenance":"physical intake receipt","electrical_stage_count":1,"electrical_kind":"insulator"}
+	results.append({"name":"insulation qualification is not mislabeled as useless electrical material","ok":Catalog.row_text(insulator).contains("insulation candidate")})
+	var bias: Dictionary={"lot":"bias","provenance":"physical intake receipt","bias_pulse_tick":1,"bias_pulse_voltage_v":0.5,"bias_pulse_positive_microamp":181.0,"bias_pulse_negative_microamp":-427.0,"bias_pulse_relaxation_mv":7.0}
+	results.append({"name":"negative measured bias current remains a signed observation","ok":Catalog.catalog_text([bias],"electrical").contains("negative -427.000 µA")})
 	return results
