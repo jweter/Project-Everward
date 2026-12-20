@@ -4,6 +4,7 @@ const Planner = preload("res://earned_eye/engineering_planner.gd")
 const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
 const PurposeChecks = preload("res://earned_eye/purpose_guidance_checks.gd")
 const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
+const PlanChecks = preload("res://earned_eye/engineering_plan_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
 var t: CanvasLayer
@@ -626,7 +627,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+PlanChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():
@@ -634,6 +635,18 @@ func run() -> void:
 			t.inspect_index(i)
 			break
 	var before_goal: String=eye.sim.save_json()
+	# Owner request 2026-12-20: every project shows its ordered plan, and the
+	# "Go to step" button only navigates.
+	var plan_rows: Array=t.current_plan.get("steps",[])
+	check(plan_rows.size()>=13 and t.plan_box.get_child_count()>plan_rows.size() and String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order"),"solar shows its full ordered plan")
+	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Screen electrical resistance"),"plan next step is the real native question")
+	t.plan_go.pressed.emit()
+	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"plan step button navigates without executing")
+	t.show_module("Engineering")
+	for i in t.entries.size():
+		if t.entries[i]["id"]=="solar":
+			t.inspect_index(i)
+			break
 	t.select_button.pressed.emit()
 	check(t.chosen_id=="solar" and t.guidance.text.contains("GOAL: Solar collector"),"active solar goal guides the player")
 	t.guidance_button.pressed.emit()

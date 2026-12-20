@@ -1,5 +1,6 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const Plan = preload("res://earned_eye/engineering_plan.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
@@ -85,6 +86,10 @@ var latest_snapshot: Dictionary = {}
 var menu: PanelContainer
 var projects: ItemList
 var detail: Label
+## Ordered, color-coded step list for the inspected project (owner request 2026-12-20).
+var plan_box: VBoxContainer
+var plan_go: Button
+var current_plan: Dictionary = {}
 var telemetry: Label
 var selected_label: Label
 var select_button: Button
@@ -179,10 +184,20 @@ func mount(eye: Node) -> void:
 	scroll.custom_minimum_size.y=140
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(scroll)
+	var detail_stack := VBoxContainer.new()
+	detail_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(detail_stack)
+	plan_box = VBoxContainer.new()
+	plan_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_stack.add_child(plan_box)
 	detail = Label.new()
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(detail)
+	detail_stack.add_child(detail)
+	plan_go = Button.new()
+	plan_go.text = "Go to next step"
+	plan_go.pressed.connect(go_to_plan_step)
+	right.add_child(plan_go)
 	select_button = Button.new()
 	select_button.text = "Set as active project (planning only)"
 	select_button.pressed.connect(select_inspected)
@@ -1542,14 +1557,48 @@ func inspect_index(index: int) -> void:
 			detail.text += "\n" + "\n".join(lines)
 	var prototype: Dictionary=item.get("prototype",{})
 	if not prototype.is_empty():
-		detail.text+="\n\nOPENING PROTOTYPE ROUTE"
-		if prototype.has("question_id"):
-			detail.text+="\nStep %d/%d: %s • %s\n%s\nNative: %s"%[prototype["stage"],prototype["total"],prototype["question"],prototype["lot"],prototype["purpose"],prototype["reason"]]
-		else:
-			detail.text+="\n"+String(prototype["reason"])
+		# The full ordered route is in the plan above; keep only lots that cannot advance it.
 		for exclusion in prototype.get("excluded",[]):
-			detail.text+="\nUnavailable: "+String(exclusion)
+			detail.text+="\nUnavailable for this route: "+String(exclusion)
 	research_link.visible = not Planner.project_target(item).is_empty()
+	show_plan(item)
+
+func show_plan(item: Dictionary) -> void:
+	current_plan = Plan.for_item(item, latest_snapshot)
+	for child in plan_box.get_children():
+		plan_box.remove_child(child)
+		child.queue_free()
+	var head := Label.new()
+	head.text = Plan.header(current_plan)
+	plan_box.add_child(head)
+	var steps: Array = current_plan["steps"]
+	for i in steps.size():
+		var row: Dictionary = steps[i]
+		var line := Label.new()
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.text = Plan.row_text(i, row)
+		line.add_theme_color_override("font_color", Plan.color(row["state"]))
+		plan_box.add_child(line)
+		if not String(row["note"]).is_empty() and row["state"] != Plan.DONE:
+			var note := Label.new()
+			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			note.text = "     " + String(row["note"]).replace("\n", "\n     ")
+			note.add_theme_color_override("font_color", Color("8fa3a3"))
+			plan_box.add_child(note)
+	var next: Dictionary = current_plan["next"]
+	plan_go.visible = next.has("question_id") or next.has("module")
+	if plan_go.visible:
+		plan_go.text = "Go to step %d: %s" % [steps.find(next) + 1, next["title"]]
+
+## Navigation only: opens the screen for the next step. Never runs it.
+func go_to_plan_step() -> void:
+	var next: Dictionary = current_plan.get("next", {})
+	if next.has("question_id") and focus_research_target(next):
+		return
+	if next.has("module"):
+		show_module(String(next["module"]))
 
 func open_related_research() -> void:
 	refresh()
@@ -1568,6 +1617,9 @@ func update_active() -> void:
 	for item in entries:
 		if item["id"] == chosen_id:
 			selected_label.text = "ACTIVE PROJECT: %s // %s" % [item["title"],item["state"]]
+			var next: Dictionary = Plan.for_item(item, latest_snapshot)["next"]
+			if not next.is_empty():
+				selected_label.text += " // next: " + String(next["title"])
 			break
 
 func run_optical_test() -> void:

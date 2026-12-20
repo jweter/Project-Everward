@@ -42,6 +42,8 @@ func run() -> void:
 	check(t.detail.text.contains("qualify a cell") and t.detail.text.contains("rated protection"), "earned prototype recipe and remaining limits explicitly shown")
 	check(t.detail.text.contains("PREREQUISITE EVIDENCE") and t.detail.text.contains("Electrical conductivity test") and t.detail.text.contains("Experimental electrochemical-cell qualification"), "battery exposes dependency graph")
 	check(not t.research_link.visible, "no fabricated research link without candidate")
+	check(String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order") and t.current_plan["steps"].size() >= 3, "battery shows an ordered plan")
+	check(t.selected_label.text.contains("Additional battery"), "active project label still names the project")
 	var empty_graph := Dependencies.for_project("battery", {})
 	check(empty_graph["valid"] and empty_graph["recorded"] == 0 and empty_graph["next"].is_empty(), "unknown facts do not satisfy prerequisites")
 	var cycle := {"a":Dependencies.node("a","A",["b"],"EVIDENCE RECORDED",""),"b":Dependencies.node("b","B",["a"],"EVIDENCE RECORDED","")}
