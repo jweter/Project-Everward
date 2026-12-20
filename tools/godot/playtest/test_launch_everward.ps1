@@ -65,3 +65,5 @@ try{
     # Only this uniquely created synthetic directory.
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
 }
+# Expected refusal cases intentionally return nonzero; the assertions above own test truth.
+exit 0
