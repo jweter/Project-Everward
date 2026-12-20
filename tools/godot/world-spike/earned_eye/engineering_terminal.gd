@@ -491,8 +491,11 @@ func refresh(sample_energy: bool = false) -> void:
 	var selected := 0
 	for i in entries.size():
 		var item := entries[i]
-		projects.add_item(String(item["title"])+(" [ACTIVE]" if item["id"]==chosen_id else ""))
-		projects.set_item_tooltip(i,String(item["title"]))
+		# D02: state visible and color-coded directly in the list, not only
+		# on inspection or hover.
+		projects.add_item("[%s] %s" % [item["state"],item["title"]]+(" [ACTIVE]" if item["id"]==chosen_id else ""))
+		projects.set_item_custom_fg_color(i,Planner.project_status_color(item["state"]))
+		projects.set_item_tooltip(i,"%s\n%s" % [item["title"],item["why"]])
 		if item["id"] == inspected_id:
 			selected = i
 	projects.select(selected)
@@ -623,7 +626,10 @@ func active_goal_guidance() -> Dictionary:
 		var title: String=item["title"]
 		var route: Dictionary=item.get("prototype",{})
 		if item["state"]=="PROTOTYPE INSTALLED" and route.is_empty():
-			return {"text":"GOAL: "+title+" — Prototype installed. Review its receipt and actual capability.","label":"Hardware","module":"Hardware","enabled":true}
+			# D11: name what the installed milestone actually unlocks, reusing
+			# the project's own already-written explanation instead of a
+			# generic "review the capability" line.
+			return {"text":"GOAL: "+title+" — "+String(item["why"]),"label":"Hardware","module":"Hardware","enabled":true}
 		if not route.is_empty():
 			if route["state"]=="complete":
 				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true}
