@@ -76,6 +76,9 @@ var guidance_button: Button
 var engineering_body: HBoxContainer
 var data_scroll: ScrollContainer
 var data_label: Label
+var material_filter_row: HFlowContainer
+var material_filter: OptionButton
+var material_filter_key := "all"
 var active_module := "Engineering"
 var latest_snapshot: Dictionary = {}
 var menu: PanelContainer
@@ -191,6 +194,19 @@ func mount(eye: Node) -> void:
 	research_link.text = "Open related research question"
 	research_link.pressed.connect(open_related_research)
 	right.add_child(research_link)
+	material_filter_row=HFlowContainer.new()
+	content.add_child(material_filter_row)
+	var filter_title:=Label.new()
+	filter_title.text="Find material by evidence:"
+	material_filter_row.add_child(filter_title)
+	material_filter=OptionButton.new()
+	material_filter.fit_to_longest_item=false
+	material_filter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for label in MaterialCatalog.FILTER_LABELS:
+		material_filter.add_item(label)
+	material_filter.item_selected.connect(select_material_filter)
+	material_filter_row.add_child(material_filter)
+	material_filter_row.hide()
 	data_scroll = ScrollContainer.new()
 	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	data_scroll.custom_minimum_size.y=120
@@ -447,6 +463,14 @@ func snapshot() -> Dictionary:
 			s["storage_capacity_kg"] = host.sim.get_storage_capacity_kg()
 		if host.sim.has_method("get_research_knowledge") and research_available() and not host.sim.is_research_bench():
 			var records: Array[Dictionary] = []
+			# Read specific test conditions only while the Materials catalog is open.
+			var thermal_by_lot: Dictionary={}
+			if active_module=="Materials":
+				for observation in host.sim.get_research_observations():
+					if observation.get("test")=="thermal" and observation.has("lot"):
+						var previous: Dictionary=thermal_by_lot.get(observation["lot"],{})
+						if observation.get("tick",0)>=previous.get("tick",0):
+							thermal_by_lot[observation["lot"]]=observation
 			for record in host.sim.get_research_knowledge():
 				if record.get("provenance") != "physical intake receipt":
 					continue
@@ -456,6 +480,17 @@ func snapshot() -> Dictionary:
 					entry["electrical_available_kg"]=host.sim.get_inventory_kg(entry["electrical_lot"])
 				if entry.has("collector_lot"):
 					entry["collector_available_kg"]=host.sim.get_inventory_kg(entry["collector_lot"])
+				if active_module=="Materials":
+					entry["catalog_thermal_receipt"]=thermal_by_lot.get(entry["lot"],{})
+					var forms: Array[Dictionary]=[]
+					var seen: Dictionary={}
+					for spec in MaterialCatalog.DERIVED_FORMS:
+						var lot: String=String(entry.get(spec[0],""))
+						if lot.is_empty() or seen.has(lot):
+							continue
+						seen[lot]=true
+						forms.append({"label":spec[1],"lot":lot,"available_kg":host.sim.get_inventory_kg(lot)})
+					entry["catalog_lineage"]=forms
 				records.append(entry)
 			s["campaign_research"] = records
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
@@ -511,6 +546,7 @@ func show_module(module: String) -> void:
 	if module!="Observe":
 		observed_specimen_lot=""
 	active_module = module
+	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
 	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
 	if recovery != null:
@@ -522,7 +558,16 @@ func show_module(module: String) -> void:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	for button in module_tabs.get_children():
 		button.set_pressed_no_signal(button.text == module)
-	refresh_module()
+	if module=="Materials":
+		refresh()
+	else:
+		refresh_module()
+
+func select_material_filter(index: int) -> void:
+	if active_module!="Materials" or index<0 or index>=MaterialCatalog.FILTER_KEYS.size():
+		return
+	material_filter_key=MaterialCatalog.FILTER_KEYS[index]
+	data_label.text=module_text("Materials",latest_snapshot)
 
 func toggle_survival_circuit(circuit: int) -> void:
 	if host.survival_energy().is_empty() or active_module != "Power":
@@ -1387,7 +1432,7 @@ func module_text(module: String, s: Dictionary) -> String:
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [
-				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]))]
+				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]),material_filter_key)]
 		"Diagnostics":
 			return "SYSTEM DIAGNOSTICS\n\nCPU integrity: %s\nSensor integrity: %s\nThermal integrity: %s\nOptical feed: %s\nPropulsion hardware: absent in opening wreck\n\nLegacy native drive integrity is not evidence of installed hardware. No thrust commands exposed in this scene." % [
 				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),

@@ -139,12 +139,20 @@ func run() -> void:
 	var catalog_other_states: String=t.module_text("Materials",{"campaign_research":[
 		{"lot":"awakening-lot-04","provenance":"physical intake receipt","intact_mass_kg":0.25},
 		{"lot":"awakening-lot-03","provenance":"physical intake receipt","phase_melted":false},
-		{"lot":"awakening-lot-01","provenance":"physical intake receipt"},
+		{"lot":"awakening-lot-01","provenance":"physical intake receipt","intact_mass_kg":0.0},
 	]})
 	check(catalog_other_states.contains("awakening-lot-04 | physical intake receipt | 0.250 kg intact, not yet processed"),"catalog shows unprocessed intact mass")
 	check(catalog_other_states.contains("awakening-lot-03 | physical intake receipt | did not melt under the available phase test"),"catalog shows a negative bounded result, not silence")
-	check(catalog_other_states.contains("awakening-lot-01 | physical intake receipt | fully consumed; no remaining form"),"catalog never resurrects a fully consumed lot")
+	check(catalog_other_states.contains("awakening-lot-01 | physical intake receipt | no original mass on hand; see descendants"),"catalog never resurrects a consumed original lot")
+	check(t.material_filter_row.visible and t.material_filter.item_count==5,"Materials shows a usable evidence filter")
+	t.material_filter.select(1)
+	t.material_filter.item_selected.emit(1)
+	check(t.material_filter_key=="electrical" and t.data_label.text.contains("Showing"),"electrical filter updates actual Materials text")
+	t.material_filter.select(0)
+	t.material_filter.item_selected.emit(0)
+	check(t.material_filter_key=="all","all receipts can be restored after filtering")
 	t.show_module("Diagnostics")
+	check(not t.material_filter_row.visible,"material filter is not shown on other modules")
 	check(t.data_label.text.contains("CPU integrity: " + t.number_text(eye.sim.get_integrity()["computation"], 100.0, "%")), "diagnostics reads actual integrity")
 	check(t.data_label.text.contains("Propulsion hardware: absent"), "legacy drive cannot imply installed propulsion")
 	t.show_module("Knowledge")
