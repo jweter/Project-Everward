@@ -4,6 +4,31 @@ from pathlib import Path
 import sys
 import bpy
 
+def socket_snapshot(scene):
+    bpy.context.view_layer.update()
+    result = {}
+    for obj in scene.objects:
+        if obj.type == "EMPTY" and obj.name.startswith("socket_"):
+            result[obj.session_uid] = (obj.name, obj.matrix_world.copy())
+    if not result:
+        raise RuntimeError("Assembly has no sockets")
+    return result
+
+
+def verify_sockets(scene, before):
+    after = socket_snapshot(scene)
+    if before.keys() != after.keys():
+        raise RuntimeError("Socket inventory changed during batching")
+    for uid, (name, matrix) in before.items():
+        current, world = after[uid]
+        if current != name or not (world.translation - matrix.translation).length < 1e-5:
+            raise RuntimeError(f"Socket renamed or moved: {name}")
+        if not all(abs(world[i][j] - matrix[i][j]) < 1e-5
+                   for i in range(4) for j in range(4)):
+            raise RuntimeError(f"Socket transform changed: {name}")
+
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--output",required=True,type=Path)
@@ -21,7 +46,7 @@ def main():
             total+=len(o.data.loop_triangles)
         return total
     before=triangles(meshes)
-    sockets={o.name:tuple(o.matrix_world.translation) for o in scene.objects if o.type=="EMPTY" and o.name.startswith("socket_")}
+    sockets = socket_snapshot(scene)
     groups={}
     for o in meshes:
         r=root(o)
@@ -39,7 +64,7 @@ def main():
     bpy.context.view_layer.update()
     final=[o for o in scene.objects if o.type=="MESH"]
     assert triangles(final)==before
-    assert all((bpy.data.objects[n].matrix_world.translation-__import__("mathutils").Vector(v)).length<1e-5 for n,v in sockets.items())
+    verify_sockets(scene, sockets)
     bpy.ops.wm.save_as_mainfile(filepath=str(out/"prime_batched.blend"))
     bpy.ops.export_scene.gltf(filepath=str(out/"prime_batched.glb"),export_format="GLB",export_yup=True)
     print("BATCH_PASS",len(meshes),len(final),before,len(sockets))
