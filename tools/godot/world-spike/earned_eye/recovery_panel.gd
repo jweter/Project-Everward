@@ -24,6 +24,24 @@ var picker: OptionButton
 var next_source: Button
 var plot: Control
 const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
+const Jose = preload("res://earned_eye/jose_ground.gd")
+## José Take the Wheel: places the probe has been, by native X (y=z=0 track).
+const JOSE_PLACES := [
+	{"name":"Crash site (specimens 01–10)","x":0.0},
+	{"name":"Survey station (specimen 11)","x":0.178},
+]
+var jose_engaged := false
+var jose_place := 1
+var jose_pulses := 0
+var jose_pulse_start_x := 0.0
+var jose_last_progress := 1.0
+var jose_was_driving := false
+## José stowed the arms for the drive and owes the port arm back on arrival.
+var jose_stowed := false
+var jose_message := ""
+var jose_status: Label
+var jose_picker: OptionButton
+var jose_button: Button
 func target() -> String:
 	return SOURCES[selected]["id"]
 func lot() -> String:
@@ -131,6 +149,23 @@ func mount(eye: Node) -> void:
 	checkpoint_load_button.text="Load opening checkpoint"
 	checkpoint_load_button.pressed.connect(ask_checkpoint.bind("load"))
 	commands.add_child(checkpoint_load_button)
+	# José Take the Wheel: drive back to a place the probe has been.
+	jose_status=Label.new()
+	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(jose_status)
+	var jose_row:=HBoxContainer.new()
+	add_child(jose_row)
+	jose_picker=OptionButton.new()
+	for place in JOSE_PLACES:
+		jose_picker.add_item(place["name"])
+	jose_picker.select(jose_place)
+	jose_picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	jose_picker.item_selected.connect(select_jose_place)
+	jose_row.add_child(jose_picker)
+	jose_button=Button.new()
+	jose_button.text="José, take the wheel"
+	jose_button.pressed.connect(toggle_jose)
+	jose_row.add_child(jose_button)
 	checkpoint_dialog=ConfirmationDialog.new()
 	checkpoint_dialog.confirmed.connect(commit_checkpoint)
 	checkpoint_dialog.canceled.connect(func(): checkpoint_action="")
@@ -415,10 +450,12 @@ func refresh() -> void:
 		location = "No registered local intake target."
 	elif online and not done and not at_source_station(selected):
 		var pos: PackedFloat64Array=host.sim.get_position()
-		location="Survey station at X=%.3f m; current X=%.3f m. Use the Power mobility controls, then stop at the station." % [float(SOURCES[selected].get("station_x",0.0)),pos[0]]
+		var station_x: float=float(SOURCES[selected].get("station_x",0.0))
+		location="%s is outside this station. Its survey station is at X=%.3f m; you are at X=%.3f m (%.3f m %s). Choose it below and let José take the wheel, or drive with the Power mobility controls and stop there." % [source_name(selected),station_x,pos[0],absf(station_x-pos[0]),"+X" if station_x>pos[0] else "-X"]
 
 	if done:
-		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot."
+		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot. Revisiting it shows the stored receipt; it is not a second intake."
+	refresh_jose()
 	var feedback:=message
 	if message==INITIAL_MESSAGE and online:
 		feedback="Select Acquire local specimen. The arm will approach, grasp and deliver the sample."
@@ -487,7 +524,120 @@ func begin_delivery() -> void:
 	commanded = false
 	message = "Carrying specimen to the native intake."
 
+func select_jose_place(i: int) -> void:
+	if i<0 or i>=JOSE_PLACES.size():
+		return
+	# Changing the destination never lets José keep driving blindly.
+	if jose_engaged:
+		jose_cancel("Destination changed; José released the wheel. Engage again to go there.")
+	jose_place=i
+	refresh()
+
+func jose_available() -> bool:
+	return ready_native() and float(host.survival_energy().get("drive_force_n",0.0))>0.0
+
+func toggle_jose() -> void:
+	if jose_engaged:
+		jose_cancel("You took the wheel back.")
+		return
+	if not jose_available():
+		return
+	jose_engaged=true
+	jose_pulses=0
+	jose_last_progress=1.0
+	jose_was_driving=false
+	jose_message=""
+	host.last_command="José has the wheel: "+String(JOSE_PLACES[jose_place]["name"])+"."
+	refresh()
+
+## Any manual drive control, Brake, or a lost destination releases José at once.
+func jose_cancel(reason: String) -> void:
+	if not jose_engaged:
+		return
+	jose_engaged=false
+	if host.sim!=null and host.survival_energy().get("ground_trial_targeted",false):
+		host.sim.stop_ground_trial()
+	jose_message=reason
+	host.last_command="José released the wheel. "+reason
+	refresh()
+
+func advance_jose() -> void:
+	if not jose_engaged:
+		return
+	if not jose_available():
+		jose_cancel("Ground drive unavailable.")
+		return
+	var p: Dictionary=host.survival_energy()
+	var x: float=host.sim.get_position()[0]
+	var driving: bool=p.get("ground_trial_active",false)
+	if jose_was_driving and not driving:
+		jose_last_progress=absf(x-jose_pulse_start_x)
+	jose_was_driving=driving
+	var place: Dictionary=JOSE_PLACES[jose_place]
+	var d: Dictionary=Jose.decide({"x":x,"dest_x":float(place["x"]),"trial_active":driving,
+		"blocker":String(p.get("ground_trial_blocker","")),"energy_j":float(p.get("reserve_j",0.0)),
+		"critical_j":float(p.get("critical_reserve_j",0.0)),"pulses":jose_pulses,"last_progress_m":jose_last_progress})
+	match d["action"]:
+		"wait":
+			return
+		"arrived":
+			jose_engaged=false
+			jose_message="Arrived at %s after %d drive pulse%s. Control is yours." % [place["name"],jose_pulses,"" if jose_pulses==1 else "s"]
+			# Put back what José changed: the port arm it stowed, so staging and
+			# acquisition work as before the drive. Same native arm command.
+			if jose_stowed and not host.sim.get_arm_state(0).get("deployed",false):
+				jose_message+=" Port arm redeploying." if host.sim.toggle_arm(0) else " Port arm stays stowed (native refusal)."
+			jose_stowed=false
+			# D12: point at what is now in reach; selection only, never acquisition.
+			for i in range(SOURCES.size()):
+				if at_source_station(i) and host.sim.get_body_center(SOURCES[i].id).size()==3 and not (i==selected and delivered()):
+					if state in ["idle","complete"]:
+						select_source(i)
+					jose_message+=" Now in reach: %s. Select Acquire to recover it." % source_name(i)
+					break
+			host.last_command="José arrived. Control is yours."
+		"stow":
+			var arm_busy:=false
+			for i in [0,1]:
+				var arm: Dictionary=host.sim.get_arm_state(i)
+				arm_busy=arm_busy or arm.get("deploying",false) or arm.get("stowing",false)
+			if not arm_busy and host.terminal!=null:
+				host.terminal.stow_for_trial(true)
+				jose_stowed=true
+			jose_message=d["reason"]
+		"pulse":
+			jose_pulse_start_x=x
+			if host.sim.start_ground_trial_to(float(place["x"])):
+				jose_pulses+=1
+				jose_was_driving=true
+				jose_message=d["reason"]
+			else:
+				jose_cancel("The simulation refused the drive pulse.")
+				return
+		"stop":
+			jose_cancel(d["reason"])
+			return
+	refresh()
+
+func refresh_jose() -> void:
+	if jose_status==null:
+		return
+	var available:=jose_available()
+	var place: Dictionary=JOSE_PLACES[jose_place]
+	var lines: Array[String]=[Jose.header(jose_engaged,String(place["name"]))]
+	if not available:
+		lines.append("Needs the installed ground drive.")
+	elif not jose_engaged:
+		lines.append(Jose.preview(host.sim.get_position()[0],float(place["x"])))
+	if not jose_message.is_empty():
+		lines.append(jose_message)
+	jose_status.text="\n".join(lines)
+	jose_button.text="Take back the wheel" if jose_engaged else "José, take the wheel"
+	jose_button.disabled=not jose_engaged and (not available or absf(host.sim.get_position()[0]-float(place["x"]))<=Jose.ARRIVAL_M)
+	jose_picker.disabled=not available
+
 func advance_route() -> void:
+	advance_jose()
 	if not ready_native() or state in ["idle","blocked","complete"]:
 		return
 	if paused or not optical_online():

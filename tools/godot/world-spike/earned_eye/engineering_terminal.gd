@@ -281,7 +281,11 @@ func mount(eye: Node) -> void:
 		stow_button.pressed.connect(stow_for_trial)
 		forward_button.pressed.connect(request_trial.bind(1))
 		reverse_button.pressed.connect(request_trial.bind(-1))
-		brake_button.pressed.connect(func(): host.sim.stop_ground_trial(); refresh())
+		brake_button.pressed.connect(func():
+			if recovery!=null:
+				recovery.jose_cancel("Brake pressed; you have the wheel.")
+			host.sim.stop_ground_trial()
+			refresh())
 		mobility_buttons.hide()
 		if host.interface_cues != null:
 			host.interface_cues.add_controls(header, content)
@@ -626,9 +630,11 @@ func toggle_survival_circuit(circuit: int) -> void:
 		return
 	host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
 
-func stow_for_trial() -> void:
+func stow_for_trial(from_jose: bool=false) -> void:
 	if host.sim==null or host.survival_energy().get("drive_force_n",0.0)<=0.0:
 		return
+	if not from_jose and recovery!=null:
+		recovery.jose_cancel("You took the wheel back.")
 	var refused: Array[String]=[]
 	for i in [0,1]:
 		var arm: Dictionary=host.sim.get_arm_state(i)
@@ -647,6 +653,8 @@ func stow_for_trial() -> void:
 
 func request_trial(direction: int) -> void:
 	if host.sim!=null and active_module=="Power" and not host.survival_energy().is_empty():
+		if recovery!=null:
+			recovery.jose_cancel("You took the wheel back.")
 		host.last_command="Ground trial accepted." if host.sim.start_ground_trial(direction) else "Ground trial refused by native simulation."
 		host._refresh()
 		refresh()
@@ -759,7 +767,7 @@ func active_goal_guidance() -> Dictionary:
 						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Ground mobility is needed first.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → Propulsion and ground mobility → review requirements"}
 					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
 					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
-					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s Stow arms, use bounded ground trials and stop at the station."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Power","module":"Power","enabled":true}
+					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s In Recovery, let José take the wheel to the survey station, or stow arms and use bounded ground trials in Power."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → José, take the wheel"}
 				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
 		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):

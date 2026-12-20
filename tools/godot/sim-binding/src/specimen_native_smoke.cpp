@@ -817,6 +817,17 @@ int main() {
         const auto distance=drive.position().x-position_before_trial.x;
         assert(distance>0.10 && distance<0.21 && drive.velocity().x==0);
         assert(drive.position().y==position_before_trial.y && drive.position().z==position_before_trial.z);
+        // José targeted pulse: same 400 J prepaid cost, deterministic brake at the stop point.
+        {
+            const auto targeted_energy=drive.stored_energy_j();
+            const double aim=drive.position().x-0.06;
+            assert(!drive.start_ground_trial_to(std::nan("")) && !drive.start_ground_trial_to(drive.position().x+0.004));
+            assert(drive.start_ground_trial_to(aim) && drive.ground_trial_targeted());
+            assert(drive.stored_energy_j()==targeted_energy-ground_trial_j && drive.save_json().empty());
+            assert(drive.advance_ticks(5000000) && !drive.ground_trial_active() && !drive.ground_trial_targeted());
+            assert(std::abs(drive.position().x-aim)<=0.0075 && drive.velocity().x==0);
+            assert(drive.position().y==position_before_trial.y && drive.position().z==position_before_trial.z);
+        }
         assert(drive.start_ground_trial(-1) && drive.advance_ticks(500000));
         assert(drive.allocate_power(0,0) && drive.advance_ticks(1000000) && !drive.ground_trial_active());
         assert(drive.velocity().x==0 && !drive.start_ground_trial(1));

@@ -117,6 +117,7 @@ public:
         phase_cycle_.reset();
         tray_job_.reset();
         ground_trial_ticks_=0;
+        ground_trial_target_x_.reset();
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -165,7 +166,10 @@ public:
                 runtime_.advance_wall_ticks(kFixedStepTicks);
                 if (ground_trial_ticks_>0) {
                     ground_trial_ticks_-=kFixedStepTicks;
-                    if (ground_trial_ticks_<=0 || runtime_.snapshot().last_contact_tick!=before_contact ||
+                    // A targeted pulse (José) brakes once it reaches its stop point.
+                    const bool arrived=ground_trial_target_x_ &&
+                        (*ground_trial_target_x_-position().x)*ground_trial_direction_<=kGroundTargetStopM;
+                    if (ground_trial_ticks_<=0 || arrived || runtime_.snapshot().last_contact_tick!=before_contact ||
                         !runtime_.set_opening_ground_velocity(velocity().x)) stop_ground_trial();
                 }
                 rig_.advance(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
@@ -1142,9 +1146,22 @@ public:
         ground_trial_ticks_=4*SimulationClock::TicksPerSecond;
         return true;
     }
+    // Same prepaid, bounded pulse as start_ground_trial, aimed at target_x: the
+    // simulation brakes deterministically when the probe reaches it (or the
+    // pulse ends first). Same blockers and 400 J cost; no new movement rules.
+    bool start_ground_trial_to(double target_x) {
+        if (!std::isfinite(target_x)) return false;
+        const double offset=target_x-position().x;
+        if (std::abs(offset)<=kGroundTargetStopM) return false;
+        if (!start_ground_trial(offset>0?1:-1)) return false;
+        ground_trial_target_x_=target_x;
+        return true;
+    }
+    [[nodiscard]] bool ground_trial_targeted() const {return ground_trial_active() && ground_trial_target_x_.has_value();}
     bool stop_ground_trial() {
         if (ground_trial_ticks_<=0 && !awakening_energy_active()) return false;
         ground_trial_ticks_=0;
+        ground_trial_target_x_.reset();
         return runtime_.set_opening_ground_velocity(0);
     }
     [[nodiscard]] std::string drive_blocker(const std::string& lot,bool install) const {
@@ -2747,6 +2764,9 @@ private:
     std::optional<TrayJob> tray_job_;
     std::int64_t ground_trial_ticks_{};
     int ground_trial_direction_{1};
+    // Not saved: saving is refused while any ground trial is active.
+    std::optional<double> ground_trial_target_x_;
+    static constexpr double kGroundTargetStopM=0.005;
     void advance_tray_job(double seconds) {
         if (!tray_job_) return;
         const auto& s=runtime_.snapshot();
