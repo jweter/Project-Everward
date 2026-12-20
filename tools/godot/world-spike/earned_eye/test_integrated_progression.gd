@@ -5,6 +5,8 @@ const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
 const PurposeChecks = preload("res://earned_eye/purpose_guidance_checks.gd")
 const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
 const VisualChecks = preload("res://earned_eye/visual_quality_checks.gd")
+const Jose = preload("res://earned_eye/jose_ground.gd")
+const JoseChecks = preload("res://earned_eye/jose_ground_checks.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const ConsumptionChecks = preload("res://earned_eye/consumption_warnings_checks.gd")
 const ReadinessChecks = preload("res://earned_eye/research_readiness_checks.gd")
@@ -299,6 +301,51 @@ func experiment(id: String,seat: bool=true) -> bool:
 				return check(q["state"]=="investigated",id+" evidence recorded: "+str(q))
 		return check(false,id+" result missing")
 	return check(false,id+" question missing")
+# José Take the Wheel: the same prepaid native pulses, braked by the simulation.
+func jose_drive(limit: int=400) -> void:
+	for i in range(limit):
+		eye.step(0.25)
+		if not r.jose_engaged:
+			return
+func verify_jose() -> bool:
+	if not recharge():
+		return false
+	t.show_module("Recovery")
+	r.refresh()
+	r.jose_picker.item_selected.emit(0)
+	check(not r.jose_button.disabled and r.jose_status.text.contains("-X") and r.jose_status.text.contains("400 J each"),"José previews direction and pulse cost: "+r.jose_status.text)
+	var before_move: String=eye.sim.save_json()
+	r.jose_button.pressed.emit()
+	check(r.jose_engaged and r.jose_status.text.contains("JOSÉ TAKE THE WHEEL // ENGAGED // Crash site"),"José shows who has the wheel")
+	jose_drive()
+	var home: PackedFloat64Array=eye.sim.get_position()
+	if not check(not r.jose_engaged and absf(home[0])<=Jose.ARRIVAL_M and eye.sim.get_velocity()[0]==0.0 and r.jose_message.begins_with("Arrived at Crash site") and r.jose_pulses>=1,"José drives back to the crash site and stops: x=%.4f %s"%[home[0],r.jose_message]):
+		return false
+	check(absf(home[1])<=0.005 and absf(home[2])<=0.005 and not eye.sim.save_json().is_empty() and eye.sim.save_json()!=before_move,"José moved the real probe on the native track and left a saveable state")
+	# Manual takeover: Brake releases José at once.
+	r.jose_picker.item_selected.emit(1)
+	r.jose_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+		if eye.sim.get_awakening_energy()["ground_trial_active"]:
+			break
+	check(eye.sim.get_awakening_energy()["ground_trial_targeted"],"José is driving a targeted native pulse")
+	t.show_module("Power")
+	t.refresh()
+	t.brake_button.pressed.emit()
+	check(not r.jose_engaged and not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.sim.get_velocity()[0]==0.0,"Brake takes the wheel back immediately")
+	# Re-engage to finish at the survey station.
+	t.show_module("Recovery")
+	r.refresh()
+	r.jose_button.pressed.emit()
+	jose_drive()
+	var station: PackedFloat64Array=eye.sim.get_position()
+	for i in range(40):
+		if eye.sim.get_arm_state(0)["deployed"]:
+			break
+		eye.step(0.25)
+	check(eye.sim.get_arm_state(0)["deployed"] and r.jose_message.contains("Port arm redeploying"),"José puts back the port arm it stowed for the drive")
+	return check(not r.jose_engaged and absf(station[0]-0.178)<=Jose.ARRIVAL_M and r.at_source_station(10) and r.jose_message.begins_with("Arrived at Survey station"),"José returns to the survey station: x=%.4f %s"%[station[0],r.jose_message])
 func verify_native_obstacle_contact(site: Node3D) -> void:
 	# Isolated legacy diagnostic: not an opening-flight unlock.
 	var diagnostic: Object=ClassDB.instantiate("EverwardSim")
@@ -641,7 +688,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify()+JoseChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():
@@ -881,6 +928,8 @@ func mobility_campaign() -> bool:
 	check(not resumed.specimen_markers["survey-specimen-01"].visible,"spent source geometry remains absent")
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(fresh_path))==OK,"remove isolated campaign checkpoint")
 	resumed.queue_free()
+	if not verify_jose():
+		return false
 	# Reproduce the owner's exact 99.6 g refusal without fabricating a receipt.
 	if not recharge() or not inspect_lot("awakening-lot-11") or not fit_fixture():
 		return false
