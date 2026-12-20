@@ -505,6 +505,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.chosen_id=active_project
 	terminal.seen_question_states.clear()
 	terminal.newly_ready_questions.clear()
+	terminal.unlock_causes.clear()
+	terminal.last_completed.clear()
+	terminal.ever_ready.clear()
 	terminal.inspected_id=""
 	terminal.last_energy=null
 	terminal.observed_delta=null
