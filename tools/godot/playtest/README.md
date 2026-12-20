@@ -99,6 +99,36 @@ DLL hash, engine path and opening scene; Smoke then launches the real headless
 scene with a 30-second timeout. Neither command writes an active pointer,
 installs launch scripts, approves promotion or claims rendered quality.
 
+### Desktop launch: update then play (Windows)
+
+After an owner-approved verified activation, run the existing
+`install_everward_launcher.ps1 -Root C:/IronGod/Everward -Install` from that
+activated repository. The current desktop shortcut continues to target
+`C:/IronGod/Everward/play_everward.cmd`. No shortcut, updater, active pointer,
+game saves, or schedules need to be recreated.
+
+- Normal double-click checks the canonical Project-Everward `main` revision.
+  If the activated SHA matches, it skips the updater and validates the manifest,
+  clean source, native DLL hash and opening scene before play.
+- If newer source is present (or nothing is activated), it delegates to the
+  **existing local** `update_everward.ps1` in the same directory. Its resource
+  guard, mutex, native build/parity/gameplay checks and explicit owner promotion
+  prompt are unchanged. The launcher then verifies the actual activated
+  revision against current main and the same manifest checks. It never promotes
+  a candidate itself, executes PR branches, or silently launches older versions.
+- Failed/missing updater, unreachable main, cancelled promotion, or a new main
+  revision arriving during the build stops the launch with an explanation. The
+  last activated build is left intact; `play_everward.cmd --offline` explicitly
+  allows playing that build, subject to existing verification.
+- `--update-only` checks/updates/validates without graphical launch; `--check`,
+  `--smoke`, `--legacy` and candidate inspection retain their original behavior.
+
+Windows contract tests use disposable synthetic local Git repositories and
+updaters. They do not touch Azathoth's production pointer/launcher, run a real
+game, or grant promotion authority. The Windows launcher contract CI runs on
+launcher changes only; actual laptop activation must still use the existing
+installer and verification.
+
 ### Compare steady rendered frames (#358)
 
 The rendered `visualtest` records wall-clock microseconds between Godot process

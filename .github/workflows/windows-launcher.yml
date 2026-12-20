@@ -1,0 +1,34 @@
+name: Windows launcher contract
+on:
+  pull_request:
+    paths:
+      - "tools/godot/playtest/*everward*.ps1"
+      - "tools/godot/playtest/play_everward.cmd"
+      - ".github/workflows/windows-launcher.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/godot/playtest/*everward*.ps1"
+      - "tools/godot/playtest/play_everward.cmd"
+      - ".github/workflows/windows-launcher.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-launcher-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  launcher-contract:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify read-only launch and install contracts
+        shell: powershell
+        run: |
+          & ./tools/godot/playtest/test_launch_everward.ps1
+          & ./tools/godot/playtest/test_install_everward_launcher.ps1
+      - name: Verify update delegation using only disposable local fixtures
+        shell: powershell
+        run: |
+          & ./tools/godot/playtest/test_update_everward_launcher.ps1
