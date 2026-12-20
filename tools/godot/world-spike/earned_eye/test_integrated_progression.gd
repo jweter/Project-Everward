@@ -12,6 +12,8 @@ const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const ConsumptionChecks = preload("res://earned_eye/consumption_warnings_checks.gd")
 const ReadinessChecks = preload("res://earned_eye/research_readiness_checks.gd")
 const PlanChecks = preload("res://earned_eye/engineering_plan_checks.gd")
+const Plan = preload("res://earned_eye/engineering_plan.gd")
+const FeedChecks = preload("res://earned_eye/optical_feed_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
 var t: CanvasLayer
@@ -324,6 +326,11 @@ func verify_lens(scene: Node) -> bool:
 		var lens: Dictionary=eye.sim.get_optical_lens()
 		ok=check(lens["installed"] and lens["lot"]==lot and lens["resolution_px"]==285.0 and lens["baseline_px"]==160,"lens installed with its measured resolution: "+str(lens))
 		check(is_equal_approx(eye.sim.get_inventory_kg("campaign-cast:"+lot),0.1) and eye.sim.get_inventory_kg("campaign-lens:"+lot)==0.0 and eye.sim.get_inventory_kg("campaign-lens-scrap:"+lot)==0.008,"lens mass ledger: blank 100 g, lens installed, 8 g scrap")
+		eye.step(0.25)
+		check(eye.feed.size==Vector2i(285,160),"the optical feed now renders at the lens resolution: "+str(eye.feed.size))
+		check(eye.status.text.contains("LENS MK I // 285 x 160 MONOCHROME"),"status names the lens feed")
+		var done_plan:=optics_plan()
+		check(done_plan["done"]==done_plan["total"]-1 and done_plan["steps"][-1]["state"]==Plan.FUTURE,"optics plan: every lens step done, only the colour sensor remains future")
 		var s: String=eye.sim.save_json()
 		check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"installed lens save round trip")
 	eye=saved[0]
@@ -337,12 +344,23 @@ func lens_route(lot: String) -> bool:
 	if not recharge() or not inspect_lot(lot) or not fit_fixture():
 		return false
 	check(eye.sim.get_optical_lens()["resolution_px"]==160.0 and not eye.sim.get_optical_lens()["installed"],"damaged 160 px eye before the lens")
+	check(eye.feed.size==Vector2i(160,90),"first eye feed is 160 x 90 before the lens")
 	for id in ["thermal","melt","cast_blank","qualify_lens","form_lens","inspect_lens","install_lens"]:
 		if id in ["melt","cast_blank","form_lens"] and not recharge():
 			return false
+		if id=="qualify_lens":
+			var plan:=optics_plan()
+			var nxt: Dictionary=plan["next"]
+			check(nxt.get("question_id")=="qualify_lens" and nxt.get("lot")==lot and (nxt.get("state")==Plan.NEXT or String(nxt.get("note","")).contains("Seat the cast blank")),"optics plan points at the next lens step on the cast lot, with the native blocker: "+str(nxt))
 		if not experiment(id):
 			return false
 	return true
+func optics_plan() -> Dictionary:
+	var s: Dictionary=t.snapshot()
+	for e in Planner.recommend(s):
+		if e["id"]=="optics":
+			return Plan.for_item(e,s)
+	return {"steps":[],"next":{},"done":0,"total":0}
 # José Take the Wheel: the same prepaid native pulses, braked by the simulation.
 func jose_drive(limit: int=400) -> void:
 	for i in range(limit):
@@ -730,7 +748,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify()+UnlockChecks.verify()+JoseChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+ConsumptionChecks.verify()+UnlockChecks.verify()+JoseChecks.verify()+FeedChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():

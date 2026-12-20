@@ -35,7 +35,15 @@ const STEP_TITLES := {
 	"install_xrf":"Build the XRF prototype",
 	"calibrate_xrf":"Run the XRF reference check",
 	"scan_xrf":"Screen a specimen with XRF",
+	"cast_blank":"Cast the melt into a solid blank",
+	"qualify_lens":"Test the blank's light transmission",
+	"form_lens":"Grind and polish a lens from the blank",
+	"inspect_lens":"Check the lens resolution (QC)",
+	"install_lens":"Install the lens in the optical head",
 }
+
+## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
+const LENS_ROUTE := ["inspect","thermal","melt","cast_blank","qualify_lens","form_lens","inspect_lens","install_lens"]
 
 static func label(state: String) -> String:
 	match state:
@@ -156,15 +164,64 @@ static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dict
 		steps.append(step(String(row["title"]), where, state, "" if state == DONE else String(row["reason"]), extra))
 	return steps
 
-static func optics_plan(item: Dictionary) -> Array[Dictionary]:
+## A lot whose glass failed transmission or whose lens failed QC cannot make a lens.
+static func lens_dead(record: Dictionary) -> bool:
+	return String(question_of(record, "qualify_lens").get("explanation","")).contains("not suitable") \
+		or String(question_of(record, "inspect_lens").get("explanation","")).contains("QC failed")
+
+## The lot furthest along the lens route; ties prefer one whose next step can run now.
+static func lens_lot(s: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	var best_rank := -1
+	for r in records(s):
+		if lens_dead(r):
+			continue
+		var rank := 0
+		var ready := false
+		for id in LENS_ROUTE:
+			var q := question_of(r, id)
+			if q.get("state") == "investigated":
+				rank += 2
+			else:
+				ready = q.get("state") == "ready"
+				break
+		if ready:
+			rank += 1
+		if rank > best_rank:
+			best_rank = rank
+			best = r
+	return best
+
+static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionary]:
 	var state := String(item.get("state",""))
 	var powered: bool = state in ["POWER TEST AVAILABLE","OPERATING"]
 	var online: bool = state == "OPERATING"
-	return [
+	var lens: Dictionary = s.get("optical_lens", {})
+	var installed := bool(lens.get("installed", false))
+	var steps: Array[Dictionary] = [
 		step("Power the CPU and sensors", "Power", DONE if powered else NEXT, "" if powered else "The optical head needs computation, sensor power and stored energy.", {} if powered else {"module":"Power"}),
 		step("Run the optical power test", "Engineering • Run optical power test", DONE if online else (NEXT if powered else TODO), "" if online else "Tests the surviving optical head; it is not assumed to work."),
-		step("Optical upgrades (better camera)", "—", FUTURE, "No native lens or camera fabrication recipe exists yet."),
 	]
+	if installed:
+		for id in LENS_ROUTE:
+			steps.append(step(String(STEP_TITLES.get(id, id)), "Research • " + String(lens.get("lot","")), DONE))
+	elif not online:
+		steps.append(step("Make and install Optical Lens Mk I", "Research", TODO, "Needs a working view first: recover, melt and cast a specimen, then test, form, check and install the lens."))
+	else:
+		var record := lens_lot(s)
+		if record.is_empty():
+			steps.append(acquire_step(s, true, "Lens Mk I needs a meltable specimen that has not been refined or used up."))
+		else:
+			var current := {}
+			for id in LENS_ROUTE:
+				var q := question_of(record, id)
+				if q.get("state") != "investigated":
+					current = {"lot":record["lot"],"question_id":id,"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
+					break
+			steps.append_array(lot_route(record, LENS_ROUTE, current))
+	var px := int(lens.get("resolution_px", 160)) if installed else 160
+	steps.append(step("Colour imaging sensor", "—", FUTURE, "A lens sharpens the %d px monochrome feed; colour needs a new sensor, and no sensor recipe exists yet." % px))
+	return steps
 
 static func endurance_plan(s: Dictionary) -> Array[Dictionary]:
 	var p: Dictionary = s.get("survival_energy", {})
@@ -221,7 +278,7 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 	if Planner.PROTOTYPE_PATHS.has(id) and item.has("prototype"):
 		steps = prototype_plan(id, item, s)
 	elif id == "optics":
-		steps = optics_plan(item)
+		steps = optics_plan(item, s)
 	elif id == "endurance":
 		steps = endurance_plan(s)
 	elif id == "arm":

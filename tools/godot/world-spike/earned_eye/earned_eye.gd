@@ -8,6 +8,7 @@ const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
 const InstalledHardware = preload("res://earned_eye/installed_hardware.gd")
+const OpticalFeed = preload("res://earned_eye/optical_feed.gd")
 var installed_hardware: Node3D
 const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
 @export var integrated_awakening := false
@@ -617,6 +618,13 @@ func _refresh() -> void:
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
+	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
+	var feed_size := OpticalFeed.feed_size(lens)
+	if feed.size != feed_size:
+		var notice := OpticalFeed.upgrade_notice(feed.size, feed_size)
+		feed.size = feed_size
+		if not notice.is_empty() and eye_online:
+			last_command = notice
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
 	if allocation is PackedFloat64Array and allocation.size() == 4 and energy is float:
 		telemetry = "TEST FIXTURE | BAT %.2f kJ | SENSORS %.0f W | CPU %.0f W" % [energy / 1000.0, allocation[0], allocation[2]]
@@ -639,7 +647,7 @@ func _refresh() -> void:
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
-	var phase := "FIRST EYE // 160 x 90 MONOCHROME" if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	var phase := OpticalFeed.phase_label(lens) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 	var action_feedback:=last_command
