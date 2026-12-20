@@ -881,6 +881,33 @@ func mobility_campaign() -> bool:
 			t.research_run.pressed.emit()
 			check(eye.sim.get_stored_energy_j()==reserve and eye.sim.get_phase_cycle().is_empty(),id+" blocked action spends nothing")
 	t.crusher_release.pressed.emit()
+	# D15: verify catalog against the same real survey lot and native receipts.
+	var catalog_before: String=eye.sim.save_json()
+	t.show_module("Materials")
+	check(t.material_filter_row.visible and t.data_label.text.contains("RECOVERED MATERIAL CATALOG | 11 specimen(s)"),"catalog includes every physical receipt after survey")
+	var survey_catalog: Dictionary={}
+	for item in t.latest_snapshot.get("campaign_research",[]):
+		if item.get("lot")=="awakening-lot-11":
+			survey_catalog=item
+			break
+	var thermal_receipt: Dictionary=survey_catalog.get("catalog_thermal_receipt",{})
+	check(thermal_receipt.get("test")=="thermal" and is_equal_approx(float(thermal_receipt.get("mass_kg",0.0)),0.12) and thermal_receipt.has("heat_input_j"),"catalog binds thermal conditions to native experiment receipt")
+	check(is_equal_approx(float(survey_catalog.get("refined_available_kg",0.0)),0.0996) and t.data_label.text.contains("99.600 g refined feed on hand"),"catalog reports exact native near-threshold stock")
+	var lineage_matches:=false
+	for form in survey_catalog.get("catalog_lineage",[]):
+		if form["lot"]==survey_catalog.get("residue_lot") and is_equal_approx(float(form["available_kg"]),eye.sim.get_inventory_kg(form["lot"])):
+			lineage_matches=true
+	check(lineage_matches,"catalog residue quantity comes from live derivative inventory")
+	t.material_filter.select(2)
+	t.material_filter.item_selected.emit(2)
+	check(t.material_filter_key=="thermal" and t.data_label.text.contains("awakening-lot-11") and t.data_label.text.contains("heat input"),"thermal evidence filter retains the measured survey lot")
+	t.material_filter.select(4)
+	t.material_filter.item_selected.emit(4)
+	check(t.material_filter_key=="stock" and t.data_label.text.contains("awakening-lot-11"),"available-stock filter retains unspent survey feed")
+	t.material_filter.select(0)
+	t.material_filter.item_selected.emit(0)
+	check(eye.sim.save_json()==catalog_before,"catalog selection and all filters leave native state unchanged")
+	t.show_module("Research")
 	milestone("complete")
 	print("CAMPAIGN_MOBILITY_PASS displacement_m=",distance," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0
