@@ -26,6 +26,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
+    ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
     ClassDB::bind_method(D_METHOD("start_ground_trial","direction"),&EverwardSim::start_ground_trial);
@@ -318,6 +319,17 @@ Dictionary EverwardSim::poll_opening_cue(bool recovery_blocked, double target, d
     return out;
 }
 
+// Optical Lens Mk I: the measured resolution of the installed lens, if any.
+Dictionary EverwardSim::get_optical_lens() const {
+    Dictionary d;
+    const auto* r=core_.installed_lens();
+    d["installed"]=r!=nullptr;
+    d["resolution_px"]=core_.optical_resolution_px();
+    d["baseline_px"]=everward::simulation::lens_baseline_px;
+    d["lot"]=r?String(r->lot_id.c_str()):String();
+    d["transmission"]=r?r->lens_stages[0].measurement:0.0;
+    return d;
+}
 Dictionary EverwardSim::get_awakening_energy() const {
     Dictionary d;
     if (!core_.awakening_energy_active()) return d;

@@ -985,6 +985,49 @@ int main() {
         for (auto& r : orphan.probes[0].specimen_provenance) r.cast_evidence.reset();
         assert(!cast_reload.load_json(serialize_save_game(orphan)));
         assert(cast_reload.save_json() == cast_save);
+        // Optical Lens Mk I on the cast blank: screen, form (20 g -> 12 g lens + 8 g scrap), QC, install.
+        {
+            SimCore lens;
+            assert(lens.load_json(cast_save));
+            assert(lens.optical_resolution_px()==lens_baseline_px && !lens.installed_lens());
+            assert(!lens.run_research_question("lot-second","form_lens").accepted);
+            assert(!lens.run_research_question("lot-second","qualify_lens").accepted);  // not seated
+            for (int stage=0;stage<4;++stage) {
+                const double energy=lens.stored_energy_j();
+                assert(lens.seat_campaign_crusher("lot-second"));
+                assert(lens.lens_blocker("lot-second",stage).empty());
+                assert(lens.run_research_question("lot-second",lens_question[stage]).accepted);
+                assert(lens.save_json().empty());
+                assert(lens.advance_ticks(20000000) && !lens.tray_job());
+                const auto r=lens.specimen_provenance("lot-second");
+                assert(r->lens_stages.size()==static_cast<std::size_t>(stage+1));
+                assert(r->lens_stages.back().energy_j==lens_work_j[stage]);
+                assert(lens.stored_energy_j()<energy);
+                assert(lens.inventory_kg(campaign_cast_lot("lot-second"))==lens_cast_remaining_kg(.31,stage+1));
+                assert(lens.inventory_kg(campaign_lens_lot("lot-second"))==(stage==1||stage==2?lens_part_kg:0.0));
+                assert(lens.inventory_kg(campaign_lens_scrap_lot("lot-second"))==(stage>=1?lens_scrap_kg:0.0));
+                const auto checkpoint=lens.save_json();
+                assert(!checkpoint.empty() && lens.load_json(checkpoint) && lens.save_json()==checkpoint);
+            }
+            const auto r=lens.specimen_provenance("lot-second");
+            assert(r->lens_stages[0].measurement==lens_transmission_v1("second-low") && lens_transmission_pass(r->lens_stages[0]));
+            assert(r->lens_stages[2].measurement==lens_resolution_px_v1("second-low") && lens_qc_pass(r->lens_stages[2]));
+            assert(lens.installed_lens() && lens.optical_resolution_px()==lens_resolution_px_v1("second-low"));
+            assert(std::abs(lens.storage_used_kg()-(.73-lens_part_kg))<1e-9);
+            assert(!lens.run_research_question("lot-second","install_lens").accepted);
+            const auto lens_save=lens.save_json();
+            auto forged=deserialize_save_game(lens_save);
+            for (auto& rr:forged.probes[0].specimen_provenance) if (!rr.lens_stages.empty()) rr.lens_stages[2].measurement=479;
+            assert(!lens.load_json(serialize_save_game(forged)) && lens.save_json()==lens_save);
+            auto duped=deserialize_save_game(lens_save);
+            duped.probes[0].probe.material_inventory_kg[campaign_lens_lot("lot-second")]=lens_part_kg;
+            assert(!lens.load_json(serialize_save_game(duped)) && lens.save_json()==lens_save);
+            auto unspent=deserialize_save_game(lens_save);
+            unspent.probes[0].probe.material_inventory_kg[campaign_cast_lot("lot-second")]=.31;
+            assert(!lens.load_json(serialize_save_game(unspent)) && lens.save_json()==lens_save);
+            assert(!lens_transmission_pass(TrayStage{0,1,50,0.49}) && !lens_qc_pass(TrayStage{0,1,100,239}));
+            std::fprintf(stderr,"LENS_NATIVE_PASS transmission=%.2f resolution_px=%.0f\n",r->lens_stages[0].measurement,r->lens_stages[2].measurement);
+        }
 
     }
     for (int arm : {0,1}) {

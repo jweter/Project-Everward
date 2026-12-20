@@ -312,6 +312,37 @@ func experiment(id: String,seat: bool=true) -> bool:
 				return check(q["state"]=="investigated",id+" evidence recorded: "+str(q))
 		return check(false,id+" result missing")
 	return check(false,id+" question missing")
+# Optical Lens Mk I on the survey lot's cast blank, played through the real terminal.
+func verify_lens(scene: Node) -> bool:
+	var saved: Array=[eye,t,r,recharge_ticks,recharge_clicks,recharge_cycles]
+	eye=scene
+	t=scene.terminal
+	r=scene.terminal.recovery
+	var lot:="awakening-lot-11"
+	var ok:=lens_route(lot)
+	if ok:
+		var lens: Dictionary=eye.sim.get_optical_lens()
+		ok=check(lens["installed"] and lens["lot"]==lot and lens["resolution_px"]==285.0 and lens["baseline_px"]==160,"lens installed with its measured resolution: "+str(lens))
+		check(is_equal_approx(eye.sim.get_inventory_kg("campaign-cast:"+lot),0.1) and eye.sim.get_inventory_kg("campaign-lens:"+lot)==0.0 and eye.sim.get_inventory_kg("campaign-lens-scrap:"+lot)==0.008,"lens mass ledger: blank 100 g, lens installed, 8 g scrap")
+		var s: String=eye.sim.save_json()
+		check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"installed lens save round trip")
+	eye=saved[0]
+	t=saved[1]
+	r=saved[2]
+	recharge_ticks=saved[3]
+	recharge_clicks=saved[4]
+	recharge_cycles=saved[5]
+	return ok
+func lens_route(lot: String) -> bool:
+	if not recharge() or not inspect_lot(lot) or not fit_fixture():
+		return false
+	check(eye.sim.get_optical_lens()["resolution_px"]==160.0 and not eye.sim.get_optical_lens()["installed"],"damaged 160 px eye before the lens")
+	for id in ["thermal","melt","cast_blank","qualify_lens","form_lens","inspect_lens","install_lens"]:
+		if id in ["melt","cast_blank","form_lens"] and not recharge():
+			return false
+		if not experiment(id):
+			return false
+	return true
 # José Take the Wheel: the same prepaid native pulses, braked by the simulation.
 func jose_drive(limit: int=400) -> void:
 	for i in range(limit):
@@ -946,6 +977,10 @@ func mobility_campaign() -> bool:
 	check(resumed.terminal.recovery.selected==10 and resumed.terminal.recovery.delivered() and resumed.terminal.recovery.action.disabled,"restored survey receipt prevents duplicate intake")
 	check(not resumed.specimen_markers["survey-specimen-01"].visible,"spent source geometry remains absent")
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(fresh_path))==OK,"remove isolated campaign checkpoint")
+	# Optical Lens Mk I: the alternative route for the survey lot, in the resumed
+	# scene, so the main journey still reproduces the owner's 99.6 g refusal.
+	if not verify_lens(resumed):
+		return false
 	resumed.queue_free()
 	if not verify_jose():
 		return false

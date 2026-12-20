@@ -1086,7 +1086,10 @@ public:
         const bool raw=inventory_kg(lot)==r.collected_mass_kg && inventory_kg(campaign_fragment_lot(lot))==0.0;
         const bool processed=r.refinement_evidence && r.tray_stages.size()<4 &&
             inventory_kg(r.solar_stages.size()>=2?campaign_solar_lot(lot):r.link_stages.size()>=2?campaign_link_lot(lot):r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
-        if (!raw && !processed) return false;
+        // Optical Lens Mk I works on the lot's cast blank (see lens_blocker).
+        const bool cast_blank=r.cast_evidence && r.lens_stages.size()<4 && r.collected_mass_kg>=lens_feed_kg &&
+            inventory_kg(campaign_cast_lot(lot))==lens_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size());
+        if (!raw && !processed && !cast_blank) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
         return a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -1390,6 +1393,46 @@ public:
         const auto& s=runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
         if (s.stored_energy_j<tray_work_j[stage]) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] const SpecimenProvenance* installed_lens() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.lens_stages.size()==4) return &r;
+        return nullptr;
+    }
+    // Effective horizontal resolution of the optical feed: the measured QC value
+    // of the installed lens, else the original 160-pixel damaged eye.
+    [[nodiscard]] double optical_resolution_px() const {
+        const auto* r=installed_lens();
+        return r ? r->lens_stages[2].measurement : static_cast<double>(lens_baseline_px);
+    }
+    [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.cast_evidence) return "Cast blank required";
+        const auto& r=it->second;
+        if (stage<0 || stage>3 || r.lens_stages.size()!=static_cast<std::size_t>(stage)) return "Complete preceding lens stages";
+        if (stage>0 && !lens_transmission_pass(r.lens_stages[0])) {
+            char details[160];
+            std::snprintf(details,sizeof(details),"Transmission %.0f%% is below the %.0f%% lens requirement; screen another cast blank",
+                100*r.lens_stages[0].measurement,100*lens_min_transmission);
+            return details;
+        }
+        if (stage==1 && r.collected_mass_kg<lens_feed_kg) return "Cast blank below the 20 g lens feed";
+        if (stage==1 && (specimen_identity_used("",campaign_lens_lot(lot)) || specimen_identity_used("",campaign_lens_scrap_lot(lot))))
+            return "Lens output identity occupied";
+        if (stage==3 && !lens_qc_pass(r.lens_stages[2])) {
+            char details[160];
+            std::snprintf(details,sizeof(details),"Lens QC failed: %.0f px resolved, %d px required; the original optic stays in service",
+                r.lens_stages[2].measurement,lens_min_px);
+            return details;
+        }
+        if (stage==3 && installed_lens()) return "A lens is already installed";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the cast blank at the fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
+        if (stage!=1 && (!s.sensors_operational || s.power_allocated_sensors_w<50.0)) return "Powered optics required";
+        if (s.stored_energy_j<lens_work_j[stage]) return "Insufficient stored energy";
         return {};
     }
     [[nodiscard]] std::string link_blocker(const std::string& lot,int stage) const {
@@ -1733,6 +1776,20 @@ public:
                 cast_reason.empty() ? ResearchQuestionState::Ready : ResearchQuestionState::Blocked,
                 std::nullopt,r.cast_evidence ? "Cast blank stored; composition and qualification unknown." :
                 cast_reason.empty() ? "Repeat verified melt cycle in logical mold; bank solid blank after cooldown." : cast_reason,std::nullopt});
+            if (r.cast_evidence) for (int i=0;i<4;++i) {
+                const auto reason=lens_blocker(lot,i);
+                const bool done=r.lens_stages.size()>static_cast<std::size_t>(i);
+                char result[200]{};
+                if (done && i==0) std::snprintf(result,sizeof(result),"Transmitted %.0f%% through 10 mm (lens needs %.0f%%): %s.",
+                    100*r.lens_stages[0].measurement,100*lens_min_transmission,lens_transmission_pass(r.lens_stages[0])?"candidate qualified":"not suitable for a lens");
+                else if (done && i==1) std::snprintf(result,sizeof(result),"Lens formed: 20 g of blank became a 12 g lens and 8 g scrap.");
+                else if (done && i==2) std::snprintf(result,sizeof(result),"Resolved %.0f px across the field (was %d; needs %d): %s.",
+                    r.lens_stages[2].measurement,lens_baseline_px,lens_min_px,lens_qc_pass(r.lens_stages[2])?"QC passed":"QC failed");
+                else if (done) std::snprintf(result,sizeof(result),"Lens installed; optical feed now %.0f px wide.",r.lens_stages[2].measurement);
+                questions.push_back({lens_question[i],lens_operation[i],
+                    done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,done?std::string(result):reason.empty()?"Run the Optical Lens Mk I stage on the seated cast blank.":reason,std::nullopt});
+            }
             const auto refine_reason = phase_blocker(lot,false,true);
             questions.push_back({"refine","Separate and refine material",
                 r.refinement_evidence ? ResearchQuestionState::Investigated :
@@ -1848,6 +1905,12 @@ public:
                 const auto reason=drive_blocker(lot,install);
                 if(!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?14:13,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<4;++i) if (id==lens_question[i]) {
+                const auto reason=lens_blocker(lot,i);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{i+15,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             for(int i=0;i<4;++i) if(id==collector_questions[i]) {
@@ -2773,6 +2836,30 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage>=15) {
+            const int i=job.stage-15;
+            if ((i!=1 && (!s.sensors_operational || s.power_allocated_sensors_w<50)) || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double target=lens_work_j[i],remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            r.lens_stages.reserve(4);
+            if (i==1 || i==3) {
+                auto staged=runtime_;
+                if (i==1) {
+                    staged.consume_stored_material_kg(campaign_cast_lot(r.lot_id),lens_feed_kg);
+                    staged.add_stored_material_kg(lens_part_kg,campaign_lens_lot(r.lot_id));
+                    staged.add_stored_material_kg(lens_scrap_kg,campaign_lens_scrap_lot(r.lot_id));
+                } else staged.consume_stored_material_kg(campaign_lens_lot(r.lot_id),lens_part_kg);
+                runtime_=std::move(staged);
+            }
+            r.lens_stages.push_back({job.start_tick,runtime_.tick(),target,
+                i==0?lens_transmission_v1(r.source_body_id):i==2?lens_resolution_px_v1(r.source_body_id):0.0});
+            release_campaign_crusher();return;
         }
         if (job.stage>=13) {
             const bool install=job.stage==14;
