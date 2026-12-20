@@ -79,5 +79,5 @@ static func verify() -> Array[Dictionary]:
 	var installed_drive:=Planner.prototype_goal("propulsion",{"survival_energy":{"drive_force_n":182.0}})
 	results.append({"name":"installed ground drive names its actual force and that flight stays locked","ok":installed_drive.get("state")=="complete" and String(installed_drive.get("reason","")).contains("182 N") and String(installed_drive.get("reason","")).contains("flight remains locked")})
 	var installed_collector:=Planner.prototype_goal("solar",{"survival_energy":{"collector_peak_w":2.5}})
-	results.append({"name":"installed collector names its actual generation, not a generic 'verify capability' line","ok":installed_collector.get("state")=="complete" and String(installed_collector.get("reason","")).contains("2.500 W") and not String(installed_collector.get("reason","")).contains("Verify the actual capability")})
+	results.append({"name":"installed collector names its peak rating (not a generic 'verify capability' line) without implying that is the current output","ok":installed_collector.get("state")=="complete" and String(installed_collector.get("reason","")).contains("2.500 W peak rating") and not String(installed_collector.get("reason","")).contains("Verify the actual capability")})
 	return results

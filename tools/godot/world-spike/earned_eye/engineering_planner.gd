@@ -379,9 +379,15 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if (id=="solar" and positive_value(power.get("collector_peak_w"))) or (id=="propulsion" and positive_value(power.get("drive_force_n"))):
 		# D11: name the actual unlocked capability, not a generic
 		# "verify the capability" -- the owner finding specifically asked
-		# what an installed milestone unlocks.
-		var unlocked: String="%.3f W of additional native solar generation"%power["collector_peak_w"] if id=="solar" else "%.0f N bounded ground-drive mobility (flight remains locked)"%power["drive_force_n"]
-		return {"state":"complete","reason":"Collector installed and generating "+unlocked+"." if id=="solar" else "Drive installed; unlocks "+unlocked+". Verify in Power."}
+		# what an installed milestone unlocks. Collector wording names the
+		# fixed peak RATING, not current output: collector_peak_w is a
+		# constant, while actual instantaneous generation (collector_generation_w
+		# in everward_sim.cpp) scales with current irradiance and can be far
+		# lower, including zero in darkness -- stating peak as "generating now"
+		# would misstate the live energy picture Power already shows correctly
+		# (Codex review on #647).
+		var unlocked: String="%.3f W peak rating (actual output scales with current light; see Power)"%power["collector_peak_w"] if id=="solar" else "%.0f N bounded ground-drive mobility (flight remains locked)"%power["drive_force_n"]
+		return {"state":"complete","reason":"Collector installed, "+unlocked+"." if id=="solar" else "Drive installed; unlocks "+unlocked+". Verify in Power."}
 	var route: Array=COMPONENT_PATH+PROTOTYPE_PATHS[id]
 	var best: Dictionary={}
 	var best_rank: int=-1
