@@ -1,6 +1,7 @@
 extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Readiness = preload("res://earned_eye/research_readiness.gd")
+const Unlock = preload("res://earned_eye/unlock_notices.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
@@ -75,6 +76,15 @@ var research_rows: Array = []
 var displayed_research_ids: PackedStringArray=[]
 var seen_question_states: Dictionary={}
 var newly_ready_questions: Dictionary={}
+## D03: lot:question -> question text of the step whose result unlocked it.
+var unlock_causes: Dictionary={}
+## lot -> question text of the most recently finished step on that lot.
+var last_completed: Dictionary={}
+## lot:question keys that have been ready at least once this session.
+var ever_ready: Dictionary={}
+var unlock_seq:=0
+var research_unlock: Label
+var research_unlock_go: Button
 var research_message := ""
 var module_tabs: HBoxContainer
 var module_scroll: ScrollContainer
@@ -152,6 +162,7 @@ func mount(eye: Node) -> void:
 	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
 		var button := Button.new()
 		button.text = module
+		button.set_meta("module", module)
 		button.toggle_mode = true
 		button.button_pressed = module == active_module
 		button.pressed.connect(show_module.bind(module))
@@ -303,6 +314,17 @@ func mount(eye: Node) -> void:
 	var research_right := VBoxContainer.new()
 	research_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	research_split.add_child(research_right)
+	# D03: what the last result unlocked, with a navigation-only shortcut.
+	research_unlock = Label.new()
+	research_unlock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	research_unlock.add_theme_color_override("font_color", Color("7fe08a"))
+	research_unlock.hide()
+	research_right.add_child(research_unlock)
+	research_unlock_go = Button.new()
+	research_unlock_go.text = "Show newly unlocked step"
+	research_unlock_go.hide()
+	research_unlock_go.pressed.connect(show_first_unlock)
+	research_right.add_child(research_unlock_go)
 	# Pin the selected question and native readiness above the scrollable evidence log.
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -591,7 +613,7 @@ func show_module(module: String) -> void:
 	if module == "Hardware" and host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	for button in module_tabs.get_children():
-		button.set_pressed_no_signal(button.text == module)
+		button.set_pressed_no_signal(String(button.get_meta("module", button.text)) == module)
 	if module=="Materials":
 		refresh()
 	else:
@@ -1059,14 +1081,27 @@ func refresh_research() -> void:
 	if rebuild:
 		question_picker.clear()
 		displayed_research_ids=ids
+	# Finished steps first, so an unlock in the same refresh can name its cause.
+	var lot_seen:=false
+	for q in research_rows:
+		var seen_key: String=research_lot+":"+String(q["id"])
+		lot_seen=lot_seen or seen_question_states.has(seen_key)
+		if Unlock.is_completion(String(seen_question_states.get(seen_key,"")),String(q["state"])):
+			last_completed[research_lot]=String(q["question"])
 	for i in research_rows.size():
 		var q: Dictionary = research_rows[i]
 		var key: String=research_lot+":"+String(q["id"])
 		var old_state: String=seen_question_states.get(key,"")
-		if q["state"]=="ready" and old_state=="blocked":
-			newly_ready_questions[key]=true
-		elif q["state"]!="ready":
+		var first_ready: bool=q["state"]=="ready" and not ever_ready.has(key) and last_completed.has(research_lot)
+		if q["state"]=="ready":
+			ever_ready[key]=true
+		if Unlock.is_unlock(old_state,String(q["state"]),lot_seen,first_ready):
+			unlock_seq+=1
+			newly_ready_questions[key]=unlock_seq
+			unlock_causes[key]=String(last_completed.get(research_lot,""))
+		elif q["state"]=="investigated":
 			newly_ready_questions.erase(key)
+			unlock_causes.erase(key)
 		seen_question_states[key]=q["state"]
 		var label: String=("NEW • " if newly_ready_questions.has(key) else "")+"[%s] %s" % [q["state"],q["question"]]
 		if rebuild:
@@ -1078,6 +1113,7 @@ func refresh_research() -> void:
 		question_picker.set_item_tooltip(i,label+"\n"+String(q["explanation"]))
 		if q["id"] == research_id:
 			selected_question = i
+	refresh_unlock_notice()
 	if selected_question < 0 and not research_rows.is_empty():
 		selected_question = 0
 	if selected_question >= 0:
@@ -1432,6 +1468,31 @@ func present_xrf_report(record: Dictionary) -> void:
 	xrf_report.text=report
 	xrf_report_button.visible=not report.is_empty()
 	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
+
+## D03: list this lot's unacknowledged unlocks and mark the Research tab.
+func refresh_unlock_notice() -> void:
+	var unlocked: Array=[]
+	for q in research_rows:
+		var key: String=research_lot+":"+String(q["id"])
+		if newly_ready_questions.has(key):
+			unlocked.append({"question":String(q["question"]),"cause":String(unlock_causes.get(key,"")),"seq":int(newly_ready_questions[key])})
+	# Newest unlocks first.
+	unlocked.sort_custom(func(a,b): return a["seq"]>b["seq"])
+	research_unlock.text=Unlock.summary(research_lot,unlocked)
+	research_unlock.visible=not unlocked.is_empty()
+	research_unlock_go.visible=research_unlock.visible
+	for button in module_tabs.get_children():
+		if String(button.get_meta("module",""))=="Research":
+			button.text=Unlock.tab_label("Research",newly_ready_questions.size())
+
+## Navigation only: select the first newly unlocked step; never runs it.
+func show_first_unlock() -> void:
+	for i in research_rows.size():
+		if newly_ready_questions.has(research_lot+":"+String(research_rows[i]["id"])):
+			question_picker.select(i)
+			acknowledge_question(i)
+			question_picker.grab_focus()
+			return
 
 func acknowledge_question(index: int) -> void:
 	if index<0 or index>=research_rows.size():
