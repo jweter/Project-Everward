@@ -38,6 +38,22 @@ or schedule changes; preserve free exploration. R1 is in implementation; R2–R5
 remain open. This is a G3/G4 player-experience dependency, not a change to the
 long-term phase order.
 
+## Technology evolution — cross-phase owner direction, 2026-12-20
+
+The vision is **the joy of evolving into your next better self**. Start with simple working recipes and grow scientific knowledge, manufacturing precision, capabilities and infrastructure from primitive to established engineering, experimental science and plausible future inventions. There is no final upgrade tier for any component family. This extends, rather than replaces, the existing [vision](VISION.md), [Design Pillar 3](DESIGN_PILLARS.md#3-unlimited-progression-earned-progression), [evolution doctrine and optical recipe proposal](GENERATION_ORIGIN_AND_EVOLUTION.md#technology-and-recipe-evolution--owner-decision-2026-12-20), and [quantum science constraints](QUANTUM_SCIENCE_CANON.md).
+
+**Next eligible capability implementation — Optical Lens Mk I:** one simple material-driven optical improvement using the surviving detector/mount; first establish a viable optical candidate, native qualification (transmission/refraction), attainable forming/polishing equipment, measured optical QC and explicit installation. The provisional 20 g blank → 12 g lens + 8 g scrap is a balance hypothesis, not a verified material inventory or implemented recipe. The computer explains the need, current obstacle, next control, purpose and observed improvement. No fake upgrade, free stock, circular gate or loss of the existing working optic on failed QC. Track via [#356](https://github.com/jweter/Project-Everward/issues/356).
+
+| Stage | Planned work and evidence |
+|---|---|
+| Phase 2 / G3 — First tangible improvement | Complete existing R1–R5 player-experience gates. Then deliver the smallest independently verified optical progression journey: reachable candidate, measured optical evidence, accounted physical fabrication/QC/installation, authored camera improvement grounded in native state. Test refusals, provenance, stock/work conservation, save/restore, guidance and actual rendered readability. |
+| Phase 4 — Industrial bootstrap | Generalize recipes to versioned component designs, tool/process requirements, property-qualified substitutions, yields, scrap, replacement, recycling and repeatable automatic production. Begin with small reachable recipes; avoid manual click inflation. |
+| Phase 5 — Research and engineering | Compare design variants against explicit goals and tradeoffs; discover new materials, geometry, process/control methods and test hypotheses. Distinguish demonstrated science from modeled extrapolation and speculation. Support improving the current body and designing successors. |
+| Phase 12 — Generational progression | Extend the pattern across energy, optics/sensing, manipulation, mobility, computation, thermal/structural and fabrication families; specialize and branch to new architectures, validate tangible new capabilities. |
+| Phase 19 — Infinite progression | Stress-test extensible family/design/version identifiers, continued research, numerical stability, lineage/save compatibility, increasing manufacturing scale and newly introduced architectures. Do not encode a terminal technology level or require ever-increasing arbitrary linear stats. |
+
+The above is owner-approved direction, not a claim of delivery or a new release gate that displaces the December 19 remediation. Exact recipe parameters, physical models, implementation order inside each eligible lane and later architecture choices are validated incrementally. No additional paid or scheduled work is authorized.
+
 ## Phase 0 — Project Constitution
 
 **Status:** complete.

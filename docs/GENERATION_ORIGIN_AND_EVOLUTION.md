@@ -211,6 +211,51 @@ Possible outcomes include descendants capable of:
 
 Everward should not assume all of these are early- or mid-game features. The point is that the simulation, save model, capability system, and progression architecture must not artificially forbid them.
 
+### Technology and recipe evolution — owner decision, 2026-12-20
+
+**Owner-confirmed:** the simplest working version of each part uses a simple attainable recipe. As parts evolve, the difficulty and scientific depth of recipes can increase. Technology should span primitive designs, established modern engineering, experimental/frontier research, and plausible or theoretical inventions beyond current real-world accomplishments. There is no arbitrary final upgrade in any family. This is an expression of the fun of evolving into one's next better self, not a fixed linear tech tree or a promise of infinite physical efficiency.
+
+#### One repeatable engineering loop
+
+1. Observe the current limitation, performance, resource pressure or a newly discovered opportunity. Fix_It explains why it matters, suggests a goal and explains alternatives.
+2. Determine the missing evidence, capability, material or stock. Unknowns are unknown; no assumed material identity or qualification.
+3. Obtain the necessary resources physically; qualify candidate lots through relevant experiments. The materials catalog exposes usable quantities, provenance, quality, measured evidence and uncertainty.
+4. Design and manufacture the component with available tools, software, process conditions, time, energy, and achievable tolerances. The initial version may reuse salvaged assemblies.
+5. Test the specific claimed improvement under stated operating conditions. A failed qualification or QC does not grant a capability; conserve and account for stock, energy, scrap and retained hardware.
+6. Explicitly install, calibrate and verify the improved component. Show actual changed perception/action, performance and tradeoffs; support repair, replacement, recycling and alternatives.
+7. Expose the next meaningful limitation/goal. Improve a design within its physical operating domain, or investigate a different architecture using newly earned science and infrastructure.
+
+#### Architecture contract (design requirements, not implemented status)
+
+- Model components as versioned designs, not a hardcoded Mk I–Mk VI ceiling. A component family can branch into compatible or successor architectures. Recipe definitions specify evidence/property ranges, quantities and compatible substitutes, tools/process capabilities, work/energy, tolerances, outputs and recovery by-products, QC and installation predicates. Preserve lineage, version identity and save compatibility.
+- Introduce complexity through new meaningful engineering constraints rather than arbitrary resource multipliers. Early recipes must have a reachable viable route with no circular prerequisite. Mature manufacturing and automation reduce manual repetition. Later designs may be cheaper, lighter or simpler through better engineering; a new version is not automatically superior in every dimension.
+- Measure actual improvements as appropriate: optical resolution/field of view/sensitivity; energy capacity/generation/efficiency; manipulation reach/precision/force; compute throughput/latency; propulsion efficiency and reachable regimes; process yield/tolerance/throughput. Respect physical tradeoffs, conservation and uncertainty.
+- Distinguish known engineering, demonstrated research, extrapolation and speculative hypotheses. For a novel mechanism, specify the physical principle or explicitly hypothesized model, what it changes, measurable test, constraints/noise/failure and the gameplay decision it enables. Do not call a game-proven fictional result real-world experimental proof. Follow [Quantum Science Canon](QUANTUM_SCIENCE_CANON.md).
+- Let practical physical limits motivate new designs and different scales. No arbitrary permanent maximum tier, but no automatic exponential stat inflation, perpetual motion, magic information access or unearned capabilities. Every authorized action must still pass native simulation gates. Infinite authored content is not claimed; support later designs and unbounded advancement within available simulation/numerical resources.
+
+#### First proposed application: basic optical lens Mk I
+
+The surviving optical head now provides basic perception after its power test. The first new optical part should be a simple single-element lens using the existing detector and mount, not manufacturing a complete advanced camera from nothing. The player needs clearer perception for inspection and navigation; the computer should guide the player from the goal to a reachable specimen and the specific experiment, forming step, QC and installation control.
+
+**Illustrative gameplay recipe (balance proposal, not a real-world manufacturing specification or implemented recipe):**
+
+| Input / output | Proposed quantity or condition |
+|---|---|
+| Qualified transparent optical feedstock | 20 g from an actual available physical lot |
+| Detector and mount | Reuse existing functional hardware |
+| Process | Attainable shaping and polishing fixture |
+| Finished lens | 12 g |
+| Recoverable scrap | 8 g |
+| Energy/time, optical thresholds and tolerances | Establish with native prototype work and playtesting; do not declare arbitrary measured values |
+
+Required sequence: recover a candidate → measure transmission and refractive behavior using available reference/test apparatus → qualify a candidate lot → shape/polish and account for input/output mass → verify optical function against a reference (focus, contrast/resolvable detail at a known distance and lighting) → explicitly install/calibrate → compare the actual new result to the old optic. Qualify based on observations, not conductivity or hidden material labels. A failed QC must preserve the old working optic and truthfully account for consumed work and available scrap. A successful upgrade must be visibly and mechanically meaningful, not just a new inventory label.
+
+The first approved development direction is the lens loop; availability of the material, fixture design, values, native commands, Godot presentation and tests are still implementation work. Track under [#356](https://github.com/jweter/Project-Everward/issues/356); do not displace the existing [opening remediation/verification gate](OWNER_PLAYTEST_2026-12-19_REMEDIATION.md).
+
+**Illustrative optical branches, not required levels:** recovered/calibrated eye → simple lens → compound focusable optics → specialized low-light, spectral, macro and long-range instruments → precision/adaptive wavefront control → nanophotonic elements → large/distributed aperture systems and new evidence-led sensing concepts. Examples of real reference points include [NASA Webb wavefront control](https://science.nasa.gov/mission/webb/wavefront-sensing-and-control/), [NIST nanophotonic light-field demonstration](https://www.nist.gov/publications/trilobite-inspired-neural-nanophotonic-light-field-camera-extreme-depth-field) and [NASA formation-flying concept studies](https://ntrs.nasa.gov/citations/20040171677). Their presence in this roadmap is not a claim that autonomous future probe systems are already real or available in the game.
+
+Use the same progression pattern for energy storage/generation, computation, locomotion/propulsion, manipulators, materials processing, fabrication, structure, thermal management, scientific instruments, repair, and successor bodies. Different families and roles can advance at different rates; earlier designs remain useful and specializations need not converge into one prescribed "best" machine.
+
 ## 8. The game remains structurally recognizable across enormous progression
 
 Generation 1 and Generation 1,000 should still share the same fundamental gameplay identity.

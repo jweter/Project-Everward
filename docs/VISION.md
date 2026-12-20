@@ -44,6 +44,16 @@ ANOTHER HORIZON
 
 Progression has no arbitrary hard cap. Extraordinary power is allowed, but it must be earned through escalating engineering, material, energy, thermal, scientific, computational, and infrastructure requirements.
 
+### The joy of becoming your next better self — owner direction, 2026-12-20
+
+The core reward is **evolving into a better version of yourself**. The player begins with a simple, attainable repair or first working component, experiences its real benefit, discovers the next limitation, and chooses what to become. The same fantasy extends from the first repaired eye to machine civilizations engineering at the edge of knowledge.
+
+Each technology family must permit continuing improvement: primitive working designs; increasingly efficient, precise and capable established engineering; experimental technologies; then scientifically motivated inventions beyond current human engineering. **There is no arbitrary final upgrade or technology tier.** The limits of today's technology are starting points for discovery, not gameplay ceilings. A physical limit within one architecture is an invitation to investigate alternatives, not permission to ignore scientific constraints.
+
+Recipes begin simple and grow in sophistication as the machine earns better materials, instruments, manufacturing precision, computation, infrastructure and knowledge. Not every later design needs more raw material or manual clicks: better manufacturing, recycling, standardization and automation should make some things easier while creating new engineering challenges. Upgrades must unlock real capability, not just a larger number. The player can improve a current body, build a specialized descendant, or redesign and evolve into a fundamentally different body.
+
+Fix_It's advice should connect the probe's need to a meaningful goal, an explicit evidence or material requirement, the next available action, and a measurable result. Discovery must be fun, readable and player-directed, not an opaque recipe grind. See the [evolution doctrine](GENERATION_ORIGIN_AND_EVOLUTION.md#technology-and-recipe-evolution--owner-decision-2026-12-20) and [roadmap](ROADMAP.md#technology-evolution--cross-phase-owner-direction-2026-12-20).
+
 ## The experience we are building
 
 Everward should support both analytical play and awe. A player may spend one session optimizing mining throughput and another hiding the HUD to watch an orbital sunrise over a ringed planet.
