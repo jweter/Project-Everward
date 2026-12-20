@@ -2,6 +2,7 @@ extends SceneTree
 const Scene = preload("res://earned_eye/awakening.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
+const PurposeChecks = preload("res://earned_eye/purpose_guidance_checks.gd")
 const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
 var eye: Node
@@ -625,7 +626,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():
