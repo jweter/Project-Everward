@@ -2,6 +2,7 @@ extends CanvasLayer
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Readiness = preload("res://earned_eye/research_readiness.gd")
 const Unlock = preload("res://earned_eye/unlock_notices.gd")
+const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
@@ -35,6 +36,8 @@ var question_picker: ItemList
 var research_info: Label
 ## Every setup requirement for the selected question at once; rows only navigate.
 var readiness_box: VBoxContainer
+## D11: what the selected step uses up, shown before it is run.
+var research_consumption: Label
 var readiness_rows: Array[Dictionary] = []
 var research_power_row: HFlowContainer
 var research_circuit_buttons: Dictionary = {}
@@ -322,6 +325,11 @@ func mount(eye: Node) -> void:
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_right.add_child(research_info)
+	research_consumption = Label.new()
+	research_consumption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	research_consumption.add_theme_color_override("font_color", Color("ffb347"))
+	research_consumption.hide()
+	research_right.add_child(research_consumption)
 	readiness_box = VBoxContainer.new()
 	research_right.add_child(readiness_box)
 	# Keep prerequisites beside the selected experiment, not in another tab.
@@ -1521,10 +1529,6 @@ func pick_question(index: int) -> void:
 	research_info.text = ("DEVELOPER RESEARCH BENCH — synthetic samples, placement and load; not campaign acquisition.\n\n" if host.sim.is_research_bench() else "") + "%s\n%s\n%s\n%s" % [q["question"],state,q["explanation"],feedback]
 	if Planner.PURPOSES.has(research_id):
 		research_info.text+="\nPurpose: "+Planner.PURPOSES[research_id]
-	if research_id=="install_metrology":
-		research_info.text+="\nInstallation consumes the conductor; it will not be available for a drive or collector."
-	if research_id=="qualify_tray":
-		research_info.text+="\nThis commits the refined lot to the tray rather than electrical fabrication."
 
 	var budget: String=XrfSpectrum.energy_preview(research_id,String(q["state"]),host.sim.get_stored_energy_j())
 	if not budget.is_empty():
@@ -1534,6 +1538,15 @@ func pick_question(index: int) -> void:
 		var active: bool=host.sim.has_method("get_phase_cycle") and not host.sim.get_phase_cycle().is_empty()
 		research_work_label.text=ResearchEnergy.describe(power,q,active)
 	research_run.disabled = state != "ready"
+	research_run.text = Consumption.run_label(research_id) if state != "investigated" else "Run selected experiment"
+	research_consumption.visible = false
+	if state != "investigated" and Consumption.consumes(research_id):
+		var active_title := ""
+		for item in entries:
+			if item["id"] == chosen_id:
+				active_title = String(item["title"])
+		research_consumption.text = Consumption.warning(research_id, research_lot, chosen_id, active_title)
+		research_consumption.visible = true
 	show_readiness(q)
 
 func readiness_context() -> Dictionary:
