@@ -3,6 +3,7 @@
 #include "everward/simulation/phase_research.hpp"
 #include "everward/simulation/refinement_research.hpp"
 #include "everward/simulation/tray_component.hpp"
+#include "everward/simulation/lens_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
 #include <set>
@@ -138,6 +139,8 @@ struct SpecimenProvenance {
     std::array<std::optional<FractionElectricalEvidence>,2> coupon_electrical{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
+    // Optical Lens Mk I stages on this lot's cast blank (lens_v1). Absent on older saves.
+    std::vector<TrayStage> lens_stages;
 };
 // Fictional coupon response at 1000 W/m², matched 10 ohm test load.
 // Zero response is a real negative result. No chemical identity inferred.
@@ -1262,6 +1265,18 @@ namespace detail {
                 }
                 e.set("tray_v1",std::move(stages));
             }
+            if (!r.lens_stages.empty()) {
+                JsonValue stages = JsonValue::make_array();
+                for (const auto& s : r.lens_stages) {
+                    JsonValue v = JsonValue::make_object();
+                    v.set("start_tick",detail::int64_to_json(s.start_tick));
+                    v.set("end_tick",detail::int64_to_json(s.end_tick));
+                    v.set("energy_j",JsonValue(s.energy_j));
+                    v.set("measurement",JsonValue(s.measurement));
+                    stages.push_back(std::move(v));
+                }
+                e.set("lens_v1",std::move(stages));
+            }
             if (!r.link_stages.empty()) {
                 JsonValue stages=JsonValue::make_array();
                 for (const auto& s:r.link_stages) {
@@ -1525,7 +1540,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id) || lens_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -1538,9 +1553,40 @@ namespace detail {
                     !std::isfinite(c.input_j) || std::abs(c.input_j-plan.target_j()) > 1e-6 ||
                     static_cast<double>(c.end_tick-c.start_tick)/SimulationClock::TicksPerSecond + 0.1 <
                         plan.target_j()/phase_process_power_w + plan.target_j()/phase_rejection_w ||
-                    (raw != inv.end() && raw->second != 0.0) || output == inv.end() || output->second != r.collected_mass_kg)
+                    (raw != inv.end() && raw->second != 0.0) || output == inv.end() ||
+                    output->second != lens_cast_remaining_kg(r.collected_mass_kg,
+                        e.find("lens_v1") != nullptr && e.find("lens_v1")->is_array() ? e.find("lens_v1")->as_array().size() : 0))
                     throw std::runtime_error("invalid cast provenance or inventory");
                 for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after cast start");
+                if (const auto* lens = e.find("lens_v1")) {
+                    if (!lens->is_array() || lens->as_array().empty() || lens->as_array().size() > 4 ||
+                        r.collected_mass_kg < lens_feed_kg) throw std::runtime_error("invalid lens lineage");
+                    auto previous = c.end_tick;
+                    for (const auto& entry : lens->as_array()) {
+                        const auto i = r.lens_stages.size();
+                        TrayStage s{detail::int64_from_json(entry.require("start_tick")),
+                            detail::int64_from_json(entry.require("end_tick")),entry.require("energy_j").as_double(),
+                            entry.require("measurement").as_double()};
+                        const double expected = i == 0 ? lens_transmission_v1(r.source_body_id) :
+                            i == 2 ? lens_resolution_px_v1(r.source_body_id) : 0.0;
+                        if (s.start_tick < previous || s.end_tick <= s.start_tick ||
+                            double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond + 0.02 < lens_work_j[i]/tray_work_power_w ||
+                            s.energy_j != lens_work_j[i] || s.measurement != expected ||
+                            (i > 0 && !lens_transmission_pass(r.lens_stages[0])) ||
+                            (i == 3 && !lens_qc_pass(r.lens_stages[2])))
+                            throw std::runtime_error("invalid lens stage");
+                        previous = s.end_tick;
+                        r.lens_stages.push_back(s);
+                    }
+                    const auto count = r.lens_stages.size();
+                    const auto part = inv.find(campaign_lens_lot(r.lot_id));
+                    const auto scrap = inv.find(campaign_lens_scrap_lot(r.lot_id));
+                    const double part_kg = part == inv.end() ? 0.0 : part->second;
+                    const double scrap_kg = scrap == inv.end() ? 0.0 : scrap->second;
+                    if (part_kg != (count >= 2 && count < 4 ? lens_part_kg : 0.0) ||
+                        scrap_kg != (count >= 2 ? lens_scrap_kg : 0.0))
+                        throw std::runtime_error("invalid lens inventory");
+                }
                 if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after cast start");
                 r.cast_evidence = c;
             }
@@ -1994,6 +2040,16 @@ namespace detail {
             if (r.cast_evidence && campaign_cast_lot(r.lot_id) == lot) known = true;
         if (!known) throw std::runtime_error("cast inventory without provenance");
     }
+    std::size_t installed_lenses = 0;
+    for (const auto& r : data.specimen_provenance) if (r.lens_stages.size() == 4) ++installed_lenses;
+    if (installed_lenses > 1) throw std::runtime_error("duplicate lens installation");
+    for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
+        if (!lens_reserved(lot)) continue;
+        bool known = false;
+        for (const auto& r : data.specimen_provenance)
+            if (r.lens_stages.size() >= 2 && (campaign_lens_lot(r.lot_id) == lot || campaign_lens_scrap_lot(r.lot_id) == lot)) known = true;
+        if (!known) throw std::runtime_error("orphan lens inventory");
+    }
     for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
         if (!refinement_reserved(lot)) continue;
         bool known = false;
@@ -2019,9 +2075,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -2140,6 +2196,7 @@ namespace detail {
                 throw std::runtime_error("electrochemical bias after phase processing");
             for (const auto& t:r.link_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future electrical component evidence");
             for (const auto& t:r.tray_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future tray evidence");
+            for (const auto& t:r.lens_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future lens evidence");
             if (r.refinement_evidence && r.refinement_evidence->cycle.end_tick > save.simulation_tick) throw std::runtime_error("future refinement evidence");
             if (r.cast_evidence && r.cast_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future cast evidence");
             if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");
