@@ -1,0 +1,76 @@
+extends RefCounted
+## Player-facing guidance only. A need is not a recipe or an authorization.
+const NEEDS := {
+	"optics":"See the surroundings so the probe can locate and handle specimens.",
+	"solar":"Generate more power to sustain experiments and future repairs.",
+	"battery":"Store more energy for work when generation is low.",
+	"endurance":"Keep enough energy to continue working without shutting down.",
+	"arm":"Handle physical specimens so the probe can recover materials.",
+	"propulsion":"Reach new material sources with ground mobility.",
+	"acoustics":"Investigate vibration sensing; a working sensor is not available yet."
+}
+
+static func need(project: Dictionary) -> String:
+	return String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair.")))
+
+# Unknown blockers remain native explanations, never guessed recipes.
+static func experiment_step(target: Dictionary, setup: String = "") -> String:
+	var question: String=String(target.get("question",target.get("question_id","Experiment")))
+	var path: String="Research → %s → %s"%[target.get("lot","Choose specimen"),question]
+	if target.get("state")=="ready":
+		return path+" → Run selected experiment"
+	if target.get("state")=="blocked":
+		return path+" → "+(setup if not setup.is_empty() else "Read setup requirement (red)")
+	return path+" → Review evidence (not runnable)"
+
+static func describe(advice: Dictionary, project: Dictionary, selected: bool, setup: String = "") -> String:
+	var module: String=advice.get("module","")
+	var immediate: String=advice.get("text","")
+	var lines: Array[String]=[]
+	if not project.is_empty():
+		lines.append("%s: %s — %s"%["GOAL" if selected else "SUGGESTED GOAL",project["title"],need(project)])
+	var target: Dictionary=advice.get("target",{})
+	if module=="goal_research" and not target.is_empty():
+		var purpose: String=target.get("purpose","")
+		if not purpose.is_empty():
+			lines.append("NEED: "+purpose)
+		if target.get("state")=="blocked" and not String(target.get("reason","")).is_empty():
+			lines.append("BLOCKED: "+String(target["reason"]))
+		if target.has("stage") and target.has("total"):
+			lines.append("NEXT (%d/%d): %s"%[target["stage"],target["total"],experiment_step(target,setup)])
+		else:
+			lines.append("NEXT: "+experiment_step(target,setup))
+	else:
+		var prefix: String="GOAL: "+String(project.get("title",""))+" — "
+		if not project.is_empty() and immediate.begins_with(prefix):
+			immediate=immediate.trim_prefix(prefix)
+		lines.append(immediate if project.is_empty() else "NOW: "+immediate)
+		var action: String=advice.get("control","")
+		if not action.is_empty():
+			lines.append("NEXT: "+action)
+	return "\n".join(lines)
+
+# Interpret only explicit native setup refusals and observed actionable controls.
+static func setup_control(target: Dictionary, setup: Dictionary) -> String:
+	if target.get("state")!="blocked":
+		return ""
+	var reason: String=String(target.get("reason","")).to_lower()
+	var id: String=target.get("question_id","")
+	if "thermal" in reason and "powered" in reason and setup.get("thermal_off",false):
+		return "Thermal OFF (turn on)"
+	if "optics" in reason and "powered" in reason and setup.get("optics_off",false):
+		return "Optics OFF (turn on)"
+	if id=="inspect" and "sample visibility" in reason:
+		if setup.get("can_stage",false):
+			return "Stage specimen for optical inspection"
+		if setup.get("can_remove_tool",false):
+			return "Remove tool"
+	var seat_required: bool=reason.begins_with("seat ") or reason.contains("working port tool and secured sample")
+	var tool_required: bool=reason.contains("deployed port tool") or seat_required
+	if (seat_required or reason.begins_with("release ")) and setup.get("can_release",false):
+		return "Release"
+	if tool_required and setup.get("can_fit_tool",false):
+		return "Fit tool"
+	if seat_required and setup.get("can_seat",false):
+		return "Seat / test contacts"
+	return ""
