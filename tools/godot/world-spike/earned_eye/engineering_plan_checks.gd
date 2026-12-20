@@ -58,9 +58,21 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 2 and prop["steps"][-1]["title"] == "Flight propulsion"})
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
-	results.append({"name":"powered blind probe: optical power test is next","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.FUTURE]})
+	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.FUTURE]})
 	var online := Plan.for_item(item(Planner.recommend(stocked), "optics"), stocked)
-	results.append({"name":"working optics: only the unimplemented upgrade remains","ok":states(online) == [Plan.DONE, Plan.DONE, Plan.FUTURE] and online["next"].is_empty()})
+	var ost := states(online)
+	results.append({"name":"working optics: the Lens Mk I route is listed in order on the melted lot","ok":online["total"] == 2 + Plan.LENS_ROUTE.size() + 1 and ost.slice(0, 5) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE] and online["next"].get("question_id") == "cast_blank" and online["next"].get("lot") == "lot-04" and ost[-1] == Plan.FUTURE})
+	var fitted := stocked.duplicate(true)
+	fitted["optical_lens"] = {"installed":true,"resolution_px":285.0,"baseline_px":160,"lot":"lot-04","transmission":0.53}
+	var lensed := Plan.for_item(item(Planner.recommend(fitted), "optics"), fitted)
+	results.append({"name":"installed lens: every lens step done, only the colour sensor is future","ok":lensed["done"] == lensed["total"] - 1 and lensed["next"].is_empty() and String(lensed["steps"][-1]["note"]).contains("285 px") and item(Planner.recommend(fitted), "optics")["why"].contains("285 px")})
+	var dead := GoalChecks.refined("lot-09")
+	dead["questions"].append({"id":"cast_blank","state":"investigated","explanation":"Cast blank stored."})
+	dead["questions"].append({"id":"qualify_lens","state":"investigated","explanation":"Transmitted 21% through 10 mm (lens needs 50%): not suitable for a lens."})
+	var dead_s := stocked.duplicate(true)
+	dead_s["campaign_research"] = [dead, lot]
+	var lens_plan := Plan.for_item(item(Planner.recommend(dead_s), "optics"), dead_s)
+	results.append({"name":"a blank that failed transmission is skipped for another lot","ok":lens_plan["next"].get("lot") == "lot-04"})
 	# Arm and vibration sensor never pretend an unimplemented recipe is reachable.
 	var arm := Plan.for_item(item(Planner.recommend(stocked), "arm"), stocked)
 	results.append({"name":"manipulator plan credits the recovered specimen and marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})
