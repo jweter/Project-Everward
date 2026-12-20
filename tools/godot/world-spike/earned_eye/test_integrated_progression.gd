@@ -5,6 +5,7 @@ const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
 const PurposeChecks = preload("res://earned_eye/purpose_guidance_checks.gd")
 const EnergyChecks = preload("res://earned_eye/research_energy_checks.gd")
 const VisualChecks = preload("res://earned_eye/visual_quality_checks.gd")
+const UnlockChecks = preload("res://earned_eye/unlock_notices_checks.gd")
 const ReadinessChecks = preload("res://earned_eye/research_readiness_checks.gd")
 const PlanChecks = preload("res://earned_eye/engineering_plan_checks.gd")
 const Recovery = preload("res://earned_eye/recovery_panel.gd")
@@ -13,6 +14,7 @@ var t: CanvasLayer
 var r: VBoxContainer
 var checks:=0
 var failures:=0
+var unlock_notes: Array[String]=[]
 var recharge_ticks:=0
 var recharge_clicks:=0
 var recharge_cycles:=0
@@ -289,6 +291,15 @@ func experiment(id: String,seat: bool=true) -> bool:
 				return false
 		t.show_module("Research")
 		t.refresh()
+		# D03: any unlock notice is about this lot and matches the native list.
+		if t.research_unlock.visible:
+			unlock_notes.append(t.research_unlock.text)
+			var flagged:=0
+			for q in t.research_rows:
+				if t.newly_ready_questions.has(t.research_lot+":"+String(q["id"])):
+					flagged+=1
+					check(q["state"]!="investigated" and (t.research_unlock.text.contains(String(q["question"])) or t.research_unlock.text.contains("more, marked NEW in the list")),id+" D03 unlocked step is unfinished and listed")
+			check(flagged>0 and t.research_unlock.text.begins_with("NEW ON "+t.research_lot) and t.research_unlock_go.visible,id+" D03 unlock notice names lot and offers navigation")
 		for q in t.research_rows:
 			if q["id"]==id:
 				return check(q["state"]=="investigated",id+" evidence recorded: "+str(q))
@@ -636,7 +647,7 @@ func run() -> void:
 	if not check(eye.sim.get_arm_state(0)["tool_attached"],"fit processing tool after optical inspection"):
 		finish()
 		return
-	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify():
+	for fixture in GoalChecks.verify()+EnergyChecks.verify()+PurposeChecks.verify()+ReadinessChecks.verify()+PlanChecks.verify()+VisualChecks.verify()+UnlockChecks.verify():
 		check(fixture["ok"],fixture["name"])
 	t.show_module("Engineering")
 	for i in t.entries.size():
@@ -667,6 +678,14 @@ func run() -> void:
 		if not experiment(id):
 			finish()
 			return
+	var named_cause:=false
+	for note in unlock_notes:
+		named_cause=named_cause or note.contains("(unlocked by your result: ")
+	check(not unlock_notes.is_empty() and named_cause,"D03 collector route showed what unlocked and why: "+str(unlock_notes.size()))
+	var before_ack: String=eye.sim.save_json()
+	if t.research_unlock_go.visible:
+		t.research_unlock_go.pressed.emit()
+		check(eye.sim.save_json()==before_ack and not t.newly_ready_questions.has(t.research_lot+":"+t.research_id),"D03 unlock shortcut only selects and acknowledges")
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
 	var installed_goal: Dictionary=t.active_goal_guidance()
