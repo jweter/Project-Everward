@@ -36,6 +36,10 @@ No arbitrary maximum level should prevent continued development. Extreme investm
 
 Progression should not collapse into scalar bonuses. New generations should increasingly gain new ways to perceive, reason about, and act on the universe.
 
+**Owner clarification (2026-12-20):** Unlimited progression applies to every individual technology family, within a probe's life as well as across generations. The first working component must have an attainable, understandable recipe. Later designs may demand more sophisticated qualification, fabrication, tolerances and infrastructure, but efficiency breakthroughs and automation can simplify production. Established modern technology is not an endpoint: scientifically motivated, testable future inventions are part of the game. No fixed final Mk, generation, or recipe list may cap a family.
+
+The progression experience is the joy of becoming one's next better self: perceive a limitation, choose a goal, discover materials or knowledge, make and test a solution, install it, experience the improvement, and discover the next opportunity. Surface the actual need, evidence, screen/control and result. Keep old designs, alternative approaches and player choice useful; no unexplained level gates, magic upgrades, invented observations or endless manual click inflation. See the [evolution doctrine](GENERATION_ORIGIN_AND_EVOLUTION.md#technology-and-recipe-evolution--owner-decision-2026-12-20).
+
 ## 4. Discovery Is Gameplay
 
 Knowledge must be acquired. Different distances and instruments expose different layers of truth. Better instruments should reveal information that inferior instruments literally cannot observe, rather than merely granting generic percentage bonuses.
