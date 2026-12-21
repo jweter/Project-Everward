@@ -161,6 +161,8 @@ func run() -> void:
 	cache_checks(eye)
 	station_checks(eye)
 	bot_checks(eye)
+	scout_checks(eye)
+	retarget_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -463,3 +465,131 @@ func bot_checks(eye: Node) -> void:
 	native["probes"][0]["worker_bots"][0]["outcrop_id"] = "nowhere"
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "a bot without its outcrop is rejected")
+
+# Mine slice 6: build the survey bot, send it, find outcrop B and test it.
+func scout_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var cache_id: String = CrashSite.CACHE["id"]
+	var bot_id: String = CrashSite.BOT["id"]
+	var scout_id: String = CrashSite.SCOUT["id"]
+	var site: Dictionary = CrashSite.SCOUT["site"]
+	check(eye.route_optical_power(true), "optics on for the survey bot")
+	panel.refresh()
+	check(sim.get_bot(scout_id).is_empty() and sim.get_outcrop(site["id"]).is_empty() and not eye.crash_site.outcrop_b_visual.visible, "outcrop B is unknown before the survey")
+	check(panel.scout_build_button.visible, "survey bot build offered at the station")
+	# Let the mining bot refill the cache, then park it.
+	eye.route_optical_power(false)
+	if not bool(sim.get_bot(bot_id)["working"]):
+		sim.set_bot_working(bot_id, true)
+	check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored_kg"]) >= 3.2, 4000.0), "the mining bot refills the cache: %.2f kg" % float(sim.get_cache(cache_id)["stored_kg"]))
+	sim.set_bot_working(bot_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 400.0), "mining bot parks")
+	recharge(eye, 40000.0)
+	panel.refresh()
+	check(not panel.scout_build_button.disabled, "survey bot can be built: " + panel.station_request_blocker("scout"))
+	var cache_before: float = float(sim.get_cache(cache_id)["stored_kg"])
+	panel.scout_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "bot", 120.0), "arm assembles the survey bot at the station: " + panel.message)
+	check(run_until(eye, func(): return not sim.get_bot(scout_id).is_empty() and panel.state != "cutting", 200.0), "survey bot assembled: " + panel.message)
+	var scout: Dictionary = sim.get_bot(scout_id)
+	check(scout["kind"] == "surveyor" and scout["state"] == "docked" and String(scout["drill_bit_lot"]).is_empty() and not bool(scout["site_found"]), "the survey bot carries no drill bit")
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_before - 3.0), "assembly used 3.0 kg of cache rock")
+	check(eye.crash_site.scout_visual.visible and not sim.get_bot(bot_id).is_empty(), "both bots exist; the survey bot is drawn")
+	panel.refresh()
+	check(panel.scout_send_button.visible and panel.scout_send_button.text == "Send survey bot" and panel.scout_status.text.contains("at its dock"), "survey controls: " + panel.scout_status.text)
+	var docked: String = eye.capture_opening_checkpoint()
+	check(not docked.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a docked survey bot")
+	# Send it. The probe rests with optics off so it can charge the bot.
+	recharge(eye, 40000.0)
+	panel.refresh()
+	panel.scout_send_button.pressed.emit()
+	check(bool(sim.get_bot(scout_id)["working"]), "survey bot sent")
+	eye.route_optical_power(false)
+	check(run_until(eye, func(): return sim.get_bot(scout_id)["state"] == "surveying", 1200.0), "it charges, drives out and surveys: " + String(sim.get_bot(scout_id)["status"]))
+	var mid: String = eye.capture_opening_checkpoint()
+	check(not mid.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint mid-survey")
+	var cache_pre: float = float(sim.get_cache(cache_id)["stored_kg"])
+	check(run_until(eye, func(): return not sim.get_outcrop(site["id"]).is_empty(), 200.0), "the survey registers outcrop B")
+	check(run_until(eye, func(): return sim.get_bot(scout_id)["state"] == "docked", 600.0) and not bool(sim.get_bot(scout_id)["working"]), "survey bot brings the core back and parks: " + String(sim.get_bot(scout_id)["status"]))
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_pre + 0.5), "the 0.5 kg core is in the cache")
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored"].get("bulk:" + site["id"], 0.0)), 0.5), "cached as outcrop B rock")
+	eye.route_optical_power(true)
+	panel.refresh()
+	check(eye.crash_site.outcrop_b_visual.visible and eye.crash_site.outcrop_b_visual.global_position.distance_to(CrashSite.point(site["native"])) < 1e-3, "outcrop B is drawn at the surveyed site")
+	check(panel.scout_send_button.disabled and panel.scout_status.text.contains("Outcrop B found"), "no second survey: " + panel.scout_status.text)
+	var found: String = eye.capture_opening_checkpoint()
+	check(not found.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint after the survey")
+	check(eye.restore_opening_checkpoint(mid) and sim.get_bot(scout_id)["state"] == "surveying", "a survey persists mid-scan")
+	check(eye.restore_opening_checkpoint(found) and not sim.get_outcrop(site["id"]).is_empty(), "outcrop B persists")
+	# Test outcrop B: choose its rock at the station.
+	panel.refresh()
+	check(panel.portion_rock_button.visible, "the station offers a choice of rock")
+	while panel.portion_rock != site["id"]:
+		panel.portion_rock_button.pressed.emit()
+	check(panel.portion_rock_button.text.contains("outcrop B"), "outcrop B rock chosen: " + panel.portion_rock_button.text)
+	recharge(eye, 5000.0)
+	panel.refresh()
+	check(panel.station_request_blocker("portion").is_empty(), "portion of B can be prepared: " + panel.station_request_blocker("portion"))
+	panel.portion_button.pressed.emit()
+	check(run_until(eye, func(): return int(sim.get_station(CrashSite.STATION["id"])["rock_portions"].get(site["id"], 0)) == 1 and panel.state != "cutting", 200.0), "a test portion of outcrop B is on the bench: " + panel.message)
+	var names: Array = []
+	for i in panel.sources().size():
+		names.append(panel.source_name(i))
+	check(names.has("Station test portion 01 (outcrop B)"), "the B portion is listed for Acquire")
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored"].get("bulk:" + site["id"], 0.0)), 0.4), "it used outcrop B cache rock")
+	var b_portion: String = eye.capture_opening_checkpoint()
+	check(not b_portion.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a B portion on the bench")
+	# Forged survey state is refused.
+	var forged: Dictionary = JSON.parse_string(found)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	for b in native["probes"][0]["worker_bots"]:
+		if b["kind"] == "surveyor":
+			b["site_m"]["x"] = float(b["site_m"]["x"]) + 1.0
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a survey site that moved is rejected")
+	native = JSON.parse_string(forged["native"])
+	for d in native["probes"][0]["world_deposits"]:
+		if d["body_id"] == site["id"]:
+			d["remaining_kg"] = float(d["remaining_kg"]) + 5.0
+	probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "outcrop B with extra rock is rejected")
+
+# Mine slice 7: send the mining bot to outcrop B and back.
+func retarget_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var bot_id: String = CrashSite.BOT["id"]
+	var b_id: String = CrashSite.SCOUT["site"]["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	check(eye.route_optical_power(true), "optics on for retargeting")
+	if bool(sim.get_bot(bot_id)["working"]):
+		sim.set_bot_working(bot_id, false)
+	run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 400.0)
+	panel.refresh()
+	check(panel.bot_target_button.visible and panel.bot_target_button.text == "Mining bot: work outcrop B", "retarget offered once B is known: " + panel.bot_target_button.text)
+	if float(sim.get_bot(bot_id)["cargo_kg"]) > 0.0:
+		check(panel.bot_target_button.disabled, "a loaded bot cannot change outcrop")
+		return
+	check(not panel.bot_target_button.disabled, "a parked empty bot can change outcrop: " + panel.bot_target_button.tooltip_text)
+	panel.bot_target_button.pressed.emit()
+	check(sim.get_bot(bot_id)["outcrop_id"] == b_id and panel.bot_status.text.contains("MINING BOT (outcrop B)"), "mining bot now works B: " + panel.bot_status.text)
+	check(panel.bot_target_button.text == "Mining bot: work outcrop A", "and can be sent back to A")
+	var retargeted: String = eye.capture_opening_checkpoint()
+	check(not retargeted.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with the bot on B")
+	var b_cached: float = float(sim.get_cache(cache_id)["stored"].get("bulk:" + b_id, 0.0))
+	var b_extracted: float = float(sim.get_outcrop(b_id)["extracted_kg"])
+	recharge(eye, 60000.0)
+	panel.refresh()
+	panel.bot_work_button.pressed.emit()
+	eye.route_optical_power(false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "drilling", 1500.0), "the bot drives to B and drills: " + String(sim.get_bot(bot_id)["status"]))
+	var pos: PackedFloat64Array = sim.get_bot(bot_id)["position"]
+	check(absf(pos[0] - 5.45) < 1e-6 and absf(pos[1] + 3.40) < 1e-6, "drilling at its B stop: %s" % pos)
+	check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored"].get("bulk:" + b_id, 0.0)) >= b_cached + 1.0 - 1e-6, 1500.0), "the bot hauls 1.0 kg of B rock to the cache: " + String(sim.get_bot(bot_id)["status"]))
+	check(is_equal_approx(float(sim.get_outcrop(b_id)["extracted_kg"]), b_extracted + 1.0), "the rock came out of outcrop B")
+	eye.route_optical_power(true)
+	panel.refresh()
+	check(panel.bot_target_button.disabled, "a working bot cannot change outcrop")
+	var working: String = eye.capture_opening_checkpoint()
+	check(not working.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint while it works B")
