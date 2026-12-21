@@ -105,3 +105,11 @@ Possible stylized form:
 This line captures both the game fantasy and the project philosophy: the probe, its descendants, its industry, its software, its hardware, and its civilization continually expand outward while evolving into something new.
 
 This wording is provisional creative/brand language only and should not be treated as legally cleared trademark language until an appropriate commercial clearance review is performed.
+
+## Scientific discovery and the evolving Materials Laboratory — owner direction (2026-12-20)
+
+Science is an embodied gameplay activity, not a resource-identification button. The machine starts with primitive visual, crush, melt and burn observations and earns increasingly capable real instruments: XRF, XRD, ICP-OES, ICP-MS, HPLC, GC-MS, FTIR, Raman, SEM-EDS, DSC, TGA, mechanical and electrical testing. Preserve actual scientific names, method-specific units, spectra, chromatograms, diffraction patterns, micrographs and curves. Every sample has persistent analytical history; every test produces an accessible report with conditions, limitations and interpretation. Fix_It explains what to test next and why a material is or is not qualified for a component. Hidden physical truth is distinct from measurement, inference and qualification.
+
+The laboratory grows into autonomous research infrastructure with sample handling, reference standards, calibration, quality control and worker drones. Instrument improvements are earned through engineering and improve real capabilities, not arbitrary rarity tiers. Historically accurate instrument principles and verified reference datasets teach the player how science evolved; beyond modern technology, plausible future instruments extend the same open-ended evolution doctrine. Label simulated data and verify sources and licenses before distribution. See the Materials Laboratory track in [ROADMAP.md](ROADMAP.md).
+
+DevLink is a separate development-only feedback and MCP capability, not an in-world Fix_It feature. It enables evidence-rich feedback, screenshots, state inspection and authorized reproducible playtesting through existing Aura/Iron God coordination. It must not expose development controls in public builds or bypass owner authorization. The player-facing experience remains a coherent scientific machine interface.
