@@ -100,6 +100,9 @@ struct OpeningStructureSaveData {
     std::map<std::string, double> stored_material_kg{};
 };
 inline constexpr double kOpeningCacheCapacityKg = 30.0;
+// Mine slice 8: kind "fabricator" (capacity 0, nothing stored), built after a
+// station. Fabricated upgrades are listed in ProbeSaveData::opening_upgrades.
+inline constexpr double kOpeningCacheWallKg = 15.0;       // "cache-wall" adds this capacity
 // Mine slice 4: kind "station", a research station built from cache rock. It
 // stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
 inline constexpr double kOpeningPortionKg = 0.10;
@@ -364,6 +367,9 @@ struct ProbeSaveData {
     std::vector<WorldDepositSaveData> world_deposits{};
     std::vector<OpeningStructureSaveData> opening_structures{};
     std::vector<WorkerBotSaveData> worker_bots{};
+    // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
+    // Additive field, written only when non-empty.
+    std::vector<std::string> opening_upgrades{};
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1206,6 +1212,11 @@ namespace detail {
         }
         object.set("opening_structures", std::move(structures));
     }
+    if (!data.opening_upgrades.empty()) {
+        JsonValue upgrades = JsonValue::make_array();
+        for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
+        object.set("opening_upgrades", std::move(upgrades));
+    }
     if (!data.worker_bots.empty()) {
         JsonValue bots = JsonValue::make_array();
         for (const auto& b : data.worker_bots) {
@@ -1531,6 +1542,16 @@ namespace detail {
             data.world_deposits.push_back(std::move(deposit));
         }
     }
+    if (const JsonValue* upgrades = value.find("opening_upgrades")) {
+        for (const auto& u : upgrades->as_array()) {
+            const auto id = u.as_string();
+            const bool ok = id == "cache-wall" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
+                throw std::runtime_error("invalid opening upgrade");
+            data.opening_upgrades.push_back(id);
+        }
+    }
+    const bool cache_wall = std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), "cache-wall") != data.opening_upgrades.end();
     if (const JsonValue* structures = value.find("opening_structures")) {
         for (const auto& entry : structures->as_array()) {
             OpeningStructureSaveData st;
@@ -1546,10 +1567,17 @@ namespace detail {
                 st.stored_material_kg[key] = amount;
                 total += amount;
             }
-            const bool cache = st.kind == "cache" && st.capacity_kg == kOpeningCacheCapacityKg;
+            const bool cache = st.kind == "cache" &&
+                st.capacity_kg == kOpeningCacheCapacityKg + (cache_wall ? kOpeningCacheWallKg : 0.0);
             const bool station = st.kind == "station" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
-            if ((!cache && !station) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
+            const bool fabricator = st.kind == "fabricator" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
+            if ((!cache && !station && !fabricator) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
                 throw std::runtime_error("invalid opening structure");
+            if (fabricator && (std::none_of(data.opening_structures.begin(), data.opening_structures.end(),
+                    [&](const auto& c){ return c.kind == "station" && c.built_tick <= st.built_tick; }) ||
+                std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
+                    [&](const auto& c){ return c.kind == "fabricator"; })))
+                throw std::runtime_error("fabricator without an earlier station");
             // A station is built from cache rock, so a cache must predate it.
             if (station && std::none_of(data.opening_structures.begin(), data.opening_structures.end(),
                     [&](const auto& c){ return c.kind == "cache" && c.built_tick <= st.built_tick; }))
@@ -2209,6 +2237,29 @@ namespace detail {
     for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>d.extracted_kg+1e-9)
         throw std::runtime_error("worker bot cargo without its outcrop");
     // A bot's bit is the whole intact mass of one hard lot, like a fitted bit.
+    // Mine slice 8: upgrades need a fabricator and a rock proven hard (a
+    // banked outcrop lot that survived the 750 N crush); a hard-faced bit is
+    // the probe's fitted bit or a miner's bit.
+    if (!data.opening_upgrades.empty()) {
+        const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
+        const bool hard=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+            const auto src=material_source_key(r.source_body_id);
+            return std::any_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}) &&
+                std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);});});
+        if (!fab || !hard) throw std::runtime_error("upgrade without a fabricator or hard rock");
+        for (const auto& u:data.opening_upgrades) {
+            if (u=="cache-wall") {
+                if (std::none_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="cache";}))
+                    throw std::runtime_error("cache wall without a cache");
+                continue;
+            }
+            const auto lot=u.substr(15);
+            const auto fitted=data.probe.material_inventory_kg.find("drill-bit:"+lot);
+            const bool on_probe=fitted!=data.probe.material_inventory_kg.end() && fitted->second>0.0;
+            const bool on_bot=std::any_of(data.worker_bots.begin(),data.worker_bots.end(),[&](const auto& b){return b.kind=="miner" && b.drill_bit_lot==lot;});
+            if (!on_probe && !on_bot) throw std::runtime_error("hard-faced bit that is not fitted");
+        }
+    }
     for (const auto& b:data.worker_bots) {
         if (b.kind=="surveyor") continue;  // carries no bit
         const auto r=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),

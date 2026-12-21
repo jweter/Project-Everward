@@ -163,6 +163,7 @@ func run() -> void:
 	bot_checks(eye)
 	scout_checks(eye)
 	retarget_checks(eye)
+	fab_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -593,3 +594,106 @@ func retarget_checks(eye: Node) -> void:
 	check(panel.bot_target_button.disabled, "a working bot cannot change outcrop")
 	var working: String = eye.capture_opening_checkpoint()
 	check(not working.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint while it works B")
+
+# Mine slice 8: build the fabricator, prove outcrop B hard, raise the cache
+# wall and hard-face the mining bot's drill bit.
+func fab_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var bot_id: String = CrashSite.BOT["id"]
+	var b_id: String = CrashSite.SCOUT["site"]["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	var fab_id: String = CrashSite.FAB["id"]
+	var b_lot: String = b_id + "-portion-01"
+	check(eye.route_optical_power(true), "optics on for the fabricator")
+	panel.refresh()
+	check(not bool(sim.get_fabricator(fab_id)["exists"]) and panel.fab_build_button.visible and not eye.crash_site.fab_visual.visible, "fabricator offered once the station exists")
+	# The mining bot gathers rock (B if it was retargeted) until the cache can
+	# pay for the fabricator and both recipes.
+	if sim.get_bot(bot_id)["state"] == "docked" and float(sim.get_bot(bot_id)["cargo_kg"]) <= 0.0 and sim.get_bot(bot_id)["outcrop_id"] != b_id:
+		panel.bot_target_button.pressed.emit()
+	check(sim.get_bot(bot_id)["outcrop_id"] == b_id or bool(sim.get_bot(bot_id)["working"]), "the miner works outcrop B")
+	sim.set_bot_working(bot_id, true)
+	eye.route_optical_power(false)
+	check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored"].get("bulk:" + b_id, 0.0)) >= 3.6 and float(sim.get_cache(cache_id)["stored_kg"]) >= 9.8, 20000.0), "the miner fills the cache: %.2f kg" % float(sim.get_cache(cache_id)["stored_kg"]))
+	sim.set_bot_working(bot_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 600.0), "mining bot parks")
+	recharge(eye, 20000.0)
+	# Bank the outcrop B test portion from the bench.
+	for i in panel.sources().size():
+		if panel.sources()[i]["id"] == b_id + ":portion-01":
+			panel.selected = i
+	panel.refresh()
+	panel.action.pressed.emit()
+	check(run_until(eye, func(): return panel.state in ["complete", "blocked"], 300.0) and panel.state == "complete", "bank the outcrop B portion: " + panel.message)
+	# Build the fabricator.
+	recharge(eye, 12000.0)
+	panel.refresh()
+	check(not panel.fab_build_button.disabled, "fabricator can be built: " + panel.fab_request_blocker("fabricator", ""))
+	var cache_before: float = float(sim.get_cache(cache_id)["stored_kg"])
+	panel.fab_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "fabricator", 120.0), "arm builds the fabricator at its site: " + panel.message)
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["exists"]) and panel.state != "cutting", 300.0), "fabricator built: " + panel.message)
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_before - 6.0), "it used 6.0 kg of cache rock")
+	check(eye.crash_site.fab_visual.visible and eye.crash_site.fab_visual.get_node("FabBase").global_position.distance_to(CrashSite.point(CrashSite.FAB["native"])) < 0.3, "the fabricator is drawn at its site")
+	panel.refresh()
+	check(panel.fab_wall_button.visible and panel.fab_wall_button.disabled and panel.fab_wall_button.tooltip_text.contains("Prove a rock hard"), "recipes wait for hard proof: " + panel.fab_wall_button.tooltip_text)
+	check(panel.fab_status.text.contains("none yet"), "status explains the proof: " + panel.fab_status.text)
+	# Prove B hard: no fracture at 750 N.
+	if bool(sim.get_arm_state(0).get("tool_attached", false)):
+		check(sim.detach_tool(0), "fixture work needs the bare gripper")
+	eye.step(0.2)
+	check(sim.stage_campaign_optics(b_lot) and sim.run_research_question(b_lot, "inspect")["accepted"], "inspect the outcrop B lot")
+	check(sim.attach_tool(0) and sim.seat_campaign_crusher(b_lot) and sim.set_campaign_crusher_load(1) and sim.run_research_question(b_lot, "crush")["accepted"], "crush outcrop B at 250 N")
+	var high: Dictionary = {}
+	if sim.set_campaign_crusher_load(2):
+		high = sim.run_research_question(b_lot, "higher_load")
+	check(high.get("accepted", false) and String(high["observation"].get("outcome", "")).to_lower().contains("no"), "outcrop B does not fracture at 750 N")
+	sim.release_campaign_crusher()
+	check(bool(sim.get_fabricator(fab_id)["rock_proven_hard"][b_id]) and not bool(sim.get_fabricator(fab_id)["rock_proven_hard"][CrashSite.OUTCROP["id"]]), "B is proven hard; brittle A is not")
+	# Cache wall.
+	recharge(eye, 8000.0)
+	panel.refresh()
+	check(not panel.fab_wall_button.disabled and panel.fab_rock("cache-wall") == b_id, "cache wall offered from B rock: " + panel.fab_wall_button.tooltip_text)
+	var b_before: float = float(sim.get_cache(cache_id)["stored"].get("bulk:" + b_id, 0.0))
+	panel.fab_wall_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "fabricate", 120.0), "the arm fabricates at the bench: " + panel.message)
+	eye.step(0.5)
+	check(eye.crash_site.fab_lamp.material_override.emission.r > 0.9, "the lamp shows amber while fabricating")
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["cache_wall"]) and panel.state != "cutting", 300.0), "cache wall raised: " + panel.message)
+	check(is_equal_approx(float(sim.get_cache(cache_id)["capacity_kg"]), 45.0) and is_equal_approx(float(sim.get_cache(cache_id)["stored"].get("bulk:" + b_id, 0.0)), b_before - 2.0), "the cache holds 45 kg; 2.0 kg of B rock used")
+	check(eye.crash_site.cache_wall_visual.visible, "the wall is drawn on the cache")
+	panel.refresh()
+	check(not panel.fab_wall_button.visible and panel.cache_status.text.contains("of 45 kg"), "cache status shows the new capacity: " + panel.cache_status.text)
+	# Hard-face the parked miner's bit.
+	var bit: String = String(sim.get_bot(bot_id)["drill_bit_lot"])
+	recharge(eye, 8000.0)
+	panel.refresh()
+	check(not panel.fab_bit_button.disabled and panel.fab_status.text.contains(bit), "hard-facing offered for the miner's bit: " + panel.fab_bit_button.tooltip_text)
+	panel.fab_bit_button.pressed.emit()
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["facing_bit_hard_faced"]) and panel.state != "cutting", 400.0), "the bit is hard-faced: " + panel.message)
+	check(panel.message.contains("900 J"), "result names the new pass cost: " + panel.message)
+	var faced: String = eye.capture_opening_checkpoint()
+	check(not faced.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with the fabricator and upgrades")
+	# The hard-faced miner drills shorter, cheaper passes.
+	recharge(eye, 60000.0)
+	sim.set_bot_working(bot_id, true)
+	eye.route_optical_power(false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "drilling", 1500.0), "the miner drills with its hard-faced bit")
+	check(float(sim.get_bot(bot_id)["job_remaining_s"]) <= 36.0 + 1e-6, "a pass now takes at most 36 s: %.1f" % float(sim.get_bot(bot_id)["job_remaining_s"]))
+	eye.route_optical_power(true)
+	check(eye.restore_opening_checkpoint(faced) and bool(sim.get_fabricator(fab_id)["cache_wall"]) and bool(sim.get_fabricator(fab_id)["exists"]), "fabricator and upgrades persist")
+	# Forged upgrades are refused.
+	var forged: Dictionary = JSON.parse_string(faced)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	var structures: Array = []
+	for st in native["probes"][0]["opening_structures"]:
+		if st["kind"] != "fabricator":
+			structures.append(st)
+	native["probes"][0]["opening_structures"] = structures
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "upgrades without a fabricator are rejected")
+	native = JSON.parse_string(forged["native"])
+	native["probes"][0]["opening_upgrades"].append("hard-faced-bit:not-a-bit")
+	probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a hard-faced bit that is not fitted is rejected")

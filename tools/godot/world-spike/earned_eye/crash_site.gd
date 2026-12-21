@@ -52,7 +52,18 @@ const SCOUT := {
 	"route":[3.75,-2.20,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
 	"site":{"id":"crash-outcrop-b","native":[5.6,-3.9,-3.80],"radius":0.35},
 }
+## Mine slice 8: the fabricator, built beside the station from cache rock.
+## It turns rock proven hard (a lot that survived the 750 N crush) into
+## upgrades. The tool tip sits ~0.03 m from its sphere at ANGLES (verified in
+## specimen_native_smoke.cpp); the site is clear of every route and pickup.
+const FAB := {
+	"id":"crash-fab-a","native":[2.451,-1.324,-3.773],"radius":0.25,"angles":[75.0,40.0,60.0],
+}
 var collision_visuals: Dictionary={}
+var fab_visual: Node3D
+var fab_ram: MeshInstance3D
+var fab_lamp: MeshInstance3D
+var cache_wall_visual: Node3D
 var scout_visual: Node3D
 var scout_dish: Node3D
 var scout_load: MeshInstance3D
@@ -250,6 +261,7 @@ func build(sources: Array) -> void:
 	outcrop_visual.hide()
 	build_cache_visual()
 	build_station_visual()
+	build_fab_visual()
 	build_bot_visual()
 	build_scout_visual()
 	# Outcrop B: drawn only once native state has registered it.
@@ -318,6 +330,24 @@ func build_cache_visual() -> void:
 	cache_fill.mesh=fill
 	cache_fill.material_override=material(Color(0.42,0.36,0.29))
 	cache_visual.add_child(cache_fill)
+	# Mine slice 8: the fabricated wall, a second course of dark hard-rock
+	# blocks on the rim. Shown only once native state has the upgrade.
+	cache_wall_visual=Node3D.new()
+	cache_wall_visual.name="CacheWall"
+	cache_visual.add_child(cache_wall_visual)
+	var hard:=material(Color(0.30,0.31,0.34))
+	for i in range(12):
+		var a2:=TAU*(i+0.5)/12.0
+		var course:=MeshInstance3D.new()
+		course.name="WallBlock%d"%i
+		var brick:=BoxMesh.new()
+		brick.size=Vector3(0.15,0.09,0.08)
+		course.mesh=brick
+		course.material_override=hard
+		cache_wall_visual.add_child(course)
+		course.position=Vector3(cos(a2)*r*0.95,0.12,sin(a2)*r*0.95)
+		course.rotation=Vector3(0.0,-a2+PI*0.5,0.0)
+	cache_wall_visual.hide()
 	cache_visual.hide()
 
 func sync_cache(sim: Object, online: bool) -> void:
@@ -335,6 +365,8 @@ func sync_cache(sim: Object, online: bool) -> void:
 	cache_fill.visible=level>0.0
 	cache_fill.scale=Vector3(1.0,maxf(0.14*level,0.001),1.0)
 	cache_fill.position=Vector3(0,-0.07+0.07*level,0)
+	var fab: Dictionary=sim.get_fabricator(FAB["id"]) if sim.has_method("get_fabricator") else {}
+	cache_wall_visual.visible=bool(fab.get("cache_wall",false))
 
 # A squat rubble-walled instrument plinth with a sample bench on a post at
 # the native bench point and a small status lamp. Drawn only once the native
@@ -427,6 +459,62 @@ func sync_station(sim: Object, online: bool) -> void:
 		var color:=Color(0.95,0.65,0.20) if busy else Color(0.35,0.85,0.55)
 		glow.albedo_color=color
 		glow.emission=color
+
+# A squat press bench: a hard-rock base, two side cheeks, a crossbeam and a
+# ram that strokes while the native fabricate job runs, plus a status lamp.
+# Visual only: the native sphere is the collision.
+func build_fab_visual() -> void:
+	fab_visual=Node3D.new()
+	fab_visual.name="CrashFabA"
+	add_child(fab_visual)
+	var c: Vector3=point(FAB["native"])
+	var top: float=c.y+0.5*float(FAB["radius"])
+	var base_y: float=floor_surface_y
+	var stone:=material(Color(0.33,0.33,0.36))
+	var metal:=material(Color(0.58,0.60,0.63))
+	var dark:=material(Color(0.14,0.15,0.16))
+	box_mesh(fab_visual,"FabBase",Vector3(c.x,base_y+0.5*maxf(top-base_y,0.08),c.z),Vector3(0.40,maxf(top-base_y,0.08),0.34),stone)
+	box_mesh(fab_visual,"FabAnvil",Vector3(c.x,top+0.02,c.z),Vector3(0.20,0.04,0.16),dark)
+	for side in [-1.0,1.0]:
+		box_mesh(fab_visual,"FabCheekL" if side<0.0 else "FabCheekR",Vector3(c.x+0.15*side,top+0.13,c.z),Vector3(0.04,0.26,0.12),metal)
+	box_mesh(fab_visual,"FabBeam",Vector3(c.x,top+0.27,c.z),Vector3(0.34,0.05,0.12),metal)
+	fab_ram=box_mesh(fab_visual,"FabRam",Vector3(c.x,top+0.19,c.z),Vector3(0.10,0.10,0.10),dark)
+	fab_lamp=MeshInstance3D.new()
+	fab_lamp.name="FabLamp"
+	var bulb:=SphereMesh.new()
+	bulb.radius=0.02
+	bulb.height=0.04
+	fab_lamp.mesh=bulb
+	var glow:=StandardMaterial3D.new()
+	glow.albedo_color=Color(0.35,0.85,0.55)
+	glow.emission_enabled=true
+	glow.emission=Color(0.35,0.85,0.55)
+	glow.emission_energy_multiplier=1.5
+	fab_lamp.material_override=glow
+	fab_visual.add_child(fab_lamp)
+	fab_lamp.position=Vector3(c.x+0.15,top+0.32,c.z)
+	fab_visual.hide()
+
+func sync_fab(sim: Object, online: bool) -> void:
+	if fab_visual==null:
+		return
+	var info: Dictionary=sim.get_fabricator(FAB["id"]) if sim!=null and online and sim.has_method("get_fabricator") else {}
+	fab_visual.visible=bool(info.get("exists",false))
+	if not fab_visual.visible:
+		return
+	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
+	var busy: bool=String(job.get("kind",""))=="fabricate"
+	# The ram strokes with native time while a job runs; rests up otherwise.
+	var c: Vector3=point(FAB["native"])
+	var top: float=c.y+0.5*float(FAB["radius"])
+	var stroke: float=0.0
+	if busy:
+		stroke=0.5+0.5*sin(float(sim.get_tick())*1e-6*TAU/2.0) if sim.has_method("get_tick") else 0.5
+	fab_ram.position.y=top+0.19-0.08*stroke
+	var glow: StandardMaterial3D=fab_lamp.material_override
+	var color:=Color(0.95,0.65,0.20) if busy else Color(0.35,0.85,0.55)
+	glow.albedo_color=color
+	glow.emission=color
 
 # A low tracked chassis with a forward drill boom, an open cargo tray whose
 # load rises with the carried mass, and a status lamp. Visual only; the
@@ -685,6 +773,7 @@ func sync_scout(sim: Object, online: bool) -> void:
 func sync(sim: Object, online: bool) -> void:
 	sync_cache(sim,online)
 	sync_station(sim,online)
+	sync_fab(sim,online)
 	sync_bot(sim,online)
 	sync_scout(sim,online)
 	if outcrop_b_visual!=null:

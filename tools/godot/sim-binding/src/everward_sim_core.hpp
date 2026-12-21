@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <set>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -123,6 +124,8 @@ public:
         caches_.clear();
         stations_.clear();
         bots_.clear();
+        fabricators_.clear();
+        upgrades_.clear();
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -1074,7 +1077,8 @@ public:
     // MiningSystem contact rule as G3 mining (0 .. 0.55 m, no penetration).
     [[nodiscard]] std::optional<double> outcrop_tool_gap(const std::string& id, int arm) const {
         const auto it = deposits_.find(id);
-        if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id)) return std::nullopt;
+        if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id) && !fabricators_.contains(id))
+            return std::nullopt;
         const auto body = find_body(id);
         if (!body) return std::nullopt;
         return tool_gap_to(arm, body->center_m, body->radius_m);
@@ -1205,7 +1209,11 @@ public:
         if (contact_dot(s.velocity_mps, s.velocity_mps) > 1e-12) return "Stop the probe first";
         if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
             s.power_allocated_sensors_w < 50 || s.is_overheated) return "CPU and optics power required";
-        if (s.stored_energy_j < kDrillPassJ + 1e-9) return "1500 J of stored energy required";
+        if (s.stored_energy_j < drill_pass_j(fitted_drill_bit()) + 1e-9) {
+            char text[64];
+            std::snprintf(text, sizeof text, "%.0f J of stored energy required", drill_pass_j(fitted_drill_bit()));
+            return text;
+        }
         const double kg = std::min(kDrillPassKg, it->second.deposit.remaining_kg);
         if (s.storage_used_kg + kg > s.storage_capacity_kg + 1e-9) return "Probe storage is full";
         return {};
@@ -1214,8 +1222,9 @@ public:
     bool start_drill_pass(int arm, const std::string& id) {
         if (!drill_blocker(arm, id).empty()) return false;
         try {
-            runtime_.consume_stored_energy_j(kDrillPassJ);  // prepaid; never refunded
-            outcrop_cut_ = OutcropCut{OutcropJobKind::Drill, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, {}, kDrillPassTicks, ""};
+            const auto bit = fitted_drill_bit();
+            runtime_.consume_stored_energy_j(drill_pass_j(bit));  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Drill, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, {}, drill_pass_ticks(bit), ""};
             return true;
         } catch (const std::exception&) { return false; }
     }
@@ -1232,6 +1241,10 @@ public:
     static constexpr double kCacheTransferJ = 200.0;
     static constexpr std::int64_t kCacheTransferTicks = 15 * SimulationClock::TicksPerSecond;
     static constexpr double kCacheCapacityKg = kOpeningCacheCapacityKg;
+    // Mine slice 8: a fabricated wall of hard rock blocks raises the cache.
+    [[nodiscard]] double cache_capacity_kg() const {
+        return kCacheCapacityKg + (upgrades_.contains("cache-wall") ? kOpeningCacheWallKg : 0.0);
+    }
 
     struct CacheInfo {
         bool exists{false};
@@ -1246,7 +1259,7 @@ public:
         const auto it = caches_.find(id);
         if (it == caches_.end()) return out;
         out.exists = true;
-        out.capacity_kg = kCacheCapacityKg;
+        out.capacity_kg = cache_capacity_kg();
         out.stored = it->second.stored;
         for (const auto& [k, kg] : out.stored) out.stored_kg += kg;
         out.built_tick = it->second.built_tick;
@@ -1328,7 +1341,7 @@ public:
             if (probe_bulk_key().empty()) return "No drilled rock in probe storage";
             double stored = 0.0;
             for (const auto& [k, kg] : it->second.stored) stored += kg;
-            if (stored + 1e-9 >= kCacheCapacityKg) return "Cache is full";
+            if (stored + 1e-9 >= cache_capacity_kg()) return "Cache is full";
         } else {
             if (it->second.stored.empty()) return "Cache is empty";
             const auto& s = runtime_.snapshot();
@@ -1696,6 +1709,118 @@ public:
     }
     [[nodiscard]] bool site_found(const WorkerBotSaveData& b) const { return deposits_.contains(b.outcrop_id); }
 
+    // ---- fabricator (mine slice 8)
+    // A third structure, built beside the station from cache rock. It turns
+    // cache rock of a rock proven hard (a banked lot from that outcrop that
+    // did not fracture at 750 N) into wear parts: a hard-faced drill bit
+    // (each drill pass frees 0.8 kg instead of 0.5) and a wall of hard
+    // blocks that raises the cache to 45 kg. Provisional constants.
+    static constexpr double kFabBuildKg = 6.0;
+    static constexpr double kFabBuildJ = 5000.0;
+    static constexpr std::int64_t kFabBuildTicks = 120 * SimulationClock::TicksPerSecond;
+    static constexpr double kHardFacedPassJ = 900.0;
+    static constexpr std::int64_t kHardFacedPassTicks = 36 * SimulationClock::TicksPerSecond;
+    struct Recipe { const char* id; double rock_kg; double energy_j; std::int64_t ticks; };
+    static constexpr Recipe kRecipes[] = {
+        {"hard-faced-bit", 1.0, 2500.0, 60 * SimulationClock::TicksPerSecond},
+        {"cache-wall", 2.0, 3000.0, 90 * SimulationClock::TicksPerSecond},
+    };
+    [[nodiscard]] static const Recipe* recipe(const std::string& id) {
+        for (const auto& r : kRecipes) if (id == r.id) return &r;
+        return nullptr;
+    }
+    [[nodiscard]] bool hard_faced(const std::string& bit_lot) const {
+        return !bit_lot.empty() && upgrades_.contains("hard-faced-bit:" + bit_lot);
+    }
+    [[nodiscard]] double drill_pass_j(const std::string& bit_lot) const {
+        return hard_faced(bit_lot) ? kHardFacedPassJ : kDrillPassJ;
+    }
+    [[nodiscard]] std::int64_t drill_pass_ticks(const std::string& bit_lot) const {
+        return hard_faced(bit_lot) ? kHardFacedPassTicks : kDrillPassTicks;
+    }
+    // The bit a hard-facing job works on: the probe's fitted bit, else the
+    // bit of a parked, idle mining bot (the arm reaches it at the station).
+    [[nodiscard]] std::string facing_target_bit() const {
+        const auto bit = fitted_drill_bit();
+        if (!bit.empty()) return bit;
+        for (const auto& [id, b] : bots_)
+            if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) return b.drill_bit_lot;
+        return {};
+    }
+    [[nodiscard]] bool has_upgrade(const std::string& id) const { return upgrades_.contains(id); }
+    [[nodiscard]] const std::set<std::string>& upgrades() const { return upgrades_; }
+    [[nodiscard]] bool fabricator_exists(const std::string& id) const { return fabricators_.contains(id); }
+    [[nodiscard]] std::int64_t fabricator_built_tick(const std::string& id) const {
+        const auto it = fabricators_.find(id);
+        return it == fabricators_.end() ? -1 : it->second;
+    }
+    // A banked lot from this outcrop survived the 750 N crush.
+    [[nodiscard]] bool rock_proven_hard(const std::string& outcrop) const {
+        for (const auto& [lot, r] : specimen_receipts_) {
+            if (material_source_key(r.source_body_id) != outcrop) continue;
+            for (const auto& t : r.crush_trials)
+                if (!t.fractured && t.force_n >= campaign_crusher_force_n(2) - 1e-9) return true;
+        }
+        return false;
+    }
+    [[nodiscard]] std::string fabricator_build_blocker(int arm, const std::string& id, const Vector3d& center, double radius) const {
+        if (id.empty() || id.find(':') != std::string::npos) return "Invalid fabricator id";
+        if (fabricators_.contains(id) || find_body(id)) return "Fabricator already built";
+        if (!fabricators_.empty()) return "One fabricator at the crash site for now";
+        if (stations_.empty()) return "Build the research station first";
+        if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
+            !std::isfinite(radius) || radius < 0.15 || radius > 0.5) return "Invalid fabricator site";
+        if (cache_rock_kg() + 1e-9 < kFabBuildKg) return "6 kg of rock in the cache required";
+        for (const auto& other : runtime_.static_bodies()) {
+            const auto delta = contact_subtract(center, other.center_m);
+            if (std::sqrt(contact_dot(delta, delta)) < other.radius_m + radius + 0.05) return "Fabricator site is obstructed";
+        }
+        return tool_job_blocker(arm, center, radius, kFabBuildJ, "fabricator site");
+    }
+    bool start_fabricator_build(int arm, const std::string& id, const Vector3d& center, double radius) {
+        if (!fabricator_build_blocker(arm, id, center, radius).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kFabBuildJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::FabBuild, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, center,
+                                      kFabBuildTicks, "", radius};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+    // rock: the outcrop whose cache rock to use; it must be proven hard.
+    [[nodiscard]] std::string fabricate_blocker(int arm, const std::string& id, const std::string& what, const std::string& rock) const {
+        const auto body = find_body(id);
+        if (!fabricators_.contains(id) || !body) return "No fabricator built";
+        const auto* r = recipe(what);
+        if (!r) return "Unknown recipe";
+        if (!deposits_.contains(rock) || !is_outcrop_material(deposits_.at(rock).deposit.material_id)) return "No such rock";
+        if (!rock_proven_hard(rock)) return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
+        if (what == "hard-faced-bit") {
+            const auto bit = facing_target_bit();
+            if (bit.empty()) return "Fit a drill bit to the probe, or park the mining bot, first";
+            if (upgrades_.contains("hard-faced-bit:" + bit)) return "That drill bit is already hard-faced";
+        }
+        if (what == "cache-wall") {
+            if (caches_.empty()) return "Build the storage cache first";
+            if (upgrades_.contains("cache-wall")) return "The cache wall is already raised";
+        }
+        if (cache_rock_kg(rock) + 1e-9 < r->rock_kg) {
+            char text[96];
+            std::snprintf(text, sizeof text, "%.1f kg of %s rock in the cache required", r->rock_kg, rock.c_str());
+            return text;
+        }
+        return tool_job_blocker(arm, body->center_m, body->radius_m, r->energy_j, "fabricator");
+    }
+    bool start_fabricate(int arm, const std::string& id, const std::string& what, const std::string& rock) {
+        if (!fabricate_blocker(arm, id, what, rock).empty()) return false;
+        const auto* r = recipe(what);
+        try {
+            runtime_.consume_stored_energy_j(r->energy_j);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Fabricate, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, {},
+                                      r->ticks, what + "|" + rock};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
     // ---- mine slice 7: send the mining bot to another outcrop. Only a parked,
     // idle, empty miner can change outcrop; its dock and cache stop stay put.
     [[nodiscard]] std::string bot_target_blocker(const std::string& id, const std::string& outcrop, const Vector3d& stop) const {
@@ -1760,6 +1885,8 @@ public:
             case OutcropJobKind::StationBuild: return "station";
             case OutcropJobKind::Portion: return "portion";
             case OutcropJobKind::BotBuild: return "bot";
+            case OutcropJobKind::FabBuild: return "fabricator";
+            case OutcropJobKind::Fabricate: return "fabricate";
         }
         return {};
     }
@@ -1784,6 +1911,10 @@ public:
             "Portion preparation stopped; spent energy is not refunded and no rock was used." :
             k == OutcropJobKind::BotBuild ?
             "Bot assembly stopped; spent energy is not refunded and no rock or bit was used." :
+            k == OutcropJobKind::FabBuild ?
+            "Fabricator building stopped; spent energy is not refunded and no rock was used." :
+            k == OutcropJobKind::Fabricate ?
+            "Fabrication stopped; spent energy is not refunded and no rock was used." :
             "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
@@ -1791,7 +1922,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -1800,6 +1931,8 @@ private:
     std::map<std::string, std::int64_t> stations_;  // mine slice 4: id -> built tick
     std::map<std::string, WorkerBotSaveData> bots_;  // mine slice 5
     std::optional<WorkerBotSaveData> pending_bot_;   // route of the bot being assembled
+    std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
+    std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
     struct OutcropCut {
         OutcropJobKind kind{OutcropJobKind::Cut};
         std::string outcrop;      // outcrop id, or the lot for a Bit job
@@ -1870,10 +2003,10 @@ private:
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
             }
-            if (b.cargo_kg + kDrillPassKg <= kBotCargoKg + 1e-9 && b.battery_j >= kDrillPassJ + kBotTripReserveJ) {
-                b.battery_j -= kDrillPassJ;  // prepaid from the bot battery
+            if (b.cargo_kg + kDrillPassKg <= kBotCargoKg + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
+                b.battery_j -= drill_pass_j(b.drill_bit_lot);  // prepaid from the bot battery
                 b.state = "drilling";
-                b.job_ticks_left = kDrillPassTicks;
+                b.job_ticks_left = drill_pass_ticks(b.drill_bit_lot);
                 b.status = "Drilling the outcrop.";
                 return;
             }
@@ -1886,7 +2019,7 @@ private:
             const auto c = caches_.find(b.cache_id);
             double stored = 0.0;
             if (c != caches_.end()) for (const auto& [k, kg] : c->second.stored) stored += kg;
-            if (c == caches_.end() || stored + 1e-9 >= kCacheCapacityKg) {
+            if (c == caches_.end() || stored + 1e-9 >= cache_capacity_kg()) {
                 b.status = "Cache full; work stopped.";
                 b.working = false;
                 b.state = "to_dock";
@@ -1910,7 +2043,7 @@ private:
             if (b.working && site_found(b)) { b.working = false; b.status += " Survey complete; returning to dock."; }
             return;
         }
-        b.state = b.working && b.battery_j >= kDrillPassJ + kBotTripReserveJ + 100.0 ? "to_outcrop" : "to_dock";
+        b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 ? "to_outcrop" : "to_dock";
         if (b.state == "to_dock" && b.working) b.status = "Battery low; returning to charge.";
     }
     void advance_worker_bots() {
@@ -1943,7 +2076,7 @@ private:
                     auto c = caches_.find(b.cache_id);
                     double stored = 0.0;
                     if (c != caches_.end()) for (const auto& [k, kg] : c->second.stored) stored += kg;
-                    const double kg = c == caches_.end() ? 0.0 : std::min(b.cargo_kg, kCacheCapacityKg - stored);
+                    const double kg = c == caches_.end() ? 0.0 : std::min(b.cargo_kg, cache_capacity_kg() - stored);
                     if (kg > 1e-9) {
                         c->second.stored[bulk_key(b.outcrop_id)] += kg;
                         b.cargo_kg = std::max(0.0, b.cargo_kg - kg);
@@ -2020,6 +2153,60 @@ private:
     }
 
     void finish_station_job(const OutcropCut& c) {
+        if (c.kind == OutcropJobKind::FabBuild) {
+            if (cache_rock_kg() + 1e-9 < kFabBuildKg || find_body(c.outcrop)) {
+                last_outcrop_result_ = "Fabricator building interrupted: cache rock or site no longer available.";
+                return;
+            }
+            try {
+                runtime_.add_static_sphere_body({c.outcrop, c.pickup, c.radius, "fabricator:" + c.outcrop, 0.0});
+            } catch (const std::exception&) {
+                last_outcrop_result_ = "Fabricator building interrupted: the site is obstructed.";
+                return;
+            }
+            debit_cache_rock(kFabBuildKg);
+            fabricators_[c.outcrop] = runtime_.tick();
+            last_outcrop_result_ = "Fabricator built from 6.0 kg of cache rock.";
+            return;
+        }
+        if (c.kind == OutcropJobKind::Fabricate) {
+            const auto bar = c.detail.find('|');
+            const auto what = c.detail.substr(0, bar);
+            const auto rock = c.detail.substr(bar + 1);
+            const auto* r = recipe(what);
+            const auto bit = facing_target_bit();
+            const std::string upgrade = what == "hard-faced-bit" ? "hard-faced-bit:" + bit : what;
+            if (!r || cache_rock_kg(rock) + 1e-9 < r->rock_kg || (what == "hard-faced-bit" && bit.empty()) ||
+                upgrades_.contains(upgrade)) {
+                last_outcrop_result_ = "Fabrication interrupted: the rock or the part to upgrade is no longer available.";
+                return;
+            }
+            double kg = r->rock_kg;
+            for (auto& [cid, cache] : caches_) {
+                auto it = cache.stored.find(bulk_key(rock));
+                if (it == cache.stored.end()) continue;
+                const double take = std::min(kg, it->second);
+                it->second -= take;
+                kg -= take;
+                if (it->second <= 1e-9) cache.stored.erase(it);
+                if (kg <= 1e-12) break;
+            }
+            upgrades_.insert(upgrade);
+            // "crash-outcrop-b" reads as "outcrop B" in the result line.
+            std::string label = rock;
+            if (label.starts_with("crash-outcrop-") && label.size() == 15)
+                label = std::string("outcrop ") + static_cast<char>(std::toupper(static_cast<unsigned char>(label.back())));
+            char text[200];
+            if (what == "hard-faced-bit")
+                std::snprintf(text, sizeof text, "Drill bit %s hard-faced with %.1f kg of %s rock: a drill pass now takes %.0f J and %.0f s.",
+                              bit.c_str(), r->rock_kg, label.c_str(), kHardFacedPassJ,
+                              static_cast<double>(kHardFacedPassTicks) / SimulationClock::TicksPerSecond);
+            else
+                std::snprintf(text, sizeof text, "Cache wall raised with %.1f kg of %s rock blocks: the cache now holds %.0f kg.",
+                              r->rock_kg, label.c_str(), cache_capacity_kg());
+            last_outcrop_result_ = text;
+            return;
+        }
         if (c.kind == OutcropJobKind::BotBuild && pending_bot_ && pending_bot_->kind == "surveyor") {
             if (caches_.empty() || cache_rock_kg() + 1e-9 < kScoutBuildKg || deposits_.contains(pending_bot_->outcrop_id) ||
                 !bot_point_blocker(c.detail, pending_bot_->dock_m).empty()) {
@@ -2154,7 +2341,7 @@ private:
             const auto key = probe_bulk_key();
             double total = 0.0;
             for (const auto& [k, kg] : stored) total += kg;
-            const double kg = std::min({kCacheTransferKg, key.empty() ? 0.0 : inventory_kg(key), kCacheCapacityKg - total});
+            const double kg = std::min({kCacheTransferKg, key.empty() ? 0.0 : inventory_kg(key), cache_capacity_kg() - total});
             if (kg <= 1e-9) { last_outcrop_result_ = "Transfer interrupted: nothing to store or cache full."; return; }
             runtime_.consume_stored_material_kg(key, kg);
             stored[key] += kg;
@@ -2205,10 +2392,10 @@ private:
         }
         const auto& a = rig_.arm(c.arm);
         const bool station_job = c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::Portion ||
-            c.kind == OutcropJobKind::BotBuild;
+            c.kind == OutcropJobKind::BotBuild || c.kind == OutcropJobKind::FabBuild || c.kind == OutcropJobKind::Fabricate;
         const bool cache_job = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::Store || c.kind == OutcropJobKind::Take ||
             station_job;
-        const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild ?
+        const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::FabBuild ?
             tool_gap_to(c.arm == ManipulatorArmId::Starboard ? 1 : 0, c.pickup, c.radius) :
             outcrop_tool_gap(c.outcrop, c.arm == ManipulatorArmId::Starboard ? 1 : 0);
         const bool steady = a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -2227,8 +2414,11 @@ private:
                 c.kind == OutcropJobKind::StationBuild ? "Station building interrupted: " :
                 c.kind == OutcropJobKind::Portion ? "Portion preparation interrupted: " :
                 c.kind == OutcropJobKind::BotBuild ? "Bot assembly interrupted: " :
+                c.kind == OutcropJobKind::FabBuild ? "Fabricator building interrupted: " :
+                c.kind == OutcropJobKind::Fabricate ? "Fabrication interrupted: " :
                 cache_job ? "Transfer interrupted: " : "Cut interrupted: ") +
-                (!steady ? (station_job ? "the tool left the station" : cache_job ? "the tool left the cache" : "the tool left the outcrop face") :
+                (!steady ? (c.kind == OutcropJobKind::FabBuild || c.kind == OutcropJobKind::Fabricate ? "the tool left the fabricator" :
+                            station_job ? "the tool left the station" : cache_job ? "the tool left the cache" : "the tool left the outcrop face") :
                  !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
                 (c.kind == OutcropJobKind::Drill ? ". Spent energy is not refunded and this pass produced nothing." :
                  c.kind == OutcropJobKind::Build || station_job ? ". Spent energy is not refunded and no rock was used." :
@@ -3660,9 +3850,12 @@ private:
                                            d.extracted_kg, d.deposit.extraction_kg_per_cycle, d.surveyed});
         }
         for (const auto& [id, c] : caches_)  // mine slice 3
-            data.opening_structures.push_back({id, "cache", c.built_tick, kCacheCapacityKg, c.stored});
+            data.opening_structures.push_back({id, "cache", c.built_tick, cache_capacity_kg(), c.stored});
         for (const auto& [id, tick] : stations_)  // mine slice 4
             data.opening_structures.push_back({id, "station", tick, 0.0, {}});
+        for (const auto& [id, tick] : fabricators_)  // mine slice 8
+            data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
+        data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
         save.probes.push_back(data);
         return serialize_save_game(save);
@@ -3717,10 +3910,11 @@ private:
             }
             std::map<std::string, OpeningCache> new_caches;
             for (const auto& b : data.worker_bots) if (b.built_tick > loaded.simulation_tick) return false;
-            std::map<std::string, std::int64_t> new_stations;
+            std::map<std::string, std::int64_t> new_stations, new_fabricators;
             for (const auto& st : data.opening_structures) {
                 if (st.built_tick > loaded.simulation_tick) return false;
                 if (st.kind == "station") new_stations[st.body_id] = st.built_tick;
+                else if (st.kind == "fabricator") new_fabricators[st.body_id] = st.built_tick;
                 else new_caches[st.body_id] = OpeningCache{st.built_tick, st.stored_material_kg};
             }
             std::map<std::string,SpecimenProvenance> new_receipts;
@@ -3768,6 +3962,8 @@ private:
             deposits_ = std::move(new_deposits);
             caches_ = std::move(new_caches);
             stations_ = std::move(new_stations);
+            fabricators_ = std::move(new_fabricators);
+            upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
             bots_.clear();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
             pending_bot_.reset();
