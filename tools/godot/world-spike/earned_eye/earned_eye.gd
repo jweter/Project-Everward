@@ -521,25 +521,55 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			if not is_equal_approx(plinth[axis],float(CrashSite.STATION["native"][axis])):
 				return false
 		expected_bodies[CrashSite.STATION["id"]]=true
-	var portion_rock: String=CrashSite.OUTCROP["id"]
-	var portion_loose: int=0
-	for n in range(1,int(station.get("portions",0))+1 if String(station.get("source_outcrop",""))==portion_rock else 1):
-		var suffix: String="%02d"%n
-		var portion_id: String=portion_rock+":portion-"+suffix
-		var portion_lot: String=portion_rock+"-portion-"+suffix
-		expected[portion_lot]=true
-		var portion_receipt: Dictionary=receipts.get(portion_lot,{})
-		if bodies.has(portion_id):
-			portion_loose+=1
-			var portion_center: PackedFloat64Array=probe.get_body_center(portion_id)
-			if not portion_receipt.is_empty() or bodies[portion_id].get("material_id")!=portion_lot or portion_center.size()!=3 or not checkpoint_scalar_matches(bodies[portion_id].get("sample_mass_kg"),float(station["portion_kg"])):
-				return false
-			for axis in range(3):
-				if not is_equal_approx(portion_center[axis],float(CrashSite.STATION["bench"][axis])):
-					return false
-			expected_bodies[portion_id]=true
-		elif portion_receipt.get("source_body_id")!=portion_id or not is_equal_approx(float(portion_receipt.get("collected_mass_kg",-1.0)),float(station["portion_kg"])):
+	# Mine slice 6: outcrop B exists only once the survey bot found it; then
+	# it must be the authored survey site with its full rock budget, and the
+	# arm cannot reach it, so it has no cut samples.
+	var site: Dictionary=CrashSite.SCOUT["site"]
+	var outcrop_b: Dictionary=probe.get_outcrop(site["id"])
+	var scout: Dictionary=probe.get_bot(CrashSite.SCOUT["id"]) if probe.has_method("get_bot") else {}
+	if outcrop_b.is_empty():
+		if bodies.has(site["id"]):
 			return false
+	else:
+		var b_center: PackedFloat64Array=probe.get_body_center(site["id"])
+		if scout.is_empty() or b_center.size()!=3 or not bodies.has(site["id"]) or not checkpoint_scalar_matches(bodies[site["id"]].get("radius_m"),float(site["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(b_center[axis],float(site["native"][axis])):
+				return false
+		if int(outcrop_b.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_b["remaining_kg"])+float(outcrop_b["extracted_kg"]),40.0):
+			return false
+		expected_bodies[site["id"]]=true
+	if scout.is_empty():
+		if bodies.has(CrashSite.SCOUT["id"]):
+			return false
+	else:
+		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.SCOUT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.SCOUT["id"]].get("radius_m"),float(CrashSite.SCOUT["radius"])):
+			return false
+		expected_bodies[CrashSite.SCOUT["id"]]=true
+	var portion_loose: int=0
+	var portion_counts: Dictionary=station.get("rock_portions",{})
+	for key in portion_counts:
+		if not (key in [CrashSite.OUTCROP["id"],site["id"]]):
+			return false
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"]]:
+		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
+			var suffix: String="%02d"%n
+			var portion_id: String=portion_rock+":portion-"+suffix
+			var portion_lot: String=portion_rock+"-portion-"+suffix
+			expected[portion_lot]=true
+			var portion_receipt: Dictionary=receipts.get(portion_lot,{})
+			if bodies.has(portion_id):
+				portion_loose+=1
+				var portion_center: PackedFloat64Array=probe.get_body_center(portion_id)
+				if not portion_receipt.is_empty() or bodies[portion_id].get("material_id")!=portion_lot or portion_center.size()!=3 or not checkpoint_scalar_matches(bodies[portion_id].get("sample_mass_kg"),float(station["portion_kg"])):
+					return false
+				for axis in range(3):
+					if not is_equal_approx(portion_center[axis],float(CrashSite.STATION["bench"][axis])):
+						return false
+				expected_bodies[portion_id]=true
+			elif portion_receipt.get("source_body_id")!=portion_id or not is_equal_approx(float(portion_receipt.get("collected_mass_kg",-1.0)),float(station["portion_kg"])):
+				return false
 	if portion_loose>1:
 		return false
 	# Mine slice 5: a built mining bot drives its authored route (native load
