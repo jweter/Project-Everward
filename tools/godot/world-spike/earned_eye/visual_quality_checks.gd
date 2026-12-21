@@ -51,7 +51,8 @@ static func verify_ground() -> Array[Dictionary]:
 	results.append({"name":"ground scatter is seeded: same preset gives the same stones","ok":mg.placed == (again[1] as Node3D).placed})
 	var clear := true
 	for p in hg.placed:
-		if not hg.clear_of_bodies(p, 0.0):
+		# Crest grit sits on the spine itself; everything else is floor scatter.
+		if p.y < CrashGround.SPINE_TOP - 0.5 and not hg.clear_of_bodies(p, 0.0):
 			clear = false
 	for source in RecoveryPanel.SOURCES:
 		var s: Vector3 = CrashSite.point(source["position"])
@@ -76,6 +77,44 @@ static func verify_ground() -> Array[Dictionary]:
 		if top > c.y - 0.3*float(hg.rock_bodies[i]["radius"]):
 			seated = false
 	results.append({"name":"every native rock gets a rubble apron that stays below the rock's equator","ok":seated})
+	# The wreck spine never buries a native rock, the outcrop, cache or station,
+	# and its crest stays under the hull's lowest part.
+	var spine_ok: bool = hg.spine != null
+	var bodies: Array = hg.rock_bodies.duplicate()
+	for body in [CrashSite.OUTCROP, CrashSite.CACHE, CrashSite.STATION]:
+		bodies.append({"center":CrashSite.point(body["native"]),"radius":float(body["radius"])})
+	var verts: PackedVector3Array = hg.spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if spine_ok else PackedVector3Array()
+	for v in verts:
+		if v.y > CrashGround.SPINE_TOP + 0.001 and v.x < 1.05:
+			spine_ok = false
+		for body in bodies:
+			var c: Vector3 = body["center"]
+			if Vector2(v.x - c.x, v.z - c.z).length() < float(body["radius"]) + 0.15 and v.y > hg.floor_y + 0.05:
+				spine_ok = false
+				print("SPINE_BURIES ", c, " at ", v)
+	results.append({"name":"wreck spine crest stays under the hull and buries no native body","ok":spine_ok})
+	# The first eye (socket position at load) keeps a clear line of sight down
+	# to every arm-side work point on the basin floor.
+	var eye := Vector3(0.0, 0.0, -1.377)
+	var targets: Array[Vector3] = [CrashSite.point(CrashSite.OUTCROP["native"]), CrashSite.point(CrashSite.OUTCROP["pickup"]),
+		CrashSite.point(CrashSite.CACHE["native"]), CrashSite.point(CrashSite.STATION["native"]), CrashSite.point(CrashSite.STATION["bench"])]
+	var route: Array = CrashSite.BOT["route"]
+	for i in range(0, route.size(), 3):
+		targets.append(CrashSite.point([route[i], route[i + 1], route[i + 2]]))
+	var sight := verts.size() > 0
+	for t in targets:
+		for i in range(0, verts.size(), 3):
+			if Geometry3D.segment_intersects_triangle(eye, t, verts[i], verts[i + 1], verts[i + 2]) != null:
+				sight = false
+				print("SPINE_BLOCKS ", t)
+				break
+	# Control: a floor point beyond the spine must read as hidden, or the test proves nothing.
+	var control := false
+	for i in range(0, verts.size(), 3):
+		if Geometry3D.segment_intersects_triangle(eye, Vector3(2.0, hg.floor_y, -4.0), verts[i], verts[i + 1], verts[i + 2]) != null:
+			control = true
+	sight = sight and control
+	results.append({"name":"wreck spine never blocks the first eye's view of the outcrop, pickup, cache, station or bot route","ok":sight})
 	results.append({"name":"ground dressing adds no collision or physics body","ok":not has_physics(lg) and not has_physics(mg) and not has_physics(hg)})
 	for pair in [low, medium, again, high]:
 		(pair[1] as Node).free()
