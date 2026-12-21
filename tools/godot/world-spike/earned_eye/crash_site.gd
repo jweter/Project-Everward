@@ -31,7 +31,20 @@ const STATION := {
 	"id":"crash-station-a","native":[3.153,-1.294,-3.746],"radius":0.25,"angles":[65.0,30.0,60.0],
 	"bench":[3.263,-1.355,-3.332],"bench_angles":[75.0,30.0,0.0],
 }
+## Mine slice 5: the first worker bot, a small tracked miner. It is built at
+## the station (same arm pose) and drives dock -> cache stop -> outcrop stop.
+## The route clears every body by the native rule (verified in
+## specimen_native_smoke.cpp).
+const BOT := {
+	"id":"crash-bot-01","radius":0.12,
+	"route":[2.86,-2.93,-3.65, 2.80,-2.53,-3.65, 1.70,-2.49,-3.65],
+}
 var collision_visuals: Dictionary={}
+var bot_visual: Node3D
+var bot_drill: Node3D
+var bot_load: MeshInstance3D
+var bot_lamp: MeshInstance3D
+var bot_heading: float=0.0
 var station_visual: Node3D
 var station_lamp: MeshInstance3D
 var cache_visual: Node3D
@@ -216,6 +229,7 @@ func build(sources: Array) -> void:
 	outcrop_visual.hide()
 	build_cache_visual()
 	build_station_visual()
+	build_bot_visual()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -379,9 +393,110 @@ func sync_station(sim: Object, online: bool) -> void:
 		glow.albedo_color=color
 		glow.emission=color
 
+# A low tracked chassis with a forward drill boom, an open cargo tray whose
+# load rises with the carried mass, and a status lamp. Visual only; the
+# native sphere is the collision and the native route is the motion.
+func build_bot_visual() -> void:
+	bot_visual=Node3D.new()
+	bot_visual.name="CrashBot01"
+	add_child(bot_visual)
+	var hull:=material(Color(0.58,0.55,0.48))
+	var track:=material(Color(0.14,0.14,0.15))
+	var metal:=material(Color(0.66,0.68,0.70))
+	var body:=MeshInstance3D.new()
+	body.name="BotChassis"
+	var box:=BoxMesh.new()
+	box.size=Vector3(0.16,0.07,0.22)
+	body.mesh=box
+	body.material_override=hull
+	bot_visual.add_child(body)
+	body.position=Vector3(0,0.075,0)
+	for side in [-1.0,1.0]:
+		var t:=MeshInstance3D.new()
+		t.name="BotTrack%s"%("L" if side<0 else "R")
+		var tb:=BoxMesh.new()
+		tb.size=Vector3(0.045,0.06,0.25)
+		t.mesh=tb
+		t.material_override=track
+		bot_visual.add_child(t)
+		t.position=Vector3(side*0.10,0.03,0)
+	var tray:=MeshInstance3D.new()
+	tray.name="BotTray"
+	var tr:=BoxMesh.new()
+	tr.size=Vector3(0.13,0.03,0.10)
+	tray.mesh=tr
+	tray.material_override=track
+	bot_visual.add_child(tray)
+	tray.position=Vector3(0,0.125,0.04)
+	bot_load=MeshInstance3D.new()
+	bot_load.name="BotLoad"
+	var load_box:=BoxMesh.new()
+	load_box.size=Vector3(0.11,1.0,0.085)
+	bot_load.mesh=load_box
+	bot_load.material_override=material(Color(0.42,0.36,0.29))
+	bot_visual.add_child(bot_load)
+	bot_drill=Node3D.new()
+	bot_drill.name="BotDrill"
+	bot_visual.add_child(bot_drill)
+	bot_drill.position=Vector3(0,0.07,-0.13)
+	var boom:=MeshInstance3D.new()
+	boom.name="BotDrillBit"
+	var cone:=CylinderMesh.new()
+	cone.top_radius=0.028
+	cone.bottom_radius=0.004
+	cone.height=0.12
+	boom.mesh=cone
+	boom.material_override=metal
+	bot_drill.add_child(boom)
+	boom.rotation=Vector3(-PI*0.5,0,0)
+	boom.position=Vector3(0,0,-0.05)
+	bot_lamp=MeshInstance3D.new()
+	bot_lamp.name="BotLamp"
+	var bulb:=SphereMesh.new()
+	bulb.radius=0.015
+	bulb.height=0.03
+	bot_lamp.mesh=bulb
+	var glow:=StandardMaterial3D.new()
+	glow.emission_enabled=true
+	bot_lamp.material_override=glow
+	bot_visual.add_child(bot_lamp)
+	bot_lamp.position=Vector3(0.05,0.13,-0.07)
+	bot_visual.hide()
+
+func sync_bot(sim: Object, online: bool) -> void:
+	if bot_visual==null:
+		return
+	var info: Dictionary=sim.get_bot(BOT["id"]) if sim!=null and online and sim.has_method("get_bot") else {}
+	bot_visual.visible=not info.is_empty()
+	if not bot_visual.visible:
+		return
+	var p: PackedFloat64Array=info["position"]
+	var at:=Vector3(p[1],floor_surface_y,-p[0])
+	var moved:=at-bot_visual.global_position
+	moved.y=0.0
+	var state:=String(info.get("state",""))
+	# Face the rock while drilling and the bin while unloading; else face travel.
+	var face: Vector3=point(OUTCROP["native"])-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
+	face.y=0.0
+	if face.length()>1e-4:
+		bot_heading=atan2(-face.x,-face.z)
+	bot_visual.global_position=at
+	bot_visual.rotation=Vector3(0,bot_heading,0)
+	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",1.0)),0.001),0.0,1.0)
+	bot_load.visible=level>0.0
+	bot_load.scale=Vector3(1,maxf(0.05*level,0.001),1)
+	bot_load.position=Vector3(0,0.14+0.025*level,0.04)
+	if state=="drilling":
+		bot_drill.rotation.z=fmod(float(sim.get_tick())*1e-6*18.0,TAU) if sim.has_method("get_tick") else bot_drill.rotation.z+0.3
+	var glow: StandardMaterial3D=bot_lamp.material_override
+	var color:=Color(0.95,0.65,0.20) if state in ["drilling","unloading"] else Color(0.35,0.85,0.55) if bool(info.get("working",false)) else Color(0.45,0.50,0.60)
+	glow.albedo_color=color
+	glow.emission=color
+
 func sync(sim: Object, online: bool) -> void:
 	sync_cache(sim,online)
 	sync_station(sim,online)
+	sync_bot(sim,online)
 	if outcrop_visual!=null:
 		var knob_center: PackedFloat64Array=sim.get_body_center(OUTCROP["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_visual.visible=knob_center.size()==3

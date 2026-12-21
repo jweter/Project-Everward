@@ -153,3 +153,22 @@ Native: `get_station`, `get_station_build_blocker`, `start_station_build`, `get_
 - `test_outcrop_mining.gd` grew to 119 checks. The new checks drill and store 9 kg, build the station, prepare a portion, acquire it from the bench, inspect and crush it, check the visual, catalog, sound and checkpoint persistence, and reject a station without a cache and a forged portion.
 - `specimen_native_smoke.cpp` has a new `research_station=pass` block that checks the site gap, build, an interrupted preparation, the bench point, the save round trip, and forged saves.
 
+## Mine slice 5: first worker bot, the miner (Dec 21)
+
+A small tracked bot that drills the outcrop and hauls the rock to the cache on its own, so the arm stays free for Research. Recovery → **Build mining bot** needs the station, the cache and a fitted drill bit. It uses **4.0 kg of cache rock**, a prepaid **6000 J** and **120 s** at the station. The fitted bit moves into the bot.
+
+**Start/Stop mining bot.** The bot works a fixed loop (`BOT` route in `crash_site.gd`): dock → outcrop → drill → cache → unload → back. It has its own **12 kJ** battery and carries **1.0 kg**. It charges from the probe at **40 W** only while docked and working, and never takes the probe below **20 kJ**. It leaves the dock once it holds 4000 J (two drill passes, the trip and the unload). It drives at 0.05 m/s for 6 W. Each drill pass is the same 1500 J / 60 s / 0.5 kg as the arm's, prepaid from the bot's battery. Unloading costs 100 J and 15 s and fills the cache. When stopped, it finishes its current step, returns and parks.
+
+The scene draws a chassis on tracks with a cargo tray, a load that grows with cargo, a drill cone that spins only while drilling, and a lamp coloured by state. The bot faces the rock while drilling and the cache while unloading.
+
+**Save data.** New `worker_bots` field, written only when a bot exists, so older saves serialize byte-identically. Load validation:
+- Requires a cache, a station built no later than the bot, the outcrop, and a matching `bot:<id>` body (radius 0.12).
+- The bot's bit lot must have a 750 N no-fracture receipt and must not also be fitted to the arm.
+- Battery, cargo and job timers must be in range, and cargo counts in the outcrop's mass balance.
+
+Native: `get_bot`, `get_bot_build_blocker`, `start_bot_build`, `set_bot_working`. `get_outcrop_job` kinds include `bot`.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 143 checks: build the bot, charge it, drive, drill, checkpoint mid-pass, haul 1 kg into the cache, stop and park, and reject a forged battery and a forged outcrop.
+- `specimen_native_smoke.cpp` has a new `mining_bot=pass` block.
+

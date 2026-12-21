@@ -117,7 +117,11 @@ const CACHE_JOBS := ["build","store","take"]
 var station_build_button: Button
 var portion_button: Button
 var station_status: Label
-const STATION_JOBS := ["station","portion"]
+const STATION_JOBS := ["station","portion","bot"]
+## Mine slice 5: the mining bot (built at the station; works on its own).
+var bot_build_button: Button
+var bot_work_button: Button
+var bot_status: Label
 ## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
 const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
@@ -231,6 +235,16 @@ func mount(eye: Node) -> void:
 	portion_button.pressed.connect(start_station_job.bind("portion"))
 	portion_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(portion_button)
+	bot_build_button=Button.new()
+	bot_build_button.text="Build mining bot"
+	bot_build_button.pressed.connect(start_station_job.bind("bot"))
+	bot_build_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bot_build_button)
+	bot_work_button=Button.new()
+	bot_work_button.text="Start mining bot"
+	bot_work_button.pressed.connect(toggle_bot_work)
+	bot_work_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bot_work_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -254,6 +268,9 @@ func mount(eye: Node) -> void:
 	station_status=Label.new()
 	station_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(station_status)
+	bot_status=Label.new()
+	bot_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(bot_status)
 	jose_status=Label.new()
 	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(jose_status)
@@ -1142,6 +1159,17 @@ func station_request_blocker(job: String) -> String:
 				return "Needs 8.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<4001.0:
 				return "Needs 4000 J stored; recharge first."
+		"bot":
+			if info.is_empty():
+				return "Build the research station first."
+			if not bot_info().is_empty():
+				return "The mining bot is built."
+			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
+				return "Needs a drill bit fitted to the probe; the bot takes it."
+			if float(cache["stored_kg"])+1e-9<4.0:
+				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
+			if host.sim.get_stored_energy_j()<6001.0:
+				return "Needs 6000 J stored; recharge first."
 		"portion":
 			if info.is_empty():
 				return "Build the research station first."
@@ -1162,7 +1190,7 @@ func start_station_job(job: String) -> void:
 	paused=false
 	cut_job=job
 	state="cut_deploy"
-	message=("Building the research station" if job=="station" else "Preparing a test portion")+": deploy the port arm, fit the tool and move it to the station site."
+	message={"station":"Building the research station","portion":"Preparing a test portion","bot":"Assembling the mining bot"}[job]+": deploy the port arm, fit the tool and move it to the station site."
 	refresh()
 
 func begin_station_job() -> bool:
@@ -1171,7 +1199,11 @@ func begin_station_job() -> bool:
 	var b: Array=c["bench"]
 	var refusal: String
 	var ok:=false
-	if cut_job=="station":
+	if cut_job=="bot":
+		var route:=PackedFloat64Array(CrashSite.BOT["route"])
+		refusal=host.sim.get_bot_build_blocker(0,CrashSite.BOT["id"],c["id"],route)
+		ok=refusal.is_empty() and host.sim.start_bot_build(0,CrashSite.BOT["id"],c["id"],route)
+	elif cut_job=="station":
 		refusal=host.sim.get_station_build_blocker(0,c["id"],p[0],p[1],p[2],c["radius"])
 		ok=refusal.is_empty() and host.sim.start_station_build(0,c["id"],p[0],p[1],p[2],c["radius"])
 	else:
@@ -1182,7 +1214,7 @@ func begin_station_job() -> bool:
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
-	message="Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds." if cut_job=="station" else "Preparing a 0.100 kg test portion from cache rock: prepaid 300 J, 20 simulated seconds."
+	message={"station":"Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds.","portion":"Preparing a 0.100 kg test portion from cache rock: prepaid 300 J, 20 simulated seconds.","bot":"Assembling the mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, 120 simulated seconds."}[cut_job]
 	return true
 
 func refresh_station() -> void:
@@ -1209,9 +1241,45 @@ func refresh_station() -> void:
 		station_status.text+="
 %s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="station" else "Preparing",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
+# ------------------------------------------------------------------ mine slice 5: mining bot
+func bot_info() -> Dictionary:
+	return host.sim.get_bot(CrashSite.BOT["id"]) if ready_native() and host.sim.has_method("get_bot") else {}
+
+func toggle_bot_work() -> void:
+	var info:=bot_info()
+	if info.is_empty():
+		return
+	host.sim.set_bot_working(CrashSite.BOT["id"],not bool(info.get("working",false)))
+	message="Mining bot started: it charges at its dock, then drills the outcrop and hauls rock to the cache." if not bool(info.get("working",false)) else "Mining bot stopped: it returns to its dock with whatever it carries."
+	refresh()
+
+const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock"}
+
+func refresh_bot() -> void:
+	if bot_build_button==null:
+		return
+	var info:=bot_info()
+	var refusal:=station_request_blocker("bot")
+	bot_build_button.disabled=not refusal.is_empty() or state=="blocked"
+	bot_build_button.tooltip_text=refusal
+	bot_build_button.visible=info.is_empty() and not station_info().is_empty() and optical_online()
+	bot_work_button.visible=not info.is_empty() and optical_online()
+	if info.is_empty():
+		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and 120 simulated s." if bot_build_button.visible else ""
+		return
+	bot_work_button.text="Stop mining bot" if bool(info.get("working",false)) else "Start mining bot"
+	var line:="MINING BOT: %s. Battery %.1f of %.0f kJ, carrying %.2f of %.1f kg." % [BOT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_capacity_kg"])]
+	if float(info.get("job_remaining_s",0.0))>0.0:
+		line+=" %.0f s left." % float(info["job_remaining_s"])
+	if not String(info.get("status","")).is_empty():
+		line+="\n"+String(info["status"])
+	line+="\nIt charges from the probe at %.0f W while working and never takes the probe below 20 kJ." % float(info["charge_w"])
+	bot_status.text=line
+
 func refresh_outcrop() -> void:
 	refresh_cache()
 	refresh_station()
+	refresh_bot()
 	if outcrop_button==null:
 		return
 	var info: Dictionary=outcrop_info()

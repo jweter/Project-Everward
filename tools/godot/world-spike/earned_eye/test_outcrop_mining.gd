@@ -1,8 +1,8 @@
 extends SceneTree
-## Mine slices 1 to 4: cut a crash-site outcrop sample, pick it up, bank it
+## Mine slices 1 to 5: cut a crash-site outcrop sample, pick it up, bank it
 ## and persist it; grind a drill bit from a hard lot and drill the outcrop in
 ## bulk; build a storage cache; build a research station that prepares test
-## portions from cache rock. Real awakening scene, real GDExtension, real Recovery buttons.
+## portions from cache rock; build a mining bot that drills and hauls on its own. Real awakening scene, real GDExtension, real Recovery buttons.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 var checks := 0
@@ -151,6 +151,7 @@ func run() -> void:
 	drill_checks(eye, banked_checkpoint)
 	cache_checks(eye)
 	station_checks(eye)
+	bot_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
 
@@ -376,3 +377,80 @@ func station_checks(eye: Node) -> void:
 			r["collected_mass_kg"] = 0.5
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "a forged portion mass is rejected")
+
+# Mine slice 5: assemble the mining bot at the station from cache rock and the
+# probe's drill bit, let it charge, drill and haul, then stop it.
+func bot_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.OUTCROP["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	var bot_id: String = CrashSite.BOT["id"]
+	check(eye.route_optical_power(true), "optics on for the bot")
+	panel.refresh()
+	check(sim.get_bot(bot_id).is_empty() and panel.bot_build_button.visible and panel.bot_build_button.disabled and panel.station_request_blocker("bot").contains("4.0 kg"), "bot needs 4 kg of cache rock: " + panel.station_request_blocker("bot"))
+	var passes := 0
+	while float(sim.get_cache(cache_id)["stored_kg"]) + float(sim.get_outcrop(id)["bulk_stock_kg"]) < 4.5 - 1e-6 and passes < 12:
+		passes += 1
+		recharge(eye, 7000.0)
+		panel.refresh()
+		panel.drill_button.pressed.emit()
+		run_until(eye, func(): return bool(sim.get_outcrop(id).get("drilling", false)), 120.0)
+		run_until(eye, func(): return not bool(sim.get_outcrop(id).get("drilling", false)) and panel.state != "cutting", 120.0)
+	recharge(eye, 6000.0)
+	panel.refresh()
+	panel.cache_store_button.pressed.emit()
+	run_until(eye, func(): return float(sim.get_outcrop(id)["bulk_stock_kg"]) < 1e-9 and panel.state != "cutting", 400.0)
+	recharge(eye, 30000.0)
+	panel.refresh()
+	var bit: String = sim.get_fitted_drill_bit()
+	check(not bit.is_empty() and not panel.bot_build_button.disabled, "bot build offered: " + panel.station_request_blocker("bot"))
+	var cache_before: float = float(sim.get_cache(cache_id)["stored_kg"])
+	panel.bot_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "bot", 120.0), "arm assembles the bot at the station: " + panel.message)
+	check(run_until(eye, func(): return not sim.get_bot(bot_id).is_empty() and panel.state != "cutting", 200.0), "bot assembled: " + panel.message)
+	var bot: Dictionary = sim.get_bot(bot_id)
+	check(bot["state"] == "docked" and bot["drill_bit_lot"] == bit and sim.get_fitted_drill_bit() == "", "the bot took the probe's drill bit")
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_before - 4.0), "assembly used 4.0 kg of cache rock")
+	check(eye.crash_site.bot_visual.visible, "the bot is drawn at its dock")
+	panel.refresh()
+	check(panel.bot_work_button.visible and panel.bot_work_button.text == "Start mining bot" and panel.bot_status.text.contains("at its dock"), "bot controls: " + panel.bot_status.text)
+	check(panel.drill_request_blocker().contains("drill bit"), "the probe needs a new bit to drill again")
+	var docked: String = eye.capture_opening_checkpoint()
+	check(not docked.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a docked bot")
+	# Work: it charges from the probe, then drills and hauls with the arm stowed or busy.
+	var extracted_before: float = float(sim.get_outcrop(id)["extracted_kg"])
+	var cache_mid: float = float(sim.get_cache(cache_id)["stored_kg"])
+	recharge(eye, 60000.0)
+	panel.refresh()
+	panel.bot_work_button.pressed.emit()
+	check(bool(sim.get_bot(bot_id)["working"]) and panel.bot_work_button.text == "Stop mining bot", "bot started")
+	# The probe rests with optics off so its solar surplus can charge the bot.
+	eye.route_optical_power(false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "to_outcrop", 900.0), "bot charges and sets off: " + String(sim.get_bot(bot_id)["status"]))
+	check(float(sim.get_bot(bot_id)["battery_j"]) >= 3900.0 and sim.get_stored_energy_j() >= 20000.0, "charging came from the probe and kept its reserve")
+	var start_pos: PackedFloat64Array = sim.get_bot(bot_id)["position"]
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "drilling", 200.0), "bot drives to the outcrop and drills")
+	var moved: PackedFloat64Array = sim.get_bot(bot_id)["position"]
+	check(absf(moved[0] - start_pos[0]) > 0.5, "the bot moved along its route: %s -> %s" % [start_pos, moved])
+	var working: String = eye.capture_opening_checkpoint()
+	check(not working.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint while the bot drills")
+	check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored_kg"]) >= cache_mid + 1.0 - 1e-6, 900.0), "bot hauled 1.0 kg into the cache: " + String(sim.get_bot(bot_id)["status"]))
+	check(is_equal_approx(float(sim.get_outcrop(id)["extracted_kg"]), extracted_before + 1.0), "the rock came out of the outcrop")
+	eye.route_optical_power(true)
+	panel.refresh()
+	panel.bot_work_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 300.0) and not bool(sim.get_bot(bot_id)["working"]), "stopped bot parks at its dock")
+	check(eye.crash_site.bot_visual.visible and eye.crash_site.bot_visual.global_position.distance_to(CrashSite.point([2.86,-2.93,-3.65])) < 0.3, "the parked bot is drawn at its dock")
+	check(eye.restore_opening_checkpoint(working) and sim.get_bot(bot_id)["state"] == "drilling" and bool(sim.get_bot(bot_id)["working"]), "a working bot persists mid-pass")
+	# Forged bot state is refused.
+	var forged: Dictionary = JSON.parse_string(working)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	native["probes"][0]["worker_bots"][0]["battery_j"] = 50000.0
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a bot battery beyond capacity is rejected")
+	native = JSON.parse_string(forged["native"])
+	native["probes"][0]["worker_bots"][0]["cargo_kg"] = 1.0
+	native["probes"][0]["worker_bots"][0]["outcrop_id"] = "nowhere"
+	probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a bot without its outcrop is rejected")
