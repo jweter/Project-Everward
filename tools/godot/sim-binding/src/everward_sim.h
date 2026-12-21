@@ -148,6 +148,8 @@ public:
     Dictionary get_bot(const String& id) const;
     String get_bot_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route) const;
     bool start_bot_build(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route);
+    String get_bot_target_blocker(const String& id, const String& outcrop, const PackedFloat64Array& stop) const;
+    bool set_bot_target(const String& id, const String& outcrop, const PackedFloat64Array& stop);
     String get_scout_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route,
                                    const String& site_id, const PackedFloat64Array& site) const;
     bool start_scout_build(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route,

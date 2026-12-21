@@ -126,6 +126,8 @@ var portion_rock_button: Button
 var scout_build_button: Button
 var scout_send_button: Button
 var scout_status: Label
+## Mine slice 7: which outcrop the mining bot works.
+var bot_target_button: Button
 ## Mine slice 5: the mining bot (built at the station; works on its own).
 var bot_build_button: Button
 var bot_work_button: Button
@@ -258,6 +260,11 @@ func mount(eye: Node) -> void:
 	bot_work_button.pressed.connect(toggle_bot_work)
 	bot_work_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bot_work_button)
+	bot_target_button=Button.new()
+	bot_target_button.text="Mining bot: work outcrop B"
+	bot_target_button.pressed.connect(toggle_bot_target)
+	bot_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bot_target_button)
 	scout_build_button=Button.new()
 	scout_build_button.text="Build survey bot"
 	scout_build_button.pressed.connect(start_station_job.bind("scout"))
@@ -1309,11 +1316,33 @@ func toggle_bot_work() -> void:
 	message="Mining bot started: it charges at its dock, then drills the outcrop and hauls rock to the cache." if not bool(info.get("working",false)) else "Mining bot stopped: it returns to its dock with whatever it carries."
 	refresh()
 
+## The other outcrop the mining bot could work, with its stop there.
+func bot_other_target() -> Array:
+	var info:=bot_info()
+	var b_id: String=CrashSite.SCOUT["site"]["id"]
+	if info.is_empty() or host.sim.get_outcrop(b_id).is_empty():
+		return []
+	if String(info.get("outcrop_id",""))==b_id:
+		return [CrashSite.OUTCROP["id"],PackedFloat64Array(CrashSite.BOT["route"].slice(6,9))]
+	return [b_id,PackedFloat64Array(CrashSite.BOT["b_stop"])]
+
+func toggle_bot_target() -> void:
+	var other:=bot_other_target()
+	if other.is_empty():
+		return
+	var refusal: String=host.sim.get_bot_target_blocker(CrashSite.BOT["id"],other[0],other[1])
+	if refusal.is_empty() and host.sim.set_bot_target(CrashSite.BOT["id"],other[0],other[1]):
+		message="Mining bot now works %s. Start it to drill there." % rock_label(other[0]).trim_suffix(" rock")
+	else:
+		message="Mining bot target unchanged: "+refusal+"."
+	refresh()
+
 const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock"}
 
 func refresh_bot() -> void:
 	if bot_build_button==null:
 		return
+	bot_target_button.visible=false
 	var info:=bot_info()
 	var refusal:=station_request_blocker("bot")
 	bot_build_button.disabled=not refusal.is_empty() or state=="blocked"
@@ -1324,7 +1353,14 @@ func refresh_bot() -> void:
 		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and 120 simulated s." if bot_build_button.visible else ""
 		return
 	bot_work_button.text="Stop mining bot" if bool(info.get("working",false)) else "Start mining bot"
-	var line:="MINING BOT: %s. Battery %.1f of %.0f kJ, carrying %.2f of %.1f kg." % [BOT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_capacity_kg"])]
+	var other:=bot_other_target()
+	bot_target_button.visible=not other.is_empty() and optical_online()
+	if bot_target_button.visible:
+		var target_refusal: String=host.sim.get_bot_target_blocker(CrashSite.BOT["id"],other[0],other[1])
+		bot_target_button.text="Mining bot: work %s" % rock_label(other[0]).trim_suffix(" rock")
+		bot_target_button.disabled=not target_refusal.is_empty()
+		bot_target_button.tooltip_text=target_refusal
+	var line:="MINING BOT (%s): %s. Battery %.1f of %.0f kJ, carrying %.2f of %.1f kg." % [rock_label(String(info.get("outcrop_id",""))).trim_suffix(" rock"),BOT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_capacity_kg"])]
 	if float(info.get("job_remaining_s",0.0))>0.0:
 		line+=" %.0f s left." % float(info["job_remaining_s"])
 	if not String(info.get("status","")).is_empty():

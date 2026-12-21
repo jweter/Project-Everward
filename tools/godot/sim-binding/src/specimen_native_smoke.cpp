@@ -1636,7 +1636,7 @@ int main() {
         std::printf("BOT_NATIVE_PASS battery_j=%.1f cargo_kg=%.2f cache_kg=%.2f\n",parked.bot.battery_j,parked.bot.cargo_kg,site.cache_info("crash-cache-a").stored_kg);
 
         // Mine slice 6: survey bot (same route and site as crash_site.gd SCOUT).
-        const Vector3d sdock{3.45,-2.95,-3.65}, scache{3.07,-2.40,-3.65}, sstop{5.153,-3.635,-3.65}, bsite{5.6,-3.9,-3.80};
+        const Vector3d sdock{3.75,-2.20,-3.65}, scache{3.07,-2.40,-3.65}, sstop{5.153,-3.635,-3.65}, bsite{5.6,-3.9,-3.80};
         const std::string bid="crash-outcrop-b";
         // Let the miner refill the cache to cover the chassis.
         assert(site.set_bot_working("crash-bot-01",true));
@@ -1708,7 +1708,34 @@ int main() {
         forged_site=deserialize_save_game(found_save);
         for (auto& d:forged_site.probes[0].world_deposits) if (d.body_id==bid) d.remaining_kg+=10.0;
         assert(!tenth.load_json(serialize_save_game(forged_site)));
+        // Mine slice 7: send the mining bot to outcrop B (stop on B's far side
+        // from the scout's routes, verified clear here).
+        const Vector3d mstop_b{5.45,-3.40,-3.65};
+        assert(site.bot_target_blocker("crash-bot-01",bid,{5.0,-3.0,-3.65})=="Outcrop stop is not at the outcrop");
+        assert(site.bot_target_blocker("crash-bot-01","nowhere",mstop_b)=="No such outcrop");
+        {
+            const auto blk=site.bot_target_blocker("crash-bot-01",bid,mstop_b);
+            if (!blk.empty()) { std::fprintf(stderr,"TARGET BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.set_bot_target("crash-bot-01",bid,mstop_b) && site.bot_info("crash-bot-01").bot.outcrop_id==bid);
+        const auto retargeted=site.save_json();
+        SimCore eleventh;
+        assert(eleventh.load_json(retargeted) && eleventh.save_json()==retargeted);
+        const double b_ex=site.outcrop_info(bid).extracted_kg, b_cached=site.station_info("crash-station-a").rock_cache_kg.at(bid);
+        recharge(80000.0);
+        assert(site.set_bot_working("crash-bot-01",true));
+        for (int guard=0; site.station_info("crash-station-a").rock_cache_kg.at(bid)<b_cached+1.0-1e-9; ++guard) {
+            if (guard>3000) { std::fprintf(stderr,"MINER-B stuck: %s %s\n",site.bot_info("crash-bot-01").bot.state.c_str(),site.bot_info("crash-bot-01").bot.status.c_str()); std::abort(); }
+            assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
+        }
+        assert(std::abs(site.outcrop_info(bid).extracted_kg-(b_ex+1.0))<1e-9);
+        assert(site.bot_target_blocker("crash-bot-01","crash-outcrop-a",outcrop_stop)=="Stop the mining bot and let it park empty first");
+        assert(site.set_bot_working("crash-bot-01",false));
+        for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond)); }
+        // Back to A once parked (empty after any unload on the way home).
+        if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) assert(site.set_bot_target("crash-bot-01","crash-outcrop-a",outcrop_stop));
+        std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass");
 }

@@ -1696,6 +1696,33 @@ public:
     }
     [[nodiscard]] bool site_found(const WorkerBotSaveData& b) const { return deposits_.contains(b.outcrop_id); }
 
+    // ---- mine slice 7: send the mining bot to another outcrop. Only a parked,
+    // idle, empty miner can change outcrop; its dock and cache stop stay put.
+    [[nodiscard]] std::string bot_target_blocker(const std::string& id, const std::string& outcrop, const Vector3d& stop) const {
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || it->second.kind != "miner") return "No mining bot built";
+        const auto& b = it->second;
+        if (b.outcrop_id == outcrop) return "The mining bot already works that outcrop";
+        if (b.working || b.state != "docked" || b.cargo_kg > 1e-9) return "Stop the mining bot and let it park empty first";
+        const auto d = deposits_.find(outcrop);
+        const auto body = find_body(outcrop);
+        if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id) || !body) return "No such outcrop";
+        if (auto r = bot_point_blocker(id, stop); !r.empty()) return "Outcrop stop: " + r;
+        if (auto r = bot_route_blocker(id, b.cache_point_m, stop); !r.empty()) return "Cache to outcrop: " + r;
+        const auto delta = contact_subtract(stop, body->center_m);
+        const double gap = std::sqrt(contact_dot(delta, delta)) - body->radius_m - kBotRadiusM;
+        if (gap < 0.0 || gap > 0.10) return "Outcrop stop is not at the outcrop";
+        return {};
+    }
+    bool set_bot_target(const std::string& id, const std::string& outcrop, const Vector3d& stop) {
+        if (!bot_target_blocker(id, outcrop, stop).empty()) return false;
+        auto& b = bots_.at(id);
+        b.outcrop_id = outcrop;
+        b.outcrop_point_m = stop;
+        b.status = "Now assigned to " + outcrop + ".";
+        return true;
+    }
+
     // Start or stop the work cycle. Stopping abandons a drill pass (its energy
     // is spent) and sends the bot home with whatever it carries.
     bool set_bot_working(const std::string& id, bool working) {

@@ -112,6 +112,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_bot", "id"), &EverwardSim::get_bot);
     ClassDB::bind_method(D_METHOD("get_bot_build_blocker", "arm", "id", "station", "route"), &EverwardSim::get_bot_build_blocker);
     ClassDB::bind_method(D_METHOD("start_bot_build", "arm", "id", "station", "route"), &EverwardSim::start_bot_build);
+    ClassDB::bind_method(D_METHOD("get_bot_target_blocker", "id", "outcrop", "stop"), &EverwardSim::get_bot_target_blocker);
+    ClassDB::bind_method(D_METHOD("set_bot_target", "id", "outcrop", "stop"), &EverwardSim::set_bot_target);
     ClassDB::bind_method(D_METHOD("get_scout_build_blocker", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::get_scout_build_blocker);
     ClassDB::bind_method(D_METHOD("start_scout_build", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::start_scout_build);
     ClassDB::bind_method(D_METHOD("set_bot_working", "id", "working"), &EverwardSim::set_bot_working);
@@ -1193,6 +1195,13 @@ bool EverwardSim::start_scout_build(int64_t arm, const String& id, const String&
     return bot_route(route, p) && site.size() == 4 &&
            core_.start_scout_build(static_cast<int>(arm), to_std(id), to_std(station), p[0], p[1], p[2],
                                    to_std(site_id), {site[0], site[1], site[2]}, site[3]);
+}
+String EverwardSim::get_bot_target_blocker(const String& id, const String& outcrop, const PackedFloat64Array& stop) const {
+    if (stop.size() != 3) return "Invalid outcrop stop";
+    return String::utf8(core_.bot_target_blocker(to_std(id), to_std(outcrop), {stop[0], stop[1], stop[2]}).c_str());
+}
+bool EverwardSim::set_bot_target(const String& id, const String& outcrop, const PackedFloat64Array& stop) {
+    return stop.size() == 3 && core_.set_bot_target(to_std(id), to_std(outcrop), {stop[0], stop[1], stop[2]});
 }
 bool EverwardSim::set_bot_working(const String& id, bool working) { return core_.set_bot_working(to_std(id), working); }
 

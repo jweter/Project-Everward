@@ -176,7 +176,7 @@ Native: `get_bot`, `get_bot_build_blocker`, `start_bot_build`, `set_bot_working`
 
 A light tracked scout that finds new rock past the arm's reach. Recovery → **Build survey bot** needs the station and the cache, uses **3.0 kg of cache rock**, a prepaid **4000 J** and **90 s**, and needs no drill bit. It shares the mining bot's 12 kJ battery size, 40 W dock charging and 20 kJ probe floor.
 
-**Send survey bot** makes one trip on a fixed route (`SCOUT` in `crash_site.gd`): dock → cache stop → survey stop beside an unseen site on the open floor (native (5.6, -3.9, -3.80), radius 0.35, clear of the rock spine under the wreck). It leaves once it holds 3300 J. The survey costs **2000 J** from its battery and **120 s**. When it finishes, native state registers the site as outcrop `crash-outcrop-b` (40 kg), and the scout brings a **0.50 kg core** to the cache as `bulk:crash-outcrop-b`. Then it parks, and further sends report that no other site is in range. Stopping it mid-survey forfeits that energy.
+**Send survey bot** makes one trip on a fixed route (`SCOUT` in `crash_site.gd`): dock → cache stop → survey stop beside an unseen site on the open floor (dock (3.75, -2.20) since slice 7; site native (5.6, -3.9, -3.80), radius 0.35, clear of the rock spine under the wreck). It leaves once it holds 3300 J. The survey costs **2000 J** from its battery and **120 s**. When it finishes, native state registers the site as outcrop `crash-outcrop-b` (40 kg), and the scout brings a **0.50 kg core** to the cache as `bulk:crash-outcrop-b`. Then it parks, and further sends report that no other site is in range. Stopping it mid-survey forfeits that energy.
 
 Outcrop B is its own material: its property models key on `crash-outcrop-b`. It is resistive (about 98 Ω) and survives the 750 N crush (915 N threshold), so a tested B portion can be ground into a drill bit. The station gains **Portion rock**, which picks which outcrop's cache rock the next test portion uses. It shows once the cache holds more than one rock. Portions are `crash-outcrop-b:portion-NN` and are listed as "Station test portion NN (outcrop B)".
 
@@ -194,4 +194,18 @@ Native: `get_scout_build_blocker`, `start_scout_build`. `get_portion_blocker` an
 **Tests.**
 - `test_outcrop_mining.gd` grew to 177 checks. The new checks refill the cache with the miner, build and send the scout, checkpoint mid-survey, find B, bring back the core, check the drawn outcrop and that there is no second survey, prepare and list a B portion, and reject a moved site and extra B rock.
 - `specimen_native_smoke.cpp` has a new `survey_bot=pass` block.
+
+## Mine slice 7: send the mining bot to outcrop B (Dec 21)
+
+Once outcrop B is known, Recovery shows **Mining bot: work outcrop B** (or **A** to send it back). The miner can change outcrop only when it is parked, idle and empty. Its dock and cache stop stay where they are. Only the outcrop and its stop change: `BOT["b_stop"]` (5.45, -3.40, -3.65) is on B's north side, clear of the survey bot's routes. It then drills and hauls B rock (`bulk:crash-outcrop-b`) exactly as it does at A, with the same bit, energy and timing. Its status line names the outcrop it works, and it faces whichever rock it drills.
+
+The survey bot's dock moved to (3.75, -2.20, -3.65) so that the miner's route to B stays clear of it.
+
+No new save field: a retargeted miner saves its existing `outcrop_id` and `outcrop_point_m`, and cargo counts against that outcrop.
+
+Native: `get_bot_target_blocker`, `set_bot_target`.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 189 checks. The new checks retarget the parked miner, haul 1.0 kg of B rock into the cache, refuse retargeting while it works, and check a checkpoint.
+- `specimen_native_smoke.cpp` has a new `miner_retarget=pass` block.
 

@@ -38,6 +38,8 @@ const STATION := {
 const BOT := {
 	"id":"crash-bot-01","radius":0.12,
 	"route":[2.86,-2.93,-3.65, 2.80,-2.53,-3.65, 1.70,-2.49,-3.65],
+	## Mine slice 7: its stop at outcrop B (north side, clear of the scout's routes).
+	"b_stop":[5.45,-3.40,-3.65],
 }
 ## Mine slice 6: a light survey bot. It is built at the station, needs no
 ## drill bit, and makes one trip: dock -> cache stop -> survey stop beside an
@@ -47,7 +49,7 @@ const BOT := {
 ## the arm's side, clear of the rock spine under the wreck.
 const SCOUT := {
 	"id":"crash-scout-01","radius":0.12,
-	"route":[3.45,-2.95,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
+	"route":[3.75,-2.20,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
 	"site":{"id":"crash-outcrop-b","native":[5.6,-3.9,-3.80],"radius":0.35},
 }
 var collision_visuals: Dictionary={}
@@ -509,7 +511,9 @@ func sync_bot(sim: Object, online: bool) -> void:
 	moved.y=0.0
 	var state:=String(info.get("state",""))
 	# Face the rock while drilling and the bin while unloading; else face travel.
-	var face: Vector3=point(OUTCROP["native"])-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
+	var rock_center: PackedFloat64Array=sim.get_body_center(String(info.get("outcrop_id",OUTCROP["id"])))
+	var rock_at: Vector3=Vector3(rock_center[1],rock_center[2],-rock_center[0]) if rock_center.size()==3 else point(OUTCROP["native"])
+	var face: Vector3=rock_at-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
 	face.y=0.0
 	if face.length()>1e-4:
 		bot_heading=atan2(-face.x,-face.z)
