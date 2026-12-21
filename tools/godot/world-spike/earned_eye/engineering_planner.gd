@@ -74,12 +74,12 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		title = "Investigate thermal response"
 		why = "%s has no controlled heat-pulse observation. Measure before destructive processing." % lot
 		requirements = "Intact specimen, zero-load fixture, powered thermal circuit, computation and stored energy. Melting and reaction properties remain unknown."
-	elif record.has("temperature_rise_k") and not record.has("phase_melted") and questions.any(func(q): return q.get("id") == "melt" and q.get("state") in ["ready","blocked"]):
+	elif record.has("temperature_rise_k") and not record.has("phase_melted") and whole_specimen(record) and questions.any(func(q): return q.get("id") == "melt" and q.get("state") in ["ready","blocked"]):
 		question_id = "melt"
 		title = "Investigate phase transition"
 		why = "%s has thermal screening but no phase-cycle evidence. Investigate melting before destructive processing." % lot
 		requirements = "Sealed zero-load fixture, powered thermal circuit and CPU, energy and completed cooldown. No fabrication recipe."
-	elif record.get("phase_melted", false) == true and not record.has("cast_lot") and questions.any(func(q): return q.get("id") == "cast_blank" and q.get("state") in ["ready","blocked"]):
+	elif record.get("phase_melted", false) == true and not record.has("cast_lot") and whole_specimen(record) and questions.any(func(q): return q.get("id") == "cast_blank" and q.get("state") in ["ready","blocked"]):
 		question_id = "cast_blank"
 		title = "Manufacture a primitive cast blank"
 		why = "%s melted and resolidified in a completed experiment. Casting is now possible; it consumes the intact sample and prevents further intact-sample tests." % lot
@@ -180,33 +180,34 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 	var order:=["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical","install_metrology"]
 	for record in records:
 		# Native catalog display order is not manufacturing prerequisite order.
-		for id in order:
-			var q: Dictionary={}
-			for native_question in record.get("questions",[]):
-				if native_question.get("id")==id:
-					q=native_question
-					break
-			var stage: int=order.find(id)
-			if not q.get("state") in ["ready","blocked"]:
-				continue
-			if stage==4 and not record.get("phase_melted",false):
-				continue
-			if int(record.get("tray_stage_count",0))>0:
-				continue
-			# A known insulator or failed QC is not a conductor candidate.
-			if int(record.get("electrical_stage_count",0))>0 and record.get("electrical_kind")!="conductor":
-				continue
-			if int(record.get("electrical_stage_count",0))>=3 and not record.get("electrical_qc_pass",false):
-				continue
-			# Require the appropriate live input inventory, not historical mass.
-			var input_key: String="intact_mass_kg" if stage<5 else ("refined_available_kg" if stage<7 else "electrical_available_kg")
-			if not known_number(record.get(input_key)) or record[input_key]<=0.0:
-				continue
-			var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
-			if rank>best_rank:
-				best_rank=rank
-				best={"lot":record["lot"],"question_id":id,"state":q["state"],"reason":q.get("explanation","")}
-			break
+		# Resume after the furthest finished step: an optional screen the
+		# player skipped must not pin the route to an earlier step.
+		var at: Dictionary=route_position(record,order)
+		if at.is_empty():
+			continue
+		var stage: int=at["index"]
+		var q: Dictionary=at["question"]
+		var id: String=order[stage]
+		if stage==4 and not record.get("phase_melted",false):
+			continue
+		if int(record.get("tray_stage_count",0))>0:
+			continue
+		# A known insulator or failed QC is not a conductor candidate.
+		if int(record.get("electrical_stage_count",0))>0 and record.get("electrical_kind")!="conductor":
+			continue
+		if int(record.get("electrical_stage_count",0))>=3 and not record.get("electrical_qc_pass",false):
+			continue
+		# Melting and refining need the whole intact specimen.
+		if stage<5 and not whole_specimen(record):
+			continue
+		# Require the appropriate live input inventory, not historical mass.
+		var input_key: String="intact_mass_kg" if stage<5 else ("refined_available_kg" if stage<7 else "electrical_available_kg")
+		if not known_number(record.get(input_key)) or record[input_key]<=0.0:
+			continue
+		var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
+		if rank>best_rank:
+			best_rank=rank
+			best={"lot":record["lot"],"question_id":id,"state":q["state"],"reason":q.get("explanation","")}
 	if not installed.is_empty():
 		metrology["state"]="PROTOTYPE INSTALLED"
 		metrology["score"]=18
@@ -422,32 +423,57 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		if not why.is_empty():
 			rejected.append(lot+": "+why)
 			continue
-		var questions: Dictionary={}
-		for q in record.get("questions",[]):
-			questions[q["id"]]=q
-		for stage in route.size():
-			var q: Dictionary=questions.get(route[stage],{})
-			if q.is_empty():
-				break
-			if q.get("state")=="investigated":
-				continue
-			if q.get("state") not in ["ready","blocked"]:
-				break
-			var reason: String=q.get("explanation","")
-			# Native gate explicitly reports recipe/observed qualification failure;
-			# don't advise endlessly repeating the same impossible setup.
-			if reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy"):
-				rejected.append(lot+": "+reason)
-				break
-			var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
-			if rank>best_rank:
-				best_rank=rank
-				best={"lot":lot,"question_id":q["id"],"question":q["question"],"state":q["state"],"reason":reason,"purpose":PURPOSES[route[stage]],"stage":stage+1,"total":route.size()}
-			break
+		var at: Dictionary=route_position(record,route)
+		if at.is_empty():
+			continue
+		var stage: int=at["index"]
+		var q: Dictionary=at["question"]
+		if stage<=route.find("refine") and not whole_specimen(record):
+			rejected.append(lot+": "+PARTLY_USED)
+			continue
+		var reason: String=q.get("explanation","")
+		# Native gate explicitly reports recipe/observed qualification failure;
+		# don't advise endlessly repeating the same impossible setup.
+		if reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy"):
+			rejected.append(lot+": "+reason)
+			continue
+		var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
+		if rank>best_rank:
+			best_rank=rank
+			best={"lot":lot,"question_id":q["id"],"question":q["question"],"state":q["state"],"reason":reason,"purpose":PURPOSES[route[stage]],"stage":stage+1,"total":route.size()}
 	if best.is_empty():
 		return {"state":"acquire","reason":"Recover another unspent physical specimen; no current lot can advance this route.","excluded":rejected}
 	best["excluded"]=rejected
 	return best
+
+const PARTLY_USED := "the intact specimen is no longer whole (cut, used in a test cell or processed), and melting needs all of it"
+
+## Where a lot stands on an ordered route: the first unfinished step after the
+## furthest finished one. Earlier unfinished steps were optional screens the
+## native gates let the player skip. Returns {} when the route is finished, or
+## when that step is absent or not actionable (future instrument).
+static func route_position(record: Dictionary, route: Array) -> Dictionary:
+	var questions: Dictionary={}
+	for q in record.get("questions",[]):
+		questions[q.get("id")]=q
+	var start: int=0
+	for i in route.size():
+		if questions.get(route[i],{}).get("state")=="investigated":
+			start=i+1
+	if start>=route.size():
+		return {}
+	var q: Dictionary=questions.get(route[start],{})
+	if q.get("state") not in ["ready","blocked"]:
+		return {}
+	return {"index":start,"question":q}
+
+## Native melt, cast, refine and cell assembly need the whole collected
+## specimen (everward_sim_core phase_blocker). Synthetic records without the
+## collected mass are treated as whole.
+static func whole_specimen(record: Dictionary) -> bool:
+	if not known_number(record.get("collected_mass_kg")):
+		return positive_value(record.get("intact_mass_kg"))
+	return positive_value(record.get("intact_mass_kg")) and absf(float(record["intact_mass_kg"])-float(record["collected_mass_kg"]))<1e-9
 
 static func positive_value(value: Variant) -> bool:
 	return known_number(value) and float(value)>0.0

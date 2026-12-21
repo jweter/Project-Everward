@@ -4,8 +4,17 @@ const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 var checks := 0
 var failures := 0
+## Desktop playtest mode "engineeringtest" (tools/godot/playtest/run_playtest.py).
+const PlaytestEvidence = preload("res://earned_eye/playtest_evidence.gd")
+var playtest: RefCounted = PlaytestEvidence.open("engineeringtest")
+func finish_playtest(code: int) -> void:
+	if playtest != null:
+		playtest.finish(code)
+	quit(code)
 func check(ok: bool, label: String) -> void:
 	checks += 1
+	if playtest != null:
+		playtest.check(label, ok)
 	if not ok:
 		failures += 1
 		printerr("TERMINAL_FAIL " + label)
@@ -23,7 +32,7 @@ func run() -> void:
 	var t: CanvasLayer = eye.terminal
 	check(eye.ready_for_boot and t != null, "native scene and terminal mounted")
 	if not eye.ready_for_boot or t == null:
-		quit(1)
+		finish_playtest(1)
 		return
 	t.refresh()
 	check(t.menu.visible and not eye.image.visible, "usable before first eye")
@@ -166,4 +175,4 @@ func run() -> void:
 	check(eye.sim.save_json() == native_before, "module navigation does not mutate simulation")
 	eye.queue_free()
 	print("ENGINEERING_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
-	quit(0 if failures == 0 else 1)
+	finish_playtest(0 if failures == 0 else 1)

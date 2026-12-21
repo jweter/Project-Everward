@@ -33,6 +33,27 @@ const Evidence=preload("res://evidence.gd")
 var battery_evidence: RefCounted
 var battery_output:=""
 var battery_frames: Array[String]=[]
+# --planstest: the Engineering plan smoke check as a playtest-runner mode
+# (tools/godot/playtest/run_playtest.py). Same campaign; report.json lists every
+# plan audit and Go-to-step check plus whether the whole campaign passed.
+var plan_evidence: RefCounted
+var plan_output:=""
+func setup_plan_evidence() -> bool:
+	var args:=OS.get_cmdline_user_args()
+	if not "--planstest" in args:
+		return true
+	for arg in args:
+		if arg.begins_with("--out="):
+			plan_output=arg.substr(6)
+	if plan_output.is_empty() or not plan_output.is_absolute_path() or not DirAccess.dir_exists_absolute(plan_output) or not DirAccess.open(plan_output).get_files().is_empty():
+		printerr("PLANSTEST_REFUSED: fresh absolute --out directory required")
+		return false
+	plan_evidence=Evidence.new("planstest",args)
+	return true
+func plan_check(ok: bool,label: String) -> bool:
+	if plan_evidence!=null:
+		plan_evidence.check(label,ok,"Engineering plan smoke check")
+	return check(ok,label)
 
 func setup_battery_capture() -> bool:
 	# Fixed test viewport for deterministic GUI hit testing in both modes.
@@ -221,6 +242,11 @@ func finish() -> void:
 		battery_evidence.report["scenario"]="actual integrated campaign; accelerated native stepping"
 		if battery_evidence.finish(battery_output)!="PASS":
 			failures+=1
+	if plan_evidence!=null:
+		plan_evidence.precondition("native campaign scene initialized",eye!=null,"actual awakening scene")
+		plan_evidence.check("headless campaign completed with every check passing (%d checks, %d plan audits)"%[checks,plan_audits],failures==0 and plan_audits>=70,"integrated progression")
+		if plan_evidence.finish(plan_output)!="PASS":
+			failures+=1
 	print("INTEGRATED_PROGRESSION_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)
 func acquire(index: int) -> bool:
@@ -259,7 +285,45 @@ func select_lot(lot: String) -> bool:
 			t.pick_sample(i)
 			return true
 	return false
+## Headless smoke check of every Engineering plan at this point of the
+## campaign: the plan is well formed, its next step exists and is not a dead
+## end, and "Go to step" opens that step without changing the simulation.
+var plan_audits := 0
+func audit_plans(label: String) -> void:
+	t.refresh()
+	var s: Dictionary=t.snapshot()
+	var problems: Array[String]=PlanChecks.audit(s)
+	plan_audits+=1
+	plan_check(problems.is_empty(),"Engineering plans sound "+label+("" if problems.is_empty() else ": "+"; ".join(problems)))
+	var before: String=eye.sim.save_json()
+	var module: String=t.active_module
+	var lot: String=t.research_lot
+	var question: String=t.research_id
+	t.show_module("Engineering")
+	t.refresh()
+	for i in range(t.entries.size()):
+		t.inspect_index(i)
+		var nxt: Dictionary=t.current_plan["next"]
+		if nxt.is_empty():
+			continue
+		t.go_to_plan_step()
+		var ok: bool
+		if nxt.has("question_id"):
+			ok=t.active_module=="Research" and t.research_lot==nxt["lot"] and t.research_id==nxt["question_id"]
+		elif nxt.has("project"):
+			ok=t.active_module=="Engineering" and t.inspected_id==nxt["project"]
+		else:
+			ok=t.active_module==String(nxt["module"])
+		plan_check(ok,"Go to step opens "+str(t.entries[i]["id"])+" next step "+label+": "+str(nxt.get("title")))
+		t.show_module("Engineering")
+		t.refresh()
+	plan_check(eye.sim.save_json()==before,"plan navigation is read-only "+label)
+	t.research_lot=lot
+	t.research_id=question
+	t.show_module(module)
+	t.refresh()
 func experiment(id: String,seat: bool=true) -> bool:
+	audit_plans("before "+id)
 	t.show_module("Research")
 	t.refresh()
 	if seat:
@@ -335,6 +399,7 @@ func verify_lens(scene: Node) -> bool:
 		eye.step(0.25)
 		check(eye.feed.size==Vector2i(285,160),"the optical feed now renders at the lens resolution: "+str(eye.feed.size))
 		check(eye.status.text.contains("LENS MK I // 285 x 160 MONOCHROME"),"status names the lens feed")
+		audit_plans("after lens install")
 		var done_plan:=optics_plan()
 		check(done_plan["done"]==done_plan["total"]-1 and done_plan["steps"][-1]["state"]==Plan.FUTURE,"optics plan: every lens step done, only the colour sensor remains future")
 		var s: String=eye.sim.save_json()
@@ -635,7 +700,7 @@ func run() -> void:
 			printerr("PROGRESSION_FAIL recharge-only")
 		quit(0 if ok else 1)
 		return
-	if not setup_battery_capture():
+	if not setup_battery_capture() or not setup_plan_evidence():
 		quit(2)
 		return
 	if not verify_recharge_batch():
@@ -1208,6 +1273,7 @@ func battery_campaign() -> bool:
 	check(not checkpoint.is_empty() and eye.sim.load_json(checkpoint) and eye.sim.save_json()==checkpoint,"combined battery state roundtrip")
 	lab.refresh()
 	check(lab.diagram_state==eye.sim.get_test_cells()[0] and lab.diagram_package.text.contains("Module INSTALLED"),"receipt diagram restored after reload")
+	audit_plans("after battery install")
 	milestone("mobility")
 	print("CAMPAIGN_BATTERY_PASS capacity_added_j=",cell["module_capacity_j"]," module_mass_kg=",cell["module_mass_kg"]," reserve_j=",eye.sim.get_stored_energy_j()," tick=",eye.sim.get_tick())
 	return failures==0

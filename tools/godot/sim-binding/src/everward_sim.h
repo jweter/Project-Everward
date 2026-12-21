@@ -138,6 +138,17 @@ public:
     bool start_cache_build(int64_t arm, const String& id, double x, double y, double z, double radius);
     String get_cache_transfer_blocker(int64_t arm, const String& id, bool to_cache) const;
     bool start_cache_transfer(int64_t arm, const String& id, bool to_cache);
+    // Mine slice 4: research station.
+    Dictionary get_station(const String& id) const;
+    String get_station_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
+    bool start_station_build(int64_t arm, const String& id, double x, double y, double z, double radius);
+    String get_portion_blocker(int64_t arm, const String& id, double x, double y, double z) const;
+    bool start_portion(int64_t arm, const String& id, double x, double y, double z);
+    // Mine slice 5: worker bot. route = dock, cache stop, outcrop stop (native xyz each).
+    Dictionary get_bot(const String& id) const;
+    String get_bot_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route) const;
+    bool start_bot_build(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route);
+    bool set_bot_working(const String& id, bool working);
     Dictionary arm_toggle_plan(int arm) const;
     void enable_fix_it(bool seed_damaged_awakening);
     Dictionary get_fix_it_status() const;
