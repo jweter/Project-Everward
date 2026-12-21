@@ -46,6 +46,36 @@ static func row_text(record: Dictionary) -> String:
 		parts.append("%.6f kg formed electrical part on hand"%float(record["electrical_available_kg"]))
 	return " | ".join(parts)
 
+## Mine slice 2: evidence categories. Each tag names the measurement behind
+## it; a lot with no qualifying measurement is "Untested". Tags are screening
+## classes for sorting, not chemistry or engineering qualification.
+const HARD_N := 750.0
+static func categories(record: Dictionary) -> Array[String]:
+	var tags: Array[String]=[]
+	var kind: String=String(record.get("electrical_kind",""))
+	if kind=="conductor":
+		tags.append("Conductor (refined QC)")
+	elif kind=="insulator":
+		tags.append("Insulator (refined QC)")
+	elif Planner.known_number(record.get("resistance_ohm")):
+		var ohm:=float(record["resistance_ohm"])
+		tags.append("Conductor candidate" if ohm<=1.0 else "Insulator candidate" if ohm>=1.0e6 else "Resistive")
+	if Planner.known_number(record.get("no_fracture_at_n")) and float(record["no_fracture_at_n"])>=HARD_N:
+		tags.append("Hard (drill-bit grade)")
+	elif Planner.known_number(record.get("fracture_at_n")):
+		tags.append("Brittle (broke at %.0f N)"%float(record["fracture_at_n"]))
+	if record.get("phase_melted") is bool:
+		tags.append("Meltable" if record["phase_melted"] else "Refractory under test")
+	if tags.is_empty():
+		tags.append("Untested")
+	return tags
+
+## Cut samples and drilled rock from one outcrop are the same material.
+static func source_rock(record: Dictionary) -> String:
+	var source: String=String(record.get("source_body_id",""))
+	var cut:=source.find(":cut-")
+	return source.substr(0,cut) if cut>=0 else source
+
 static func has_stock(record: Dictionary) -> bool:
 	for field in ["intact_mass_kg","refined_available_kg","collector_available_kg","electrical_available_kg","fragment_mass_kg","cast_mass_kg"]:
 		if Planner.positive_value(record.get(field)):
@@ -71,6 +101,7 @@ static func measurement_lines(record: Dictionary) -> Array[String]:
 	var lines: Array[String]=[]
 	if record.has("source_body_id"):
 		lines.append("Source: "+String(record["source_body_id"]))
+	lines.append("Category: "+", ".join(categories(record)))
 	lines.append("Recovered originally: %s | original stock now: %s"%[value_text(record.get("collected_mass_kg"),"g",1000.0),value_text(record.get("intact_mass_kg"),"g",1000.0)])
 	var electrical: String=value_text(record.get("resistance_ohm"),"ohm")
 	lines.append("Electrical screen: %s at %s (two-terminal contact resistance; not bulk conductivity)"%[electrical,value_text(record.get("test_voltage_v"),"V")] if electrical!="UNKNOWN" else "Electrical screen: UNKNOWN")
@@ -108,13 +139,34 @@ static func measurement_lines(record: Dictionary) -> Array[String]:
 		lines.append("No recorded stock on hand; historical observations remain. Installed parts are not inventory.")
 	return lines
 
-static func catalog_text(records: Array, filter: String="all") -> String:
+static func bulk_lines(bulk: Array, physical: Array, drill_bit: String) -> Array[String]:
+	var lines: Array[String]=[]
+	if not drill_bit.is_empty():
+		lines.append("DRILL BIT: ground from %s; that lot's mass is now the bit, not stock."%drill_bit)
+	for rock in bulk:
+		var tested: Array[String]=[]
+		var tags: Array[String]=[]
+		for record in physical:
+			if source_rock(record)==String(rock["source"]):
+				tested.append(String(record.get("lot","")))
+				for tag in categories(record):
+					if tag!="Untested" and not tags.has(tag):
+						tags.append(tag)
+		lines.append("BULK ROCK | %s | %s in storage | %s drilled | %s left in place"%[String(rock["label"]),value_text(rock.get("stock_kg"),"kg"),value_text(rock.get("drilled_kg"),"kg"),value_text(rock.get("remaining_kg"),"kg")])
+		lines.append("Same material as its cut samples%s. Category: %s"%[(" ("+", ".join(tested)+")") if not tested.is_empty() else "",", ".join(tags) if not tags.is_empty() else "Untested; bank and test a cut sample"])
+	return lines
+
+static func catalog_text(records: Array, filter: String="all", bulk: Array=[], drill_bit: String="") -> String:
 	var physical: Array=[]
 	for record in records:
 		if record.get("provenance")=="physical intake receipt" and not String(record.get("lot","")).is_empty():
 			physical.append(record)
 	physical.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return String(a.get("lot",""))<String(b.get("lot","")))
 	var lines: Array[String]=["RECOVERED MATERIAL CATALOG | %d specimen(s)"%physical.size()]
+	var rock:=bulk_lines(bulk,physical,drill_bit)
+	if not rock.is_empty() and filter in ["all","stock"]:
+		lines.append("")
+		lines.append_array(rock)
 	var matched:=0
 	for record in physical:
 		if not matches_filter(record,filter):

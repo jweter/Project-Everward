@@ -41,5 +41,9 @@ static func verify() -> Array[Dictionary]:
 	moving["driving"] = true
 	var m := Machine.events(idle, moving)
 	results.append({"name":"arm motion and a ground trial run their own loops; the drive starts with a thump","ok":m["loops"]["servo"] and m["loops"]["drive"] and m["once"] == ["thump"]})
+	var drilling := idle.duplicate()
+	drilling["process"] = "drill"
+	var d := Machine.events(idle, drilling)
+	results.append({"name":"a drill pass runs only the drill loop and stops with it","ok":d["loops"]["drill"] and not d["loops"]["work"] and not Machine.events(drilling, idle)["loops"]["drill"]})
 	results.append({"name":"no simulation reads as silence","ok":Machine.observe(null) == idle})
 	return results

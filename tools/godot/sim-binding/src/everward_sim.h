@@ -124,6 +124,14 @@ public:
     bool start_outcrop_cut(int64_t arm, const String& id, double px, double py, double pz);
     bool cancel_outcrop_cut();
     String get_last_outcrop_result() const;
+    // Mine slice 2: drill bit and bulk drilling.
+    bool grow_opening_outcrop(const String& id, double total_kg);
+    String get_fitted_drill_bit() const;
+    String get_drill_bit_blocker(const String& lot) const;
+    bool start_drill_bit(const String& lot);
+    String get_drill_blocker(int64_t arm, const String& id) const;
+    bool start_drill_pass(int64_t arm, const String& id);
+    Dictionary get_outcrop_job() const;
     Dictionary arm_toggle_plan(int arm) const;
     void enable_fix_it(bool seed_damaged_awakening);
     Dictionary get_fix_it_status() const;

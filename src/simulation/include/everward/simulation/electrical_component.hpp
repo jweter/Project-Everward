@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 #include "everward/simulation/tray_component.hpp"
 namespace everward::simulation {
 // Fictional contact-test geometry at 1 V, not a bulk resistivity or HV rating.
@@ -10,7 +11,8 @@ inline std::uint32_t link_hash(const std::string& s) {
     for(unsigned char c:s) {h^=c;h*=16777619u;}
     return h;
 }
-inline double refined_contact_ohm(const std::string& source) {
+inline double refined_contact_ohm(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     const auto h=link_hash("refined-electrical-v1:"+source);
     switch(h%3u) {
         case 2:return 0.1+0.01*(h%51u);
@@ -21,7 +23,8 @@ inline double refined_contact_ohm(const std::string& source) {
 inline int link_kind(double resistance) {
     return resistance<=1.0?1:resistance>=1e6?2:0;
 }
-inline double link_qc_ohm(const std::string& source) {
+inline double link_qc_ohm(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     const auto r=refined_contact_ohm(source);
     const bool defect=link_hash("link-qc-v1:"+source)%5u==0;
     return link_kind(r)==1?(defect?5.0:r*1.1):(defect?10000.0:r*0.9);

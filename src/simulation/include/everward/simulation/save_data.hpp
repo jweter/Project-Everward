@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
 #include "everward/simulation/refinement_research.hpp"
@@ -147,18 +148,21 @@ struct SpecimenProvenance {
 inline constexpr std::array<double,4> collector_work_j{100,400,100,100};
 inline constexpr std::array<const char*,4> collector_questions{"qualify_pv","form_collector","inspect_collector","install_collector"};
 inline constexpr std::array<const char*,4> collector_operations{"photovoltaic screening","collector forming","collector load QC","collector installation"};
-inline double collector_voltage_v(const std::string& source) {
+inline double collector_voltage_v(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     const auto h=link_hash("pv-v1:"+source);
     return h%5==0?0.0:2.0+double(h%41)/10.0;
 }
-inline double collector_qc_v(const std::string& source) {
+inline double collector_qc_v(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     return link_hash("pv-load-v1:"+source)%5==0?0.0:collector_voltage_v(source)*0.9;
 }
 inline double collector_peak_w(double voltage) {return voltage*voltage/10.0;}
 inline std::string campaign_solar_lot(const std::string& lot) {return "campaign-solar:"+lot;}
 inline bool solar_reserved(const std::string& lot) {return lot.starts_with("campaign-solar:");}
 inline constexpr double drive_test_j=100.0,drive_install_j=400.0,ground_trial_j=400.0;
-inline double drive_force_proxy_n(const std::string& source) {return 100.0+link_hash("drive-v1:"+source)%101;}
+inline double drive_force_proxy_n(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);return 100.0+link_hash("drive-v1:"+source)%101;}
 inline constexpr double metrology_install_j=200.0, metrology_measure_j=50.0;
 // Sphere proxy volume rounded to 1 cm^3. Not an assay of porosity or composition.
 inline double metrology_volume_cm3(double radius_m) {
@@ -179,7 +183,8 @@ inline constexpr double xrf_scan_j=150.0;
 inline constexpr std::array<double,3> xrf_line_kev{6.40,8.05,8.64};
 inline constexpr std::array<const char*,3> xrf_line_element{"Fe","Cu","Zn"};
 // Fictional deterministic three-channel response, not a calibrated composition model.
-inline std::array<int,3> xrf_counts_v1(const std::string& source) {
+inline std::array<int,3> xrf_counts_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     std::array<int,3> counts{};
     for (std::size_t i=0;i<counts.size();++i) {
         const auto h=link_hash(std::string("xrf-channel-v1:")+xrf_line_element[i]+":"+source);
@@ -190,7 +195,8 @@ inline std::array<int,3> xrf_counts_v1(const std::string& source) {
 // V2 keeps the old three diagnostic counts unchanged and adds independent channels.
 inline constexpr std::array<double,6> xrf_line_kev_v2{4.51,5.90,6.40,7.48,8.05,8.64};
 inline constexpr std::array<const char*,6> xrf_line_element_v2{"Ti","Mn","Fe","Ni","Cu","Zn"};
-inline std::array<int,6> xrf_counts_v2(const std::string& source) {
+inline std::array<int,6> xrf_counts_v2(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     const auto legacy=xrf_counts_v1(source);
     std::array<int,6> counts{0,0,legacy[0],0,legacy[1],legacy[2]};
     for (std::size_t i:{std::size_t{0},std::size_t{1},std::size_t{3}}) {
@@ -206,31 +212,36 @@ inline constexpr double fraction_compact_energy_j=100.0;
 inline bool fragment_screen_reserved(const std::string& lot) {
     return lot.starts_with("campaign-sieve-fine:") || lot.starts_with("campaign-sieve-coarse:") || lot.starts_with("campaign-coupon-fine:") || lot.starts_with("campaign-coupon-coarse:");
 }
-inline double fragment_fine_kg_v1(const std::string& source,double mass) {
+inline double fragment_fine_kg_v1(const std::string& source_id,double mass) {
+    const std::string source=material_source_key(source_id);
     return mass*static_cast<double>(25+link_hash("sieve-v1:"+source)%51)/100.0;
 }
 // Fictional standardized packed-bed contact screening, independent by fraction.
 inline constexpr double fraction_electrical_energy_j=25.0;
-inline double fraction_resistance_v1(const std::string& source,bool coarse) {
+inline double fraction_resistance_v1(const std::string& source_id,bool coarse) {
+    const std::string source=material_source_key(source_id);
     const auto h=link_hash(std::string("packed-bed-v1:")+(coarse?"coarse:":"fine:")+source);
     return h%2==0 ? 20.0+double(h%181) : 1000.0+double(h%99001);
 }
 // Versioned fictional lumped thermal response: 10 J deposited, 40 J fixture overhead.
 // Restrict feed mass to at least 10 g (maximum modeled rise 2.5 K).
 inline constexpr double fraction_thermal_energy_j=50.0, fraction_heat_pulse_j=10.0, fraction_thermal_min_kg=0.01;
-inline double fraction_thermal_rise_v1(const std::string& source,bool coarse,double mass) {
+inline double fraction_thermal_rise_v1(const std::string& source_id,bool coarse,double mass) {
+    const std::string source=material_source_key(source_id);
     const auto h=link_hash(std::string("fraction-heat-v1:")+(coarse?"coarse:":"fine:")+source);
     const double effective_response=400.0+double(h%601);
     return fraction_heat_pulse_j/(mass*effective_response);
 }
 // Separate versioned compacted-coupon contact response, not inherited powder data.
 inline constexpr double coupon_electrical_energy_j=25.0;
-inline double coupon_resistance_v1(const std::string& source,bool coarse) {
+inline double coupon_resistance_v1(const std::string& source_id,bool coarse) {
+    const std::string source=material_source_key(source_id);
     const auto h=link_hash(std::string("coupon-contact-v1:")+(coarse?"coarse:":"fine:")+source);
     return h%2==0 ? 20.0+double(h%181) : 1000.0+double(h%99001);
 }
 // Provisional fictional two-terminal response, not bulk material conductivity.
-inline double campaign_resistance_v1(const std::string& source) {
+inline double campaign_resistance_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("electrical-v1:") + source) { h ^= c; h *= 16777619u; }
     return h % 2u == 0 ? 10.0 + static_cast<double>(h % 91u) : 100000.0 + static_cast<double>(h % 900001u);
@@ -240,7 +251,8 @@ inline constexpr double campaign_bias_pulse_energy_j = 20.0;
 // include contact and polarization effects: never infer ionic conductivity,
 // cell voltage, electrode chemistry or storage capacity from this screening.
 inline SpecimenProvenance::BiasPulseEvidence campaign_bias_pulse_v1(
-    const std::string& source, std::int64_t tick) {
+    const std::string& source_id, std::int64_t tick) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("bias-pulse-v1:") + source) { h ^= c; h *= 16777619u; }
     return {tick,
@@ -248,7 +260,8 @@ inline SpecimenProvenance::BiasPulseEvidence campaign_bias_pulse_v1(
         -(40.0 + static_cast<double>((h >> 9) % 401u)),
         static_cast<double>((h >> 18) % 301u) / 10.0};
 }
-inline double campaign_fracture_threshold_v1(const std::string& source) {
+inline double campaign_fracture_threshold_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     // Stable across platforms and reloads; unsigned arithmetic is intentional.
     std::uint32_t h = 2166136261u;
     for (unsigned char c : source) { h ^= c; h *= 16777619u; }
@@ -1966,6 +1979,29 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen &&
         (!screen_tick || r.fragment_screen->tick<*screen_tick))
         throw std::runtime_error("fragment classification without installed screen");
+    // Mine slice 2: a fitted drill bit is the whole intact mass of one hard
+    // lot, and drilled bulk rock never exceeds what its outcrop gave up.
+    int bits=0;
+    for (const auto& [key,mass]:data.probe.material_inventory_kg) {
+        if (key.starts_with("drill-bit:") && mass>0.0) {
+            const auto lot=key.substr(10);
+            const auto r=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),
+                [&](const auto& p){return p.lot_id==lot;});
+            const auto it=data.probe.material_inventory_kg.find(lot);
+            if (++bits>1 || r==data.specimen_provenance.end() || std::abs(mass-r->collected_mass_kg)>1e-9 ||
+                (it!=data.probe.material_inventory_kg.end() && it->second!=0.0) ||
+                std::none_of(r->crush_trials.begin(),r->crush_trials.end(),[](const auto& t){
+                    return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+                throw std::runtime_error("invalid drill bit");
+        }
+        if (key.starts_with("bulk:") && mass>0.0) {
+            const auto id=key.substr(5);
+            const auto d=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
+                [&](const auto& w){return w.body_id==id && w.material_id=="outcrop:"+id;});
+            if (d==data.world_deposits.end() || mass>d->extracted_kg+1e-9)
+                throw std::runtime_error("bulk rock without its outcrop");
+        }
+    }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
         if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
             return r.fragment_screen && (fragment_fine_lot(r.lot_id)==lot || fragment_coarse_lot(r.lot_id)==lot ||
