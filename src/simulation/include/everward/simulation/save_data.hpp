@@ -100,6 +100,40 @@ struct OpeningStructureSaveData {
     std::map<std::string, double> stored_material_kg{};
 };
 inline constexpr double kOpeningCacheCapacityKg = 30.0;
+// Mine slice 4: kind "station", a research station built from cache rock. It
+// stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
+inline constexpr double kOpeningPortionKg = 0.10;
+
+// Mine slice 5: the first worker bot, a small tracked miner built at the
+// research station. It drives a fixed route (dock -> outcrop -> cache),
+// drills with its own drill bit, carries bulk rock to the cache and charges
+// from the probe battery at its dock. Its collision sphere lives in
+// static_bodies under the same id ("bot:<id>"). Additive field, written only
+// when a bot exists. Provisional constants.
+struct WorkerBotSaveData {
+    std::string body_id;
+    std::string kind;              // "miner"
+    std::int64_t built_tick{0};
+    std::string drill_bit_lot;     // the hard lot its bit was ground from
+    double drill_bit_kg{0.0};
+    std::string outcrop_id;
+    std::string cache_id;
+    Vector3d dock_m{};
+    Vector3d cache_point_m{};
+    Vector3d outcrop_point_m{};
+    std::string state;             // docked | to_outcrop | drilling | to_cache | unloading | to_dock
+    bool working{false};
+    double battery_j{0.0};
+    double cargo_kg{0.0};          // bulk:<outcrop_id> rock it carries
+    std::int64_t job_ticks_left{0};
+    std::string status;
+};
+inline constexpr double kWorkerBotBatteryJ = 12000.0;
+inline constexpr double kWorkerBotCargoKg = 1.0;
+inline constexpr double kWorkerBotRadiusM = 0.12;
+[[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
+    return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock";
+}
 
 // An intake receipt, earned by physical transport. Coordinates are native
 // world-frame metres at grasp, not the later intake position.
@@ -321,6 +355,7 @@ struct ProbeSaveData {
     // on a missing body, a duplicate id or an invalid amount instead of resuming with an inconsistent world.
     std::vector<WorldDepositSaveData> world_deposits{};
     std::vector<OpeningStructureSaveData> opening_structures{};
+    std::vector<WorkerBotSaveData> worker_bots{};
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1163,6 +1198,30 @@ namespace detail {
         }
         object.set("opening_structures", std::move(structures));
     }
+    if (!data.worker_bots.empty()) {
+        JsonValue bots = JsonValue::make_array();
+        for (const auto& b : data.worker_bots) {
+            JsonValue entry = JsonValue::make_object();
+            entry.set("body_id", JsonValue(b.body_id));
+            entry.set("kind", JsonValue(b.kind));
+            entry.set("built_tick", detail::int64_to_json(b.built_tick));
+            entry.set("drill_bit_lot", JsonValue(b.drill_bit_lot));
+            entry.set("drill_bit_kg", JsonValue(b.drill_bit_kg));
+            entry.set("outcrop_id", JsonValue(b.outcrop_id));
+            entry.set("cache_id", JsonValue(b.cache_id));
+            entry.set("dock_m", detail::vector3d_to_json(b.dock_m));
+            entry.set("cache_point_m", detail::vector3d_to_json(b.cache_point_m));
+            entry.set("outcrop_point_m", detail::vector3d_to_json(b.outcrop_point_m));
+            entry.set("state", JsonValue(b.state));
+            entry.set("working", JsonValue(b.working));
+            entry.set("battery_j", JsonValue(b.battery_j));
+            entry.set("cargo_kg", JsonValue(b.cargo_kg));
+            entry.set("job_ticks_left", detail::int64_to_json(b.job_ticks_left));
+            entry.set("status", JsonValue(b.status));
+            bots.push_back(std::move(entry));
+        }
+        object.set("worker_bots", std::move(bots));
+    }
     if (!data.specimen_provenance.empty()) {
         JsonValue receipts = JsonValue::make_array();
         for (const auto& r : data.specimen_provenance) {
@@ -1475,19 +1534,70 @@ namespace detail {
                 st.stored_material_kg[key] = amount;
                 total += amount;
             }
-            if (st.kind != "cache" || st.capacity_kg != kOpeningCacheCapacityKg || total > st.capacity_kg + 1e-9 ||
-                st.built_tick < 0)
+            const bool cache = st.kind == "cache" && st.capacity_kg == kOpeningCacheCapacityKg;
+            const bool station = st.kind == "station" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
+            if ((!cache && !station) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
                 throw std::runtime_error("invalid opening structure");
+            // A station is built from cache rock, so a cache must predate it.
+            if (station && std::none_of(data.opening_structures.begin(), data.opening_structures.end(),
+                    [&](const auto& c){ return c.kind == "cache" && c.built_tick <= st.built_tick; }))
+                throw std::runtime_error("research station without an earlier cache");
             bool has_body = false;
             for (const auto& body : data.static_bodies)
                 has_body = has_body || (body.body_id == st.body_id && body.sample_mass_kg == 0.0 &&
-                                        body.material_id == "cache:" + st.body_id);
+                                        body.material_id == st.kind + ":" + st.body_id);
             for (const auto& earlier : data.opening_structures)
                 if (earlier.body_id == st.body_id) has_body = false;
             for (const auto& d : data.world_deposits)
                 if (d.body_id == st.body_id) has_body = false;
             if (!has_body) throw std::runtime_error("opening structure " + st.body_id + " has no saved body");
             data.opening_structures.push_back(std::move(st));
+        }
+    }
+    if (const JsonValue* bots = value.find("worker_bots")) {
+        for (const auto& entry : bots->as_array()) {
+            WorkerBotSaveData b;
+            b.body_id = entry.require("body_id").as_string();
+            b.kind = entry.require("kind").as_string();
+            b.built_tick = detail::int64_from_json(entry.require("built_tick"));
+            b.drill_bit_lot = entry.require("drill_bit_lot").as_string();
+            b.drill_bit_kg = entry.require("drill_bit_kg").as_double();
+            b.outcrop_id = entry.require("outcrop_id").as_string();
+            b.cache_id = entry.require("cache_id").as_string();
+            b.dock_m = detail::vector3d_from_json(entry.require("dock_m"));
+            b.cache_point_m = detail::vector3d_from_json(entry.require("cache_point_m"));
+            b.outcrop_point_m = detail::vector3d_from_json(entry.require("outcrop_point_m"));
+            b.state = entry.require("state").as_string();
+            b.working = entry.require("working").as_bool();
+            b.battery_j = entry.require("battery_j").as_double();
+            b.cargo_kg = entry.require("cargo_kg").as_double();
+            b.job_ticks_left = detail::int64_from_json(entry.require("job_ticks_left"));
+            b.status = entry.require("status").as_string();
+            const auto finite = [](const Vector3d& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+            if (b.kind != "miner" || b.body_id.empty() || b.body_id.find(':') != std::string::npos || b.built_tick < 0 ||
+                !worker_bot_state_valid(b.state) || !std::isfinite(b.battery_j) || b.battery_j < 0.0 ||
+                b.battery_j > kWorkerBotBatteryJ + 1e-9 || !std::isfinite(b.cargo_kg) || b.cargo_kg < 0.0 ||
+                b.cargo_kg > kWorkerBotCargoKg + 1e-9 || b.job_ticks_left < 0 ||
+                ((b.state == "drilling" || b.state == "unloading") != (b.job_ticks_left > 0)) ||
+                !finite(b.dock_m) || !finite(b.cache_point_m) || !finite(b.outcrop_point_m) ||
+                !std::isfinite(b.drill_bit_kg) || b.drill_bit_kg <= 0.0)
+                throw std::runtime_error("invalid worker bot");
+            bool has_body = false;
+            for (const auto& body : data.static_bodies)
+                has_body = has_body || (body.body_id == b.body_id && body.sample_mass_kg == 0.0 &&
+                                        body.radius_m == kWorkerBotRadiusM && body.material_id == "bot:" + b.body_id);
+            for (const auto& earlier : data.worker_bots)
+                if (earlier.body_id == b.body_id || earlier.drill_bit_lot == b.drill_bit_lot) has_body = false;
+            for (const auto& st : data.opening_structures) if (st.body_id == b.body_id) has_body = false;
+            const bool has_cache = std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
+                [&](const auto& st){ return st.kind == "cache" && st.body_id == b.cache_id && st.built_tick <= b.built_tick; });
+            const bool has_station = std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
+                [&](const auto& st){ return st.kind == "station" && st.built_tick <= b.built_tick; });
+            const bool has_outcrop = std::any_of(data.world_deposits.begin(), data.world_deposits.end(),
+                [&](const auto& d){ return d.body_id == b.outcrop_id && d.material_id == "outcrop:" + b.outcrop_id; });
+            if (!has_body || !has_cache || !has_station || !has_outcrop)
+                throw std::runtime_error("worker bot " + b.body_id + " has no saved body, cache, station or outcrop");
+            data.worker_bots.push_back(std::move(b));
         }
     }
     if (const auto* receipts = value.find("specimen_provenance")) {
@@ -2038,6 +2148,55 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen &&
         (!screen_tick || r.fragment_screen->tick<*screen_tick))
         throw std::runtime_error("fragment classification without installed screen");
+    // Mine slice 4: every test portion (loose or banked) was cache rock, so
+    // its mass counts against what the outcrop gave up.
+    const auto portion_kg=[&](const std::string& outcrop) {
+        const auto prefix=outcrop+":portion-";
+        std::unordered_set<std::string> seen;
+        for (const auto& b:data.static_bodies) if (b.body_id.starts_with(prefix)) seen.insert(b.body_id);
+        for (const auto& r:data.specimen_provenance) if (r.source_body_id.starts_with(prefix)) seen.insert(r.source_body_id);
+        return static_cast<double>(seen.size())*kOpeningPortionKg;
+    };
+    // Mine slice 5: rock a worker bot carries came out of its outcrop too.
+    const auto bot_cargo_kg=[&](const std::string& outcrop) {
+        double kg=0.0;
+        for (const auto& b:data.worker_bots) if (b.outcrop_id==outcrop) kg+=b.cargo_kg;
+        return kg;
+    };
+    for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>d.extracted_kg+1e-9)
+        throw std::runtime_error("worker bot cargo without its outcrop");
+    // A bot's bit is the whole intact mass of one hard lot, like a fitted bit.
+    for (const auto& b:data.worker_bots) {
+        const auto r=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),
+            [&](const auto& p){return p.lot_id==b.drill_bit_lot;});
+        const auto lot=data.probe.material_inventory_kg.find(b.drill_bit_lot);
+        const auto fitted=data.probe.material_inventory_kg.find("drill-bit:"+b.drill_bit_lot);
+        if (r==data.specimen_provenance.end() || std::abs(b.drill_bit_kg-r->collected_mass_kg)>1e-9 ||
+            (lot!=data.probe.material_inventory_kg.end() && lot->second!=0.0) ||
+            (fitted!=data.probe.material_inventory_kg.end() && fitted->second!=0.0) ||
+            std::none_of(r->crush_trials.begin(),r->crush_trials.end(),[](const auto& t){
+                return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+            throw std::runtime_error("invalid worker bot drill bit");
+    }
+    for (const auto& b:data.static_bodies) if (b.body_id.find(":portion-")!=std::string::npos) {
+        const auto outcrop=b.body_id.substr(0,b.body_id.find(":portion-"));
+        if (b.sample_mass_kg!=kOpeningPortionKg || b.material_id!=outcrop+"-portion-"+b.body_id.substr(b.body_id.find(":portion-")+9))
+            throw std::runtime_error("invalid test portion");
+    }
+    for (const auto& r:data.specimen_provenance) if (r.source_body_id.find(":portion-")!=std::string::npos &&
+        r.collected_mass_kg!=kOpeningPortionKg) throw std::runtime_error("invalid test portion");
+    for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && portion_kg(d.body_id)>0.0) {
+        double rock=portion_kg(d.body_id);
+        const auto key="bulk:"+d.body_id;
+        const auto it=data.probe.material_inventory_kg.find(key);
+        if (it!=data.probe.material_inventory_kg.end()) rock+=it->second;
+        for (const auto& st:data.opening_structures) {
+            const auto c=st.stored_material_kg.find(key);
+            if (c!=st.stored_material_kg.end()) rock+=c->second;
+        }
+        rock+=bot_cargo_kg(d.body_id);
+        if (rock>d.extracted_kg+1e-9) throw std::runtime_error("test portions without their outcrop");
+    }
     // Mine slice 2: a fitted drill bit is the whole intact mass of one hard
     // lot, and drilled bulk rock never exceeds what its outcrop gave up.
     int bits=0;
@@ -2062,7 +2221,7 @@ namespace detail {
                 const auto c=st.stored_material_kg.find(key);
                 if (c!=st.stored_material_kg.end()) cached+=c->second;
             }
-            if (d==data.world_deposits.end() || mass+cached>d->extracted_kg+1e-9)
+            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)+bot_cargo_kg(id)>d->extracted_kg+1e-9)
                 throw std::runtime_error("bulk rock without its outcrop");
         }
     }
@@ -2077,7 +2236,7 @@ namespace detail {
             const auto c=other.stored_material_kg.find(key);
             if (c!=other.stored_material_kg.end()) total+=c->second;
         }
-        if (d==data.world_deposits.end() || total>d->extracted_kg+1e-9)
+        if (d==data.world_deposits.end() || total+portion_kg(id)+bot_cargo_kg(id)>d->extracted_kg+1e-9)
             throw std::runtime_error("cached rock without its outcrop");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {

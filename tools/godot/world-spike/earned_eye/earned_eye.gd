@@ -499,6 +499,51 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if float(cache.get("stored_kg",0.0))<0.0 or float(cache.get("stored_kg",0.0))>float(cache.get("capacity_kg",0.0))+1e-6:
 			return false
 		expected_bodies[CrashSite.CACHE["id"]]=true
+	# Mine slice 4: a built research station must be the authored site, built
+	# after the cache; each test portion is loose on its bench or banked.
+	var station: Dictionary=probe.get_station(CrashSite.STATION["id"]) if probe.has_method("get_station") else {}
+	if station.is_empty():
+		if bodies.has(CrashSite.STATION["id"]):
+			return false
+	else:
+		var plinth: PackedFloat64Array=probe.get_body_center(CrashSite.STATION["id"])
+		if plinth.size()!=3 or cache.is_empty() or not bodies.has(CrashSite.STATION["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.STATION["id"]].get("radius_m"),float(CrashSite.STATION["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(plinth[axis],float(CrashSite.STATION["native"][axis])):
+				return false
+		expected_bodies[CrashSite.STATION["id"]]=true
+	var portion_rock: String=CrashSite.OUTCROP["id"]
+	var portion_loose: int=0
+	for n in range(1,int(station.get("portions",0))+1 if String(station.get("source_outcrop",""))==portion_rock else 1):
+		var suffix: String="%02d"%n
+		var portion_id: String=portion_rock+":portion-"+suffix
+		var portion_lot: String=portion_rock+"-portion-"+suffix
+		expected[portion_lot]=true
+		var portion_receipt: Dictionary=receipts.get(portion_lot,{})
+		if bodies.has(portion_id):
+			portion_loose+=1
+			var portion_center: PackedFloat64Array=probe.get_body_center(portion_id)
+			if not portion_receipt.is_empty() or bodies[portion_id].get("material_id")!=portion_lot or portion_center.size()!=3 or not checkpoint_scalar_matches(bodies[portion_id].get("sample_mass_kg"),float(station["portion_kg"])):
+				return false
+			for axis in range(3):
+				if not is_equal_approx(portion_center[axis],float(CrashSite.STATION["bench"][axis])):
+					return false
+			expected_bodies[portion_id]=true
+		elif portion_receipt.get("source_body_id")!=portion_id or not is_equal_approx(float(portion_receipt.get("collected_mass_kg",-1.0)),float(station["portion_kg"])):
+			return false
+	if portion_loose>1:
+		return false
+	# Mine slice 5: a built mining bot drives its authored route (native load
+	# validation checks its bit, cargo and structures).
+	var bot: Dictionary=probe.get_bot(CrashSite.BOT["id"]) if probe.has_method("get_bot") else {}
+	if bot.is_empty():
+		if bodies.has(CrashSite.BOT["id"]):
+			return false
+	else:
+		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT["id"]].get("radius_m"),float(CrashSite.BOT["radius"])):
+			return false
+		expected_bodies[CrashSite.BOT["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false

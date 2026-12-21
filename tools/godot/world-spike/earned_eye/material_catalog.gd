@@ -79,10 +79,12 @@ static func categories(record: Dictionary) -> Array[String]:
 		tags.append("Untested")
 	return tags
 
-## Cut samples and drilled rock from one outcrop are the same material.
+## Cut samples, test portions and drilled rock from one outcrop are the same material.
 static func source_rock(record: Dictionary) -> String:
 	var source: String=String(record.get("source_body_id",""))
 	var cut:=source.find(":cut-")
+	if cut<0:
+		cut=source.find(":portion-")
 	return source.substr(0,cut) if cut>=0 else source
 
 static func has_stock(record: Dictionary) -> bool:
@@ -162,7 +164,7 @@ static func bulk_lines(bulk: Array, physical: Array, drill_bit: String) -> Array
 					if tag!="Untested" and not tags.has(tag):
 						tags.append(tag)
 		lines.append("BULK ROCK | %s | %s in storage | %s in the cache | %s drilled | %s left in place"%[String(rock["label"]),value_text(rock.get("stock_kg"),"kg"),value_text(rock.get("cached_kg",0.0),"kg"),value_text(rock.get("drilled_kg"),"kg"),value_text(rock.get("remaining_kg"),"kg")])
-		lines.append("Same material as its cut samples%s. Category: %s"%[(" ("+", ".join(tested)+")") if not tested.is_empty() else "",", ".join(tags) if not tags.is_empty() else "Untested; bank and test a cut sample"])
+		lines.append("Same material as its cut samples and test portions%s. Category: %s"%[(" ("+", ".join(tested)+")") if not tested.is_empty() else "",", ".join(tags) if not tags.is_empty() else "Untested; bank and test a cut sample or test portion"])
 	return lines
 
 static func catalog_text(records: Array, filter: String="all", bulk: Array=[], drill_bit: String="") -> String:
