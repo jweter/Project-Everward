@@ -9,7 +9,16 @@ const ROCKS := [
 	{"id":"crash-rock-04","native":[12.4,3.8,-2.9],"radius":0.75},
 	{"id":"crash-rock-05","native":[15.0,-1.2,-2.7],"radius":0.9}
 ]
+## Mine slice 1: one fixed bedrock knob the port processing tool can cut
+## loose 0.100 kg samples from. Native deposit state is authoritative; the
+## poses were verified against the native planner (tool-tip gap ~0.03 m at
+## CUT_ANGLES, gripper wrist on the pickup point at PICKUP_ANGLES).
+const OUTCROP := {
+	"id":"crash-outcrop-a","native":[1.646,-2.033,-3.801],"radius":0.30,"remaining_kg":1.2,
+	"cut_angles":[70.0,60.0,60.0],"pickup":[2.071,-1.578,-3.594],"pickup_angles":[85.0,60.0,20.0],
+}
 var collision_visuals: Dictionary={}
+var outcrop_visual: MeshInstance3D
 var shelves: Dictionary={}
 var buttresses: Dictionary={}
 var floor_surface_y: float=-3.75
@@ -23,6 +32,14 @@ func seed_native(sim: Object) -> bool:
 		if not sim.add_sphere_body(rock["id"],p[0],p[1],p[2],rock["radius"]):
 			return false
 	return true
+
+# New games, and checkpoints saved before the outcrop existed, gain the same
+# untouched outcrop. A save that already has it keeps its own native state.
+static func seed_outcrop(sim: Object) -> bool:
+	if not sim.get_outcrop(OUTCROP["id"]).is_empty():
+		return true
+	var p: Array=OUTCROP["native"]
+	return sim.add_opening_outcrop(OUTCROP["id"],p[0],p[1],p[2],OUTCROP["radius"],OUTCROP["remaining_kg"])
 
 # Broad albedo variation survives the damaged 160x90 sensor; no displacement
 # or collision changes. Procedural color is artistic, not scientific evidence.
@@ -159,6 +176,20 @@ func build(sources: Array) -> void:
 		var buttress:=fractured_mesh("Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
 		buttresses[source["id"]]=buttress
 
+	# The outcrop is visible native collision geometry, like the rocks: a
+	# partly buried bedrock knob whose sphere is the authoritative envelope.
+	outcrop_visual=MeshInstance3D.new()
+	outcrop_visual.name="CrashOutcropA"
+	var knob:=SphereMesh.new()
+	knob.radius=OUTCROP["radius"]
+	knob.height=2.0*OUTCROP["radius"]
+	knob.radial_segments=24
+	knob.rings=12
+	outcrop_visual.mesh=knob
+	outcrop_visual.material_override=material(Color(0.42,0.36,0.29))
+	add_child(outcrop_visual)
+	outcrop_visual.position=point(OUTCROP["native"])
+	outcrop_visual.hide()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -175,6 +206,11 @@ func build(sources: Array) -> void:
 		node.hide()
 
 func sync(sim: Object, online: bool) -> void:
+	if outcrop_visual!=null:
+		var knob_center: PackedFloat64Array=sim.get_body_center(OUTCROP["id"]) if sim!=null and online else PackedFloat64Array()
+		outcrop_visual.visible=knob_center.size()==3
+		if outcrop_visual.visible:
+			outcrop_visual.global_position=Vector3(knob_center[1],knob_center[2],-knob_center[0])
 	for id in collision_visuals:
 		var node: MeshInstance3D=collision_visuals[id]
 		var center: PackedFloat64Array=sim.get_body_center(id) if sim!=null and online else PackedFloat64Array()

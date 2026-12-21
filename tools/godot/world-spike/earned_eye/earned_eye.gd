@@ -91,7 +91,7 @@ func _ready() -> void:
 		return
 	ready_for_boot = _build_world()
 	if ready_for_boot and integrated_awakening and not research_demo:
-		ready_for_boot = terminal.recovery.seed_world() and crash_site.seed_native(sim)
+		ready_for_boot = terminal.recovery.seed_world() and crash_site.seed_native(sim) and CrashSite.seed_outcrop(sim)
 		if not ready_for_boot:
 			last_command = "Native opening specimen registration refused."
 		else:
@@ -286,7 +286,7 @@ func sync_specimens() -> void:
 		survey_view=Node3D.new()
 		survey_view.name="NativeSpecimenGeometry"
 		add_child(survey_view)
-	for source in terminal.recovery.SOURCES:
+	for source in terminal.recovery.sources():
 		var id: String=source["id"]
 		if not specimen_markers.has(id):
 			var part:=MeshInstance3D.new()
@@ -386,7 +386,7 @@ func capture_opening_checkpoint() -> String:
 	if native.is_empty():
 		return ""
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
-		"selected_source":terminal.recovery.selected,"reserve_target":terminal.recovery.recharge_target_picker.selected,
+		"selected_source":terminal.recovery.selected if terminal.recovery.selected<terminal.recovery.SOURCES.size() else 0,"reserve_target":terminal.recovery.recharge_target_picker.selected,
 		"active_project":terminal.chosen_id})
 
 static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
@@ -440,6 +440,45 @@ func checkpoint_world_matches(probe: Object) -> bool:
 					return false
 		elif receipt.get("source_body_id")!=source["id"] or not is_equal_approx(float(receipt.get("collected_mass_kg",-1.0)),float(source["mass"])):
 			return false
+	# Mine slice 1: the outcrop is optional only so checkpoints saved before
+	# it existed still load; when present it must be the authored knob, and
+	# every cut sample must be loose at the pickup point or banked.
+	var outcrop: Dictionary=probe.get_outcrop(CrashSite.OUTCROP["id"])
+	if outcrop.is_empty():
+		if bodies.has(CrashSite.OUTCROP["id"]):
+			return false
+	else:
+		var knob: PackedFloat64Array=probe.get_body_center(CrashSite.OUTCROP["id"])
+		if knob.size()!=3 or not bodies.has(CrashSite.OUTCROP["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.OUTCROP["id"]].get("radius_m"),float(CrashSite.OUTCROP["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(knob[axis],float(CrashSite.OUTCROP["native"][axis])):
+				return false
+		expected_bodies[CrashSite.OUTCROP["id"]]=true
+		var cuts: int=int(outcrop.get("cuts",0))
+		if cuts<0 or not is_equal_approx(float(outcrop["remaining_kg"])+float(outcrop["extracted_kg"]),float(CrashSite.OUTCROP["remaining_kg"])):
+			return false
+		var loose: int=0
+		for cut in range(1,cuts+1):
+			var suffix: String="%02d"%cut
+			var chip_id: String=CrashSite.OUTCROP["id"]+":cut-"+suffix
+			var chip_lot: String=CrashSite.OUTCROP["id"]+"-cut-"+suffix
+			expected[chip_lot]=true
+			var receipt: Dictionary=receipts.get(chip_lot,{})
+			if bodies.has(chip_id):
+				loose+=1
+				var chip: Dictionary=bodies[chip_id]
+				var chip_center: PackedFloat64Array=probe.get_body_center(chip_id)
+				if not receipt.is_empty() or chip.get("material_id")!=chip_lot or chip_center.size()!=3 or not checkpoint_scalar_matches(chip.get("sample_mass_kg"),float(outcrop["chip_kg"])):
+					return false
+				for axis in range(3):
+					if not is_equal_approx(chip_center[axis],float(CrashSite.OUTCROP["pickup"][axis])):
+						return false
+				expected_bodies[chip_id]=true
+			elif receipt.get("source_body_id")!=chip_id or not is_equal_approx(float(receipt.get("collected_mass_kg",-1.0)),float(outcrop["chip_kg"])):
+				return false
+		if loose>1:
+			return false
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
@@ -485,6 +524,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	if not sim.load_json(native):
 		return false
+	var restored_exactly: bool=sim.save_json()==native
+	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
+	if not CrashSite.seed_outcrop(sim):
+		return false
 	if interface_cues != null:
 		interface_cues.stop()
 	var panel=terminal.recovery
@@ -519,7 +562,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	set_work_view(false) if eye_online else false
 	terminal.show_module("Recovery")
 	terminal.refresh()
-	return sim.save_json()==native
+	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
 static func read_checkpoint_file(path: String) -> String:

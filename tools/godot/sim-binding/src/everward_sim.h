@@ -117,6 +117,13 @@ public:
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);
     Dictionary evaluate_mine(const String& target_id) const;
+    // Opening outcrop (mine slice 1): cut prepaid loose samples with the processing tool.
+    bool add_opening_outcrop(const String& id, double x, double y, double z, double radius, double remaining_kg);
+    Dictionary get_outcrop(const String& id) const;
+    String get_outcrop_cut_blocker(int64_t arm, const String& id, double px, double py, double pz) const;
+    bool start_outcrop_cut(int64_t arm, const String& id, double px, double py, double pz);
+    bool cancel_outcrop_cut();
+    String get_last_outcrop_result() const;
     Dictionary arm_toggle_plan(int arm) const;
     void enable_fix_it(bool seed_damaged_awakening);
     Dictionary get_fix_it_status() const;

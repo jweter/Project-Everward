@@ -84,6 +84,14 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("plan_arm_path", "arm", "shoulder", "elbow", "wrist"), &EverwardSim::plan_arm_path);
     ClassDB::bind_method(D_METHOD("mine_deposit", "target_id"), &EverwardSim::mine_deposit);
     ClassDB::bind_method(D_METHOD("evaluate_mine", "target_id"), &EverwardSim::evaluate_mine);
+    ClassDB::bind_method(D_METHOD("add_opening_outcrop", "id", "x", "y", "z", "radius", "remaining_kg"),
+                         &EverwardSim::add_opening_outcrop);
+    ClassDB::bind_method(D_METHOD("get_outcrop", "id"), &EverwardSim::get_outcrop);
+    ClassDB::bind_method(D_METHOD("get_outcrop_cut_blocker", "arm", "id", "px", "py", "pz"),
+                         &EverwardSim::get_outcrop_cut_blocker);
+    ClassDB::bind_method(D_METHOD("start_outcrop_cut", "arm", "id", "px", "py", "pz"), &EverwardSim::start_outcrop_cut);
+    ClassDB::bind_method(D_METHOD("cancel_outcrop_cut"), &EverwardSim::cancel_outcrop_cut);
+    ClassDB::bind_method(D_METHOD("get_last_outcrop_result"), &EverwardSim::get_last_outcrop_result);
     ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
@@ -969,6 +977,38 @@ Dictionary EverwardSim::mine_deposit(const String& target_id) {
     d["reason"] = String::utf8(r.reason.c_str());
     return d;
 }
+
+bool EverwardSim::add_opening_outcrop(const String& id, double x, double y, double z, double radius,
+                                      double remaining_kg) {
+    return core_.add_opening_outcrop(to_std(id), x, y, z, radius, remaining_kg);
+}
+Dictionary EverwardSim::get_outcrop(const String& id) const {
+    const auto o = core_.outcrop_info(to_std(id));
+    Dictionary d;
+    if (!o.exists) return d;
+    d["remaining_kg"] = o.remaining_kg;
+    d["extracted_kg"] = o.extracted_kg;
+    d["cuts"] = o.cuts;
+    d["chip_kg"] = everward::binding::SimCore::kOutcropChipKg;
+    d["cut_energy_j"] = everward::binding::SimCore::kOutcropCutJ;
+    d["cut_seconds"] = static_cast<double>(everward::binding::SimCore::kOutcropCutTicks) /
+        everward::simulation::SimulationClock::TicksPerSecond;
+    d["loose_chip"] = String::utf8(o.loose_chip.c_str());
+    d["next_chip"] = String::utf8(o.next_chip.c_str());
+    d["next_lot"] = String::utf8(o.next_lot.c_str());
+    d["cutting"] = o.cutting;
+    d["cut_remaining_s"] = o.cut_remaining_s;
+    d["tool_gap_m"] = o.tool_gap_m;
+    return d;
+}
+String EverwardSim::get_outcrop_cut_blocker(int64_t arm, const String& id, double px, double py, double pz) const {
+    return String::utf8(core_.outcrop_cut_blocker(static_cast<int>(arm), to_std(id), {px, py, pz}).c_str());
+}
+bool EverwardSim::start_outcrop_cut(int64_t arm, const String& id, double px, double py, double pz) {
+    return core_.start_outcrop_cut(static_cast<int>(arm), to_std(id), {px, py, pz});
+}
+bool EverwardSim::cancel_outcrop_cut() { return core_.cancel_outcrop_cut(); }
+String EverwardSim::get_last_outcrop_result() const { return String::utf8(core_.last_outcrop_result().c_str()); }
 
 void EverwardSim::enable_fix_it(bool seed_damaged_awakening) { core_.enable_fix_it(seed_damaged_awakening); }
 Dictionary EverwardSim::get_fix_it_status() const {

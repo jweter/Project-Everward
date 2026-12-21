@@ -118,6 +118,8 @@ public:
         tray_job_.reset();
         ground_trial_ticks_=0;
         ground_trial_target_x_.reset();
+        outcrop_cut_.reset();
+        last_outcrop_result_.clear();
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -184,6 +186,7 @@ public:
                 finish_specimen_withdrawal();
                 advance_phase_cycle(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_tray_job(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
+                advance_outcrop_cut();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -468,6 +471,7 @@ public:
     bool add_deposit(const std::string& id, double x, double y, double z, double radius, const std::string& material_id,
                      const std::string& display_name, double remaining_kg, double kg_per_cycle) {
         if (specimen_research_preview_ && (id == "preview-specimen" || material_id == "opaque-preview-lot" || material_id == "opaque-preview-lot-F")) return false;
+        if (is_outcrop_material(material_id) && !registering_outcrop_) return false;
         if (material_id.starts_with("campaign-fragments:") || material_id.starts_with("campaign-cast:") || refinement_reserved(material_id) || tray_reserved(material_id) || link_reserved(material_id) || battery_reserved(material_id) || solar_reserved(material_id) || fragment_screen_reserved(material_id) || specimen_receipts_.contains(material_id)) return false;
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0 && b.material_id == material_id) return false;
         if (id.empty() || material_id.empty() || deposits_.count(id) != 0 || !std::isfinite(remaining_kg) ||
@@ -859,6 +863,10 @@ public:
             out.reason = "target has no registered resource deposit";
             return out;
         }
+        if (is_outcrop_material(it->second.deposit.material_id)) {
+            out.reason = "opening outcrop: cut a sample with the processing tool instead";
+            return out;
+        }
         const WorldDeposit& d = it->second;
         try {
             MiningSystem mining;
@@ -887,6 +895,10 @@ public:
         const auto it = deposits_.find(target_id);
         if (it == deposits_.end()) {
             out.reason = "target has no registered resource deposit";
+            return out;
+        }
+        if (is_outcrop_material(it->second.deposit.material_id)) {
+            out.reason = "opening outcrop: cut a sample with the processing tool instead";
             return out;
         }
         WorldDeposit& d = it->second;
@@ -919,6 +931,240 @@ public:
         return out;
     }
 
+    // ------------------------------------------------------------------ opening outcrop (mine slice 1)
+    // A fixed crash-site outcrop the processing tool can cut loose samples
+    // from. It is an ordinary persisted world deposit whose material id
+    // carries the reserved "outcrop:" prefix, so instant G3 mining refuses
+    // it. Each completed cut is prepaid energy and simulation time, debits
+    // the deposit by exactly one chip and registers that chip as a normal
+    // loose specimen at a validated pickup point. The chip then goes through
+    // the existing gripper acquisition, intake receipt and research rules.
+    // Nothing is credited to inventory by cutting; interruption never
+    // refunds the energy and never produces a chip. Provisional constants.
+    static constexpr double kOutcropCutJ = 600.0;
+    static constexpr std::int64_t kOutcropCutTicks = 30 * SimulationClock::TicksPerSecond;
+    static constexpr double kOutcropChipKg = 0.10;
+    static constexpr double kOutcropChipRadiusM = 0.06;
+    static constexpr double kOutcropPickupReachM = 0.60;
+    static constexpr int kOutcropMaxCuts = 99;
+
+    [[nodiscard]] static bool is_outcrop_material(const std::string& material_id) {
+        return material_id.starts_with("outcrop:");
+    }
+    [[nodiscard]] static std::string outcrop_cut_number(int cut) {
+        const std::string digits = std::to_string(cut);
+        return digits.size() < 2 ? "0" + digits : digits;
+    }
+    [[nodiscard]] static std::string outcrop_chip_id(const std::string& outcrop, int cut) {
+        return outcrop + ":cut-" + outcrop_cut_number(cut);
+    }
+    [[nodiscard]] static std::string outcrop_chip_lot(const std::string& outcrop, int cut) {
+        return outcrop + "-cut-" + outcrop_cut_number(cut);
+    }
+
+    bool add_opening_outcrop(const std::string& id, double x, double y, double z, double radius, double remaining_kg) {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_ || deposits_.count(id)) return false;
+        if (id.empty() || id.find(':') != std::string::npos || !std::isfinite(remaining_kg) || remaining_kg <= 0.0 ||
+            remaining_kg > kOutcropChipKg * kOutcropMaxCuts + 1e-9) return false;
+        registering_outcrop_ = true;
+        const bool ok = add_deposit(id, x, y, z, radius, "outcrop:" + id, "Crash-site outcrop", remaining_kg, kOutcropChipKg);
+        registering_outcrop_ = false;
+        if (!ok) return false;
+        // Its surface and extent are visible to the optics; composition is
+        // still unknown. Survey here means only "located", not identified.
+        deposits_.at(id).surveyed = true;
+        return true;
+    }
+
+    struct OutcropInfo {
+        bool exists{false};
+        double remaining_kg{0.0};
+        double extracted_kg{0.0};
+        int cuts{0};
+        std::string loose_chip;   // registered, uncollected chip body id
+        std::string next_chip;
+        std::string next_lot;
+        bool cutting{false};
+        double cut_remaining_s{0.0};
+        double tool_gap_m{0.0};
+    };
+
+    [[nodiscard]] int outcrop_cuts(const WorldDeposit& d) const {
+        return static_cast<int>(std::llround(d.extracted_kg / kOutcropChipKg));
+    }
+
+    [[nodiscard]] std::string outcrop_loose_chip(const std::string& id) const {
+        const auto it = deposits_.find(id);
+        if (it == deposits_.end()) return {};
+        for (int cut = 1; cut <= outcrop_cuts(it->second); ++cut) {
+            const auto chip = outcrop_chip_id(id, cut);
+            if (find_body(chip)) return chip;
+        }
+        return {};
+    }
+
+    [[nodiscard]] OutcropInfo outcrop_info(const std::string& id) const {
+        OutcropInfo out;
+        const auto it = deposits_.find(id);
+        if (it == deposits_.end() || !is_outcrop_material(it->second.deposit.material_id)) return out;
+        const auto& d = it->second;
+        out.exists = true;
+        out.remaining_kg = d.deposit.remaining_kg;
+        out.extracted_kg = d.extracted_kg;
+        out.cuts = outcrop_cuts(d);
+        out.loose_chip = outcrop_loose_chip(id);
+        out.next_chip = outcrop_chip_id(id, out.cuts + 1);
+        out.next_lot = outcrop_chip_lot(id, out.cuts + 1);
+        out.cutting = outcrop_cut_ && outcrop_cut_->outcrop == id;
+        out.cut_remaining_s = out.cutting ?
+            static_cast<double>(outcrop_cut_->ticks_left) / SimulationClock::TicksPerSecond : 0.0;
+        out.tool_gap_m = outcrop_tool_gap(id, 0).value_or(-1.0);
+        return out;
+    }
+
+    // Tool-tip surface gap from the arm's visible tool tip, using the same
+    // MiningSystem contact rule as G3 mining (0 .. 0.55 m, no penetration).
+    [[nodiscard]] std::optional<double> outcrop_tool_gap(const std::string& id, int arm) const {
+        const auto it = deposits_.find(id);
+        const auto a = arm_id(arm);
+        if (it == deposits_.end() || !a) return std::nullopt;
+        const auto& state = rig_.arm(*a);
+        if (!state.is_deployed || state.is_deploying || state.is_stowing || !state.tool_attached) return std::nullopt;
+        const auto& snap = runtime_.snapshot();
+        const auto tip = manipulator_tool_tip_contact_sample(*a, state.deployment_fraction, state.angles);
+        const auto world = contact_add(snap.position_m, rotate_local_contact_offset(tip.center_m, snap.attitude_degrees));
+        const auto body = find_body(id);
+        if (!body) return std::nullopt;
+        const auto delta = contact_subtract(world, body->center_m);
+        return std::sqrt(contact_dot(delta, delta)) - (body->radius_m + tip.radius_m);
+    }
+
+    [[nodiscard]] std::string outcrop_cut_blocker(int arm, const std::string& id, const Vector3d& pickup) const {
+        const auto it = deposits_.find(id);
+        if (it == deposits_.end() || !is_outcrop_material(it->second.deposit.material_id)) return "No registered outcrop";
+        const auto& d = it->second;
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (outcrop_cut_) return "A cut is already running";
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+            return "Finish fixture work or movement first";
+        if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Finish the current acquisition first";
+        if (d.deposit.remaining_kg + 1e-9 < kOutcropChipKg) return "Outcrop exhausted";
+        if (outcrop_cuts(d) >= kOutcropMaxCuts) return "Outcrop exhausted";
+        if (!outcrop_loose_chip(id).empty()) return "Collect the loose cut sample first";
+        const auto a = arm_id(arm);
+        if (!a) return "No such arm";
+        const auto& state = rig_.arm(*a);
+        if (!state.is_deployed || state.is_deploying || state.is_stowing) return "Deploy the arm";
+        if (!state.tool_attached) return "Fit the processing tool";
+        const auto gap = outcrop_tool_gap(id, arm);
+        if (!gap || *gap > MiningSystem::kGeneration1ToolWorkingReachM) return "Move the tool tip to the outcrop face";
+        if (*gap < -0.02) return "Tool is penetrating the outcrop; back out";
+        const auto& s = runtime_.snapshot();
+        if (contact_dot(s.velocity_mps, s.velocity_mps) > 1e-12) return "Stop the probe first";
+        if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
+            s.power_allocated_sensors_w < 50 || s.is_overheated) return "CPU and optics power required";
+        if (s.stored_energy_j < kOutcropCutJ + 1e-9) return "600 J of stored energy required";
+        if (!std::isfinite(pickup.x) || !std::isfinite(pickup.y) || !std::isfinite(pickup.z)) return "Invalid pickup point";
+        // The chip must come to rest touching the outcrop it came from, not
+        // inside it, and must not collide with any other registered body.
+        const auto body = find_body(id);
+        if (!body) return "No registered outcrop";
+        const auto from_outcrop = contact_subtract(pickup, body->center_m);
+        const double surface = std::sqrt(contact_dot(from_outcrop, from_outcrop)) - body->radius_m;
+        if (surface < kOutcropChipRadiusM - 1e-9 || surface > kOutcropPickupReachM) return "Pickup point is not at the outcrop";
+        for (const auto& other : runtime_.static_bodies()) {
+            if (other.body_id == id) continue;
+            const auto delta = contact_subtract(pickup, other.center_m);
+            if (std::sqrt(contact_dot(delta, delta)) < other.radius_m + kOutcropChipRadiusM) return "Pickup point is obstructed";
+        }
+        return {};
+    }
+
+    bool start_outcrop_cut(int arm, const std::string& id, const Vector3d& pickup) {
+        if (!outcrop_cut_blocker(arm, id, pickup).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kOutcropCutJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, pickup, kOutcropCutTicks, ""};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+    bool cancel_outcrop_cut() {
+        if (!outcrop_cut_) return false;
+        last_outcrop_result_ = "Cut cancelled; spent energy is not refunded and no sample was produced.";
+        outcrop_cut_.reset();
+        return true;
+    }
+    [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
+
+private:
+    struct OutcropCut {
+        std::string outcrop;
+        ManipulatorArmId arm{ManipulatorArmId::Port};
+        ManipulatorArmAngles angles{};
+        Vector3d pickup{};
+        std::int64_t ticks_left{0};
+        std::string detail;
+    };
+    std::optional<OutcropCut> outcrop_cut_;
+    std::string last_outcrop_result_;
+    bool registering_outcrop_{false};
+
+    void advance_outcrop_cut() {
+        if (!outcrop_cut_) return;
+        auto& c = *outcrop_cut_;
+        const auto& a = rig_.arm(c.arm);
+        const auto& s = runtime_.snapshot();
+        const auto gap = outcrop_tool_gap(c.outcrop, c.arm == ManipulatorArmId::Starboard ? 1 : 0);
+        const bool steady = a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
+            std::abs(a.angles.shoulder_degrees - c.angles.shoulder_degrees) <= 1e-6 &&
+            std::abs(a.angles.elbow_degrees - c.angles.elbow_degrees) <= 1e-6 &&
+            std::abs(a.angles.wrist_degrees - c.angles.wrist_degrees) <= 1e-6 &&
+            gap && *gap <= MiningSystem::kGeneration1ToolWorkingReachM && *gap >= -0.02;
+        const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !ground_trial_active() &&
+            !holding_specimen() && released_specimen_.empty() && acquisition_target_.empty();
+        const bool powered = s.computation_operational && s.power_allocated_computation_w >= 25 &&
+            s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
+            !s.is_energy_depleted;
+        if (!steady || !powered || !exclusive) {
+            last_outcrop_result_ = std::string("Cut interrupted: ") +
+                (!steady ? "the tool left the outcrop face" : !powered ? "CPU or optics power was lost" :
+                 "other arm or fixture work started") +
+                ". Spent energy is not refunded and no sample was produced.";
+            outcrop_cut_.reset();
+            return;
+        }
+        c.ticks_left -= kFixedStepTicks;
+        if (c.ticks_left > 0) return;
+        auto it = deposits_.find(c.outcrop);
+        if (it == deposits_.end() || it->second.deposit.remaining_kg + 1e-9 < kOutcropChipKg) {
+            last_outcrop_result_ = "Cut interrupted: outcrop unavailable.";
+            outcrop_cut_.reset();
+            return;
+        }
+        const int cut = outcrop_cuts(it->second) + 1;
+        const auto chip = outcrop_chip_id(c.outcrop, cut);
+        const auto lot = outcrop_chip_lot(c.outcrop, cut);
+        if (find_body(chip) || specimen_identity_used(chip, lot)) {
+            last_outcrop_result_ = "Cut interrupted: sample identity already used.";
+            outcrop_cut_.reset();
+            return;
+        }
+        try {
+            runtime_.add_static_sphere_body({chip, c.pickup, kOutcropChipRadiusM, lot, kOutcropChipKg});
+        } catch (const std::exception&) {
+            last_outcrop_result_ = "Cut interrupted: the sample could not come to rest at the pickup point.";
+            outcrop_cut_.reset();
+            return;
+        }
+        it->second.deposit.remaining_kg = std::max(0.0, it->second.deposit.remaining_kg - kOutcropChipKg);
+        it->second.extracted_kg += kOutcropChipKg;
+        last_outcrop_result_ = "Cut " + std::to_string(cut) + " complete: a 0.100 kg sample is loose at the outcrop.";
+        outcrop_cut_.reset();
+    }
+
+public:
     // Deploy the port arm, attach its tool and register a surveyed deposit just beyond the tool tip (the same
     // setup the native save/deposit regression test uses).
     bool setup_bootstrap_deposit(double remaining_kg) {
@@ -1132,7 +1378,7 @@ public:
         const auto& s=runtime_.snapshot();
         if (!awakening_energy_active() || drive_force()<125 || research_bench_ || specimen_research_preview_) return "Earn and install ground drive";
         if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
-            !released_specimen_.empty() || !acquisition_target_.empty()) return "Finish active work";
+            !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for(auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if(rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
         if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12 || !s.propulsion_operational || !s.computation_operational ||
@@ -2136,6 +2382,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
+        if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (!campaign_crusher_lot_.empty()) return {};
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
@@ -2293,6 +2540,7 @@ public:
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
         if (ground_trial_ticks_>0) return false;
+        if (outcrop_cut_) return false;
         if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
