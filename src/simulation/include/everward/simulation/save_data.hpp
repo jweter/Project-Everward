@@ -100,6 +100,9 @@ struct OpeningStructureSaveData {
     std::map<std::string, double> stored_material_kg{};
 };
 inline constexpr double kOpeningCacheCapacityKg = 30.0;
+// Mine slice 4: kind "station", a research station built from cache rock. It
+// stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
+inline constexpr double kOpeningPortionKg = 0.10;
 
 // An intake receipt, earned by physical transport. Coordinates are native
 // world-frame metres at grasp, not the later intake position.
@@ -1475,13 +1478,18 @@ namespace detail {
                 st.stored_material_kg[key] = amount;
                 total += amount;
             }
-            if (st.kind != "cache" || st.capacity_kg != kOpeningCacheCapacityKg || total > st.capacity_kg + 1e-9 ||
-                st.built_tick < 0)
+            const bool cache = st.kind == "cache" && st.capacity_kg == kOpeningCacheCapacityKg;
+            const bool station = st.kind == "station" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
+            if ((!cache && !station) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
                 throw std::runtime_error("invalid opening structure");
+            // A station is built from cache rock, so a cache must predate it.
+            if (station && std::none_of(data.opening_structures.begin(), data.opening_structures.end(),
+                    [&](const auto& c){ return c.kind == "cache" && c.built_tick <= st.built_tick; }))
+                throw std::runtime_error("research station without an earlier cache");
             bool has_body = false;
             for (const auto& body : data.static_bodies)
                 has_body = has_body || (body.body_id == st.body_id && body.sample_mass_kg == 0.0 &&
-                                        body.material_id == "cache:" + st.body_id);
+                                        body.material_id == st.kind + ":" + st.body_id);
             for (const auto& earlier : data.opening_structures)
                 if (earlier.body_id == st.body_id) has_body = false;
             for (const auto& d : data.world_deposits)
@@ -2038,6 +2046,33 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen &&
         (!screen_tick || r.fragment_screen->tick<*screen_tick))
         throw std::runtime_error("fragment classification without installed screen");
+    // Mine slice 4: every test portion (loose or banked) was cache rock, so
+    // its mass counts against what the outcrop gave up.
+    const auto portion_kg=[&](const std::string& outcrop) {
+        const auto prefix=outcrop+":portion-";
+        std::unordered_set<std::string> seen;
+        for (const auto& b:data.static_bodies) if (b.body_id.starts_with(prefix)) seen.insert(b.body_id);
+        for (const auto& r:data.specimen_provenance) if (r.source_body_id.starts_with(prefix)) seen.insert(r.source_body_id);
+        return static_cast<double>(seen.size())*kOpeningPortionKg;
+    };
+    for (const auto& b:data.static_bodies) if (b.body_id.find(":portion-")!=std::string::npos) {
+        const auto outcrop=b.body_id.substr(0,b.body_id.find(":portion-"));
+        if (b.sample_mass_kg!=kOpeningPortionKg || b.material_id!=outcrop+"-portion-"+b.body_id.substr(b.body_id.find(":portion-")+9))
+            throw std::runtime_error("invalid test portion");
+    }
+    for (const auto& r:data.specimen_provenance) if (r.source_body_id.find(":portion-")!=std::string::npos &&
+        r.collected_mass_kg!=kOpeningPortionKg) throw std::runtime_error("invalid test portion");
+    for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && portion_kg(d.body_id)>0.0) {
+        double rock=portion_kg(d.body_id);
+        const auto key="bulk:"+d.body_id;
+        const auto it=data.probe.material_inventory_kg.find(key);
+        if (it!=data.probe.material_inventory_kg.end()) rock+=it->second;
+        for (const auto& st:data.opening_structures) {
+            const auto c=st.stored_material_kg.find(key);
+            if (c!=st.stored_material_kg.end()) rock+=c->second;
+        }
+        if (rock>d.extracted_kg+1e-9) throw std::runtime_error("test portions without their outcrop");
+    }
     // Mine slice 2: a fitted drill bit is the whole intact mass of one hard
     // lot, and drilled bulk rock never exceeds what its outcrop gave up.
     int bits=0;
@@ -2062,7 +2097,7 @@ namespace detail {
                 const auto c=st.stored_material_kg.find(key);
                 if (c!=st.stored_material_kg.end()) cached+=c->second;
             }
-            if (d==data.world_deposits.end() || mass+cached>d->extracted_kg+1e-9)
+            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)>d->extracted_kg+1e-9)
                 throw std::runtime_error("bulk rock without its outcrop");
         }
     }
@@ -2077,7 +2112,7 @@ namespace detail {
             const auto c=other.stored_material_kg.find(key);
             if (c!=other.stored_material_kg.end()) total+=c->second;
         }
-        if (d==data.world_deposits.end() || total>d->extracted_kg+1e-9)
+        if (d==data.world_deposits.end() || total+portion_kg(id)>d->extracted_kg+1e-9)
             throw std::runtime_error("cached rock without its outcrop");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {

@@ -1,7 +1,8 @@
 extends SceneTree
-## Mine slices 1 and 2: cut a crash-site outcrop sample, pick it up, bank it
-## and persist it; then grind a drill bit from a hard lot and drill the
-## outcrop in bulk. Real awakening scene, real GDExtension, real Recovery buttons.
+## Mine slices 1 to 4: cut a crash-site outcrop sample, pick it up, bank it
+## and persist it; grind a drill bit from a hard lot and drill the outcrop in
+## bulk; build a storage cache; build a research station that prepares test
+## portions from cache rock. Real awakening scene, real GDExtension, real Recovery buttons.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 var checks := 0
@@ -149,6 +150,7 @@ func run() -> void:
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
 	cache_checks(eye)
+	station_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
 
@@ -281,3 +283,96 @@ func cache_checks(eye: Node) -> void:
 	native["probes"][0]["opening_structures"][0]["stored_material_kg"]["bulk:" + id] = 25.0
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "cache rock beyond what was drilled is rejected")
+
+# Mine slice 4: build the research station from cache rock, prepare a test
+# portion, acquire it from the bench and test it like any banked lot.
+func station_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.OUTCROP["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	var station_id: String = CrashSite.STATION["id"]
+	check(eye.route_optical_power(true), "optics on for the station")
+	panel.keep_drilling.button_pressed = false
+	panel.refresh()
+	check(sim.get_station(station_id).is_empty() and panel.station_build_button.visible and panel.station_build_button.disabled and panel.station_request_blocker("station").contains("8.0 kg"), "station needs 8 kg of cache rock: " + panel.station_request_blocker("station"))
+	var passes := 0
+	while float(sim.get_cache(cache_id)["stored_kg"]) + float(sim.get_outcrop(id)["bulk_stock_kg"]) < 9.0 - 1e-6 and passes < 20:
+		passes += 1
+		recharge(eye, 7000.0)
+		panel.refresh()
+		panel.drill_button.pressed.emit()
+		run_until(eye, func(): return bool(sim.get_outcrop(id).get("drilling", false)), 120.0)
+		run_until(eye, func(): return not bool(sim.get_outcrop(id).get("drilling", false)) and panel.state != "cutting", 120.0)
+	recharge(eye, 6000.0)
+	panel.refresh()
+	panel.cache_store_button.pressed.emit()
+	check(run_until(eye, func(): return float(sim.get_outcrop(id)["bulk_stock_kg"]) < 1e-9 and panel.state != "cutting", 400.0), "stored the new rock: " + panel.message)
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), 9.0), "the cache holds 9.0 kg after %d passes" % passes)
+	recharge(eye, 12000.0)
+	panel.refresh()
+	check(not panel.station_build_button.disabled and panel.station_request_blocker("station") == "", "station build offered: " + panel.station_request_blocker("station"))
+	panel.station_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "station", 120.0), "arm takes the tool to the station site and builds: " + panel.message)
+	check(sim.save_json().is_empty(), "no save while building the station")
+	const Machine = preload("res://earned_eye/machine_sounds.gd")
+	check(Machine.observe(sim)["process"] == "work", "station building runs as arm work")
+	check(run_until(eye, func(): return not sim.get_station(station_id).is_empty() and panel.state != "cutting", 150.0), "station built: " + panel.message)
+	var station: Dictionary = sim.get_station(station_id)
+	check(is_equal_approx(float(station["cache_rock_kg"]), 1.0) and station["portions"] == 0 and station["source_outcrop"] == id, "building used 8.0 kg of cache rock")
+	check(eye.crash_site.station_visual.visible, "the station is drawn")
+	panel.refresh()
+	check(not panel.station_build_button.visible and panel.portion_button.visible and not panel.portion_button.disabled, "portion offered once built: " + panel.station_request_blocker("portion"))
+	check(panel.station_status.text.contains("0 test portions"), "station status: " + panel.station_status.text)
+	recharge(eye, 3000.0)
+	panel.refresh()
+	panel.portion_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "portion", 120.0), "portion preparation runs")
+	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 60.0), "portion prepared: " + panel.message)
+	station = sim.get_station(station_id)
+	var portion: String = id + ":portion-01"
+	check(station["portions"] == 1 and station["loose_portion"] == portion and is_equal_approx(float(station["cache_rock_kg"]), 0.9), "one 0.100 kg portion from cache rock")
+	var center: PackedFloat64Array = sim.get_body_center(portion)
+	check(center.size() == 3 and is_equal_approx(center[2], CrashSite.STATION["bench"][2]), "portion rests on the bench")
+	check(panel.target() == portion and eye.specimen_markers.has(portion) and eye.specimen_markers[portion].visible, "portion is selected and drawn")
+	panel.refresh()
+	check(panel.portion_button.disabled and panel.station_request_blocker("portion").contains("bench"), "one loose portion at a time")
+	var loose: String = eye.capture_opening_checkpoint()
+	check(not loose.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a loose portion")
+	check(panel.acquisition_allowed(), "portion can be acquired")
+	panel.action.pressed.emit()
+	check(run_until(eye, func(): return panel.state in ["complete", "blocked"], 300.0) and panel.state == "complete", "gripper route banks the portion: " + panel.message)
+	var lot: String = id + "-portion-01"
+	check(sim.get_research_samples().has(lot) and sim.get_body_center(portion).is_empty(), "portion banked for Research")
+	# Same material as the outcrop: inspect and crush agree with cut sample 01.
+	check(sim.stage_campaign_optics(lot) and sim.run_research_question(lot, "inspect")["accepted"], "inspect the portion")
+	check(sim.attach_tool(0) and sim.seat_campaign_crusher(lot) and sim.set_campaign_crusher_load(1) and sim.run_research_question(lot, "crush")["accepted"], "crush the portion")
+	sim.release_campaign_crusher()
+	var knowledge: Array = sim.get_research_knowledge()
+	var portion_record: Dictionary = {}
+	for r in knowledge:
+		if r.get("lot") == lot:
+			portion_record = r
+	check(portion_record.get("source_body_id") == portion, "portion has a physical intake receipt")
+	var catalog: String = eye.terminal.module_text("Materials", eye.terminal.snapshot())
+	check(catalog.contains(lot) and catalog.contains("test portions"), "Materials lists the portion with the outcrop rock")
+	var banked: String = eye.capture_opening_checkpoint()
+	check(not banked.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint after banking the portion")
+	check(eye.restore_opening_checkpoint(loose) and sim.get_station(station_id)["loose_portion"] == portion and eye.crash_site.station_visual.visible, "station and loose portion persist")
+	check(eye.restore_opening_checkpoint(banked) and sim.get_research_samples().has(lot), "banked portion persists")
+	# A station without its cache, or a forged portion, is refused.
+	var forged: Dictionary = JSON.parse_string(banked)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	var structures: Array = []
+	for st in native["probes"][0]["opening_structures"]:
+		if st["kind"] != "cache":
+			structures.append(st)
+	native["probes"][0]["opening_structures"] = structures
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a station without a cache is rejected")
+	native = JSON.parse_string(forged["native"])
+	for r in native["probes"][0]["specimen_provenance"]:
+		if r["lot_id"] == lot:
+			r["collected_mass_kg"] = 0.5
+	probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a forged portion mass is rejected")

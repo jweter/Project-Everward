@@ -1512,6 +1512,61 @@ int main() {
         recharge(2000.0);
         assert(site.start_cache_transfer(0,"crash-cache-a",false) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
         assert(site.cache_info("crash-cache-a").stored_kg<1e-9 && std::abs(site.outcrop_info("crash-outcrop-a").bulk_stock_kg-1.0)<1e-9);
+
+        // Mine slice 4: research station built from cache rock (same site as crash_site.gd STATION).
+        const Vector3d station{3.153,-1.294,-3.746};
+        const Vector3d bench{3.263,-1.355,-3.332};
+        assert(site.station_build_blocker(0,"crash-station-a",station,0.25)=="8 kg of rock in the cache required");
+        while (site.outcrop_info("crash-outcrop-a").bulk_stock_kg<9.0-1e-9) {
+            recharge(SimCore::kDrillPassJ+5000.0);
+            follow(70,60,60);
+            assert(site.drill_blocker(0,"crash-outcrop-a").empty());
+            assert(site.start_drill_pass(0,"crash-outcrop-a") && site.advance_ticks(SimCore::kDrillPassTicks+SimCore::kFixedStepTicks));
+        }
+        follow(55,60,40);
+        while (site.probe_bulk_kg()>1e-9) {
+            recharge(2000.0);
+            assert(site.cache_transfer_blocker(0,"crash-cache-a",true).empty());
+            assert(site.start_cache_transfer(0,"crash-cache-a",true) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+        }
+        assert(std::abs(site.cache_info("crash-cache-a").stored_kg-9.0)<1e-9);
+        follow(65,30,60);
+        recharge(SimCore::kStationBuildJ+8000.0);
+        assert(site.station_build_blocker(0,"crash-station-a",station,0.25).empty());
+        assert(site.portion_blocker(0,"crash-station-a",bench)=="No research station built");
+        assert(site.start_station_build(0,"crash-station-a",station,0.25) && site.outcrop_job_kind()=="station" && site.save_json().empty());
+        assert(site.advance_ticks(SimCore::kStationBuildTicks+SimCore::kFixedStepTicks));
+        auto sinfo=site.station_info("crash-station-a");
+        assert(sinfo.exists && sinfo.tool_gap_m>=0.0 && std::abs(sinfo.cache_rock_kg-1.0)<1e-9);
+        assert(sinfo.source_outcrop=="crash-outcrop-a" && sinfo.portions==0 && sinfo.next_portion=="crash-outcrop-a:portion-01");
+        assert(site.station_build_blocker(0,"crash-station-a",station,0.25)=="Research station already built");
+        recharge(2000.0);
+        assert(site.portion_blocker(0,"crash-station-a",station)=="Pickup point is not at the station");
+        assert(site.portion_blocker(0,"crash-station-a",bench).empty());
+        // Interrupted preparation uses no rock.
+        assert(site.start_portion(0,"crash-station-a",bench) && site.outcrop_job_kind()=="portion" && site.advance_ticks(1000000));
+        assert(site.detach_tool(0) && site.advance_ticks(SimCore::kFixedStepTicks) && site.outcrop_job_kind().empty());
+        assert(std::abs(site.station_info("crash-station-a").cache_rock_kg-1.0)<1e-9 && site.station_info("crash-station-a").portions==0);
+        assert(site.attach_tool(0));
+        recharge(2000.0);
+        assert(site.start_portion(0,"crash-station-a",bench) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+        sinfo=site.station_info("crash-station-a");
+        assert(sinfo.portions==1 && sinfo.loose_portion=="crash-outcrop-a:portion-01" && std::abs(sinfo.cache_rock_kg-0.9)<1e-9);
+        assert(site.portion_blocker(0,"crash-station-a",bench)=="Collect the loose test portion first");
+        // Same material as the outcrop it came from.
+        assert(everward::simulation::material_source_key("crash-outcrop-a:portion-01")=="crash-outcrop-a");
+        const auto stationed=site.save_json();
+        SimCore sixth;
+        assert(!stationed.empty() && sixth.load_json(stationed) && sixth.save_json()==stationed);
+        assert(sixth.station_info("crash-station-a").exists && sixth.station_info("crash-station-a").loose_portion=="crash-outcrop-a:portion-01");
+        auto forged_station=deserialize_save_game(stationed);
+        std::erase_if(forged_station.probes[0].opening_structures,[](const auto& st){return st.kind=="cache";});
+        std::erase_if(forged_station.probes[0].static_bodies,[](const auto& b){return b.body_id=="crash-cache-a";});
+        assert(!sixth.load_json(serialize_save_game(forged_station)));
+        forged_station=deserialize_save_game(stationed);
+        for (auto& b:forged_station.probes[0].static_bodies) if (b.body_id=="crash-outcrop-a:portion-01") b.sample_mass_kg=0.5;
+        assert(!sixth.load_json(serialize_save_game(forged_station)));
+        assert(sixth.save_json()==stationed);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass");
 }

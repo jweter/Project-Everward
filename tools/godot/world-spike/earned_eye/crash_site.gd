@@ -23,7 +23,17 @@ const OUTCROP := {
 const CACHE := {
 	"id":"crash-cache-a","native":[2.737,-2.095,-3.845],"radius":0.30,"angles":[55.0,60.0,40.0],
 }
+## Mine slice 4: the research station, built beside the cache from cache rock.
+## The tool tip sits ~0.03 m from its sphere at ANGLES and the gripper wrist
+## is on the bench point at BENCH_ANGLES (both verified natively in
+## specimen_native_smoke.cpp). Test portions rest on the bench.
+const STATION := {
+	"id":"crash-station-a","native":[3.153,-1.294,-3.746],"radius":0.25,"angles":[65.0,30.0,60.0],
+	"bench":[3.263,-1.355,-3.332],"bench_angles":[75.0,30.0,0.0],
+}
 var collision_visuals: Dictionary={}
+var station_visual: Node3D
+var station_lamp: MeshInstance3D
 var cache_visual: Node3D
 var cache_fill: MeshInstance3D
 var outcrop_visual: MeshInstance3D
@@ -205,6 +215,7 @@ func build(sources: Array) -> void:
 	outcrop_visual.position=point(OUTCROP["native"])
 	outcrop_visual.hide()
 	build_cache_visual()
+	build_station_visual()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -276,8 +287,101 @@ func sync_cache(sim: Object, online: bool) -> void:
 	cache_fill.scale=Vector3(1.0,maxf(0.14*level,0.001),1.0)
 	cache_fill.position=Vector3(0,-0.07+0.07*level,0)
 
+# A squat rubble-walled instrument plinth with a sample bench on a post at
+# the native bench point and a small status lamp. Drawn only once the native
+# station body exists. Visual only: the native sphere is the collision.
+func build_station_visual() -> void:
+	station_visual=Node3D.new()
+	station_visual.name="CrashStationA"
+	add_child(station_visual)
+	var c: Vector3=point(STATION["native"])
+	var bench: Vector3=point(STATION["bench"])
+	var top: float=c.y+0.5*float(STATION["radius"])
+	var base_y: float=floor_surface_y
+	var wall:=material(Color(0.45,0.40,0.34))
+	var metal:=material(Color(0.62,0.64,0.66))
+	var dark:=material(Color(0.16,0.17,0.18))
+	var plinth:=MeshInstance3D.new()
+	plinth.name="StationPlinth"
+	var box:=BoxMesh.new()
+	box.size=Vector3(0.38,maxf(top-base_y,0.10),0.32)
+	plinth.mesh=box
+	plinth.material_override=wall
+	station_visual.add_child(plinth)
+	plinth.position=Vector3(c.x,base_y+0.5*box.size.y,c.z)
+	var deck:=MeshInstance3D.new()
+	deck.name="StationDeck"
+	var plate:=BoxMesh.new()
+	plate.size=Vector3(0.42,0.025,0.36)
+	deck.mesh=plate
+	deck.material_override=metal
+	station_visual.add_child(deck)
+	deck.position=Vector3(c.x,top+0.012,c.z)
+	# Bench: a post from the deck up to a shallow tray under the portion.
+	var tray_y: float=bench.y-float(RADIUS)-0.012
+	var post:=MeshInstance3D.new()
+	post.name="BenchPost"
+	var rod:=CylinderMesh.new()
+	rod.top_radius=0.015
+	rod.bottom_radius=0.02
+	rod.height=maxf(tray_y-top,0.02)
+	post.mesh=rod
+	post.material_override=metal
+	station_visual.add_child(post)
+	post.position=Vector3(bench.x,top+0.5*rod.height,bench.z)
+	var tray:=MeshInstance3D.new()
+	tray.name="BenchTray"
+	var pan:=CylinderMesh.new()
+	pan.top_radius=0.09
+	pan.bottom_radius=0.075
+	pan.height=0.02
+	tray.mesh=pan
+	tray.material_override=dark
+	station_visual.add_child(tray)
+	tray.position=Vector3(bench.x,tray_y,bench.z)
+	var mast:=MeshInstance3D.new()
+	mast.name="StationMast"
+	var pole:=CylinderMesh.new()
+	pole.top_radius=0.01
+	pole.bottom_radius=0.012
+	pole.height=0.22
+	mast.mesh=pole
+	mast.material_override=metal
+	station_visual.add_child(mast)
+	var mast_base:=Vector3(c.x-0.14,top+0.025,c.z+0.11)
+	mast.position=mast_base+Vector3(0,0.11,0)
+	station_lamp=MeshInstance3D.new()
+	station_lamp.name="StationLamp"
+	var bulb:=SphereMesh.new()
+	bulb.radius=0.022
+	bulb.height=0.044
+	station_lamp.mesh=bulb
+	var glow:=StandardMaterial3D.new()
+	glow.albedo_color=Color(0.35,0.85,0.55)
+	glow.emission_enabled=true
+	glow.emission=Color(0.35,0.85,0.55)
+	glow.emission_energy_multiplier=1.5
+	station_lamp.material_override=glow
+	station_visual.add_child(station_lamp)
+	station_lamp.position=mast_base+Vector3(0,0.23,0)
+	station_visual.hide()
+
+func sync_station(sim: Object, online: bool) -> void:
+	if station_visual==null:
+		return
+	var center: PackedFloat64Array=sim.get_body_center(STATION["id"]) if sim!=null and online else PackedFloat64Array()
+	station_visual.visible=center.size()==3 and sim.has_method("get_station") and not sim.get_station(STATION["id"]).is_empty()
+	if station_visual.visible and sim.has_method("get_outcrop_job"):
+		# Lamp shows amber while a portion is being prepared.
+		var busy: bool=String(sim.get_outcrop_job().get("kind",""))=="portion"
+		var glow: StandardMaterial3D=station_lamp.material_override
+		var color:=Color(0.95,0.65,0.20) if busy else Color(0.35,0.85,0.55)
+		glow.albedo_color=color
+		glow.emission=color
+
 func sync(sim: Object, online: bool) -> void:
 	sync_cache(sim,online)
+	sync_station(sim,online)
 	if outcrop_visual!=null:
 		var knob_center: PackedFloat64Array=sim.get_body_center(OUTCROP["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_visual.visible=knob_center.size()==3

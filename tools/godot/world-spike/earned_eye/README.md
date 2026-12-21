@@ -134,3 +134,22 @@ Native: `get_cache`, `get_cache_build_blocker`, `start_cache_build`, `get_cache_
 - `test_outcrop_mining.gd` grew to 87 checks. The new checks drill 6 kg, build the cache, store all the rock, take one load back, check the visual, catalog, sound and checkpoint persistence, and reject forged cache contents.
 - `specimen_native_smoke.cpp` has a new `storage_cache=pass` block that checks the site gap, an obstructed site, build, store, an interrupted take, the save round trip, and forged saves.
 
+## Mine slice 4: research station (Dec 21)
+
+The second structure, built beside the cache from cache rock. Recovery → **Build research station** routes the port arm to a fixed site (`STATION` in `crash_site.gd`, 0.25 m sphere, tool gap about 0.03 m at [65, 30, 60]). Building needs the cache and uses **8.0 kg of cache rock**, a prepaid **4000 J** and **90 simulated seconds** with the tool held at the site and CPU and optics powered. Stopping or interruption forfeits the energy and uses no rock.
+
+**Prepare test portion** has the station turn **0.100 kg of cache rock** into a loose test portion on its bench for **300 J** and **20 s**. The portion is `<outcrop>:portion-NN` (lot `<outcrop>-portion-NN`), the same material as the outcrop (`material_source_key`). It is collected with the normal **Acquire** route (gripper wrist on the bench point at [75, 30, 0]) and then banked and tested in Research like any lot. One loose portion at a time; up to 99 per outcrop. An interrupted preparation uses no rock.
+
+The scene draws a rubble plinth with a metal deck, a bench post and tray under the portion, and a status lamp that turns amber while a portion is prepared. The Materials catalog counts banked portions with the outcrop's rock. Building and preparation use the forming-work machine sound.
+
+**Save data.** `opening_structures` gains kind `station` (capacity 0, nothing stored). Older saves serialize byte-identically.
+- Load validation requires a matching `station:<id>` body and a cache that was built no later than the station.
+- Test portions must weigh 0.100 kg. Their mass, plus drilled rock in storage and in caches, must not exceed what the outcrop gave up.
+- Opening checkpoints validate the station's position and radius, and each portion loose on the bench or banked with its receipt.
+
+Native: `get_station`, `get_station_build_blocker`, `start_station_build`, `get_portion_blocker`, `start_portion`. `get_outcrop_job` kinds now include `station` and `portion`.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 119 checks. The new checks drill and store 9 kg, build the station, prepare a portion, acquire it from the bench, inspect and crush it, check the visual, catalog, sound and checkpoint persistence, and reject a station without a cache and a forged portion.
+- `specimen_native_smoke.cpp` has a new `research_station=pass` block that checks the site gap, build, an interrupted preparation, the bench point, the save round trip, and forged saves.
+

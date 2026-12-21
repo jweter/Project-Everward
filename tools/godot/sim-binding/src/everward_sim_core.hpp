@@ -121,6 +121,7 @@ public:
         outcrop_cut_.reset();
         last_outcrop_result_.clear();
         caches_.clear();
+        stations_.clear();
         casting_ = false;
         refining_ = false;
         separation_input_j_ = 0;
@@ -1071,7 +1072,7 @@ public:
     // MiningSystem contact rule as G3 mining (0 .. 0.55 m, no penetration).
     [[nodiscard]] std::optional<double> outcrop_tool_gap(const std::string& id, int arm) const {
         const auto it = deposits_.find(id);
-        if (it == deposits_.end() && !caches_.contains(id)) return std::nullopt;
+        if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id)) return std::nullopt;
         const auto body = find_body(id);
         if (!body) return std::nullopt;
         return tool_gap_to(arm, body->center_m, body->radius_m);
@@ -1265,7 +1266,8 @@ public:
     }
 
     // Common arm/power/exclusivity gate for jobs done with the tool at a sphere.
-    [[nodiscard]] std::string tool_job_blocker(int arm, const Vector3d& center, double radius, double energy_j) const {
+    [[nodiscard]] std::string tool_job_blocker(int arm, const Vector3d& center, double radius, double energy_j,
+                                               const std::string& site = "cache site") const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
         if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
@@ -1278,8 +1280,8 @@ public:
         if (!state.is_deployed || state.is_deploying || state.is_stowing) return "Deploy the arm";
         if (!state.tool_attached) return "Fit the processing tool";
         const auto gap = tool_gap_to(arm, center, radius);
-        if (!gap || *gap > MiningSystem::kGeneration1ToolWorkingReachM) return "Move the tool tip to the cache site";
-        if (*gap < -0.02) return "Tool is penetrating the cache site; back out";
+        if (!gap || *gap > MiningSystem::kGeneration1ToolWorkingReachM) return "Move the tool tip to the " + site;
+        if (*gap < -0.02) return "Tool is penetrating the " + site + "; back out";
         const auto& s = runtime_.snapshot();
         if (contact_dot(s.velocity_mps, s.velocity_mps) > 1e-12) return "Stop the probe first";
         if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
@@ -1342,6 +1344,156 @@ public:
         } catch (const std::exception&) { return false; }
     }
 
+    // ---- research station (mine slice 4)
+    // Built beside the cache from cache rock. It stores nothing; it prepares
+    // 0.100 kg test portions of cache rock and sets each one loose on its
+    // bench, where the normal gripper route acquires it. A portion is the
+    // same material as the outcrop its rock came from. Provisional constants.
+    static constexpr double kStationBuildKg = 8.0;
+    static constexpr double kStationBuildJ = 4000.0;
+    static constexpr std::int64_t kStationBuildTicks = 90 * SimulationClock::TicksPerSecond;
+    static constexpr double kPortionKg = kOpeningPortionKg;
+    static constexpr double kPortionJ = 300.0;
+    static constexpr std::int64_t kPortionTicks = 20 * SimulationClock::TicksPerSecond;
+    static constexpr int kMaxPortions = 99;
+    [[nodiscard]] static std::string portion_id(const std::string& outcrop, int n) {
+        return outcrop + ":portion-" + outcrop_cut_number(n);
+    }
+    [[nodiscard]] static std::string portion_lot(const std::string& outcrop, int n) {
+        return outcrop + "-portion-" + outcrop_cut_number(n);
+    }
+    // Portions are counted by identity (loose body or receipt), like cuts.
+    [[nodiscard]] int portions(const std::string& outcrop) const {
+        int n = 0;
+        while (n < kMaxPortions) {
+            const auto id = portion_id(outcrop, n + 1);
+            if (!find_body(id) && !specimen_identity_used(id, portion_lot(outcrop, n + 1))) break;
+            ++n;
+        }
+        return n;
+    }
+    [[nodiscard]] std::string loose_portion() const {
+        for (const auto& [id, d] : deposits_)
+            for (int n = 1; n <= portions(id); ++n)
+                if (find_body(portion_id(id, n))) return portion_id(id, n);
+        return {};
+    }
+    // Largest rock stock held in any cache (map order breaks ties).
+    [[nodiscard]] std::string cache_rock_key() const {
+        std::string best;
+        double kg = 0.0;
+        for (const auto& [cid, c] : caches_)
+            for (const auto& [key, m] : c.stored) if (m > kg + 1e-12) { best = key; kg = m; }
+        return best;
+    }
+    [[nodiscard]] double cache_rock_kg() const {
+        double kg = 0.0;
+        for (const auto& [cid, c] : caches_) for (const auto& [key, m] : c.stored) kg += m;
+        return kg;
+    }
+    void debit_cache_rock(double kg) {
+        while (kg > 1e-12) {
+            const auto key = cache_rock_key();
+            if (key.empty()) return;
+            for (auto& [cid, c] : caches_) {
+                auto it = c.stored.find(key);
+                if (it == c.stored.end()) continue;
+                const double take = std::min(kg, it->second);
+                it->second -= take;
+                kg -= take;
+                if (it->second <= 1e-9) c.stored.erase(it);
+                break;
+            }
+        }
+    }
+
+    struct StationInfo {
+        bool exists{false};
+        std::int64_t built_tick{0};
+        double tool_gap_m{-1.0};
+        std::string source_outcrop{};   // where the next portion's rock comes from
+        int portions{0};
+        std::string loose_portion{};
+        std::string next_portion{};
+        std::string next_lot{};
+        double cache_rock_kg{0.0};
+    };
+    [[nodiscard]] StationInfo station_info(const std::string& id) const {
+        StationInfo out;
+        out.cache_rock_kg = cache_rock_kg();
+        const auto key = cache_rock_key();
+        out.source_outcrop = key.empty() ? std::string{} : key.substr(5);
+        // With the cache empty, still report the (first) outcrop so earlier
+        // portions stay listed.
+        if (out.source_outcrop.empty())
+            for (const auto& [did, d] : deposits_)
+                if (is_outcrop_material(d.deposit.material_id)) { out.source_outcrop = did; break; }
+        out.loose_portion = loose_portion();
+        if (!out.source_outcrop.empty()) {
+            out.portions = portions(out.source_outcrop);
+            out.next_portion = portion_id(out.source_outcrop, out.portions + 1);
+            out.next_lot = portion_lot(out.source_outcrop, out.portions + 1);
+        }
+        const auto it = stations_.find(id);
+        if (it == stations_.end()) return out;
+        out.exists = true;
+        out.built_tick = it->second;
+        out.tool_gap_m = outcrop_tool_gap(id, 0).value_or(-1.0);
+        return out;
+    }
+
+    [[nodiscard]] std::string station_build_blocker(int arm, const std::string& id, const Vector3d& center, double radius) const {
+        if (id.empty() || id.find(':') != std::string::npos) return "Invalid station id";
+        if (stations_.contains(id) || find_body(id)) return "Research station already built";
+        if (!stations_.empty()) return "One research station at the crash site for now";
+        if (caches_.empty()) return "Build the storage cache first";
+        if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
+            !std::isfinite(radius) || radius < 0.15 || radius > 0.5) return "Invalid station site";
+        if (cache_rock_kg() + 1e-9 < kStationBuildKg) return "8 kg of rock in the cache required";
+        for (const auto& other : runtime_.static_bodies()) {
+            const auto delta = contact_subtract(center, other.center_m);
+            if (std::sqrt(contact_dot(delta, delta)) < other.radius_m + radius + 0.05) return "Station site is obstructed";
+        }
+        return tool_job_blocker(arm, center, radius, kStationBuildJ, "station site");
+    }
+    bool start_station_build(int arm, const std::string& id, const Vector3d& center, double radius) {
+        if (!station_build_blocker(arm, id, center, radius).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kStationBuildJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::StationBuild, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, center,
+                                      kStationBuildTicks, "", radius};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+    [[nodiscard]] std::string portion_blocker(int arm, const std::string& id, const Vector3d& pickup) const {
+        const auto body = find_body(id);
+        if (!stations_.contains(id) || !body) return "No research station built";
+        if (!loose_portion().empty()) return "Collect the loose test portion first";
+        const auto key = cache_rock_key();
+        if (key.empty() || cache_rock_kg() + 1e-9 < kPortionKg) return "No rock in the cache";
+        if (portions(key.substr(5)) >= kMaxPortions) return "No test portion labels left for this rock";
+        if (!std::isfinite(pickup.x) || !std::isfinite(pickup.y) || !std::isfinite(pickup.z)) return "Invalid pickup point";
+        const auto from_station = contact_subtract(pickup, body->center_m);
+        const double surface = std::sqrt(contact_dot(from_station, from_station)) - body->radius_m;
+        if (surface < kOutcropChipRadiusM - 1e-9 || surface > kOutcropPickupReachM) return "Pickup point is not at the station";
+        for (const auto& other : runtime_.static_bodies()) {
+            if (other.body_id == id) continue;
+            const auto delta = contact_subtract(pickup, other.center_m);
+            if (std::sqrt(contact_dot(delta, delta)) < other.radius_m + kOutcropChipRadiusM) return "Pickup point is obstructed";
+        }
+        return tool_job_blocker(arm, body->center_m, body->radius_m, kPortionJ, "research station");
+    }
+    bool start_portion(int arm, const std::string& id, const Vector3d& pickup) {
+        if (!portion_blocker(arm, id, pickup).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kPortionJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Portion, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, pickup,
+                                      kPortionTicks, ""};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
     [[nodiscard]] std::string outcrop_job_kind() const {
         if (!outcrop_cut_) return {};
         switch (outcrop_cut_->kind) {
@@ -1351,6 +1503,8 @@ public:
             case OutcropJobKind::Build: return "build";
             case OutcropJobKind::Store: return "store";
             case OutcropJobKind::Take: return "take";
+            case OutcropJobKind::StationBuild: return "station";
+            case OutcropJobKind::Portion: return "portion";
         }
         return {};
     }
@@ -1369,6 +1523,10 @@ public:
             "Cache building stopped; spent energy is not refunded and no rock was used." :
             k == OutcropJobKind::Store || k == OutcropJobKind::Take ?
             "Transfer stopped; spent energy is not refunded and no rock moved." :
+            k == OutcropJobKind::StationBuild ?
+            "Station building stopped; spent energy is not refunded and no rock was used." :
+            k == OutcropJobKind::Portion ?
+            "Portion preparation stopped; spent energy is not refunded and no rock was used." :
             "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
@@ -1376,12 +1534,13 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
     };
     std::map<std::string, OpeningCache> caches_;
+    std::map<std::string, std::int64_t> stations_;  // mine slice 4: id -> built tick
     struct OutcropCut {
         OutcropJobKind kind{OutcropJobKind::Cut};
         std::string outcrop;      // outcrop id, or the lot for a Bit job
@@ -1390,11 +1549,58 @@ private:
         Vector3d pickup{};
         std::int64_t ticks_left{0};
         std::string detail;
-        double radius{0.0};       // Build: planned cache radius (pickup holds its centre)
+        double radius{0.0};       // Build/StationBuild: planned radius (pickup holds its centre)
     };
     std::optional<OutcropCut> outcrop_cut_;
     std::string last_outcrop_result_;
     bool registering_outcrop_{false};
+
+    void finish_station_job(const OutcropCut& c) {
+        if (c.kind == OutcropJobKind::StationBuild) {
+            if (cache_rock_kg() + 1e-9 < kStationBuildKg || find_body(c.outcrop)) {
+                last_outcrop_result_ = "Station building interrupted: cache rock or site no longer available.";
+                return;
+            }
+            try {
+                runtime_.add_static_sphere_body({c.outcrop, c.pickup, c.radius, "station:" + c.outcrop, 0.0});
+            } catch (const std::exception&) {
+                last_outcrop_result_ = "Station building interrupted: the site is obstructed.";
+                return;
+            }
+            debit_cache_rock(kStationBuildKg);
+            stations_[c.outcrop] = runtime_.tick();
+            last_outcrop_result_ = "Research station built from 8.0 kg of cache rock.";
+            return;
+        }
+        const auto key = cache_rock_key();
+        if (!stations_.contains(c.outcrop) || key.empty() || cache_rock_kg() + 1e-9 < kPortionKg) {
+            last_outcrop_result_ = "Portion preparation interrupted: no rock in the cache.";
+            return;
+        }
+        const auto outcrop = key.substr(5);
+        const int n = portions(outcrop) + 1;
+        const auto id = portion_id(outcrop, n);
+        const auto lot = portion_lot(outcrop, n);
+        if (n > kMaxPortions || find_body(id) || specimen_identity_used(id, lot)) {
+            last_outcrop_result_ = "Portion preparation interrupted: sample identity already used.";
+            return;
+        }
+        try {
+            runtime_.add_static_sphere_body({id, c.pickup, kOutcropChipRadiusM, lot, kPortionKg});
+        } catch (const std::exception&) {
+            last_outcrop_result_ = "Portion preparation interrupted: the portion could not rest on the bench.";
+            return;
+        }
+        // Debit exactly this outcrop's cache rock.
+        for (auto& [cid, cache] : caches_) {
+            auto it = cache.stored.find(key);
+            if (it == cache.stored.end()) continue;
+            it->second -= kPortionKg;
+            if (it->second <= 1e-9) cache.stored.erase(it);
+            break;
+        }
+        last_outcrop_result_ = "Test portion " + std::to_string(n) + " ready: 0.100 kg of " + outcrop + " rock is on the station bench.";
+    }
 
     void finish_cache_job(const OutcropCut& c) {
         char mass[32];
@@ -1477,8 +1683,10 @@ private:
             return;
         }
         const auto& a = rig_.arm(c.arm);
-        const bool cache_job = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::Store || c.kind == OutcropJobKind::Take;
-        const auto gap = c.kind == OutcropJobKind::Build ?
+        const bool station_job = c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::Portion;
+        const bool cache_job = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::Store || c.kind == OutcropJobKind::Take ||
+            station_job;
+        const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild ?
             tool_gap_to(c.arm == ManipulatorArmId::Starboard ? 1 : 0, c.pickup, c.radius) :
             outcrop_tool_gap(c.outcrop, c.arm == ManipulatorArmId::Starboard ? 1 : 0);
         const bool steady = a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -1493,11 +1701,14 @@ private:
             !s.is_energy_depleted;
         if (!steady || !powered || !exclusive) {
             last_outcrop_result_ = std::string(c.kind == OutcropJobKind::Drill ? "Drilling interrupted: " :
-                c.kind == OutcropJobKind::Build ? "Cache building interrupted: " : cache_job ? "Transfer interrupted: " : "Cut interrupted: ") +
-                (!steady ? (cache_job ? "the tool left the cache" : "the tool left the outcrop face") :
+                c.kind == OutcropJobKind::Build ? "Cache building interrupted: " :
+                c.kind == OutcropJobKind::StationBuild ? "Station building interrupted: " :
+                c.kind == OutcropJobKind::Portion ? "Portion preparation interrupted: " :
+                cache_job ? "Transfer interrupted: " : "Cut interrupted: ") +
+                (!steady ? (station_job ? "the tool left the station" : cache_job ? "the tool left the cache" : "the tool left the outcrop face") :
                  !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
                 (c.kind == OutcropJobKind::Drill ? ". Spent energy is not refunded and this pass produced nothing." :
-                 c.kind == OutcropJobKind::Build ? ". Spent energy is not refunded and no rock was used." :
+                 c.kind == OutcropJobKind::Build || station_job ? ". Spent energy is not refunded and no rock was used." :
                  cache_job ? ". Spent energy is not refunded and no rock moved." :
                  ". Spent energy is not refunded and no sample was produced.");
             outcrop_cut_.reset();
@@ -1505,6 +1716,11 @@ private:
         }
         c.ticks_left -= kFixedStepTicks;
         if (c.ticks_left > 0) return;
+        if (station_job) {
+            finish_station_job(c);
+            outcrop_cut_.reset();
+            return;
+        }
         if (cache_job) {
             finish_cache_job(c);
             outcrop_cut_.reset();
@@ -2922,6 +3138,8 @@ private:
         }
         for (const auto& [id, c] : caches_)  // mine slice 3
             data.opening_structures.push_back({id, "cache", c.built_tick, kCacheCapacityKg, c.stored});
+        for (const auto& [id, tick] : stations_)  // mine slice 4
+            data.opening_structures.push_back({id, "station", tick, 0.0, {}});
         save.probes.push_back(data);
         return serialize_save_game(save);
     }
@@ -2974,9 +3192,11 @@ private:
                 new_deposits.emplace(w.body_id, d);
             }
             std::map<std::string, OpeningCache> new_caches;
+            std::map<std::string, std::int64_t> new_stations;
             for (const auto& st : data.opening_structures) {
                 if (st.built_tick > loaded.simulation_tick) return false;
-                new_caches[st.body_id] = OpeningCache{st.built_tick, st.stored_material_kg};
+                if (st.kind == "station") new_stations[st.body_id] = st.built_tick;
+                else new_caches[st.body_id] = OpeningCache{st.built_tick, st.stored_material_kg};
             }
             std::map<std::string,SpecimenProvenance> new_receipts;
             PrimitiveMaterialLab new_lab;
@@ -3022,6 +3242,7 @@ private:
             extracted_kg_ = new_extracted;
             deposits_ = std::move(new_deposits);
             caches_ = std::move(new_caches);
+            stations_ = std::move(new_stations);
             universe_seed_ = loaded.universe_seed;
             generation_algorithm_version_ = loaded.generation_algorithm_version;
             generated_regions_ = std::move(new_regions);

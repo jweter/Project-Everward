@@ -104,6 +104,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_cache_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_cache_build);
     ClassDB::bind_method(D_METHOD("get_cache_transfer_blocker", "arm", "id", "to_cache"), &EverwardSim::get_cache_transfer_blocker);
     ClassDB::bind_method(D_METHOD("start_cache_transfer", "arm", "id", "to_cache"), &EverwardSim::start_cache_transfer);
+    ClassDB::bind_method(D_METHOD("get_station", "id"), &EverwardSim::get_station);
+    ClassDB::bind_method(D_METHOD("get_station_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_station_build_blocker);
+    ClassDB::bind_method(D_METHOD("start_station_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_station_build);
+    ClassDB::bind_method(D_METHOD("get_portion_blocker", "arm", "id", "x", "y", "z"), &EverwardSim::get_portion_blocker);
+    ClassDB::bind_method(D_METHOD("start_portion", "arm", "id", "x", "y", "z"), &EverwardSim::start_portion);
     ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
@@ -1080,6 +1085,37 @@ String EverwardSim::get_cache_transfer_blocker(int64_t arm, const String& id, bo
 }
 bool EverwardSim::start_cache_transfer(int64_t arm, const String& id, bool to_cache) {
     return core_.start_cache_transfer(static_cast<int>(arm), to_std(id), to_cache);
+}
+Dictionary EverwardSim::get_station(const String& id) const {
+    using everward::binding::SimCore;
+    const auto c = core_.station_info(to_std(id));
+    Dictionary d;
+    if (!c.exists) return d;
+    d["built_tick"] = static_cast<int64_t>(c.built_tick);
+    d["tool_gap_m"] = c.tool_gap_m;
+    d["source_outcrop"] = String::utf8(c.source_outcrop.c_str());
+    d["portions"] = c.portions;
+    d["loose_portion"] = String::utf8(c.loose_portion.c_str());
+    d["next_portion"] = String::utf8(c.next_portion.c_str());
+    d["next_lot"] = String::utf8(c.next_lot.c_str());
+    d["cache_rock_kg"] = c.cache_rock_kg;
+    d["build_kg"] = SimCore::kStationBuildKg;
+    d["portion_kg"] = SimCore::kPortionKg;
+    d["portion_energy_j"] = SimCore::kPortionJ;
+    d["portion_seconds"] = static_cast<double>(SimCore::kPortionTicks) / everward::simulation::SimulationClock::TicksPerSecond;
+    return d;
+}
+String EverwardSim::get_station_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
+    return String::utf8(core_.station_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());
+}
+bool EverwardSim::start_station_build(int64_t arm, const String& id, double x, double y, double z, double radius) {
+    return core_.start_station_build(static_cast<int>(arm), to_std(id), {x, y, z}, radius);
+}
+String EverwardSim::get_portion_blocker(int64_t arm, const String& id, double x, double y, double z) const {
+    return String::utf8(core_.portion_blocker(static_cast<int>(arm), to_std(id), {x, y, z}).c_str());
+}
+bool EverwardSim::start_portion(int64_t arm, const String& id, double x, double y, double z) {
+    return core_.start_portion(static_cast<int>(arm), to_std(id), {x, y, z});
 }
 
 void EverwardSim::enable_fix_it(bool seed_damaged_awakening) { core_.enable_fix_it(seed_damaged_awakening); }

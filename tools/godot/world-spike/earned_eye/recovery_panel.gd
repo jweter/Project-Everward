@@ -56,6 +56,15 @@ func sources() -> Array:
 		all.append({"id":CrashSite.OUTCROP["id"]+":cut-"+suffix,"lot":CrashSite.OUTCROP["id"]+"-cut-"+suffix,
 			"position":CrashSite.OUTCROP["pickup"],"angles":CrashSite.OUTCROP["pickup_angles"],
 			"mass":float(outcrop.get("chip_kg",0.1)),"outcrop_cut":cut})
+	# Mine slice 4: test portions prepared at the research station.
+	var station: Dictionary=host.sim.get_station(CrashSite.STATION["id"]) if host.sim.has_method("get_station") else {}
+	var rock: String=String(station.get("source_outcrop",""))
+	if rock==CrashSite.OUTCROP["id"]:
+		for n in range(1,int(station.get("portions",0))+1):
+			var suffix: String="%02d"%n
+			all.append({"id":rock+":portion-"+suffix,"lot":rock+"-portion-"+suffix,
+				"position":CrashSite.STATION["bench"],"angles":CrashSite.STATION["bench_angles"],
+				"mass":float(station.get("portion_kg",0.1)),"portion":n})
 	return all
 func target() -> String:
 	return sources()[selected]["id"]
@@ -104,6 +113,11 @@ var cache_store_button: Button
 var cache_take_button: Button
 var cache_status: Label
 const CACHE_JOBS := ["build","store","take"]
+## Mine slice 4: research station controls (same arm route, station pose).
+var station_build_button: Button
+var portion_button: Button
+var station_status: Label
+const STATION_JOBS := ["station","portion"]
 ## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
 const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
@@ -207,6 +221,16 @@ func mount(eye: Node) -> void:
 	cache_take_button.pressed.connect(start_cache_job.bind("take"))
 	cache_take_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(cache_take_button)
+	station_build_button=Button.new()
+	station_build_button.text="Build research station"
+	station_build_button.pressed.connect(start_station_job.bind("station"))
+	station_build_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(station_build_button)
+	portion_button=Button.new()
+	portion_button.text="Prepare test portion"
+	portion_button.pressed.connect(start_station_job.bind("portion"))
+	portion_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(portion_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -227,6 +251,9 @@ func mount(eye: Node) -> void:
 	cache_status=Label.new()
 	cache_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(cache_status)
+	station_status=Label.new()
+	station_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(station_status)
 	jose_status=Label.new()
 	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(jose_status)
@@ -319,6 +346,8 @@ func source_name(i: int) -> String:
 	var source: Dictionary=sources()[i]
 	if source.has("outcrop_cut"):
 		return "Outcrop cut sample %02d" % int(source["outcrop_cut"])
+	if source.has("portion"):
+		return "Station test portion %02d" % int(source["portion"])
 	return "Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i + 1]
 
 func acquisition_allowed() -> bool:
@@ -768,6 +797,9 @@ func advance_route() -> void:
 	elif state == "cut_approach" and cut_job in CACHE_JOBS:
 		if not begin_cache_job():
 			return
+	elif state == "cut_approach" and cut_job in STATION_JOBS:
+		if not begin_station_job():
+			return
 	elif state == "cut_approach":
 		var pickup: Array=CrashSite.OUTCROP["pickup"]
 		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
@@ -860,23 +892,37 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
+		var angles: Array=CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
+		var site: String="research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
-			block("Native planner found no clear path to the "+("cache site." if cut_job in CACHE_JOBS else "outcrop face."))
+			block("Native planner found no clear path to the "+site)
 			resume_state="cut_deploy"
 			return true
 		state="cut_approach"
 		route=path.get("waypoints",[])
 		index=0
 		commanded=false
-		message="Moving the processing tool to the "+("cache site." if cut_job in CACHE_JOBS else "outcrop face.")
+		message="Moving the processing tool to the "+site
 		return true
 	if state=="cutting":
 		var info: Dictionary=outcrop_info()
-		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or String(host.sim.get_outcrop_job().get("kind","")) in CACHE_JOBS:
+		var running: String=String(host.sim.get_outcrop_job().get("kind",""))
+		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or running in CACHE_JOBS or running in STATION_JOBS:
 			return true
 		var result: String=host.sim.get_last_outcrop_result()
+		if cut_job in STATION_JOBS:
+			state="idle"
+			message=result
+			if cut_job=="portion" and result.begins_with("Test portion"):
+				# Select the new portion so Acquire picks it up from the bench.
+				var all:=sources()
+				for i in range(all.size()):
+					if all[i]["id"]==String(station_info().get("loose_portion","")):
+						selected=i
+						message=result+" Select Acquire local specimen to pick it up from the bench and bank it for Research."
+			refresh()
+			return true
 		if cut_job in CACHE_JOBS:
 			if host.sim.get_outcrop_job().is_empty() and cut_job=="store" and result.begins_with("Stored") and host.sim.get_cache_transfer_blocker(0,CrashSite.CACHE["id"],true).is_empty():
 				begin_cache_job()
@@ -1075,8 +1121,97 @@ func refresh_cache() -> void:
 	if kind in CACHE_JOBS:
 		cache_status.text+="\n%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="build" else "Transferring",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
+# ------------------------------------------------------------------ mine slice 4: research station
+func station_info() -> Dictionary:
+	return host.sim.get_station(CrashSite.STATION["id"]) if ready_native() and host.sim.has_method("get_station") else {}
+
+## What is knowable before the arm moves; the native gate decides at the station.
+func station_request_blocker(job: String) -> String:
+	var shared:=cache_request_blocker("take")
+	if shared in ["Restore the optical feed first.","No registered outcrop in this world.","Finish the current arm route first.","A cut, drill or bit job is already running.","Finish or release the fixture first."] or shared.begins_with("Return to the crash site"):
+		return shared.replace("the cache site is","the station is")
+	var cache:=cache_info()
+	var info:=station_info()
+	if cache.is_empty():
+		return "Build the storage cache first."
+	match job:
+		"station":
+			if not info.is_empty():
+				return "The research station is built."
+			if float(cache["stored_kg"])+1e-9<8.0:
+				return "Needs 8.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
+			if host.sim.get_stored_energy_j()<4001.0:
+				return "Needs 4000 J stored; recharge first."
+		"portion":
+			if info.is_empty():
+				return "Build the research station first."
+			if not String(info.get("loose_portion","")).is_empty():
+				return "Acquire the test portion on the bench first."
+			if float(cache["stored_kg"])+1e-9<float(info.get("portion_kg",0.1)):
+				return "No rock in the cache; store some drilled rock first."
+			if host.sim.get_stored_energy_j()<float(info.get("portion_energy_j",300.0))+1.0:
+				return "Needs %.0f J stored; recharge first." % float(info.get("portion_energy_j",300.0))
+	return ""
+
+func start_station_job(job: String) -> void:
+	var refusal:=station_request_blocker(job)
+	if not refusal.is_empty():
+		message=refusal
+		refresh()
+		return
+	paused=false
+	cut_job=job
+	state="cut_deploy"
+	message=("Building the research station" if job=="station" else "Preparing a test portion")+": deploy the port arm, fit the tool and move it to the station site."
+	refresh()
+
+func begin_station_job() -> bool:
+	var c: Dictionary=CrashSite.STATION
+	var p: Array=c["native"]
+	var b: Array=c["bench"]
+	var refusal: String
+	var ok:=false
+	if cut_job=="station":
+		refusal=host.sim.get_station_build_blocker(0,c["id"],p[0],p[1],p[2],c["radius"])
+		ok=refusal.is_empty() and host.sim.start_station_build(0,c["id"],p[0],p[1],p[2],c["radius"])
+	else:
+		refusal=host.sim.get_portion_blocker(0,c["id"],b[0],b[1],b[2])
+		ok=refusal.is_empty() and host.sim.start_portion(0,c["id"],b[0],b[1],b[2])
+	if not ok:
+		block("Native station job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		resume_state="cut_deploy"
+		return false
+	state="cutting"
+	message="Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds." if cut_job=="station" else "Preparing a 0.100 kg test portion from cache rock: prepaid 300 J, 20 simulated seconds."
+	return true
+
+func refresh_station() -> void:
+	if station_build_button==null:
+		return
+	var info:=station_info()
+	for pair in [[station_build_button,"station"],[portion_button,"portion"]]:
+		var refusal:=station_request_blocker(pair[1])
+		pair[0].disabled=not refusal.is_empty() or state=="blocked"
+		pair[0].tooltip_text=refusal
+	station_build_button.visible=info.is_empty()
+	portion_button.visible=not info.is_empty()
+	if not optical_online() or outcrop_info().is_empty() or cache_info().is_empty():
+		station_status.text=""
+		station_build_button.visible=false
+		return
+	if info.is_empty():
+		station_status.text="RESEARCH STATION: not built. An instrument plinth beside the cache takes 8.0 kg of cache rock, 4000 J and 90 simulated s. It prepares test portions of cache rock for Research."
+	else:
+		var loose:=String(info.get("loose_portion",""))
+		station_status.text="RESEARCH STATION: %d test portion%s prepared. Each portion is %.3f kg of cache rock for %.0f J and %.0f s, the same material as the outcrop.%s" % [int(info.get("portions",0)),"" if int(info.get("portions",0))==1 else "s",float(info["portion_kg"]),float(info["portion_energy_j"]),float(info["portion_seconds"]),(" "+loose.get_slice(":",1)+" is on the bench: select it and Acquire.") if not loose.is_empty() else ""]
+	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
+	if kind in STATION_JOBS:
+		station_status.text+="
+%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="station" else "Preparing",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
+
 func refresh_outcrop() -> void:
 	refresh_cache()
+	refresh_station()
 	if outcrop_button==null:
 		return
 	var info: Dictionary=outcrop_info()
