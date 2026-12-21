@@ -338,6 +338,8 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 		var index: int = at["index"]
 		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):
 			continue
+		if at["question"].get("state") == "blocked" and Planner.permanent_recipe_failure(String(at["question"].get("explanation",""))):
+			continue
 		if index > Planner.COMPONENT_PATH.find("refine") and stage == 0 and not Planner.positive_value(r.get("refined_available_kg")):
 			continue
 		var rank: int = index * 2 + (1 if at["question"].get("state") == "ready" else 0)

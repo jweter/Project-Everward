@@ -270,6 +270,31 @@ static func verify() -> Array[Dictionary]:
 	used_up["intact_mass_kg"] = 0.02
 	var to_recover: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":[used_up]}))
 	results.append({"name":"installed screen with no whole specimen points to Recovery","ok":to_recover.get("module") == "Recovery"})
+	# EP-02: a lot whose recipe gate failed for good (mass shortfall, purity,
+	# fixture fit) is never the component target, even when it is furthest on.
+	var path_q := func(upto: int, state: String, why: String) -> Array:
+		var qs: Array = []
+		for i in Planner.COMPONENT_PATH.size():
+			if i < upto:
+				qs.append(GoalChecks.question(Planner.COMPONENT_PATH[i], "investigated"))
+			elif i == upto:
+				qs.append(GoalChecks.question(Planner.COMPONENT_PATH[i], state, why))
+		return qs
+	var short := {"lot":"short","provenance":"physical intake receipt","intact_mass_kg":0.004,"collected_mass_kg":0.004,"questions":path_q.call(3, "blocked", "Shortfall: 2.0 g below the 6.0 g melt charge")}
+	var fresh := {"lot":"fresh","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":path_q.call(0, "ready", "")}
+	for receipts in [[short,fresh],[fresh,short]]:
+		var target := Plan.component_target({"campaign_research":receipts}, "conductor")
+		results.append({"name":"component target skips a permanent recipe failure after " + String(receipts[0]["lot"]),"ok":target.get("lot") == "fresh"})
+	var nothing := Plan.component_target({"campaign_research":[short]}, "conductor")
+	results.append({"name":"component target is empty when only failed lots remain","ok":nothing.is_empty()})
+	# EP-02: part of a specimen went into a test cell; the crusher cannot seat
+	# it, so research never recommends intact crushing for it.
+	var crush_q := [GoalChecks.question("inspect","investigated"), GoalChecks.question("crush","ready")]
+	var intact_lot := {"lot":"whole","provenance":"physical intake receipt","optical_observation":"grey","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":crush_q}
+	var cell_feed := intact_lot.duplicate(true)
+	cell_feed["lot"] = "cell-feed"
+	cell_feed["intact_mass_kg"] = 0.03
+	results.append({"name":"a whole specimen may be crushed; partly used cell feed is not offered for crushing","ok":Planner.research_project(intact_lot, crush_q).get("question_id") == "crush" and Planner.research_project(cell_feed, crush_q).is_empty()})
 	# EP-01: a processed lot the native XRF gate rejects for good is never the
 	# target, whatever its order; with only such lots the step goes to Recovery.
 	var xrf_melted := {"lot":"melted","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked","explanation":"Unprocessed physical specimen or complete original fragments required"}]}
