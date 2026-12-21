@@ -38,12 +38,29 @@ from pathlib import Path
 SCHEMA = "everward.godot.playtest/1"
 HERE = Path(__file__).resolve().parent
 WORLD = HERE.parent / "world-spike"
-DEFAULT_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "exploretest", "controltest", "openingtest"]
+# The default suite plays the game as it ships today: the earned-eye opening in awakening.tscn, where the probe wakes
+# blind and immobile and earns its eye, its arm and its drive. Each mode is one of the earned-eye test scripts run as a
+# playtest (`-- --playtest=<mode> --out=DIR`), so its checks land in report.json like every other mode.
+EARNED_EYE = {
+    "controltest": ("test_playtest_controls.gd", ["--controltest"]),      # every opening key, in the real key handler
+    "exploretest": ("test_playtest_controls.gd", ["--exploretest"]),      # seeded random play; invariants after each act
+    "researchtest": ("test_research_terminal.gd", []),                     # the research terminal and its experiments
+    "miningtest": ("test_outcrop_mining.gd", []),                          # outcrop recovery and storage
+    "feedbacktest": ("test_opening_feedback.gd", []),                      # what the player is told after each action
+    "engineeringtest": ("test_engineering_terminal.gd", []),               # the Engineering terminal and its plans
+}
+DEFAULT_MODES = ["openingtest", "controltest", "exploretest", "researchtest", "miningtest", "feedbacktest",
+                 "engineeringtest", "planstest", "campaigntest"]
+# Rendered-only: the whole campaign in a window, photographing the battery bench and metrology (9 frames).
+RENDERED_ONLY = {"campaigntest"}
+# The free-flying voxel prototype in main.tscn (the Unreal-era design): still runnable by name, never by default.
+LEGACY_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "visualtest", "legacy-exploretest",
+                "legacy-controltest"]
 MACHINE_JUDGED_VISUAL = "visualtest"   # checks the frames themselves; the others only capture them
 # How many usable frames a rendered mode has to save before its result means anything. This is per mode because the
 # modes photograph different amounts: --firstloop takes 9 screenshots across the loop, --visualtest takes 3 and
 # inspects them. One flat minimum of 5 classified every successful --visualtest as ENVIRONMENT_FAILURE (Codex #458).
-RENDERED_FRAMES_MIN = {"visualtest": 3, "firstloop": 5}
+RENDERED_FRAMES_MIN = {"visualtest": 3, "firstloop": 5, "campaigntest": 9}
 OPENING_FRAMES = ("01_blind", "02_first_eye", "03_recovery", "04_approach", "05_carry", "06_intake", "07_research", "08_hibernation")
 RENDERED_FRAMES_MIN_DEFAULT = 3  # a rendered mode nobody has characterised still has to produce something to look at
 
@@ -142,13 +159,27 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
         return {"mode": mode, "rendered": rendered, "out": str(run_dir), "command": "",
                 "visual": "NOT_RUN", "classification": "ENVIRONMENT_FAILURE",
                 "reason": f"run directory already holds evidence ({', '.join(stale[:4])}); use a fresh --out"}
-    cmd = [godot] + ([] if rendered else ["--headless"]) + ["--path", str(WORLD), "--", f"--{mode}",
+    flag = mode[len("legacy-"):] if mode.startswith("legacy-") else mode
+    cmd = [godot] + ([] if rendered else ["--headless"]) + ["--path", str(WORLD), "--", f"--{flag}",
                                                           f"--out={run_dir.as_posix()}", f"--seed={seed}"] + (extra or [])
+    if mode in EARNED_EYE:
+        script, args = EARNED_EYE[mode]
+        cmd = [godot, "--headless", "--path", str(WORLD), "--script", f"res://earned_eye/{script}", "--"] + args + [
+            f"--playtest={mode}", f"--out={run_dir.as_posix()}", f"--seed={seed}"] + (extra or [])
     if mode == "openingtest":
         cmd = [godot] + ([] if rendered else ["--headless"]) + [
             "--path", str(WORLD), "--script", "res://earned_eye/test_player_experience.gd",
             "--", "--openingtest", f"--out={run_dir.as_posix()}"] + (
                 ["--capture-opening", "--exclusive"] if rendered else [])
+    if mode == "planstest":
+        # Engineering plan smoke check: plays the whole earned-eye campaign headless and audits every project's plan
+        # and its "Go to step" button at every experiment. Headless only; it has no frames to capture.
+        cmd = [godot, "--headless", "--path", str(WORLD), "--script", "res://earned_eye/test_integrated_progression.gd",
+               "--", "--planstest", f"--out={run_dir.as_posix()}"]
+    if mode == "campaigntest":
+        # The same campaign in a window: photographs the battery bench at four checkpoints and the metrology screen.
+        cmd = [godot, "--path", str(WORLD), "--script", "res://earned_eye/test_integrated_progression.gd",
+               "--", "--capture-battery", "--exclusive", f"--out={run_dir.as_posix()}"]
     entry = {"mode": mode, "rendered": rendered, "command": subprocess.list2cmdline(cmd), "out": str(run_dir),
              "visual": "NOT_RUN (headless: no rendered frame exists)" if not rendered else "NOT_INSPECTED"}
     ram = free_ram_gb()
@@ -261,33 +292,40 @@ FEEL = {
         "Review 03_recovery through 06_intake: can you see the arm, the actual sample, and understand progress?",
         "Review 07_research and 08_hibernation: is the next question or recovery action clear without instructions?",
     ],
-    "firstloop": [
-        "Hold P through the whole auto-approach and watch the last metre: does the arm settle, or snap into the "
-        "mining pose?",
-        "Mine with the port arm, then the starboard one. Do they read as the same machine, or does one look wrong?",
-        "Let Fix_It repair computation from 18% and watch the HUD: can you tell what improved without reading the "
-        "numbers?",
-    ],
-    "powertest": [
-        "Drop sensor power mid-scan and read the HUD's recovery hint. Is it obvious what to press next?",
-    ],
-    "hudtest": [
-        "Open the systems panel with Tab while the probe is damaged. Can you tell at a glance which system is the "
-        "problem?",
-    ],
-    "approachtest": [
-        "Put a rock between the probe and the deposit and press P. Does the refusal tell you what to do about it?",
-    ],
-    "contacttest": [
-        "Fly into terrain at speed, then brush it gently. Do the two impacts feel different?",
+    "controltest": [
+        "Start a new game and press nothing for a minute. Is it clear the probe cannot move yet, and what to press "
+        "first?",
+        "Turn the optics off with X mid-recovery, then back on with O. Does the screen tell you what happened?",
     ],
     "exploretest": [
-        "Press keys in the wrong order on purpose for a minute. Does the probe ever leave you stuck with no hint?",
+        "Press keys in the wrong order on purpose for a minute (H, C, G, Tab). Does the probe ever leave you stuck "
+        "with no hint?",
+    ],
+    "researchtest": [
+        "Run one experiment on a specimen and read the result. Do you know what you learned and what to try next?",
+    ],
+    "miningtest": [
+        "Recover from the outcrop until storage is nearly full. Is it obvious when to stop and what full means?",
+    ],
+    "feedbacktest": [
+        "Do something that fails on purpose (recover with the optics off). Does the message say why and how to fix "
+        "it?",
+    ],
+    "engineeringtest": [
+        "Open Engineering, pick a project and press Go to step. Did it take you to the screen you expected?",
+    ],
+    "planstest": [
+        "Follow the Battery plan from four specimens to install without reading anything else. Does any step leave "
+        "you guessing?",
+    ],
+    "campaigntest": [
+        "Look at the battery bench frames at full size: can you tell the cell's state from the picture alone?",
+    ],
+    "firstloop": [
+        "(Legacy voxel prototype) Hold P through the auto-approach: does the arm settle or snap into the mining pose?",
     ],
     "visualtest": [
-        "Look at the saved frames at full size: does the probe read as the Mark 1 from the canon sheets, or just as "
-        "boxes in roughly the right places?",
-        "Watch the arm deploy in the window rather than in a screenshot. Does the motion look mechanical or floaty?",
+        "(Legacy voxel prototype) Do the saved frames read as the probe, or as boxes in roughly the right places?",
     ],
 }
 
@@ -308,6 +346,37 @@ def feel_notes(summary: dict, limit: int = 5) -> list[str]:
                             f"the simulation says, not that the probe looks right. That judgement is still yours.")
             break
     return notes[:limit]
+
+
+def html_body(lines: list[str]) -> str:
+    """Markdown lines as HTML: a run of `|` rows becomes one real table (it used to be one <pre> per row, which
+    pasted as a stack of separate code blocks), headings become headings, and the rest paragraphs."""
+    parts: list[str] = []
+    table: list[list[str]] = []
+
+    def flush() -> None:
+        if not table:
+            return
+        rows = [r for r in table if not all(set(c) <= set("-: ") for c in r)]
+        head, rest = rows[0], rows[1:]
+        parts.append("<table><tr>" + "".join(f"<th>{html.escape(c)}</th>" for c in head) + "</tr>" + "".join(
+            "<tr>" + "".join(f"<td>{html.escape(c)}</td>" for c in r) + "</tr>" for r in rest) + "</table>")
+        table.clear()
+
+    for line in lines:
+        if line.startswith("|"):
+            table.append([c.strip() for c in line.strip().strip("|").split("|")])
+            continue
+        flush()
+        if not line:
+            continue
+        level = len(line) - len(line.lstrip("#"))
+        if 0 < level <= 3 and line[level:level + 1] == " ":
+            parts.append(f"<h{level}>{html.escape(line[level + 1:])}</h{level}>")
+        else:
+            parts.append(f"<p>{html.escape(line)}</p>")
+    flush()
+    return "".join(parts)
 
 
 def write_reports(out: Path, summary: dict) -> None:
@@ -342,10 +411,11 @@ def write_reports(out: Path, summary: dict) -> None:
         lines.append("")
     md = "\n".join(lines) + "\n"
     (out / "playtest.md").write_text(md, encoding="utf-8")
-    body = "".join(f"<p>{html.escape(l)}</p>" if not l.startswith("|") else f"<pre>{html.escape(l)}</pre>" for l in lines)
+    body = html_body(lines)
     (out / "playtest.html").write_text(
         "<!doctype html><meta charset='utf-8'><title>Everward playtest</title>"
-        "<style>body{font:14px system-ui;margin:24px;max-width:1100px}pre{margin:0;white-space:pre-wrap}</style>"
+        "<style>body{font:14px system-ui;margin:24px;max-width:1100px}table{border-collapse:collapse}"
+        "th,td{border:1px solid #bbb;padding:4px 8px;text-align:left;vertical-align:top}</style>"
         + body, encoding="utf-8")
 
 
@@ -355,8 +425,8 @@ def main() -> int:
     ap.add_argument("--out", default="", help="report directory (default C:/IronGod/TestTemp/playtest/<UTC>)")
     ap.add_argument("--modes", default=",".join(DEFAULT_MODES))
     ap.add_argument("--seed", type=int, default=1, help="seed for reproducible exploratory action sequence")
-    ap.add_argument("--explore-steps", type=int, default=12, help="number of bounded seeded input actions (1 to 64)")
-    ap.add_argument("--rendered", action="store_true", help="also run --firstloop in a window and capture frames")
+    ap.add_argument("--explore-steps", type=int, default=40, help="number of bounded seeded input actions (1 to 64)")
+    ap.add_argument("--rendered", action="store_true", help="also run the opening and the campaign in a window and capture frames")
     ap.add_argument("--exclusive", action="store_true", help="the worker has the machine to itself (required by --rendered)")
     ap.add_argument("--min-free-ram-gb", type=float, default=2.0)
     ap.add_argument("--timeout", type=int, default=900, help="seconds per run")
@@ -377,17 +447,28 @@ def main() -> int:
     out = Path(a.out or f"C:/IronGod/TestTemp/playtest/{stamp}").resolve()
     out.mkdir(parents=True, exist_ok=True)
     modes = [m.strip() for m in a.modes.split(",") if m.strip()]
-    if not modes and not a.rendered:
+    if not modes:
         # An empty automation parameter must never read as a clean suite (Codex #456).
         print("ENVIRONMENT_FAILURE: no scenarios selected (--modes is empty)")
         return 2
-    runs = [run_mode(a.godot, m, out, False, a.seed, a.timeout, a.min_free_ram_gb,
-                     a.mode_arg + ([f"--steps={a.explore_steps}"] if m == "exploretest" else [])) for m in modes]
-    if a.rendered and "openingtest" in modes:
-        runs.append(run_mode(a.godot, "openingtest", out, True, a.seed, a.timeout, a.min_free_ram_gb))
-    if a.rendered and modes != ["openingtest"]:
-        runs.append(run_mode(a.godot, "visualtest", out, True, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg))
-        runs.append(run_mode(a.godot, "firstloop", out, True, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg))
+    unknown = [m for m in modes if m not in DEFAULT_MODES and m not in LEGACY_MODES]
+    if unknown:
+        print(f"ENVIRONMENT_FAILURE: unknown mode(s) {', '.join(unknown)}; choose from "
+              f"{', '.join(DEFAULT_MODES)} (legacy voxel prototype: {', '.join(LEGACY_MODES)})")
+        return 2
+    def steps(m: str) -> list[str]:
+        return [f"--steps={a.explore_steps}"] if m in ("exploretest", "legacy-exploretest") else []
+    runs = [run_mode(a.godot, m, out, False, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg + steps(m))
+            for m in modes if m not in RENDERED_ONLY and m != "visualtest"]
+    if a.rendered:
+        for m in modes:
+            if m in ("openingtest", "campaigntest"):
+                runs.append(run_mode(a.godot, m, out, True, a.seed, a.timeout, a.min_free_ram_gb))
+            elif m in ("visualtest", "firstloop"):
+                runs.append(run_mode(a.godot, m, out, True, a.seed, a.timeout, a.min_free_ram_gb, a.mode_arg))
+    if not runs:
+        print("ENVIRONMENT_FAILURE: the selected modes only run with --rendered")
+        return 2
     for r in runs:
         print(f"{r['classification']:<20} {r['mode']}{' (rendered)' if r['rendered'] else ''}  {r.get('reason', '')}")
     classes = {r["classification"] for r in runs}

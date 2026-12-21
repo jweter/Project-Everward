@@ -1753,7 +1753,7 @@ func show_plan(item: Dictionary) -> void:
 			note.add_theme_color_override("font_color", Color("8fa3a3"))
 			plan_box.add_child(note)
 	var next: Dictionary = current_plan["next"]
-	plan_go.visible = next.has("question_id") or next.has("module")
+	plan_go.visible = next.has("question_id") or next.has("module") or next.has("project")
 	if plan_go.visible:
 		plan_go.text = "Go to step %d: %s" % [steps.find(next) + 1, next["title"]]
 
@@ -1764,6 +1764,13 @@ func go_to_plan_step() -> void:
 		return
 	if next.has("module"):
 		show_module(String(next["module"]))
+	elif next.has("project"):
+		# Another Engineering project, e.g. optics recovery for the arm plan.
+		show_module("Engineering")
+		for i in entries.size():
+			if entries[i]["id"] == next["project"]:
+				inspect_index(i)
+				return
 
 func open_related_research() -> void:
 	refresh()

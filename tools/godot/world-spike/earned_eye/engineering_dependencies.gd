@@ -53,9 +53,14 @@ static func catalog(s: Dictionary) -> Dictionary:
 		"%s: %.3f K rise during a controlled pulse; phase change unknown." % [lot,candidate["temperature_rise_k"]] if thermal else "Measure temperature rise under a controlled heat pulse.",thermal_action)
 	var phase_recorded := thermal and candidate.has("phase_melted") and positive(candidate.get("phase_peak_k"))
 	var phase_action := question_action(candidate,"melt")
+	# Melting needs the whole collected specimen; a cut or cell-committed lot never clears.
+	var partial := positive(candidate.get("collected_mass_kg")) and absf(float(candidate.get("intact_mass_kg",0.0))-float(candidate["collected_mass_kg"]))>1e-9
+	var phase_waiting := not phase_action.is_empty() or partial
+	if partial:
+		phase_action = {}
 	graph["phase"] = node("phase","Investigate phase transitions",["thermal"],
-		"EVIDENCE RECORDED" if phase_recorded else "MISSING EVIDENCE" if not phase_action.is_empty() else "INSTRUMENT REQUIRED",
-		"%s: %s at %.2f K; not a processing recipe." % [lot,"melted and resolidified" if candidate.get("phase_melted") else "no melting observed",candidate["phase_peak_k"]] if phase_recorded else "Perform a bounded sealed heat/cool cycle.",phase_action)
+		"EVIDENCE RECORDED" if phase_recorded else "MISSING EVIDENCE" if phase_waiting else "INSTRUMENT REQUIRED",
+		"%s: %s at %.2f K; not a processing recipe." % [lot,"melted and resolidified" if candidate.get("phase_melted") else "no melting observed",candidate["phase_peak_k"]] if phase_recorded else ("Needs a whole specimen: %s has been partly used." % lot if partial else "Perform a bounded sealed heat/cool cycle."),phase_action)
 	var polarized := optical and candidate.has("bias_pulse_tick") and positive(candidate.get("bias_pulse_voltage_v"))
 	var bias_action := question_action(candidate,"bias_pulse")
 	graph["polarization"] = node("polarization","Screen reversible-bias polarization",["conductivity","thermal"],

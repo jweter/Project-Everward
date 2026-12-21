@@ -17,6 +17,57 @@ static func item(entries: Array, id: String) -> Dictionary:
 			return e
 	return {}
 
+## Native explanations that can never clear on the same lot. A plan whose next
+## step waits on one of these sends the player to a dead end.
+const DEAD_ENDS := ["Intact raw feedstock required","already recorded","already completed","already manufactured","committed to","identity occupied","Shortfall:","not suitable","QC failed"]
+const MODULES := ["Power","Recovery","Research","Engineering"]
+
+## Smoke check for every Engineering plan in one live snapshot (used by the
+## headless campaign playtest at every experiment). Returns readable problems;
+## empty means every plan is well formed, its next step exists in Research or
+## a real module, and it is not a dead end.
+static func audit(s: Dictionary) -> Array[String]:
+	var problems: Array[String] = []
+	for e in Planner.recommend(s):
+		var plan := Plan.for_item(e, s)
+		var id := String(e["id"])
+		var st := states(plan)
+		if plan["steps"].is_empty():
+			problems.append(id + ": empty plan")
+			continue
+		if st.count(Plan.NEXT) > 1:
+			problems.append(id + ": more than one NEXT step")
+		var nxt: Dictionary = plan["next"]
+		if nxt.has("question_id"):
+			var record := Plan.record_for(s, String(nxt.get("lot","")))
+			var q := Plan.question_of(record, String(nxt["question_id"]))
+			if q.is_empty():
+				problems.append("%s: next step %s on %s does not exist in Research" % [id, nxt["question_id"], nxt.get("lot","")])
+			elif q.get("state") not in ["ready","blocked"]:
+				problems.append("%s: next step %s on %s is %s, not actionable" % [id, nxt["question_id"], nxt["lot"], q.get("state")])
+			else:
+				if (q["state"] == "ready") != (nxt["state"] == Plan.NEXT):
+					problems.append("%s: next step %s shows %s but Research says %s" % [id, nxt["question_id"], nxt["state"], q["state"]])
+				for dead in DEAD_ENDS:
+					if String(q.get("explanation","")).contains(dead):
+						problems.append("%s: next step %s on %s is a dead end: %s" % [id, nxt["question_id"], nxt["lot"], q["explanation"]])
+		elif nxt.has("module"):
+			if String(nxt["module"]) not in MODULES:
+				problems.append("%s: next step opens unknown module %s" % [id, nxt["module"]])
+		elif nxt.has("project"):
+			if Planner.recommend(s).filter(func(x): return x["id"] == nxt["project"]).is_empty():
+				problems.append("%s: next step opens missing project %s" % [id, nxt["project"]])
+		elif not nxt.is_empty():
+			problems.append("%s: next step \"%s\" has nowhere to go" % [id, nxt.get("title","")])
+		# Finished hardware never leaves an outstanding route step behind.
+		if e["state"] in ["PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED"]:
+			for row in plan["steps"]:
+				if String(row["title"]).begins_with("Install") and row["state"] != Plan.DONE:
+					problems.append("%s: installed, but the plan still says %s" % [id, row["title"]])
+		if id == "battery" and e["state"] == "PROTOTYPE INSTALLED" and not nxt.is_empty():
+			problems.append("battery: installed, but the plan still points at " + str(nxt.get("title","")))
+	return problems
+
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
 	# Every recommended project, blind opening through refined stock, gets a plan
@@ -59,9 +110,15 @@ static func verify() -> Array[Dictionary]:
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
 	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.FUTURE]})
+	# Lens Mk I needs a melted lot that is still whole: a refined lot can never be cast.
+	var whole := {"lot":"lot-06","provenance":"physical intake receipt","intact_mass_kg":0.1,"collected_mass_kg":0.1,"phase_melted":true,"questions":[GoalChecks.question("inspect","investigated"),GoalChecks.question("electrical","investigated"),GoalChecks.question("thermal","investigated"),GoalChecks.question("melt","investigated"),GoalChecks.question("cast_blank","ready")]}
+	stocked["campaign_research"] = [lot, whole]
 	var online := Plan.for_item(item(Planner.recommend(stocked), "optics"), stocked)
 	var ost := states(online)
-	results.append({"name":"working optics: the Lens Mk I route is listed in order on the melted lot","ok":online["total"] == 2 + Plan.LENS_ROUTE.size() + 1 and ost.slice(0, 5) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE] and online["next"].get("question_id") == "cast_blank" and online["next"].get("lot") == "lot-04" and ost[-1] == Plan.FUTURE})
+	results.append({"name":"working optics: the Lens Mk I route is listed in order on the melted lot","ok":online["total"] == 2 + Plan.LENS_ROUTE.size() + 1 and ost.slice(0, 5) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE] and online["next"].get("question_id") == "cast_blank" and online["next"].get("lot") == "lot-06" and ost[-1] == Plan.FUTURE})
+	stocked["campaign_research"] = [lot]
+	var refined_only := Plan.for_item(item(Planner.recommend(stocked), "optics"), stocked)
+	results.append({"name":"a refined lot is never offered for casting a lens; the plan asks for a whole specimen","ok":refined_only["next"].get("module") == "Recovery"})
 	var fitted := stocked.duplicate(true)
 	fitted["optical_lens"] = {"installed":true,"resolution_px":285.0,"baseline_px":160,"lot":"lot-04","transmission":0.53}
 	var lensed := Plan.for_item(item(Planner.recommend(fitted), "optics"), fitted)
@@ -70,14 +127,99 @@ static func verify() -> Array[Dictionary]:
 	dead["questions"].append({"id":"cast_blank","state":"investigated","explanation":"Cast blank stored."})
 	dead["questions"].append({"id":"qualify_lens","state":"investigated","explanation":"Transmitted 21% through 10 mm (lens needs 50%): not suitable for a lens."})
 	var dead_s := stocked.duplicate(true)
-	dead_s["campaign_research"] = [dead, lot]
+	dead_s["campaign_research"] = [dead, whole]
 	var lens_plan := Plan.for_item(item(Planner.recommend(dead_s), "optics"), dead_s)
-	results.append({"name":"a blank that failed transmission is skipped for another lot","ok":lens_plan["next"].get("lot") == "lot-04"})
+	results.append({"name":"a blank that failed transmission is skipped for another lot","ok":lens_plan["next"].get("lot") == "lot-06"})
 	# Arm and vibration sensor never pretend an unimplemented recipe is reachable.
 	var arm := Plan.for_item(item(Planner.recommend(stocked), "arm"), stocked)
 	results.append({"name":"manipulator plan credits the recovered specimen and marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})
 	var acoustic := Plan.for_item(item(Planner.recommend(stocked), "acoustics"), stocked)
 	results.append({"name":"vibration sensor plan comes from the prerequisite graph and ends in a future design step","ok":acoustic["total"] >= 3 and acoustic["steps"][-1]["state"] == Plan.FUTURE})
+	# Battery: the playable cell-bench route, not the production evidence tree.
+	var untreated := func(name: String, screened: bool) -> Dictionary:
+		var qs: Array = []
+		for qid in Plan.CELL_SCREEN:
+			qs.append(GoalChecks.question(qid, "investigated" if screened else ("ready" if qid == "inspect" else "blocked")))
+		var r := {"lot":name,"provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":qs}
+		if screened:
+			r.merge({"bias_pulse_tick":10,"optical_observation":"grey","resistance_ohm":12.0,"temperature_rise_k":3.0}, true)
+		return r
+	var cells := stocked.duplicate(true)
+	cells["campaign_research"] = [untreated.call("lot-05", true), untreated.call("lot-06", true), untreated.call("lot-07", false), lot]
+	var bat := Plan.for_item(item(Planner.recommend(cells), "battery"), cells)
+	results.append({"name":"battery plan follows the cell bench: recover four specimens, screen them, then the cell steps","ok":bat["steps"][0]["module"] == "Recovery" and String(bat["steps"][0]["note"]).begins_with("3 of 4") and bat["steps"][1]["lot"] == "lot-07" and bat["steps"][1]["question_id"] == "inspect" and bat["steps"][-1]["state"] == Plan.FUTURE and states(bat).count(Plan.FUTURE) == 1})
+	cells["experimental_cells"] = [{"lot":"campaign-cell:lot-05","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":true,"module_manufactured":true,"module_installed":true,"module_capacity_j":64.5}]
+	var bat_done := Plan.for_item(item(Planner.recommend(cells), "battery"), cells)
+	results.append({"name":"installed battery: every step done, only the production design is future","ok":bat_done["done"] == bat_done["total"] - 1 and bat_done["next"].is_empty()})
+	# Heat can be recorded before resistance, but bias requires both.
+	var out_of_order: Dictionary = untreated.call("lot-11", false)
+	out_of_order["questions"] = [GoalChecks.question("inspect","investigated"),GoalChecks.question("electrical","ready"),GoalChecks.question("thermal","investigated"),GoalChecks.question("bias_pulse","blocked")]
+	var screen_s := stocked.duplicate(true)
+	screen_s["campaign_research"] = [out_of_order, untreated.call("lot-12", true), untreated.call("lot-13", true), untreated.call("lot-14", true)]
+	var screen_plan := Plan.for_item(item(Planner.recommend(screen_s), "battery"), screen_s)
+	results.append({"name":"thermal-before-electrical still directs the player to resistance","ok":screen_plan["next"].get("question_id") == "electrical" and screen_plan["next"].get("lot") == "lot-11"})
+	# A completed failed cell is not a candidate for irreversible manufacture.
+	var failed := {"lot":"failed-cell","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":false}
+	var replacement := {"lot":"replacement-cell","measured_tick":0,"cycles":0,"thermal_tested":false,"qualified_candidate":false}
+	var fail_s := stocked.duplicate(true)
+	fail_s["experimental_cells"] = [failed]
+	var fail_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+	results.append({"name":"failed cell sends player to replacement specimens rather than manufacture","ok":Plan.best_cell(fail_s).is_empty() and fail_plan["next"].get("module") == "Recovery" and str(fail_plan["next"].get("note")).contains("failed qualification") and fail_plan["steps"][8]["state"] == Plan.TODO})
+	fail_s["experimental_cells"].append(replacement)
+	var retry_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+	results.append({"name":"in-progress replacement wins over completed failed cell","ok":Plan.best_cell(fail_s).get("lot") == "replacement-cell" and retry_plan["next"].get("title") == "Measure the cell's voltage and load response"})
+	# A skipped optional screen does not pin the route to an earlier step.
+	var skipper := GoalChecks.refined("lot-10")
+	skipper["questions"][1]["state"] = "ready"
+	var skip_s := stocked.duplicate(true)
+	skip_s["campaign_research"] = [skipper]
+	var skip := Plan.for_item(item(Planner.recommend(skip_s), "propulsion"), skip_s)
+	results.append({"name":"a skipped resistance screen shows SKIPPED and the route continues at qualification","ok":skip["steps"][2]["state"] == Plan.SKIPPED and skip["next"].get("question_id") == "qualify_electrical" and skip["next"].get("lot") == "lot-10"})
+	# A specimen partly used up (cell bench, cutting) cannot be melted, so routes skip it.
+	var cut: Dictionary = untreated.call("lot-08", true)
+	cut["intact_mass_kg"] = 0.02
+	cut["questions"].append(GoalChecks.question("melt","blocked","Intact raw feedstock required"))
+	var cut_s := stocked.duplicate(true)
+	cut_s["campaign_research"] = [cut]
+	results.append({"name":"a partly used specimen is not offered for melting","ok":Planner.prototype_goal("solar", cut_s).get("state") == "acquire" and str(Planner.prototype_goal("solar", cut_s).get("excluded")).contains("no longer whole") and audit(cut_s).is_empty()})
+	# Endurance: shedding circuits completes step 1 even before hibernating.
+	var shed := opening.duplicate(true)
+	shed["survival_energy"]["net_w"] = -1.0
+	shed["allocations"] = PackedFloat64Array([0.0, 0.0, 25.0, 0.0])
+	var endure := Plan.for_item(item(Planner.recommend(shed), "endurance"), shed)
+	results.append({"name":"endurance marks circuits shed and points at hibernation","ok":states(endure) == [Plan.DONE, Plan.NEXT, Plan.TODO] and endure["next"].get("module") == "Recovery"})
+	# Metrology density opens its own experiment and finishes once measured.
+	var met := stocked.duplicate(true)
+	var host := GoalChecks.refined("lot-04")
+	host["metrology_install_tick"] = 5
+	var sample: Dictionary = untreated.call("lot-03", false)
+	sample["questions"].append(GoalChecks.question("measure_density","ready"))
+	met["campaign_research"] = [host, sample]
+	var dens := Plan.for_item(item(Planner.recommend(met), "instrument:metrology"), met)
+	sample["density_proxy_kg_m3"] = 2500.0
+	var dens_done := Plan.for_item(item(Planner.recommend(met), "instrument:metrology"), met)
+	results.append({"name":"metrology density step opens measure_density on a sample, then shows done","ok":dens["next"].get("question_id") == "measure_density" and dens["next"].get("lot") == "lot-03" and dens_done["next"].is_empty() and dens_done["done"] == dens_done["total"]})
+	# A melted lot that comes first can never be measured: skip it for a valid
+	# specimen, and fall back to Recovery when every lot is like that.
+	var met_bad := met.duplicate(true)
+	var heated: Dictionary = untreated.call("lot-02", false)
+	heated["questions"].append(GoalChecks.question("measure_density","blocked","Untested intact pre-heating sample within 10-150 mm radius required"))
+	var seated_later: Dictionary = met_bad["campaign_research"][1]
+	seated_later.erase("density_proxy_kg_m3")
+	seated_later["questions"] = [GoalChecks.question("measure_density","blocked","Seat lot in zero-load fixture")]
+	met_bad["campaign_research"] = [met_bad["campaign_research"][0], heated, seated_later]
+	var skip_heated := Plan.for_item(item(Planner.recommend(met_bad), "instrument:metrology"), met_bad)
+	met_bad["campaign_research"] = [met_bad["campaign_research"][0], heated]
+	var only_heated := Plan.for_item(item(Planner.recommend(met_bad), "instrument:metrology"), met_bad)
+	results.append({"name":"density skips a permanently ineligible lot, else falls back to Recovery","ok":skip_heated["next"].get("lot") == "lot-03" and only_heated["next"].get("module") == "Recovery"})
+	# Every synthetic state above passes the same smoke audit the playtest runs.
+	var clean := true
+	for st in [opening, stocked, cells, skip_s, shed, met]:
+		clean = clean and audit(st).is_empty()
+	var dirty: Array[String] = []
+	for st in [opening, stocked, cells, skip_s, shed, met]:
+		dirty.append_array(audit(st))
+	results.append({"name":"plan smoke audit is clean on every synthetic state" + ("" if clean else ": " + "; ".join(dirty)),"ok":clean})
 	# Plans are read-only: building one does not change the snapshot.
 	var before := var_to_str(stocked)
 	for e in Planner.recommend(stocked):
@@ -85,4 +227,9 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"building plans never mutates the snapshot","ok":var_to_str(stocked) == before})
 	var text := Plan.plan_text(plan)
 	results.append({"name":"plan text numbers steps and names where to do each one","ok":text.begins_with("PLAN — do these in order (6 of ") and text.contains("[NEXT]") == false and text.contains("[BLOCKED] Qualify refined feed for electrical use — Research • lot-04")})
+	var xrf_used := {"lot":"used","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked"}]}
+	var xrf_raw := {"lot":"raw","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"ready"}]}
+	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
+		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
+		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
 	return results
