@@ -24,7 +24,7 @@ func mount(eye: Node) -> void:
 	xrf_focus.text="Inspect port XRF attachment"
 	xrf_focus.hide()
 	add_child(xrf_focus)
-	xrf_focus.toggled.connect(func(_enabled: bool): present(true,host.eye_online))
+	xrf_focus.toggled.connect(func(_enabled: bool): present(last_enabled,last_online and host.eye_online))
 	feed=SubViewport.new()
 	feed.name="InstalledHardwareViewport"
 	feed.size=Vector2i(640,360)
@@ -58,8 +58,10 @@ func mount(eye: Node) -> void:
 	reset_view_button=Button.new()
 	reset_view_button.text="Reset view"
 	reset_view_button.pressed.connect(func():
+		if reset_view_button.disabled:
+			return
 		zoom_factor=1.0
-		present(last_enabled,last_online))
+		present(last_enabled,last_online and host.eye_online))
 	zoom_row.add_child(reset_view_button)
 	var note:=Label.new()
 	note.text="Engineering reconstruction of the mounted hardware, not a physical external camera. Geometry is provisional; native installation receipts alone grant capacity."
@@ -68,10 +70,15 @@ func mount(eye: Node) -> void:
 	present(false,false)
 
 func adjust_zoom(factor: float) -> void:
+	if zoom_in_button.disabled:
+		return
 	zoom_factor=clampf(zoom_factor*factor,MIN_ZOOM_FACTOR,MAX_ZOOM_FACTOR)
-	present(last_enabled,last_online)
+	present(last_enabled,last_online and host.eye_online)
 
 func present(enabled: bool,online: bool) -> void:
+	# Remember refusals too: controls may not resurrect a previously authorized feed.
+	last_enabled=enabled
+	last_online=online
 	var hardware: Node3D=host.installed_hardware
 	var active:=enabled and online and hardware!=null and hardware.core!=null
 	var arm: Node3D=host.native_arm
@@ -80,12 +87,13 @@ func present(enabled: bool,online: bool) -> void:
 	if not xrf_available:
 		xrf_focus.set_pressed_no_signal(false)
 	screen.visible=active
+	zoom_in_button.disabled=not active
+	zoom_out_button.disabled=not active
+	reset_view_button.disabled=not active
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if not active:
 		status.text="Hardware inspection unavailable: restore optics and open Hardware." if hardware!=null else "Mount geometry unavailable."
 		return
-	last_enabled=enabled
-	last_online=online
 	# Frame every mount, not only tray/battery: the collector/drive/screen row
 	# sits well below them and was previously cropped out of view entirely.
 	var min_x: float=INF
