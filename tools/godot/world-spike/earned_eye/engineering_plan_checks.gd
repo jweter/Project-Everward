@@ -26,6 +26,15 @@ const MODULES := ["Power","Recovery","Research","Engineering"]
 ## headless campaign playtest at every experiment). Returns readable problems;
 ## empty means every plan is well formed, its next step exists in Research or
 ## a real module, and it is not a dead end.
+# Future-only work is explicitly gated; TODO without a route is not.
+static func missing_action(plan: Dictionary) -> bool:
+	if not plan.get("next", {}).is_empty():
+		return false
+	for row in plan.get("steps", []):
+		if row.get("state") not in [Plan.DONE, Plan.SKIPPED, Plan.FUTURE]:
+			return true
+	return false
+
 static func audit(s: Dictionary) -> Array[String]:
 	var problems: Array[String] = []
 	for e in Planner.recommend(s):
@@ -38,6 +47,8 @@ static func audit(s: Dictionary) -> Array[String]:
 		if st.count(Plan.NEXT) > 1:
 			problems.append(id + ": more than one NEXT step")
 		var nxt: Dictionary = plan["next"]
+		if missing_action(plan):
+			problems.append(id + ": unfinished implemented plan has no actionable next step")
 		if nxt.has("question_id"):
 			var record := Plan.record_for(s, String(nxt.get("lot","")))
 			var q := Plan.question_of(record, String(nxt["question_id"]))
@@ -70,6 +81,11 @@ static func audit(s: Dictionary) -> Array[String]:
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
+	results.append({"name":"audit rejects unfinished plan without navigation","ok":missing_action({"steps":[{"state":Plan.DONE},{"state":Plan.TODO}],"next":{}})})
+	results.append({"name":"future-only plan is intentionally gated","ok":not missing_action({"steps":[{"state":Plan.DONE},{"state":Plan.FUTURE}],"next":{}})})
+	results.append({"name":"completed and skipped steps need no navigation","ok":not missing_action({"steps":[{"state":Plan.DONE},{"state":Plan.SKIPPED}],"next":{}})})
+	results.append({"name":"future step cannot hide unfinished implemented work","ok":missing_action({"steps":[{"state":Plan.TODO},{"state":Plan.FUTURE}],"next":{}})})
+	results.append({"name":"temporarily blocked actionable step is allowed","ok":not missing_action({"steps":[{"state":Plan.BLOCKED}],"next":{"state":Plan.BLOCKED,"module":"Research"}})})
 	# Every recommended project, blind opening through refined stock, gets a plan
 	# with at most one primary NEXT step and never an empty list.
 	var lot := GoalChecks.refined("lot-04")
@@ -96,6 +112,8 @@ static func verify() -> Array[Dictionary]:
 	var route_len: int = Planner.COMPONENT_PATH.size() + Planner.PROTOTYPE_PATHS["solar"].size()
 	results.append({"name":"solar plan lists acquire, every route step, then use and future steps","ok":plan["total"] == route_len + 3 and titles[0].begins_with("Recover") and titles.find("Install the collector") > titles.find("Form a solar collector")})
 	var nxt: Dictionary = plan["next"]
+		if missing_action(plan):
+			problems.append(id + ": unfinished implemented plan has no actionable next step")
 	results.append({"name":"solar plan marks finished research done and the native blocker as the next step","ok":plan["done"] == 6 and nxt.get("question_id") == "qualify_electrical" and nxt.get("lot") == "lot-04" and nxt.get("state") == Plan.BLOCKED and String(nxt.get("note","")).contains("Seat the processed lot")})
 	results.append({"name":"future solar arrays are labeled as not in this build","ok":plan["steps"][-1]["state"] == Plan.FUTURE and Plan.label(Plan.FUTURE) == "NOT IN THIS BUILD YET"})
 	# No viable stock: the first step sends the player to Recovery.
