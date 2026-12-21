@@ -1,6 +1,11 @@
 extends RefCounted
 ## Presentation-only graphics preset checks (GRAPHICS_SCALABILITY_STANDARD).
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
+const CrashSite = preload("res://earned_eye/crash_site.gd")
+const CrashGround = preload("res://earned_eye/crash_ground.gd")
+const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
+const HullMaterials = preload("res://earned_eye/hull_materials.gd")
+const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -16,4 +21,149 @@ static func verify() -> Array[Dictionary]:
 	VisualQuality.apply_light(env, 1.0)
 	results.append({"name":"full light haze matches the lit background so the horizon blends","ok":env.fog_light_color.is_equal_approx(Color(0.34, 0.37, 0.41)) and is_equal_approx(env.fog_light_energy, 1.0)})
 	sun.free()
+	results.append_array(verify_ground())
+	results.append_array(verify_hull())
+	return results
+
+## Graphics pass 2 hull detail: overrides only, authored look kept, arm untouched.
+static func verify_hull() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(WRECK), state) != OK:
+		results.append({"name":"hull detail: wreck model loads","ok":false})
+		return results
+	var wreck := doc.generate_scene(state)
+	var before := {}
+	for node in wreck.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var m := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+			before["%s/%d" % [mesh_node.name, i]] = [m, m.albedo_color, m.metallic, m.albedo_texture]
+	var changed := HullMaterials.apply(wreck, VisualQuality.PRESETS["medium"])
+	var arm_clean := true
+	var look_kept := true
+	var shared_clean := true
+	for node in wreck.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var old: Array = before["%s/%d" % [mesh_node.name, i]]
+			var base := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+			if base != old[0] or base.albedo_color != old[1] or base.metallic != old[2] or base.albedo_texture != old[3]:
+				shared_clean = false
+			var override := mesh_node.get_surface_override_material(i) as StandardMaterial3D
+			if String(mesh_node.name).begins_with("arm_") and override != null:
+				arm_clean = false
+			if override != null and (override.albedo_color != base.albedo_color or override.metallic != base.metallic):
+				look_kept = false
+	results.append({"name":"hull detail reaches the body's alloy, composite and bronze surfaces","ok":changed >= 8})
+	results.append({"name":"hull detail never overrides the port arm's surfaces","ok":arm_clean})
+	results.append({"name":"hull detail keeps every authored colour and metalness","ok":look_kept})
+	results.append({"name":"hull detail leaves the shared imported materials unmodified","ok":shared_clean})
+	var low: Dictionary = HullMaterials.maps_for("panel", HullMaterials.texture_size(VisualQuality.PRESETS["low"]))
+	var high: Dictionary = HullMaterials.maps_for("panel", HullMaterials.texture_size(VisualQuality.PRESETS["high"]))
+	results.append({"name":"hull detail texture size follows the preset (low < high)","ok":(low["normal"] as Texture2D).get_width() < (high["normal"] as Texture2D).get_width()})
+	wreck.free()
+	return results
+
+static func build_ground(preset: String) -> Array:
+	var site := CrashSite.new()
+	site.build(RecoveryPanel.SOURCES)
+	var ground := CrashGround.new()
+	ground.build(site, RecoveryPanel.SOURCES, VisualQuality.PRESETS[preset])
+	return [site, ground]
+
+static func has_physics(node: Node) -> bool:
+	if node is CollisionObject3D or node is CollisionShape3D:
+		return true
+	for child in node.get_children():
+		if has_physics(child):
+			return true
+	return false
+
+## Graphics pass 2 ground dressing: presentation only, seeded, clear of bodies.
+static func verify_ground() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var low: Array = build_ground("low")
+	var medium: Array = build_ground("medium")
+	var again: Array = build_ground("medium")
+	var high: Array = build_ground("high")
+	var lg: Node3D = low[1]
+	var mg: Node3D = medium[1]
+	var hg: Node3D = high[1]
+	results.append({"name":"ground scatter scales with preset (low < medium < high)","ok":lg.placed.size() > 0 and lg.placed.size() < mg.placed.size() and mg.placed.size() < hg.placed.size()})
+	results.append({"name":"ground scatter is seeded: same preset gives the same stones","ok":mg.placed == (again[1] as Node3D).placed})
+	var clear := true
+	for p in hg.placed:
+		# Crest grit sits on the spine itself; everything else is floor scatter.
+		if p.y < CrashGround.SPINE_TOP - 0.5 and not hg.clear_of_bodies(p, 0.0):
+			clear = false
+	for source in RecoveryPanel.SOURCES:
+		var s: Vector3 = CrashSite.point(source["position"])
+		for p in hg.placed:
+			if Vector2(p.x, p.z).distance_to(Vector2(s.x, s.z)) < CrashGround.CLEARANCE:
+				clear = false
+	var cache: Vector3 = CrashSite.point(CrashSite.CACHE["native"])
+	for p in hg.placed:
+		if Vector2(p.x, p.z).distance_to(Vector2(cache.x, cache.z)) < 2.0*float(CrashSite.CACHE["radius"]):
+			clear = false
+	results.append({"name":"no scatter stone sits on a specimen, shelf, outcrop, pickup point, storage cache or native rock","ok":clear})
+	var ridge_clear: bool = CrashGround.RIDGE_INNER > CrashGround.SCATTER_OUTER
+	for rock in CrashSite.ROCKS:
+		var c: Vector3 = CrashSite.point(rock["native"])
+		if Vector2(c.x, c.z).length() + float(rock["radius"]) >= CrashGround.RIDGE_INNER:
+			ridge_clear = false
+	results.append({"name":"distant ridges start outside every native rock and the scatter field","ok":ridge_clear})
+	var seated: bool = hg.mounds.size() == CrashSite.ROCKS.size()
+	for i in range(hg.mounds.size()):
+		var c: Vector3 = hg.rock_bodies[i]["center"]
+		var top: float = hg.mounds[i].get_aabb().end.y
+		if top > c.y - 0.3*float(hg.rock_bodies[i]["radius"]):
+			seated = false
+	results.append({"name":"every native rock gets a rubble apron that stays below the rock's equator","ok":seated})
+	# The wreck spine never buries a native rock, the outcrop, cache or station,
+	# and its crest stays under the hull's lowest part.
+	var spine_ok: bool = hg.spine != null
+	var bodies: Array = hg.rock_bodies.duplicate()
+	for body in [CrashSite.OUTCROP, CrashSite.CACHE, CrashSite.STATION]:
+		bodies.append({"center":CrashSite.point(body["native"]),"radius":float(body["radius"])})
+	var verts: PackedVector3Array = hg.spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if spine_ok else PackedVector3Array()
+	for v in verts:
+		if v.y > CrashGround.SPINE_TOP + 0.001:
+			spine_ok = false
+		for body in bodies:
+			var c: Vector3 = body["center"]
+			if Vector2(v.x - c.x, v.z - c.z).length() < float(body["radius"]) + 0.15 and v.y > hg.floor_y + 0.05:
+				spine_ok = false
+				print("SPINE_BURIES ", c, " at ", v)
+	results.append({"name":"wreck spine crest stays under the hull and buries no native body","ok":spine_ok})
+	# The first eye (socket position at load) keeps a clear line of sight down
+	# to every arm-side work point on the basin floor.
+	var eye := Vector3(0.0, 0.0, -1.377)
+	var targets: Array[Vector3] = [CrashSite.point(CrashSite.OUTCROP["native"]), CrashSite.point(CrashSite.OUTCROP["pickup"]),
+		CrashSite.point(CrashSite.CACHE["native"]), CrashSite.point(CrashSite.STATION["native"]), CrashSite.point(CrashSite.STATION["bench"])]
+	var route: Array = CrashSite.BOT["route"]
+	for i in range(0, route.size(), 3):
+		targets.append(CrashSite.point([route[i], route[i + 1], route[i + 2]]))
+	# The top of every native rock stays visible too (they are collision bodies).
+	for rock in hg.rock_bodies:
+		targets.append((rock["center"] as Vector3) + Vector3.UP*float(rock["radius"])*0.8)
+	var sight := verts.size() > 0
+	for t in targets:
+		for i in range(0, verts.size(), 3):
+			if Geometry3D.segment_intersects_triangle(eye, t, verts[i], verts[i + 1], verts[i + 2]) != null:
+				sight = false
+				print("SPINE_BLOCKS ", t)
+				break
+	# Control: a floor point beyond the spine must read as hidden, or the test proves nothing.
+	var control := false
+	for i in range(0, verts.size(), 3):
+		if Geometry3D.segment_intersects_triangle(eye, Vector3(2.0, hg.floor_y, -4.0), verts[i], verts[i + 1], verts[i + 2]) != null:
+			control = true
+	sight = sight and control
+	results.append({"name":"wreck spine never blocks the first eye's view of the outcrop, pickup, cache, station, bot route or native rock tops","ok":sight})
+	results.append({"name":"ground dressing adds no collision or physics body","ok":not has_physics(lg) and not has_physics(mg) and not has_physics(hg)})
+	for pair in [low, medium, again, high]:
+		(pair[1] as Node).free()
+		(pair[0] as Node).free()
 	return results
