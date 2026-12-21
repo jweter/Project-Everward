@@ -105,4 +105,28 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"insulation qualification is not mislabeled as useless electrical material","ok":Catalog.row_text(insulator).contains("insulation candidate")})
 	var bias: Dictionary={"lot":"bias","provenance":"physical intake receipt","bias_pulse_tick":1,"bias_pulse_voltage_v":0.5,"bias_pulse_positive_microamp":181.0,"bias_pulse_negative_microamp":-427.0,"bias_pulse_relaxation_mv":7.0}
 	results.append({"name":"negative measured bias current remains a signed observation","ok":Catalog.catalog_text([bias],"electrical").contains("negative -427.000 µA")})
+	# #641: native stage 1 qualification is not a passed part inspection.
+	var qualified: Dictionary={"lot":"qualified","provenance":"physical intake receipt","electrical_stage_count":1,"electrical_kind":"conductor","refined_resistance_ohm":0.25}
+	var formed:=qualified.duplicate(true)
+	formed["electrical_stage_count"]=2
+	var passed:=formed.duplicate(true)
+	passed.merge({"electrical_stage_count":3,"electrical_qc_pass":true},true)
+	var failed:=passed.duplicate(true)
+	failed["electrical_qc_pass"]=false
+	var unknown:=passed.duplicate(true)
+	unknown.erase("electrical_qc_pass")
+	var neither:=qualified.duplicate(true)
+	neither.merge({"electrical_kind":"neither","resistance_ohm":0.5},true)
+	var insulation:=qualified.duplicate(true)
+	insulation["electrical_kind"]="insulator"
+	results.append({"name":"qualified conductor is not a QC-passed part","ok":Catalog.categories(qualified).has("Conductor (refined qualification; QC not yet recorded)")})
+	results.append({"name":"formed conductor still awaits QC","ok":Catalog.categories(formed).has("Conductor (refined qualification; QC not yet recorded)")})
+	results.append({"name":"successful native QC is explicit","ok":Catalog.categories(passed).has("Conductor (refined qualification; QC passed)")})
+	results.append({"name":"failed native QC is explicit and never suggests passed inspection","ok":Catalog.categories(failed).has("Conductor (refined qualification; QC failed)") and Catalog.row_text(failed).contains("QC failed")})
+	results.append({"name":"missing QC stays unknown instead of inventing failure","ok":Catalog.categories(unknown).has("Conductor (refined qualification; QC UNKNOWN)") and Catalog.row_text(unknown).contains("QC UNKNOWN") and str(Catalog.measurement_lines(unknown)).contains("QC UNKNOWN")})
+	results.append({"name":"unsuitable refined feed cannot be relabeled from its raw resistance","ok":Catalog.categories(neither).has("Neither conductor nor insulator qualified") and not Catalog.categories(neither).has("Conductor candidate")})
+	results.append({"name":"insulator qualifier also awaits QC","ok":Catalog.categories(insulation).has("Insulator (refined qualification; QC not yet recorded)")})
+	var bulk: Array=[{"source":"rock","label":"Rock","stock_kg":1.0}]
+	failed["source_body_id"]="rock:cut-1"
+	results.append({"name":"bulk category preserves failure and is not a material qualification claim","ok":str(Catalog.bulk_lines(bulk,[failed],"")).contains("QC failed")})
 	return results
