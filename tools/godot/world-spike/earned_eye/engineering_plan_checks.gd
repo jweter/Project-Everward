@@ -59,6 +59,12 @@ static func audit(s: Dictionary) -> Array[String]:
 				problems.append("%s: next step opens missing project %s" % [id, nxt["project"]])
 		elif not nxt.is_empty():
 			problems.append("%s: next step \"%s\" has nowhere to go" % [id, nxt.get("title","")])
+		# An unfinished plan always says what to do next, unless everything left
+		# is explicitly future (no recipe or instrument in this build yet).
+		if nxt.is_empty():
+			var open: Array = plan["steps"].filter(func(row): return row["state"] not in [Plan.DONE, Plan.SKIPPED, Plan.FUTURE])
+			if not open.is_empty():
+				problems.append("%s: unfinished, but no step is actionable (first open step: %s, %s)" % [id, open[0]["title"], open[0]["state"]])
 		# Finished hardware never leaves an outstanding route step behind.
 		if e["state"] in ["PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED"]:
 			for row in plan["steps"]:
@@ -232,4 +238,10 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
+	# EP-05: a dependency plan whose evidence is missing and that no current
+	# lot can supply points somewhere (Recovery here) instead of stopping.
+	var bare := cut_s.duplicate(true)
+	bare["campaign_research"] = []
+	var sensor := Plan.for_item(item(Planner.recommend(bare), "acoustics"), bare)
+	results.append({"name":"vibration sensor plan with no specimen points to Recovery","ok":sensor["next"].get("module") == "Recovery" and audit(bare).is_empty()})
 	return results
