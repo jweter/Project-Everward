@@ -89,6 +89,18 @@ The selected Research question now shows a READINESS checklist under its pinned 
 
 `visual_quality.gd` adds data-driven Low / Medium (default) / High presets for the opening world, chosen with the user argument `--graphics=low|medium|high`. All presets use AgX tone mapping with raised exposure, slight contrast, soft sun shadows and depth haze whose colour matches the lit background, so distant ground fades into the horizon instead of ending in a hard line; the haze follows native illumination and adds no light in darkness. Medium adds screen-space ambient occlusion (contact shading) and subtle glow; High adds screen-space indirect light and volumetric fog for light shafts. The crash-site rock and ground shader now derives surface relief normals, darker recesses and roughness variation from its existing procedural noise. Presentation only: collision, specimens, information and controls are identical at every preset, and the first eye remains the damaged 160x90 monochrome feed. Checks: `visual_quality_checks.gd` (in `test_integrated_progression.gd`). Rendered with Godot 4.7.2 Forward+ on software Vulkan (lavapipe) for before/after captures; frame cost on the Iris Xe laptop is not measured yet.
 
+## Graphics pass 2, slice 1: ground and horizon (Dec 21)
+
+`crash_ground.gd` dresses the crash-site basin. Each native collision rock now sits in a low rubble apron instead of hovering above the floor (the apron peaks inside the rock's lower third, so the rock's own size and silhouette are unchanged). Seeded regolith stones gather in patches around the probe, with a few larger cobbles that cast shadows; density follows the graphics preset (Low 500, Medium 1200, High 2400). A broken ring of eroded ridges and mesas 26-58 m out replaces the ruler-flat horizon and fades into the existing depth haze. Presentation only: no collision, specimen, deposit or information changes, and every stone keeps clear of specimens, shelves, the outcrop, its pickup point, the storage cache and the native rocks. Checks: `visual_quality_checks.gd` (in `test_integrated_progression.gd`). Measured on software Vulkan (lavapipe, CPU only) at the 160x90 first-eye size: Low 30 -> 35 ms, Medium 35 -> 44-47 ms, High 68 -> 78 ms per frame; software timing overstates per-vertex cost, and laptop GPU frame rate is not measured yet.
+
+### Grounded wreck (Dec 21, owner: "we probably aren't magically hovering")
+
+The native probe drives level at native z 0 while the basin bodies (rocks, outcrop, cache, station, worker bot) sit on a native floor near z -3.75, so the wreck used to hang ~3 m in the air. Without moving any native coordinate, `crash_ground.gd` now builds a bedrock spine under the wreck along its whole drive line: the crest sits at y -1.0, just under the hull's lowest part (the mount adapter), an undercut scarp drops to the basin on the arm side, and a broken rim and wide talus flank fall away on the far side, pulling in wherever a native rock sits. The crest's arm-side edge stops at x -0.30, so the hull overhangs the scarp lip and the first eye keeps a clear view down to the outcrop, pickup point, cache, station, bench and bot route (checked by ray tests; the recovery occlusion probe result is unchanged). A little grit lies on the crest ahead of and behind the wreck.
+
+### Hull materials (graphics pass 2, slice 2)
+
+`hull_materials.gd` adds surface detail to the wreck body in the probe material language of LOOK_DEVELOPMENT (canon sheet 07): machined and dark alloy get plates with recessed seams, corner fasteners and bead-blast roughness grain; composite gets a fine weave; bronze rails and steel joints get scuffed, edge-worn flats. Only per-surface overrides are added: authored colours and metalness stay, the imported materials (shared with the port arm) are untouched, and the `arm_*` meshes, optics, harness and installed hardware keep their own materials. Textures come from native Image calls once per family and size (Low 256, Medium 512, High 1024 px) and are projected in object space so they move with the wreck. The spine's far shoulder stays below the crest so the first eye still sees the far-side native rocks (ray-checked).
+
 ## Mine slice 1: crash-site outcrop (owner-approved crash-site scale, Dec 21)
 
 First step of the mine → storage → research loop. A fixed, partly buried bedrock knob (`crash-outcrop-a`, 0.30 m sphere, 1.2 kg) sits beside the port arm at the crash site. Recovery → **Cut outcrop sample** deploys the port arm, fits the processing tool and moves the tool tip to the face (native planner, tool-tip gap rule shared with G3 mining). The cut is prepaid **600 J** and needs **30 simulated seconds** with CPU and optics powered and the tool held still; it then frees one **0.100 kg** loose sample at a fixed pickup point on the floor beside the knob. Stop cut, power loss, moving the arm or starting other fixture/arm work interrupts it: the energy is not refunded and no sample appears. Nothing is credited to inventory by cutting. The loose sample becomes "Outcrop cut sample NN" in Recovery and is collected with the ordinary Acquire route (tool removed, gripper grasp, intake), which records a normal physical intake receipt, so it can be tested in Research like any specimen. One loose sample at a time.
@@ -171,4 +183,41 @@ Native: `get_bot`, `get_bot_build_blocker`, `start_bot_build`, `set_bot_working`
 **Tests.**
 - `test_outcrop_mining.gd` grew to 143 checks: build the bot, charge it, drive, drill, checkpoint mid-pass, haul 1 kg into the cache, stop and park, and reject a forged battery and a forged outcrop.
 - `specimen_native_smoke.cpp` has a new `mining_bot=pass` block.
+
+## Mine slice 6: survey bot and outcrop B (Dec 21)
+
+A light tracked scout that finds new rock past the arm's reach. Recovery → **Build survey bot** needs the station and the cache, uses **3.0 kg of cache rock**, a prepaid **4000 J** and **90 s**, and needs no drill bit. It shares the mining bot's 12 kJ battery size, 40 W dock charging and 20 kJ probe floor.
+
+**Send survey bot** makes one trip on a fixed route (`SCOUT` in `crash_site.gd`): dock → cache stop → survey stop beside an unseen site on the open floor (dock (3.75, -2.20) since slice 7; site native (5.6, -3.9, -3.80), radius 0.35, clear of the rock spine under the wreck). It leaves once it holds 3300 J. The survey costs **2000 J** from its battery and **120 s**. When it finishes, native state registers the site as outcrop `crash-outcrop-b` (40 kg), and the scout brings a **0.50 kg core** to the cache as `bulk:crash-outcrop-b`. Then it parks, and further sends report that no other site is in range. Stopping it mid-survey forfeits that energy.
+
+Outcrop B is its own material: its property models key on `crash-outcrop-b`. It is resistive (about 98 Ω) and survives the 750 N crush (915 N threshold), so a tested B portion can be ground into a drill bit. The station gains **Portion rock**, which picks which outcrop's cache rock the next test portion uses. It shows once the cache holds more than one rock. Portions are `crash-outcrop-b:portion-NN` and are listed as "Station test portion NN (outcrop B)".
+
+The scene draws the scout with a sensor mast whose dish sweeps while surveying, a core tube, a core bin, a state lamp and a small work light for night surveys. Outcrop B (a blue-grey knob) and a survey beacon appear only once the site is registered.
+
+**Save data.** `worker_bots` entries may now be `kind: "surveyor"` with `site_m` and `site_radius_m`, written only for surveyors. Older saves serialize byte-identically. Load validation:
+- A surveyor carries no bit, carries at most 0.5 kg, and its survey stop is within 0.10 m of its site.
+- Before the find there is no body or deposit at the site and no cargo. After it, the deposit must sit exactly on the site with 40 kg in total.
+- One bot of each kind.
+
+The opening checkpoint contract checks outcrop B (authored site, 40 kg, no cuts), the scout body, and portions of both rocks.
+
+Native: `get_scout_build_blocker`, `start_scout_build`. `get_portion_blocker` and `start_portion` take an optional `rock`. `get_station` adds `rock_portions` and `rock_cache_kg`. `get_bot` adds `site_found`, `survey_energy_j`, `survey_seconds` and `leave_j` for a surveyor.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 177 checks. The new checks refill the cache with the miner, build and send the scout, checkpoint mid-survey, find B, bring back the core, check the drawn outcrop and that there is no second survey, prepare and list a B portion, and reject a moved site and extra B rock.
+- `specimen_native_smoke.cpp` has a new `survey_bot=pass` block.
+
+## Mine slice 7: send the mining bot to outcrop B (Dec 21)
+
+Once outcrop B is known, Recovery shows **Mining bot: work outcrop B** (or **A** to send it back). The miner can change outcrop only when it is parked, idle and empty. Its dock and cache stop stay where they are. Only the outcrop and its stop change: `BOT["b_stop"]` (5.45, -3.40, -3.65) is on B's north side, clear of the survey bot's routes. It then drills and hauls B rock (`bulk:crash-outcrop-b`) exactly as it does at A, with the same bit, energy and timing. Its status line names the outcrop it works, and it faces whichever rock it drills.
+
+The survey bot's dock moved to (3.75, -2.20, -3.65) so that the miner's route to B stays clear of it.
+
+No new save field: a retargeted miner saves its existing `outcrop_id` and `outcrop_point_m`, and cargo counts against that outcrop.
+
+Native: `get_bot_target_blocker`, `set_bot_target`.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 189 checks. The new checks retarget the parked miner, haul 1.0 kg of B rock into the cache, refuse retargeting while it works, and check a checkpoint.
+- `specimen_native_smoke.cpp` has a new `miner_retarget=pass` block.
 

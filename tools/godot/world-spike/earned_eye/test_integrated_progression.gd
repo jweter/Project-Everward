@@ -326,23 +326,16 @@ func audit_plans(label: String) -> void:
 	t.cell_lab_toggle.button_pressed=lab_open
 	t.show_module(module)
 	t.refresh()
-## The cell lab selects what a battery plan step names: the four role
-## specimens, or the cell and its action.
+## The cell lab selects what a battery plan step names: the cell and its
+## action (assembly only focuses the button; the player picks the roles).
 func cell_lab_shows(nxt: Dictionary) -> bool:
 	var lab=t.cell_lab
 	var action: String=nxt["cell_action"]
 	if action=="assemble":
-		return lab._roles()==PackedStringArray(nxt["roles"])
-	if lab._selected_text(lab.cell_picker)!=nxt["cell"]:
+		return true
+	if lab._selected_text(lab.cell_picker)!=String(nxt["cell_lot"]):
 		return false
-	var chosen: String=lab._selected_text(lab.step_picker)
-	match action:
-		"manufacture":
-			return true
-		"cycle":
-			return chosen in ["charge","discharge"]
-		_:
-			return chosen==action
+	return action=="manufacture" or lab._selected_text(lab.step_picker)==action
 func experiment(id: String,seat: bool=true) -> bool:
 	audit_plans("before "+id)
 	t.show_module("Research")

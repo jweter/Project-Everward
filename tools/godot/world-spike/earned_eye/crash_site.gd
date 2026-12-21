@@ -38,8 +38,29 @@ const STATION := {
 const BOT := {
 	"id":"crash-bot-01","radius":0.12,
 	"route":[2.86,-2.93,-3.65, 2.80,-2.53,-3.65, 1.70,-2.49,-3.65],
+	## Mine slice 7: its stop at outcrop B (north side, clear of the scout's routes).
+	"b_stop":[5.45,-3.40,-3.65],
+}
+## Mine slice 6: a light survey bot. It is built at the station, needs no
+## drill bit, and makes one trip: dock -> cache stop -> survey stop beside an
+## unseen site. Native state registers the site as outcrop B only once the
+## survey finishes; until then nothing here is drawn or known. Route and site
+## verified in specimen_native_smoke.cpp. The site stays on the open floor on
+## the arm's side, clear of the rock spine under the wreck.
+const SCOUT := {
+	"id":"crash-scout-01","radius":0.12,
+	"route":[3.75,-2.20,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
+	"site":{"id":"crash-outcrop-b","native":[5.6,-3.9,-3.80],"radius":0.35},
 }
 var collision_visuals: Dictionary={}
+var scout_visual: Node3D
+var scout_dish: Node3D
+var scout_load: MeshInstance3D
+var scout_lamp: MeshInstance3D
+var scout_heading: float=0.0
+var outcrop_b_visual: MeshInstance3D
+var scout_light: OmniLight3D
+var survey_beacon: Node3D
 var bot_visual: Node3D
 var bot_drill: Node3D
 var bot_load: MeshInstance3D
@@ -230,6 +251,20 @@ func build(sources: Array) -> void:
 	build_cache_visual()
 	build_station_visual()
 	build_bot_visual()
+	build_scout_visual()
+	# Outcrop B: drawn only once native state has registered it.
+	outcrop_b_visual=MeshInstance3D.new()
+	outcrop_b_visual.name="SurveyedOutcropB"
+	var knob_b:=SphereMesh.new()
+	knob_b.radius=SCOUT["site"]["radius"]
+	knob_b.height=2.0*SCOUT["site"]["radius"]
+	knob_b.radial_segments=24
+	knob_b.rings=12
+	outcrop_b_visual.mesh=knob_b
+	outcrop_b_visual.material_override=material(Color(0.30,0.32,0.35))
+	add_child(outcrop_b_visual)
+	outcrop_b_visual.position=point(SCOUT["site"]["native"])
+	outcrop_b_visual.hide()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -476,7 +511,9 @@ func sync_bot(sim: Object, online: bool) -> void:
 	moved.y=0.0
 	var state:=String(info.get("state",""))
 	# Face the rock while drilling and the bin while unloading; else face travel.
-	var face: Vector3=point(OUTCROP["native"])-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
+	var rock_center: PackedFloat64Array=sim.get_body_center(String(info.get("outcrop_id",OUTCROP["id"])))
+	var rock_at: Vector3=Vector3(rock_center[1],rock_center[2],-rock_center[0]) if rock_center.size()==3 else point(OUTCROP["native"])
+	var face: Vector3=rock_at-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
 	face.y=0.0
 	if face.length()>1e-4:
 		bot_heading=atan2(-face.x,-face.z)
@@ -493,10 +530,176 @@ func sync_bot(sim: Object, online: bool) -> void:
 	glow.albedo_color=color
 	glow.emission=color
 
+func build_scout_visual() -> void:
+	scout_visual=Node3D.new()
+	scout_visual.name="CrashScout01"
+	add_child(scout_visual)
+	var hull:=material(Color(0.70,0.64,0.42))
+	var track:=material(Color(0.14,0.14,0.15))
+	var metal:=material(Color(0.66,0.68,0.70))
+	var body:=MeshInstance3D.new()
+	body.name="ScoutChassis"
+	var box:=BoxMesh.new()
+	box.size=Vector3(0.14,0.06,0.20)
+	body.mesh=box
+	body.material_override=hull
+	scout_visual.add_child(body)
+	body.position=Vector3(0,0.07,0)
+	for side in [-1.0,1.0]:
+		var t:=MeshInstance3D.new()
+		t.name="ScoutTrack%s"%("L" if side<0 else "R")
+		var tb:=BoxMesh.new()
+		tb.size=Vector3(0.04,0.055,0.23)
+		t.mesh=tb
+		t.material_override=track
+		scout_visual.add_child(t)
+		t.position=Vector3(side*0.09,0.028,0)
+	# Sensor mast with a small dish that sweeps while it surveys.
+	var mast:=MeshInstance3D.new()
+	mast.name="ScoutMast"
+	var rod:=CylinderMesh.new()
+	rod.top_radius=0.008
+	rod.bottom_radius=0.010
+	rod.height=0.16
+	mast.mesh=rod
+	mast.material_override=metal
+	scout_visual.add_child(mast)
+	mast.position=Vector3(0,0.18,-0.05)
+	scout_dish=Node3D.new()
+	scout_dish.name="ScoutDish"
+	scout_visual.add_child(scout_dish)
+	scout_dish.position=Vector3(0,0.27,-0.05)
+	var dish:=MeshInstance3D.new()
+	var cup:=CylinderMesh.new()
+	cup.top_radius=0.045
+	cup.bottom_radius=0.012
+	cup.height=0.025
+	dish.mesh=cup
+	dish.material_override=metal
+	scout_dish.add_child(dish)
+	dish.rotation=Vector3(-PI*0.35,0,0)
+	# Core tube on the nose, and a small bin for the core.
+	var corer:=MeshInstance3D.new()
+	corer.name="ScoutCorer"
+	var tube:=CylinderMesh.new()
+	tube.top_radius=0.012
+	tube.bottom_radius=0.012
+	tube.height=0.10
+	corer.mesh=tube
+	corer.material_override=metal
+	scout_visual.add_child(corer)
+	corer.rotation=Vector3(-PI*0.5,0,0)
+	corer.position=Vector3(0,0.05,-0.14)
+	scout_load=MeshInstance3D.new()
+	scout_load.name="ScoutCore"
+	var core_box:=BoxMesh.new()
+	core_box.size=Vector3(0.08,1.0,0.06)
+	scout_load.mesh=core_box
+	scout_load.material_override=material(Color(0.30,0.32,0.35))
+	scout_visual.add_child(scout_load)
+	scout_lamp=MeshInstance3D.new()
+	scout_lamp.name="ScoutLamp"
+	var bulb:=SphereMesh.new()
+	bulb.radius=0.013
+	bulb.height=0.026
+	scout_lamp.mesh=bulb
+	var glow:=StandardMaterial3D.new()
+	glow.emission_enabled=true
+	scout_lamp.material_override=glow
+	scout_visual.add_child(scout_lamp)
+	scout_lamp.position=Vector3(-0.045,0.115,0.06)
+	# A small work light: it surveys past the probe's reach, often at night.
+	scout_light=OmniLight3D.new()
+	scout_light.name="ScoutWorkLight"
+	scout_light.light_color=Color(1.0,0.93,0.82)
+	scout_light.light_energy=1.4
+	scout_light.omni_range=1.8
+	scout_light.shadow_enabled=false
+	scout_visual.add_child(scout_light)
+	scout_light.position=Vector3(0,0.30,-0.12)
+	scout_visual.hide()
+	# The scout leaves a survey beacon at a site it has registered.
+	survey_beacon=Node3D.new()
+	survey_beacon.name="SurveyBeaconB"
+	add_child(survey_beacon)
+	var post:=MeshInstance3D.new()
+	var stake:=CylinderMesh.new()
+	stake.top_radius=0.006
+	stake.bottom_radius=0.010
+	stake.height=0.30
+	post.mesh=stake
+	post.material_override=metal
+	survey_beacon.add_child(post)
+	post.position=Vector3(0,0.15,0)
+	var tip:=MeshInstance3D.new()
+	var tip_ball:=SphereMesh.new()
+	tip_ball.radius=0.018
+	tip_ball.height=0.036
+	tip.mesh=tip_ball
+	var beacon_glow:=StandardMaterial3D.new()
+	beacon_glow.emission_enabled=true
+	beacon_glow.albedo_color=Color(0.40,0.75,1.0)
+	beacon_glow.emission=Color(0.40,0.75,1.0)
+	beacon_glow.emission_energy_multiplier=2.0
+	tip.material_override=beacon_glow
+	survey_beacon.add_child(tip)
+	tip.position=Vector3(0,0.31,0)
+	var beam:=OmniLight3D.new()
+	beam.light_color=Color(0.55,0.80,1.0)
+	beam.light_energy=0.8
+	beam.omni_range=1.4
+	survey_beacon.add_child(beam)
+	beam.position=Vector3(0,0.35,0)
+	survey_beacon.hide()
+
+func sync_scout(sim: Object, online: bool) -> void:
+	if scout_visual==null:
+		return
+	var info: Dictionary=sim.get_bot(SCOUT["id"]) if sim!=null and online and sim.has_method("get_bot") else {}
+	scout_visual.visible=not info.is_empty()
+	if not scout_visual.visible:
+		return
+	var p: PackedFloat64Array=info["position"]
+	var at:=Vector3(p[1],floor_surface_y,-p[0])
+	var moved:=at-scout_visual.global_position
+	moved.y=0.0
+	var state:=String(info.get("state",""))
+	var face: Vector3=point(SCOUT["site"]["native"])-at if state=="surveying" else point(CACHE["native"])-at if state=="unloading" else moved
+	face.y=0.0
+	if face.length()>1e-4:
+		scout_heading=atan2(-face.x,-face.z)
+	scout_visual.global_position=at
+	scout_visual.rotation=Vector3(0,scout_heading,0)
+	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",0.5)),0.001),0.0,1.0)
+	scout_load.visible=level>0.0
+	scout_load.scale=Vector3(1,maxf(0.04*level,0.001),1)
+	scout_load.position=Vector3(0,0.10+0.02*level,0.05)
+	if state=="surveying":
+		scout_dish.rotation.y=fmod(float(sim.get_tick())*1e-6*0.8,TAU) if sim.has_method("get_tick") else scout_dish.rotation.y+0.05
+	scout_light.visible=bool(info.get("working",false)) or state!="docked"
+	var glow: StandardMaterial3D=scout_lamp.material_override
+	var color:=Color(0.95,0.65,0.20) if state in ["surveying","unloading"] else Color(0.35,0.85,0.55) if bool(info.get("working",false)) else Color(0.45,0.50,0.60)
+	glow.albedo_color=color
+	glow.emission=color
+
 func sync(sim: Object, online: bool) -> void:
 	sync_cache(sim,online)
 	sync_station(sim,online)
 	sync_bot(sim,online)
+	sync_scout(sim,online)
+	if outcrop_b_visual!=null:
+		var b_center: PackedFloat64Array=sim.get_body_center(SCOUT["site"]["id"]) if sim!=null and online else PackedFloat64Array()
+		outcrop_b_visual.visible=b_center.size()==3
+		if outcrop_b_visual.visible:
+			outcrop_b_visual.global_position=Vector3(b_center[1],b_center[2],-b_center[0])
+		# Beacon on the floor beside the site, on the side the scout stops.
+		survey_beacon.visible=outcrop_b_visual.visible
+		if survey_beacon.visible:
+			var stop: Array=SCOUT["route"].slice(6,9)
+			var side:=point(stop)-outcrop_b_visual.global_position
+			side.y=0.0
+			survey_beacon.global_position=outcrop_b_visual.global_position+side.normalized().rotated(Vector3.UP,0.9)*(float(SCOUT["site"]["radius"])+0.08)
+			survey_beacon.global_position.y=floor_surface_y
 	if outcrop_visual!=null:
 		var knob_center: PackedFloat64Array=sim.get_body_center(OUTCROP["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_visual.visible=knob_center.size()==3

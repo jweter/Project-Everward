@@ -19,7 +19,7 @@ static func item(entries: Array, id: String) -> Dictionary:
 
 ## Native explanations that can never clear on the same lot. A plan whose next
 ## step waits on one of these sends the player to a dead end.
-const DEAD_ENDS := ["Intact raw feedstock required","already recorded","already completed","already manufactured","committed to","identity occupied","Shortfall:","not suitable","QC failed"]
+const DEAD_ENDS := ["Intact raw feedstock required","already recorded","already completed","already manufactured","committed to","identity occupied","Shortfall:","not suitable","QC failed","Untested intact pre-heating sample","Unprocessed physical specimen or complete original fragments required","Complete original specimen mass required"]
 const MODULES := ["Power","Recovery","Research","Engineering"]
 
 ## Smoke check for every Engineering plan in one live snapshot (used by the
@@ -68,8 +68,21 @@ static func audit(s: Dictionary) -> Array[String]:
 			problems.append("battery: installed, but the plan still points at " + str(nxt.get("title","")))
 	return problems
 
-static func verify() -> Array[Dictionary]:
+static func specimen_target_regressions() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
+	for id in ["scan_xrf", "measure_density"]:
+		var reason: String = Plan.PERMANENT_BLOCKERS[id][0]
+		var used := {"lot":"used","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked",reason)]}
+		var waiting := {"lot":"waiting","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked","Seat lot in zero-load fixture")]}
+		var ready := {"lot":"ready","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"ready")]}
+		for lots in [[used,waiting,ready],[ready,waiting,used]]:
+			results.append({"name":id + ": ready wins in either order","ok":Plan.question_target({"campaign_research":lots},id).get("lot") == "ready"})
+		results.append({"name":id + ": temporary blocker wins over permanent blocker","ok":Plan.question_target({"campaign_research":[used,waiting]},id).get("lot") == "waiting"})
+		results.append({"name":id + ": permanently blocked stock has no target","ok":Plan.question_target({"campaign_research":[used]},id).is_empty()})
+	return results
+
+static func verify() -> Array[Dictionary]:
+	var results: Array[Dictionary] = specimen_target_regressions()
 	# Every recommended project, blind opening through refined stock, gets a plan
 	# with at most one primary NEXT step and never an empty list.
 	var lot := GoalChecks.refined("lot-04")
@@ -168,6 +181,12 @@ static func verify() -> Array[Dictionary]:
 	fail_s["experimental_cells"].append(replacement)
 	var retry_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
 	results.append({"name":"in-progress replacement wins over completed failed cell","ok":Plan.best_cell(fail_s).get("lot") == "replacement-cell" and retry_plan["next"].get("title") == "Measure the cell's voltage and load response"})
+	results.append({"name":"replacement cell navigation selects exact measurement target","ok":retry_plan["next"].get("cell_lot") == "replacement-cell" and retry_plan["next"].get("cell_action") == "measure"})
+	for charged in [false,true]:
+		replacement["measured_tick"] = 5
+		replacement["charged"] = charged
+		var cycle_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+		results.append({"name":"cycle navigation follows charge state " + str(charged),"ok":cycle_plan["next"].get("cell_action") == ("discharge" if charged else "charge")})
 	# A skipped optional screen does not pin the route to an earlier step.
 	var skipper := GoalChecks.refined("lot-10")
 	skipper["questions"][1]["state"] = "ready"
@@ -232,4 +251,22 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
+	# EP-01: a processed lot the native XRF gate rejects for good is never the
+	# target, whatever its order; with only such lots the step goes to Recovery.
+	var xrf_melted := {"lot":"melted","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked","explanation":"Unprocessed physical specimen or complete original fragments required"}]}
+	var xrf_waiting := {"lot":"waiting","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked","explanation":"Deployed port tool required"}]}
+	for receipts in [[xrf_melted,xrf_waiting],[xrf_waiting,xrf_melted]]:
+		var rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
+		results.append({"name":"XRF skips a permanently ineligible lot after " + String(receipts[0]["lot"]),"ok":rows[-1].get("lot") == "waiting" and rows[-1]["state"] == Plan.BLOCKED})
+	var xrf_none := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":[xrf_melted]})
+	results.append({"name":"XRF with only ineligible lots points to Recovery","ok":xrf_none[-1].get("module") == "Recovery" and xrf_none[-1]["state"] == Plan.NEXT})
+	# EP-01: density prefers a ready specimen over a temporarily blocked one in either order.
+	var d_ready := {"lot":"ready","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"ready"}]}
+	var d_wait := {"lot":"wait","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"blocked","explanation":"Seat lot in zero-load fixture"}]}
+	var d_heated := {"lot":"heated","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"blocked","explanation":"Untested intact pre-heating sample within 10-150 mm radius required"}]}
+	for receipts in [[d_wait,d_ready],[d_ready,d_wait],[d_heated,d_wait,d_ready]]:
+		var use := Plan.metrology_use({"campaign_research":receipts})
+		results.append({"name":"density prefers ready stock after " + String(receipts[0]["lot"]),"ok":use.get("lot") == "ready" and use["state"] == Plan.NEXT})
+	var d_only_heated := Plan.metrology_use({"campaign_research":[d_heated]})
+	results.append({"name":"density with only heated lots points to Recovery","ok":d_only_heated.get("module") == "Recovery"})
 	return results

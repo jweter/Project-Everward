@@ -21,9 +21,6 @@ var diagram_measurement: Label
 var diagram_energy: Label
 var diagram_package: Label
 var diagram_state: Dictionary={}
-## Set by focus() for one refresh so a plan's chosen step is shown even when
-## the native gate blocks it (the player then sees why).
-var hold_step := false
 
 func mount(host: Node) -> void:
 	eye = host
@@ -190,7 +187,7 @@ func refresh_parts(picker: OptionButton, kind: String) -> void:
 	if picker.selected<0 and picker.item_count>0:
 		picker.select(0)
 
-func refresh() -> void:
+func refresh(auto_select: bool = true) -> void:
 	if assembly_button == null:
 		return
 	assembly_button.disabled = true
@@ -229,7 +226,7 @@ func refresh() -> void:
 	var reason: String = eye.sim.get_cell_step_blocker(cell_id,_selected_text(step_picker))
 	if not cell_id.is_empty():
 		run_button.disabled = not reason.is_empty()
-		if run_button.disabled and not hold_step:
+		if run_button.disabled and auto_select:
 			for i in step_picker.item_count:
 				var candidate := step_picker.get_item_text(i)
 				if eye.sim.get_cell_step_blocker(cell_id,candidate).is_empty():
@@ -250,40 +247,23 @@ func refresh() -> void:
 		details += "\nNative bus capacity: %.2f J | packaging: %s" % [eye.sim.get_energy_capacity_j(),"ready" if pack_reason.is_empty() else pack_reason]
 	status_text.text = "%s\nAssembly: %s\nNext test: %s\n%s" % [last_result, "ready" if assembly_reason.is_empty() else assembly_reason, "ready" if reason.is_empty() else reason, details]
 
-## Engineering plan "Go to step" for the cell bench: selects the plan's role
-## specimens, cell and action. Only changes what is selected on screen; the
-## player still presses the button. Returns false when the cell is not listed.
-func focus(target: Dictionary) -> bool:
-	if not _ready_sim():
-		return false
+# Navigation only; preserve native blockers and never invoke action handlers.
+func focus_plan_action(cell_id: String, action: String) -> void:
 	refresh()
-	var action := String(target.get("cell_action", ""))
 	if action == "assemble":
-		var roles: Array = target.get("roles", [])
-		for i in mini(roles.size(), role_pickers.size()):
-			for j in role_pickers[i].item_count:
-				if role_pickers[i].get_item_text(j) == String(roles[i]):
-					role_pickers[i].select(j)
-		refresh()
-		assembly_button.grab_focus.call_deferred()
-		return _roles() == PackedStringArray(roles)
-	var cell_index := -1
+		assembly_button.grab_focus()
+		return
 	for i in cell_picker.item_count:
-		if cell_picker.get_item_text(i) == String(target.get("cell", "")):
-			cell_index = i
-	if cell_index < 0:
-		return false
-	cell_picker.select(cell_index)
-	if action != "manufacture":
-		var choices: Array = ["charge","discharge"] if action == "cycle" else [action]
-		var chosen: String = choices[0]
-		for c in choices:
-			if eye.sim.get_cell_step_blocker(String(target["cell"]), c).is_empty():
-				chosen = c
-				break
-		step_picker.select(STEPS.find(chosen))
-	hold_step = true
-	refresh()
-	hold_step = false
-	(pack_button if action == "manufacture" else run_button).grab_focus.call_deferred()
-	return true
+		if cell_picker.get_item_text(i) == cell_id:
+			cell_picker.select(i)
+			if action == "manufacture":
+				refresh(false)
+				pack_button.grab_focus()
+				return
+			for j in step_picker.item_count:
+				if step_picker.get_item_text(j) == action:
+					step_picker.select(j)
+					refresh(false)
+					step_picker.grab_focus()
+					return
+	status_text.text += "\nPlanned cell or action unavailable; review current receipts."
