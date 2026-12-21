@@ -181,6 +181,12 @@ static func verify() -> Array[Dictionary]:
 	fail_s["experimental_cells"].append(replacement)
 	var retry_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
 	results.append({"name":"in-progress replacement wins over completed failed cell","ok":Plan.best_cell(fail_s).get("lot") == "replacement-cell" and retry_plan["next"].get("title") == "Measure the cell's voltage and load response"})
+	results.append({"name":"replacement cell navigation selects exact measurement target","ok":retry_plan["next"].get("cell_lot") == "replacement-cell" and retry_plan["next"].get("cell_action") == "measure"})
+	for charged in [false,true]:
+		replacement["measured_tick"] = 5
+		replacement["charged"] = charged
+		var cycle_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+		results.append({"name":"cycle navigation follows charge state " + str(charged),"ok":cycle_plan["next"].get("cell_action") == ("discharge" if charged else "charge")})
 	# A skipped optional screen does not pin the route to an earlier step.
 	var skipper := GoalChecks.refined("lot-10")
 	skipper["questions"][1]["state"] = "ready"
