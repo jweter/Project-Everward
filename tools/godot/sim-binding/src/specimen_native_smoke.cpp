@@ -1450,6 +1450,15 @@ int main() {
         forged.probes[0].probe.material_inventory_kg.erase("crash-outcrop-a-cut-01");
         assert(!fourth.load_json(serialize_save_game(forged)));
         assert(fourth.save_json()==drilled);
+        // Fix_It repairs never consume the fitted drill bit (Codex review on #665).
+        SimCore repair;
+        assert(repair.load_json(drilled));
+        repair.enable_fix_it(true);
+        assert(repair.advance_ticks(30000000));
+        assert(repair.inventory_kg(SimCore::drill_bit_key("awakening-lot-02"))==0.31);
+        const auto repaired=repair.save_json();
+        SimCore reloaded;
+        assert(!repaired.empty() && reloaded.load_json(repaired));
 
         // Mine slice 3: storage cache built from drilled rock (same site as crash_site.gd CACHE).
         site.set_solar_star({0,0,1},1e9,0);

@@ -3372,6 +3372,8 @@ private:
         // Unqualified manufactured lots must remain available for explicit
         // qualification; the legacy generic repair draw cannot consume them.
         for (const auto& c:experimental_cells_) for (const auto& role:c.role_lots) if (role==lot) return false;
+        // A fitted drill bit is installed tooling, not feedstock (mine slice 2).
+        if (lot.starts_with("drill-bit:")) return false;
         return !fragment_screen_reserved(lot) && !solar_reserved(lot) && !battery_reserved(lot) && !refinement_reserved(lot) && !tray_reserved(lot) && !link_reserved(lot) && !lot.starts_with("campaign-cast:");
     }
     void advance_fix_it(double step_s) {
