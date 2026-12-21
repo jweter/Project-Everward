@@ -214,4 +214,9 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"building plans never mutates the snapshot","ok":var_to_str(stocked) == before})
 	var text := Plan.plan_text(plan)
 	results.append({"name":"plan text numbers steps and names where to do each one","ok":text.begins_with("PLAN — do these in order (6 of ") and text.contains("[NEXT]") == false and text.contains("[BLOCKED] Qualify refined feed for electrical use — Research • lot-04")})
+	var xrf_used := {"lot":"used","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked"}]}
+	var xrf_raw := {"lot":"raw","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"ready"}]}
+	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
+		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
+		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
 	return results

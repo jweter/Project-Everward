@@ -278,7 +278,7 @@ static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 		if r.has("xrf_scan_tick"):
 			scanned = true
 		var q := question_of(r, "scan_xrf")
-		if scan.is_empty() and q.get("state") in ["ready","blocked"]:
+		if (scan.is_empty() and q.get("state") in ["ready","blocked"]) or (scan.get("state") == "blocked" and q.get("state") == "ready"):
 			scan = {"lot":r["lot"],"question_id":"scan_xrf","state":q["state"],"reason":String(q.get("explanation",""))}
 	var note := "Elemental screening only; not a compound identity."
 	if scanned:
