@@ -1760,6 +1760,11 @@ func show_plan(item: Dictionary) -> void:
 ## Navigation only: opens the screen for the next step. Never runs it.
 func go_to_plan_step() -> void:
 	var next: Dictionary = current_plan.get("next", {})
+	if next.has("cell_action") and cell_lab != null:
+		show_module("Research")
+		cell_lab_toggle.button_pressed = true
+		cell_lab.focus_plan_action(String(next.get("cell_lot", "")), String(next["cell_action"]))
+		return
 	if next.has("question_id") and focus_research_target(next):
 		return
 	if next.has("module"):

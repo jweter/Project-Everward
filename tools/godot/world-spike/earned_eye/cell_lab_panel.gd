@@ -187,7 +187,7 @@ func refresh_parts(picker: OptionButton, kind: String) -> void:
 	if picker.selected<0 and picker.item_count>0:
 		picker.select(0)
 
-func refresh() -> void:
+func refresh(auto_select: bool = true) -> void:
 	if assembly_button == null:
 		return
 	assembly_button.disabled = true
@@ -226,7 +226,7 @@ func refresh() -> void:
 	var reason: String = eye.sim.get_cell_step_blocker(cell_id,_selected_text(step_picker))
 	if not cell_id.is_empty():
 		run_button.disabled = not reason.is_empty()
-		if run_button.disabled:
+		if run_button.disabled and auto_select:
 			for i in step_picker.item_count:
 				var candidate := step_picker.get_item_text(i)
 				if eye.sim.get_cell_step_blocker(cell_id,candidate).is_empty():
@@ -246,3 +246,24 @@ func refresh() -> void:
 		details = "Selected cell: %s | recorded measurements and material lineage below." % c["lot"]
 		details += "\nNative bus capacity: %.2f J | packaging: %s" % [eye.sim.get_energy_capacity_j(),"ready" if pack_reason.is_empty() else pack_reason]
 	status_text.text = "%s\nAssembly: %s\nNext test: %s\n%s" % [last_result, "ready" if assembly_reason.is_empty() else assembly_reason, "ready" if reason.is_empty() else reason, details]
+
+# Navigation only; preserve native blockers and never invoke action handlers.
+func focus_plan_action(cell_id: String, action: String) -> void:
+	refresh()
+	if action == "assemble":
+		assembly_button.grab_focus()
+		return
+	for i in cell_picker.item_count:
+		if cell_picker.get_item_text(i) == cell_id:
+			cell_picker.select(i)
+			if action == "manufacture":
+				refresh(false)
+				pack_button.grab_focus()
+				return
+			for j in step_picker.item_count:
+				if step_picker.get_item_text(j) == action:
+					step_picker.select(j)
+					refresh(false)
+					step_picker.grab_focus()
+					return
+	status_text.text += "\nPlanned cell or action unavailable; review current receipts."
