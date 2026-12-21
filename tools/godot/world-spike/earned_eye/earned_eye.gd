@@ -29,6 +29,9 @@ var specimen_markers: Dictionary = {}
 var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
+const CrashGround=preload("res://earned_eye/crash_ground.gd")
+const HullMaterials=preload("res://earned_eye/hull_materials.gd")
+var crash_ground: Node3D
 const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
 var native_arm: Node3D
 var initial_optical_position: Vector3
@@ -244,7 +247,8 @@ func _build_world() -> bool:
 	add_child(sun)
 	world_sun = sun
 	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
-	VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
 		native_arm=NativeArmVisual.new()
 		native_arm.name="NativePortManipulator"
@@ -255,6 +259,10 @@ func _build_world() -> bool:
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
 		crash_site.build(terminal.recovery.SOURCES)
+		crash_ground=CrashGround.new()
+		crash_ground.name="OpeningCrashGround"
+		add_child(crash_ground)
+		crash_ground.build(crash_site,terminal.recovery.SOURCES,preset_settings)
 		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
