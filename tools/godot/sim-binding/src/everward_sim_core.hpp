@@ -947,6 +947,23 @@ public:
     static constexpr double kOutcropChipRadiusM = 0.06;
     static constexpr double kOutcropPickupReachM = 0.60;
     static constexpr int kOutcropMaxCuts = 99;
+    // Mine slice 2 (drill). The outcrop is now authored at bulk scale;
+    // slice-1 saves carried a 1.2 kg outcrop and grow once to this size.
+    static constexpr double kOutcropMaxKg = 100.0;
+    // A drill bit is ground from a whole intact lot whose crush receipt
+    // shows no fracture at the 750 N crusher step. The lot's mass moves to
+    // "drill-bit:<lot>" stored material, so the fitted bit is ordinary
+    // persisted inventory and needs no new save field.
+    static constexpr double kDrillBitJ = 400.0;
+    static constexpr std::int64_t kDrillBitTicks = 20 * SimulationClock::TicksPerSecond;
+    static constexpr double kDrillBitMinKg = 0.05;
+    // One drill pass: prepaid energy and time; cuttings go straight into
+    // probe storage as "bulk:<outcrop>" material.
+    static constexpr double kDrillPassJ = 1500.0;
+    static constexpr std::int64_t kDrillPassTicks = 60 * SimulationClock::TicksPerSecond;
+    static constexpr double kDrillPassKg = 0.50;
+    [[nodiscard]] static std::string drill_bit_key(const std::string& lot) { return "drill-bit:" + lot; }
+    [[nodiscard]] static std::string bulk_key(const std::string& outcrop) { return "bulk:" + outcrop; }
 
     [[nodiscard]] static bool is_outcrop_material(const std::string& material_id) {
         return material_id.starts_with("outcrop:");
@@ -965,7 +982,7 @@ public:
     bool add_opening_outcrop(const std::string& id, double x, double y, double z, double radius, double remaining_kg) {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_ || deposits_.count(id)) return false;
         if (id.empty() || id.find(':') != std::string::npos || !std::isfinite(remaining_kg) || remaining_kg <= 0.0 ||
-            remaining_kg > kOutcropChipKg * kOutcropMaxCuts + 1e-9) return false;
+            remaining_kg > kOutcropMaxKg + 1e-9) return false;
         registering_outcrop_ = true;
         const bool ok = add_deposit(id, x, y, z, radius, "outcrop:" + id, "Crash-site outcrop", remaining_kg, kOutcropChipKg);
         registering_outcrop_ = false;
@@ -973,6 +990,19 @@ public:
         // Its surface and extent are visible to the optics; composition is
         // still unknown. Survey here means only "located", not identified.
         deposits_.at(id).surveyed = true;
+        return true;
+    }
+
+    // Grow a slice-1 outcrop (authored at 1.2 kg) to the bulk size. Only
+    // ever grows, never while a job runs, and keeps everything already cut.
+    bool grow_opening_outcrop(const std::string& id, double total_kg) {
+        const auto it = deposits_.find(id);
+        if (it == deposits_.end() || !is_outcrop_material(it->second.deposit.material_id) || outcrop_cut_) return false;
+        if (!std::isfinite(total_kg) || total_kg > kOutcropMaxKg + 1e-9) return false;
+        auto& d = it->second;
+        const double total = d.deposit.remaining_kg + d.extracted_kg;
+        if (total_kg <= total + 1e-9) return false;
+        d.deposit.remaining_kg += total_kg - total;
         return true;
     }
 
@@ -987,16 +1017,27 @@ public:
         bool cutting{false};
         double cut_remaining_s{0.0};
         double tool_gap_m{0.0};
+        bool drilling{false};
+        double drilled_kg{0.0};       // extracted by drill passes (not cut samples)
+        double bulk_stock_kg{0.0};    // "bulk:<id>" material currently in storage
     };
 
-    [[nodiscard]] int outcrop_cuts(const WorldDeposit& d) const {
-        return static_cast<int>(std::llround(d.extracted_kg / kOutcropChipKg));
+    // Cut samples are counted by their identities (bodies or receipts), so
+    // bulk drilling can debit the same deposit without changing the count.
+    [[nodiscard]] int outcrop_cuts(const std::string& id) const {
+        int cut = 0;
+        while (cut < kOutcropMaxCuts) {
+            const auto chip = outcrop_chip_id(id, cut + 1);
+            if (!find_body(chip) && !specimen_identity_used(chip, outcrop_chip_lot(id, cut + 1))) break;
+            ++cut;
+        }
+        return cut;
     }
 
     [[nodiscard]] std::string outcrop_loose_chip(const std::string& id) const {
         const auto it = deposits_.find(id);
         if (it == deposits_.end()) return {};
-        for (int cut = 1; cut <= outcrop_cuts(it->second); ++cut) {
+        for (int cut = 1; cut <= outcrop_cuts(id); ++cut) {
             const auto chip = outcrop_chip_id(id, cut);
             if (find_body(chip)) return chip;
         }
@@ -1011,12 +1052,15 @@ public:
         out.exists = true;
         out.remaining_kg = d.deposit.remaining_kg;
         out.extracted_kg = d.extracted_kg;
-        out.cuts = outcrop_cuts(d);
+        out.cuts = outcrop_cuts(id);
+        out.drilled_kg = std::max(0.0, d.extracted_kg - out.cuts * kOutcropChipKg);
+        out.bulk_stock_kg = inventory_kg(bulk_key(id));
         out.loose_chip = outcrop_loose_chip(id);
         out.next_chip = outcrop_chip_id(id, out.cuts + 1);
         out.next_lot = outcrop_chip_lot(id, out.cuts + 1);
-        out.cutting = outcrop_cut_ && outcrop_cut_->outcrop == id;
-        out.cut_remaining_s = out.cutting ?
+        out.cutting = outcrop_cut_ && outcrop_cut_->outcrop == id && outcrop_cut_->kind == OutcropJobKind::Cut;
+        out.drilling = outcrop_cut_ && outcrop_cut_->outcrop == id && outcrop_cut_->kind == OutcropJobKind::Drill;
+        out.cut_remaining_s = out.cutting || out.drilling ?
             static_cast<double>(outcrop_cut_->ticks_left) / SimulationClock::TicksPerSecond : 0.0;
         out.tool_gap_m = outcrop_tool_gap(id, 0).value_or(-1.0);
         return out;
@@ -1044,13 +1088,13 @@ public:
         if (it == deposits_.end() || !is_outcrop_material(it->second.deposit.material_id)) return "No registered outcrop";
         const auto& d = it->second;
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
-        if (outcrop_cut_) return "A cut is already running";
+        if (outcrop_cut_) return "A cut, drill or bit job is already running";
         if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
         if (d.deposit.remaining_kg + 1e-9 < kOutcropChipKg) return "Outcrop exhausted";
-        if (outcrop_cuts(d) >= kOutcropMaxCuts) return "Outcrop exhausted";
+        if (outcrop_cuts(id) >= kOutcropMaxCuts) return "Outcrop exhausted";
         if (!outcrop_loose_chip(id).empty()) return "Collect the loose cut sample first";
         const auto a = arm_id(arm);
         if (!a) return "No such arm";
@@ -1085,22 +1129,113 @@ public:
         if (!outcrop_cut_blocker(arm, id, pickup).empty()) return false;
         try {
             runtime_.consume_stored_energy_j(kOutcropCutJ);  // prepaid; never refunded
-            outcrop_cut_ = OutcropCut{id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, pickup, kOutcropCutTicks, ""};
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Cut, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, pickup, kOutcropCutTicks, ""};
             return true;
         } catch (const std::exception&) { return false; }
     }
 
+    // ---- drill bit (mine slice 2)
+    [[nodiscard]] std::string fitted_drill_bit() const {
+        for (const auto& [key, kg] : runtime_.snapshot().material_inventory_kg)
+            if (key.starts_with("drill-bit:") && kg > 1e-9) return key.substr(10);
+        return {};
+    }
+
+    [[nodiscard]] std::string drill_bit_blocker(const std::string& lot) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (!fitted_drill_bit().empty()) return "A drill bit is already fitted";
+        if (outcrop_cut_) return "A cut, drill or bit job is already running";
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end()) return "Choose a banked lot";
+        const auto& r = it->second;
+        bool hard = false;
+        for (const auto& t : r.crush_trials)
+            hard = hard || (!t.fractured && t.force_n >= campaign_crusher_force_n(2) - 1e-9);
+        if (!hard) return "Needs a crush test with no fracture at 750 N";
+        if (r.collected_mass_kg < kDrillBitMinKg - 1e-9) return "Lot too small for a bit (50 g minimum)";
+        if (inventory_kg(lot) != r.collected_mass_kg) return "The whole intact lot must still be in storage";
+        if (campaign_crusher_lot_ == lot || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+            return "Finish fixture work first";
+        if (ground_trial_active()) return "Stop the probe first";
+        const auto& s = runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
+            s.power_allocated_sensors_w < 50 || s.is_overheated) return "CPU and optics power required";
+        if (s.stored_energy_j < kDrillBitJ + 1e-9) return "400 J of stored energy required";
+        return {};
+    }
+
+    bool start_drill_bit(const std::string& lot) {
+        if (!drill_bit_blocker(lot).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kDrillBitJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Bit, lot, ManipulatorArmId::Port, {}, {}, kDrillBitTicks, ""};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+    [[nodiscard]] std::string drill_blocker(int arm, const std::string& id) const {
+        const auto it = deposits_.find(id);
+        if (it == deposits_.end() || !is_outcrop_material(it->second.deposit.material_id)) return "No registered outcrop";
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (fitted_drill_bit().empty()) return "Grind a drill bit from a hard lot first";
+        if (outcrop_cut_) return "A cut, drill or bit job is already running";
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+            return "Finish fixture work or movement first";
+        if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "Finish the current acquisition first";
+        if (it->second.deposit.remaining_kg <= 1e-9) return "Outcrop exhausted";
+        const auto a = arm_id(arm);
+        if (!a) return "No such arm";
+        const auto& state = rig_.arm(*a);
+        if (!state.is_deployed || state.is_deploying || state.is_stowing) return "Deploy the arm";
+        if (!state.tool_attached) return "Fit the processing tool";
+        const auto gap = outcrop_tool_gap(id, arm);
+        if (!gap || *gap > MiningSystem::kGeneration1ToolWorkingReachM) return "Move the tool tip to the outcrop face";
+        if (*gap < -0.02) return "Tool is penetrating the outcrop; back out";
+        const auto& s = runtime_.snapshot();
+        if (contact_dot(s.velocity_mps, s.velocity_mps) > 1e-12) return "Stop the probe first";
+        if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
+            s.power_allocated_sensors_w < 50 || s.is_overheated) return "CPU and optics power required";
+        if (s.stored_energy_j < kDrillPassJ + 1e-9) return "1500 J of stored energy required";
+        const double kg = std::min(kDrillPassKg, it->second.deposit.remaining_kg);
+        if (s.storage_used_kg + kg > s.storage_capacity_kg + 1e-9) return "Probe storage is full";
+        return {};
+    }
+
+    bool start_drill_pass(int arm, const std::string& id) {
+        if (!drill_blocker(arm, id).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kDrillPassJ);  // prepaid; never refunded
+            outcrop_cut_ = OutcropCut{OutcropJobKind::Drill, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, {}, kDrillPassTicks, ""};
+            return true;
+        } catch (const std::exception&) { return false; }
+    }
+
+    [[nodiscard]] std::string outcrop_job_kind() const {
+        if (!outcrop_cut_) return {};
+        return outcrop_cut_->kind == OutcropJobKind::Cut ? "cut" : outcrop_cut_->kind == OutcropJobKind::Drill ? "drill" : "bit";
+    }
+    [[nodiscard]] double outcrop_job_remaining_s() const {
+        return outcrop_cut_ ? static_cast<double>(outcrop_cut_->ticks_left) / SimulationClock::TicksPerSecond : 0.0;
+    }
+
     bool cancel_outcrop_cut() {
         if (!outcrop_cut_) return false;
-        last_outcrop_result_ = "Cut cancelled; spent energy is not refunded and no sample was produced.";
+        last_outcrop_result_ = outcrop_cut_->kind == OutcropJobKind::Cut ?
+            "Cut cancelled; spent energy is not refunded and no sample was produced." :
+            outcrop_cut_->kind == OutcropJobKind::Drill ?
+            "Drilling stopped; spent energy is not refunded and this pass produced nothing." :
+            "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
     }
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
+    enum class OutcropJobKind { Cut, Drill, Bit };
     struct OutcropCut {
-        std::string outcrop;
+        OutcropJobKind kind{OutcropJobKind::Cut};
+        std::string outcrop;      // outcrop id, or the lot for a Bit job
         ManipulatorArmId arm{ManipulatorArmId::Port};
         ManipulatorArmAngles angles{};
         Vector3d pickup{};
@@ -1114,8 +1249,32 @@ private:
     void advance_outcrop_cut() {
         if (!outcrop_cut_) return;
         auto& c = *outcrop_cut_;
-        const auto& a = rig_.arm(c.arm);
         const auto& s = runtime_.snapshot();
+        if (c.kind == OutcropJobKind::Bit) {
+            const auto r = specimen_receipts_.find(c.outcrop);
+            const bool powered = s.computation_operational && s.power_allocated_computation_w >= 25 &&
+                s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated && !s.is_energy_depleted;
+            const bool intact = r != specimen_receipts_.end() && inventory_kg(c.outcrop) == r->second.collected_mass_kg;
+            const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !ground_trial_active();
+            if (!powered || !intact || !exclusive) {
+                last_outcrop_result_ = std::string("Bit grinding interrupted: ") +
+                    (!powered ? "CPU or optics power was lost" : !intact ? "the lot changed" : "fixture work or movement started") +
+                    ". Spent energy is not refunded and the lot is unchanged.";
+                outcrop_cut_.reset();
+                return;
+            }
+            c.ticks_left -= kFixedStepTicks;
+            if (c.ticks_left > 0) return;
+            const double kg = inventory_kg(c.outcrop);
+            runtime_.consume_stored_material_kg(c.outcrop, kg);
+            runtime_.add_stored_material_kg(kg, drill_bit_key(c.outcrop));
+            char mass[32];
+            std::snprintf(mass, sizeof mass, "%.3f", kg);
+            last_outcrop_result_ = "Drill bit ground from " + c.outcrop + " (" + mass + " kg) and fitted to the processing tool.";
+            outcrop_cut_.reset();
+            return;
+        }
+        const auto& a = rig_.arm(c.arm);
         const auto gap = outcrop_tool_gap(c.outcrop, c.arm == ManipulatorArmId::Starboard ? 1 : 0);
         const bool steady = a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
             std::abs(a.angles.shoulder_degrees - c.angles.shoulder_degrees) <= 1e-6 &&
@@ -1128,22 +1287,40 @@ private:
             s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
             !s.is_energy_depleted;
         if (!steady || !powered || !exclusive) {
-            last_outcrop_result_ = std::string("Cut interrupted: ") +
+            last_outcrop_result_ = std::string(c.kind == OutcropJobKind::Drill ? "Drilling interrupted: " : "Cut interrupted: ") +
                 (!steady ? "the tool left the outcrop face" : !powered ? "CPU or optics power was lost" :
                  "other arm or fixture work started") +
-                ". Spent energy is not refunded and no sample was produced.";
+                (c.kind == OutcropJobKind::Drill ? ". Spent energy is not refunded and this pass produced nothing." :
+                 ". Spent energy is not refunded and no sample was produced.");
             outcrop_cut_.reset();
             return;
         }
         c.ticks_left -= kFixedStepTicks;
         if (c.ticks_left > 0) return;
+        if (c.kind == OutcropJobKind::Drill) {
+            auto dit = deposits_.find(c.outcrop);
+            const double kg = dit == deposits_.end() ? 0.0 : std::min(kDrillPassKg, dit->second.deposit.remaining_kg);
+            if (kg <= 1e-9 || s.storage_used_kg + kg > s.storage_capacity_kg + 1e-9) {
+                last_outcrop_result_ = "Drilling interrupted: outcrop exhausted or storage full.";
+                outcrop_cut_.reset();
+                return;
+            }
+            runtime_.add_stored_material_kg(kg, bulk_key(c.outcrop));
+            dit->second.deposit.remaining_kg = std::max(0.0, dit->second.deposit.remaining_kg - kg);
+            dit->second.extracted_kg += kg;
+            char mass[32];
+            std::snprintf(mass, sizeof mass, "%.2f", kg);
+            last_outcrop_result_ = std::string("Drill pass complete: ") + mass + " kg of outcrop rock went into storage.";
+            outcrop_cut_.reset();
+            return;
+        }
         auto it = deposits_.find(c.outcrop);
         if (it == deposits_.end() || it->second.deposit.remaining_kg + 1e-9 < kOutcropChipKg) {
             last_outcrop_result_ = "Cut interrupted: outcrop unavailable.";
             outcrop_cut_.reset();
             return;
         }
-        const int cut = outcrop_cuts(it->second) + 1;
+        const int cut = outcrop_cuts(c.outcrop) + 1;
         const auto chip = outcrop_chip_id(c.outcrop, cut);
         const auto lot = outcrop_chip_lot(c.outcrop, cut);
         if (find_body(chip) || specimen_identity_used(chip, lot)) {

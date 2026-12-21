@@ -14,7 +14,7 @@ const ROCKS := [
 ## poses were verified against the native planner (tool-tip gap ~0.03 m at
 ## CUT_ANGLES, gripper wrist on the pickup point at PICKUP_ANGLES).
 const OUTCROP := {
-	"id":"crash-outcrop-a","native":[1.646,-2.033,-3.801],"radius":0.30,"remaining_kg":1.2,
+	"id":"crash-outcrop-a","native":[1.646,-2.033,-3.801],"radius":0.30,"remaining_kg":40.0,"legacy_kg":1.2,
 	"cut_angles":[70.0,60.0,60.0],"pickup":[2.071,-1.578,-3.594],"pickup_angles":[85.0,60.0,20.0],
 }
 var collision_visuals: Dictionary={}
@@ -35,8 +35,14 @@ func seed_native(sim: Object) -> bool:
 
 # New games, and checkpoints saved before the outcrop existed, gain the same
 # untouched outcrop. A save that already has it keeps its own native state.
+## Mine slice 2 authors the outcrop at bulk size; a slice-1 save's 1.2 kg
+## outcrop grows once to it, keeping every cut already taken.
 static func seed_outcrop(sim: Object) -> bool:
-	if not sim.get_outcrop(OUTCROP["id"]).is_empty():
+	var existing: Dictionary=sim.get_outcrop(OUTCROP["id"])
+	if not existing.is_empty():
+		var total: float=float(existing["remaining_kg"])+float(existing["extracted_kg"])
+		if is_equal_approx(total,float(OUTCROP["legacy_kg"])):
+			return sim.grow_opening_outcrop(OUTCROP["id"],OUTCROP["remaining_kg"])
 		return true
 	var p: Array=OUTCROP["native"]
 	return sim.add_opening_outcrop(OUTCROP["id"],p[0],p[1],p[2],OUTCROP["radius"],OUTCROP["remaining_kg"])

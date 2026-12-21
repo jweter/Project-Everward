@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,8 @@ namespace everward::simulation {
 inline constexpr double phase_limit_k = 423.15;
 inline constexpr double phase_process_power_w = 1000.0; // separate battery draw, not standby allocation
 inline constexpr double phase_rejection_w = 1000.0; // ideal passive sink; no energy recovery
-inline int campaign_melt_temperature_v1(const std::string& source) {
+inline int campaign_melt_temperature_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("phase-v1:") + source) { h ^= c; h *= 16777619u; }
     return 320 + static_cast<int>(h % 181u);
@@ -24,7 +26,8 @@ struct PhasePlan {
     bool melts() const { return melt_k <= phase_limit_k; }
     double peak_k() const { return std::min(melt_k,phase_limit_k); }
 };
-inline PhasePlan campaign_phase_plan(const std::string& source,double mass) {
+inline PhasePlan campaign_phase_plan(const std::string& source_id,double mass) {
+    const std::string source=material_source_key(source_id);
     return {mass,static_cast<double>(campaign_heat_capacity_v1(source)),static_cast<double>(campaign_melt_temperature_v1(source))};
 }
 struct PhaseEvidence {

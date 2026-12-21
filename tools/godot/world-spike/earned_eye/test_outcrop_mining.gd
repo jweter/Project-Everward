@@ -1,6 +1,7 @@
 extends SceneTree
-## Mine slice 1: cut a crash-site outcrop sample, pick it up, bank it and
-## persist it. Real awakening scene, real GDExtension, real Recovery buttons.
+## Mine slices 1 and 2: cut a crash-site outcrop sample, pick it up, bank it
+## and persist it; then grind a drill bit from a hard lot and drill the
+## outcrop in bulk. Real awakening scene, real GDExtension, real Recovery buttons.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 var checks := 0
@@ -43,7 +44,7 @@ func run() -> void:
 	var id: String = CrashSite.OUTCROP["id"]
 	var blind: String = eye.capture_opening_checkpoint()
 	var info: Dictionary = sim.get_outcrop(id)
-	check(info.get("remaining_kg") == 1.2 and info.get("cuts") == 0 and info.get("loose_chip") == "", "fresh opening registers an untouched 1.2 kg outcrop")
+	check(info.get("remaining_kg") == 40.0 and info.get("cuts") == 0 and info.get("loose_chip") == "", "fresh opening registers an untouched 40 kg outcrop")
 	check(not blind.is_empty() and eye.checkpoint_world_matches(sim), "fresh checkpoint includes the outcrop and validates")
 	check(not sim.evaluate_mine(id)["ready"] and not sim.mine_deposit(id)["accepted"] and sim.get_storage_used_kg() == 0.0, "instant G3 mining refuses the outcrop and credits nothing")
 	check(not sim.add_deposit("fake", 1, 1, 1, 0.2, "outcrop:fake", "x", 1.0, 0.1), "the reserved outcrop material prefix cannot be registered as an ordinary deposit")
@@ -51,7 +52,7 @@ func run() -> void:
 	check(panel.outcrop_button.disabled and panel.outcrop_blocker().contains("optical"), "cut needs the optical feed")
 	check(eye.route_optical_power(true), "restore optical feed")
 	panel.refresh()
-	check(not panel.outcrop_button.disabled and panel.outcrop_status.text.contains("1.20 kg left"), "cut offered with honest cost and stock")
+	check(not panel.outcrop_button.disabled and panel.outcrop_status.text.contains("40.00 kg left"), "cut offered with honest cost and stock")
 	check(panel.outcrop_button.text.contains("600 J") and panel.outcrop_button.text.contains("30 s"), "button states energy and time")
 
 	# Stop mid-cut: the prepaid energy is gone and no sample appears.
@@ -62,7 +63,7 @@ func run() -> void:
 	eye.step(0.5)
 	panel.outcrop_cancel_button.pressed.emit()
 	info = sim.get_outcrop(id)
-	check(panel.state == "idle" and not info["cutting"] and info["cuts"] == 0 and info["remaining_kg"] == 1.2 and info["loose_chip"] == "", "stopping a cut produces nothing")
+	check(panel.state == "idle" and not info["cutting"] and info["cuts"] == 0 and info["remaining_kg"] == 40.0 and info["loose_chip"] == "", "stopping a cut produces nothing")
 	check(sim.get_last_outcrop_result().contains("not refunded"), "stop explains the forfeited energy")
 
 	# A full cut.
@@ -73,7 +74,7 @@ func run() -> void:
 	check(run_until(eye, func(): return panel.state == "idle", 60.0), "cut completes")
 	info = sim.get_outcrop(id)
 	var chip: String = info["loose_chip"]
-	check(info["cuts"] == 1 and is_equal_approx(info["remaining_kg"], 1.1) and chip == id + ":cut-01", "one cut debits exactly one 0.100 kg sample")
+	check(info["cuts"] == 1 and is_equal_approx(info["remaining_kg"], 39.9) and chip == id + ":cut-01", "one cut debits exactly one 0.100 kg sample")
 	check(sim.get_tick() - before_tick >= 30 * 1000000 and before_j - sim.get_stored_energy_j() >= 600.0, "cut spent at least 30 s and 600 J")
 	check(sim.get_storage_used_kg() == 0.0, "cutting credits nothing to inventory")
 	var center: PackedFloat64Array = sim.get_body_center(chip)
@@ -105,7 +106,7 @@ func run() -> void:
 	check(eye.restore_opening_checkpoint(loose_checkpoint), "restore checkpoint with the loose sample")
 	check(sim.get_outcrop(id)["loose_chip"] == chip and sim.get_outcrop(id)["cuts"] == 1, "loose sample persists")
 	check(eye.restore_opening_checkpoint(banked_checkpoint), "restore checkpoint after banking")
-	check(sim.get_research_samples().has(lot) and is_equal_approx(sim.get_outcrop(id)["remaining_kg"], 1.1), "receipt and outcrop stock persist")
+	check(sim.get_research_samples().has(lot) and is_equal_approx(sim.get_outcrop(id)["remaining_kg"], 39.9), "receipt and outcrop stock persist")
 
 	# An opening checkpoint saved before the outcrop existed still loads and
 	# gains the untouched outcrop.
@@ -122,15 +123,99 @@ func run() -> void:
 	old_data["native"] = probe.save_json()
 	check(probe.get_outcrop(id).is_empty() and eye.checkpoint_world_matches(probe), "pre-outcrop checkpoint passes the world contract")
 	check(eye.restore_opening_checkpoint(JSON.stringify(old_data)), "pre-outcrop checkpoint loads")
-	check(sim.get_outcrop(id).get("remaining_kg") == 1.2 and sim.get_outcrop(id).get("cuts") == 0, "and gains the untouched outcrop")
+	check(sim.get_outcrop(id).get("remaining_kg") == 40.0 and sim.get_outcrop(id).get("cuts") == 0, "and gains the untouched outcrop")
+
+	# A slice-1 checkpoint (1.2 kg outcrop, one sample banked) grows to bulk size.
+	var legacy: Dictionary = JSON.parse_string(banked_checkpoint)
+	var legacy_native: Dictionary = JSON.parse_string(legacy["native"])
+	for d in legacy_native["probes"][0]["world_deposits"]:
+		if d["body_id"] == id:
+			d["remaining_kg"] = 1.1
+	probe = ClassDB.instantiate("EverwardSim")
+	check(probe.load_json(JSON.stringify(legacy_native)), "slice-1 native save loads")
+	legacy["native"] = probe.save_json()
+	check(eye.checkpoint_world_matches(probe), "slice-1 outcrop passes the world contract")
+	check(eye.restore_opening_checkpoint(JSON.stringify(legacy)), "slice-1 checkpoint restores")
+	info = sim.get_outcrop(id)
+	check(is_equal_approx(info["remaining_kg"], 39.9) and info["cuts"] == 1 and sim.get_research_samples().has(lot), "and grows to 40 kg keeping its cut sample")
 
 	# Forged cut state is rejected by the opening contract.
 	var forged: Dictionary = JSON.parse_string(banked_checkpoint)
 	var forged_native: Dictionary = JSON.parse_string(forged["native"])
 	for d in forged_native["probes"][0]["world_deposits"]:
 		if d["body_id"] == id:
-			d["remaining_kg"] = 1.2
+			d["remaining_kg"] = 40.0
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
+	drill_checks(eye, banked_checkpoint)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
+
+# Mine slice 2: bank a hard lot, grind a drill bit from it, drill the outcrop.
+func drill_checks(eye: Node, banked_checkpoint: String) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.OUTCROP["id"]
+	check(eye.restore_opening_checkpoint(banked_checkpoint), "restore the banked checkpoint for drilling")
+	check(eye.route_optical_power(true), "optics on for drilling")
+	panel.refresh()
+	check(panel.drill_button.disabled and panel.drill_request_blocker().contains("drill bit"), "drilling needs a drill bit")
+	check(panel.bit_button.disabled and panel.drill_bit_candidate()["lot"] == "", "the soft cut sample cannot become a bit")
+	check(sim.get_drill_bit_blocker(id + "-cut-01") == "Needs a crush test with no fracture at 750 N", "bit gate names the missing evidence")
+	# Bank "second-low" (fracture threshold above 750 N) with the ordinary route.
+	var hard_lot := ""
+	for i in panel.sources().size():
+		if panel.sources()[i]["id"] == "second-low":
+			panel.selected = i
+			hard_lot = panel.sources()[i]["lot"]
+	panel.refresh()
+	panel.action.pressed.emit()
+	check(run_until(eye, func(): return panel.state in ["complete", "blocked"], 300.0) and panel.state == "complete", "bank the hard specimen: " + panel.message)
+	check(sim.stage_campaign_optics(hard_lot) and sim.run_research_question(hard_lot, "inspect")["accepted"], "inspect the hard lot")
+	check(sim.attach_tool(0) and sim.seat_campaign_crusher(hard_lot) and sim.set_campaign_crusher_load(1) and sim.run_research_question(hard_lot, "crush")["accepted"], "crush test at 250 N")
+	var high: Dictionary = {}
+	if sim.set_campaign_crusher_load(2):
+		high = sim.run_research_question(hard_lot, "higher_load")
+	check(high.get("accepted", false) and String(high["observation"].get("outcome", "")).to_lower().contains("no"), "no fracture at 750 N")
+	sim.release_campaign_crusher()
+	panel.refresh()
+	check(panel.drill_bit_candidate()["lot"] == hard_lot and not panel.bit_button.disabled and panel.bit_button.text.contains(hard_lot), "Recovery offers the hard lot for a bit")
+	var before_j: float = sim.get_stored_energy_j()
+	panel.bit_button.pressed.emit()
+	check(sim.get_outcrop_job().get("kind", "") == "bit", "bit grinding runs")
+	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty(), 40.0), "bit grinding finishes")
+	check(sim.get_fitted_drill_bit() == hard_lot and sim.get_inventory_kg(hard_lot) == 0.0 and is_equal_approx(sim.get_inventory_kg("drill-bit:" + hard_lot), 0.31), "the whole lot became the bit")
+	check(before_j - sim.get_stored_energy_j() >= 399.0, "the bit cost its prepaid energy")
+	panel.refresh()
+	check(not panel.bit_button.visible, "no second bit offered")
+	# Recharge enough for two passes, then drill with Keep drilling on.
+	sim.allocate_power(2, 25.0)
+	while sim.get_stored_energy_j() < 6000.0:
+		eye.step(0.5)
+	eye.route_optical_power(true)
+	panel.refresh()
+	check(panel.drill_request_blocker() == "" and not panel.drill_button.disabled and panel.drill_button.text.contains("1500 J"), "drill offered with honest cost: " + panel.drill_request_blocker())
+	panel.keep_drilling.button_pressed = true
+	panel.drill_button.pressed.emit()
+	check(run_until(eye, func(): return bool(sim.get_outcrop(id).get("drilling", false)), 120.0), "arm takes the drill to the face")
+	check(eye.native_arm.drill_head.visible and eye.native_arm.drill_dust.emitting, "drill head shows and throws dust while drilling")
+	var spin_a: float = eye.native_arm.drill_spin.rotation.y
+	eye.step(0.3)
+	check(not is_equal_approx(eye.native_arm.drill_spin.rotation.y, spin_a), "drill head spins with simulation time")
+	const Machine = preload("res://earned_eye/machine_sounds.gd")
+	check(Machine.observe(sim)["process"] == "drill", "the drill loop sound follows the native pass")
+	check(run_until(eye, func(): return float(sim.get_outcrop(id).get("drilled_kg", 0.0)) >= 0.99, 200.0), "Keep drilling runs a second pass")
+	panel.outcrop_cancel_button.pressed.emit()
+	var info: Dictionary = sim.get_outcrop(id)
+	check(panel.state in ["idle", "complete"] and not info["drilling"] and is_equal_approx(info["drilled_kg"], 1.0) and is_equal_approx(info["bulk_stock_kg"], 1.0), "two passes put 1.0 kg of rock in storage; stop ends the third")
+	check(is_equal_approx(info["remaining_kg"] + info["extracted_kg"], 40.0) and info["cuts"] == 1, "drilling debits the same outcrop without changing the cut count")
+	check(not eye.native_arm.drill_dust.emitting, "dust stops with the drill")
+	var catalog: String = eye.terminal.module_text("Materials", eye.terminal.snapshot())
+	if catalog.is_empty():
+		const Catalog = preload("res://earned_eye/material_catalog.gd")
+		catalog = Catalog.catalog_text(sim.get_research_knowledge(), "all", [{"source":id,"label":"Crash-site outcrop rock","stock_kg":info["bulk_stock_kg"],"drilled_kg":info["drilled_kg"],"remaining_kg":info["remaining_kg"]}], sim.get_fitted_drill_bit())
+	check(catalog.contains("BULK ROCK") and catalog.contains("1.000 kg in storage") and catalog.contains("DRILL BIT"), "Materials lists drilled bulk rock and the bit")
+	check(catalog.contains("Hard (drill-bit grade)") and catalog.contains("Category:"), "Materials categorizes lots from their tests")
+	var drilled: String = eye.capture_opening_checkpoint()
+	check(not drilled.is_empty(), "checkpoint after drilling")
+	check(eye.restore_opening_checkpoint(drilled) and sim.get_fitted_drill_bit() == hard_lot and is_equal_approx(sim.get_outcrop(id)["bulk_stock_kg"], 1.0), "bit and bulk rock persist")

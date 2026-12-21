@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 #include "everward/simulation/refinement_research.hpp"
 #include <array>
 #include <cstdio>
@@ -16,12 +17,14 @@ inline constexpr std::array<const char*,4> tray_question{"qualify_tray","form_tr
 inline constexpr std::array<const char*,4> tray_operation{"tray proof test","tray forming","tray dimensional QC","tray installation"};
 inline std::string campaign_tray_lot(const std::string& lot) { return "campaign-tray:"+lot; }
 inline bool tray_reserved(const std::string& lot) { return lot.starts_with("campaign-tray:"); }
-inline double tray_deflection_mm(const std::string& source) {
+inline double tray_deflection_mm(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h=2166136261u;
     for(unsigned char c:std::string("tray-v1:")+source) {h^=c; h*=16777619u;}
     return tray_proof_force_n/(20.0+h%81u);
 }
-inline double tray_length_mm(const std::string& source) {
+inline double tray_length_mm(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h=2166136261u;
     for(unsigned char c:std::string("tray-v1:")+source) {h^=c; h*=16777619u;}
     return tray_nominal_length_mm+(static_cast<int>(h%31u)-15)/10.0;

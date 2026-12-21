@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 // Optical Lens Mk I (docs/OPTICAL_LENS_MK1.md). Versioned gameplay fixture and
 // balance proposal, not a real optical manufacturing or qualification standard.
 #include "everward/simulation/tray_component.hpp"
@@ -35,10 +36,12 @@ inline std::uint32_t lens_hash(const std::string& s) {
     for (unsigned char c : s) { h ^= c; h *= 16777619u; }
     return h;
 }
-inline double lens_transmission_v1(const std::string& source) {
+inline double lens_transmission_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     return static_cast<double>(lens_hash("lens-transmission-v1:" + source) % 93u) / 100.0;
 }
-inline double lens_resolution_px_v1(const std::string& source) {
+inline double lens_resolution_px_v1(const std::string& source_id) {
+    const std::string source=material_source_key(source_id);
     return 200.0 + static_cast<double>(lens_hash("lens-resolution-v1:" + source) % 281u);
 }
 inline bool lens_transmission_pass(const TrayStage& s) { return s.measurement >= lens_min_transmission; }
