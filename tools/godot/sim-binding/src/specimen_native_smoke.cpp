@@ -1320,5 +1320,74 @@ int main() {
         const auto rejected_save=candidate.save_json();
         assert(!rejected_save.empty() && candidate.load_json(rejected_save) && candidate.save_json()==rejected_save);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass");
+
+    {
+        // Mine slice 1: crash-site outcrop cutting. Same poses as crash_site.gd.
+        using namespace everward::simulation;
+        SimCore site;
+        assert(!site.add_opening_outcrop("crash-outcrop-a",1.646,-2.033,-3.801,0.30,1.2)); // opening only
+        assert(site.configure_awakening_energy());
+        assert(site.add_opening_outcrop("crash-outcrop-a",1.646,-2.033,-3.801,0.30,1.2));
+        assert(!site.add_opening_outcrop("crash-outcrop-a",1.646,-2.033,-3.801,0.30,1.2));
+        assert(!site.add_deposit("fake",3,3,3,0.2,"outcrop:fake","x",1.0,0.1));
+        assert(!site.evaluate_mine("crash-outcrop-a").accepted && !site.mine_deposit("crash-outcrop-a").accepted);
+        const Vector3d pickup{2.071,-1.578,-3.594};
+        assert(site.outcrop_cut_blocker(0,"crash-outcrop-a",pickup)=="Deploy the arm");
+        assert(site.allocate_power(0,50) && site.allocate_power(2,25));
+        assert(site.toggle_arm(0) && site.advance_ticks(20000000) && site.attach_tool(0));
+        const auto follow=[&](double s,double e,double w) {
+            const auto path=site.plan_arm_path(0,s,e,w);
+            assert(path);
+            for (const auto& a:*path) {
+                assert(site.set_joint_targets(0,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+                assert(site.advance_ticks(3000000));
+            }
+        };
+        follow(70,60,60);
+        assert(site.outcrop_cut_blocker(0,"crash-outcrop-a",pickup).empty());
+        assert(site.outcrop_cut_blocker(0,"crash-outcrop-a",{1.646,-2.033,-3.801})=="Pickup point is not at the outcrop");
+        // Interrupted cut: energy spent, nothing produced.
+        double before=site.stored_energy_j();
+        assert(site.start_outcrop_cut(0,"crash-outcrop-a",pickup) && !site.start_outcrop_cut(0,"crash-outcrop-a",pickup));
+        assert(site.stored_energy_j()<=before-SimCore::kOutcropCutJ && site.save_json().empty());
+        assert(site.advance_ticks(1000000) && site.detach_tool(0) && site.advance_ticks(SimCore::kFixedStepTicks));
+        auto info=site.outcrop_info("crash-outcrop-a");
+        assert(!info.cutting && info.cuts==0 && info.remaining_kg==1.2 && info.loose_chip.empty());
+        assert(site.last_outcrop_result().find("not refunded")!=std::string::npos);
+        // Full cut.
+        assert(site.attach_tool(0) && site.outcrop_cut_blocker(0,"crash-outcrop-a",pickup).empty());
+        const auto start=site.tick();
+        assert(site.start_outcrop_cut(0,"crash-outcrop-a",pickup));
+        assert(site.advance_ticks(SimCore::kOutcropCutTicks-2*SimCore::kFixedStepTicks));
+        assert(site.outcrop_info("crash-outcrop-a").cutting);
+        assert(site.advance_ticks(3*SimCore::kFixedStepTicks));
+        info=site.outcrop_info("crash-outcrop-a");
+        assert(!info.cutting && info.cuts==1 && std::abs(info.remaining_kg-1.1)<1e-12 && info.loose_chip=="crash-outcrop-a:cut-01");
+        assert(site.tick()-start>=SimCore::kOutcropCutTicks && site.storage_used_kg()==0.0);
+        assert(site.outcrop_cut_blocker(0,"crash-outcrop-a",pickup)=="Collect the loose cut sample first");
+        const auto saved=site.save_json();
+        SimCore again;
+        assert(!saved.empty() && again.load_json(saved) && again.save_json()==saved);
+        assert(again.outcrop_info("crash-outcrop-a").loose_chip=="crash-outcrop-a:cut-01");
+        assert(!again.mine_deposit("crash-outcrop-a").accepted);
+        // Gripper pickup through the ordinary acquisition rules.
+        assert(site.detach_tool(0) && site.begin_specimen_acquisition(0,"crash-outcrop-a:cut-01"));
+        follow(85,60,20);
+        assert(site.grasp_specimen(0,"crash-outcrop-a:cut-01"));
+        const auto delivery=site.plan_specimen_delivery(0);
+        assert(delivery);
+        for (const auto& a:*delivery) {
+            assert(site.set_joint_targets(0,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(site.advance_ticks(3000000));
+        }
+        assert(site.deliver_specimen(0));
+        const auto receipt=site.specimen_provenance("crash-outcrop-a-cut-01");
+        assert(receipt && receipt->source_body_id=="crash-outcrop-a:cut-01" && receipt->collected_mass_kg==SimCore::kOutcropChipKg);
+        assert(site.outcrop_info("crash-outcrop-a").loose_chip.empty());
+        const auto banked=site.save_json();
+        SimCore third;
+        assert(!banked.empty() && third.load_json(banked) && third.save_json()==banked);
+        assert(third.specimen_provenance("crash-outcrop-a-cut-01"));
+    }
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass");
 }

@@ -42,10 +42,25 @@ var jose_message := ""
 var jose_status: Label
 var jose_picker: OptionButton
 var jose_button: Button
+const CrashSite = preload("res://earned_eye/crash_site.gd")
+## Authored specimens followed by every outcrop sample the native simulation
+## has cut so far (loose or already banked). Cut samples are never invented
+## here: each entry is read back from native deposit and receipt state.
+func sources() -> Array:
+	var all: Array=SOURCES.duplicate()
+	if host==null or host.sim==null or not ready_native():
+		return all
+	var outcrop: Dictionary=host.sim.get_outcrop(CrashSite.OUTCROP["id"])
+	for cut in range(1,int(outcrop.get("cuts",0))+1):
+		var suffix: String="%02d"%cut
+		all.append({"id":CrashSite.OUTCROP["id"]+":cut-"+suffix,"lot":CrashSite.OUTCROP["id"]+"-cut-"+suffix,
+			"position":CrashSite.OUTCROP["pickup"],"angles":CrashSite.OUTCROP["pickup_angles"],
+			"mass":float(outcrop.get("chip_kg",0.1)),"outcrop_cut":cut})
+	return all
 func target() -> String:
-	return SOURCES[selected]["id"]
+	return sources()[selected]["id"]
 func lot() -> String:
-	return SOURCES[selected]["lot"]
+	return sources()[selected]["lot"]
 
 var host: Node
 var state := "idle"
@@ -75,6 +90,11 @@ const RECHARGE_TARGETS: Array[float]=[0.50,0.75,0.90,1.0]
 const RECHARGE_CYCLE_TICKS:=600000000
 const RECHARGE_TARGET_LIMIT:=16
 var tool_button: Button
+var outcrop_button: Button
+var outcrop_cancel_button: Button
+var outcrop_status: Label
+## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
+const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
 func mount(eye: Node) -> void:
 	host = eye
@@ -141,6 +161,16 @@ func mount(eye: Node) -> void:
 	recharge_target_button.pressed.connect(wait_to_target)
 	recharge_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_target_button)
+	outcrop_button=Button.new()
+	outcrop_button.text="Cut outcrop sample"
+	outcrop_button.pressed.connect(start_outcrop_cut)
+	outcrop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(outcrop_button)
+	outcrop_cancel_button=Button.new()
+	outcrop_cancel_button.text="Stop cut"
+	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
+	outcrop_cancel_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(outcrop_cancel_button)
 	checkpoint_save_button=Button.new()
 	checkpoint_save_button.text="Save opening checkpoint"
 	checkpoint_save_button.pressed.connect(ask_checkpoint.bind("save"))
@@ -150,6 +180,9 @@ func mount(eye: Node) -> void:
 	checkpoint_load_button.pressed.connect(ask_checkpoint.bind("load"))
 	commands.add_child(checkpoint_load_button)
 	# José Take the Wheel: drive back to a place the probe has been.
+	outcrop_status=Label.new()
+	outcrop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(outcrop_status)
 	jose_status=Label.new()
 	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(jose_status)
@@ -182,7 +215,7 @@ func optical_online() -> bool:
 func seed_world() -> bool:
 	# Called once for a new explicit opening scene, never on a save/load or a
 	# player action. Fixed authored position, not the current wrist position.
-	for source in SOURCES:
+	for source in sources():
 		var p: Array=source["position"]
 		if not host.sim.add_specimen(source["id"],p[0],p[1],p[2],0.06,source["lot"],source["mass"]):
 			return false
@@ -200,14 +233,14 @@ func delivered() -> bool:
 # spawned by movement. The existing grasp distance and collision checks still
 # decide whether a physical intake is possible.
 func at_source_station(i: int) -> bool:
-	if not ready_native() or i<0 or i>=SOURCES.size():
+	if not ready_native() or i<0 or i>=sources().size():
 		return false
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
-	return absf(pos[0]-float(SOURCES[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
+	return absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
 
 func select_source(i: int) -> void:
-	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=SOURCES.size():
+	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=sources().size():
 		return
 	selected=i
 	state="complete" if delivered() else "idle"
@@ -220,9 +253,9 @@ func select_source(i: int) -> void:
 func next_index() -> int:
 	if not optical_online() or state not in ["idle", "complete"]:
 		return -1
-	for step in range(1, SOURCES.size()):
-		var i := (selected + step) % SOURCES.size()
-		if at_source_station(i) and host.sim.get_body_center(SOURCES[i].id).size() == 3:
+	for step in range(1, sources().size()):
+		var i := (selected + step) % sources().size()
+		if at_source_station(i) and host.sim.get_body_center(sources()[i]["id"]).size() == 3:
 			return i
 	return -1
 
@@ -233,13 +266,16 @@ func cycle_local() -> void:
 		host._refresh()
 
 func select_plot_source(i: int) -> void:
-	if optical_online() and state in ["idle", "complete"] and i >= 0 and i < SOURCES.size():
-		if host.sim.get_body_center(SOURCES[i].id).size() == 3:
+	if optical_online() and state in ["idle", "complete"] and i >= 0 and i < sources().size():
+		if host.sim.get_body_center(sources()[i]["id"]).size() == 3:
 			select_source(i)
 			host._refresh()
 
 func source_name(i: int) -> String:
-	return "Survey station specimen" if SOURCES[i].has("station_x") else "Local specimen %02d" % [i + 1]
+	var source: Dictionary=sources()[i]
+	if source.has("outcrop_cut"):
+		return "Outcrop cut sample %02d" % int(source["outcrop_cut"])
+	return "Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i + 1]
 
 func acquisition_allowed() -> bool:
 	if not optical_online() or state not in ["idle", "blocked"]:
@@ -420,8 +456,8 @@ func refresh() -> void:
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:
-		for i in range(SOURCES.size()):
-			var source: Dictionary=SOURCES[i]
+		for i in range(sources().size()):
+			var source: Dictionary=sources()[i]
 			var center: PackedFloat64Array=host.sim.get_body_center(source["id"])
 			var present: bool=center.size()==3
 			var nearby:=at_source_station(i)
@@ -450,12 +486,13 @@ func refresh() -> void:
 		location = "No registered local intake target."
 	elif online and not done and not at_source_station(selected):
 		var pos: PackedFloat64Array=host.sim.get_position()
-		var station_x: float=float(SOURCES[selected].get("station_x",0.0))
+		var station_x: float=float(sources()[selected].get("station_x",0.0))
 		location="%s is outside this station. Its survey station is at X=%.3f m; you are at X=%.3f m (%.3f m %s). Choose it below and let José take the wheel, or drive with the Power mobility controls and stop there." % [source_name(selected),station_x,pos[0],absf(station_x-pos[0]),"+X" if station_x>pos[0] else "-X"]
 
 	if done:
 		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot. Revisiting it shows the stored receipt; it is not a second intake."
 	refresh_jose()
+	refresh_outcrop()
 	var feedback:=message
 	if message==INITIAL_MESSAGE and online:
 		feedback="Select Acquire local specimen. The arm will approach, grasp and deliver the sample."
@@ -468,6 +505,11 @@ func start_or_retry() -> void:
 	if state == "blocked":
 		# Native rejected a route or command. Do not re-register the sample,
 		# discard a held object, or invent a new joint state.
+		if resume_state in CUT_STATES:
+			state = "cut_deploy"
+			message = "Retrying the outcrop cut route."
+			refresh()
+			return
 		if host.sim.get_held_specimen(0) == target():
 			begin_delivery()
 		elif resume_state == "approach":
@@ -504,7 +546,7 @@ func begin_approach(select_target: bool = true) -> void:
 		block("Native acquisition selection refused.")
 		resume_state = "deploy"
 		return
-	var path: Dictionary = host.sim.plan_arm_path(0,SOURCES[selected]["angles"][0],SOURCES[selected]["angles"][1],SOURCES[selected]["angles"][2])
+	var path: Dictionary = host.sim.plan_arm_path(0,sources()[selected]["angles"][0],sources()[selected]["angles"][1],sources()[selected]["angles"][2])
 	if not path.get("ok",false):
 		block("Native approach planner refused; retry or inspect equipment.")
 		return
@@ -589,8 +631,8 @@ func advance_jose() -> void:
 				jose_message+=" Port arm redeploying." if host.sim.toggle_arm(0) else " Port arm stays stowed (native refusal)."
 			jose_stowed=false
 			# D12: point at what is now in reach; selection only, never acquisition.
-			for i in range(SOURCES.size()):
-				if at_source_station(i) and host.sim.get_body_center(SOURCES[i].id).size()==3 and not (i==selected and delivered()):
+			for i in range(sources().size()):
+				if at_source_station(i) and host.sim.get_body_center(sources()[i]["id"]).size()==3 and not (i==selected and delivered()):
 					if state in ["idle","complete"]:
 						select_source(i)
 					jose_message+=" Now in reach: %s. Select Acquire to recover it." % source_name(i)
@@ -644,6 +686,8 @@ func advance_route() -> void:
 		command_tick = host.sim.get_tick()
 		return
 	var arm: Dictionary = host.sim.get_arm_state(0)
+	if state in CUT_STATES and advance_cut(arm):
+		return
 	if state == "deploy":
 		if arm.get("deploying",false) or arm.get("stowing",false):
 			return
@@ -674,7 +718,16 @@ func advance_route() -> void:
 		index += 1
 		commanded = false
 		return
-	if state == "approach":
+	if state == "cut_approach":
+		var pickup: Array=CrashSite.OUTCROP["pickup"]
+		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
+		if not refusal.is_empty() or not host.sim.start_outcrop_cut(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2]):
+			block("Native cut refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+			resume_state="cut_deploy"
+			return
+		state="cutting"
+		message="Cutting: prepaid %.0f J; the tool must stay on the face for %.0f simulated seconds." % [float(outcrop_info().get("cut_energy_j",0.0)),float(outcrop_info().get("cut_seconds",0.0))]
+	elif state == "approach":
 		if not host.sim.grasp_specimen(0,target()):
 			block("Native grasp refused; no inventory awarded.")
 			return
@@ -686,3 +739,124 @@ func advance_route() -> void:
 		state = "complete"
 		message = "Sample banked through physical intake. Inspect it in Research."
 	refresh()
+
+
+# ------------------------------------------------------------------ mine slice 1: crash-site outcrop
+func outcrop_info() -> Dictionary:
+	return host.sim.get_outcrop(CrashSite.OUTCROP["id"]) if ready_native() else {}
+
+## Why a cut cannot be requested from here. The native blocker still decides
+## at the face; this only covers what is knowable before the arm moves.
+func outcrop_blocker() -> String:
+	if not optical_online():
+		return "Restore the optical feed first."
+	var info: Dictionary=outcrop_info()
+	if info.is_empty():
+		return "No registered outcrop in this world."
+	if state not in ["idle","complete","blocked"]:
+		return "Finish the current arm route first."
+	if bool(info.get("cutting",false)):
+		return "A cut is already running."
+	if float(info.get("remaining_kg",0.0))+1e-9<float(info.get("chip_kg",0.1)):
+		return "The outcrop is exhausted."
+	if not String(info.get("loose_chip","")).is_empty():
+		return "Pick up the loose cut sample first."
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var vel: PackedFloat64Array=host.sim.get_velocity()
+	if absf(pos[0])>0.025 or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
+		return "Return to the crash site (X=0.000 m) and stop; the outcrop is only in reach there."
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return "Finish or release the fixture first."
+	if host.sim.get_stored_energy_j()<float(info.get("cut_energy_j",600.0))+1.0:
+		return "Needs %.0f J stored; recharge first." % float(info.get("cut_energy_j",600.0))
+	return ""
+
+func start_outcrop_cut() -> void:
+	var refusal:=outcrop_blocker()
+	if not refusal.is_empty():
+		message=refusal
+		refresh()
+		return
+	paused=false
+	state="cut_deploy"
+	message="Outcrop cut requested: deploy the port arm, fit the processing tool and move it to the face."
+	refresh()
+
+func stop_outcrop_cut() -> void:
+	if state=="cutting" and host.sim.cancel_outcrop_cut():
+		state="idle"
+		message=host.sim.get_last_outcrop_result()
+	elif state in ["cut_deploy","cut_approach"]:
+		state="idle"
+		route.clear()
+		message="Cut route stopped before cutting; no energy was prepaid."
+	refresh()
+
+# Returns true when it handled this frame of a cut route.
+func advance_cut(arm: Dictionary) -> bool:
+	if state=="cut_deploy":
+		if arm.get("deploying",false) or arm.get("stowing",false):
+			return true
+		if not arm.get("deployed",false):
+			if not host.sim.toggle_arm(0):
+				block("Native arm deployment refused.")
+				resume_state="cut_deploy"
+			return true
+		if not arm.get("tool_attached",false):
+			if not host.sim.attach_tool(0):
+				block("Native tool attachment refused.")
+				resume_state="cut_deploy"
+			return true
+		var angles: Array=CrashSite.OUTCROP["cut_angles"]
+		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
+		if not path.get("ok",false):
+			block("Native planner found no clear path to the outcrop face.")
+			resume_state="cut_deploy"
+			return true
+		state="cut_approach"
+		route=path.get("waypoints",[])
+		index=0
+		commanded=false
+		message="Moving the processing tool to the outcrop face."
+		return true
+	if state=="cutting":
+		var info: Dictionary=outcrop_info()
+		if bool(info.get("cutting",false)):
+			return true
+		var result: String=host.sim.get_last_outcrop_result()
+		var chip: String=String(info.get("loose_chip",""))
+		state="idle"
+		if chip.is_empty():
+			message=result
+		else:
+			var all:=sources()
+			for i in all.size():
+				if all[i]["id"]==chip:
+					selected=i
+			message=result+" Select Acquire local specimen to pick it up and bank it for Research."
+		refresh()
+		return true
+	return false
+
+func refresh_outcrop() -> void:
+	if outcrop_button==null:
+		return
+	var info: Dictionary=outcrop_info()
+	var refusal:=outcrop_blocker()
+	outcrop_button.disabled=not refusal.is_empty() or state=="blocked"
+	outcrop_button.tooltip_text=refusal
+	if not info.is_empty():
+		outcrop_button.text="Cut outcrop sample (%.0f J, %.0f s)" % [float(info.get("cut_energy_j",0.0)),float(info.get("cut_seconds",0.0))]
+	outcrop_cancel_button.disabled=state not in CUT_STATES
+	if info.is_empty() or not optical_online():
+		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
+		return
+	var text:="OUTCROP: %.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
+		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
+	if bool(info.get("cutting",false)):
+		text+="\nCutting: %.1f s left. Stop cut forfeits the prepaid energy." % float(info["cut_remaining_s"])
+	elif not String(info.get("loose_chip","")).is_empty():
+		text+="\nA loose cut sample is waiting at the outcrop foot."
+	elif not refusal.is_empty():
+		text+="\nCut unavailable: "+refusal
+	outcrop_status.text=text
