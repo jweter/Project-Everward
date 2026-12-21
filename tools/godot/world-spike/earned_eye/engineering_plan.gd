@@ -87,6 +87,7 @@ static func record_for(s: Dictionary, lot: String) -> Dictionary:
 ## Native blockers that no later action can clear for that lot (everward_sim_core
 ## metrology_blocker / xrf_scan_blocker): a heated, crushed or part-used lot.
 const PERMANENT_BLOCKERS := {
+	"fragments": ["Complete original fragment lot required", "Classification output identity already used"],
 	"measure_density": ["Untested intact pre-heating sample"],
 	"scan_xrf": ["Unprocessed physical specimen or complete original fragments required", "Complete original specimen mass required"],
 }
@@ -518,19 +519,30 @@ static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dicti
 	else:
 		steps.append(step("Install the fragment screen", "Research", TODO, "200 J in the existing fixture."))
 	var sorted := false
-	var target := {}
 	for r in records(s):
 		if r.has("fragment_screen_tick"):
 			sorted = true
-		var q := question_of(r, "fragments")
-		if target.is_empty() and q.get("state") in ["ready","blocked"]:
-			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	var target := question_target(s, "fragments")
 	if sorted:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", DONE))
 	elif installed and not target.is_empty():
 		var blocked: bool = target["state"] != "ready"
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT,
 			("Blocked: " + String(target["reason"]) + "\n" if blocked and not String(target["reason"]).is_empty() else "") + "50 J. Particle size does not establish composition.", {"lot":target["lot"],"question_id":"fragments"}))
+	elif installed:
+		var crush_candidates: Array = []
+		for r in records(s):
+			if Planner.whole_specimen(r) and not r.has("phase_melted") and not r.has("refined_lot") and not r.has("cast_lot") and not Planner.positive_value(r.get("fracture_at_n")) and float(r.get("no_fracture_at_n", 0.0)) < 750.0:
+				crush_candidates.append(r)
+		var crush := question_target({"campaign_research":crush_candidates}, "crush")
+		var higher := question_target({"campaign_research":crush_candidates}, "higher_load")
+		if crush.is_empty() or (crush.get("state") != "ready" and higher.get("state") == "ready"):
+			crush = higher
+		if crush.is_empty():
+			steps.append(step("Recover a specimen for fragment screening", "Recovery", NEXT, "No usable fractured lot or intact crushing candidate remains.", {"module":"Recovery"}))
+		else:
+			steps.append(step("Fracture an intact specimen", "Research", NEXT if crush["state"] == "ready" else BLOCKED, String(crush["reason"]), {"lot":crush["lot"],"question_id":crush["question_id"]}))
+		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", TODO, "50 J. Needs a fractured lot with its fragments."))
 	else:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", TODO, "50 J. Needs a fractured lot with its fragments."))
 	return steps

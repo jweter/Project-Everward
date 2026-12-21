@@ -232,4 +232,12 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
+	var screen_item := {"id":"instrument:fragments","state":"PROTOTYPE INSTALLED"}
+	var raw_fragment_feed := {"lot":"raw-feed","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[GoalChecks.question("crush","ready")]}
+	var lost_fragments := {"lot":"lost-fragments","provenance":"physical intake receipt","questions":[GoalChecks.question("fragments","blocked","Complete original fragment lot required")]}
+	var good_fragments := {"lot":"good-fragments","provenance":"physical intake receipt","questions":[GoalChecks.question("fragments","ready")]}
+	results.append({"name":"fragment screen prefers usable fragments","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed,good_fragments]})["next"].get("lot") == "good-fragments"})
+	results.append({"name":"fragment screen routes to crushing when fragments unavailable","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("question_id") == "crush"})
+	raw_fragment_feed["intact_mass_kg"] = 0.02
+	results.append({"name":"fragment screen recovers when only partial or lost stock remains","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("module") == "Recovery"})
 	return results
