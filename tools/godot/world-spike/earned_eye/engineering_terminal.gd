@@ -555,11 +555,13 @@ func snapshot() -> Dictionary:
 			# Mine slice 2: drilled bulk rock and the fitted drill bit.
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
-				var outcrop: Dictionary=host.sim.get_outcrop(CrashSite.OUTCROP["id"])
-				if not outcrop.is_empty():
-					var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
-					var cached: float=float(cache.get("stored",{}).get("bulk:"+CrashSite.OUTCROP["id"],0.0))
-					bulk.append({"source":CrashSite.OUTCROP["id"],"label":"Crash-site outcrop rock","stock_kg":outcrop.get("bulk_stock_kg",0.0),"cached_kg":cached,"drilled_kg":outcrop.get("drilled_kg",0.0),"remaining_kg":outcrop.get("remaining_kg",0.0)})
+				# Mine slice 6: outcrop B joins once the survey bot has found it.
+				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"]]:
+					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
+					if not outcrop.is_empty():
+						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
+						var cached: float=float(cache.get("stored",{}).get("bulk:"+rock[0],0.0))
+						bulk.append({"source":rock[0],"label":rock[1],"stock_kg":outcrop.get("bulk_stock_kg",0.0),"cached_kg":cached,"drilled_kg":outcrop.get("drilled_kg",0.0),"remaining_kg":outcrop.get("remaining_kg",0.0)})
 			s["bulk_rock"] = bulk
 			s["drill_bit"] = host.sim.get_fitted_drill_bit() if host.sim.has_method("get_fitted_drill_bit") else ""
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
