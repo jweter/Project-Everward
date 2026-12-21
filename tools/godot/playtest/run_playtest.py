@@ -38,7 +38,8 @@ from pathlib import Path
 SCHEMA = "everward.godot.playtest/1"
 HERE = Path(__file__).resolve().parent
 WORLD = HERE.parent / "world-spike"
-DEFAULT_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "exploretest", "controltest", "openingtest"]
+DEFAULT_MODES = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "exploretest", "controltest", "openingtest",
+                 "planstest"]
 MACHINE_JUDGED_VISUAL = "visualtest"   # checks the frames themselves; the others only capture them
 # How many usable frames a rendered mode has to save before its result means anything. This is per mode because the
 # modes photograph different amounts: --firstloop takes 9 screenshots across the loop, --visualtest takes 3 and
@@ -149,6 +150,11 @@ def run_mode(godot: str, mode: str, out: Path, rendered: bool, seed: int, timeou
             "--path", str(WORLD), "--script", "res://earned_eye/test_player_experience.gd",
             "--", "--openingtest", f"--out={run_dir.as_posix()}"] + (
                 ["--capture-opening", "--exclusive"] if rendered else [])
+    if mode == "planstest":
+        # Engineering plan smoke check: plays the whole earned-eye campaign headless and audits every project's plan
+        # and its "Go to step" button at every experiment. Headless only; it has no frames to capture.
+        cmd = [godot, "--headless", "--path", str(WORLD), "--script", "res://earned_eye/test_integrated_progression.gd",
+               "--", "--planstest", f"--out={run_dir.as_posix()}"]
     entry = {"mode": mode, "rendered": rendered, "command": subprocess.list2cmdline(cmd), "out": str(run_dir),
              "visual": "NOT_RUN (headless: no rendered frame exists)" if not rendered else "NOT_INSPECTED"}
     ram = free_ram_gb()

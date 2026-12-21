@@ -15,6 +15,9 @@ const READY := "ready"
 const BLOCKED := "blocked"
 const TODO := "todo"
 const FUTURE := "future"
+## An optional screen the player went past on this lot; the native gates did
+## not need it, so it is neither outstanding nor a blocker.
+const SKIPPED := "skipped"
 
 const STEP_TITLES := {
 	"inspect":"Inspect the specimen optically",
@@ -52,6 +55,7 @@ static func label(state: String) -> String:
 		READY: return "READY"
 		BLOCKED: return "BLOCKED"
 		FUTURE: return "NOT IN THIS BUILD YET"
+		SKIPPED: return "SKIPPED"
 		_: return "TO DO"
 
 static func color(state: String) -> Color:
@@ -59,7 +63,7 @@ static func color(state: String) -> Color:
 		DONE: return Color("6bcf7f")
 		NEXT, READY: return Color("ffd166")
 		BLOCKED: return Color("ff6b6b")
-		FUTURE: return Color("7f8c8c")
+		FUTURE, SKIPPED: return Color("7f8c8c")
 		_: return Color("b8c7c7")
 
 static func step(title: String, where: String, state: String, note: String = "", extra: Dictionary = {}) -> Dictionary:
@@ -91,7 +95,12 @@ static func question_of(record: Dictionary, id: String) -> Dictionary:
 static func lot_route(record: Dictionary, route: Array, current: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var lot := String(record.get("lot", current.get("lot","")))
-	for id in route:
+	var last_done := -1
+	for i in route.size():
+		if question_of(record, route[i]).get("state") == "investigated":
+			last_done = i
+	for i in route.size():
+		var id: String = route[i]
 		var q := question_of(record, id)
 		var title := String(STEP_TITLES.get(id, q.get("question", id)))
 		var where := "Research" + (" • " + lot if not lot.is_empty() else "")
@@ -101,6 +110,9 @@ static func lot_route(record: Dictionary, route: Array, current: Dictionary) -> 
 		if q.get("state") == "investigated":
 			state = DONE
 			note = ""
+		elif i < last_done:
+			state = SKIPPED
+			note = "Optional; you went past it on this lot."
 		elif id == current.get("question_id"):
 			state = NEXT if current.get("state") == "ready" else BLOCKED
 			if state == BLOCKED and not String(current.get("reason","")).is_empty():
@@ -170,23 +182,20 @@ static func lens_dead(record: Dictionary) -> bool:
 		or String(question_of(record, "inspect_lens").get("explanation","")).contains("QC failed")
 
 ## The lot furthest along the lens route; ties prefer one whose next step can run now.
+## Melting and casting need the whole intact specimen, so a lot that was
+## refined, cut or used in a test cell before casting can never make a lens.
 static func lens_lot(s: Dictionary) -> Dictionary:
 	var best: Dictionary = {}
 	var best_rank := -1
 	for r in records(s):
 		if lens_dead(r):
 			continue
-		var rank := 0
-		var ready := false
-		for id in LENS_ROUTE:
-			var q := question_of(r, id)
-			if q.get("state") == "investigated":
-				rank += 2
-			else:
-				ready = q.get("state") == "ready"
-				break
-		if ready:
-			rank += 1
+		var at := Planner.route_position(r, LENS_ROUTE)
+		if at.is_empty():
+			continue
+		if int(at["index"]) <= LENS_ROUTE.find("cast_blank") and not Planner.whole_specimen(r):
+			continue
+		var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
 		if rank > best_rank:
 			best_rank = rank
 			best = r
@@ -200,7 +209,7 @@ static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionar
 	var installed := bool(lens.get("installed", false))
 	var steps: Array[Dictionary] = [
 		step("Power the CPU and sensors", "Power", DONE if powered else NEXT, "" if powered else "The optical head needs computation, sensor power and stored energy.", {} if powered else {"module":"Power"}),
-		step("Run the optical power test", "Engineering • Run optical power test", DONE if online else (NEXT if powered else TODO), "" if online else "Tests the surviving optical head; it is not assumed to work."),
+		step("Run the optical power test", "Engineering • Run optical power test", DONE if online else (NEXT if powered else TODO), "" if online else "Tests the surviving optical head; it is not assumed to work.", {} if online else {"project":"optics"}),
 	]
 	if installed:
 		for id in LENS_ROUTE:
@@ -212,31 +221,35 @@ static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionar
 		if record.is_empty():
 			steps.append(acquire_step(s, true, "Lens Mk I needs a meltable specimen that has not been refined or used up."))
 		else:
-			var current := {}
-			for id in LENS_ROUTE:
-				var q := question_of(record, id)
-				if q.get("state") != "investigated":
-					current = {"lot":record["lot"],"question_id":id,"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
-					break
+			var at := Planner.route_position(record, LENS_ROUTE)
+			var q: Dictionary = at["question"]
+			var current := {"lot":record["lot"],"question_id":LENS_ROUTE[at["index"]],"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
 			steps.append_array(lot_route(record, LENS_ROUTE, current))
 	var px := int(lens.get("resolution_px", 160)) if installed else 160
 	steps.append(step("Colour imaging sensor", "—", FUTURE, "A lens sharpens the %d px monochrome feed; colour needs a new sensor, and no sensor recipe exists yet." % px))
 	return steps
 
+## Power allocation order: [0] optics/sensors, [2] computation, [3] thermal.
+static func circuit_on(s: Dictionary, index: int) -> bool:
+	var a: Variant = s.get("allocations", [])
+	return (a is PackedFloat64Array or a is Array) and a.size() > index and float(a[index]) > 0.0
+
 static func endurance_plan(s: Dictionary) -> Array[Dictionary]:
 	var p: Dictionary = s.get("survival_energy", {})
 	var resting := bool(p.get("hibernate", false))
+	var critical := bool(p.get("critical", false))
+	var shed := resting or (not circuit_on(s, 0) and not circuit_on(s, 3))
 	return [
-		step("Turn off unused circuits (optics, thermal)", "Power", DONE if resting else NEXT, "", {} if resting else {"module":"Power"}),
-		step("Hibernate and recharge toward a target reserve", "Recovery", NEXT if resting else TODO, "Passive charging through the surviving solar fragment.", {"module":"Recovery"} if resting else {}),
-		step("Restart the CPU once reserve has recovered", "Power", TODO, "Circuits never restart automatically."),
+		step("Turn off unused circuits (optics, thermal)", "Power", DONE if shed else NEXT, "", {} if shed else {"module":"Power"}),
+		step("Hibernate and recharge toward a target reserve", "Recovery", DONE if resting and not critical else (NEXT if shed else TODO), "Passive charging through the surviving solar fragment.", {"module":"Recovery"} if shed and not (resting and not critical) else {}),
+		step("Restart the CPU once reserve has recovered", "Power", NEXT if resting and not critical else TODO, "Circuits never restart automatically.", {"module":"Power"} if resting and not critical else {}),
 	]
 
 static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
 	var have := not records(s).is_empty()
 	return [
-		step("Restore optics", "Engineering • Optical head recovery", DONE if online else NEXT, "Arm commands need a working view."),
+		step("Restore optics", "Engineering • Optical head recovery", DONE if online else NEXT, "Arm commands need a working view.", {} if online else {"project":"optics"}),
 		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {}),
 		step("Repair or replace the damaged arm", "—", FUTURE, "No actuator repair recipe exists yet."),
 	]
@@ -245,7 +258,11 @@ static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var state := String(item.get("state",""))
 	var installed: bool = state in ["REFERENCE CHECK REQUIRED","PROTOTYPE REFERENCE CHECKED"] or item.get("question_id") == "calibrate_xrf"
 	var checked: bool = state == "PROTOTYPE REFERENCE CHECKED"
-	var steps: Array[Dictionary] = [step("Make a QC-passed electrical conductor", "Research", DONE if installed or item.get("question_id") == "install_xrf" else NEXT, "Same first eight steps as the solar route.")]
+	var steps: Array[Dictionary] = []
+	if installed or item.get("question_id") == "install_xrf":
+		steps.append(step("Make a QC-passed electrical conductor", "Research", DONE))
+	else:
+		steps.append(component_step("conductor", s, "Same first eight steps as the solar route."))
 	var current := {"lot":item.get("lot",""),"question_id":item.get("question_id",""),"state":"ready" if state == "EXPERIMENT AVAILABLE" else "blocked","reason":""}
 	for qid in ["install_xrf","calibrate_xrf"]:
 		var done: bool = installed if qid == "install_xrf" else checked
@@ -255,7 +272,228 @@ static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 			row["lot"] = current["lot"]
 			row["question_id"] = qid
 		steps.append(row)
-	steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research", NEXT if checked else TODO, "Elemental screening only; not a compound identity."))
+	var scanned := false
+	var scan := {}
+	for r in records(s):
+		if r.has("xrf_scan_tick"):
+			scanned = true
+		var q := question_of(r, "scan_xrf")
+		if scan.is_empty() and q.get("state") in ["ready","blocked"]:
+			scan = {"lot":r["lot"],"question_id":"scan_xrf","state":q["state"],"reason":String(q.get("explanation",""))}
+	var note := "Elemental screening only; not a compound identity."
+	if scanned:
+		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research", DONE))
+	elif checked and not scan.is_empty():
+		var blocked: bool = scan["state"] != "ready"
+		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research • " + String(scan["lot"]), BLOCKED if blocked else NEXT, ("Blocked: " + String(scan["reason"]) + "\n" if blocked and not String(scan["reason"]).is_empty() else "") + note, {"lot":scan["lot"],"question_id":"scan_xrf"}))
+	else:
+		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research", TODO, note))
+	return steps
+
+## A QC-passed electrical part of one kind ("conductor" or "insulator"). Points
+## at the lot furthest along the component route that can still become one.
+## Whether a refined feed is a conductor or insulator is only known once it is
+## qualified, so an unqualified lot is a candidate for either.
+static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> Dictionary:
+	var best := {}
+	var best_rank := -1
+	for r in records(s):
+		var stage := int(r.get("electrical_stage_count", 0))
+		if stage == 0 and avoid.has(r["lot"]):
+			continue
+		if stage > 0 and r.get("electrical_kind") != kind:
+			continue
+		if stage >= 3:
+			if r.get("electrical_qc_pass", false) and Planner.positive_value(r.get("electrical_available_kg")):
+				return {"done":true,"lot":r["lot"]}
+			continue
+		if int(r.get("tray_stage_count", 0)) > 0 or (r.has("phase_melted") and not r["phase_melted"]):
+			continue
+		var at := Planner.route_position(r, Planner.COMPONENT_PATH)
+		if at.is_empty():
+			continue
+		var index: int = at["index"]
+		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):
+			continue
+		if index > Planner.COMPONENT_PATH.find("refine") and stage == 0 and not Planner.positive_value(r.get("refined_available_kg")):
+			continue
+		var rank: int = index * 2 + (1 if at["question"].get("state") == "ready" else 0)
+		if rank > best_rank:
+			best_rank = rank
+			best = {"lot":r["lot"],"question_id":Planner.COMPONENT_PATH[index],"state":at["question"].get("state"),"reason":String(at["question"].get("explanation",""))}
+	return best
+
+static func component_step(kind: String, s: Dictionary, note: String = "", avoid: Array = []) -> Dictionary:
+	var title := "Make a QC-passed electrical %s" % kind
+	var t := component_target(s, kind, avoid)
+	if t.get("done", false):
+		return step(title, "Research • " + String(t["lot"]), DONE)
+	if t.is_empty():
+		return step(title, "Recovery", NEXT, "No current lot can become one: recover an unspent specimen, then inspect, melt, refine, qualify, form and check it." + ("\n" + note if not note.is_empty() else ""), {"module":"Recovery"})
+	var blocked: bool = t["state"] != "ready"
+	var detail := "Next: %s on %s." % [String(STEP_TITLES.get(t["question_id"], t["question_id"])), t["lot"]]
+	if blocked and not String(t["reason"]).is_empty():
+		detail = "Blocked: " + String(t["reason"]) + "\n" + detail
+	return step(title, "Research • " + String(t["lot"]), BLOCKED if blocked else NEXT, detail + ("\n" + note if not note.is_empty() else ""), {"lot":t["lot"],"question_id":t["question_id"]})
+
+## Prototype battery, played at the Research cell bench (cell_lab_panel.gd):
+## four screened untreated specimens -> sealed cell -> voltage, two cycles,
+## thermal check -> module from QC-passed conductor + insulator -> install.
+## The production-design evidence tree stays in the project detail; it is not
+## the route the player can follow in this build.
+const CELL_SCREEN := ["inspect","electrical","thermal","bias_pulse"]
+const CELL_ROLES := 4
+
+static func cell_role_candidate(r: Dictionary) -> bool:
+	return not r.has("phase_melted") and not r.has("refined_lot") and not r.has("cast_lot") \
+		and not Planner.positive_value(r.get("fracture_at_n")) and Planner.whole_specimen(r) \
+		and float(r.get("intact_mass_kg", 0.0)) >= 0.02
+
+static func screen_progress(r: Dictionary) -> int:
+	var n := 0
+	for id in CELL_SCREEN:
+		if question_of(r, id).get("state") == "investigated":
+			n += 1
+	return n
+
+static func best_cell(s: Dictionary) -> Dictionary:
+	var best := {}
+	var best_rank := -1
+	for c in s.get("experimental_cells", []):
+		var rank := int(c.get("module_installed", false)) * 64 + int(c.get("module_manufactured", false)) * 32 \
+			+ int(c.get("thermal_tested", false)) * 16 + mini(int(c.get("cycles", 0)), 2) * 4 + int(int(c.get("measured_tick", 0)) > 0) * 2 + 1
+		if rank > best_rank:
+			best_rank = rank
+			best = c
+	return best
+
+static func battery_plan(s: Dictionary) -> Array[Dictionary]:
+	var cell := best_cell(s)
+	var assembled := not cell.is_empty()
+	var candidates: Array = []
+	var screened := 0
+	for r in records(s):
+		if cell_role_candidate(r):
+			candidates.append(r)
+			if r.has("bias_pulse_tick"):
+				screened += 1
+	var steps: Array[Dictionary] = []
+	var have_all := assembled or candidates.size() >= CELL_ROLES
+	steps.append(step("Recover four untreated specimens for the cell roles", "Recovery", DONE if have_all else NEXT,
+		"" if have_all else "%d of %d on hand. Melting, refining, casting or crushing a specimen rules it out as a cell role." % [candidates.size(), CELL_ROLES],
+		{} if have_all else {"module":"Recovery"}))
+	var screened_all := assembled or screened >= CELL_ROLES
+	if screened_all:
+		steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", DONE))
+	else:
+		# Finish the specimen closest to screened first.
+		var target := {}
+		var best_rank := -1
+		for r in candidates:
+			if r.has("bias_pulse_tick"):
+				continue
+			var at := Planner.route_position(r, CELL_SCREEN)
+			if at.is_empty():
+				continue
+			var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
+			if rank > best_rank:
+				best_rank = rank
+				target = {"lot":r["lot"],"question_id":CELL_SCREEN[at["index"]],"state":at["question"].get("state"),"reason":String(at["question"].get("explanation",""))}
+		var note := "%d of %d role specimens screened." % [screened, CELL_ROLES]
+		if target.is_empty():
+			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", TODO, note))
+		else:
+			var blocked: bool = target["state"] != "ready"
+			note += " Next: %s on %s." % [String(STEP_TITLES.get(target["question_id"], "Screen the bias-pulse response")), target["lot"]]
+			if blocked and not String(target["reason"]).is_empty():
+				note = "Blocked: " + String(target["reason"]) + "\n" + note
+			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT, note, {"lot":target["lot"],"question_id":target["question_id"]}))
+	var bench := "Research • cell bench"
+	var cycles := int(cell.get("cycles", 0))
+	var cell_rows := [
+		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role (two electrodes, electrolyte, separator); 80 J."],
+		["Measure the cell's voltage and load response", int(cell.get("measured_tick", 0)) > 0, "Run the 'measure' cell experiment."],
+		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles],
+		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge."],
+	]
+	var ready := screened_all
+	for row in cell_rows:
+		var done: bool = row[1] or bool(cell.get("module_manufactured", false))
+		steps.append(step(row[0], bench, DONE if done else (NEXT if ready else TODO), "" if done else row[2], {"module":"Research"} if ready and not done else {}))
+		ready = ready and done
+	var banked := bool(cell.get("module_manufactured", false))
+	# Until the cell is assembled, keep the role specimens out of the melt route.
+	# The four most-screened candidates are reserved for the cell.
+	var roles: Array = []
+	if not assembled:
+		var ranked := candidates.duplicate()
+		ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ra := screen_progress(a)
+			var rb := screen_progress(b)
+			return ra > rb if ra != rb else String(a["lot"]) < String(b["lot"]))
+		for r in ranked.slice(0, CELL_ROLES):
+			roles.append(r["lot"])
+	for kind in ["conductor","insulator"]:
+		if banked:
+			steps.append(step("Make a QC-passed electrical %s" % kind, "Research", DONE))
+		else:
+			steps.append(component_step(kind, s, "Packaged with the cell into the battery module. Use a specimen other than the four cell roles.", roles))
+	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
+	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if ready and parts_ready else TODO),
+		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research"} if ready and parts_ready and not banked else {}))
+	var installed := bool(cell.get("module_installed", false))
+	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
+		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research"} if banked and not installed else {}))
+	steps.append(step("Production battery design", "—", FUTURE, "Long-cycle safety, rated protection circuitry and production mounting have no recipe yet."))
+	return steps
+
+## Metrology attachment once installed: each density measurement is its own experiment.
+static func metrology_use(s: Dictionary) -> Dictionary:
+	var target := {}
+	for r in records(s):
+		if r.has("density_proxy_kg_m3"):
+			return step("Measure apparent density on an intact, unheated sample", "Research • " + String(r["lot"]), DONE)
+		var q := question_of(r, "measure_density")
+		if q.get("state") in ["ready","blocked"] and (target.is_empty() or (target["state"] != "ready" and q["state"] == "ready")):
+			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	var note := "Each measurement is its own 50 J experiment."
+	if target.is_empty():
+		return step("Measure apparent density on an intact, unheated sample", "Recovery", NEXT, "Recover an intact sample that has not been heated or crushed. " + note, {"module":"Recovery"})
+	var blocked: bool = target["state"] != "ready"
+	return step("Measure apparent density on an intact, unheated sample", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT,
+		("Blocked: " + String(target["reason"]) + "\n" if blocked and not String(target["reason"]).is_empty() else "") + note, {"lot":target["lot"],"question_id":"measure_density"})
+
+## Primitive fragment screen: install from a QC-passed conductor, then sort a fractured lot.
+static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
+	var steps: Array[Dictionary] = []
+	var installed: bool = item.get("state") == "PROTOTYPE INSTALLED"
+	if installed or item.get("question_id") == "install_fragment_screen":
+		steps.append(step("Make a QC-passed electrical conductor", "Research", DONE))
+	else:
+		steps.append(component_step("conductor", s))
+	if installed:
+		steps.append(step("Install the fragment screen", "Research", DONE))
+	elif item.get("question_id") == "install_fragment_screen":
+		var ready: bool = item.get("state") == "EXPERIMENT AVAILABLE"
+		steps.append(step("Install the fragment screen", "Research • " + String(item["lot"]), NEXT if ready else BLOCKED, String(item.get("requirements","")), {"lot":item["lot"],"question_id":"install_fragment_screen"}))
+	else:
+		steps.append(step("Install the fragment screen", "Research", TODO, "200 J in the existing fixture."))
+	var sorted := false
+	var target := {}
+	for r in records(s):
+		if r.has("fragment_screen_tick"):
+			sorted = true
+		var q := question_of(r, "fragments")
+		if target.is_empty() and q.get("state") in ["ready","blocked"]:
+			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	if sorted:
+		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", DONE))
+	elif installed and not target.is_empty():
+		var blocked: bool = target["state"] != "ready"
+		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT,
+			("Blocked: " + String(target["reason"]) + "\n" if blocked and not String(target["reason"]).is_empty() else "") + "50 J. Particle size does not establish composition.", {"lot":target["lot"],"question_id":"fragments"}))
+	else:
+		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", TODO, "50 J. Needs a fractured lot with its fragments."))
 	return steps
 
 static func question_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
@@ -281,6 +519,10 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 		steps = optics_plan(item, s)
 	elif id == "endurance":
 		steps = endurance_plan(s)
+	elif id == "battery":
+		steps = battery_plan(s)
+	elif id == "instrument:fragments":
+		steps = fragment_screen_plan(item, s)
 	elif id == "arm":
 		steps = arm_plan(s)
 	elif id == "instrument:xrf":
@@ -288,7 +530,7 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 	elif id == "instrument:metrology":
 		if item.get("state") == "PROTOTYPE INSTALLED":
 			steps.append(step(String(STEP_TITLES["install_metrology"]), "Research", DONE))
-			steps.append(step("Measure apparent density on an intact, unheated sample", "Research", NEXT, "Each measurement is its own 50 J experiment."))
+			steps.append(metrology_use(s))
 		elif item.has("question_id"):
 			steps.append(acquire_step(s, false))
 			var current := {"lot":item["lot"],"question_id":item["question_id"],"state":"ready" if item["state"] == "EXPERIMENT AVAILABLE" else "blocked","reason":""}
@@ -305,7 +547,7 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 	var next := {}
 	var done := 0
 	for row in steps:
-		if row["state"] == DONE:
+		if row["state"] in [DONE, SKIPPED]:
 			done += 1
 		elif next.is_empty() and row["state"] in [NEXT, READY, BLOCKED]:
 			if row["state"] == READY:

@@ -35,6 +35,13 @@ HUD), `powertest` (G09 power policy drop and recovery), `hudtest` (G11 Systems p
 turns, moving targets), `contacttest` (G07 compound hull, moving bodies, impact damage), **`exploretest`** (seeded real-input sequences, per-step inventory/repair/energy/integrity invariants, and genuine player-command recovery to a successful mine), and **`controltest`** (every control the game binds, pressed in the order a player learns it, each with the effect it must have -- including the held flight keys, the boost, the brake, the mouse, the drill and the hollow, which no other mode exercises at all). `--mode-arg` passes an
 argument to every mode, e.g. `--mode-arg=--selftest-fail=noclear` to prove a FAIL is reported.
 
+`planstest` is the Engineering plan smoke check. It plays the whole earned-eye campaign headless
+(`res://earned_eye/test_integrated_progression.gd -- --planstest`) and, before every experiment and after each
+install, checks every Engineering project's plan: it is not empty, has one NEXT step, that step exists in Research
+(or opens a real module or project) and is not a dead end the native gates can never clear, finished hardware has no
+open install step, and "Go to step" opens exactly that step without changing the save. It is part of the default
+suite and always runs headless, also under `--rendered`.
+
 `controltest` answers a different question from the rest: not "does the loop work" but "does each control still do its job". The other modes press controls incidentally, so a control that quietly broke would show up late or not at all. It is also the only mode that runs with manual flight live, because a scripted run turns flight off and a flight control cannot be tested with flight off.
 
 Seeded exploration runs by default with the six-mode headless suite. Use `--seed 23 --explore-steps 20` to generate a deterministic 20-action trace and the same playable recovery challenge on each run. The report contains the input sequence, simulation ticks, resource/repair totals and failure reasons; replay with the same seed, steps and exact commit. `--modes exploretest --mode-arg=--selftest-fail=explore-invariant` is a **negative control** which must fail without altering mechanics or material. It tests a bounded set of currently supported real keys (scan, mining refusal, arm selection/deploy/tool, policy, sensor power, Systems panel); it does not yet claim broad, intelligent exploration or human-like perception.

@@ -272,6 +272,26 @@ def opening_headless_never_claims_visual(d: Path) -> None:
     assert code==0 and result(summary,"openingtest")["visual"].startswith("NOT_RUN")
 
 @case
+def planstest_runs_the_headless_plan_smoke_check(d: Path) -> None:
+    # The Engineering plan smoke check is a headless campaign script; a rendered suite still runs it without a window.
+    stub = make_stub(d, {"planstest": {"frames": 0}})
+    code, _, summary = run(stub, d / "out", "--modes=planstest")
+    plans = result(summary, "planstest")
+    assert code == 0 and plans["classification"] == "PASS", plans
+    assert "--headless" in plans["command"] and "test_integrated_progression.gd" in plans["command"], plans["command"]
+    assert plans["visual"].startswith("NOT_RUN"), plans["visual"]
+    defaults = RUNNER.read_text(encoding="utf-8").split("DEFAULT_MODES = ", 1)[1].split("]", 1)[0]
+    assert '"planstest"' in defaults, "plan smoke check must be in the default suite"
+
+
+@case
+def planstest_failed_plan_is_a_fail(d: Path) -> None:
+    stub = make_stub(d, {"planstest": {"frames": 0, "verdict": "FAIL", "failed": [2], "exit": 1}})
+    code, _, summary = run(stub, d / "out", "--modes=planstest")
+    assert code == 1 and result(summary, "planstest")["classification"] == "FAIL", summary
+
+
+@case
 def opening_render_requires_all_named_frames(d: Path) -> None:
     stub=make_stub(d, {"openingtest": {"frames": 7}})
     code, _, summary=run(stub,d/"out","--modes=openingtest","--rendered","--exclusive")
