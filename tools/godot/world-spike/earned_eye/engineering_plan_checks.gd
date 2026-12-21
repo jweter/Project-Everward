@@ -68,8 +68,21 @@ static func audit(s: Dictionary) -> Array[String]:
 			problems.append("battery: installed, but the plan still points at " + str(nxt.get("title","")))
 	return problems
 
-static func verify() -> Array[Dictionary]:
+static func specimen_target_regressions() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
+	for id in ["scan_xrf", "measure_density"]:
+		var reason: String = Plan.PERMANENT_BLOCKERS[id][0]
+		var used := {"lot":"used","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked",reason)]}
+		var waiting := {"lot":"waiting","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked","Seat lot in zero-load fixture")]}
+		var ready := {"lot":"ready","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"ready")]}
+		for lots in [[used,waiting,ready],[ready,waiting,used]]:
+			results.append({"name":id + ": ready wins in either order","ok":Plan.question_target({"campaign_research":lots},id).get("lot") == "ready"})
+		results.append({"name":id + ": temporary blocker wins over permanent blocker","ok":Plan.question_target({"campaign_research":[used,waiting]},id).get("lot") == "waiting"})
+		results.append({"name":id + ": permanently blocked stock has no target","ok":Plan.question_target({"campaign_research":[used]},id).is_empty()})
+	return results
+
+static func verify() -> Array[Dictionary]:
+	var results: Array[Dictionary] = specimen_target_regressions()
 	# Every recommended project, blind opening through refined stock, gets a plan
 	# with at most one primary NEXT step and never an empty list.
 	var lot := GoalChecks.refined("lot-04")
