@@ -11,3 +11,6 @@ window/size/viewport_height=540
 
 [rendering]
 renderer/rendering_method="forward_plus"
+
+[autoload]
+DevLink="*res://devlink/feedback_console.gd"
