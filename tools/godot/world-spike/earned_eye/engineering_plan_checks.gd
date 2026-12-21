@@ -199,6 +199,19 @@ static func verify() -> Array[Dictionary]:
 	sample["density_proxy_kg_m3"] = 2500.0
 	var dens_done := Plan.for_item(item(Planner.recommend(met), "instrument:metrology"), met)
 	results.append({"name":"metrology density step opens measure_density on a sample, then shows done","ok":dens["next"].get("question_id") == "measure_density" and dens["next"].get("lot") == "lot-03" and dens_done["next"].is_empty() and dens_done["done"] == dens_done["total"]})
+	# A melted lot that comes first can never be measured: skip it for a valid
+	# specimen, and fall back to Recovery when every lot is like that.
+	var met_bad := met.duplicate(true)
+	var heated: Dictionary = untreated.call("lot-02", false)
+	heated["questions"].append(GoalChecks.question("measure_density","blocked","Untested intact pre-heating sample within 10-150 mm radius required"))
+	var seated_later: Dictionary = met_bad["campaign_research"][1]
+	seated_later.erase("density_proxy_kg_m3")
+	seated_later["questions"] = [GoalChecks.question("measure_density","blocked","Seat lot in zero-load fixture")]
+	met_bad["campaign_research"] = [met_bad["campaign_research"][0], heated, seated_later]
+	var skip_heated := Plan.for_item(item(Planner.recommend(met_bad), "instrument:metrology"), met_bad)
+	met_bad["campaign_research"] = [met_bad["campaign_research"][0], heated]
+	var only_heated := Plan.for_item(item(Planner.recommend(met_bad), "instrument:metrology"), met_bad)
+	results.append({"name":"density skips a permanently ineligible lot, else falls back to Recovery","ok":skip_heated["next"].get("lot") == "lot-03" and only_heated["next"].get("module") == "Recovery"})
 	# Every synthetic state above passes the same smoke audit the playtest runs.
 	var clean := true
 	for st in [opening, stocked, cells, skip_s, shed, met]:

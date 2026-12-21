@@ -84,6 +84,29 @@ static func record_for(s: Dictionary, lot: String) -> Dictionary:
 			return r
 	return {}
 
+## Native blockers that no later action can clear for that lot (everward_sim_core
+## metrology_blocker / xrf_scan_blocker): a heated, crushed or part-used lot.
+const PERMANENT_BLOCKERS := {
+	"measure_density": ["Untested intact pre-heating sample"],
+	"scan_xrf": ["Unprocessed physical specimen or complete original fragments required", "Complete original specimen mass required"],
+}
+
+## The lot to point a step at: a ready question first, else one that is only
+## temporarily blocked. Lots the native gates reject for good are skipped, so
+## the caller can fall back to Recovery instead of an impossible experiment.
+static func question_target(s: Dictionary, id: String) -> Dictionary:
+	var target := {}
+	for r in records(s):
+		var q := question_of(r, id)
+		if not q.get("state") in ["ready","blocked"]:
+			continue
+		var reason := String(q.get("explanation",""))
+		if q["state"] == "blocked" and PERMANENT_BLOCKERS.get(id, []).any(func(p): return reason.contains(p)):
+			continue
+		if target.is_empty() or (target["state"] != "ready" and q["state"] == "ready"):
+			target = {"lot":r["lot"],"question_id":id,"state":q["state"],"reason":reason}
+	return target
+
 static func question_of(record: Dictionary, id: String) -> Dictionary:
 	for q in record.get("questions", []):
 		if q.get("id") == id:
@@ -273,16 +296,15 @@ static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 			row["question_id"] = qid
 		steps.append(row)
 	var scanned := false
-	var scan := {}
 	for r in records(s):
 		if r.has("xrf_scan_tick"):
 			scanned = true
-		var q := question_of(r, "scan_xrf")
-		if scan.is_empty() and q.get("state") in ["ready","blocked"]:
-			scan = {"lot":r["lot"],"question_id":"scan_xrf","state":q["state"],"reason":String(q.get("explanation",""))}
+	var scan := question_target(s, "scan_xrf")
 	var note := "Elemental screening only; not a compound identity."
 	if scanned:
 		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research", DONE))
+	elif checked and scan.is_empty():
+		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Recovery", NEXT, "Every current lot has been processed or part used. Recover an unprocessed specimen to scan. " + note, {"module":"Recovery"}))
 	elif checked and not scan.is_empty():
 		var blocked: bool = scan["state"] != "ready"
 		steps.append(step(String(STEP_TITLES["scan_xrf"]), "Research • " + String(scan["lot"]), BLOCKED if blocked else NEXT, ("Blocked: " + String(scan["reason"]) + "\n" if blocked and not String(scan["reason"]).is_empty() else "") + note, {"lot":scan["lot"],"question_id":"scan_xrf"}))
@@ -469,13 +491,10 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 
 ## Metrology attachment once installed: each density measurement is its own experiment.
 static func metrology_use(s: Dictionary) -> Dictionary:
-	var target := {}
 	for r in records(s):
 		if r.has("density_proxy_kg_m3"):
 			return step("Measure apparent density on an intact, unheated sample", "Research • " + String(r["lot"]), DONE)
-		var q := question_of(r, "measure_density")
-		if q.get("state") in ["ready","blocked"] and (target.is_empty() or (target["state"] != "ready" and q["state"] == "ready")):
-			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	var target := question_target(s, "measure_density")
 	var note := "Each measurement is its own 50 J experiment."
 	if target.is_empty():
 		return step("Measure apparent density on an intact, unheated sample", "Recovery", NEXT, "Recover an intact sample that has not been heated or crushed. " + note, {"module":"Recovery"})
