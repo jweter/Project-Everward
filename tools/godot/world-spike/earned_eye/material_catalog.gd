@@ -16,6 +16,15 @@ static func value_text(value: Variant, unit: String, scale: float=1.0) -> String
 static func signed_value_text(value: Variant, unit: String) -> String:
 	return "%+.3f %s"%[float(value),unit] if (value is int or value is float) and is_finite(float(value)) else "UNKNOWN"
 
+## Stage 1 is a refined-contact qualification, stage 2 forms a part,
+## and only stage 3 records the native part QC outcome.
+static func electrical_qc_status(record: Dictionary) -> String:
+	if int(record.get("electrical_stage_count",0))<3:
+		return "not yet recorded"
+	if not record.get("electrical_qc_pass") is bool:
+		return "UNKNOWN"
+	return "passed" if record["electrical_qc_pass"] else "failed"
+
 static func row_text(record: Dictionary) -> String:
 	var lot: String=String(record.get("lot",""))
 	var parts: Array[String]=[lot+" | "+String(record.get("provenance","unknown provenance"))]
@@ -24,7 +33,7 @@ static func row_text(record: Dictionary) -> String:
 	elif record.get("electrical_stage_count",0)>0:
 		var kind: String=String(record.get("electrical_kind",""))
 		if record.get("electrical_stage_count",0)>=3:
-			parts.append("electrical QC "+("passed" if record.get("electrical_qc_pass",false) else "failed"))
+			parts.append("electrical QC "+electrical_qc_status(record))
 		elif not kind.is_empty():
 			parts.append("qualified conductor (conduction candidate)" if kind=="conductor" else "qualified insulator (insulation candidate, not a conductor)" if kind=="insulator" else "neither conductor nor insulator qualified")
 		else:
@@ -53,10 +62,10 @@ const HARD_N := 750.0
 static func categories(record: Dictionary) -> Array[String]:
 	var tags: Array[String]=[]
 	var kind: String=String(record.get("electrical_kind",""))
-	if kind=="conductor":
-		tags.append("Conductor (refined QC)")
-	elif kind=="insulator":
-		tags.append("Insulator (refined QC)")
+	if int(record.get("electrical_stage_count",0))>0 and kind in ["conductor","insulator"]:
+		tags.append(kind.capitalize()+" (refined qualification; QC "+electrical_qc_status(record)+")")
+	elif int(record.get("electrical_stage_count",0))>0 and kind=="neither":
+		tags.append("Neither conductor nor insulator qualified")
 	elif Planner.known_number(record.get("resistance_ohm")):
 		var ohm:=float(record["resistance_ohm"])
 		tags.append("Conductor candidate" if ohm<=1.0 else "Insulator candidate" if ohm>=1.0e6 else "Resistive")
@@ -108,7 +117,7 @@ static func measurement_lines(record: Dictionary) -> Array[String]:
 	if record.has("electrical_kind"):
 		lines.append("Refined electrical qualification: %s | resistance %s | QC %s | formed part now %s"%[
 			String(record["electrical_kind"]),value_text(record.get("refined_resistance_ohm"),"ohm"),
-			("passed" if record.get("electrical_qc_pass",false) else "failed") if record.get("electrical_stage_count",0)>=3 else "not yet recorded",
+			electrical_qc_status(record),
 			value_text(record.get("electrical_available_kg"),"g",1000.0)])
 	if record.has("bias_pulse_tick"):
 		lines.append("Bias pulse: %s | positive %s | negative %s | relaxation %s (screening only)"%[value_text(record.get("bias_pulse_voltage_v"),"V"),signed_value_text(record.get("bias_pulse_positive_microamp"),"µA"),signed_value_text(record.get("bias_pulse_negative_microamp"),"µA"),value_text(record.get("bias_pulse_relaxation_mv"),"mV")])
