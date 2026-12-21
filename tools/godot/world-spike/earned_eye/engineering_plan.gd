@@ -356,10 +356,26 @@ static func screen_progress(r: Dictionary) -> int:
 			n += 1
 	return n
 
+## Unlike optional precursor screens in other routes, the cell bench needs
+## every screen. Thermal can be performed before electrical.
+static func first_missing_cell_screen(r: Dictionary) -> Dictionary:
+	for i in CELL_SCREEN.size():
+		var q := question_of(r, CELL_SCREEN[i])
+		if q.get("state") != "investigated":
+			return {"index":i,"question":q} if not q.is_empty() else {}
+	return {}
+
+static func failed_cell(c: Dictionary) -> bool:
+	return bool(c.get("thermal_tested", false)) and int(c.get("cycles", 0)) >= 2 \
+		and not bool(c.get("qualified_candidate", false)) \
+		and not bool(c.get("module_manufactured", false)) and not bool(c.get("module_installed", false))
+
 static func best_cell(s: Dictionary) -> Dictionary:
 	var best := {}
 	var best_rank := -1
 	for c in s.get("experimental_cells", []):
+		if failed_cell(c):
+			continue
 		var rank := int(c.get("module_installed", false)) * 64 + int(c.get("module_manufactured", false)) * 32 \
 			+ int(c.get("thermal_tested", false)) * 16 + mini(int(c.get("cycles", 0)), 2) * 4 + int(int(c.get("measured_tick", 0)) > 0) * 2 + 1
 		if rank > best_rank:
@@ -379,8 +395,11 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 				screened += 1
 	var steps: Array[Dictionary] = []
 	var have_all := assembled or candidates.size() >= CELL_ROLES
+	var recovery_note := "%d of %d on hand. Melting, refining, casting or crushing a specimen rules it out as a cell role." % [candidates.size(), CELL_ROLES]
+	if not assembled and s.get("experimental_cells", []).any(func(c): return failed_cell(c)):
+		recovery_note += " Previous cell failed qualification; test a replacement."
 	steps.append(step("Recover four untreated specimens for the cell roles", "Recovery", DONE if have_all else NEXT,
-		"" if have_all else "%d of %d on hand. Melting, refining, casting or crushing a specimen rules it out as a cell role." % [candidates.size(), CELL_ROLES],
+		"" if have_all else recovery_note,
 		{} if have_all else {"module":"Recovery"}))
 	var screened_all := assembled or screened >= CELL_ROLES
 	if screened_all:
@@ -392,7 +411,7 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		for r in candidates:
 			if r.has("bias_pulse_tick"):
 				continue
-			var at := Planner.route_position(r, CELL_SCREEN)
+			var at := first_missing_cell_screen(r)
 			if at.is_empty():
 				continue
 			var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
@@ -439,8 +458,9 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		else:
 			steps.append(component_step(kind, s, "Packaged with the cell into the battery module. Use a specimen other than the four cell roles.", roles))
 	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
-	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if ready and parts_ready else TODO),
-		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research"} if ready and parts_ready and not banked else {}))
+	var manufacture_ready: bool = ready and parts_ready and bool(cell.get("qualified_candidate", false))
+	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if manufacture_ready else TODO),
+		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research"} if manufacture_ready and not banked else {}))
 	var installed := bool(cell.get("module_installed", false))
 	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
 		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research"} if banked and not installed else {}))

@@ -151,6 +151,23 @@ static func verify() -> Array[Dictionary]:
 	cells["experimental_cells"] = [{"lot":"campaign-cell:lot-05","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":true,"module_manufactured":true,"module_installed":true,"module_capacity_j":64.5}]
 	var bat_done := Plan.for_item(item(Planner.recommend(cells), "battery"), cells)
 	results.append({"name":"installed battery: every step done, only the production design is future","ok":bat_done["done"] == bat_done["total"] - 1 and bat_done["next"].is_empty()})
+	# Heat can be recorded before resistance, but bias requires both.
+	var out_of_order: Dictionary = untreated.call("lot-11", false)
+	out_of_order["questions"] = [GoalChecks.question("inspect","investigated"),GoalChecks.question("electrical","ready"),GoalChecks.question("thermal","investigated"),GoalChecks.question("bias_pulse","blocked")]
+	var screen_s := stocked.duplicate(true)
+	screen_s["campaign_research"] = [out_of_order, untreated.call("lot-12", true), untreated.call("lot-13", true), untreated.call("lot-14", true)]
+	var screen_plan := Plan.for_item(item(Planner.recommend(screen_s), "battery"), screen_s)
+	results.append({"name":"thermal-before-electrical still directs the player to resistance","ok":screen_plan["next"].get("question_id") == "electrical" and screen_plan["next"].get("lot") == "lot-11"})
+	# A completed failed cell is not a candidate for irreversible manufacture.
+	var failed := {"lot":"failed-cell","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":false}
+	var replacement := {"lot":"replacement-cell","measured_tick":0,"cycles":0,"thermal_tested":false,"qualified_candidate":false}
+	var fail_s := stocked.duplicate(true)
+	fail_s["experimental_cells"] = [failed]
+	var fail_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+	results.append({"name":"failed cell sends player to replacement specimens rather than manufacture","ok":Plan.best_cell(fail_s).is_empty() and fail_plan["next"].get("module") == "Recovery" and str(fail_plan["next"].get("note")).contains("failed qualification") and fail_plan["steps"][8]["state"] == Plan.TODO})
+	fail_s["experimental_cells"].append(replacement)
+	var retry_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+	results.append({"name":"in-progress replacement wins over completed failed cell","ok":Plan.best_cell(fail_s).get("lot") == "replacement-cell" and retry_plan["next"].get("title") == "Measure the cell's voltage and load response"})
 	# A skipped optional screen does not pin the route to an earlier step.
 	var skipper := GoalChecks.refined("lot-10")
 	skipper["questions"][1]["state"] = "ready"
