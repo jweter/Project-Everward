@@ -524,3 +524,39 @@ Do not initially build:
 The first question is now even more concrete:
 
 > Is waking as one badly built but improbably surviving machine, discovering why `Fix_It` kept it alive, rebuilding and replacing its failing systems, and bootstrapping the first self-sustaining evolving interstellar lineage actually fun?
+
+## Materials Laboratory and DevLink — owner-approved extension (2026-12-20)
+
+Preserve the current G3 movement, resource reachability and contextual-guidance gates. Add the laboratory as an incremental extension of existing material tests, not a replacement simulation. All items below are planned, not verified complete.
+
+| Slice | Deliverable and acceptance |
+|---|---|
+| LAB-01 P0 | Persistent sample IDs and versioned test reports; save/load round trip, repeated tests retained, missing results distinct from zero. |
+| LAB-02 P0 | Materials Laboratory page: sample selector, test tabs, history, comparison, labeled plots, units, qualifiers and accessible text tables. |
+| LAB-03 P0 | Existing crush, melt and burn observations produce reports; preserve costs and uncertainty; show force/displacement, observed thermal transitions and reaction observations only where supported by instrumentation. |
+| LAB-04 P0 | XRF energy spectrum and elemental mass fractions, calibration and detection qualifiers; no automatic alloy-grade or phase identification. |
+| LAB-05 P0 | Fix_It recommends next test and explains manufacturing suitability, missing evidence and blockers. |
+| LAB-06 P1 | XRD intensity versus 2-theta, phase candidates and reference-pattern matching. |
+| LAB-07 P1 | ICP-OES emission intensity/wavelength and ICP-MS mass-to-charge signals; calibrated concentrations, blanks and interference qualifiers. |
+| LAB-08 P1 | FTIR absorbance/transmittance versus wavenumber; Raman intensity versus Raman shift; tentative library matches. |
+| LAB-09 P1 | HPLC chromatograms, retention times and calibrated analyte quantities; GC-MS chromatograms and mass spectra with qualified identifications. |
+| LAB-10 P1 | Density, hardness, tensile stress-strain, electrical resistance/conductivity, DSC heat flow, TGA mass change; method-specific conditions and units. SEM-EDS micrographs and local elemental maps. |
+| LAB-11 P1 | Calibration, reference materials, blanks, replicates, uncertainty, detection/quantitation limits and QC flags appropriate to each method. |
+| LAB-12 P1 | Instrument encyclopedia: verified historical dates, principles, limitations and licensed reference data. |
+| LAB-13 P2 | Automated sample preparation, lab stations, worker drones and qualification queues. |
+| LAB-14 P2 | Scientifically motivated future instruments and open-ended upgrades in precision, sensitivity, selectivity, throughput and energy efficiency. |
+
+Each report records sample provenance, instrument/method revision, preparation, conditions, calibration, measured values and units, applicable uncertainty and limits, QC, interpretation and recommended next action. Distinguish hidden ground truth, observations, inferred identity and qualified use. Never fabricate measured values from unavailable sensors. Clearly label simulated data. Reference starting points: [EPA SW-846](https://www.epa.gov/hw-sw846/sw-846-compendium), [NIST Chemistry WebBook](https://webbook.nist.gov/chemistry/), [NIST ASD](https://physics.nist.gov/asd), [RRUFF](https://rruff.info/), [COD](https://www.crystallography.net/cod/). Verify individual methods, historical claims and redistribution licenses before shipping. Historical anchors to verify: Archimedean density, Mohs (1812), optical emission (19th century), XRD (1912), early mass spectrometry (1910s), Raman (1928), GC (1950s), HPLC and ICP-OES (1960s–70s), ICP-MS (1980s).
+
+### DevLink development-only MCP track
+
+- DL-01: F1 screenshot before overlay, pause/resume, notes, durable local queue; draft PR #668 is implementation evidence, not acceptance.
+- DL-02: Freeze bounded preceding 20 seconds of gameplay actions and state at F1; exclude feedback typing; include build, scene, camera, inventory, probe and objective context.
+- DL-03: Numbered screenshot annotations, undo and object/source references.
+- DL-04: Extend existing Aura and Iron God MCP/SQLite coordination; no replacement messaging system. Inspect existing interfaces before implementing local read-only game state, screenshots, objects, inputs and material reports.
+- DL-05: Deduplicated feedback triage, linked issues/PRs, replies and verification evidence.
+- DL-06: Replay and deterministic regression tests; validate lab reports.
+- DL-07: Explicitly authorized agent-controlled playtests and scenario execution.
+- DL-08: Voice notes, visual comparisons and live development conversations.
+
+Local-first, debug-only, release exclusion, no embedded credentials, no paid agent work without authorization, no bypass of CI or owner controls. State-changing tools require explicit authorization. Verify offline persistence, bounded memory, privacy, deduplication, replay and release exclusion. Keep Notion for durable shared design, GitHub for code and review, existing SQLite/MCP for operational coordination.
