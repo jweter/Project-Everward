@@ -15,6 +15,7 @@ const SPEC := {
 	"work": [0.50, true],     # a fixture forming/test job is running
 	"drive": [0.50, true],    # a ground trial is moving the probe
 	"thump": [0.40, false],   # a drive pulse starts or the brake catches
+	"drill": [0.50, true],    # a drill pass is boring into the outcrop
 }
 
 static func noise_source(seed: int) -> Callable:
@@ -59,6 +60,13 @@ static func samples(cue: String) -> PackedFloat32Array:
 				lp += 0.05 * (nz - lp)
 				v = lp * (0.6 + 0.4 * absf(sin(TAU * 6.0 * s))) * 2.0 + 0.18 * sin(TAU * 60.0 * s)
 				v *= 0.30
+			"drill":
+				# Drill motor whine at 300 Hz (six turns of a 50 rev/s spindle)
+				# over rock chatter pulsed at 12 Hz.
+				var f := TAU * 300.0 * s
+				lp += 0.20 * (nz - lp)
+				v = 0.30 * sin(f) + 0.12 * sin(2.0 * f) + lp * (0.5 + 0.5 * pow(absf(sin(TAU * 6.0 * s)), 4.0)) * 1.4
+				v *= 0.30
 			"clunk":
 				var body := exp(-s * 26.0) * sin(TAU * (70.0 + 50.0 * exp(-s * 40.0)) * s)
 				var tick := exp(-s * 280.0) * nz
@@ -97,8 +105,8 @@ static func render(cue: String) -> AudioStreamWAV:
 
 ## What should sound, from two read-only observations of native state.
 ## Each observation: {arm_moving: bool, seated: String, process: String
-## ("heat", "work" or ""), driving: bool}. Returns {"once": [...], "loops":
-## {servo, heater, work, drive}}.
+## ("heat", "work", "drill" or ""), driving: bool}. Returns {"once": [...],
+## "loops": {servo, heater, work, drive, drill}}.
 static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 	var once: Array[String] = []
 	var was_seated := String(before.get("seated", ""))
@@ -113,6 +121,7 @@ static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 		"heater": process == "heat",
 		"work": process == "work",
 		"drive": bool(now.get("driving", false)),
+		"drill": process == "drill",
 	}}
 
 const HEAT_OPERATIONS := ["phase research", "refinement", "cast blank"]
@@ -144,6 +153,13 @@ static func observe(sim: Object) -> Dictionary:
 				o["process"] = "heat" if String(cycle.get("state", "")) in ["heating", "separating"] else ""
 			else:
 				o["process"] = "work"
+	# Mine slices: a drill pass has its own loop; cutting or grinding a bit is forming work.
+	if sim.has_method("get_outcrop_job"):
+		var kind := String(sim.get_outcrop_job().get("kind", ""))
+		if kind == "drill":
+			o["process"] = "drill"
+		elif kind in ["cut", "bit"]:
+			o["process"] = "work"
 	if sim.has_method("get_awakening_energy"):
 		o["driving"] = bool(sim.get_awakening_energy().get("ground_trial_active", false))
 	return o

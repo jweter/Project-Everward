@@ -456,7 +456,11 @@ func checkpoint_world_matches(probe: Object) -> bool:
 				return false
 		expected_bodies[CrashSite.OUTCROP["id"]]=true
 		var cuts: int=int(outcrop.get("cuts",0))
-		if cuts<0 or not is_equal_approx(float(outcrop["remaining_kg"])+float(outcrop["extracted_kg"]),float(CrashSite.OUTCROP["remaining_kg"])):
+		var outcrop_total: float=float(outcrop["remaining_kg"])+float(outcrop["extracted_kg"])
+		if cuts<0 or not (is_equal_approx(outcrop_total,float(CrashSite.OUTCROP["remaining_kg"])) or is_equal_approx(outcrop_total,float(CrashSite.OUTCROP["legacy_kg"]))):
+			return false
+		# Drilled rock is whatever the outcrop gave up beyond its cut samples.
+		if float(outcrop.get("drilled_kg",0.0))<-1e-9 or float(outcrop.get("bulk_stock_kg",0.0))>float(outcrop.get("drilled_kg",0.0))+1e-6:
 			return false
 		var loose: int=0
 		for cut in range(1,cuts+1):

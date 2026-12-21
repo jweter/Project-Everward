@@ -1388,6 +1388,68 @@ int main() {
         SimCore third;
         assert(!banked.empty() && third.load_json(banked) && third.save_json()==banked);
         assert(third.specimen_provenance("crash-outcrop-a-cut-01"));
+
+        // Mine slice 2: drill bit from a hard lot, then bulk drilling.
+        assert(site.grow_opening_outcrop("crash-outcrop-a",40.0) && !site.grow_opening_outcrop("crash-outcrop-a",40.0));
+        info=site.outcrop_info("crash-outcrop-a");
+        assert(std::abs(info.remaining_kg+info.extracted_kg-40.0)<1e-9 && info.cuts==1);
+        assert(site.drill_blocker(0,"crash-outcrop-a")=="Grind a drill bit from a hard lot first");
+        assert(site.drill_bit_blocker("crash-outcrop-a-cut-01")=="Needs a crush test with no fracture at 750 N");
+        // Same source poses as recovery_panel.gd SOURCES "second-low" (fracture threshold above 750 N).
+        assert(site.add_specimen("second-low",4.391227195517988,-1.25866818744088,-1.5004022108679833,0.06,"awakening-lot-02",0.31));
+        assert(site.begin_specimen_acquisition(0,"second-low"));
+        follow(40,20,20);
+        assert(site.grasp_specimen(0,"second-low"));
+        const auto back=site.plan_specimen_delivery(0);
+        assert(back);
+        for (const auto& a:*back) {
+            assert(site.set_joint_targets(0,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees));
+            assert(site.advance_ticks(3000000));
+        }
+        assert(site.deliver_specimen(0));
+        assert(site.drill_bit_blocker("awakening-lot-02")=="Needs a crush test with no fracture at 750 N");
+        assert(site.stage_campaign_optics("awakening-lot-02") && site.run_research_question("awakening-lot-02","inspect").accepted);
+        assert(site.attach_tool(0));
+        assert(site.seat_campaign_crusher("awakening-lot-02") && site.set_campaign_crusher_load(1));
+        assert(site.run_research_question("awakening-lot-02","crush").accepted);
+        assert(site.set_campaign_crusher_load(2));
+        const auto hard=site.run_research_question("awakening-lot-02","higher_load");
+        assert(hard.accepted && hard.observation->outcome==PrimitiveOutcome::NoFracture);
+        assert(site.release_campaign_crusher());
+        assert(site.drill_bit_blocker("awakening-lot-02").empty());
+        assert(site.start_drill_bit("awakening-lot-02") && site.outcrop_job_kind()=="bit");
+        assert(site.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks));
+        assert(site.fitted_drill_bit()=="awakening-lot-02" && site.inventory_kg("awakening-lot-02")==0.0);
+        assert(site.inventory_kg(SimCore::drill_bit_key("awakening-lot-02"))==0.31);
+        assert(site.drill_bit_blocker("awakening-lot-02")=="A drill bit is already fitted");
+        follow(70,60,60);
+        assert(site.drill_blocker(0,"crash-outcrop-a").empty());
+        before=site.stored_energy_j();
+        assert(site.start_drill_pass(0,"crash-outcrop-a") && site.outcrop_info("crash-outcrop-a").drilling);
+        assert(site.stored_energy_j()<=before-SimCore::kDrillPassJ && site.save_json().empty());
+        assert(site.advance_ticks(SimCore::kDrillPassTicks+SimCore::kFixedStepTicks));
+        info=site.outcrop_info("crash-outcrop-a");
+        assert(!info.drilling && std::abs(info.drilled_kg-SimCore::kDrillPassKg)<1e-9 && info.cuts==1);
+        assert(std::abs(info.bulk_stock_kg-SimCore::kDrillPassKg)<1e-9 && info.next_chip=="crash-outcrop-a:cut-02");
+        // Interrupted pass: energy spent, nothing produced.
+        assert(site.start_drill_pass(0,"crash-outcrop-a") && site.advance_ticks(1000000) && site.detach_tool(0));
+        assert(site.advance_ticks(SimCore::kFixedStepTicks) && site.outcrop_job_kind().empty());
+        assert(std::abs(site.outcrop_info("crash-outcrop-a").bulk_stock_kg-SimCore::kDrillPassKg)<1e-9);
+        // Cut samples and drilled rock share one material identity.
+        assert(material_source_key("crash-outcrop-a:cut-07")=="crash-outcrop-a");
+        assert(campaign_fracture_threshold_v1("crash-outcrop-a:cut-01")==campaign_fracture_threshold_v1("crash-outcrop-a:cut-09"));
+        const auto drilled=site.save_json();
+        SimCore fourth;
+        assert(!drilled.empty() && fourth.load_json(drilled) && fourth.save_json()==drilled);
+        assert(fourth.fitted_drill_bit()=="awakening-lot-02");
+        auto forged=deserialize_save_game(drilled);
+        forged.probes[0].probe.material_inventory_kg["bulk:crash-outcrop-a"]=50.0;
+        assert(!fourth.load_json(serialize_save_game(forged)));
+        forged=deserialize_save_game(drilled);
+        forged.probes[0].probe.material_inventory_kg["drill-bit:crash-outcrop-a-cut-01"]=0.1;
+        forged.probes[0].probe.material_inventory_kg.erase("crash-outcrop-a-cut-01");
+        assert(!fourth.load_json(serialize_save_game(forged)));
+        assert(fourth.save_json()==drilled);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass");
 }

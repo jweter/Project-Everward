@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/material_source.hpp"
 #include "everward/simulation/phase_research.hpp"
 namespace everward::simulation {
 // Versioned fictional binary separation fixture. Constituents A and B are
@@ -19,7 +20,8 @@ struct RefinementPlan {
             product_purity() > feed_purity();
     }
 };
-inline RefinementPlan campaign_refinement_plan(const std::string& source,double mass) {
+inline RefinementPlan campaign_refinement_plan(const std::string& source_id,double mass) {
+    const std::string source=material_source_key(source_id);
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("refinement-v1:")+source) { h ^= c; h *= 16777619u; }
     const double a = mass*(0.60+static_cast<double>(h%26u)/100.0);

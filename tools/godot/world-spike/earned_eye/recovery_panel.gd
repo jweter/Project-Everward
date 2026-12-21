@@ -93,6 +93,11 @@ var tool_button: Button
 var outcrop_button: Button
 var outcrop_cancel_button: Button
 var outcrop_status: Label
+## Mine slice 2: drill bit and bulk drilling share the cut route.
+var drill_button: Button
+var keep_drilling: CheckBox
+var bit_button: Button
+var cut_job: String="cut"
 ## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
 const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
@@ -166,8 +171,22 @@ func mount(eye: Node) -> void:
 	outcrop_button.pressed.connect(start_outcrop_cut)
 	outcrop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(outcrop_button)
+	drill_button=Button.new()
+	drill_button.text="Drill outcrop"
+	drill_button.pressed.connect(start_outcrop_drill)
+	drill_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(drill_button)
+	keep_drilling=CheckBox.new()
+	keep_drilling.text="Keep drilling"
+	keep_drilling.tooltip_text="Start the next drill pass as soon as one finishes, while energy and storage allow."
+	commands.add_child(keep_drilling)
+	bit_button=Button.new()
+	bit_button.text="Grind drill bit"
+	bit_button.pressed.connect(start_drill_bit)
+	bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bit_button)
 	outcrop_cancel_button=Button.new()
-	outcrop_cancel_button.text="Stop cut"
+	outcrop_cancel_button.text="Stop cut / drill"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
 	outcrop_cancel_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(outcrop_cancel_button)
@@ -718,7 +737,10 @@ func advance_route() -> void:
 		index += 1
 		commanded = false
 		return
-	if state == "cut_approach":
+	if state == "cut_approach" and cut_job=="drill":
+		if not begin_drill_pass():
+			return
+	elif state == "cut_approach":
 		var pickup: Array=CrashSite.OUTCROP["pickup"]
 		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
 		if not refusal.is_empty() or not host.sim.start_outcrop_cut(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2]):
@@ -755,8 +777,8 @@ func outcrop_blocker() -> String:
 		return "No registered outcrop in this world."
 	if state not in ["idle","complete","blocked"]:
 		return "Finish the current arm route first."
-	if bool(info.get("cutting",false)):
-		return "A cut is already running."
+	if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or not host.sim.get_outcrop_job().is_empty():
+		return "A cut, drill or bit job is already running."
 	if float(info.get("remaining_kg",0.0))+1e-9<float(info.get("chip_kg",0.1)):
 		return "The outcrop is exhausted."
 	if not String(info.get("loose_chip","")).is_empty():
@@ -778,12 +800,15 @@ func start_outcrop_cut() -> void:
 		refresh()
 		return
 	paused=false
+	cut_job="cut"
 	state="cut_deploy"
 	message="Outcrop cut requested: deploy the port arm, fit the processing tool and move it to the face."
 	refresh()
 
 func stop_outcrop_cut() -> void:
-	if state=="cutting" and host.sim.cancel_outcrop_cut():
+	if state not in CUT_STATES and host.sim.get_outcrop_job().get("kind","")=="bit" and host.sim.cancel_outcrop_cut():
+		message=host.sim.get_last_outcrop_result()
+	elif state=="cutting" and host.sim.cancel_outcrop_cut():
 		state="idle"
 		message=host.sim.get_last_outcrop_result()
 	elif state in ["cut_deploy","cut_approach"]:
@@ -821,9 +846,19 @@ func advance_cut(arm: Dictionary) -> bool:
 		return true
 	if state=="cutting":
 		var info: Dictionary=outcrop_info()
-		if bool(info.get("cutting",false)):
+		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)):
 			return true
 		var result: String=host.sim.get_last_outcrop_result()
+		if cut_job=="drill":
+			# Keep drilling: the next pass starts only if the native gate allows it now.
+			if keep_drilling.button_pressed and result.begins_with("Drill pass complete") and host.sim.get_drill_blocker(0,CrashSite.OUTCROP["id"]).is_empty():
+				begin_drill_pass()
+				message=result+" Next pass started."
+				return true
+			state="idle"
+			message=result
+			refresh()
+			return true
 		var chip: String=String(info.get("loose_chip",""))
 		state="idle"
 		if chip.is_empty():
@@ -838,22 +873,103 @@ func advance_cut(arm: Dictionary) -> bool:
 		return true
 	return false
 
+## Common reasons first; the native drill gate decides at the face.
+func drill_request_blocker() -> String:
+	var refusal:=outcrop_blocker()
+	if refusal=="The outcrop is exhausted." and float(outcrop_info().get("remaining_kg",0.0))>1e-9:
+		refusal=""
+	if refusal=="Pick up the loose cut sample first.":
+		refusal=""
+	if not refusal.is_empty() and not refusal.begins_with("Needs "):
+		return refusal
+	if host.sim.get_fitted_drill_bit().is_empty():
+		return "Grind a drill bit first (needs a lot that did not fracture at 750 N)."
+	if host.sim.get_stored_energy_j()<float(outcrop_info().get("drill_energy_j",1500.0))+1.0:
+		return "Needs %.0f J stored; recharge first." % float(outcrop_info().get("drill_energy_j",1500.0))
+	return ""
+
+func start_outcrop_drill() -> void:
+	var refusal:=drill_request_blocker()
+	if not refusal.is_empty():
+		message=refusal
+		refresh()
+		return
+	paused=false
+	cut_job="drill"
+	state="cut_deploy"
+	message="Drilling requested: deploy the port arm, fit the drill-tipped tool and move it to the face."
+	refresh()
+
+func begin_drill_pass() -> bool:
+	var refusal: String=host.sim.get_drill_blocker(0,CrashSite.OUTCROP["id"])
+	if not refusal.is_empty() or not host.sim.start_drill_pass(0,CrashSite.OUTCROP["id"]):
+		block("Native drill refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		resume_state="cut_deploy"
+		return false
+	state="cutting"
+	var info:=outcrop_info()
+	message="Drilling: prepaid %.0f J; the bit must stay on the face for %.0f simulated seconds." % [float(info.get("drill_energy_j",0.0)),float(info.get("drill_seconds",0.0))]
+	return true
+
+## The first banked lot the native gate accepts for a bit, else the best reason.
+func drill_bit_candidate() -> Dictionary:
+	var reason:="Bank a sample and crush-test it first."
+	if not ready_native() or not host.sim.has_method("get_research_knowledge"):
+		return {"lot":"","reason":reason}
+	for record in host.sim.get_research_knowledge():
+		var lot:=String(record.get("lot",""))
+		if lot.is_empty():
+			continue
+		var why: String=host.sim.get_drill_bit_blocker(lot)
+		if why.is_empty():
+			return {"lot":lot,"reason":""}
+		if why!="Choose a banked lot":
+			reason=why
+	return {"lot":"","reason":reason}
+
+func start_drill_bit() -> void:
+	var c:=drill_bit_candidate()
+	if String(c["lot"]).is_empty():
+		message="Drill bit unavailable: "+String(c["reason"])
+	elif host.sim.start_drill_bit(c["lot"]):
+		message="Grinding a drill bit from %s: prepaid %.0f J, 20 simulated seconds. The whole lot becomes the bit." % [c["lot"],float(host.sim.get_outcrop_job().get("bit_energy_j",400.0))]
+	else:
+		message="Native bit grinding refused; no energy spent."
+	refresh()
+
 func refresh_outcrop() -> void:
 	if outcrop_button==null:
 		return
 	var info: Dictionary=outcrop_info()
 	var refusal:=outcrop_blocker()
+	var drill_refusal:=drill_request_blocker() if not info.is_empty() else "No registered outcrop in this world."
+	var bit: String=host.sim.get_fitted_drill_bit() if ready_native() else ""
+	var job: Dictionary=host.sim.get_outcrop_job() if ready_native() else {}
+	drill_button.disabled=not drill_refusal.is_empty() or state=="blocked"
+	drill_button.tooltip_text=drill_refusal
+	if not info.is_empty():
+		drill_button.text="Drill outcrop (%.0f J, %.0f s, %.1f kg)" % [float(info.get("drill_energy_j",0.0)),float(info.get("drill_seconds",0.0)),float(info.get("drill_pass_kg",0.0))]
+	var candidate:=drill_bit_candidate() if bit.is_empty() and job.is_empty() else {"lot":"","reason":"A drill bit is fitted." if not bit.is_empty() else "A job is running."}
+	bit_button.visible=bit.is_empty()
+	bit_button.disabled=String(candidate["lot"]).is_empty() or not optical_online()
+	bit_button.tooltip_text=String(candidate["reason"])
+	bit_button.text="Grind drill bit from %s (400 J, 20 s)" % candidate["lot"] if not String(candidate["lot"]).is_empty() else "Grind drill bit"
 	outcrop_button.disabled=not refusal.is_empty() or state=="blocked"
 	outcrop_button.tooltip_text=refusal
 	if not info.is_empty():
 		outcrop_button.text="Cut outcrop sample (%.0f J, %.0f s)" % [float(info.get("cut_energy_j",0.0)),float(info.get("cut_seconds",0.0))]
-	outcrop_cancel_button.disabled=state not in CUT_STATES
+	outcrop_cancel_button.disabled=state not in CUT_STATES and String(job.get("kind",""))!="bit"
 	if info.is_empty() or not optical_online():
 		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
 		return
 	var text:="OUTCROP: %.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
-	if bool(info.get("cutting",false)):
+	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
+	if String(job.get("kind",""))=="bit":
+		text+="\nGrinding drill bit: %.1f s left. Stop forfeits the prepaid energy; the lot is kept." % float(job.get("remaining_s",0.0))
+	if bool(info.get("drilling",false)):
+		text+="\nDrilling: %.1f s left. Stop forfeits this pass's prepaid energy." % float(info["cut_remaining_s"])
+	elif bool(info.get("cutting",false)):
 		text+="\nCutting: %.1f s left. Stop cut forfeits the prepaid energy." % float(info["cut_remaining_s"])
 	elif not String(info.get("loose_chip","")).is_empty():
 		text+="\nA loose cut sample is waiting at the outcrop foot."

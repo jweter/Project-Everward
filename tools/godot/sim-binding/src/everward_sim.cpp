@@ -92,6 +92,13 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_outcrop_cut", "arm", "id", "px", "py", "pz"), &EverwardSim::start_outcrop_cut);
     ClassDB::bind_method(D_METHOD("cancel_outcrop_cut"), &EverwardSim::cancel_outcrop_cut);
     ClassDB::bind_method(D_METHOD("get_last_outcrop_result"), &EverwardSim::get_last_outcrop_result);
+    ClassDB::bind_method(D_METHOD("grow_opening_outcrop", "id", "total_kg"), &EverwardSim::grow_opening_outcrop);
+    ClassDB::bind_method(D_METHOD("get_fitted_drill_bit"), &EverwardSim::get_fitted_drill_bit);
+    ClassDB::bind_method(D_METHOD("get_drill_bit_blocker", "lot"), &EverwardSim::get_drill_bit_blocker);
+    ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
+    ClassDB::bind_method(D_METHOD("get_drill_blocker", "arm", "id"), &EverwardSim::get_drill_blocker);
+    ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
+    ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
@@ -999,6 +1006,13 @@ Dictionary EverwardSim::get_outcrop(const String& id) const {
     d["cutting"] = o.cutting;
     d["cut_remaining_s"] = o.cut_remaining_s;
     d["tool_gap_m"] = o.tool_gap_m;
+    d["drilling"] = o.drilling;
+    d["drilled_kg"] = o.drilled_kg;
+    d["bulk_stock_kg"] = o.bulk_stock_kg;
+    d["drill_pass_kg"] = everward::binding::SimCore::kDrillPassKg;
+    d["drill_energy_j"] = everward::binding::SimCore::kDrillPassJ;
+    d["drill_seconds"] = static_cast<double>(everward::binding::SimCore::kDrillPassTicks) /
+        everward::simulation::SimulationClock::TicksPerSecond;
     return d;
 }
 String EverwardSim::get_outcrop_cut_blocker(int64_t arm, const String& id, double px, double py, double pz) const {
@@ -1009,6 +1023,29 @@ bool EverwardSim::start_outcrop_cut(int64_t arm, const String& id, double px, do
 }
 bool EverwardSim::cancel_outcrop_cut() { return core_.cancel_outcrop_cut(); }
 String EverwardSim::get_last_outcrop_result() const { return String::utf8(core_.last_outcrop_result().c_str()); }
+bool EverwardSim::grow_opening_outcrop(const String& id, double total_kg) {
+    return core_.grow_opening_outcrop(to_std(id), total_kg);
+}
+String EverwardSim::get_fitted_drill_bit() const { return String::utf8(core_.fitted_drill_bit().c_str()); }
+String EverwardSim::get_drill_bit_blocker(const String& lot) const {
+    return String::utf8(core_.drill_bit_blocker(to_std(lot)).c_str());
+}
+bool EverwardSim::start_drill_bit(const String& lot) { return core_.start_drill_bit(to_std(lot)); }
+String EverwardSim::get_drill_blocker(int64_t arm, const String& id) const {
+    return String::utf8(core_.drill_blocker(static_cast<int>(arm), to_std(id)).c_str());
+}
+bool EverwardSim::start_drill_pass(int64_t arm, const String& id) {
+    return core_.start_drill_pass(static_cast<int>(arm), to_std(id));
+}
+Dictionary EverwardSim::get_outcrop_job() const {
+    Dictionary d;
+    const auto kind = core_.outcrop_job_kind();
+    if (kind.empty()) return d;
+    d["kind"] = String::utf8(kind.c_str());
+    d["remaining_s"] = core_.outcrop_job_remaining_s();
+    d["bit_energy_j"] = everward::binding::SimCore::kDrillBitJ;
+    return d;
+}
 
 void EverwardSim::enable_fix_it(bool seed_damaged_awakening) { core_.enable_fix_it(seed_damaged_awakening); }
 Dictionary EverwardSim::get_fix_it_status() const {

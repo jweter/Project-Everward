@@ -9,6 +9,7 @@ const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
 const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
+const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -551,6 +552,14 @@ func snapshot() -> Dictionary:
 					entry["catalog_lineage"]=forms
 				records.append(entry)
 			s["campaign_research"] = records
+			# Mine slice 2: drilled bulk rock and the fitted drill bit.
+			var bulk: Array=[]
+			if host.sim.has_method("get_outcrop"):
+				var outcrop: Dictionary=host.sim.get_outcrop(CrashSite.OUTCROP["id"])
+				if not outcrop.is_empty():
+					bulk.append({"source":CrashSite.OUTCROP["id"],"label":"Crash-site outcrop rock","stock_kg":outcrop.get("bulk_stock_kg",0.0),"drilled_kg":outcrop.get("drilled_kg",0.0),"remaining_kg":outcrop.get("remaining_kg",0.0)})
+			s["bulk_rock"] = bulk
+			s["drill_bit"] = host.sim.get_fitted_drill_bit() if host.sim.has_method("get_fitted_drill_bit") else ""
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
 			s["experimental_cells"] = host.sim.get_test_cells()
 	return s
@@ -1678,7 +1687,7 @@ func module_text(module: String, s: Dictionary) -> String:
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [
-				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]),material_filter_key)]
+				number_text(s.get("stored_kg"), 1.0, "kg"), number_text(s.get("storage_capacity_kg"), 1.0, "kg"), MaterialCatalog.catalog_text(s.get("campaign_research",[]),material_filter_key,s.get("bulk_rock",[]),String(s.get("drill_bit","")))]
 		"Diagnostics":
 			return "SYSTEM DIAGNOSTICS\n\nCPU integrity: %s\nSensor integrity: %s\nThermal integrity: %s\nOptical feed: %s\nPropulsion hardware: absent in opening wreck\n\nLegacy native drive integrity is not evidence of installed hardware. No thrust commands exposed in this scene." % [
 				number_text(integrity.get("computation"), 100.0, "%"), number_text(integrity.get("sensors"), 100.0, "%"),

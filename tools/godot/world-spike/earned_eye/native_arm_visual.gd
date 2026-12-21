@@ -14,6 +14,14 @@ var collars: Array[MeshInstance3D]=[]
 var gripped_id: String=""
 var xrf_attachment: Node3D
 var xrf_receipt: Dictionary={}
+## Mine slice 2: drill head shown only while a native drill bit is fitted.
+## Spin and dust follow the native cut/drill job and simulation time only.
+var drill_head: Node3D
+var drill_spin: Node3D
+var drill_dust: CPUParticles3D
+var drill_job: String=""
+const DRILL_REV_PER_S := 6.0
+const CUT_REV_PER_S := 1.5
 
 func material(color: Color, metal: float) -> StandardMaterial3D:
 	var m:=StandardMaterial3D.new()
@@ -52,6 +60,11 @@ func decorate_link(link: MeshInstance3D,index: int) -> void:
 	var radius:=0.085 if index<2 else 0.038
 	for side in [-1.0,1.0]:
 		detail_box(link,"StructuralRailLeft" if side<0.0 else "StructuralRailRight",Vector3(radius*0.42,0.70,radius*0.64),Vector3(side*radius*1.04,0,0),grip_material)
+	if index<2:
+		# Cosmetic actuator ram and cable loom on the load-bearing links only.
+		detail_box(link,"ActuatorBarrel",Vector3(radius*0.55,0.46,radius*0.55),Vector3(0,-0.12,radius*1.25),joint_material)
+		detail_box(link,"ActuatorRod",Vector3(radius*0.22,0.34,radius*0.22),Vector3(0,0.26,radius*1.25),grip_material)
+		detail_box(link,"CableLoom",Vector3(radius*0.30,0.86,radius*0.30),Vector3(0,0,-radius*1.18),frame_material)
 	for y in [-0.40,0.40]:
 		var collar:=cylinder("BearingCollar",radius*1.10,joint_material)
 		remove_child(collar)
@@ -95,12 +108,109 @@ func mount(wreck: Node3D) -> bool:
 	detail_box(xrf_attachment,"IdentificationBand",Vector3(0.102,0.035,0.132),Vector3(0.13,0.06,0),trim)
 	detail_box(xrf_attachment,"InstrumentFace",Vector3(0.08,0.025,0.09),Vector3(0.13,0.10,0),frame_material)
 	xrf_attachment.hide()
+	build_drill_head()
 	for i in range(2):
 		fingers.append(detail_box(self,"GripperFinger%d"%i,Vector3(0.035,0.14,0.045),Vector3.ZERO,grip_material))
 		fingers[i].hide()
 	hide()
 	authored_shoulder.hide()
 	return true
+
+func build_drill_head() -> void:
+	drill_head=Node3D.new()
+	drill_head.name="DrillHead"
+	add_child(drill_head)
+	var steel:=material(Color(0.71,0.70,0.66),0.85)
+	steel.roughness=0.32
+	var motor:=MeshInstance3D.new()
+	motor.name="DrillMotor"
+	var housing:=CylinderMesh.new()
+	housing.top_radius=0.080
+	housing.bottom_radius=0.092
+	housing.height=0.09
+	housing.radial_segments=16
+	motor.mesh=housing
+	motor.material_override=joint_material
+	drill_head.add_child(motor)
+	motor.position=Vector3(0,-0.075,0)
+	var band:=MeshInstance3D.new()
+	band.name="DrillWarningBand"
+	var ring:=CylinderMesh.new()
+	ring.top_radius=0.094
+	ring.bottom_radius=0.094
+	ring.height=0.018
+	ring.radial_segments=16
+	band.mesh=ring
+	band.material_override=material(Color(0.86,0.62,0.12),0.2)
+	drill_head.add_child(band)
+	band.position=Vector3(0,-0.05,0)
+	drill_spin=Node3D.new()
+	drill_spin.name="DrillSpin"
+	drill_head.add_child(drill_spin)
+	var bit:=MeshInstance3D.new()
+	bit.name="DrillBit"
+	var cone:=CylinderMesh.new()
+	cone.top_radius=0.0
+	cone.bottom_radius=0.050
+	cone.height=0.11
+	cone.radial_segments=12
+	bit.mesh=cone
+	bit.material_override=steel
+	drill_spin.add_child(bit)
+	bit.position=Vector3(0,0.0,0)
+	for i in range(3):
+		# Helical flutes: offset outward and tilted around the bit axis.
+		var flute:=detail_box(drill_spin,"DrillFlute%d"%i,Vector3(0.010,0.09,0.022),Vector3.ZERO,steel)
+		var around:=TAU*i/3.0
+		flute.position=Vector3(cos(around)*0.026,-0.005,sin(around)*0.026)
+		flute.rotation=Vector3(0,-around,0.42)
+	drill_dust=CPUParticles3D.new()
+	drill_dust.name="DrillDust"
+	drill_dust.amount=48
+	drill_dust.lifetime=1.2
+	drill_dust.emitting=false
+	drill_dust.direction=Vector3(0,-1,0)
+	drill_dust.spread=70.0
+	drill_dust.initial_velocity_min=0.15
+	drill_dust.initial_velocity_max=0.45
+	drill_dust.gravity=Vector3(0,-1.2,0)
+	drill_dust.scale_amount_min=0.6
+	drill_dust.scale_amount_max=1.4
+	var grain:=SphereMesh.new()
+	grain.radius=0.008
+	grain.height=0.016
+	grain.radial_segments=4
+	grain.rings=2
+	drill_dust.mesh=grain
+	drill_dust.material_override=material(Color(0.52,0.45,0.36),0.0)
+	add_child(drill_dust)
+	drill_head.hide()
+
+## Shows the drill head on the tool while a native bit is fitted; spin angle
+## comes from simulation time so a paused simulation holds still.
+func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
+	drill_job=""
+	var direction:=(tip-wrist)
+	joints[3].show()
+	if not fitted or direction.length_squared()<1e-8 or not sim.has_method("get_fitted_drill_bit") or String(sim.get_fitted_drill_bit()).is_empty():
+		drill_head.hide()
+		drill_dust.emitting=false
+		return
+	direction=direction.normalized()
+	var reference:=Vector3.FORWARD if absf(direction.dot(Vector3.FORWARD))<0.95 else Vector3.RIGHT
+	var x:=direction.cross(reference).normalized()
+	# Bit point ends about 0.055 m past the tip joint, short of the native
+	# working gap to the rock face; collision and reach are unchanged.
+	drill_head.global_transform=Transform3D(Basis(x,direction,x.cross(direction).normalized()),tip)
+	drill_head.show()
+	joints[3].hide()
+	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
+	drill_job=String(job.get("kind",""))
+	var rate:=DRILL_REV_PER_S if drill_job=="drill" else CUT_REV_PER_S if drill_job=="cut" else 0.0
+	var seconds:=float(sim.get_tick())/1000000.0
+	drill_spin.rotation=Vector3(0,fmod(seconds*rate,1.0)*TAU,0)
+	drill_dust.global_position=tip
+	drill_dust.emitting=drill_job in ["drill","cut"]
 
 func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 	var delta:=b-a
@@ -149,6 +259,8 @@ func sync(sim: Object,online: bool) -> void:
 		for jaw in fingers:
 			jaw.hide()
 		tool.hide()
+		drill_head.hide()
+		drill_dust.emitting=false
 		return
 	var direction: Vector3=(tip-wrist).normalized()
 	var side:=links[2].global_basis.x.normalized()
@@ -165,6 +277,7 @@ func sync(sim: Object,online: bool) -> void:
 		place_link(tool,wrist,tip)
 	else:
 		tool.hide()
+	sync_drill(sim,wrist,tip,bool(state["tool_attached"]) and tool.visible)
 	if not state.get("tool_attached",false) or not state.get("deployed",false) or state.get("deploying",false) or state.get("stowing",false) or direction.length_squared()<0.9 or not sim.has_method("get_research_knowledge") or sim.is_research_bench():
 		return
 	for record in sim.get_research_knowledge():
