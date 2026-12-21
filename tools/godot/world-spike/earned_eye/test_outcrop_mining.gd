@@ -148,6 +148,7 @@ func run() -> void:
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
+	cache_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	quit(0 if failures == 0 else 1)
 
@@ -219,3 +220,64 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	var drilled: String = eye.capture_opening_checkpoint()
 	check(not drilled.is_empty(), "checkpoint after drilling")
 	check(eye.restore_opening_checkpoint(drilled) and sim.get_fitted_drill_bit() == hard_lot and is_equal_approx(sim.get_outcrop(id)["bulk_stock_kg"], 1.0), "bit and bulk rock persist")
+
+func recharge(eye: Node, joules: float) -> void:
+	eye.route_optical_power(false)
+	var guard := 0
+	while eye.sim.get_stored_energy_j() < joules and guard < 20000:
+		eye.step(0.5)
+		guard += 1
+	eye.sim.allocate_power(2, 25.0)
+	eye.route_optical_power(true)
+
+# Mine slice 3: drill enough rock, build the cache, store and take rock.
+func cache_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.OUTCROP["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	panel.keep_drilling.button_pressed = false
+	panel.refresh()
+	check(sim.get_cache(cache_id).is_empty() and panel.cache_build_button.visible and panel.cache_build_button.disabled and panel.cache_request_blocker("build").contains("5.0 kg"), "cache needs 5 kg of drilled rock")
+	var passes := 0
+	while float(sim.get_outcrop(id)["bulk_stock_kg"]) < 6.0 - 1e-6 and passes < 14:
+		passes += 1
+		recharge(eye, 7000.0)
+		panel.refresh()
+		panel.drill_button.pressed.emit()
+		run_until(eye, func(): return bool(sim.get_outcrop(id).get("drilling", false)), 120.0)
+		run_until(eye, func(): return not bool(sim.get_outcrop(id).get("drilling", false)) and panel.state != "cutting", 120.0)
+	check(is_equal_approx(float(sim.get_outcrop(id)["bulk_stock_kg"]), 6.0), "drilled 6.0 kg in %d more passes" % passes)
+	recharge(eye, 9000.0)
+	panel.refresh()
+	check(not panel.cache_build_button.disabled and panel.cache_request_blocker("build") == "", "cache build offered: " + panel.cache_request_blocker("build"))
+	panel.cache_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "build", 120.0), "arm takes the tool to the cache site and builds")
+	check(sim.save_json().is_empty(), "no save while building")
+	check(run_until(eye, func(): return not sim.get_cache(cache_id).is_empty() and panel.state != "cutting", 120.0), "cache built: " + panel.message)
+	var cache: Dictionary = sim.get_cache(cache_id)
+	check(cache.get("stored_kg") == 0.0 and is_equal_approx(float(sim.get_outcrop(id)["bulk_stock_kg"]), 1.0), "building used 5.0 kg of rock")
+	check(eye.crash_site.cache_visual.visible and not eye.crash_site.cache_fill.visible, "the empty cache is drawn")
+	panel.refresh()
+	check(not panel.cache_build_button.visible and panel.cache_store_button.visible and not panel.cache_store_button.disabled, "store offered once built")
+	recharge(eye, 3000.0)
+	panel.cache_store_button.pressed.emit()
+	check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored_kg"]) >= 1.0 - 1e-9 and panel.state != "cutting", 200.0), "store moves all the drilled rock: " + panel.message)
+	check(float(sim.get_outcrop(id)["bulk_stock_kg"]) < 1e-9 and eye.crash_site.cache_fill.visible, "rock left probe storage and fills the cache")
+	var catalog: String = eye.terminal.module_text("Materials", eye.terminal.snapshot())
+	check(catalog.contains("1.000 kg in the cache"), "Materials shows rock in the cache")
+	const Machine = preload("res://earned_eye/machine_sounds.gd")
+	var stored: String = eye.capture_opening_checkpoint()
+	check(not stored.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a filled cache")
+	recharge(eye, 3000.0)
+	panel.refresh()
+	panel.cache_take_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "take", 120.0) and Machine.observe(sim)["process"] == "work", "taking rock runs as arm work")
+	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 60.0) and is_equal_approx(float(sim.get_outcrop(id)["bulk_stock_kg"]), 1.0), "take moves the rock back to probe storage")
+	check(eye.restore_opening_checkpoint(stored) and is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), 1.0) and eye.crash_site.cache_visual.visible, "cache and its rock persist")
+	# Forged cache contents are refused by native load validation.
+	var forged: Dictionary = JSON.parse_string(stored)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	native["probes"][0]["opening_structures"][0]["stored_material_kg"]["bulk:" + id] = 25.0
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "cache rock beyond what was drilled is rejected")

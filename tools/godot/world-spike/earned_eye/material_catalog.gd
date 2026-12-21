@@ -152,7 +152,7 @@ static func bulk_lines(bulk: Array, physical: Array, drill_bit: String) -> Array
 				for tag in categories(record):
 					if tag!="Untested" and not tags.has(tag):
 						tags.append(tag)
-		lines.append("BULK ROCK | %s | %s in storage | %s drilled | %s left in place"%[String(rock["label"]),value_text(rock.get("stock_kg"),"kg"),value_text(rock.get("drilled_kg"),"kg"),value_text(rock.get("remaining_kg"),"kg")])
+		lines.append("BULK ROCK | %s | %s in storage | %s in the cache | %s drilled | %s left in place"%[String(rock["label"]),value_text(rock.get("stock_kg"),"kg"),value_text(rock.get("cached_kg",0.0),"kg"),value_text(rock.get("drilled_kg"),"kg"),value_text(rock.get("remaining_kg"),"kg")])
 		lines.append("Same material as its cut samples%s. Category: %s"%[(" ("+", ".join(tested)+")") if not tested.is_empty() else "",", ".join(tags) if not tags.is_empty() else "Untested; bank and test a cut sample"])
 	return lines
 

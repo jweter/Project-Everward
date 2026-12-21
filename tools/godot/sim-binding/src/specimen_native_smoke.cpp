@@ -1450,6 +1450,59 @@ int main() {
         forged.probes[0].probe.material_inventory_kg.erase("crash-outcrop-a-cut-01");
         assert(!fourth.load_json(serialize_save_game(forged)));
         assert(fourth.save_json()==drilled);
+
+        // Mine slice 3: storage cache built from drilled rock (same site as crash_site.gd CACHE).
+        site.set_solar_star({0,0,1},1e9,0);
+        assert(site.attach_tool(0));
+        const auto recharge=[&](double j){
+            assert(site.allocate_power(0,0));
+            for (int guard=0; site.stored_energy_j()<j; ++guard) {
+                if (guard>2000) { std::fprintf(stderr,"RECHARGE stuck at %f J\n",site.stored_energy_j()); std::abort(); }
+                assert(site.advance_ticks(10000000));
+            }
+            assert(site.allocate_power(0,50) && site.allocate_power(2,25));
+        };
+        while (site.outcrop_info("crash-outcrop-a").bulk_stock_kg<6.0-1e-9) {
+            recharge(SimCore::kDrillPassJ+5000.0);  // plus 60 s of CPU and optics load
+            assert(site.drill_blocker(0,"crash-outcrop-a").empty());
+            assert(site.start_drill_pass(0,"crash-outcrop-a") && site.advance_ticks(SimCore::kDrillPassTicks+SimCore::kFixedStepTicks));
+        }
+        const Vector3d cache{2.737,-2.095,-3.845};
+        assert(site.cache_build_blocker(0,"crash-cache-a",{1.646,-2.033,-3.801},0.30)=="Cache site is obstructed");
+        follow(55,60,40);
+        recharge(SimCore::kCacheBuildJ+5000.0);
+        assert(std::abs(*site.tool_gap_to(0,cache,0.30)-0.03)<0.005);
+        assert(site.cache_build_blocker(0,"crash-cache-a",cache,0.30).empty());
+        assert(site.cache_transfer_blocker(0,"crash-cache-a",true)=="No cache built");
+        assert(site.start_cache_build(0,"crash-cache-a",cache,0.30) && site.outcrop_job_kind()=="build" && site.save_json().empty());
+        assert(site.advance_ticks(SimCore::kCacheBuildTicks+SimCore::kFixedStepTicks));
+        auto cinfo=site.cache_info("crash-cache-a");
+        assert(cinfo.exists && cinfo.stored_kg==0.0 && cinfo.tool_gap_m>=0.0);
+        assert(std::abs(site.outcrop_info("crash-outcrop-a").bulk_stock_kg-1.0)<1e-9);
+        assert(site.cache_build_blocker(0,"crash-cache-a",cache,0.30)=="Cache already built");
+        recharge(2000.0);
+        assert(site.start_cache_transfer(0,"crash-cache-a",true) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+        cinfo=site.cache_info("crash-cache-a");
+        assert(std::abs(cinfo.stored_kg-1.0)<1e-9 && site.outcrop_info("crash-outcrop-a").bulk_stock_kg<1e-9);
+        assert(site.cache_transfer_blocker(0,"crash-cache-a",true)=="No drilled rock in probe storage");
+        // Interrupted transfer moves nothing.
+        assert(site.start_cache_transfer(0,"crash-cache-a",false) && site.advance_ticks(1000000) && site.detach_tool(0));
+        assert(site.advance_ticks(SimCore::kFixedStepTicks) && std::abs(site.cache_info("crash-cache-a").stored_kg-1.0)<1e-9);
+        assert(site.attach_tool(0));
+        const auto cached=site.save_json();
+        SimCore fifth;
+        assert(!cached.empty() && fifth.load_json(cached) && fifth.save_json()==cached);
+        assert(std::abs(fifth.cache_info("crash-cache-a").stored_kg-1.0)<1e-9);
+        auto bad=deserialize_save_game(cached);
+        bad.probes[0].opening_structures[0].stored_material_kg["bulk:crash-outcrop-a"]=50.0;
+        assert(!fifth.load_json(serialize_save_game(bad)));
+        bad=deserialize_save_game(cached);
+        std::erase_if(bad.probes[0].static_bodies,[](const auto& b){return b.body_id=="crash-cache-a";});
+        assert(!fifth.load_json(serialize_save_game(bad)));
+        assert(fifth.save_json()==cached);
+        recharge(2000.0);
+        assert(site.start_cache_transfer(0,"crash-cache-a",false) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+        assert(site.cache_info("crash-cache-a").stored_kg<1e-9 && std::abs(site.outcrop_info("crash-outcrop-a").bulk_stock_kg-1.0)<1e-9);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass");
 }

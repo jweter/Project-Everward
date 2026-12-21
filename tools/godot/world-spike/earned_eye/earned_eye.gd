@@ -483,6 +483,22 @@ func checkpoint_world_matches(probe: Object) -> bool:
 				return false
 		if loose>1:
 			return false
+	# Mine slice 3: a built cache must be the authored site; its rock comes
+	# from the outcrop (native load validation checks the mass balance).
+	var cache: Dictionary=probe.get_cache(CrashSite.CACHE["id"]) if probe.has_method("get_cache") else {}
+	if cache.is_empty():
+		if bodies.has(CrashSite.CACHE["id"]):
+			return false
+	else:
+		var bin: PackedFloat64Array=probe.get_body_center(CrashSite.CACHE["id"])
+		if bin.size()!=3 or outcrop.is_empty() or not bodies.has(CrashSite.CACHE["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.CACHE["id"]].get("radius_m"),float(CrashSite.CACHE["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(bin[axis],float(CrashSite.CACHE["native"][axis])):
+				return false
+		if float(cache.get("stored_kg",0.0))<0.0 or float(cache.get("stored_kg",0.0))>float(cache.get("capacity_kg",0.0))+1e-6:
+			return false
+		expected_bodies[CrashSite.CACHE["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false

@@ -98,6 +98,12 @@ var drill_button: Button
 var keep_drilling: CheckBox
 var bit_button: Button
 var cut_job: String="cut"
+## Mine slice 3: storage cache controls (same arm route, cache pose).
+var cache_build_button: Button
+var cache_store_button: Button
+var cache_take_button: Button
+var cache_status: Label
+const CACHE_JOBS := ["build","store","take"]
 ## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
 const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
@@ -185,8 +191,24 @@ func mount(eye: Node) -> void:
 	bit_button.pressed.connect(start_drill_bit)
 	bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bit_button)
+	cache_build_button=Button.new()
+	cache_build_button.text="Build storage cache"
+	cache_build_button.pressed.connect(start_cache_job.bind("build"))
+	cache_build_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(cache_build_button)
+	cache_store_button=Button.new()
+	cache_store_button.text="Store rock in cache"
+	cache_store_button.tooltip_text="Moves drilled rock from probe storage into the cache, one arm load at a time, until it is all stored or the cache is full."
+	cache_store_button.pressed.connect(start_cache_job.bind("store"))
+	cache_store_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(cache_store_button)
+	cache_take_button=Button.new()
+	cache_take_button.text="Take rock from cache"
+	cache_take_button.pressed.connect(start_cache_job.bind("take"))
+	cache_take_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(cache_take_button)
 	outcrop_cancel_button=Button.new()
-	outcrop_cancel_button.text="Stop cut / drill"
+	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
 	outcrop_cancel_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(outcrop_cancel_button)
@@ -202,6 +224,9 @@ func mount(eye: Node) -> void:
 	outcrop_status=Label.new()
 	outcrop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(outcrop_status)
+	cache_status=Label.new()
+	cache_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(cache_status)
 	jose_status=Label.new()
 	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(jose_status)
@@ -740,6 +765,9 @@ func advance_route() -> void:
 	if state == "cut_approach" and cut_job=="drill":
 		if not begin_drill_pass():
 			return
+	elif state == "cut_approach" and cut_job in CACHE_JOBS:
+		if not begin_cache_job():
+			return
 	elif state == "cut_approach":
 		var pickup: Array=CrashSite.OUTCROP["pickup"]
 		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
@@ -832,23 +860,32 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.OUTCROP["cut_angles"]
+		var angles: Array=CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
-			block("Native planner found no clear path to the outcrop face.")
+			block("Native planner found no clear path to the "+("cache site." if cut_job in CACHE_JOBS else "outcrop face."))
 			resume_state="cut_deploy"
 			return true
 		state="cut_approach"
 		route=path.get("waypoints",[])
 		index=0
 		commanded=false
-		message="Moving the processing tool to the outcrop face."
+		message="Moving the processing tool to the "+("cache site." if cut_job in CACHE_JOBS else "outcrop face.")
 		return true
 	if state=="cutting":
 		var info: Dictionary=outcrop_info()
-		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)):
+		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or String(host.sim.get_outcrop_job().get("kind","")) in CACHE_JOBS:
 			return true
 		var result: String=host.sim.get_last_outcrop_result()
+		if cut_job in CACHE_JOBS:
+			if host.sim.get_outcrop_job().is_empty() and cut_job=="store" and result.begins_with("Stored") and host.sim.get_cache_transfer_blocker(0,CrashSite.CACHE["id"],true).is_empty():
+				begin_cache_job()
+				message=result+" Next load started."
+				return true
+			state="idle"
+			message=result
+			refresh()
+			return true
 		if cut_job=="drill":
 			# Keep drilling: the next pass starts only if the native gate allows it now.
 			if keep_drilling.button_pressed and result.begins_with("Drill pass complete") and host.sim.get_drill_blocker(0,CrashSite.OUTCROP["id"]).is_empty():
@@ -937,7 +974,109 @@ func start_drill_bit() -> void:
 		message="Native bit grinding refused; no energy spent."
 	refresh()
 
+# ------------------------------------------------------------------ mine slice 3: storage cache
+func cache_info() -> Dictionary:
+	return host.sim.get_cache(CrashSite.CACHE["id"]) if ready_native() and host.sim.has_method("get_cache") else {}
+
+func bulk_in_probe_kg() -> float:
+	return float(outcrop_info().get("bulk_stock_kg",0.0))
+
+## What is knowable before the arm moves; the native gate decides at the cache.
+func cache_request_blocker(job: String) -> String:
+	if not optical_online():
+		return "Restore the optical feed first."
+	if outcrop_info().is_empty():
+		return "No registered outcrop in this world."
+	if state not in ["idle","complete","blocked"]:
+		return "Finish the current arm route first."
+	if not host.sim.get_outcrop_job().is_empty():
+		return "A cut, drill or bit job is already running."
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var vel: PackedFloat64Array=host.sim.get_velocity()
+	if absf(pos[0])>0.025 or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
+		return "Return to the crash site (X=0.000 m) and stop; the cache site is only in reach there."
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return "Finish or release the fixture first."
+	var info:=cache_info()
+	match job:
+		"build":
+			if not info.is_empty():
+				return "The cache is built."
+			if bulk_in_probe_kg()+1e-9<5.0:
+				return "Needs 5.0 kg of drilled rock in storage (%.1f kg now)." % bulk_in_probe_kg()
+			if host.sim.get_stored_energy_j()<3001.0:
+				return "Needs 3000 J stored; recharge first."
+		"store":
+			if info.is_empty():
+				return "Build the storage cache first."
+			if bulk_in_probe_kg()<=1e-9:
+				return "No drilled rock in probe storage."
+			if float(info["stored_kg"])+1e-9>=float(info["capacity_kg"]):
+				return "The cache is full."
+		"take":
+			if info.is_empty():
+				return "Build the storage cache first."
+			if float(info["stored_kg"])<=1e-9:
+				return "The cache is empty."
+	if job!="build" and host.sim.get_stored_energy_j()<float(info.get("transfer_energy_j",200.0))+1.0:
+		return "Needs %.0f J stored; recharge first." % float(info.get("transfer_energy_j",200.0))
+	return ""
+
+func start_cache_job(job: String) -> void:
+	var refusal:=cache_request_blocker(job)
+	if not refusal.is_empty():
+		message=refusal
+		refresh()
+		return
+	paused=false
+	cut_job=job
+	state="cut_deploy"
+	message={"build":"Building the storage cache","store":"Storing rock in the cache","take":"Taking rock from the cache"}[job]+": deploy the port arm, fit the tool and move it to the cache site."
+	refresh()
+
+func begin_cache_job() -> bool:
+	var c: Dictionary=CrashSite.CACHE
+	var p: Array=c["native"]
+	var refusal: String
+	var ok:=false
+	if cut_job=="build":
+		refusal=host.sim.get_cache_build_blocker(0,c["id"],p[0],p[1],p[2],c["radius"])
+		ok=refusal.is_empty() and host.sim.start_cache_build(0,c["id"],p[0],p[1],p[2],c["radius"])
+	else:
+		refusal=host.sim.get_cache_transfer_blocker(0,c["id"],cut_job=="store")
+		ok=refusal.is_empty() and host.sim.start_cache_transfer(0,c["id"],cut_job=="store")
+	if not ok:
+		block("Native cache job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		resume_state="cut_deploy"
+		return false
+	state="cutting"
+	message="Building the cache: prepaid 3000 J; the tool must stay at the site for 60 simulated seconds." if cut_job=="build" else "Moving up to 2.0 kg of rock: prepaid 200 J, 15 simulated seconds."
+	return true
+
+func refresh_cache() -> void:
+	if cache_build_button==null:
+		return
+	var info:=cache_info()
+	for pair in [[cache_build_button,"build"],[cache_store_button,"store"],[cache_take_button,"take"]]:
+		var refusal:=cache_request_blocker(pair[1])
+		pair[0].disabled=not refusal.is_empty() or state=="blocked"
+		pair[0].tooltip_text=refusal
+	cache_build_button.visible=info.is_empty()
+	cache_store_button.visible=not info.is_empty()
+	cache_take_button.visible=not info.is_empty()
+	if not optical_online() or outcrop_info().is_empty():
+		cache_status.text=""
+		return
+	if info.is_empty():
+		cache_status.text="CACHE: not built. A rubble-walled bin beside the outcrop takes 5.0 kg of drilled rock, 3000 J and 60 simulated s; it holds 30 kg."
+	else:
+		cache_status.text="CACHE: %.1f of %.0f kg stored. Each arm load moves up to %.1f kg for %.0f J and %.0f s; Store keeps going until the rock is stored or the cache is full." % [float(info["stored_kg"]),float(info["capacity_kg"]),float(info["transfer_kg"]),float(info["transfer_energy_j"]),float(info["transfer_seconds"])]
+	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
+	if kind in CACHE_JOBS:
+		cache_status.text+="\n%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="build" else "Transferring",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
+
 func refresh_outcrop() -> void:
+	refresh_cache()
 	if outcrop_button==null:
 		return
 	var info: Dictionary=outcrop_info()

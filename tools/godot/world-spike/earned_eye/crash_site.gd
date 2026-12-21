@@ -17,7 +17,15 @@ const OUTCROP := {
 	"id":"crash-outcrop-a","native":[1.646,-2.033,-3.801],"radius":0.30,"remaining_kg":40.0,"legacy_kg":1.2,
 	"cut_angles":[70.0,60.0,60.0],"pickup":[2.071,-1.578,-3.594],"pickup_angles":[85.0,60.0,20.0],
 }
+## Mine slice 3: the storage cache site. Built natively from drilled rock;
+## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
+## specimen_native_smoke.cpp).
+const CACHE := {
+	"id":"crash-cache-a","native":[2.737,-2.095,-3.845],"radius":0.30,"angles":[55.0,60.0,40.0],
+}
 var collision_visuals: Dictionary={}
+var cache_visual: Node3D
+var cache_fill: MeshInstance3D
 var outcrop_visual: MeshInstance3D
 var shelves: Dictionary={}
 var buttresses: Dictionary={}
@@ -196,6 +204,7 @@ func build(sources: Array) -> void:
 	add_child(outcrop_visual)
 	outcrop_visual.position=point(OUTCROP["native"])
 	outcrop_visual.hide()
+	build_cache_visual()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -211,7 +220,64 @@ func build(sources: Array) -> void:
 		collision_visuals[rock["id"]]=node
 		node.hide()
 
+# A low ring of packed rubble blocks around a sunken bin. Drawn only once
+# the native cache body exists; the fill disc rises with the stored mass.
+func build_cache_visual() -> void:
+	cache_visual=Node3D.new()
+	cache_visual.name="CrashCacheA"
+	add_child(cache_visual)
+	var r: float=CACHE["radius"]
+	var wall:=material(Color(0.47,0.41,0.34))
+	for i in range(10):
+		var a:=TAU*i/10.0
+		var block:=MeshInstance3D.new()
+		block.name="RubbleBlock%d"%i
+		var box:=BoxMesh.new()
+		box.size=Vector3(0.17,0.16+0.03*float(i%3),0.09)
+		block.mesh=box
+		block.material_override=wall
+		cache_visual.add_child(block)
+		block.position=Vector3(cos(a)*r*0.92,0.0,sin(a)*r*0.92)
+		block.rotation=Vector3(0.0,-a+PI*0.5,0.04*float(i%2))
+	var floor_disc:=MeshInstance3D.new()
+	floor_disc.name="CacheFloor"
+	var base:=CylinderMesh.new()
+	base.top_radius=r*0.85
+	base.bottom_radius=r*0.85
+	base.height=0.02
+	floor_disc.mesh=base
+	floor_disc.material_override=material(Color(0.20,0.18,0.16))
+	cache_visual.add_child(floor_disc)
+	floor_disc.position=Vector3(0,-0.07,0)
+	cache_fill=MeshInstance3D.new()
+	cache_fill.name="CacheFill"
+	var fill:=CylinderMesh.new()
+	fill.top_radius=r*0.80
+	fill.bottom_radius=r*0.82
+	fill.height=1.0
+	cache_fill.mesh=fill
+	cache_fill.material_override=material(Color(0.42,0.36,0.29))
+	cache_visual.add_child(cache_fill)
+	cache_visual.hide()
+
+func sync_cache(sim: Object, online: bool) -> void:
+	if cache_visual==null:
+		return
+	var center: PackedFloat64Array=sim.get_body_center(CACHE["id"]) if sim!=null and online else PackedFloat64Array()
+	var info: Dictionary=sim.get_cache(CACHE["id"]) if center.size()==3 and sim.has_method("get_cache") else {}
+	cache_visual.visible=not info.is_empty()
+	if not cache_visual.visible:
+		return
+	# The bin's rim sits at the top of the native sphere, clamped to the floor.
+	var top: float=maxf(center[2]+0.5*float(CACHE["radius"]),floor_surface_y+0.08)
+	cache_visual.global_position=Vector3(center[1],top,-center[0])
+	var level: float=clampf(float(info.get("stored_kg",0.0))/maxf(float(info.get("capacity_kg",1.0)),0.001),0.0,1.0)
+	cache_fill.visible=level>0.0
+	cache_fill.scale=Vector3(1.0,maxf(0.14*level,0.001),1.0)
+	cache_fill.position=Vector3(0,-0.07+0.07*level,0)
+
 func sync(sim: Object, online: bool) -> void:
+	sync_cache(sim,online)
 	if outcrop_visual!=null:
 		var knob_center: PackedFloat64Array=sim.get_body_center(OUTCROP["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_visual.visible=knob_center.size()==3
