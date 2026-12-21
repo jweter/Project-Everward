@@ -334,6 +334,8 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 		var at := Planner.route_position(r, Planner.COMPONENT_PATH)
 		if at.is_empty():
 			continue
+		if Planner.permanent_recipe_failure(String(at["question"].get("explanation",""))):
+			continue
 		var index: int = at["index"]
 		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):
 			continue

@@ -51,7 +51,7 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		why = "%s fractured at %.0f N under the tested conditions. %.3f kg of fragments remain; investigate separation before choosing a processing method." % [lot, fracture, fragments]
 		requirements = "Install primitive fragment screen from a QC-passed conductor. Complete original fragment lot, deployed port tool, powered optics and CPU; 50 J for modeled classification. Composition, purity and suitability remain unknown."
 		score = 65
-	elif not known_number(intact) or float(intact) <= 0.0:
+	elif not whole_specimen(record):
 		return {}
 	elif known_number(negative) and float(negative) > 0.0:
 		question_id = "higher_load"
@@ -379,6 +379,9 @@ const COMPONENT_PATH := ["inspect","electrical","thermal","melt","refine","quali
 const PROTOTYPE_PATHS := {"solar":["qualify_pv","form_collector","inspect_collector","install_collector"],"propulsion":["qualify_drive","install_drive"]}
 const PURPOSES := {"inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution."}
 
+static func permanent_recipe_failure(reason: String) -> bool:
+	return reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy")
+
 static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if not PROTOTYPE_PATHS.has(id):
 		return {}
@@ -434,7 +437,7 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		var reason: String=q.get("explanation","")
 		# Native gate explicitly reports recipe/observed qualification failure;
 		# don't advise endlessly repeating the same impossible setup.
-		if reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy"):
+		if permanent_recipe_failure(reason):
 			rejected.append(lot+": "+reason)
 			continue
 		var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
