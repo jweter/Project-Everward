@@ -91,8 +91,17 @@ func finish_science_capture() -> void:
 	if science_evidence.finish(capture_dir)!="PASS":
 		failures+=1
 
+## Desktop playtest mode "researchtest" (tools/godot/playtest/run_playtest.py).
+const PlaytestEvidence = preload("res://earned_eye/playtest_evidence.gd")
+var playtest: RefCounted = PlaytestEvidence.open("researchtest")
+func finish_playtest(code: int) -> void:
+	if playtest != null:
+		playtest.finish(code)
+	quit(code)
 func check(ok: bool, label: String) -> void:
 	checks += 1
+	if playtest != null:
+		playtest.check(label, ok)
 	if science_evidence!=null:
 		science_evidence.check(label,ok,"research regression")
 	if not ok:
@@ -139,7 +148,7 @@ func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
 	if not setup_science_capture():
-		quit(2)
+		finish_playtest(2)
 		return
 	var ordinary = Scene.instantiate()
 	ordinary.running = false
@@ -147,13 +156,13 @@ func run() -> void:
 	get_root().add_child(ordinary)
 	check(ordinary.ready_for_boot, "normal scene starts")
 	if not ordinary.ready_for_boot:
-		quit(1)
+		finish_playtest(1)
 		return
 	var ot: CanvasLayer = ordinary.terminal
 	ot.show_module("Research")
 	check(ot.research_available(), "native research bridge compiled and loaded")
 	if not ot.research_available():
-		quit(1)
+		finish_playtest(1)
 		return
 	check(not ordinary.sim.is_research_bench() and ordinary.sim.get_research_samples().is_empty(), "normal startup has no fixture samples")
 	check(ordinary.sim.has_method("assemble_test_cell") and ordinary.sim.has_method("run_cell_step") and ordinary.sim.has_method("get_test_cells"), "experimental cell native bridge loaded")
@@ -182,7 +191,7 @@ func run() -> void:
 	get_root().add_child(eye)
 	check(eye.ready_for_boot and eye.sim.is_research_bench(), "explicit bench starts")
 	if not eye.ready_for_boot:
-		quit(1)
+		finish_playtest(1)
 		return
 	var t: CanvasLayer = eye.terminal
 	check(t.entries.size() == 6, "bench does not seed engineering advice")
@@ -739,7 +748,7 @@ func run() -> void:
 	var hardware: Node3D = eye.installed_hardware
 	check(hardware != null and hardware.mounts.size()==6,"actual wreck mounts resolved")
 	if hardware==null:
-		quit(1)
+		finish_playtest(1)
 		return
 	check(not hardware.parts["tray"].visible and not hardware.parts["battery"].visible,"no unearned hardware")
 	check(recommendation(t,"cast-source").get("question_id") == "qualify_tray", "Fix_It proposes processed-material qualification")
@@ -1371,7 +1380,7 @@ func run() -> void:
 	check(opening_ok,"test-only opening bus checkpoint with earned conductor")
 	if not opening_ok:
 		eye.queue_free()
-		quit(1)
+		finish_playtest(1)
 		return
 	t.refresh()
 	var collector_steps:=["qualify_pv","form_collector","inspect_collector","install_collector"]
@@ -1512,4 +1521,4 @@ func run() -> void:
 	finish_science_capture()
 	eye.queue_free()
 	print("RESEARCH_TERMINAL_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
-	quit(0 if failures == 0 else 1)
+	finish_playtest(0 if failures == 0 else 1)

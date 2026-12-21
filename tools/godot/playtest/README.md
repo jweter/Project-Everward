@@ -4,7 +4,7 @@ One command plays the game's acceptance scenarios through the real Godot world s
 simulation decides everything, nothing is edited to make a check pass) and writes one report.
 
 ```
-python tools/godot/playtest/run_playtest.py --godot <godot-voxel editor exe>        # headless, all modes
+python tools/godot/playtest/run_playtest.py --godot <godot editor exe>              # headless, the default suite
 python tools/godot/playtest/run_playtest.py --godot <exe> --rendered --exclusive   # plus a windowed run with frames
 ```
 
@@ -17,7 +17,7 @@ timed events, checks; see `tools/godot/world-spike/evidence.gd`), `metrics.txt`,
 | PASS | the mode's report says PASS and the engine log has no script errors |
 | FAIL | a check failed while every precondition held, or every check passed but the game exited abnormally (a crash on the way out is still a finding): the report lists the failed checks and the exact command to reproduce |
 | REVIEW_REQUIRED | mechanics passed but a person must look: script errors, or rendered frames (never machine-passed) |
-| ENVIRONMENT_FAILURE | the run could not establish its situation: report INCONCLUSIVE, no fresh report, timeout, too little RAM, or a rendered run that saved fewer frames than its mode takes (`visualtest` 3, `firstloop` 5 of its 9) |
+| ENVIRONMENT_FAILURE | the run could not establish its situation: report INCONCLUSIVE, no fresh report, timeout, too little RAM, or a rendered run that saved fewer frames than its mode takes (`openingtest` 8, `campaigntest` 9; legacy `visualtest` 3, `firstloop` 5) |
 
 The runner decides whether a playtest is believed, so its own reading of the evidence is tested:
 `python tools/godot/playtest/test_run_playtest.py` (no dependencies, seconds, no Godot) drives the real command line
@@ -26,25 +26,46 @@ so on, and asserts the classification. Every runner defect found in review has a
 
 Evidence is never shared between runs: only a `report.json` and frames written after the run started count, and a run directory that already holds evidence stops that run instead of mixing the two.
 
-Headless runs record the visual status `NOT_RUN`; only `--rendered` renders. `--rendered` runs `visualtest`, whose checks read the frames themselves, and a first loop whose frames are only captured (REVIEW_REQUIRED). `visualtest` reports VERIFIED only when those checks passed (artistic quality still unjudged); when they failed, the run was inconclusive, or the engine log has script errors, the visual status says so instead — it never claims a verification the checks rejected. With no renderer `visualtest` is INCONCLUSIVE, so a visual pass is never reported without a frame. Exit code 0 for PASS or
+Headless runs record the visual status `NOT_RUN`; only `--rendered` renders. Exit code 0 for PASS or
 REVIEW_REQUIRED overall, 1 for FAIL, 2 for ENVIRONMENT_FAILURE.
 
-Modes (each also runnable alone, see `tools/godot/world-spike/README.md`): `firstloop` (damaged awakening, scan,
-survey, approach, both arms and a rotated probe, mine, cargo, Fix_It repair with material and energy, conservation,
-HUD), `powertest` (G09 power policy drop and recovery), `hudtest` (G11 Systems panel), `approachtest` (G10 obstacles,
-turns, moving targets), `contacttest` (G07 compound hull, moving bodies, impact damage), **`exploretest`** (seeded real-input sequences, per-step inventory/repair/energy/integrity invariants, and genuine player-command recovery to a successful mine), and **`controltest`** (every control the game binds, pressed in the order a player learns it, each with the effect it must have -- including the held flight keys, the boost, the brake, the mouse, the drill and the hollow, which no other mode exercises at all). `--mode-arg` passes an
-argument to every mode, e.g. `--mode-arg=--selftest-fail=noclear` to prove a FAIL is reported.
+### The default suite: the game as it ships
+
+The game starts in `res://earned_eye/awakening.tscn`: the probe wakes blind and immobile and earns its eye, its arm
+and later its drive. The default suite plays that opening. Every mode except `openingtest` and `planstest` is one of
+the earned-eye test scripts run as a playtest (`--script res://earned_eye/<test>.gd -- --playtest=<mode> --out=DIR`,
+see `earned_eye/playtest_evidence.gd`), so its own checks land in `report.json`. Without `--playtest` the same
+scripts are ordinary headless tests, as in CI.
+
+| Mode | What it plays |
+|---|---|
+| `openingtest` | the opening from blind to hibernation through the real control path (`test_player_experience.gd`) |
+| `controltest` | every opening key in the real key handler (O, X, V, M, Tab, N, G, H, C) with the effect each must have, and that the probe never moves: no drive is installed (`test_playtest_controls.gd`) |
+| `exploretest` | seeded random keys, module switches, guidance buttons, recoveries and waits; after each one energy stays in range, storage never shrinks or overflows, the probe stays put, every Engineering plan passes its audit, and a save reloads identically. `--seed` and `--explore-steps` (default 40) replay the same trace |
+| `researchtest` | the research terminal and its experiments (`test_research_terminal.gd`) |
+| `miningtest` | outcrop recovery and storage (`test_outcrop_mining.gd`) |
+| `feedbacktest` | what the player is told after each action (`test_opening_feedback.gd`) |
+| `engineeringtest` | the Engineering terminal and its plans (`test_engineering_terminal.gd`) |
+| `planstest` | the Engineering plan smoke check, below |
+| `campaigntest` | rendered only: the whole campaign in a window, photographing the battery bench at four checkpoints and the metrology screen (9 frames, REVIEW_REQUIRED) |
+
+`--rendered --exclusive` adds the rendered `openingtest` (8 frames) and `campaigntest` (9 frames). Both are
+REVIEW_REQUIRED: a person looks at the frames.
 
 `planstest` is the Engineering plan smoke check. It plays the whole earned-eye campaign headless
 (`res://earned_eye/test_integrated_progression.gd -- --planstest`) and, before every experiment and after each
 install, checks every Engineering project's plan: it is not empty, has one NEXT step, that step exists in Research
 (or opens a real module or project) and is not a dead end the native gates can never clear, finished hardware has no
-open install step, and "Go to step" opens exactly that step without changing the save. It is part of the default
-suite and always runs headless, also under `--rendered`.
+open install step, and "Go to step" opens exactly that step without changing the save. It always runs headless.
 
-`controltest` answers a different question from the rest: not "does the loop work" but "does each control still do its job". The other modes press controls incidentally, so a control that quietly broke would show up late or not at all. It is also the only mode that runs with manual flight live, because a scripted run turns flight off and a flight control cannot be tested with flight off.
+### Legacy voxel prototype modes
 
-Seeded exploration runs by default with the six-mode headless suite. Use `--seed 23 --explore-steps 20` to generate a deterministic 20-action trace and the same playable recovery challenge on each run. The report contains the input sequence, simulation ticks, resource/repair totals and failure reasons; replay with the same seed, steps and exact commit. `--modes exploretest --mode-arg=--selftest-fail=explore-invariant` is a **negative control** which must fail without altering mechanics or material. It tests a bounded set of currently supported real keys (scan, mining refusal, arm selection/deploy/tool, policy, sensor power, Systems panel); it does not yet claim broad, intelligent exploration or human-like perception.
+`main.tscn`, the free-flying voxel prototype from the Unreal-era design, still has its own modes. They are no longer
+in the default suite and run only by name, e.g. `--modes firstloop,visualtest --rendered --exclusive`:
+`firstloop`, `powertest`, `hudtest`, `approachtest`, `contacttest`, `visualtest` (machine-judged frames, the only
+mode that can report VERIFIED), and `legacy-exploretest` / `legacy-controltest` (the prototype's own exploration and
+flight controls). `--mode-arg` passes an argument to every mode, e.g. `--mode-arg=--selftest-fail=noclear` to prove
+a FAIL is reported. An unknown mode name is refused.
 
 **Laptop protection:** headless by default (no window, no input capture); `--rendered` is refused without
 `--exclusive`; every run first needs `--min-free-ram-gb` (default 2) free or is an ENVIRONMENT_FAILURE. No network,

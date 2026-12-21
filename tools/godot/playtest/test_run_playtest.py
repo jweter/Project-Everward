@@ -29,7 +29,9 @@ from pathlib import Path
 args = sys.argv[1:]
 cfg = json.loads(Path(sys.argv[0]).with_name("stub.json").read_text())
 out = Path(next(a.split("=", 1)[1] for a in args if a.startswith("--out=")))
-mode = next(a[2:] for a in args if a.startswith("--") and a[2:] in cfg["modes"])
+named = [a.split("=", 1)[1] for a in args if a.startswith("--playtest=")]
+named += ["campaigntest"] if "--capture-battery" in args else []
+mode = next(m for m in named + [a[2:] for a in args if a.startswith("--")] if m in cfg["modes"])
 spec = cfg["modes"][mode]
 out.mkdir(parents=True, exist_ok=True)
 def chunk(kind, data):
@@ -90,6 +92,10 @@ def result(summary: dict, mode: str) -> dict:
     return next(r for r in summary["runs"] if r["mode"] == mode)
 
 
+def rendered(summary: dict, mode: str) -> dict:
+    return next(r for r in summary["runs"] if r["mode"] == mode and r["rendered"])
+
+
 CASES = []
 
 
@@ -103,7 +109,7 @@ def a_successful_visual_run_is_a_pass(d: Path) -> None:
     """--visualtest saves three frames by design; a flat five-frame minimum called every good run an environment
     failure, so the suite could never report the visual checks it had actually done (Codex #458)."""
     stub = make_stub(d, {"visualtest": {"frames": 3}, "firstloop": {"frames": 9}})
-    code, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
+    code, _, summary = run(stub, d / "out", "--modes=visualtest,firstloop", "--rendered", "--exclusive")
     visual = result(summary, "visualtest")
     assert visual["classification"] == "PASS", visual
     assert visual["visual"].startswith("VERIFIED"), visual["visual"]
@@ -115,7 +121,7 @@ def a_successful_visual_run_is_a_pass(d: Path) -> None:
 def a_short_visual_run_is_an_environment_failure(d: Path) -> None:
     """The minimum still has to bite: two frames means the run stopped early, whatever its report says."""
     stub = make_stub(d, {"visualtest": {"frames": 2}})
-    code, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
+    code, _, summary = run(stub, d / "out", "--modes=visualtest", "--rendered", "--exclusive")
     visual = result(summary, "visualtest")
     assert visual["classification"] == "ENVIRONMENT_FAILURE", visual
     assert "2" in visual["reason"] and "3" in visual["reason"], visual["reason"]
@@ -126,8 +132,8 @@ def a_short_visual_run_is_an_environment_failure(d: Path) -> None:
 def a_short_first_loop_is_an_environment_failure(d: Path) -> None:
     """--firstloop photographs nine moments; four means it did not finish the loop."""
     stub = make_stub(d, {"visualtest": {"frames": 3}, "firstloop": {"frames": 4}})
-    code, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
-    loop = result(summary, "firstloop")
+    code, _, summary = run(stub, d / "out", "--modes=visualtest,firstloop", "--rendered", "--exclusive")
+    loop = rendered(summary, "firstloop")
     assert loop["classification"] == "ENVIRONMENT_FAILURE", loop
     assert code == 2, code
 
@@ -138,7 +144,7 @@ def a_failed_visual_check_never_reads_as_verified(d: Path) -> None:
     inspected frames too, and must report what the inspection found (Codex #458)."""
     stub = make_stub(d, {"visualtest": {"frames": 3, "verdict": "FAIL", "failed": [2],
                                         "reasons": ["the drawn arm matches the simulated arm"], "exit": 14}})
-    code, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
+    code, _, summary = run(stub, d / "out", "--modes=visualtest", "--rendered", "--exclusive")
     visual = result(summary, "visualtest")
     assert visual["classification"] == "FAIL", visual
     assert "VERIFIED" not in visual["visual"], visual["visual"]
@@ -151,7 +157,7 @@ def an_inconclusive_visual_run_never_reads_as_verified(d: Path) -> None:
     """Nor may a run that could not establish its own situation claim verification."""
     stub = make_stub(d, {"visualtest": {"frames": 3, "verdict": "INCONCLUSIVE",
                                         "reasons": ["build identity unknown"], "exit": 11}})
-    _, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
+    _, _, summary = run(stub, d / "out", "--modes=visualtest", "--rendered", "--exclusive")
     visual = result(summary, "visualtest")
     assert visual["classification"] == "ENVIRONMENT_FAILURE", visual
     assert "VERIFIED" not in visual["visual"], visual["visual"]
@@ -162,7 +168,7 @@ def an_inconclusive_visual_run_never_reads_as_verified(d: Path) -> None:
 def script_errors_hold_back_a_visual_verification(d: Path) -> None:
     """Checks can pass while the engine log is full of script errors; that is for a person, not a VERIFIED stamp."""
     stub = make_stub(d, {"visualtest": {"frames": 3, "stdout": "SCRIPT ERROR: res://main.gd:1 - boom"}})
-    _, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
+    _, _, summary = run(stub, d / "out", "--modes=visualtest", "--rendered", "--exclusive")
     visual = result(summary, "visualtest")
     assert visual["classification"] == "REVIEW_REQUIRED", visual
     assert "VERIFIED" not in visual["visual"], visual["visual"]
@@ -173,8 +179,8 @@ def captured_but_unjudged_frames_need_review(d: Path) -> None:
     """Only --visualtest inspects frames. A rendered --firstloop captures them for a person, so its frames are never
     a visual pass on their own -- the owner's rule that no visual result is reported without inspection."""
     stub = make_stub(d, {"visualtest": {"frames": 3}, "firstloop": {"frames": 9}})
-    _, _, summary = run(stub, d / "out", "--modes=,", "--rendered", "--exclusive")
-    loop = result(summary, "firstloop")
+    _, _, summary = run(stub, d / "out", "--modes=visualtest,firstloop", "--rendered", "--exclusive")
+    loop = rendered(summary, "firstloop")
     assert loop["classification"] == "REVIEW_REQUIRED", loop
     assert loop["visual"].startswith("REVIEW_REQUIRED"), loop["visual"]
 
@@ -248,7 +254,7 @@ def no_scenarios_is_not_a_clean_suite(d: Path) -> None:
 def rendered_needs_exclusive_use_of_the_machine(d: Path) -> None:
     """Rendered runs open a window; the owner's laptop is not to be taken over without saying so."""
     stub = make_stub(d, {"visualtest": {"frames": 3}})
-    code, log, _ = run(stub, d / "out", "--modes=,", "--rendered")
+    code, log, _ = run(stub, d / "out", "--modes=visualtest", "--rendered")
     assert code == 2, code
     assert "refused" in log, log
 
@@ -307,7 +313,7 @@ def opening_eight_frames_require_review(d: Path) -> None:
 def corrupt_rendered_frames_are_not_verified(d: Path) -> None:
     for fault in ("truncated", "bad_crc", "fake"):
         stub = make_stub(d, {"visualtest": {"frames": 3, "frame_fault": fault}})
-        code, _, summary = run(stub, d / fault, "--modes=,", "--rendered", "--exclusive")
+        code, _, summary = run(stub, d / fault, "--modes=visualtest", "--rendered", "--exclusive")
         visual = result(summary, "visualtest")
         assert visual["classification"] == "ENVIRONMENT_FAILURE", visual
         assert not visual["frames"] and code == 2
@@ -320,6 +326,74 @@ def incomplete_opening_pngs_do_not_count(d: Path) -> None:
     rendered = summary["runs"][-1]
     assert code == 2 and rendered["classification"] == "ENVIRONMENT_FAILURE"
     assert not rendered["frames"]
+
+
+EARNED = ["controltest", "exploretest", "researchtest", "miningtest", "feedbacktest", "engineeringtest"]
+LEGACY = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "visualtest"]
+
+
+@case
+def the_default_suite_plays_the_earned_eye_opening(d: Path) -> None:
+    """The game starts blind and immobile in awakening.tscn; the free-flying voxel prototype is not the default."""
+    stub = make_stub(d, {m: {"frames": 0} for m in EARNED + ["openingtest", "planstest", "campaigntest"]})
+    code, _, summary = run(stub, d / "out")
+    ran = [r["mode"] for r in summary["runs"]]
+    assert code == 0 and summary["overall"] == "PASS", summary["overall"]
+    assert not set(ran) & set(LEGACY), ran
+    assert set(EARNED) <= set(ran) and "openingtest" in ran and "planstest" in ran, ran
+    assert "campaigntest" not in ran, "the campaign capture needs a window"
+    for r in summary["runs"]:
+        if r["mode"] in EARNED:
+            assert "res://earned_eye/test_" in r["command"] and f"--playtest={r['mode']}" in r["command"], r["command"]
+            assert "--headless" in r["command"], r["command"]
+    explore = result(summary, "exploretest")["command"]
+    assert "--exploretest" in explore and "--seed=1" in explore and "--steps=40" in explore, explore
+
+
+@case
+def legacy_prototype_modes_still_run_by_name(d: Path) -> None:
+    stub = make_stub(d, {"powertest": {"frames": 0}, "exploretest": {"frames": 0}})
+    code, _, summary = run(stub, d / "out", "--modes=powertest,legacy-exploretest", "--explore-steps=7")
+    power, explore = summary["runs"]
+    assert code == 0 and "--script" not in power["command"] and "--powertest" in power["command"], power
+    assert explore["mode"] == "legacy-exploretest" and "--script" not in explore["command"], explore
+    assert "--exploretest" in explore["command"] and "--steps=7" in explore["command"], explore["command"]
+
+
+@case
+def an_unknown_mode_is_refused(d: Path) -> None:
+    stub = make_stub(d, {"firstloop": {"frames": 0}})
+    code, log, _ = run(stub, d / "out", "--modes=flytest")
+    assert code == 2 and "unknown mode" in log, log
+
+
+@case
+def a_rendered_default_suite_captures_the_opening_and_the_campaign(d: Path) -> None:
+    stub = make_stub(d, {m: {"frames": 0} for m in EARNED + ["planstest"]} |
+                     {"openingtest": {"frames": 8}, "campaigntest": {"frames": 9}})
+    code, _, summary = run(stub, d / "out", "--rendered", "--exclusive")
+    shown = [r["mode"] for r in summary["runs"] if r["rendered"]]
+    assert shown == ["openingtest", "campaigntest"], shown
+    campaign = rendered(summary, "campaigntest")
+    assert "--capture-battery" in campaign["command"] and "--headless" not in campaign["command"], campaign["command"]
+    assert campaign["classification"] == "REVIEW_REQUIRED" and len(campaign["frames"]) == 9, campaign
+    assert code == 0, code
+
+
+@case
+def a_short_campaign_capture_is_an_environment_failure(d: Path) -> None:
+    stub = make_stub(d, {"campaigntest": {"frames": 5}})
+    code, _, summary = run(stub, d / "out", "--modes=campaigntest", "--rendered", "--exclusive")
+    assert code == 2 and rendered(summary, "campaigntest")["classification"] == "ENVIRONMENT_FAILURE", summary
+
+
+@case
+def the_html_report_is_one_table(d: Path) -> None:
+    """Each row used to be its own <pre>, so a pasted report came out as a stack of one-line code blocks."""
+    stub = make_stub(d, {"controltest": {"frames": 0}, "miningtest": {"frames": 0}})
+    run(stub, d / "out", "--modes=controltest,miningtest")
+    page = (d / "out" / "playtest.html").read_text(encoding="utf-8")
+    assert page.count("<table>") == 1 and "<pre>" not in page and page.count("<tr>") == 3, page
 
 
 def main() -> int:

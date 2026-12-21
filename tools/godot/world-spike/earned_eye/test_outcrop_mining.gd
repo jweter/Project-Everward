@@ -7,8 +7,17 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 var checks := 0
 var failures := 0
 
+## Desktop playtest mode "miningtest" (tools/godot/playtest/run_playtest.py).
+const PlaytestEvidence = preload("res://earned_eye/playtest_evidence.gd")
+var playtest: RefCounted = PlaytestEvidence.open("miningtest")
+func finish_playtest(code: int) -> void:
+	if playtest != null:
+		playtest.finish(code)
+	quit(code)
 func check(ok: bool, label: String) -> void:
 	checks += 1
+	if playtest != null:
+		playtest.check(label, ok)
 	if not ok:
 		failures += 1
 		printerr("OUTCROP_MINING_FAIL ", label)
@@ -37,7 +46,7 @@ func run() -> void:
 	var eye = spawn_eye()
 	if not eye.ready_for_boot or not eye.sim.has_method("get_outcrop"):
 		printerr("OUTCROP_MINING_FAIL native binding unavailable")
-		quit(1)
+		finish_playtest(1)
 		return
 	var sim = eye.sim
 	var panel = eye.terminal.recovery
@@ -149,7 +158,7 @@ func run() -> void:
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
-	quit(0 if failures == 0 else 1)
+	finish_playtest(0 if failures == 0 else 1)
 
 # Mine slice 2: bank a hard lot, grind a drill bit from it, drill the outcrop.
 func drill_checks(eye: Node, banked_checkpoint: String) -> void:
