@@ -185,10 +185,10 @@ static func in_spine_footprint(p: Vector3, margin: float) -> bool:
 	return p.x > SPINE_LEFT - 0.15 - margin and p.x < SPINE_RIGHT_BASE + margin
 
 # Cross-section across x, extruded along z: an undercut scarp on the arm side,
-# the slightly uneven crest the hull rests on, a broken rocky rim beyond the
-# hull's far edge (x > 1.05, which the hull never reaches since the drive only
-# moves along z), and a wide irregular talus flank that pulls in where a
-# native rock sits. Noise on the scarp only cuts into the rock, and the crest
+# the slightly uneven crest the hull rests on, a broken shoulder that never
+# rises above the crest (so the first eye still sees the native rocks on the
+# far side), and a wide irregular talus flank that pulls in where a native
+# rock sits. Noise on the scarp only cuts into the rock, and the crest
 # under the hull only dips, never rises.
 func _spine(mat: Material) -> MeshInstance3D:
 	var noise := FastNoiseLite.new()
@@ -211,10 +211,10 @@ func _spine(mat: Material) -> MeshInstance3D:
 			Vector2(SPINE_LEFT - 0.02 + 0.18*n.call(4.0), 0.72),
 			Vector2(SPINE_LEFT + 0.05*n.call(5.0), 1.0),
 			Vector2(0.25, 1.0), Vector2(SPINE_RIGHT, 1.0),
-			Vector2(1.10 + 0.15*n.call(6.0), 1.0 + (0.12 + 0.22*n.call(7.0))/h*3.0),
-			Vector2(1.45 + 0.30*n.call(8.0), 1.0 + (0.05 + 0.18*n.call(9.0))/h*3.0),
-			Vector2(1.9 + 0.9*width, 0.62 + 0.15*n.call(10.0)),
-			Vector2(2.4 + 1.6*width, 0.25 + 0.1*n.call(11.0)),
+			Vector2(1.10 + 0.15*n.call(6.0), 0.88 - 0.05*n.call(7.0)),
+			Vector2(1.45 + 0.30*n.call(8.0), 0.70 - 0.08*n.call(9.0)),
+			Vector2(1.9 + 0.9*width, 0.45 + 0.08*n.call(10.0)),
+			Vector2(2.4 + 1.6*width, 0.20 + 0.06*n.call(11.0)),
 			Vector2(2.9 + 2.2*width, 0.0)]
 		# Pull the far flank in so it never reaches a native rock's footprint.
 		var limit := INF

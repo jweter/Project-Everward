@@ -4,6 +4,8 @@ const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const CrashGround = preload("res://earned_eye/crash_ground.gd")
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
+const HullMaterials = preload("res://earned_eye/hull_materials.gd")
+const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -20,6 +22,48 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"full light haze matches the lit background so the horizon blends","ok":env.fog_light_color.is_equal_approx(Color(0.34, 0.37, 0.41)) and is_equal_approx(env.fog_light_energy, 1.0)})
 	sun.free()
 	results.append_array(verify_ground())
+	results.append_array(verify_hull())
+	return results
+
+## Graphics pass 2 hull detail: overrides only, authored look kept, arm untouched.
+static func verify_hull() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(WRECK), state) != OK:
+		results.append({"name":"hull detail: wreck model loads","ok":false})
+		return results
+	var wreck := doc.generate_scene(state)
+	var before := {}
+	for node in wreck.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var m := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+			before["%s/%d" % [mesh_node.name, i]] = [m, m.albedo_color, m.metallic, m.albedo_texture]
+	var changed := HullMaterials.apply(wreck, VisualQuality.PRESETS["medium"])
+	var arm_clean := true
+	var look_kept := true
+	var shared_clean := true
+	for node in wreck.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		for i in range(mesh_node.mesh.get_surface_count()):
+			var old: Array = before["%s/%d" % [mesh_node.name, i]]
+			var base := mesh_node.mesh.surface_get_material(i) as StandardMaterial3D
+			if base != old[0] or base.albedo_color != old[1] or base.metallic != old[2] or base.albedo_texture != old[3]:
+				shared_clean = false
+			var override := mesh_node.get_surface_override_material(i) as StandardMaterial3D
+			if String(mesh_node.name).begins_with("arm_") and override != null:
+				arm_clean = false
+			if override != null and (override.albedo_color != base.albedo_color or override.metallic != base.metallic):
+				look_kept = false
+	results.append({"name":"hull detail reaches the body's alloy, composite and bronze surfaces","ok":changed >= 8})
+	results.append({"name":"hull detail never overrides the port arm's surfaces","ok":arm_clean})
+	results.append({"name":"hull detail keeps every authored colour and metalness","ok":look_kept})
+	results.append({"name":"hull detail leaves the shared imported materials unmodified","ok":shared_clean})
+	var low: Dictionary = HullMaterials.maps_for("panel", HullMaterials.texture_size(VisualQuality.PRESETS["low"]))
+	var high: Dictionary = HullMaterials.maps_for("panel", HullMaterials.texture_size(VisualQuality.PRESETS["high"]))
+	results.append({"name":"hull detail texture size follows the preset (low < high)","ok":(low["normal"] as Texture2D).get_width() < (high["normal"] as Texture2D).get_width()})
+	wreck.free()
 	return results
 
 static func build_ground(preset: String) -> Array:
@@ -85,7 +129,7 @@ static func verify_ground() -> Array[Dictionary]:
 		bodies.append({"center":CrashSite.point(body["native"]),"radius":float(body["radius"])})
 	var verts: PackedVector3Array = hg.spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if spine_ok else PackedVector3Array()
 	for v in verts:
-		if v.y > CrashGround.SPINE_TOP + 0.001 and v.x < 1.05:
+		if v.y > CrashGround.SPINE_TOP + 0.001:
 			spine_ok = false
 		for body in bodies:
 			var c: Vector3 = body["center"]
@@ -101,6 +145,9 @@ static func verify_ground() -> Array[Dictionary]:
 	var route: Array = CrashSite.BOT["route"]
 	for i in range(0, route.size(), 3):
 		targets.append(CrashSite.point([route[i], route[i + 1], route[i + 2]]))
+	# The top of every native rock stays visible too (they are collision bodies).
+	for rock in hg.rock_bodies:
+		targets.append((rock["center"] as Vector3) + Vector3.UP*float(rock["radius"])*0.8)
 	var sight := verts.size() > 0
 	for t in targets:
 		for i in range(0, verts.size(), 3):
@@ -114,7 +161,7 @@ static func verify_ground() -> Array[Dictionary]:
 		if Geometry3D.segment_intersects_triangle(eye, Vector3(2.0, hg.floor_y, -4.0), verts[i], verts[i + 1], verts[i + 2]) != null:
 			control = true
 	sight = sight and control
-	results.append({"name":"wreck spine never blocks the first eye's view of the outcrop, pickup, cache, station or bot route","ok":sight})
+	results.append({"name":"wreck spine never blocks the first eye's view of the outcrop, pickup, cache, station, bot route or native rock tops","ok":sight})
 	results.append({"name":"ground dressing adds no collision or physics body","ok":not has_physics(lg) and not has_physics(mg) and not has_physics(hg)})
 	for pair in [low, medium, again, high]:
 		(pair[1] as Node).free()
