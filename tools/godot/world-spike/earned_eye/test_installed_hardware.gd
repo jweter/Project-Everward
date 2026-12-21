@@ -47,6 +47,26 @@ func run() -> void:
 	check(hardware.installed["battery"]["lot"]==eye.sim.get_test_cells()[0]["module_lot"] and hardware.parts["battery"].get_meta("installed_lot")==hardware.installed["battery"]["lot"],"native lot identity attached")
 	check(hardware.installed["battery"]["capacity_j"]==64.5 and absf(hardware.installed["battery"]["mass_kg"]-0.53756)<0.000001,"actual native capacity and mass")
 	check(t.hardware_view.screen.visible and t.hardware_view.status.text.contains("+64.50 J"),"engineering reconstruction displays capacity")
+	# Loss of any terminal inspection prerequisite must survive stale UI signals.
+	var view: VBoxContainer=t.hardware_view
+	view.adjust_zoom(0.8)
+	var original_zoom: float=view.zoom_factor
+	view.present(true,false)
+	check(not view.screen.visible and view.zoom_in_button.disabled and view.zoom_out_button.disabled and view.reset_view_button.disabled,"power loss withholds view and disables camera controls")
+	view.zoom_in_button.pressed.emit()
+	view.zoom_out_button.pressed.emit()
+	view.reset_view_button.pressed.emit()
+	view.xrf_focus.toggled.emit(true)
+	check(not view.screen.visible and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED and is_equal_approx(view.zoom_factor,original_zoom),"stale controls cannot restore unavailable hardware inspection")
+	view.present(true,true)
+	check(view.screen.visible and not view.zoom_in_button.disabled and not view.reset_view_button.disabled,"restored inspection enables controls")
+	view.present(false,true)
+	view.xrf_focus.toggled.emit(true)
+	view.zoom_in_button.pressed.emit()
+	check(not view.screen.visible and view.feed.render_target_update_mode==SubViewport.UPDATE_DISABLED,"closed module stays inactive after stale signals")
+	view.present(true,true)
+	view.reset_view_button.pressed.emit()
+	check(view.screen.visible and is_equal_approx(view.zoom_factor,1.0),"reset works when inspection is available")
 	var before: String=eye.sim.save_json()
 	for i in range(10):
 		t.refresh()
