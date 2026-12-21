@@ -1762,6 +1762,14 @@ func go_to_plan_step() -> void:
 	var next: Dictionary = current_plan.get("next", {})
 	if next.has("question_id") and focus_research_target(next):
 		return
+	if next.has("cell_action") and cell_lab != null:
+		# Battery bench steps: open Research with the cell lab expanded on the
+		# plan's cell and action.
+		show_module("Research")
+		if not cell_lab_toggle.button_pressed:
+			cell_lab_toggle.button_pressed = true
+		if cell_lab.focus(next):
+			return
 	if next.has("module"):
 		show_module(String(next["module"]))
 	elif next.has("project"):

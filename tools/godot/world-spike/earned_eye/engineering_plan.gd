@@ -449,19 +449,6 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 			if blocked and not String(target["reason"]).is_empty():
 				note = "Blocked: " + String(target["reason"]) + "\n" + note
 			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT, note, {"lot":target["lot"],"question_id":target["question_id"]}))
-	var bench := "Research • cell bench"
-	var cycles := int(cell.get("cycles", 0))
-	var cell_rows := [
-		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role (two electrodes, electrolyte, separator); 80 J."],
-		["Measure the cell's voltage and load response", int(cell.get("measured_tick", 0)) > 0, "Run the 'measure' cell experiment."],
-		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles],
-		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge."],
-	]
-	var ready := screened_all
-	for row in cell_rows:
-		var done: bool = row[1] or bool(cell.get("module_manufactured", false))
-		steps.append(step(row[0], bench, DONE if done else (NEXT if ready else TODO), "" if done else row[2], {"module":"Research"} if ready and not done else {}))
-		ready = ready and done
 	var banked := bool(cell.get("module_manufactured", false))
 	# Until the cell is assembled, keep the role specimens out of the melt route.
 	# The four most-screened candidates are reserved for the cell.
@@ -474,6 +461,21 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 			return ra > rb if ra != rb else String(a["lot"]) < String(b["lot"]))
 		for r in ranked.slice(0, CELL_ROLES):
 			roles.append(r["lot"])
+	var bench := "Research • cell bench"
+	var cycles := int(cell.get("cycles", 0))
+	var cell_lot := String(cell.get("lot", ""))
+	# Go to step opens the cell lab on this cell and action (cell_lab_panel.focus).
+	var cell_rows := [
+		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role (two electrodes, electrolyte, separator); 80 J.", {"module":"Research","cell_action":"assemble","roles":roles}],
+		["Measure the cell's voltage and load response", int(cell.get("measured_tick", 0)) > 0, "Run the 'measure' cell experiment.", {"module":"Research","cell":cell_lot,"cell_action":"measure"}],
+		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles, {"module":"Research","cell":cell_lot,"cell_action":"cycle"}],
+		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge.", {"module":"Research","cell":cell_lot,"cell_action":"thermal"}],
+	]
+	var ready := screened_all
+	for row in cell_rows:
+		var done: bool = row[1] or bool(cell.get("module_manufactured", false))
+		steps.append(step(row[0], bench, DONE if done else (NEXT if ready else TODO), "" if done else row[2], row[3] if ready and not done else {}))
+		ready = ready and done
 	for kind in ["conductor","insulator"]:
 		if banked:
 			steps.append(step("Make a QC-passed electrical %s" % kind, "Research", DONE))
@@ -482,10 +484,10 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
 	var manufacture_ready: bool = ready and parts_ready and bool(cell.get("qualified_candidate", false))
 	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if manufacture_ready else TODO),
-		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research"} if manufacture_ready and not banked else {}))
+		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research","cell":cell_lot,"cell_action":"manufacture"} if manufacture_ready and not banked else {}))
 	var installed := bool(cell.get("module_installed", false))
 	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
-		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research"} if banked and not installed else {}))
+		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research","cell":cell_lot,"cell_action":"install_battery"} if banked and not installed else {}))
 	steps.append(step("Production battery design", "—", FUTURE, "Long-cycle safety, rated protection circuitry and production mounting have no recipe yet."))
 	return steps
 
