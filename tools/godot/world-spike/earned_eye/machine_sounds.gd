@@ -158,7 +158,7 @@ static func observe(sim: Object) -> Dictionary:
 		var kind := String(sim.get_outcrop_job().get("kind", ""))
 		if kind == "drill":
 			o["process"] = "drill"
-		elif kind in ["cut", "bit"]:
+		elif kind in ["cut", "bit", "build", "store", "take"]:
 			o["process"] = "work"
 	if sim.has_method("get_awakening_energy"):
 		o["driving"] = bool(sim.get_awakening_energy().get("ground_trial_active", false))

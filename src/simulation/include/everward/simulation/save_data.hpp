@@ -88,6 +88,19 @@ struct WorldDepositSaveData {
     bool surveyed{false};
 };
 
+// Mine slice 3: a structure the probe built at the crash site (first kind:
+// "cache", a rubble-walled storage bin). Its collision sphere lives in
+// static_bodies under the same id. Additive field, written only when
+// non-empty, so older saves keep serializing byte-identically.
+struct OpeningStructureSaveData {
+    std::string body_id;
+    std::string kind;
+    std::int64_t built_tick{0};
+    double capacity_kg{0.0};
+    std::map<std::string, double> stored_material_kg{};
+};
+inline constexpr double kOpeningCacheCapacityKg = 30.0;
+
 // An intake receipt, earned by physical transport. Coordinates are native
 // world-frame metres at grasp, not the later intake position.
 struct SpecimenProvenance {
@@ -307,6 +320,7 @@ struct ProbeSaveData {
     // before this existed and read back as empty. Each record must name a body in static_bodies; loading fails closed
     // on a missing body, a duplicate id or an invalid amount instead of resuming with an inconsistent world.
     std::vector<WorldDepositSaveData> world_deposits{};
+    std::vector<OpeningStructureSaveData> opening_structures{};
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1134,6 +1148,21 @@ namespace detail {
         world_deposits.push_back(std::move(entry));
     }
     object.set("world_deposits", std::move(world_deposits));
+    if (!data.opening_structures.empty()) {
+        JsonValue structures = JsonValue::make_array();
+        for (const auto& st : data.opening_structures) {
+            JsonValue entry = JsonValue::make_object();
+            entry.set("body_id", JsonValue(st.body_id));
+            entry.set("kind", JsonValue(st.kind));
+            entry.set("built_tick", detail::int64_to_json(st.built_tick));
+            entry.set("capacity_kg", JsonValue(st.capacity_kg));
+            JsonValue stored = JsonValue::make_object();
+            for (const auto& [key, kg] : st.stored_material_kg) stored.set(key, JsonValue(kg));
+            entry.set("stored_material_kg", std::move(stored));
+            structures.push_back(std::move(entry));
+        }
+        object.set("opening_structures", std::move(structures));
+    }
     if (!data.specimen_provenance.empty()) {
         JsonValue receipts = JsonValue::make_array();
         for (const auto& r : data.specimen_provenance) {
@@ -1429,6 +1458,36 @@ namespace detail {
                 throw std::runtime_error("world deposit " + deposit.body_id + " has no saved body");
             }
             data.world_deposits.push_back(std::move(deposit));
+        }
+    }
+    if (const JsonValue* structures = value.find("opening_structures")) {
+        for (const auto& entry : structures->as_array()) {
+            OpeningStructureSaveData st;
+            st.body_id = entry.require("body_id").as_string();
+            st.kind = entry.require("kind").as_string();
+            st.built_tick = detail::int64_from_json(entry.require("built_tick"));
+            st.capacity_kg = entry.require("capacity_kg").as_double();
+            double total = 0.0;
+            for (const auto& [key, kg] : entry.require("stored_material_kg").as_object()) {
+                const double amount = kg.as_double();
+                if (!key.starts_with("bulk:") || !std::isfinite(amount) || amount <= 0.0)
+                    throw std::runtime_error("invalid opening structure inventory");
+                st.stored_material_kg[key] = amount;
+                total += amount;
+            }
+            if (st.kind != "cache" || st.capacity_kg != kOpeningCacheCapacityKg || total > st.capacity_kg + 1e-9 ||
+                st.built_tick < 0)
+                throw std::runtime_error("invalid opening structure");
+            bool has_body = false;
+            for (const auto& body : data.static_bodies)
+                has_body = has_body || (body.body_id == st.body_id && body.sample_mass_kg == 0.0 &&
+                                        body.material_id == "cache:" + st.body_id);
+            for (const auto& earlier : data.opening_structures)
+                if (earlier.body_id == st.body_id) has_body = false;
+            for (const auto& d : data.world_deposits)
+                if (d.body_id == st.body_id) has_body = false;
+            if (!has_body) throw std::runtime_error("opening structure " + st.body_id + " has no saved body");
+            data.opening_structures.push_back(std::move(st));
         }
     }
     if (const auto* receipts = value.find("specimen_provenance")) {
@@ -1998,9 +2057,28 @@ namespace detail {
             const auto id=key.substr(5);
             const auto d=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
                 [&](const auto& w){return w.body_id==id && w.material_id=="outcrop:"+id;});
-            if (d==data.world_deposits.end() || mass>d->extracted_kg+1e-9)
+            double cached=0.0;
+            for (const auto& st:data.opening_structures) {
+                const auto c=st.stored_material_kg.find(key);
+                if (c!=st.stored_material_kg.end()) cached+=c->second;
+            }
+            if (d==data.world_deposits.end() || mass+cached>d->extracted_kg+1e-9)
                 throw std::runtime_error("bulk rock without its outcrop");
         }
+    }
+    // Rock in a cache must come from a registered outcrop too.
+    for (const auto& st:data.opening_structures) for (const auto& [key,kg]:st.stored_material_kg) {
+        const auto id=key.substr(5);
+        const auto d=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
+            [&](const auto& w){return w.body_id==id && w.material_id=="outcrop:"+id;});
+        const auto it=data.probe.material_inventory_kg.find(key);
+        double total=it==data.probe.material_inventory_kg.end()?0.0:it->second;
+        for (const auto& other:data.opening_structures) {
+            const auto c=other.stored_material_kg.find(key);
+            if (c!=other.stored_material_kg.end()) total+=c->second;
+        }
+        if (d==data.world_deposits.end() || total>d->extracted_kg+1e-9)
+            throw std::runtime_error("cached rock without its outcrop");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
         if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){

@@ -99,6 +99,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_drill_blocker", "arm", "id"), &EverwardSim::get_drill_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
+    ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
+    ClassDB::bind_method(D_METHOD("get_cache_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_cache_build_blocker);
+    ClassDB::bind_method(D_METHOD("start_cache_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_cache_build);
+    ClassDB::bind_method(D_METHOD("get_cache_transfer_blocker", "arm", "id", "to_cache"), &EverwardSim::get_cache_transfer_blocker);
+    ClassDB::bind_method(D_METHOD("start_cache_transfer", "arm", "id", "to_cache"), &EverwardSim::start_cache_transfer);
     ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
     ClassDB::bind_method(D_METHOD("get_fix_it_status"), &EverwardSim::get_fix_it_status);
@@ -1045,6 +1050,36 @@ Dictionary EverwardSim::get_outcrop_job() const {
     d["remaining_s"] = core_.outcrop_job_remaining_s();
     d["bit_energy_j"] = everward::binding::SimCore::kDrillBitJ;
     return d;
+}
+Dictionary EverwardSim::get_cache(const String& id) const {
+    using everward::binding::SimCore;
+    const auto c = core_.cache_info(to_std(id));
+    Dictionary d;
+    if (!c.exists) return d;
+    d["capacity_kg"] = c.capacity_kg;
+    d["stored_kg"] = c.stored_kg;
+    Dictionary stored;
+    for (const auto& [k, kg] : c.stored) stored[String::utf8(k.c_str())] = kg;
+    d["stored"] = stored;
+    d["built_tick"] = static_cast<int64_t>(c.built_tick);
+    d["tool_gap_m"] = c.tool_gap_m;
+    d["build_kg"] = SimCore::kCacheBuildKg;
+    d["transfer_kg"] = SimCore::kCacheTransferKg;
+    d["transfer_energy_j"] = SimCore::kCacheTransferJ;
+    d["transfer_seconds"] = static_cast<double>(SimCore::kCacheTransferTicks) / everward::simulation::SimulationClock::TicksPerSecond;
+    return d;
+}
+String EverwardSim::get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
+    return String::utf8(core_.cache_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());
+}
+bool EverwardSim::start_cache_build(int64_t arm, const String& id, double x, double y, double z, double radius) {
+    return core_.start_cache_build(static_cast<int>(arm), to_std(id), {x, y, z}, radius);
+}
+String EverwardSim::get_cache_transfer_blocker(int64_t arm, const String& id, bool to_cache) const {
+    return String::utf8(core_.cache_transfer_blocker(static_cast<int>(arm), to_std(id), to_cache).c_str());
+}
+bool EverwardSim::start_cache_transfer(int64_t arm, const String& id, bool to_cache) {
+    return core_.start_cache_transfer(static_cast<int>(arm), to_std(id), to_cache);
 }
 
 void EverwardSim::enable_fix_it(bool seed_damaged_awakening) { core_.enable_fix_it(seed_damaged_awakening); }

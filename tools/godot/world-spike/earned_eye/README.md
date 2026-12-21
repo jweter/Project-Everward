@@ -113,3 +113,24 @@ Owner request: a drill that goes back to the rock we only took scrapings of and 
 Native: `grow_opening_outcrop`, `get_fitted_drill_bit`, `get_drill_bit_blocker`, `start_drill_bit`, `get_drill_blocker`, `start_drill_pass`, `get_outcrop_job`, plus `drilling`, `drilled_kg` and `bulk_stock_kg` in `get_outcrop`.
 
 Tests: `test_outcrop_mining.gd` now 70 checks (adds slice-1 checkpoint growth, soft lot refused for a bit, banking and crush-testing a hard lot, bit grinding, Keep drilling over two passes, stop, drill head, dust, spin and sound, Materials categories and bulk rock, persistence) and the `outcrop_drill=pass` block in `specimen_native_smoke.cpp` (including forged bit and bulk saves). Local Godot 4.7.2 headless: outcrop mining 70, integrated progression 1599, research 954, player experience 129, opening feedback 67, occlusion probe pass; native smoke and ctest (60) pass. One rendered capture shows the drill head and dust at the face; no human playtest yet.
+
+## Mine slice 3: storage cache (Dec 21)
+
+The first structure the probe builds. Recovery → **Build storage cache** routes the port arm to a fixed site beside the outcrop (`CACHE` in `crash_site.gd`, 0.30 m sphere, tool gap about 0.03 m at [55, 60, 40]). Building uses **5.0 kg of drilled rock**, a prepaid **3000 J** and **60 simulated seconds** with the tool held at the site and CPU and optics powered. Stopping or interruption forfeits the energy and uses no rock. The cache is a rubble-walled bin that holds **30 kg**.
+
+**Store rock in cache** moves drilled rock from probe storage into the cache, one arm load at a time: up to 2.0 kg per load, 200 J and 15 s each. It repeats until the rock is all stored or the cache is full. **Take rock from cache** moves one load back. An interrupted load moves nothing.
+
+The scene draws the bin once the native body exists, with a fill level that rises with the stored mass. The Materials catalog's BULK ROCK line now shows rock in storage and rock in the cache separately. Building and transfers use the existing forming-work machine sound.
+
+**Save data.** This adds the owner-approved save field `opening_structures`: body id, kind `cache`, built tick, 30 kg capacity and stored `bulk:<outcrop>` masses. It is written only when a structure exists, so older saves serialize byte-identically.
+- Load validation requires a matching `cache:<id>` collision body and contents within capacity.
+- Drilled rock in probe storage plus rock in caches must not exceed what its outcrop gave up.
+- Opening checkpoints validate the cache's position and radius.
+- Save and load are refused while a build or transfer runs.
+
+Native: `get_cache`, `get_cache_build_blocker`, `start_cache_build`, `get_cache_transfer_blocker`, `start_cache_transfer`. `get_outcrop_job` kinds now include `build`, `store` and `take`.
+
+**Tests.**
+- `test_outcrop_mining.gd` grew to 87 checks. The new checks drill 6 kg, build the cache, store all the rock, take one load back, check the visual, catalog, sound and checkpoint persistence, and reject forged cache contents.
+- `specimen_native_smoke.cpp` has a new `storage_cache=pass` block that checks the site gap, an obstructed site, build, store, an interrupted take, the save round trip, and forged saves.
+
