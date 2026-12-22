@@ -103,6 +103,7 @@ inline constexpr double kOpeningCacheCapacityKg = 30.0;
 // Mine slice 8: kind "fabricator" (capacity 0, nothing stored), built after a
 // station. Fabricated upgrades are listed in ProbeSaveData::opening_upgrades.
 inline constexpr double kOpeningCacheWallKg = 15.0;       // "cache-wall" adds this capacity
+inline constexpr double kOpeningInsulatorOhm = 1.0e4;     // "insulated-lead" proof (mine slice 11)
 // Mine slice 4: kind "station", a research station built from cache rock. It
 // stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
 inline constexpr double kOpeningPortionKg = 0.10;
@@ -141,6 +142,7 @@ inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found out
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
 inline constexpr double kWorkerBotRadiusM = 0.12;
+inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
     return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock" ||
            s == "surveying";
@@ -186,6 +188,9 @@ struct SpecimenProvenance {
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::optional<std::int64_t> fragment_screen_install_tick;
     std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
+    // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): conductor consumed
+    // into the transducer, and the non-destructive tap test on this specimen.
+    std::optional<std::int64_t> vibration_install_tick, tap_test_tick;
     bool xrf_scan_fragments{};
     int xrf_scan_model_version{1};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
@@ -324,6 +329,22 @@ inline double campaign_fracture_threshold_v1(const std::string& source_id) {
     std::uint32_t h = 2166136261u;
     for (unsigned char c : source) { h ^= c; h *= 16777619u; }
     return 350.0 + static_cast<double>(h % 651u);
+}
+inline constexpr double vibration_install_j=300.0, tap_test_j=30.0;
+inline std::uint32_t tap_hash_v1(const std::string& salt,const std::string& source_id) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : salt+material_source_key(source_id)) { h ^= c; h *= 16777619u; }
+    return h;
+}
+// Dominant ring frequency: size, shape and stiffness together; not an identity.
+inline double tap_frequency_hz_v1(const std::string& source_id) {
+    return 1500.0 + static_cast<double>(tap_hash_v1("tap-frequency-v1:",source_id) % 4501u);
+}
+// Quality factor rises with hidden toughness (350-1000 N -> 5-50), +-2 scatter.
+inline int tap_quality_v1(const std::string& source_id) {
+    const double t=std::clamp((campaign_fracture_threshold_v1(source_id)-350.0)/650.0,0.0,1.0);
+    const int jitter=static_cast<int>(tap_hash_v1("tap-quality-v1:",source_id)%5u)-2;
+    return std::clamp(static_cast<int>(std::lround(5.0+45.0*t))+jitter,3,52);
 }
 
 // A single probe's persisted state. Grouped separately from the top-level
@@ -1273,6 +1294,8 @@ namespace detail {
             }
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
             if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
+            if (r.vibration_install_tick) e.set("vibration_install_v1",detail::int64_to_json(*r.vibration_install_tick));
+            if (r.tap_test_tick) e.set("tap_test_v1",detail::int64_to_json(*r.tap_test_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
             if (r.xrf_scan_tick) {
                 JsonValue v=JsonValue::make_object();
@@ -1545,7 +1568,7 @@ namespace detail {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -1640,9 +1663,12 @@ namespace detail {
             for (const auto& body : data.static_bodies)
                 has_body = has_body || (body.body_id == b.body_id && body.sample_mass_kg == 0.0 &&
                                         body.radius_m == kWorkerBotRadiusM && body.material_id == "bot:" + b.body_id);
-            for (const auto& earlier : data.worker_bots)
-                if (earlier.body_id == b.body_id || earlier.kind == b.kind ||
-                    (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            int same_kind = 0;
+            for (const auto& earlier : data.worker_bots) {
+                if (earlier.kind == b.kind) ++same_kind;
+                if (earlier.body_id == b.body_id || (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            }
+            if (same_kind >= (surveyor ? 1 : kWorkerBotMaxMiners)) has_body = false;
             for (const auto& st : data.opening_structures) if (st.body_id == b.body_id) has_body = false;
             const bool has_cache = std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
                 [&](const auto& st){ return st.kind == "cache" && st.body_id == b.cache_id && st.built_tick <= b.built_tick; });
@@ -1949,6 +1975,23 @@ namespace detail {
                     throw std::runtime_error("invalid XRF installation");
                 r.xrf_install_tick=tick;
             }
+            if (const auto* v=e.find("vibration_install_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                    link_kind(r.link_stages[0].measurement)!=1 ||
+                    !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                    tick<=0 || tick<r.link_stages[2].end_tick)
+                    throw std::runtime_error("invalid vibration sensor installation");
+                r.vibration_install_tick=tick;
+            }
+            if (const auto* v=e.find("tap_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<=0 || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid tap test");
+                r.tap_test_tick=tick;
+            }
             if (const auto* v=e.find("xrf_calibration_v1")) {
                 const auto tick=detail::int64_from_json(*v);
                 if (!r.xrf_install_tick || tick<*r.xrf_install_tick)
@@ -2211,6 +2254,13 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.xrf_scan_tick &&
         (!xrf_ref_tick || *r.xrf_scan_tick<*xrf_ref_tick))
         throw std::runtime_error("XRF scan without prior reference check");
+    std::optional<std::int64_t> vibration_tick;
+    for (const auto& r:data.specimen_provenance) if (r.vibration_install_tick) {
+        if (vibration_tick) throw std::runtime_error("duplicate vibration sensor installation");
+        vibration_tick=r.vibration_install_tick;
+    }
+    for (const auto& r:data.specimen_provenance) if (r.tap_test_tick && (!vibration_tick || *r.tap_test_tick<*vibration_tick))
+        throw std::runtime_error("tap test without installed vibration sensor");
     std::optional<std::int64_t> screen_tick;
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen_install_tick) {
         if (screen_tick) throw std::runtime_error("duplicate fragment screen");
@@ -2242,12 +2292,26 @@ namespace detail {
     // the probe's fitted bit or a miner's bit.
     if (!data.opening_upgrades.empty()) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
-        const bool hard=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+        // Outcrops with a banked lot that survived the 750 N crush, and with a
+        // banked lot that measured as an insulator at 1 V.
+        std::set<std::string> hard_src, insulating_src;
+        for (const auto& r:data.specimen_provenance) {
             const auto src=material_source_key(r.source_body_id);
-            return std::any_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}) &&
-                std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);});});
-        if (!fab || !hard) throw std::runtime_error("upgrade without a fabricator or hard rock");
+            if (std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}))
+                continue;
+            if (std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+                hard_src.insert(src);
+            if (r.electrical_resistance_ohm && *r.electrical_resistance_ohm>=kOpeningInsulatorOhm) insulating_src.insert(src);
+        }
+        const bool hard=!hard_src.empty();
+        const bool insulating=std::any_of(hard_src.begin(),hard_src.end(),[&](const auto& s){return insulating_src.contains(s);});
+        const bool needs_hard=std::any_of(data.opening_upgrades.begin(),data.opening_upgrades.end(),[](const auto& u){return u!="insulated-lead";});
+        if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
+            if (u=="insulated-lead") {
+                if (!insulating || data.worker_bots.empty()) throw std::runtime_error("insulated lead without hard insulating rock or a bot");
+                continue;
+            }
             if (u=="cache-wall") {
                 if (std::none_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="cache";}))
                     throw std::runtime_error("cache wall without a cache");
@@ -2346,6 +2410,7 @@ namespace detail {
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
         if (r.xrf_install_tick) {if (consumed) throw std::runtime_error("XRF precursor reused"); consumed=true;}
+        if (r.vibration_install_tick) {if (consumed) throw std::runtime_error("vibration sensor precursor reused"); consumed=true;}
         if (r.fragment_screen_install_tick) {if (consumed) throw std::runtime_error("fragment screen precursor reused"); consumed=true;}
         if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
@@ -2371,6 +2436,7 @@ namespace detail {
     if (data.probe.awakening_fragment_v1 && (data.probe.velocity_mps.x!=0 || data.probe.velocity_mps.y!=0 || data.probe.velocity_mps.z!=0))
         throw std::runtime_error("opening save must be stationary");
     double installed_collector_peak=0;
+    int installed_collectors=0;
     for(const auto& r:data.specimen_provenance) {
         if (r.solar_stages.size()<2) continue;
         const auto it=data.probe.material_inventory_kg.find(campaign_solar_lot(r.lot_id));
@@ -2378,11 +2444,12 @@ namespace detail {
         if (kg!=(r.solar_stages.size()==4?0.0:r.refinement_evidence->balance.retained_kg()))
             throw std::runtime_error("collector mass ledger");
         if (r.solar_stages.size()==4) {
-            if (installed_collector_peak!=0 || !data.probe.awakening_fragment_v1) throw std::runtime_error("duplicate or unavailable collector mount");
-            installed_collector_peak=collector_peak_w(r.solar_stages[2].measurement);
+            if (++installed_collectors>kAwakeningCollectorMounts || !data.probe.awakening_fragment_v1) throw std::runtime_error("duplicate or unavailable collector mount");
+            installed_collector_peak+=collector_peak_w(r.solar_stages[2].measurement);
         }
     }
-    if (data.probe.awakening_collector_peak_w!=installed_collector_peak) throw std::runtime_error("collector rating lacks receipt");
+    // Summed in receipt order; installation order can differ, so allow rounding.
+    if (std::abs(data.probe.awakening_collector_peak_w-installed_collector_peak)>1e-9) throw std::runtime_error("collector rating lacks receipt");
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
         if (!solar_reserved(lot)) continue;
         if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
@@ -2546,6 +2613,8 @@ namespace detail {
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
             if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
+            if (r.vibration_install_tick && *r.vibration_install_tick>save.simulation_tick) throw std::runtime_error("future vibration sensor installation");
+            if (r.tap_test_tick && *r.tap_test_tick>save.simulation_tick) throw std::runtime_error("future tap test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
             if (r.xrf_scan_tick && *r.xrf_scan_tick>save.simulation_tick) throw std::runtime_error("future XRF scan");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||

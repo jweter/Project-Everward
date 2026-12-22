@@ -18,6 +18,8 @@ const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
 const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
 var fix_it: VBoxContainer
+const SavePanel = preload("res://earned_eye/save_panel.gd")
+var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
 var sensor_button: Button
@@ -172,9 +174,9 @@ func mount(eye: Node) -> void:
 	layout = VBoxContainer.new()
 	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(layout)
-	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery"] if host.integrated_awakening else []):
+	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
-		button.text = module
+		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
 		button.theme_type_variation = "NavButton"
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -497,6 +499,11 @@ func mount(eye: Node) -> void:
 		content.add_child(fix_it)
 		fix_it.mount(self)
 		fix_it.hide()
+		saves = SavePanel.new()
+		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(saves)
+		saves.mount(host)
+		saves.hide()
 	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -504,6 +511,14 @@ func mount(eye: Node) -> void:
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
+func open_saves() -> void:
+	if saves == null:
+		return
+	menu.show()
+	show_module("Saves")
+	saves.focus_name()
 
 func toggle() -> void:
 	menu.visible = not menu.visible
@@ -513,6 +528,10 @@ func toggle() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and menu.visible and active_module == "Recovery" and recovery != null and not host.research_demo:
 		recovery.cycle_local()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5 and saves != null and not host.research_demo:
+		open_saves()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
@@ -578,7 +597,7 @@ func snapshot() -> Dictionary:
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
 				# Mine slice 6: outcrop B joins once the survey bot has found it.
-				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"]]:
+				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"],[CrashSite.SCOUT["next_site"]["id"],"Surveyed outcrop C rock"]]:
 					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
 					if not outcrop.is_empty():
 						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
@@ -634,7 +653,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module == "Recovery" and recovery != null) and not (module == "Fix_It" and fix_it != null):
+	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -643,9 +662,12 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Fix_It"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		saves.visible = module == "Saves"
+		if module == "Saves":
+			saves.open()
 	if fix_it != null:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
@@ -820,6 +842,9 @@ func active_goal_guidance() -> Dictionary:
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
 			var context: String=target.get("purpose","Review the experiment and its native requirements.")
+			var array_note: String=String(item.get("prototype",{}).get("array",""))
+			if not array_note.is_empty():
+				context=array_note+" "+context
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
@@ -966,6 +991,8 @@ func refresh_module() -> void:
 		recovery.refresh()
 	elif active_module == "Fix_It" and fix_it != null:
 		fix_it.refresh()
+	elif active_module == "Saves" and saves != null:
+		saves.refresh()
 	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
 		data_label.text = module_text(active_module, latest_snapshot)
 		data_view.present(data_label.text)

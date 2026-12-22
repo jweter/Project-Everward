@@ -131,6 +131,11 @@ func controls() -> void:
 	await key(KEY_TAB)
 	check(t.menu.visible, "Tab reopens the onboard computer")
 	await key(KEY_TAB)
+	# F5 opens the save games from the optical feed, without saving anything itself.
+	var save_count: int = t.saves.library.entries().size()
+	await key(KEY_F5)
+	check(t.menu.visible and t.active_module == "Saves" and t.saves.library.entries().size() == save_count, "F5 opens the save games and writes nothing")
+	await key(KEY_TAB)
 	# V switches the camera between forward and work framing, without spending time or energy.
 	var clock: int = eye.sim.get_tick()
 	var charge: float = eye.sim.get_stored_energy_j()
