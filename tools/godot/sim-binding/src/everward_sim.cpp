@@ -489,6 +489,10 @@ Array EverwardSim::get_research_knowledge() const {
                 d["gravity_mps2"]=everward::simulation::drop_gravity_estimate_mps2();
                 d["gravity_uncertainty_mps2"]=everward::simulation::drop_gravity_uncertainty_mps2();
             }
+            if (r->outgas_test_tick) {
+                d["outgas_test_tick"]=*r->outgas_test_tick;
+                d["volatile_fraction"]=everward::simulation::outgas_measured_fraction_v1(r->source_body_id);
+            }
             if (r->xrf_calibration_tick) {
                 d["xrf_calibration_tick"]=*r->xrf_calibration_tick;
                 d["xrf_reference_kev"]=PackedFloat64Array();

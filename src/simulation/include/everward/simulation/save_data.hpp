@@ -6,6 +6,7 @@
 #include "everward/simulation/tray_component.hpp"
 #include "everward/simulation/lens_component.hpp"
 #include "everward/simulation/local_gravity.hpp"
+#include "everward/simulation/propellant_source.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
 #include <set>
@@ -189,6 +190,8 @@ struct SpecimenProvenance {
     std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
     // Flight Recovery Mk I slice 1: timed drop of this intact specimen (drop_test_v1).
     std::optional<std::int64_t> drop_test_tick;
+    // Flight Recovery Mk I slice 2: headspace outgassing test (outgas_test_v1).
+    std::optional<std::int64_t> outgas_test_tick;
     bool xrf_scan_fragments{};
     int xrf_scan_model_version{1};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
@@ -1277,6 +1280,7 @@ namespace detail {
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
             if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
             if (r.drop_test_tick) e.set("drop_test_v1",detail::int64_to_json(*r.drop_test_tick));
+            if (r.outgas_test_tick) e.set("outgas_test_v1",detail::int64_to_json(*r.outgas_test_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
             if (r.xrf_scan_tick) {
                 JsonValue v=JsonValue::make_object();
@@ -1961,6 +1965,14 @@ namespace detail {
                     throw std::runtime_error("invalid drop test");
                 r.drop_test_tick=tick;
             }
+            if (const auto* v=e.find("outgas_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<=0 || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid outgassing test");
+                r.outgas_test_tick=tick;
+            }
             if (const auto* v=e.find("xrf_calibration_v1")) {
                 const auto tick=detail::int64_from_json(*v);
                 if (!r.xrf_install_tick || tick<*r.xrf_install_tick)
@@ -2559,6 +2571,7 @@ namespace detail {
                 throw std::runtime_error("future metrology evidence");
             if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
             if (r.drop_test_tick && *r.drop_test_tick>save.simulation_tick) throw std::runtime_error("future drop test");
+            if (r.outgas_test_tick && *r.outgas_test_tick>save.simulation_tick) throw std::runtime_error("future outgassing test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
             if (r.xrf_scan_tick && *r.xrf_scan_tick>save.simulation_tick) throw std::runtime_error("future XRF scan");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||

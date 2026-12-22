@@ -538,6 +538,21 @@ int main() {
             // 0.30 m at 0.12 m/s2 falls in 2.236 s; 30 fps timing reads 2.233 s -> 0.1203 +- 0.0018.
             assert(std::abs(drop_measured_time_s()-67.0/30.0)<1e-12);
             assert(std::abs(drop_gravity_estimate_mps2()-crash_site_gravity_mps2)<=drop_gravity_uncertainty_mps2());
+            // Slice 2: outgassing on the same intact specimen; non-destructive.
+            const auto g0=grav.stored_energy_j();
+            const auto m0=grav.inventory_kg("lot-drop");
+            assert(grav.outgas_test_blocker("lot-second")=="Melting already drove off its volatiles");
+            assert(grav.run_research_question("lot-drop","outgas_test").accepted);
+            assert(std::abs(grav.stored_energy_j()-(g0-outgas_test_j))<1e-6 && grav.inventory_kg("lot-drop")==m0);
+            assert(!grav.run_research_question("lot-drop","outgas_test").accepted);
+            const auto gassed=grav.save_json();
+            assert(grav.load_json(gassed) && grav.save_json()==gassed);
+            auto fake=deserialize_save_game(gassed);
+            for (auto& r:fake.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.outgas_test_tick=fake.simulation_tick;
+            assert(!grav.load_json(serialize_save_game(fake)) && grav.save_json()==gassed);
+            // In-game sources: specimen 08 ~9 %, outcrop A ~5 % (bulk feedstock), survey specimen dry.
+            assert(outgas_measured_fraction_v1("awakening-specimen-08")>=0.09 && outgas_measured_fraction_v1("crash-outcrop-a:portion-01")>=0.05);
+            assert(outgas_measured_fraction_v1("survey-specimen-01")==0.0);
             std::printf("GRAVITY_NATIVE_PASS g=%.4f +- %.4f\n",drop_gravity_estimate_mps2(),drop_gravity_uncertainty_mps2());
         }
         // Classifier consumes an independently earned QC-passed part, not raw material.
