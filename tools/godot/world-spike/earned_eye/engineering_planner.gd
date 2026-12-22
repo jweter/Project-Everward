@@ -310,6 +310,38 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 				"Unanswered native question for: "+", ".join(lots),spec[2],"INSTRUMENT REQUIRED"))
 	return result
 
+## Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): a QC-passed conductor
+## becomes a contact transducer; then non-destructive tap tests per specimen.
+static func vibration_project(s: Dictionary) -> Dictionary:
+	var item:=project("acoustics","Vibration sensor",30,
+		"Tap intact specimens and listen to how they ring: a non-destructive screen for internal flaws before committing a rock to crushing or a recipe.",
+		"A separate QC-passed conductor becomes the transducer (300 J); each tap test costs 30 J and keeps the specimen intact. A high Q is a screen, not proof of strength.",
+		"RESEARCH REQUIRED")
+	var installed: Dictionary={}
+	var candidate: Dictionary={}
+	var tap: Dictionary={}
+	for record in s.get("campaign_research",[]):
+		if known_number(record.get("vibration_install_tick")) and record["vibration_install_tick"]>0:
+			installed=record
+		for q in record.get("questions",[]):
+			if q.get("id")=="install_vibration" and q.get("state") in ["ready","blocked"] and record.get("electrical_kind")=="conductor" and record.get("electrical_qc_pass",false) and record.get("electrical_available_kg",0.0)>0:
+				if candidate.is_empty() or (candidate["state"]!="ready" and q["state"]=="ready"):
+					candidate={"lot":record["lot"],"question":q,"state":q["state"]}
+			if q.get("id")=="tap_test" and q.get("state")=="ready" and tap.is_empty():
+				tap={"lot":record["lot"],"question":q}
+	if not installed.is_empty():
+		item["state"]="PROTOTYPE INSTALLED"
+		item["score"]=18
+		item["why"]="Vibration sensor installed from "+String(installed["lot"])+". Tap intact specimens in Research (30 J each)."
+		if not tap.is_empty():
+			item["tap_lot"]=tap["lot"]
+	elif not candidate.is_empty():
+		item["lot"]=candidate["lot"]
+		item["question_id"]="install_vibration"
+		item["state"]="EXPERIMENT AVAILABLE" if candidate["state"]=="ready" else "RESEARCH BLOCKED"
+		item["requirements"]+="\nNative gate: "+String(candidate["question"]["explanation"])
+	return item
+
 static func lens_summary(s: Dictionary) -> String:
 	var lens: Dictionary = s.get("optical_lens", {})
 	if bool(lens.get("installed", false)):
@@ -354,9 +386,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("arm", "Manipulator recovery", 70 if online else 45,
 		"Restore physical interaction to retrieve and assemble materials.",
 		"Actuator diagnostics, control, power, reachable materials. No stationary-slice arm command yet.", "DIAGNOSE"))
-	result.append(project("acoustics", "Vibration sensor", 30,
-		"Investigate structural vibrations and mechanical faults; acoustic sensing is not available in this slice.",
-		"Transducer, electronics, processing software and fabrication.", "RESEARCH REQUIRED"))
+	result.append(vibration_project(s))
 	var ground_force: float=float(power.get("drive_force_n",0.0))
 	result.append(project("propulsion", "Propulsion and ground mobility", 10,
 		"Ground drive installed: %.0f N proxy. Bounded trials available in Power; flight remains locked." % ground_force if ground_force>0 else "Test a qualified conductor for actuator force and install a scoped ground drive.",
@@ -381,7 +411,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 # Only earned observations, live inventory and native question gates participate.
 const COMPONENT_PATH := ["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical"]
 const PROTOTYPE_PATHS := {"solar":["qualify_pv","form_collector","inspect_collector","install_collector"],"propulsion":["qualify_drive","install_drive"]}
-const PURPOSES := {"inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution."}
+const PURPOSES := {"inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution.","install_vibration":"Turn a QC-passed conductor into a contact transducer; it can no longer become a collector, drive or other instrument.","tap_test":"Tap the intact specimen and record its ring frequency and decay (Q); non-destructive, a screen for flaws, not proof of strength."}
 
 static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if not PROTOTYPE_PATHS.has(id):

@@ -503,6 +503,60 @@ int main() {
         assert(!electrical_component.run_research_question("lot-second","inspect_electrical").accepted);
         assert(electrical_component.release_campaign_crusher());
         const auto link_save=electrical_component.save_json();
+        {
+            // Vibration Sensor Mk I: consumes the QC-passed conductor, then taps intact specimens.
+            SimCore vib;
+            assert(vib.load_json(link_save) && !vib.vibration_installed());
+            assert(!vib.run_research_question("lot-second","install_vibration").accepted && vib.save_json()==link_save);
+            assert(vib.seat_campaign_crusher("lot-second"));
+            const auto e0=vib.stored_energy_j();
+            assert(vib.run_research_question("lot-second","install_vibration").accepted);
+            assert(vib.vibration_installed() && vib.stored_energy_j()==e0-vibration_install_j && vib.inventory_kg(campaign_link_lot("lot-second"))==0);
+            assert(!vib.run_research_question("lot-second","install_xrf").accepted);
+            const auto installed=vib.save_json();
+            assert(vib.load_json(installed) && vib.save_json()==installed);
+            auto reused=deserialize_save_game(installed);
+            for(auto& r:reused.probes[0].specimen_provenance) if(r.vibration_install_tick) r.xrf_install_tick=r.vibration_install_tick;
+            assert(!vib.load_json(serialize_save_game(reused)) && vib.save_json()==installed);
+            // Melted, refined and fractured lots are refused with a reason.
+            assert(vib.tap_test_blocker("lot-second")=="Melted specimens no longer ring as recovered");
+            assert(vib.tap_test_blocker("unknown-lot")=="Fractured specimens cannot be tap-tested");
+            // An intact receipt: forge a tap on a fresh copy to check the save rules.
+            auto forged=deserialize_save_game(installed);
+            for(auto& r:forged.probes[0].specimen_provenance) if(r.lot_id=="unknown-lot") r.tap_test_tick=forged.simulation_tick;
+            assert(!vib.load_json(serialize_save_game(forged)) && vib.save_json()==installed);
+            auto early=deserialize_save_game(installed);
+            for(auto& r:early.probes[0].specimen_provenance) if(r.vibration_install_tick) r.tap_test_tick=*r.vibration_install_tick-1;
+            assert(!vib.load_json(serialize_save_game(early)) && vib.save_json()==installed);
+            // A real tap on a freshly delivered intact specimen.
+            vib.release_campaign_crusher();
+            vib.detach_tool(arm);  // the earlier conductor route left the tool fitted
+            assert(vib.set_joint_targets(arm,0,0,0) && vib.advance_ticks(10000000));
+            const auto third=vib.arm_points(arm).at(2);
+            assert(vib.add_specimen("third-tap",third.x,third.y,third.z,.05,"lot-tap",.2));
+            assert(vib.grasp_specimen(arm,"third-tap"));
+            auto tap_path=vib.plan_specimen_delivery(arm);
+            assert(tap_path && !tap_path->empty());
+            for (const auto& a:*tap_path) { assert(vib.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees)); assert(vib.advance_ticks(10000000)); }
+            assert(vib.deliver_specimen(arm));
+            const auto blk=vib.tap_test_blocker("lot-tap");
+            if(!blk.empty()) std::printf("tap blocker: %s\n",blk.c_str());
+            assert(blk.empty());
+            const auto e1=vib.stored_energy_j();
+            assert(vib.run_research_question("lot-tap","tap_test").accepted);
+            assert(std::abs(vib.stored_energy_j()-(e1-tap_test_j))<1e-6 && vib.specimen_provenance("lot-tap")->tap_test_tick);
+            assert(!vib.run_research_question("lot-tap","tap_test").accepted);
+            const auto tapped=vib.save_json();
+            assert(vib.load_json(tapped) && vib.save_json()==tapped);
+            // Q follows hidden toughness: a 1000 N source rings clearer than a 350 N one.
+            for (const char* id:{"a","b","c","d","e","f","g","h"}) {
+                const int q=tap_quality_v1(id);
+                const double f=tap_frequency_hz_v1(id);
+                assert(q>=3 && q<=52 && f>=1500 && f<=6000 && q==tap_quality_v1(id));
+                assert(std::abs(q-(5.0+45.0*std::clamp((campaign_fracture_threshold_v1(id)-350.0)/650.0,0.0,1.0)))<=2.5);
+            }
+            std::printf("VIBRATION_NATIVE_PASS\n");
+        }
         // Classifier consumes an independently earned QC-passed part, not raw material.
         SimCore xrf;
         assert(xrf.load_json(link_save));

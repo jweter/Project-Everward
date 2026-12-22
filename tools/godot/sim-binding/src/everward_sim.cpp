@@ -477,6 +477,12 @@ Array EverwardSim::get_research_knowledge() const {
                 d["xrf_channels"]=channels;
             }
             if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
+            if (r->vibration_install_tick) d["vibration_install_tick"]=*r->vibration_install_tick;
+            if (r->tap_test_tick) {
+                d["tap_test_tick"]=*r->tap_test_tick;
+                d["tap_frequency_hz"]=everward::simulation::tap_frequency_hz_v1(r->source_body_id);
+                d["tap_quality"]=everward::simulation::tap_quality_v1(r->source_body_id);
+            }
             if (r->xrf_calibration_tick) {
                 d["xrf_calibration_tick"]=*r->xrf_calibration_tick;
                 d["xrf_reference_kev"]=PackedFloat64Array();
