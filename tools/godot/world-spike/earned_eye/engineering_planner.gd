@@ -51,7 +51,7 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		why = "%s fractured at %.0f N under the tested conditions. %.3f kg of fragments remain; investigate separation before choosing a processing method." % [lot, fracture, fragments]
 		requirements = "Install primitive fragment screen from a QC-passed conductor. Complete original fragment lot, deployed port tool, powered optics and CPU; 50 J for modeled classification. Composition, purity and suitability remain unknown."
 		score = 65
-	elif not known_number(intact) or float(intact) <= 0.0:
+	elif not whole_specimen(record):
 		return {}
 	elif known_number(negative) and float(negative) > 0.0:
 		question_id = "higher_load"
