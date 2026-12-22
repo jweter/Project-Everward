@@ -1,0 +1,55 @@
+extends PanelContainer
+## Draws the purpose guide so the next step reads first. The complete advice
+## stays in `source`, whose text the guide writes; every line of it is shown.
+const Look = preload("res://earned_eye/interface_theme.gd")
+var source: Label
+var button: Button
+var stack: VBoxContainer
+var shown := "-"
+
+func _init() -> void:
+	var style := Look.box(Look.PANEL.lightened(0.03), 14, 8)
+	style.border_color = Look.AMBER
+	style.border_width_left = 3
+	add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	add_child(row)
+	stack = VBoxContainer.new()
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stack.add_theme_constant_override("separation", 1)
+	row.add_child(stack)
+	source = Label.new()
+	source.hide()
+	row.add_child(source)
+	button = Button.new()
+	button.theme_type_variation = "PrimaryButton"
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.custom_minimum_size.x = 112
+	row.add_child(button)
+
+func present() -> void:
+	if source.text == shown:
+		return
+	shown = source.text
+	for child in stack.get_children():
+		stack.remove_child(child)
+		child.queue_free()
+	var lines := Array(shown.split("\n"))
+	# The action leads; purpose and goal follow as supporting text.
+	var rank := func(line: String) -> int:
+		return 0 if line.begins_with("NEXT") else 1 if line.begins_with("BLOCKED") else 2
+	for wanted in 3:
+		for line: String in lines:
+			if rank.call(line) != wanted:
+				continue
+			var label := Label.new()
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label.text = line
+			if wanted == 2 and lines.size() > 1:
+				label.theme_type_variation = "MutedLabel"
+			elif wanted == 1:
+				label.add_theme_color_override("font_color", Look.RED)
+				label.add_theme_font_size_override("font_size", Look.SMALL)
+			stack.add_child(label)

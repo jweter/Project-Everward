@@ -13,7 +13,7 @@ const NEXT := "NEXT STEP"
 const IMPROVE := "IMPROVE"
 const WATCH := "WATCH"
 const RANK := {CRITICAL:400, LIMITING:300, NEXT:200, IMPROVE:100, WATCH:50}
-const COLORS := {CRITICAL:"ff6b5e", LIMITING:"ffbf75", NEXT:"78e8d2", IMPROVE:"8fc7ff", WATCH:"b7c4c4"}
+const COLORS := {CRITICAL:"f07f6e", LIMITING:"e8a95f", NEXT:"e8e4da", IMPROVE:"8fc7d6", WATCH:"9aa6ad"}
 
 ## Costs of things that do not exist yet, so have no native readout. The
 ## mining test compares these with what each build really takes.

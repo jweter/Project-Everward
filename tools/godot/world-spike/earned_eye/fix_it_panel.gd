@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## The Fix_It screen: program version, ranked advice, and what it has seen.
 ## Buttons only navigate or set advice aside; none of them runs a job.
+const Look = preload("res://earned_eye/interface_theme.gd")
 const Program = preload("res://earned_eye/fix_it_program.gd")
 var terminal: Node
 var program: RefCounted=Program.new()
@@ -27,7 +28,7 @@ func text_label(parent: Node) -> Label:
 func mount(t: Node) -> void:
 	terminal=t
 	version_label=text_label(self)
-	version_label.add_theme_color_override("font_color",Color("78e8d2"))
+	version_label.add_theme_color_override("font_color",Look.ICE)
 	var split:=HBoxContainer.new()
 	add_child(split)
 	picker=ItemList.new()
@@ -42,6 +43,7 @@ func mount(t: Node) -> void:
 	var row:=HFlowContainer.new()
 	right.add_child(row)
 	go_button=Button.new()
+	go_button.theme_type_variation="PrimaryButton"
 	go_button.pressed.connect(go)
 	row.add_child(go_button)
 	defer_button=Button.new()
@@ -49,7 +51,7 @@ func mount(t: Node) -> void:
 	row.add_child(defer_button)
 	watch_label=text_label(self)
 	history_label=text_label(self)
-	history_label.add_theme_color_override("font_color",Color("8fa3a3"))
+	history_label.add_theme_color_override("font_color",Look.MUTED)
 
 func clear_session() -> void:
 	program.clear()
@@ -71,7 +73,7 @@ func refresh() -> void:
 		var waiting: bool=not String(item["blocker"]).is_empty()
 		picker.add_item("[%s] %s"%["DEFERRED" if item["deferred"] else item["severity"],item["title"]]+(" (waiting)" if waiting else ""))
 		picker.set_item_tooltip(i,item["title"])
-		picker.set_item_custom_fg_color(i,Color("6f7f7f") if item["deferred"] else Color(Program.COLORS[item["severity"]]))
+		picker.set_item_custom_fg_color(i,Look.MUTED.darkened(0.2) if item["deferred"] else Color(Program.COLORS[item["severity"]]))
 		if item["id"]==inspected:
 			at=i
 	watch_label.text=Program.watch_text(state)

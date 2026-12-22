@@ -247,3 +247,17 @@ The onboard computer has a **Fix_It** tab. It looks at the whole machine (power,
 The program has a version, 0.1 Survive to 0.7 Improve. Each version is earned by something the machine did (restored feed, first test, drill bit, cache, bot, fabricated upgrade) and is worked out from the current state, so old saves get the right version and there is no new save data. From 0.6 it times the bots at work once per simulated second. Charging is named as the miner's limit only after ten watched minutes with at least 30% spent charging, and an outcrop's remaining life is forecast from the measured rate. This log lasts for the session, is cleared when a checkpoint loads, and does not count waits that jump time.
 
 Logic: `fix_it_program.gd`; screen: `fix_it_panel.gd`; pure checks: `fix_it_checks.gd`. `test_outcrop_mining.gd` plays it through the real campaign at eight points. New fabricator recipes get advice from their native cost without a change here; add words in `RECIPES` to explain them better.
+
+## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
+
+Presentation only: no simulation, save, collision or native-coordinate change.
+
+- **Rock:** `rock_material.gd` is one shared shader (two baked seamless maps, world-projected, dust on upward faces). Carving only cuts inward, so a native collision sphere stays the outer envelope.
+- **Arch:** `rock_arch.gd` replaces the eleven plank supports with one broken natural arch behind the specimens. Shelves are rooted in it.
+- **Ground:** `crash_ground.gd` gains swells and craters, two mountain ranges, a fractured spine and blocks wedged under the hull. Terrain stays level at every native body and work route.
+- **Light:** `opening_sky.gd` (sky, sun disc, unnamed stars in the dark), `dust_air.gd` (low dust that shows sun shafts), a warm ground bounce, four shadow splits, `hull_dust.gd`. All of it follows the native light fraction and goes dark with it. Low preset has no light shafts.
+- **Interface:** `interface_theme.gd` is the shared look (amber = act, ice = sensed, red = blocked). The computer has a left navigation rail (`module_tabs`), a guidance card, readouts and grouped Recovery sections (`section()` / `note()` in `recovery_panel.gd`). `camera_hud.gd` lays out the eye's status bar; `status.text` stays the plain-text source.
+- **Window:** `window_fit.gd` maximizes the launched game, scales the interface with the window and toggles full screen with F11. Automated fixtures never attach it.
+- **Photo mode:** P in the eye view (`photo_mode.gd`). Pauses the clock, hides the HUD, orbits and zooms, Enter saves a PNG to `user://photos`. It needs a working eye and changes nothing in the simulation.
+
+Not measured: frame rate on real graphics hardware. Use `--graphics=low` if the default is too slow.
