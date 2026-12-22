@@ -1083,6 +1083,72 @@ int main() {
             assert(!lens.load_json(serialize_save_game(unspent)) && lens.save_json()==lens_save);
             assert(!lens_transmission_pass(TrayStage{0,1,50,0.49}) && !lens_qc_pass(TrayStage{0,1,100,239}));
             std::fprintf(stderr,"LENS_NATIVE_PASS transmission=%.2f resolution_px=%.0f\n",r->lens_stages[0].measurement,r->lens_stages[2].measurement);
+        {
+            // Colour Filter Wheel Mk I from the same blank: before the lens (install refused), then after it.
+            SimCore pre;
+            assert(pre.load_json(cast_save));
+            for (int stage=0;stage<2;++stage) {
+                assert(pre.seat_campaign_crusher("lot-second") && pre.filter_blocker("lot-second",stage).empty());
+                assert(pre.run_research_question("lot-second",filter_question[stage]).accepted);
+                assert(pre.advance_ticks(20000000) && !pre.tray_job());
+            }
+            assert(pre.seat_campaign_crusher("lot-second"));
+            assert(pre.filter_blocker("lot-second",2).starts_with("Install a lens first"));
+            assert(!pre.run_research_question("lot-second","install_filter").accepted);
+            pre.release_campaign_crusher();
+            // Lens after the filter cut still works: the blank keeps 0.31 - 0.005 kg.
+            for (int stage=0;stage<4;++stage) {
+                assert(pre.seat_campaign_crusher("lot-second"));
+                const auto why=pre.lens_blocker("lot-second",stage);
+                if(!why.empty()) std::fprintf(stderr,"lens after filter: %s\n",why.c_str());
+                assert(why.empty());
+                assert(pre.run_research_question("lot-second",lens_question[stage]).accepted);
+                assert(pre.advance_ticks(20000000) && !pre.tray_job());
+                const auto cp=pre.save_json();
+                assert(!cp.empty() && pre.load_json(cp) && pre.save_json()==cp);
+            }
+            SimCore fw;
+            assert(fw.load_json(lens_save) && fw.installed_filters()[2]==nullptr);
+            for (int stage=0;stage<3;++stage) {
+                const double energy=fw.stored_energy_j();
+                assert(fw.seat_campaign_crusher("lot-second"));
+                const auto why=fw.filter_blocker("lot-second",stage);
+                if(!why.empty()) std::fprintf(stderr,"filter: %s\n",why.c_str());
+                assert(why.empty());
+                assert(fw.run_research_question("lot-second",filter_question[stage]).accepted);
+                assert(fw.save_json().empty());
+                assert(fw.advance_ticks(20000000) && !fw.tray_job());
+                const auto rr=fw.specimen_provenance("lot-second");
+                assert(rr->filter_stages.size()==static_cast<std::size_t>(stage+1) && rr->filter_stages.back().energy_j==filter_work_j[stage]);
+                assert(fw.stored_energy_j()<energy);
+                assert(std::abs(fw.inventory_kg(campaign_cast_lot("lot-second"))-optical_cast_remaining_kg(.31,4,stage+1))<1e-12);
+                assert(fw.inventory_kg(campaign_filter_lot("lot-second"))==(stage==1?filter_feed_kg:0.0));
+                const auto cp=fw.save_json();
+                assert(!cp.empty() && fw.load_json(cp) && fw.save_json()==cp);
+            }
+            const auto rr=fw.specimen_provenance("lot-second");
+            assert(filter_band_v1("second-low")==2 && rr->filter_stages[0].measurement==filter_selectivity_v1("second-low"));
+            assert(fw.installed_filters()[2] && fw.installed_filters()[2]->lot_id=="lot-second" && !fw.installed_filters()[0]);
+            assert(!fw.run_research_question("lot-second","install_filter").accepted);
+            const auto fsave=fw.save_json();
+            auto forged=deserialize_save_game(fsave);
+            for (auto& x:forged.probes[0].specimen_provenance) if (!x.filter_stages.empty()) x.filter_stages[0].measurement=0.60;
+            assert(!fw.load_json(serialize_save_game(forged)) && fw.save_json()==fsave);
+            auto orphan=deserialize_save_game(fsave);
+            orphan.probes[0].probe.material_inventory_kg[campaign_filter_lot("lot-second")]=filter_feed_kg;
+            assert(!fw.load_json(serialize_save_game(orphan)) && fw.save_json()==fsave);
+            auto nolens=deserialize_save_game(fsave);
+            for (auto& x:nolens.probes[0].specimen_provenance) if (!x.filter_stages.empty()) x.filter_stages[2].start_tick=x.lens_stages[3].end_tick-1, x.filter_stages[1].end_tick=std::min(x.filter_stages[1].end_tick,x.lens_stages[3].end_tick-1);
+            assert(!fw.load_json(serialize_save_game(nolens)) && fw.save_json()==fsave);
+            auto unspent=deserialize_save_game(fsave);
+            unspent.probes[0].probe.material_inventory_kg[campaign_cast_lot("lot-second")]+=filter_feed_kg;
+            assert(!fw.load_json(serialize_save_game(unspent)) && fw.save_json()==fsave);
+            // In-game sources: survey-specimen-01 red, awakening-specimen-08 blue; neutral glass fails the screen.
+            assert(filter_band_v1("survey-specimen-01")==0 && filter_screen_pass("survey-specimen-01",TrayStage{0,1,40,filter_selectivity_v1("survey-specimen-01")}));
+            assert(filter_band_v1("awakening-specimen-08")==2 && filter_screen_pass("awakening-specimen-08",TrayStage{0,1,40,filter_selectivity_v1("awakening-specimen-08")}));
+            assert(filter_band_v1("awakening-specimen-29")==3 && !filter_screen_pass("awakening-specimen-29",TrayStage{0,1,40,0.60}));
+            std::fprintf(stderr,"FILTER_NATIVE_PASS band=%s selectivity=%.2f\n",filter_band_name[2],rr->filter_stages[0].measurement);
+        }
         }
 
     }

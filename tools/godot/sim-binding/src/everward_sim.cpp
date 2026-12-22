@@ -27,6 +27,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
+    ClassDB::bind_method(D_METHOD("get_colour_filters"),&EverwardSim::get_colour_filters);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
     ClassDB::bind_method(D_METHOD("start_ground_trial","direction"),&EverwardSim::start_ground_trial);
@@ -377,6 +378,22 @@ Dictionary EverwardSim::get_optical_lens() const {
     d["baseline_px"]=everward::simulation::lens_baseline_px;
     d["lot"]=r?String(r->lot_id.c_str()):String();
     d["transmission"]=r?r->lens_stages[0].measurement:0.0;
+    return d;
+}
+// Colour Filter Wheel Mk I: installed bands and their measured selectivity.
+Dictionary EverwardSim::get_colour_filters() const {
+    Dictionary d;
+    Array bands;
+    Dictionary selectivity;
+    const auto filters=core_.installed_filters();
+    for (int b=0;b<everward::simulation::filter_band_count;++b) if (filters[b]) {
+        const String name(everward::simulation::filter_band_name[b]);
+        bands.push_back(name);
+        selectivity[name]=filters[b]->filter_stages[0].measurement;
+    }
+    d["bands"]=bands;
+    d["selectivity"]=selectivity;
+    d["lens_installed"]=core_.installed_lens()!=nullptr;
     return d;
 }
 Dictionary EverwardSim::get_awakening_energy() const {
