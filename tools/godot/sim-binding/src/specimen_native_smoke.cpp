@@ -756,6 +756,8 @@ int main() {
         const double peak=solar.collector_peak();
         assert(std::abs(peak-1.42884)<1e-8);
         assert(!solar.run_research_question("lot-second","install_collector").accepted);
+        // Opening solar array: one of three mounts used; a second lot can add another.
+        assert(solar.installed_collector_count()==1 && solar.collector_peak()==peak);
         auto solar_saved=solar.save_json();
         auto invalid_solar=deserialize_save_game(solar_saved);
         invalid_solar.probes[0].probe.awakening_collector_peak_w+=1;
