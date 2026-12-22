@@ -176,6 +176,13 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(step("Flight propulsion", "—", FUTURE, "Reaction mass, thrust physics and flight hardware are not implemented."))
 	return steps
 
+## Where a dependency step goes when its evidence is missing and no lot offers
+## the experiment. Anything else needs a specimen it can use: Recovery.
+const MISSING_EVIDENCE_TARGETS := {
+	"power_trend": {"module":"Power"},
+	"prototype_battery": {"project":"battery"},
+}
+
 static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	# A step with no implemented instrument stays FUTURE even while it also waits on prerequisites.
 	var graph: Dictionary = Dependencies.catalog(s)
@@ -196,7 +203,17 @@ static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dict
 			state = FUTURE
 		if not action.is_empty() and state in [READY, BLOCKED]:
 			extra = {"lot":action["lot"],"question_id":action["question_id"]}
+		elif String(row["state"]) == "MISSING EVIDENCE" and state == TODO:
+			# Prerequisites met, but no current lot offers the experiment
+			# (nothing collected, or the candidate was partly used): say where to go.
+			var target: Dictionary = MISSING_EVIDENCE_TARGETS.get(String(row["id"]), {"module":"Recovery"})
+			state = READY
+			extra = target
 		var where := "Research" if not extra.is_empty() else ("—" if state == FUTURE else "Research")
+		if extra.has("module"):
+			where = String(extra["module"])
+		elif extra.has("project"):
+			where = "Engineering"
 		steps.append(step(String(row["title"]), where, state, "" if state == DONE else String(row["reason"]), extra))
 	return steps
 
@@ -334,6 +351,8 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 			continue
 		var at := Planner.route_position(r, Planner.COMPONENT_PATH)
 		if at.is_empty():
+			continue
+		if Planner.permanent_recipe_failure(String(at["question"].get("explanation",""))):
 			continue
 		var index: int = at["index"]
 		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):

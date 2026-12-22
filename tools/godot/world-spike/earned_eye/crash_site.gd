@@ -101,7 +101,8 @@ var cache_visual: Node3D
 var cache_fill: MeshInstance3D
 var outcrop_visual: MeshInstance3D
 var shelves: Dictionary={}
-var buttresses: Dictionary={}
+## The natural arch every shelf grows out of.
+var arch: MeshInstance3D
 var floor_surface_y: float=-3.75
 
 static func point(p: Array) -> Vector3:
@@ -128,58 +129,20 @@ static func seed_outcrop(sim: Object) -> bool:
 	var p: Array=OUTCROP["native"]
 	return sim.add_opening_outcrop(OUTCROP["id"],p[0],p[1],p[2],OUTCROP["radius"],OUTCROP["remaining_kg"])
 
-# Broad albedo variation survives the damaged 160x90 sensor; no displacement
-# or collision changes. Procedural color is artistic, not scientific evidence.
-func material(color: Color) -> ShaderMaterial:
-	var shader:=Shader.new()
-	shader.code="""
-shader_type spatial;
-uniform vec4 base_color : source_color = vec4(0.31,0.29,0.26,1.0);
-varying vec3 world_point;
-float hash3(vec3 p) {
-	return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
-}
-float noise3(vec3 p) {
-	vec3 i=floor(p);
-	vec3 f=fract(p);
-	f=f*f*(3.0-2.0*f);
-	float a=mix(hash3(i),hash3(i+vec3(1,0,0)),f.x);
-	float b=mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x);
-	float c=mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x);
-	float d=mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x);
-	return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
-}
-varying vec3 world_normal;
-void vertex() {
-	world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
-	world_normal=normalize((MODEL_MATRIX*vec4(NORMAL,0.0)).xyz);
-}
-// Layered rock relief: broad lumps, layered strata and fine grit.
-float relief(vec3 p) {
-	return 0.55*noise3(p*1.3)+0.30*noise3(p*vec3(2.2,7.5,2.2))+0.15*noise3(p*11.0);
-}
-void fragment() {
-	float coarse=noise3(world_point*0.65);
-	float strata=noise3(world_point*vec3(1.8,6.0,1.8));
-	float grain=noise3(world_point*9.0);
-	// Surface-detail normals from the relief gradient (presentation only;
-	// collision and contact geometry are unchanged).
-	float e=0.03;
-	float h=relief(world_point);
-	vec3 grad=vec3(relief(world_point+vec3(e,0,0))-h,relief(world_point+vec3(0,e,0))-h,relief(world_point+vec3(0,0,e))-h)/e;
-	vec3 n=normalize(world_normal-0.22*(grad-dot(grad,world_normal)*world_normal));
-	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
-	// Recesses read darker and rougher; exposed faces slightly brighter.
-	float cavity=smoothstep(0.25,0.75,h);
-	ALBEDO=base_color.rgb*(0.48+0.80*coarse+0.30*strata+0.13*grain)*mix(0.86,1.06,cavity);
-	ROUGHNESS=mix(1.0,0.82,cavity*grain);
-	AO=mix(0.75,1.0,cavity);
-	AO_LIGHT_AFFECT=0.35;
-}
-"""
-	var m:=ShaderMaterial.new()
-	m.shader=shader
-	m.set_shader_parameter("base_color",color)
+# One shared rock surface (rock_material.gd). Procedural colour is artistic,
+# not scientific evidence, and never changes collision.
+const RockMaterial=preload("res://earned_eye/rock_material.gd")
+const RockArch=preload("res://earned_eye/rock_arch.gd")
+func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
+	return RockMaterial.make(color,dust,carve,carve_scale)
+
+# Worker machines are made, not mined: plain machined or painted metal, so
+# they read apart from the rock they stand on.
+static func machined(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=color
+	m.metallic=metallic
+	m.roughness=roughness
 	return m
 
 func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
@@ -241,9 +204,8 @@ func fractured_mesh(label: String, center: Vector3, dimensions: Vector3, mat: Ma
 	return node
 
 func build(sources: Array) -> void:
-	var ground:=material(Color(0.31,0.29,0.26))
-	var shelf_mat:=material(Color(0.26,0.25,0.23))
-	var rock_mat:=material(Color(0.37,0.34,0.30))
+	var ground:=material(Color(0.24,0.215,0.19),1.0)
+	var shelf_mat:=material(Color(0.38,0.33,0.285),0.35)
 	# Keep the visual basin below the lowest authored specimen, rather than
 	# intersecting the original native coordinate volume.
 	for source in sources:
@@ -256,12 +218,11 @@ func build(sources: Array) -> void:
 		var center:=point(source["position"])
 		var shelf:=fractured_mesh("Shelf_"+source["id"],center+Vector3(-0.15,-RADIUS-0.03,0),Vector3(0.34,0.06,0.08),shelf_mat)
 		shelves[source["id"]]=shelf
-		# Grounded rock mass behind each shelf, outside the specimen volume.
-		# Never shift the native specimen to make the artwork fit.
-		var top: float=center.y-RADIUS-0.05
-		var height: float=top-floor_surface_y
-		var buttress:=fractured_mesh("Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
-		buttresses[source["id"]]=buttress
+	# One grounded rock mass behind every shelf, outside the specimen volume.
+	# Never shift the native specimen to make the artwork fit.
+	arch=RockArch.new()
+	add_child(arch)
+	arch.build(floor_surface_y,material(Color(0.40,0.345,0.295),0.75))
 
 	# The outcrop is visible native collision geometry, like the rocks: a
 	# partly buried bedrock knob whose sphere is the authoritative envelope.
@@ -273,7 +234,7 @@ func build(sources: Array) -> void:
 	knob.radial_segments=24
 	knob.rings=12
 	outcrop_visual.mesh=knob
-	outcrop_visual.material_override=material(Color(0.42,0.36,0.29))
+	outcrop_visual.material_override=material(Color(0.40,0.30,0.20),0.25,0.05,5.0)
 	add_child(outcrop_visual)
 	outcrop_visual.position=point(OUTCROP["native"])
 	outcrop_visual.hide()
@@ -291,7 +252,7 @@ func build(sources: Array) -> void:
 	knob_b.radial_segments=24
 	knob_b.rings=12
 	outcrop_b_visual.mesh=knob_b
-	outcrop_b_visual.material_override=material(Color(0.30,0.32,0.35))
+	outcrop_b_visual.material_override=material(Color(0.25,0.28,0.33),0.25,0.06,5.0)
 	add_child(outcrop_b_visual)
 	outcrop_b_visual.position=point(SCOUT["site"]["native"])
 	outcrop_b_visual.hide()
@@ -315,10 +276,11 @@ func build(sources: Array) -> void:
 		var shape:=SphereMesh.new()
 		shape.radius=rock["radius"]
 		shape.height=2.0*rock["radius"]
-		shape.radial_segments=32
-		shape.rings=16
+		shape.radial_segments=40
+		shape.rings=20
 		node.mesh=shape
-		node.material_override=rock_mat
+		# Weathered inward from the authoritative sphere, never past it.
+		node.material_override=material(Color(0.38,0.335,0.295),0.7,float(rock["radius"])*0.30,1.3/float(rock["radius"]))
 		add_child(node)
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node
@@ -412,8 +374,8 @@ func build_station_visual() -> void:
 	var top: float=c.y+0.5*float(STATION["radius"])
 	var base_y: float=floor_surface_y
 	var wall:=material(Color(0.45,0.40,0.34))
-	var metal:=material(Color(0.62,0.64,0.66))
-	var dark:=material(Color(0.16,0.17,0.18))
+	var metal:=machined(Color(0.62,0.64,0.66),0.85,0.42)
+	var dark:=machined(Color(0.16,0.17,0.18),0.35,0.7)
 	var plinth:=MeshInstance3D.new()
 	plinth.name="StationPlinth"
 	var box:=BoxMesh.new()
@@ -503,8 +465,8 @@ func build_fab_visual() -> void:
 	var top: float=c.y+0.5*float(FAB["radius"])
 	var base_y: float=floor_surface_y
 	var stone:=material(Color(0.33,0.33,0.36))
-	var metal:=material(Color(0.58,0.60,0.63))
-	var dark:=material(Color(0.14,0.15,0.16))
+	var metal:=machined(Color(0.58,0.60,0.63),0.85,0.42)
+	var dark:=machined(Color(0.14,0.15,0.16),0.35,0.7)
 	box_mesh(fab_visual,"FabBase",Vector3(c.x,base_y+0.5*maxf(top-base_y,0.08),c.z),Vector3(0.40,maxf(top-base_y,0.08),0.34),stone)
 	box_mesh(fab_visual,"FabAnvil",Vector3(c.x,top+0.02,c.z),Vector3(0.20,0.04,0.16),dark)
 	for side in [-1.0,1.0]:
@@ -599,9 +561,9 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	var root:=Node3D.new()
 	root.name=label
 	add_child(root)
-	var hull:=material(hull_color)
-	var track:=material(Color(0.14,0.14,0.15))
-	var metal:=material(Color(0.66,0.68,0.70))
+	var hull:=machined(hull_color,0.25,0.55)
+	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
+	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="BotChassis"
 	var box:=BoxMesh.new()
@@ -721,9 +683,9 @@ func build_scout_visual() -> void:
 	scout_visual=Node3D.new()
 	scout_visual.name="CrashScout01"
 	add_child(scout_visual)
-	var hull:=material(Color(0.70,0.64,0.42))
-	var track:=material(Color(0.14,0.14,0.15))
-	var metal:=material(Color(0.66,0.68,0.70))
+	var hull:=machined(Color(0.70,0.64,0.42),0.25,0.55)
+	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
+	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="ScoutChassis"
 	var box:=BoxMesh.new()

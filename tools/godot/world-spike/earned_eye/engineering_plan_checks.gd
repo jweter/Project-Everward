@@ -26,6 +26,9 @@ const MODULES := ["Power","Recovery","Research","Engineering"]
 ## headless campaign playtest at every experiment). Returns readable problems;
 ## empty means every plan is well formed, its next step exists in Research or
 ## a real module, and it is not a dead end.
+static func unfinished_steps(plan: Dictionary) -> Array:
+	return plan["steps"].filter(func(row): return row["state"] not in [Plan.DONE, Plan.SKIPPED, Plan.FUTURE])
+
 static func audit(s: Dictionary) -> Array[String]:
 	var problems: Array[String] = []
 	for e in Planner.recommend(s):
@@ -59,6 +62,12 @@ static func audit(s: Dictionary) -> Array[String]:
 				problems.append("%s: next step opens missing project %s" % [id, nxt["project"]])
 		elif not nxt.is_empty():
 			problems.append("%s: next step \"%s\" has nowhere to go" % [id, nxt.get("title","")])
+		# An unfinished plan always says what to do next, unless everything left
+		# is explicitly future (no recipe or instrument in this build yet).
+		if nxt.is_empty():
+			var open: Array = unfinished_steps(plan)
+			if not open.is_empty():
+				problems.append("%s: unfinished, but no step is actionable (first open step: %s, %s)" % [id, open[0]["title"], open[0]["state"]])
 		# Finished hardware never leaves an outstanding route step behind.
 		if e["state"] in ["PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED"]:
 			for row in plan["steps"]:
@@ -83,6 +92,10 @@ static func specimen_target_regressions() -> Array[Dictionary]:
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = specimen_target_regressions()
+	results.append({"name":"audit identifies unfinished implemented work","ok":unfinished_steps({"steps":[{"state":Plan.DONE},{"state":Plan.TODO}]}).size() == 1})
+	results.append({"name":"audit permits future-only work","ok":unfinished_steps({"steps":[{"state":Plan.DONE},{"state":Plan.FUTURE}]}).is_empty()})
+	results.append({"name":"audit permits completed and skipped work","ok":unfinished_steps({"steps":[{"state":Plan.DONE},{"state":Plan.SKIPPED}]}).is_empty()})
+	results.append({"name":"future work cannot hide an unfinished implemented step","ok":unfinished_steps({"steps":[{"state":Plan.TODO},{"state":Plan.FUTURE}]}).size() == 1})
 	# Every recommended project, blind opening through refined stock, gets a plan
 	# with at most one primary NEXT step and never an empty list.
 	var lot := GoalChecks.refined("lot-04")
@@ -251,6 +264,19 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
+	var usable := GoalChecks.refined("usable")
+	for reason in ["Shortfall: 0.4 g", "Feed exceeds fixture capacity", "Target fraction below requirement"]:
+		var rejected := GoalChecks.refined("rejected")
+		rejected["questions"][-1] = GoalChecks.question("qualify_electrical","blocked",reason)
+		results.append({"name":"component skips " + reason,"ok":Plan.component_target({"campaign_research":[rejected,usable]},"conductor").get("lot") == "usable" and Plan.component_target({"campaign_research":[rejected]},"conductor").is_empty()})
+	var partial := {"lot":"partial","provenance":"physical intake receipt","intact_mass_kg":0.02,"collected_mass_kg":0.04,"optical_observation":true,"resistance_ohm":1.0,"temperature_rise_k":2.0}
+	results.append({"name":"partially consumed cell feed is not recommended for crushing","ok":Planner.research_project(partial,[GoalChecks.question("crush","blocked","Intact raw feedstock required")]).is_empty()})
+	# EP-05: a dependency plan whose evidence is missing and that no current
+	# lot can supply points somewhere (Recovery here) instead of stopping.
+	var bare := cut_s.duplicate(true)
+	bare["campaign_research"] = []
+	var sensor := Plan.for_item(item(Planner.recommend(bare), "acoustics"), bare)
+	results.append({"name":"vibration sensor plan with no specimen points to Recovery","ok":sensor["next"].get("module") == "Recovery" and audit(bare).is_empty()})
 	# EP-04: an installed fragment screen with no fractured lot sends the
 	# player to fracture a whole specimen, or to Recovery when none is left.
 	var screen := {"state":"PROTOTYPE INSTALLED"}

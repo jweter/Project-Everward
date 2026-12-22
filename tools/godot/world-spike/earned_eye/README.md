@@ -241,6 +241,20 @@ Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_buil
 - `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
 - `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).
 
+## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
+
+Presentation only: no simulation, save, collision or native-coordinate change.
+
+- **Rock:** `rock_material.gd` is one shared shader (two baked seamless maps, world-projected, dust on upward faces). Carving only cuts inward, so a native collision sphere stays the outer envelope.
+- **Arch:** `rock_arch.gd` replaces the eleven plank supports with one broken natural arch behind the specimens. Shelves are rooted in it.
+- **Ground:** `crash_ground.gd` gains swells and craters, two mountain ranges, a fractured spine and blocks wedged under the hull. Terrain stays level at every native body and work route.
+- **Light:** `opening_sky.gd` (sky, sun disc, unnamed stars in the dark), `dust_air.gd` (low dust that shows sun shafts), a warm ground bounce, four shadow splits, `hull_dust.gd`. All of it follows the native light fraction and goes dark with it. Low preset has no light shafts.
+- **Interface:** `interface_theme.gd` is the shared look (amber = act, ice = sensed, red = blocked). The computer has a left navigation rail (`module_tabs`), a guidance card, readouts and grouped Recovery sections (`section()` / `note()` in `recovery_panel.gd`). `camera_hud.gd` lays out the eye's status bar; `status.text` stays the plain-text source.
+- **Window:** `window_fit.gd` maximizes the launched game, scales the interface with the window and toggles full screen with F11. Automated fixtures never attach it.
+- **Photo mode:** P in the eye view (`photo_mode.gd`). Pauses the clock, hides the HUD, orbits and zooms, Enter saves a PNG to `user://photos`. It needs a working eye and changes nothing in the simulation.
+
+Not measured: frame rate on real graphics hardware. Use `--graphics=low` if the default is too slow.
+
 ## Mine slice 9: bank test portions without fetching them (Dec 22)
 
 The station's **Bank portion when ready** option (on by default) sends the arm to the bench as soon as a test portion is ready. The arm then picks the portion up and banks it through the intake. This is the same physical route and native receipt as **Acquire**, so the bench is clear again for the next portion. Turn the option off to leave portions on the bench.

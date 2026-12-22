@@ -149,6 +149,48 @@ static func verify_ground() -> Array[Dictionary]:
 	for rock in hg.rock_bodies:
 		targets.append((rock["center"] as Vector3) + Vector3.UP*float(rock["radius"])*0.8)
 	var sight := verts.size() > 0
+	# Pass 3: the arch, terrain and hull cradle must keep the same lines open.
+	var added: Array = [medium[0].arch, hg.terrain]
+	added.append_array(hg.find_children("HullCradle*", "MeshInstance3D", true, false))
+	var open_view := added.size() > 2
+	var work: Array[Vector3] = targets.slice(0, targets.size() - hg.rock_bodies.size())
+	for node: MeshInstance3D in added:
+		var faces := node.mesh.get_faces()
+		for t in work:
+			for i in range(0, faces.size(), 3):
+				var hit: Variant = Geometry3D.segment_intersects_triangle(eye, t, node.transform*faces[i], node.transform*faces[i + 1], node.transform*faces[i + 2])
+				# Floor targets touch the ground they stand on.
+				if hit != null and (hit as Vector3).distance_to(t) > 0.35:
+					open_view = false
+					print("PASS3_BLOCKS ", node.name, " ", t, " at ", hit)
+					break
+	# A native rock may be partly behind the arch, never wholly: its top or one
+	# of its flanks stays in view, so no collision body is a surprise.
+	for rock in hg.rock_bodies:
+		var c: Vector3 = rock["center"]
+		var side := (c - eye).cross(Vector3.UP).normalized()
+		var seen := false
+		for offset in [Vector3.UP, side, -side]:
+			var t: Vector3 = c + offset*float(rock["radius"])*0.8
+			var hidden := false
+			for node: MeshInstance3D in [medium[0].arch, hg.spine]:
+				var faces := node.mesh.get_faces()
+				for i in range(0, faces.size(), 3):
+					hidden = hidden or Geometry3D.segment_intersects_triangle(eye, t, faces[i], faces[i + 1], faces[i + 2]) != null
+			seen = seen or not hidden
+		if not seen:
+			open_view = false
+			print("PASS3_HIDES_ROCK ", c)
+	results.append({"name":"arch, terrain and hull cradle never block the first eye's work targets","ok":open_view})
+	var level := true
+	for body in bodies:
+		var c: Vector3 = body["center"]
+		level = level and absf(hg.ground_y(c.x, c.z) - hg.floor_y) < 0.001
+	results.append({"name":"terrain stays level at every native body","ok":level})
+	var cradle_ok := true
+	for node: MeshInstance3D in hg.find_children("HullCradle*", "MeshInstance3D", true, false):
+		cradle_ok = cradle_ok and (node.transform*node.mesh.get_aabb()).end.y < CrashGround.HULL_UNDERSIDE
+	results.append({"name":"hull cradle stays below the hull so it never blocks a drive","ok":cradle_ok})
 	for t in targets:
 		for i in range(0, verts.size(), 3):
 			if Geometry3D.segment_intersects_triangle(eye, t, verts[i], verts[i + 1], verts[i + 2]) != null:
