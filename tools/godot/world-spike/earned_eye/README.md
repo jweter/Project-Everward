@@ -280,3 +280,15 @@ Native: the recipe's `proof` field (`"hard"` or `"insulator"`), `rock_proven_ins
 **Tests.**
 - `test_outcrop_mining.gd` adds `lead_checks` (266 checks). It checks the blocked recipe, then auto-banks a C portion, crushes it and measures its resistance. It then fabricates the lead and checks the C rock used, the 80 W charge, the drawn lead, a checkpoint round trip, and the refusal of a forged lead.
 - `specimen_native_smoke.cpp` adds `insulated_lead=pass`.
+
+## Mine slice 12: a second mining bot (Dec 22)
+
+Once outcrop C is found and the first mining bot exists, Recovery offers **Build second mining bot**. It costs the same as the first: 4.0 kg of cache rock, the probe's fitted drill bit (so grind a second bit from another hard lot), 6000 J and 120 s. `BOT2` `crash-bot-02` has its own dock (3.55, -1.45), a cache stop on the north-east side of the cache (3.113, -1.813) and a stop on the north side of C (6.3, -1.50). Its route crosses no other bot's dock or stops. It starts at C, so the two bots can drill at once (C from both sides, or the first bot at A or B). Both charge from the probe, which never drops below 20 kJ. The darker hull tells the two apart.
+
+Native: `start_bot_build` now picks the outcrop whose stop is beside the new bot (gap at most 0.10 m), instead of the first outcrop. At most `kWorkerBotMaxMiners` = 2 miners. With two parked miners, hard-facing goes to the one whose bit isn't faced yet.
+
+Save data: `worker_bots` may hold two miners and one surveyor, each miner with its own bit lot. The checkpoint contract requires the second miner to come with the first, the station, the cache and outcrop C.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `bot2_checks` (287 checks). It grinds the second bit, refills the cache with the first bot, then builds and draws the second bot. It checks a checkpoint, has both bots drilling C at once without overlapping, round-trips the checkpoint, and refuses a forged second bot that uses the first bot's bit.
+- `specimen_native_smoke.cpp` adds `second_miner=pass`.

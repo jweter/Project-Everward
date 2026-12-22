@@ -1977,6 +1977,53 @@ int main() {
             for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
         }
         std::printf("INSULATED_LEAD_NATIVE_PASS c_ohm=%.0f charge_w=%.0f\n",*cel.observation->measured_resistance_ohm,site.bot_charge_w());
+        // Mine slice 12: a second mining bot, built at the station with its
+        // own dock and stops (crash_site.gd BOT2), starts at outcrop C.
+        {
+            const Vector3d dock2{3.55,-1.45,-3.65}, cache2{3.113,-1.813,-3.65}, cstop2{6.3,-1.50,-3.65};
+            follow(65,30,60);
+            recharge(SimCore::kBotBuildJ+12000.0);
+            assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2)=="Fit a drill bit to the probe first; the bot takes it");
+            // C's banked lot is hard and intact: grind it into the second bit.
+            assert(site.drill_bit_blocker(clot).empty());
+            assert(site.start_drill_bit(clot) && site.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks));
+            assert(site.fitted_drill_bit()==clot);
+            assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,{6.3,-1.2,-3.65})=="Outcrop stop is not at the outcrop");
+            {
+                const auto blk=site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2);
+                if (!blk.empty()) { std::fprintf(stderr,"BOT2 BLOCKER %s\n",blk.c_str()); std::abort(); }
+            }
+            assert(site.start_bot_build(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2) && site.advance_ticks(SimCore::kBotBuildTicks+SimCore::kFixedStepTicks));
+            const auto b2=site.bot_info("crash-bot-02");
+            assert(b2.exists && b2.bot.kind=="miner" && b2.bot.outcrop_id==cid && b2.bot.drill_bit_lot==clot && site.fitted_drill_bit().empty());
+            assert(site.bot_build_blocker(0,"crash-bot-03","crash-station-a",{3.9,-1.6,-3.65},cache2,cstop2)=="Two mining bots at the crash site for now");
+            const auto two=site.save_json();
+            SimCore check2;
+            assert(!two.empty() && check2.load_json(two) && check2.save_json()==two);
+            // Both miners work C at once from their own stops.
+            const double c0=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+            const double x0=site.outcrop_info(cid).extracted_kg;
+            // Make room in the cache first: it may be nearly full.
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-01",true) && site.set_bot_working("crash-bot-02",true));
+            bool both=false;
+            for (int guard=0; site.outcrop_info(cid).extracted_kg<x0+2.0-1e-9; ++guard) {
+                if (guard>6000) { std::fprintf(stderr,"TWO MINERS stuck: %s / %s\n",site.bot_info("crash-bot-01").bot.status.c_str(),site.bot_info("crash-bot-02").bot.status.c_str()); std::abort(); }
+                assert(site.advance_ticks(5*everward::simulation::SimulationClock::TicksPerSecond));
+                both=both || (site.bot_info("crash-bot-01").bot.state=="drilling" && site.bot_info("crash-bot-02").bot.state=="drilling");
+            }
+            if (!both) { std::fprintf(stderr,"TWO never drilled together\n"); std::abort(); }
+            (void)c0;
+            assert(site.set_bot_working("crash-bot-01",false) && site.set_bot_working("crash-bot-02",false));
+            for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked" || site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
+            const auto parked=site.save_json();
+            assert(!parked.empty() && check2.load_json(parked) && check2.save_json()==parked);
+            // Forged: two miners on one bit are refused.
+            auto f2=deserialize_save_game(parked);
+            for (auto& b:f2.probes[0].worker_bots) if (b.body_id=="crash-bot-02") b.drill_bit_lot=site.bot_info("crash-bot-01").bot.drill_bit_lot;
+            assert(!check2.load_json(serialize_save_game(f2)));
+            std::printf("SECOND_MINER_NATIVE_PASS c_extracted=%.2f\n",site.outcrop_info(cid).extracted_kg);
+        }
         const auto c_found=site.save_json();
         SimCore fourteenth;
         assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
@@ -1988,5 +2035,5 @@ int main() {
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass");
 }

@@ -142,6 +142,7 @@ inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found out
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
 inline constexpr double kWorkerBotRadiusM = 0.12;
+inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
     return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock" ||
            s == "surveying";
@@ -1641,9 +1642,12 @@ namespace detail {
             for (const auto& body : data.static_bodies)
                 has_body = has_body || (body.body_id == b.body_id && body.sample_mass_kg == 0.0 &&
                                         body.radius_m == kWorkerBotRadiusM && body.material_id == "bot:" + b.body_id);
-            for (const auto& earlier : data.worker_bots)
-                if (earlier.body_id == b.body_id || earlier.kind == b.kind ||
-                    (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            int same_kind = 0;
+            for (const auto& earlier : data.worker_bots) {
+                if (earlier.kind == b.kind) ++same_kind;
+                if (earlier.body_id == b.body_id || (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            }
+            if (same_kind >= (surveyor ? 1 : kWorkerBotMaxMiners)) has_body = false;
             for (const auto& st : data.opening_structures) if (st.body_id == b.body_id) has_body = false;
             const bool has_cache = std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
                 [&](const auto& st){ return st.kind == "cache" && st.body_id == b.cache_id && st.built_tick <= b.built_tick; });

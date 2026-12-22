@@ -612,6 +612,15 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT["id"]].get("radius_m"),float(CrashSite.BOT["radius"])):
 			return false
 		expected_bodies[CrashSite.BOT["id"]]=true
+	# Mine slice 12: the second miner needs the first, the station and outcrop C.
+	var bot2: Dictionary=probe.get_bot(CrashSite.BOT2["id"]) if probe.has_method("get_bot") else {}
+	if bot2.is_empty():
+		if bodies.has(CrashSite.BOT2["id"]):
+			return false
+	else:
+		if bot.is_empty() or outcrop_c.is_empty() or station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT2["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT2["id"]].get("radius_m"),float(CrashSite.BOT2["radius"])):
+			return false
+		expected_bodies[CrashSite.BOT2["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false

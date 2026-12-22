@@ -1591,13 +1591,14 @@ public:
                                                 const Vector3d& dock, const Vector3d& cache_point, const Vector3d& outcrop_point) const {
         if (id.empty() || id.find(':') != std::string::npos) return "Invalid bot id";
         if (bots_.contains(id) || find_body(id)) return "Mining bot already built";
-        for (const auto& [bid, other] : bots_) if (other.kind == "miner") return "One mining bot at the crash site for now";
+        int miners = 0;
+        for (const auto& [bid, other] : bots_) if (other.kind == "miner") ++miners;
+        if (miners >= kWorkerBotMaxMiners) return "Two mining bots at the crash site for now";
         const auto sbody = find_body(station);
         if (!stations_.contains(station) || !sbody) return "Build the research station first";
         if (caches_.empty()) return "Build the storage cache first";
-        std::string outcrop;
-        for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) { outcrop = did; break; }
-        if (outcrop.empty()) return "No registered outcrop";
+        const std::string outcrop = miner_outcrop_at(outcrop_point);
+        if (outcrop.empty()) return any_outcrop() ? "Outcrop stop is not at the outcrop" : "No registered outcrop";
         if (fitted_drill_bit().empty()) return "Fit a drill bit to the probe first; the bot takes it";
         if (cache_rock_kg() + 1e-9 < kBotBuildKg) return "4 kg of rock in the cache required";
         if (auto r = bot_point_blocker(id, dock); !r.empty()) return "Dock: " + r;
@@ -1606,14 +1607,28 @@ public:
         if (auto r = bot_route_blocker(id, dock, cache_point); !r.empty()) return "Dock to cache: " + r;
         if (auto r = bot_route_blocker(id, cache_point, outcrop_point); !r.empty()) return "Cache to outcrop: " + r;
         const auto cbody = find_body(caches_.begin()->first);
-        const auto obody = find_body(outcrop);
         const auto gap = [&](const Vector3d& p, const StaticSphereBody& b) {
             const auto d = contact_subtract(p, b.center_m);
             return std::sqrt(contact_dot(d, d)) - b.radius_m - kBotRadiusM;
         };
         if (!cbody || gap(cache_point, *cbody) > 0.10) return "Cache stop is not beside the cache";
-        if (!obody || gap(outcrop_point, *obody) > 0.10) return "Outcrop stop is not at the outcrop";
         return tool_job_blocker(arm, sbody->center_m, sbody->radius_m, kBotBuildJ, "research station");
+    }
+    [[nodiscard]] bool any_outcrop() const {
+        for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) return true;
+        return false;
+    }
+    // Mine slice 12: a new miner works the registered outcrop its stop is
+    // beside (gap at most 0.10 m), so the second bot can start at C.
+    [[nodiscard]] std::string miner_outcrop_at(const Vector3d& stop) const {
+        for (const auto& [did, d] : deposits_) {
+            if (!is_outcrop_material(d.deposit.material_id)) continue;
+            const auto body = find_body(did);
+            if (!body) continue;
+            const auto delta = contact_subtract(stop, body->center_m);
+            if (std::sqrt(contact_dot(delta, delta)) - body->radius_m - kBotRadiusM <= 0.10) return did;
+        }
+        return {};
     }
     bool start_bot_build(int arm, const std::string& id, const std::string& station,
                          const Vector3d& dock, const Vector3d& cache_point, const Vector3d& outcrop_point) {
@@ -1809,9 +1824,14 @@ public:
     [[nodiscard]] std::string facing_target_bit() const {
         const auto bit = fitted_drill_bit();
         if (!bit.empty()) return bit;
+        // Mine slice 12: with two parked miners, face the one not done yet.
+        std::string done;
         for (const auto& [id, b] : bots_)
-            if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) return b.drill_bit_lot;
-        return {};
+            if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) {
+                if (!hard_faced(b.drill_bit_lot)) return b.drill_bit_lot;
+                if (done.empty()) done = b.drill_bit_lot;
+            }
+        return done;
     }
     [[nodiscard]] bool has_upgrade(const std::string& id) const { return upgrades_.contains(id); }
     [[nodiscard]] const std::set<std::string>& upgrades() const { return upgrades_; }
@@ -2309,8 +2329,7 @@ private:
         }
         if (c.kind == OutcropJobKind::BotBuild) {
             const auto bit = fitted_drill_bit();
-            std::string outcrop;
-            for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) { outcrop = did; break; }
+            const std::string outcrop = pending_bot_ ? miner_outcrop_at(pending_bot_->outcrop_point_m) : std::string{};
             if (!pending_bot_ || bit.empty() || outcrop.empty() || caches_.empty() || cache_rock_kg() + 1e-9 < kBotBuildKg ||
                 !bot_point_blocker(c.detail, pending_bot_->dock_m).empty()) {
                 last_outcrop_result_ = "Bot assembly interrupted: the bit, cache rock or dock is no longer available.";

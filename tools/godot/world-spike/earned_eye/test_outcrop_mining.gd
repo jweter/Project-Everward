@@ -166,6 +166,7 @@ func run() -> void:
 	fab_checks(eye)
 	outcrop_c_checks(eye)
 	lead_checks(eye)
+	bot2_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -852,3 +853,78 @@ func lead_checks(eye: Node) -> void:
 			r["electrical_resistance_ohm"] = 100.0
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "a lead without insulating proof is rejected")
+
+# Mine slice 12: a second mining bot with its own dock works outcrop C while
+# the first keeps working.
+func bot2_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var bot_id: String = CrashSite.BOT["id"]
+	var bot2_id: String = CrashSite.BOT2["id"]
+	var c_id: String = CrashSite.SCOUT["next_site"]["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	check(eye.route_optical_power(true), "optics on for the second bot")
+	recharge(eye, 20000.0)
+	panel.refresh()
+	check(panel.bot2_build_button.visible and panel.bot2_build_button.disabled and panel.bot2_build_button.tooltip_text.contains("second drill bit"), "the second bot waits for a bit: " + panel.bot2_build_button.tooltip_text)
+	check(not eye.crash_site.bot2_visual.visible, "no second bot drawn yet")
+	# Grind the hard C lot into a second bit.
+	var cand: Dictionary = panel.drill_bit_candidate()
+	check(not String(cand.get("lot", "")).is_empty() and not panel.bit_button.disabled, "Recovery offers a hard lot for the second bit: %s" % str(cand))
+	panel.bit_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty() and not String(sim.get_fitted_drill_bit()).is_empty(), 60.0), "second bit ground")
+	var bit2: String = sim.get_fitted_drill_bit()
+	# The first bot hauls enough rock for the second one's chassis.
+	if float(sim.get_cache(cache_id)["stored_kg"]) < 5.0:
+		recharge(eye, 60000.0)
+		sim.set_bot_working(bot_id, true)
+		eye.route_optical_power(false)
+		check(run_until(eye, func(): return float(sim.get_cache(cache_id)["stored_kg"]) >= 5.0, 6000.0), "the first bot refills the cache: %.2f kg" % float(sim.get_cache(cache_id)["stored_kg"]))
+		sim.set_bot_working(bot_id, false)
+		check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 600.0), "first bot parks")
+		eye.route_optical_power(true)
+	recharge(eye, 30000.0)
+	panel.refresh()
+	check(not panel.bot2_build_button.disabled, "second bot build offered: " + panel.station_request_blocker("bot2"))
+	var cache_before: float = float(sim.get_cache(cache_id)["stored_kg"])
+	panel.bot2_build_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "bot", 120.0), "arm assembles the second bot: " + panel.message)
+	check(run_until(eye, func(): return not sim.get_bot(bot2_id).is_empty() and panel.state != "cutting", 200.0), "second bot assembled: " + panel.message)
+	var b2: Dictionary = sim.get_bot(bot2_id)
+	check(b2["outcrop_id"] == c_id and b2["drill_bit_lot"] == bit2 and sim.get_fitted_drill_bit() == "", "it works C with the new bit")
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_before - 4.0), "it used 4.0 kg of cache rock")
+	eye.step(0.2)
+	check(eye.crash_site.bot2_visual.visible and eye.crash_site.bot_visual.visible, "both bots are drawn")
+	panel.refresh()
+	check(not panel.bot2_build_button.visible and panel.bot2_work_button.visible and panel.bot2_status.text.contains("SECOND MINING BOT (outcrop C)"), "second bot controls: " + panel.bot2_status.text)
+	var two: String = eye.capture_opening_checkpoint()
+	check(not two.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with two bots")
+	# Both bots drill at once.
+	var x0: float = float(sim.get_outcrop(c_id)["extracted_kg"])
+	recharge(eye, 80000.0)
+	panel.refresh()
+	if not bool(sim.get_bot(bot_id)["working"]):
+		panel.bot_work_button.pressed.emit()
+	panel.bot2_work_button.pressed.emit()
+	check(bool(sim.get_bot(bot2_id)["working"]) and panel.message.contains("Second mining bot started"), "second bot started: " + panel.message)
+	eye.route_optical_power(false)
+	var both := [false]
+	check(run_until(eye, func():
+		if sim.get_bot(bot_id)["state"] == "drilling" and sim.get_bot(bot2_id)["state"] == "drilling":
+			both[0] = true
+		return both[0] and float(sim.get_outcrop(c_id)["extracted_kg"]) >= x0 + 1.0 - 1e-6, 4000.0), "both bots drill C at the same time: " + String(sim.get_bot(bot2_id)["status"]))
+	eye.step(0.2)
+	check(eye.crash_site.bot2_visual.global_position.distance_to(eye.crash_site.bot_visual.global_position) > 0.2, "the bots stay apart")
+	sim.set_bot_working(bot_id, false)
+	sim.set_bot_working(bot2_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked" and sim.get_bot(bot2_id)["state"] == "docked", 900.0), "both bots park")
+	eye.route_optical_power(true)
+	check(eye.restore_opening_checkpoint(two) and not sim.get_bot(bot2_id).is_empty(), "the second bot persists")
+	# Forged: the second bot on the first bot's bit is refused.
+	var forged: Dictionary = JSON.parse_string(two)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	for b in native["probes"][0]["worker_bots"]:
+		if b["body_id"] == bot2_id:
+			b["drill_bit_lot"] = String(sim.get_bot(bot_id)["drill_bit_lot"])
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "two bots on one bit are rejected")
