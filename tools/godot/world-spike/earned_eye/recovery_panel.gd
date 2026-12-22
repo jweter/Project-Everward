@@ -362,7 +362,7 @@ func mount(eye: Node) -> void:
 	note("Mining bot",bot_status)
 	bot2_status=Label.new()
 	bot2_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	note("Second mining bot",bot2_status)
+	note("Mining bot",bot2_status)
 	fab_status=Label.new()
 	fab_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Fabricator",fab_status)
