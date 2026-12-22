@@ -132,7 +132,12 @@ static func verify() -> Array[Dictionary]:
 	var driven := stocked.duplicate(true)
 	driven["survival_energy"]["drive_force_n"] = 182.0
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
-	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 2 and prop["steps"][-1]["title"] == "Flight propulsion"})
+	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 3 and prop["steps"][-1]["title"] == "Flight propulsion" and prop["steps"][-2]["title"] == "Measure local gravity (timed drop)"})
+	var dropped := driven.duplicate(true)
+	var intact := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
+	dropped["campaign_research"] = [intact]
+	var measured := Plan.for_item(item(Planner.recommend(dropped), "propulsion"), dropped)
+	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-2]["state"] == Plan.DONE and audit(dropped).is_empty()})
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
 	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.FUTURE]})

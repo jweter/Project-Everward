@@ -54,6 +54,7 @@ public:
     bool configure_awakening_energy();
     Dictionary get_awakening_energy() const;
     Dictionary get_optical_lens() const;
+    Dictionary get_local_gravity() const;
     Dictionary poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain);
     bool start_ground_trial(int direction);
     bool start_ground_trial_to(double target_x);

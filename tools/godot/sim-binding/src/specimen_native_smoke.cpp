@@ -503,6 +503,43 @@ int main() {
         assert(!electrical_component.run_research_question("lot-second","inspect_electrical").accepted);
         assert(electrical_component.release_campaign_crusher());
         const auto link_save=electrical_component.save_json();
+        {
+            // Flight Recovery Mk I slice 1: time an intact specimen's fall to measure local gravity.
+            SimCore grav;
+            assert(grav.load_json(link_save) && !grav.gravity_measured());
+            assert(grav.drop_test_blocker("lot-second")=="Melted specimens are no longer whole");
+            assert(grav.drop_test_blocker("unknown-lot")=="Fractured specimens cannot be dropped as one piece");
+            grav.release_campaign_crusher();
+            grav.detach_tool(arm);
+            assert(grav.set_joint_targets(arm,0,0,0) && grav.advance_ticks(10000000));
+            const auto p=grav.arm_points(arm).at(2);
+            assert(grav.add_specimen("drop-one",p.x,p.y,p.z,.05,"lot-drop",.2));
+            assert(grav.grasp_specimen(arm,"drop-one"));
+            auto path=grav.plan_specimen_delivery(arm);
+            assert(path && !path->empty());
+            for (const auto& a:*path) { assert(grav.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees)); assert(grav.advance_ticks(10000000)); }
+            assert(grav.deliver_specimen(arm));
+            const auto why=grav.drop_test_blocker("lot-drop");
+            if(!why.empty()) std::printf("drop blocker: %s\n",why.c_str());
+            assert(why.empty());
+            const auto e0=grav.stored_energy_j();
+            assert(grav.run_research_question("lot-drop","drop_test").accepted);
+            assert(std::abs(grav.stored_energy_j()-(e0-drop_test_j))<1e-6 && grav.gravity_measured());
+            assert(!grav.run_research_question("lot-drop","drop_test").accepted);
+            assert(grav.inventory_kg("lot-drop")>0);  // non-destructive
+            const auto dropped=grav.save_json();
+            assert(grav.load_json(dropped) && grav.save_json()==dropped && grav.gravity_measured());
+            auto forged=deserialize_save_game(dropped);
+            for (auto& r:forged.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.drop_test_tick=forged.simulation_tick;
+            assert(!grav.load_json(serialize_save_game(forged)) && grav.save_json()==dropped);
+            auto future=deserialize_save_game(dropped);
+            for (auto& r:future.probes[0].specimen_provenance) if (r.drop_test_tick) r.drop_test_tick=future.simulation_tick+1;
+            assert(!grav.load_json(serialize_save_game(future)) && grav.save_json()==dropped);
+            // 0.30 m at 0.12 m/s2 falls in 2.236 s; 30 fps timing reads 2.233 s -> 0.1203 +- 0.0018.
+            assert(std::abs(drop_measured_time_s()-67.0/30.0)<1e-12);
+            assert(std::abs(drop_gravity_estimate_mps2()-crash_site_gravity_mps2)<=drop_gravity_uncertainty_mps2());
+            std::printf("GRAVITY_NATIVE_PASS g=%.4f +- %.4f\n",drop_gravity_estimate_mps2(),drop_gravity_uncertainty_mps2());
+        }
         // Classifier consumes an independently earned QC-passed part, not raw material.
         SimCore xrf;
         assert(xrf.load_json(link_save));
