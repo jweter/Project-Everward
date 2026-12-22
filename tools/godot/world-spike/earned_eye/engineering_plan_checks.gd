@@ -134,8 +134,8 @@ static func verify() -> Array[Dictionary]:
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
 	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 5 and prop["steps"][-1]["title"] == "Flight propulsion" and prop["steps"][-4]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-3]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-2]["title"] == "Capture the gas as propellant"})
 	var dropped := driven.duplicate(true)
-	var intact := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
-	dropped["campaign_research"] = [intact]
+	var drop_specimen := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
+	dropped["campaign_research"] = [drop_specimen]
 	var measured := Plan.for_item(item(Planner.recommend(dropped), "propulsion"), dropped)
 	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-4]["state"] == Plan.DONE and audit(dropped).is_empty()})
 	var gassy := driven.duplicate(true)
