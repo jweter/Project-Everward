@@ -142,6 +142,7 @@ inline constexpr double kWorkerBotBatteryJ = 12000.0;
 inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found outcrop
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
+inline constexpr double kWorkerBotWideTrayKg = 1.5;          // "wide-tray" upgrade (mine slice 13)
 inline constexpr double kWorkerBotRadiusM = 0.12;
 inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
@@ -1583,7 +1584,7 @@ namespace detail {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "wide-tray" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -1663,7 +1664,8 @@ namespace detail {
             if ((b.kind != "miner" && !surveyor) || b.body_id.empty() || b.body_id.find(':') != std::string::npos || b.built_tick < 0 ||
                 !worker_bot_state_valid(b.state) || !std::isfinite(b.battery_j) || b.battery_j < 0.0 ||
                 b.battery_j > kWorkerBotBatteryJ + 1e-9 || !std::isfinite(b.cargo_kg) || b.cargo_kg < 0.0 ||
-                b.cargo_kg > kWorkerBotCargoKg + 1e-9 || b.job_ticks_left < 0 ||
+                b.cargo_kg > (std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), "wide-tray") != data.opening_upgrades.end() &&
+                              !surveyor ? kWorkerBotWideTrayKg : kWorkerBotCargoKg) + 1e-9 || b.job_ticks_left < 0 ||
                 ((b.state == "drilling" || b.state == "unloading" || b.state == "surveying") != (b.job_ticks_left > 0)) ||
                 !finite(b.dock_m) || !finite(b.cache_point_m) || !finite(b.outcrop_point_m) ||
                 (!surveyor && (b.state == "surveying" || !std::isfinite(b.drill_bit_kg) || b.drill_bit_kg <= 0.0)) ||
@@ -2343,8 +2345,12 @@ namespace detail {
         const bool hard=!hard_src.empty();
         const bool insulating=std::any_of(hard_src.begin(),hard_src.end(),[&](const auto& s){return insulating_src.contains(s);});
         const bool needs_hard=std::any_of(data.opening_upgrades.begin(),data.opening_upgrades.end(),[](const auto& u){return u!="insulated-lead";});
+        if (std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"wide-tray")!=data.opening_upgrades.end() &&
+            std::none_of(data.worker_bots.begin(),data.worker_bots.end(),[](const auto& b){return b.kind=="miner";}))
+            throw std::runtime_error("wide tray without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
+            if (u=="wide-tray") continue;  // checked above
             if (u=="insulated-lead") {
                 if (!insulating || data.worker_bots.empty()) throw std::runtime_error("insulated lead without hard insulating rock or a bot");
                 continue;

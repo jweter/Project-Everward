@@ -323,3 +323,13 @@ Save data: `worker_bots` may hold two miners and one surveyor, each miner with i
 **Tests.**
 - `test_outcrop_mining.gd` adds `bot2_checks` (287 checks). It grinds the second bit, refills the cache with the first bot, then builds and draws the second bot. It checks a checkpoint, has both bots drilling C at once without overlapping, round-trips the checkpoint, and refuses a forged second bot that uses the first bot's bit.
 - `specimen_native_smoke.cpp` adds `second_miner=pass`.
+
+## Mine slice 13: wider cargo trays (Dec 22)
+
+A fourth fabricator recipe, **Widen bot cargo trays**: 1.5 kg of proven-hard rock, 3000 J and 90 s. Hard rock plates widen every mining bot's tray from 1.0 kg to 1.5 kg, so a trip brings three drill passes instead of two. A miner waits at its dock for enough charge to make all three passes (`bot_leave_j`: each extra pass adds its energy plus 400 J of drive margin). The survey bot is unchanged. The tray and its load are drawn half as wide again.
+
+Save data: `opening_upgrades` accepts `"wide-tray"`, which needs a fabricator, hard proof and a mining bot. A miner's saved cargo may go up to 1.5 kg only with the upgrade.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `tray_checks` (303 checks). It fabricates the trays from proven-hard rock and checks the 1.5 kg capacity on both miners, a full 1.5 kg trip, the drawn tray, a checkpoint round trip with the load, and the refusal of a forged load without the upgrade.
+- `specimen_native_smoke.cpp` adds `wide_tray=pass`.
