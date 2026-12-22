@@ -179,7 +179,7 @@ func _build_interface() -> void:
 	image.stretch_mode = TextureRect.STRETCH_SCALE
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shader := Shader.new()
-	shader.code = "shader_type canvas_item; void fragment() { vec3 c = texture(TEXTURE, UV).rgb; float y = dot(c, vec3(0.2126, 0.7152, 0.0722)); COLOR = vec4(vec3(y), 1.0); }"
+	shader.code = OpticalFeed.SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	image.material = mat
@@ -216,6 +216,27 @@ func _build_interface() -> void:
 		panel.add_theme_stylebox_override("panel", InterfaceTheme.box(InterfaceTheme.BASALT, 16, 8, 0))
 		hud = CameraHud.new()
 		panel.add_child(hud)
+
+## Colour Filter Wheel Mk I: shader settings from the native filters; colour
+## only while the probe is stationary (one exposure per filter).
+var colour_bands_seen := -1
+func feed_colour(lens: Dictionary) -> Dictionary:
+	var filters: Dictionary = sim.get_colour_filters() if sim != null and ready_for_boot and sim.has_method("get_colour_filters") and bool(lens.get("installed", false)) else {}
+	var moving := false
+	if sim != null and ready_for_boot and not filters.is_empty():
+		var v: PackedFloat64Array = sim.get_velocity()
+		moving = v.size() >= 3 and Vector3(v[0], v[1], v[2]).length() > 1e-6
+	var colour := OpticalFeed.colour_mode(filters, moving)
+	var mat := image.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("band_mask", colour["mask"] if colour["active"] else Vector3.ZERO)
+		mat.set_shader_parameter("saturation", colour["saturation"] if colour["active"] else 0.0)
+	if colour_bands_seen >= 0 and eye_online:
+		var notice := OpticalFeed.colour_notice(colour_bands_seen, colour)
+		if not notice.is_empty():
+			last_command = notice
+	colour_bands_seen = int(colour["bands"])
+	return colour
 
 func _build_world() -> bool:
 	var doc := GLTFDocument.new()
@@ -885,7 +906,8 @@ func _refresh() -> void:
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
-	var phase := OpticalFeed.phase_label(lens) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	var colour := feed_colour(lens)
+	var phase := OpticalFeed.phase_label(lens, colour) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 	var action_feedback:=last_command

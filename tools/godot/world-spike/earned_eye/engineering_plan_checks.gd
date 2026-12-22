@@ -135,20 +135,37 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 2 and prop["steps"][-1]["title"] == "Flight propulsion"})
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
-	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.FUTURE]})
+	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.TODO]})
 	# Lens Mk I needs a melted lot that is still whole: a refined lot can never be cast.
 	var whole := {"lot":"lot-06","provenance":"physical intake receipt","intact_mass_kg":0.1,"collected_mass_kg":0.1,"phase_melted":true,"questions":[GoalChecks.question("inspect","investigated"),GoalChecks.question("electrical","investigated"),GoalChecks.question("thermal","investigated"),GoalChecks.question("melt","investigated"),GoalChecks.question("cast_blank","ready")]}
 	stocked["campaign_research"] = [lot, whole]
 	var online := Plan.for_item(item(Planner.recommend(stocked), "optics"), stocked)
 	var ost := states(online)
-	results.append({"name":"working optics: the Lens Mk I route is listed in order on the melted lot","ok":online["total"] == 2 + Plan.LENS_ROUTE.size() + 1 and ost.slice(0, 5) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE] and online["next"].get("question_id") == "cast_blank" and online["next"].get("lot") == "lot-06" and ost[-1] == Plan.FUTURE})
+	results.append({"name":"working optics: the Lens Mk I route is listed in order on the melted lot","ok":online["total"] == 2 + Plan.LENS_ROUTE.size() + 1 and ost.slice(0, 5) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE] and online["next"].get("question_id") == "cast_blank" and online["next"].get("lot") == "lot-06" and ost[-1] == Plan.TODO and String(online["steps"][-1]["title"]).begins_with("Colour filters")})
 	stocked["campaign_research"] = [lot]
 	var refined_only := Plan.for_item(item(Planner.recommend(stocked), "optics"), stocked)
 	results.append({"name":"a refined lot is never offered for casting a lens; the plan asks for a whole specimen","ok":refined_only["next"].get("module") == "Recovery"})
 	var fitted := stocked.duplicate(true)
 	fitted["optical_lens"] = {"installed":true,"resolution_px":285.0,"baseline_px":160,"lot":"lot-04","transmission":0.53}
 	var lensed := Plan.for_item(item(Planner.recommend(fitted), "optics"), fitted)
-	results.append({"name":"installed lens: every lens step done, only the colour sensor is future","ok":lensed["done"] == lensed["total"] - 1 and lensed["next"].is_empty() and String(lensed["steps"][-1]["note"]).contains("285 px") and item(Planner.recommend(fitted), "optics")["why"].contains("285 px")})
+	results.append({"name":"installed lens: every lens step done, then find coloured glass for a filter","ok":lensed["done"] == lensed["total"] - 1 and String(lensed["steps"][-1]["title"]) == "Find coloured glass for the next filter" and item(Planner.recommend(fitted), "optics")["why"].contains("285 px")})
+	var blank := GoalChecks.refined("lot-11")
+	blank["questions"].append({"id":"cast_blank","state":"investigated","explanation":"Cast blank stored."})
+	blank["questions"].append({"id":"measure_filter","state":"investigated","explanation":"Passes red light best, selectivity 0.51 (filter needs 0.25): filter candidate."})
+	blank["questions"].append(GoalChecks.question("cut_filter","ready"))
+	blank["questions"].append(GoalChecks.question("install_filter","blocked","Complete preceding filter stages"))
+	var filter_s := fitted.duplicate(true)
+	filter_s["campaign_research"] = [blank]
+	var filtering := Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)
+	results.append({"name":"a red-glass blank makes cutting its filter the next optics step","ok":filtering["next"].get("question_id") == "cut_filter" and filtering["next"].get("lot") == "lot-11" and audit(filter_s).is_empty()})
+	var neutral := blank.duplicate(true)
+	neutral["questions"] = [{"id":"cast_blank","state":"investigated"},{"id":"measure_filter","state":"investigated","explanation":"Passes red, green and blue about equally (selectivity 0.19): not a colour filter."},GoalChecks.question("cut_filter","blocked","This glass passes all colours about equally; screen another cast blank")]
+	filter_s["campaign_research"] = [neutral]
+	var no_glass := Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)
+	results.append({"name":"neutral glass is skipped; the plan asks for another coloured blank","ok":String(no_glass["steps"][-1]["title"]) == "Find coloured glass for the next filter" and no_glass["next"].get("question_id","") != "cut_filter"})
+	filter_s["colour_filters"] = {"bands":["red","green","blue"],"selectivity":{"red":0.5,"green":0.3,"blue":0.4}}
+	var full := Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)
+	results.append({"name":"three mounted bands complete the optics plan","ok":full["done"] == full["total"] and String(full["steps"][-1]["title"]).contains("3 of 3 bands")})
 	var dead := GoalChecks.refined("lot-09")
 	dead["questions"].append({"id":"cast_blank","state":"investigated","explanation":"Cast blank stored."})
 	dead["questions"].append({"id":"qualify_lens","state":"investigated","explanation":"Transmitted 21% through 10 mm (lens needs 50%): not suitable for a lens."})
