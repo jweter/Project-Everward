@@ -251,6 +251,13 @@ Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_buil
 - `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
 - `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).
 
+## The evolving Fix_It program, slice 1 (Dec 22)
+The onboard computer has a **Fix_It** tab. It looks at the whole machine (power, research, storage, structures, worker bots, outcrops, upgrades), ranks what is limiting it, and for each item states the limit, why it matters now, the gain, the cost in material, energy and time, what it needs, the trade-off and other ways. "Show me where" only opens the right screen and focuses the control; "Not now" moves advice to the bottom for this session, except a critical reserve. When Engineering has no route left, the guide line shows Fix_It's top advice.
+
+The program has a version, 0.1 Survive to 0.7 Improve. Each version is earned by something the machine did (restored feed, first test, drill bit, cache, bot, fabricated upgrade) and is worked out from the current state, so old saves get the right version and there is no new save data. From 0.6 it times the bots at work once per simulated second. Charging is named as the miner's limit only after ten watched minutes with at least 30% spent charging, and an outcrop's remaining life is forecast from the measured rate. This log lasts for the session, is cleared when a checkpoint loads, and does not count waits that jump time.
+
+Logic: `fix_it_program.gd`; screen: `fix_it_panel.gd`; pure checks: `fix_it_checks.gd`. `test_outcrop_mining.gd` plays it through the real campaign at eight points. New fabricator recipes get advice from their native cost without a change here; add words in `RECIPES` to explain them better.
+
 ## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
 
 Presentation only: no simulation, save, collision or native-coordinate change.

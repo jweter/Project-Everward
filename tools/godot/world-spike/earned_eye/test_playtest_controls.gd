@@ -199,7 +199,7 @@ func explore(args: PackedStringArray) -> void:
 			steps = clampi(int(a.substr(8)), 1, 200)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var modules := ["Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]
+	var modules := ["Fix_It","Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]
 	var actions := ["O","X","V","M","H","C","N","G","Tab","module","guidance","acquire","wait","wait"]
 	var capacity: float = eye.sim.get_energy_capacity_j()
 	var stored: float = eye.sim.get_storage_used_kg()
