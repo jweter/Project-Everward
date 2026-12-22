@@ -5,6 +5,7 @@ extends SceneTree
 ## portions from cache rock; build a mining bot that drills and hauls on its own. Real awakening scene, real GDExtension, real Recovery buttons.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const FixItChecks = preload("res://earned_eye/fix_it_checks.gd")
 var checks := 0
 var failures := 0
 
@@ -53,6 +54,9 @@ func run() -> void:
 	var panel = eye.terminal.recovery
 	var id: String = CrashSite.OUTCROP["id"]
 	var blind: String = eye.capture_opening_checkpoint()
+	for result in FixItChecks.verify():
+		check(result["ok"], result["name"])
+	fix_it_stage(eye, 0, "optics", "blind start")
 	var info: Dictionary = sim.get_outcrop(id)
 	check(info.get("remaining_kg") == 40.0 and info.get("cuts") == 0 and info.get("loose_chip") == "", "fresh opening registers an untouched 40 kg outcrop")
 	check(not blind.is_empty() and eye.checkpoint_world_matches(sim), "fresh checkpoint includes the outcrop and validates")
@@ -61,6 +65,7 @@ func run() -> void:
 	panel.refresh()
 	check(panel.outcrop_button.disabled and panel.outcrop_blocker().contains("optical"), "cut needs the optical feed")
 	check(eye.route_optical_power(true), "restore optical feed")
+	fix_it_stage(eye, 1, "specimen", "eye restored")
 	panel.refresh()
 	check(not panel.outcrop_button.disabled and panel.outcrop_status.text.contains("40.00 kg left"), "cut offered with honest cost and stock")
 	check(panel.outcrop_button.text.contains("600 J") and panel.outcrop_button.text.contains("30 s"), "button states energy and time")
@@ -158,14 +163,78 @@ func run() -> void:
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
+	fix_it_stage(eye, 3, "cache", "bit and first rock")
 	cache_checks(eye)
+	fix_it_stage(eye, 4, "station", "cache built")
 	station_checks(eye)
+	fix_it_stage(eye, 4, "miner", "station built")
 	bot_checks(eye)
+	fix_it_stage(eye, 5, "scout", "miner built")
 	scout_checks(eye)
 	retarget_checks(eye)
 	fab_checks(eye)
+	fix_it_stage(eye, 6, "", "first upgrades")
+	fix_it_final(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
+
+# Fix_It at one point of the real campaign: the right version, advice that
+# names the next build, honest build costs, and no change to the simulation.
+func fix_it_stage(eye: Node, version: int, wanted: String, label: String) -> void:
+	var t = eye.terminal
+	if version > 0:
+		eye.route_optical_power(true)
+	t.show_module("Fix_It")
+	var before: String = eye.sim.save_json()
+	t.refresh()
+	var fix = t.fix_it
+	var ids: Array = fix.findings.map(func(item): return item["id"])
+	check(fix.Program.level(fix.state) == version, "Fix_It %s: version %d, got %d" % [label, version, fix.Program.level(fix.state)])
+	check(wanted.is_empty() or ids.has(wanted), "Fix_It %s: advises %s: %s" % [label, wanted, ids])
+	check(not fix.version_label.text.is_empty() and (fix.findings.is_empty() or fix.detail.text.contains("LIMIT: ")), "Fix_It %s: screen explains itself" % label)
+	for i in fix.findings.size():
+		if fix.findings[i]["module"] == "eye":
+			continue
+		t.show_module("Fix_It")
+		fix.picker.select(i)
+		fix.inspect(i)
+		var module: String = fix.findings[i]["module"]
+		fix.go_button.pressed.emit()
+		check(t.active_module == ("Research" if module == "goal_research" else module), "Fix_It %s: %s opens %s, got %s" % [label, ids[i], module, t.active_module])
+	check(eye.sim.save_json() == before, "Fix_It %s: advice and navigation change nothing" % label)
+	t.show_module("Recovery")
+
+# Costs written in the program match what each build really is, a hard-faced
+# bit is not advised twice, and setting advice aside keeps it at the bottom.
+func fix_it_final(eye: Node) -> void:
+	var sim = eye.sim
+	var fix = eye.terminal.fix_it
+	var build: Dictionary = fix.Program.BUILD
+	check(is_equal_approx(build["cache"]["kg"], sim.get_cache(CrashSite.CACHE["id"])["build_kg"]) and is_equal_approx(build["station"]["kg"], sim.get_station(CrashSite.STATION["id"])["build_kg"]) and is_equal_approx(build["miner"]["kg"], sim.get_bot(CrashSite.BOT["id"])["build_kg"]) and is_equal_approx(build["scout"]["kg"], sim.get_bot(CrashSite.SCOUT["id"])["build_kg"]), "Fix_It build costs match the native costs")
+	sim.set_bot_working(CrashSite.BOT["id"], true)
+	recharge(eye, 40000.0)
+	fix.clear_session()
+	run_until(eye, func(): return float(fix.program.watched.get(CrashSite.BOT["id"], {}).get("total", 0.0)) >= 900.0, 1500.0)
+	var row: Dictionary = fix.program.watched.get(CrashSite.BOT["id"], {})
+	check(row.get("total", 0.0) >= 900.0 and is_equal_approx(row["total"], row["charging"] + row["moving"] + row["working"] + row["unloading"]), "Fix_It timed the miner at work: %s" % row)
+	# Park it, or it takes the charge the probe needs for its own computer.
+	sim.set_bot_working(CrashSite.BOT["id"], false)
+	run_until(eye, func(): return sim.get_bot(CrashSite.BOT["id"])["state"] == "docked", 600.0)
+	recharge(eye, 40000.0)
+	row = fix.program.watched[CrashSite.BOT["id"]]
+	eye.terminal.show_module("Fix_It")
+	eye.terminal.refresh()
+	var ids: Array = fix.findings.map(func(item): return item["id"])
+	check(not ids.has("upgrade:hard-faced-bit") and not ids.has("upgrade:cache-wall"), "finished upgrades are not advised again: %s" % [ids])
+	check(ids.has("miner-charge") == (row["charging"] / row["total"] >= 0.3), "charging advice follows the measured share")
+	check(fix.watch_label.text.contains("Mining bot") and fix.history_label.text.contains("Storage cache built") and fix.history_label.text.contains("hard faced bit"), "watched work and repair log shown: " + fix.watch_label.text)
+	print("FIX_IT_SCREEN\n", fix.version_label.text, "\n", ids, "\n", fix.detail.text, "\n", fix.watch_label.text, "\n", fix.history_label.text)
+	if not fix.findings.is_empty() and fix.findings[0]["severity"] != "CRITICAL":
+		var first: String = fix.findings[0]["id"]
+		fix.picker.select(0)
+		fix.inspect(0)
+		fix.defer_button.pressed.emit()
+		check(fix.findings.back()["id"] == first and fix.findings.back()["deferred"], "Not now moves advice to the bottom")
 
 # Mine slice 2: bank a hard lot, grind a drill bit from it, drill the outcrop.
 func drill_checks(eye: Node, banked_checkpoint: String) -> void:

@@ -337,6 +337,8 @@ func step(delta: float) -> void:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 	_refresh()
+	if terminal.fix_it != null and ready_for_boot and not research_demo:
+		terminal.fix_it.program.sample(sim)
 	if integrated_awakening and not research_demo and terminal.recovery != null:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
@@ -673,6 +675,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.last_completed.clear()
 	terminal.ever_ready.clear()
 	terminal.inspected_id=""
+	if terminal.fix_it!=null:
+		terminal.fix_it.clear_session()
 	terminal.last_energy=null
 	terminal.observed_delta=null
 	_refresh()
