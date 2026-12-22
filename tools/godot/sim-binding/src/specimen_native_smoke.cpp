@@ -586,6 +586,60 @@ int main() {
             assert(outgas_measured_fraction_v1("survey-specimen-01")==0.0);
             std::printf("GRAVITY_NATIVE_PASS g=%.4f +- %.4f\n",drop_gravity_estimate_mps2(),drop_gravity_uncertainty_mps2());
         }
+        {
+            // Vibration Sensor Mk I: consumes the QC-passed conductor, then taps intact specimens.
+            SimCore vib;
+            assert(vib.load_json(link_save) && !vib.vibration_installed());
+            assert(!vib.run_research_question("lot-second","install_vibration").accepted && vib.save_json()==link_save);
+            assert(vib.seat_campaign_crusher("lot-second"));
+            const auto e0=vib.stored_energy_j();
+            assert(vib.run_research_question("lot-second","install_vibration").accepted);
+            assert(vib.vibration_installed() && vib.stored_energy_j()==e0-vibration_install_j && vib.inventory_kg(campaign_link_lot("lot-second"))==0);
+            assert(!vib.run_research_question("lot-second","install_xrf").accepted);
+            const auto installed=vib.save_json();
+            assert(vib.load_json(installed) && vib.save_json()==installed);
+            auto reused=deserialize_save_game(installed);
+            for(auto& r:reused.probes[0].specimen_provenance) if(r.vibration_install_tick) r.xrf_install_tick=r.vibration_install_tick;
+            assert(!vib.load_json(serialize_save_game(reused)) && vib.save_json()==installed);
+            // Melted, refined and fractured lots are refused with a reason.
+            assert(vib.tap_test_blocker("lot-second")=="Melted specimens no longer ring as recovered");
+            assert(vib.tap_test_blocker("unknown-lot")=="Fractured specimens cannot be tap-tested");
+            // An intact receipt: forge a tap on a fresh copy to check the save rules.
+            auto forged=deserialize_save_game(installed);
+            for(auto& r:forged.probes[0].specimen_provenance) if(r.lot_id=="unknown-lot") r.tap_test_tick=forged.simulation_tick;
+            assert(!vib.load_json(serialize_save_game(forged)) && vib.save_json()==installed);
+            auto early=deserialize_save_game(installed);
+            for(auto& r:early.probes[0].specimen_provenance) if(r.vibration_install_tick) r.tap_test_tick=*r.vibration_install_tick-1;
+            assert(!vib.load_json(serialize_save_game(early)) && vib.save_json()==installed);
+            // A real tap on a freshly delivered intact specimen.
+            vib.release_campaign_crusher();
+            vib.detach_tool(arm);  // the earlier conductor route left the tool fitted
+            assert(vib.set_joint_targets(arm,0,0,0) && vib.advance_ticks(10000000));
+            const auto third=vib.arm_points(arm).at(2);
+            assert(vib.add_specimen("third-tap",third.x,third.y,third.z,.05,"lot-tap",.2));
+            assert(vib.grasp_specimen(arm,"third-tap"));
+            auto tap_path=vib.plan_specimen_delivery(arm);
+            assert(tap_path && !tap_path->empty());
+            for (const auto& a:*tap_path) { assert(vib.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees)); assert(vib.advance_ticks(10000000)); }
+            assert(vib.deliver_specimen(arm));
+            const auto blk=vib.tap_test_blocker("lot-tap");
+            if(!blk.empty()) std::printf("tap blocker: %s\n",blk.c_str());
+            assert(blk.empty());
+            const auto e1=vib.stored_energy_j();
+            assert(vib.run_research_question("lot-tap","tap_test").accepted);
+            assert(std::abs(vib.stored_energy_j()-(e1-tap_test_j))<1e-6 && vib.specimen_provenance("lot-tap")->tap_test_tick);
+            assert(!vib.run_research_question("lot-tap","tap_test").accepted);
+            const auto tapped=vib.save_json();
+            assert(vib.load_json(tapped) && vib.save_json()==tapped);
+            // Q follows hidden toughness: a 1000 N source rings clearer than a 350 N one.
+            for (const char* id:{"a","b","c","d","e","f","g","h"}) {
+                const int q=tap_quality_v1(id);
+                const double f=tap_frequency_hz_v1(id);
+                assert(q>=3 && q<=52 && f>=1500 && f<=6000 && q==tap_quality_v1(id));
+                assert(std::abs(q-(5.0+45.0*std::clamp((campaign_fracture_threshold_v1(id)-350.0)/650.0,0.0,1.0)))<=2.5);
+            }
+            std::printf("VIBRATION_NATIVE_PASS\n");
+        }
         // Classifier consumes an independently earned QC-passed part, not raw material.
         SimCore xrf;
         assert(xrf.load_json(link_save));
@@ -839,6 +893,8 @@ int main() {
         const double peak=solar.collector_peak();
         assert(std::abs(peak-1.42884)<1e-8);
         assert(!solar.run_research_question("lot-second","install_collector").accepted);
+        // Opening solar array: one of three mounts used; a second lot can add another.
+        assert(solar.installed_collector_count()==1 && solar.collector_peak()==peak);
         auto solar_saved=solar.save_json();
         auto invalid_solar=deserialize_save_game(solar_saved);
         invalid_solar.probes[0].probe.awakening_collector_peak_w+=1;
@@ -1110,6 +1166,72 @@ int main() {
             assert(!lens.load_json(serialize_save_game(unspent)) && lens.save_json()==lens_save);
             assert(!lens_transmission_pass(TrayStage{0,1,50,0.49}) && !lens_qc_pass(TrayStage{0,1,100,239}));
             std::fprintf(stderr,"LENS_NATIVE_PASS transmission=%.2f resolution_px=%.0f\n",r->lens_stages[0].measurement,r->lens_stages[2].measurement);
+        {
+            // Colour Filter Wheel Mk I from the same blank: before the lens (install refused), then after it.
+            SimCore pre;
+            assert(pre.load_json(cast_save));
+            for (int stage=0;stage<2;++stage) {
+                assert(pre.seat_campaign_crusher("lot-second") && pre.filter_blocker("lot-second",stage).empty());
+                assert(pre.run_research_question("lot-second",filter_question[stage]).accepted);
+                assert(pre.advance_ticks(20000000) && !pre.tray_job());
+            }
+            assert(pre.seat_campaign_crusher("lot-second"));
+            assert(pre.filter_blocker("lot-second",2).starts_with("Install a lens first"));
+            assert(!pre.run_research_question("lot-second","install_filter").accepted);
+            pre.release_campaign_crusher();
+            // Lens after the filter cut still works: the blank keeps 0.31 - 0.005 kg.
+            for (int stage=0;stage<4;++stage) {
+                assert(pre.seat_campaign_crusher("lot-second"));
+                const auto why=pre.lens_blocker("lot-second",stage);
+                if(!why.empty()) std::fprintf(stderr,"lens after filter: %s\n",why.c_str());
+                assert(why.empty());
+                assert(pre.run_research_question("lot-second",lens_question[stage]).accepted);
+                assert(pre.advance_ticks(20000000) && !pre.tray_job());
+                const auto cp=pre.save_json();
+                assert(!cp.empty() && pre.load_json(cp) && pre.save_json()==cp);
+            }
+            SimCore fw;
+            assert(fw.load_json(lens_save) && fw.installed_filters()[2]==nullptr);
+            for (int stage=0;stage<3;++stage) {
+                const double energy=fw.stored_energy_j();
+                assert(fw.seat_campaign_crusher("lot-second"));
+                const auto why=fw.filter_blocker("lot-second",stage);
+                if(!why.empty()) std::fprintf(stderr,"filter: %s\n",why.c_str());
+                assert(why.empty());
+                assert(fw.run_research_question("lot-second",filter_question[stage]).accepted);
+                assert(fw.save_json().empty());
+                assert(fw.advance_ticks(20000000) && !fw.tray_job());
+                const auto rr=fw.specimen_provenance("lot-second");
+                assert(rr->filter_stages.size()==static_cast<std::size_t>(stage+1) && rr->filter_stages.back().energy_j==filter_work_j[stage]);
+                assert(fw.stored_energy_j()<energy);
+                assert(std::abs(fw.inventory_kg(campaign_cast_lot("lot-second"))-optical_cast_remaining_kg(.31,4,stage+1))<1e-12);
+                assert(fw.inventory_kg(campaign_filter_lot("lot-second"))==(stage==1?filter_feed_kg:0.0));
+                const auto cp=fw.save_json();
+                assert(!cp.empty() && fw.load_json(cp) && fw.save_json()==cp);
+            }
+            const auto rr=fw.specimen_provenance("lot-second");
+            assert(filter_band_v1("second-low")==2 && rr->filter_stages[0].measurement==filter_selectivity_v1("second-low"));
+            assert(fw.installed_filters()[2] && fw.installed_filters()[2]->lot_id=="lot-second" && !fw.installed_filters()[0]);
+            assert(!fw.run_research_question("lot-second","install_filter").accepted);
+            const auto fsave=fw.save_json();
+            auto forged=deserialize_save_game(fsave);
+            for (auto& x:forged.probes[0].specimen_provenance) if (!x.filter_stages.empty()) x.filter_stages[0].measurement=0.60;
+            assert(!fw.load_json(serialize_save_game(forged)) && fw.save_json()==fsave);
+            auto orphan=deserialize_save_game(fsave);
+            orphan.probes[0].probe.material_inventory_kg[campaign_filter_lot("lot-second")]=filter_feed_kg;
+            assert(!fw.load_json(serialize_save_game(orphan)) && fw.save_json()==fsave);
+            auto nolens=deserialize_save_game(fsave);
+            for (auto& x:nolens.probes[0].specimen_provenance) if (!x.filter_stages.empty()) x.filter_stages[2].start_tick=x.lens_stages[3].end_tick-1, x.filter_stages[1].end_tick=std::min(x.filter_stages[1].end_tick,x.lens_stages[3].end_tick-1);
+            assert(!fw.load_json(serialize_save_game(nolens)) && fw.save_json()==fsave);
+            auto unspent=deserialize_save_game(fsave);
+            unspent.probes[0].probe.material_inventory_kg[campaign_cast_lot("lot-second")]+=filter_feed_kg;
+            assert(!fw.load_json(serialize_save_game(unspent)) && fw.save_json()==fsave);
+            // In-game sources: survey-specimen-01 red, awakening-specimen-08 blue; neutral glass fails the screen.
+            assert(filter_band_v1("survey-specimen-01")==0 && filter_screen_pass("survey-specimen-01",TrayStage{0,1,40,filter_selectivity_v1("survey-specimen-01")}));
+            assert(filter_band_v1("awakening-specimen-08")==2 && filter_screen_pass("awakening-specimen-08",TrayStage{0,1,40,filter_selectivity_v1("awakening-specimen-08")}));
+            assert(filter_band_v1("awakening-specimen-29")==3 && !filter_screen_pass("awakening-specimen-29",TrayStage{0,1,40,0.60}));
+            std::fprintf(stderr,"FILTER_NATIVE_PASS band=%s selectivity=%.2f\n",filter_band_name[2],rr->filter_stages[0].measurement);
+        }
         }
 
     }
@@ -1961,9 +2083,209 @@ int main() {
         }
         assert(saw_short);
         assert(site.set_bot_working("crash-bot-01",false));
+        for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        // Mine slice 10: the survey bot goes farther and finds outcrop C
+        // (same site and stops as crash_site.gd SCOUT["next_site"], BOT["c_stop"]).
+        const std::string cid="crash-outcrop-c";
+        const Vector3d csite{6.3,-2.0,-3.80}, cstop{5.784,-2.064,-3.65}, mstop_c{6.3,-2.52,-3.65};
+        assert(site.scout_site_blocker("crash-scout-01",bid,bsite,0.35,sstop)=="Survey site already known");
+        assert(site.scout_site_blocker("crash-scout-01",cid,csite,0.35,{5.0,-2.0,-3.65})=="Survey stop is not at the survey site");
+        {
+            const auto blk=site.scout_site_blocker("crash-scout-01",cid,csite,0.35,cstop);
+            if (!blk.empty()) { std::fprintf(stderr,"C SITE BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.set_scout_site("crash-scout-01",cid,csite,0.35,cstop) && !site.site_found(site.bot_info("crash-scout-01").bot));
+        assert(site.scout_site_blocker("crash-scout-01",cid,csite,0.35,cstop)=="Finish the current survey first");
+        const auto c_set=site.save_json();
+        SimCore thirteenth;
+        assert(!c_set.empty() && thirteenth.load_json(c_set) && thirteenth.save_json()==c_set);
+        const double c_cache_pre=site.cache_info("crash-cache-a").stored_kg;
+        recharge(80000.0);
+        assert(site.set_bot_working("crash-scout-01",true));
+        for (int guard=0; !(site.bot_info("crash-scout-01").bot.state=="docked" && site.site_found(site.bot_info("crash-scout-01").bot)); ++guard) {
+            if (guard>3000) { std::fprintf(stderr,"SCOUT-C stuck: %s %s\n",site.bot_info("crash-scout-01").bot.state.c_str(),site.bot_info("crash-scout-01").bot.status.c_str()); std::abort(); }
+            assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
+        }
+        const auto c_info=site.outcrop_info(cid);
+        assert(c_info.exists && std::abs(c_info.remaining_kg-(everward::simulation::kSurveySiteKg-0.5))<1e-9);
+        assert(std::abs(site.cache_info("crash-cache-a").stored_kg-(c_cache_pre+0.5))<1e-9);
+        assert(std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-0.5)<1e-9);
+        // C is a hard insulator: unlike conductive B and brittle A.
+        assert(everward::simulation::campaign_fracture_threshold_v1(cid)>=750.0);
+        assert(everward::simulation::campaign_resistance_v1(cid)>1e5 && everward::simulation::campaign_resistance_v1(bid)<1e3);
+        // The mining bot can work C too.
+        {
+            const auto blk=site.bot_target_blocker("crash-bot-01",cid,mstop_c);
+            if (!blk.empty()) { std::fprintf(stderr,"MINER-C BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.set_bot_target("crash-bot-01",cid,mstop_c));
+        recharge(80000.0);
+        assert(site.set_bot_working("crash-bot-01",true));
+        for (int guard=0; site.station_info("crash-station-a").rock_cache_kg.at(cid)<1.5-1e-9; ++guard) {
+            if (guard>3000) { std::fprintf(stderr,"MINER-C stuck: %s %s\n",site.bot_info("crash-bot-01").bot.state.c_str(),site.bot_info("crash-bot-01").bot.status.c_str()); std::abort(); }
+            assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
+        }
+        assert(site.set_bot_working("crash-bot-01",false));
+        for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        // Mine slice 11: the insulated charging lead needs rock that is hard
+        // AND insulating. B is hard but conducts; C is both.
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",bid).starts_with("Prove the rock insulating first"));
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid).starts_with("Prove the rock hard first"));
+        follow(65,30,60);
+        recharge(3000.0);
+        assert(site.start_portion(0,"crash-station-a",bench,cid) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+        const auto clot=SimCore::portion_lot(cid,1);
+        bank(SimCore::portion_id(cid,1));
+        assert(site.detach_tool(0));
+        assert(site.stage_campaign_optics(clot) && site.run_research_question(clot,"inspect").accepted);
+        assert(site.attach_tool(0));
+        assert(site.seat_campaign_crusher(clot) && site.set_campaign_crusher_load(1));
+        assert(site.run_research_question(clot,"crush").accepted);
+        assert(site.set_campaign_crusher_load(2));
+        assert(site.run_research_question(clot,"higher_load").observation->outcome==PrimitiveOutcome::NoFracture);
+        assert(site.rock_proven_hard(cid) && !site.rock_proven_insulator(cid));
+        assert(site.set_campaign_crusher_load(0));
+        const auto cel=site.run_research_question(clot,"electrical");
+        assert(cel.accepted && *cel.observation->measured_resistance_ohm>=SimCore::kInsulatorOhm);
+        assert(site.rock_proven_insulator(cid) && !site.rock_proven_insulator(bid));
+        follow(75,40,60);
+        recharge(4000.0);
+        {
+            const auto blk=site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid);
+            if (!blk.empty()) { std::fprintf(stderr,"LEAD BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.bot_charge_w()==SimCore::kBotChargeW);
+        const double c_rock=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+        assert(site.start_fabricate(0,"crash-fab-a","insulated-lead",cid) && site.advance_ticks(60*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+        assert(site.has_upgrade("insulated-lead") && site.bot_charge_w()==SimCore::kInsulatedChargeW);
+        assert(std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-(c_rock-1.0))<1e-9);
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid)=="The charging lead is already insulated");
+        {
+            // Forged: the lead without an insulating measurement is refused.
+            const auto led=site.save_json();
+            SimCore check;
+            assert(!led.empty() && check.load_json(led) && check.save_json()==led);
+            auto fl=deserialize_save_game(led);
+            for (auto& r:fl.probes[0].specimen_provenance) if (r.lot_id==clot) r.electrical_resistance_ohm=100.0;
+            assert(!check.load_json(serialize_save_game(fl)));
+        }
+        // The docked, working miner now charges at 80 W.
+        {
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-01",true));
+            const double b0=site.bot_info("crash-bot-01").bot.battery_j;
+            assert(site.advance_ticks(SimCore::kFixedStepTicks*10));
+            const double b1=site.bot_info("crash-bot-01").bot.battery_j;
+            const double dt=static_cast<double>(SimCore::kFixedStepTicks*10)/everward::simulation::SimulationClock::TicksPerSecond;
+            assert(b1<=b0+SimCore::kInsulatedChargeW*dt+1e-6);
+            assert(site.set_bot_working("crash-bot-01",false));
+            for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        }
+        std::printf("INSULATED_LEAD_NATIVE_PASS c_ohm=%.0f charge_w=%.0f\n",*cel.observation->measured_resistance_ohm,site.bot_charge_w());
+        // Mine slice 12: a second mining bot, built at the station with its
+        // own dock and stops (crash_site.gd BOT2), starts at outcrop C.
+        {
+            const Vector3d dock2{3.55,-1.45,-3.65}, cache2{3.113,-1.813,-3.65}, cstop2{6.3,-1.50,-3.65};
+            follow(65,30,60);
+            recharge(SimCore::kBotBuildJ+12000.0);
+            assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2)=="Fit a drill bit to the probe first; the bot takes it");
+            // C's banked lot is hard and intact: grind it into the second bit.
+            assert(site.drill_bit_blocker(clot).empty());
+            assert(site.start_drill_bit(clot) && site.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks));
+            assert(site.fitted_drill_bit()==clot);
+            assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,{6.3,-1.2,-3.65})=="Outcrop stop is not at the outcrop");
+            {
+                const auto blk=site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2);
+                if (!blk.empty()) { std::fprintf(stderr,"BOT2 BLOCKER %s\n",blk.c_str()); std::abort(); }
+            }
+            assert(site.start_bot_build(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2) && site.advance_ticks(SimCore::kBotBuildTicks+SimCore::kFixedStepTicks));
+            const auto b2=site.bot_info("crash-bot-02");
+            assert(b2.exists && b2.bot.kind=="miner" && b2.bot.outcrop_id==cid && b2.bot.drill_bit_lot==clot && site.fitted_drill_bit().empty());
+            assert(site.bot_build_blocker(0,"crash-bot-03","crash-station-a",{3.9,-1.6,-3.65},cache2,cstop2)=="Two mining bots at the crash site for now");
+            const auto two=site.save_json();
+            SimCore check2;
+            assert(!two.empty() && check2.load_json(two) && check2.save_json()==two);
+            // Both miners work C at once from their own stops.
+            const double c0=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+            const double x0=site.outcrop_info(cid).extracted_kg;
+            // Make room in the cache first: it may be nearly full.
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-01",true) && site.set_bot_working("crash-bot-02",true));
+            bool both=false;
+            for (int guard=0; site.outcrop_info(cid).extracted_kg<x0+2.0-1e-9; ++guard) {
+                if (guard>6000) { std::fprintf(stderr,"TWO MINERS stuck: %s / %s\n",site.bot_info("crash-bot-01").bot.status.c_str(),site.bot_info("crash-bot-02").bot.status.c_str()); std::abort(); }
+                assert(site.advance_ticks(5*everward::simulation::SimulationClock::TicksPerSecond));
+                both=both || (site.bot_info("crash-bot-01").bot.state=="drilling" && site.bot_info("crash-bot-02").bot.state=="drilling");
+            }
+            if (!both) { std::fprintf(stderr,"TWO never drilled together\n"); std::abort(); }
+            (void)c0;
+            assert(site.set_bot_working("crash-bot-01",false) && site.set_bot_working("crash-bot-02",false));
+            for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked" || site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
+            const auto parked=site.save_json();
+            assert(!parked.empty() && check2.load_json(parked) && check2.save_json()==parked);
+            // Forged: two miners on one bit are refused.
+            auto f2=deserialize_save_game(parked);
+            for (auto& b:f2.probes[0].worker_bots) if (b.body_id=="crash-bot-02") b.drill_bit_lot=site.bot_info("crash-bot-01").bot.drill_bit_lot;
+            assert(!check2.load_json(serialize_save_game(f2)));
+            std::printf("SECOND_MINER_NATIVE_PASS c_extracted=%.2f\n",site.outcrop_info(cid).extracted_kg);
+        }
+        // Mine slice 13: hard rock plates widen the miners' trays to 1.5 kg.
+        {
+            follow(75,40,60);
+            recharge(5000.0);
+            assert(site.bot_cargo_kg(site.bot_info("crash-bot-02").bot)==SimCore::kBotCargoKg);
+            {
+                const auto blk=site.fabricate_blocker(0,"crash-fab-a","wide-tray",cid);
+                if (!blk.empty()) { std::fprintf(stderr,"TRAY BLOCKER %s\n",blk.c_str()); std::abort(); }
+            }
+            assert(site.fabricate_blocker(0,"crash-fab-a","wide-tray","crash-outcrop-a").starts_with("Prove the rock hard first"));
+            const double c_rock=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+            assert(site.start_fabricate(0,"crash-fab-a","wide-tray",cid) && site.advance_ticks(90*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+            assert(site.has_upgrade("wide-tray") && std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-(c_rock-1.5))<1e-9);
+            assert(site.fabricate_blocker(0,"crash-fab-a","wide-tray",cid)=="The cargo trays are already widened");
+            assert(site.bot_cargo_kg(site.bot_info("crash-bot-02").bot)==SimCore::kWideTrayKg);
+            assert(site.bot_cargo_kg(site.bot_info("crash-scout-01").bot)==SimCore::kBotCargoKg);
+            // Make room: the arm takes rock loads back out of a nearly full cache.
+            follow(55,60,40);
+            for (int guard=0; site.cache_info("crash-cache-a").stored_kg>site.cache_info("crash-cache-a").capacity_kg-4.0; ++guard) {
+                assert(guard<10);
+                recharge(3000.0);
+                const auto blk=site.cache_transfer_blocker(0,"crash-cache-a",false);
+                if (!blk.empty()) { std::fprintf(stderr,"TAKE BLOCKER %s\n",blk.c_str()); std::abort(); }
+                assert(site.start_cache_transfer(0,"crash-cache-a",false) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+            }
+            // The second bot now fills a 1.5 kg tray before it heads to the cache.
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-02",true));
+            double most=0.0;
+            std::string full;
+            for (int guard=0; most<SimCore::kWideTrayKg-1e-9; ++guard) {
+                if (guard>4000) { std::fprintf(stderr,"TRAY stuck: %s %s cargo %.2f cache %.2f/%.2f probe bulk %.2f\n",site.bot_info("crash-bot-02").bot.state.c_str(),site.bot_info("crash-bot-02").bot.status.c_str(),site.bot_info("crash-bot-02").bot.cargo_kg,site.cache_info("crash-cache-a").stored_kg,site.cache_info("crash-cache-a").capacity_kg,site.probe_bulk_kg()); std::abort(); }
+                assert(site.advance_ticks(5*everward::simulation::SimulationClock::TicksPerSecond));
+                most=std::max(most,site.bot_info("crash-bot-02").bot.cargo_kg);
+                if (full.empty() && most>1.0+1e-9) full=site.save_json();
+            }
+            assert(std::abs(most-SimCore::kWideTrayKg)<1e-9 && !full.empty());
+            SimCore check3;
+            assert(check3.load_json(full) && check3.save_json()==full);
+            // Forged: a 1.5 kg load without the widened tray is refused.
+            auto ft=deserialize_save_game(full);
+            std::erase(ft.probes[0].opening_upgrades,std::string("wide-tray"));
+            assert(!check3.load_json(serialize_save_game(ft)));
+            assert(site.set_bot_working("crash-bot-02",false));
+            for (int guard=0; site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
+            std::printf("WIDE_TRAY_NATIVE_PASS most=%.2f\n",most);
+        }
+        const auto c_found=site.save_json();
+        SimCore fourteenth;
+        assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
+        auto fc=deserialize_save_game(c_found);
+        for (auto& d:fc.probes[0].world_deposits) if (d.body_id==cid) d.remaining_kg+=3.0;
+        assert(!fourteenth.load_json(serialize_save_game(fc)));
+        std::printf("OUTCROP_C_NATIVE_PASS c_remaining=%.2f c_cached=%.2f\n",site.outcrop_info(cid).remaining_kg,site.station_info("crash-station-a").rock_cache_kg.at(cid));
         std::printf("FAB_NATIVE_PASS upgrades=%zu cache_capacity=%.0f\n",site.upgrades().size(),site.cache_info("crash-cache-a").capacity_kg);
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass wide_tray=pass");
 }

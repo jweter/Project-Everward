@@ -370,6 +370,8 @@ func step(delta: float) -> void:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 	_refresh()
+	if terminal.fix_it != null and ready_for_boot and not research_demo:
+		terminal.fix_it.program.sample(sim)
 	if integrated_awakening and not research_demo and terminal.recovery != null:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
@@ -405,8 +407,11 @@ func set_survival_circuit(subsystem: int, enabled: bool) -> bool:
 
 # Native saves alone are not a player scene checkpoint. Scope this envelope to
 # the authored opening, at a quiescent boundary only.
+func opening_available() -> bool:
+	return integrated_awakening and not research_demo and ready_for_boot and sim!=null and terminal.recovery!=null
+
 func opening_checkpoint_blocker() -> String:
-	if not integrated_awakening or research_demo or not ready_for_boot or sim==null or terminal.recovery==null:
+	if not opening_available():
 		return "Opening campaign unavailable."
 	if terminal.recovery.state not in ["idle","complete"]:
 		return "Finish or recover acquisition before checkpointing."
@@ -587,6 +592,22 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if int(outcrop_b.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_b["remaining_kg"])+float(outcrop_b["extracted_kg"]),40.0):
 			return false
 		expected_bodies[site["id"]]=true
+	# Mine slice 10: outcrop C likewise exists only once the scout found it.
+	var site_c: Dictionary=CrashSite.SCOUT["next_site"]
+	var outcrop_c: Dictionary=probe.get_outcrop(site_c["id"])
+	if outcrop_c.is_empty():
+		if bodies.has(site_c["id"]):
+			return false
+	else:
+		var c_center: PackedFloat64Array=probe.get_body_center(site_c["id"])
+		if scout.is_empty() or outcrop_b.is_empty() or c_center.size()!=3 or not bodies.has(site_c["id"]) or not checkpoint_scalar_matches(bodies[site_c["id"]].get("radius_m"),float(site_c["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(c_center[axis],float(site_c["native"][axis])):
+				return false
+		if int(outcrop_c.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_c["remaining_kg"])+float(outcrop_c["extracted_kg"]),40.0):
+			return false
+		expected_bodies[site_c["id"]]=true
 	if scout.is_empty():
 		if bodies.has(CrashSite.SCOUT["id"]):
 			return false
@@ -597,9 +618,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"]]):
+		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"]]:
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]:
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -629,6 +650,15 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT["id"]].get("radius_m"),float(CrashSite.BOT["radius"])):
 			return false
 		expected_bodies[CrashSite.BOT["id"]]=true
+	# Mine slice 12: the second miner needs the first, the station and outcrop C.
+	var bot2: Dictionary=probe.get_bot(CrashSite.BOT2["id"]) if probe.has_method("get_bot") else {}
+	if bot2.is_empty():
+		if bodies.has(CrashSite.BOT2["id"]):
+			return false
+	else:
+		if bot.is_empty() or outcrop_c.is_empty() or station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT2["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT2["id"]].get("radius_m"),float(CrashSite.BOT2["radius"])):
+			return false
+		expected_bodies[CrashSite.BOT2["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
@@ -654,7 +684,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	return true
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
-	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
+	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
+	# a stuck arm or a dead battery must never lock the player out of a save.
+	if not opening_available() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
 		return false
 	var data: Variant=JSON.parse_string(checkpoint)
 	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
@@ -673,7 +705,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
 		return false
 	if not sim.load_json(native):
-		return false
+		# The live simulation refuses while a job is running. The candidate has
+		# just accepted this exact save on a fresh simulation: continue on it.
+		candidate.enable_fix_it(false)
+		sim=candidate
 	var restored_exactly: bool=sim.save_json()==native
 	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
 	if not CrashSite.seed_outcrop(sim):
@@ -701,11 +736,15 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:
 		terminal.recovery.jose_engaged=false
+		terminal.recovery.jose_stowed=false
+		terminal.recovery.jose_was_driving=false
 		terminal.recovery.jose_message=""
 	terminal.unlock_causes.clear()
 	terminal.last_completed.clear()
 	terminal.ever_ready.clear()
 	terminal.inspected_id=""
+	if terminal.fix_it!=null:
+		terminal.fix_it.clear_session()
 	terminal.last_energy=null
 	terminal.observed_delta=null
 	_refresh()

@@ -46,11 +46,12 @@ EARNED_EYE = {
     "exploretest": ("test_playtest_controls.gd", ["--exploretest"]),      # seeded random play; invariants after each act
     "researchtest": ("test_research_terminal.gd", []),                     # the research terminal and its experiments
     "miningtest": ("test_outcrop_mining.gd", []),                          # outcrop recovery and storage
+    "savetest": ("test_save_games.gd", []),                                # named saves: save, list, load any, delete
     "feedbacktest": ("test_opening_feedback.gd", []),                      # what the player is told after each action
     "engineeringtest": ("test_engineering_terminal.gd", []),               # the Engineering terminal and its plans
 }
-DEFAULT_MODES = ["openingtest", "controltest", "exploretest", "researchtest", "miningtest", "feedbacktest",
-                 "engineeringtest", "planstest", "campaigntest"]
+DEFAULT_MODES = ["openingtest", "controltest", "exploretest", "researchtest", "miningtest", "savetest",
+                 "feedbacktest", "engineeringtest", "planstest", "campaigntest"]
 # Rendered-only: the whole campaign in a window, photographing the battery bench and metrology (9 frames).
 RENDERED_ONLY = {"campaigntest"}
 # The free-flying voxel prototype in main.tscn (the Unreal-era design): still runnable by name, never by default.
@@ -306,6 +307,9 @@ FEEL = {
     ],
     "miningtest": [
         "Recover from the outcrop until storage is nearly full. Is it obvious when to stop and what full means?",
+    ],
+    "savetest": [
+        "Press F5, save twice under different names, then load the first one. Was it always clear which save was which?",
     ],
     "feedbacktest": [
         "Do something that fails on purpose (recover with the optics off). Does the message say why and how to fix "

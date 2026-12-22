@@ -175,7 +175,21 @@ static func verify() -> Array[Dictionary]:
 	var arm := Plan.for_item(item(Planner.recommend(stocked), "arm"), stocked)
 	results.append({"name":"manipulator plan credits the recovered specimen and marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})
 	var acoustic := Plan.for_item(item(Planner.recommend(stocked), "acoustics"), stocked)
-	results.append({"name":"vibration sensor plan comes from the prerequisite graph and ends in a future design step","ok":acoustic["total"] >= 3 and acoustic["steps"][-1]["state"] == Plan.FUTURE})
+	results.append({"name":"vibration sensor plan: conductor, build the sensor, then tap tests","ok":acoustic["total"] == 3 and acoustic["steps"][1]["title"] == "Build the vibration sensor (tap test)" and acoustic["steps"][2]["title"] == "Tap-test an intact specimen"})
+	var vib_s := stocked.duplicate(true)
+	var vib_lot := GoalChecks.refined("lot-07")
+	vib_lot.merge({"electrical_kind":"conductor","electrical_qc_pass":true,"electrical_available_kg":0.1,"electrical_stage_count":3},true)
+	vib_lot["questions"].append(GoalChecks.question("install_vibration","ready"))
+	vib_s["campaign_research"] = [vib_lot]
+	var vib_ready := Plan.for_item(item(Planner.recommend(vib_s), "acoustics"), vib_s)
+	results.append({"name":"a free QC-passed conductor makes building the sensor the next step","ok":vib_ready["next"].get("question_id") == "install_vibration" and vib_ready["next"].get("lot") == "lot-07" and vib_ready["next"].get("state") == Plan.NEXT})
+	var tapped_s := stocked.duplicate(true)
+	var built := GoalChecks.refined("lot-07")
+	built["vibration_install_tick"] = 100
+	var intact := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("tap_test","ready")]}
+	tapped_s["campaign_research"] = [built, intact]
+	var tap_plan := Plan.for_item(item(Planner.recommend(tapped_s), "acoustics"), tapped_s)
+	results.append({"name":"installed sensor: the next step taps an intact specimen","ok":tap_plan["done"] == 2 and tap_plan["next"].get("question_id") == "tap_test" and tap_plan["next"].get("lot") == "lot-01" and audit(tapped_s).is_empty()})
 	# Battery: the playable cell-bench route, not the production evidence tree.
 	var untreated := func(name: String, screened: bool) -> Dictionary:
 		var qs: Array = []

@@ -16,6 +16,16 @@ Azathoth: ENGINEERING_TERMINAL_PASS checks=27; earned-eye 24, awakening guide 43
 ## Onboard computer modules
 Engineering remains the default page. Power, Materials, Diagnostics and Knowledge pages are available before vision; they share a read-only native telemetry snapshot. Power distinguishes charge from unverified capacity/generation; Materials reports actual total mass and storage capacity, not fabricated composition. Diagnostics reports native CPU/sensor/thermal integrity and distinguishes the absent starting drive from the legacy runtime's drive integrity. Knowledge deliberately reports unidentified environment and unknown composition rather than inferring discoveries from a camera feed. Switching modules preserves project selection and does not change native state. Layout, module names and ordering are provisional; no persistent knowledge database, manufacturing, flight integration or new simulation authority. Godot headless terminal checks=49, earned eye=24, awakening guide=43, stage08=43, all passed. Interactive pixel acceptance outstanding.
 
+## Named save games (Dec 22)
+
+The onboard computer has a **Saves** tab, also opened by **F5** from anywhere and by **Save or load game** in Recovery. Type a name (or leave it blank for "Save 1", "Save 2" and so on) and select **Save game** or press Enter. Every save is a new file stamped with its date and time; saving never replaces an earlier save. The list shows name, local date and time, mission time and battery, newest first. Select one, then **Load selected save** or **Delete selected save**; both ask first.
+
+Files are `user://saves/save-<unix time>-<nnn>.json`. Each is an ordinary version 1 opening checkpoint with extra keys (`save_name`, `saved_unix`, `played_s`, `reserve_fraction`) that `restore_opening_checkpoint` ignores, so the native save format and the checkpoint contract are unchanged. The single checkpoint from earlier builds (`user://genesis-opening-v1.json`) appears in the same list as "Opening checkpoint". A damaged file is listed but cannot be loaded.
+
+Saving still waits for a quiet moment (no arm job, drive pulse or seated fixture) and says what it is waiting for. Loading does not: it replaces the whole game, so it works mid-job. The save is always checked on a separate simulation first, and the current game is kept if it is refused.
+
+Test: `test_save_games.gd` (real scene and native extension, in its own folder).
+
 
 ## Research terminal and opt-in bench
 The Research tab now reads question states and session observations from the native C++ laboratory via EverwardSim. Selection and actions are separate; the native bridge rechecks readiness, and exposes no hidden material threshold. In a normal opening there are no acquired research samples and execution is blocked. Production physical sample collection and tool-contact integration are not yet implemented.
@@ -241,6 +251,13 @@ Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_buil
 - `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
 - `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).
 
+## The evolving Fix_It program, slice 1 (Dec 22)
+The onboard computer has a **Fix_It** tab. It looks at the whole machine (power, research, storage, structures, worker bots, outcrops, upgrades), ranks what is limiting it, and for each item states the limit, why it matters now, the gain, the cost in material, energy and time, what it needs, the trade-off and other ways. "Show me where" only opens the right screen and focuses the control; "Not now" moves advice to the bottom for this session, except a critical reserve. When Engineering has no route left, the guide line shows Fix_It's top advice.
+
+The program has a version, 0.1 Survive to 0.7 Improve. Each version is earned by something the machine did (restored feed, first test, drill bit, cache, bot, fabricated upgrade) and is worked out from the current state, so old saves get the right version and there is no new save data. From 0.6 it times the bots at work once per simulated second. Charging is named as the miner's limit only after ten watched minutes with at least 30% spent charging, and an outcrop's remaining life is forecast from the measured rate. This log lasts for the session, is cleared when a checkpoint loads, and does not count waits that jump time.
+
+Logic: `fix_it_program.gd`; screen: `fix_it_panel.gd`; pure checks: `fix_it_checks.gd`. `test_outcrop_mining.gd` plays it through the real campaign at eight points. New fabricator recipes get advice from their native cost without a change here; add words in `RECIPES` to explain them better.
+
 ## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
 
 Presentation only: no simulation, save, collision or native-coordinate change.
@@ -254,3 +271,65 @@ Presentation only: no simulation, save, collision or native-coordinate change.
 - **Photo mode:** P in the eye view (`photo_mode.gd`). Pauses the clock, hides the HUD, orbits and zooms, Enter saves a PNG to `user://photos`. It needs a working eye and changes nothing in the simulation.
 
 Not measured: frame rate on real graphics hardware. Use `--graphics=low` if the default is too slow.
+
+## Mine slice 9: bank test portions without fetching them (Dec 22)
+
+The station's **Bank portion when ready** option (on by default) sends the arm to the bench as soon as a test portion is ready. The arm then picks the portion up and banks it through the intake. This is the same physical route and native receipt as **Acquire**, so the bench is clear again for the next portion. Turn the option off to leave portions on the bench.
+
+A separate hauler bot was considered and dropped. The bench is already in the arm's reach, and every banked sample has to pass through the arm's intake to get its receipt, so a hauler would only duplicate the arm.
+
+No native or save change.
+
+**Tests.** `test_outcrop_mining.gd` checks that a new outcrop B portion is banked without pressing Acquire, that the bench is clear afterwards and that the receipt is a physical intake receipt (228 checks).
+
+## Mine slice 10: a second survey finds outcrop C (Dec 22)
+
+Once outcrop B is found, the parked survey bot offers **Send survey bot farther**. Native `set_scout_site` gives it a second unseen site, `SCOUT["next_site"]` `crash-outcrop-c` at native (6.3, -2.0, -3.80), radius 0.35, with a new survey stop at (5.784, -2.064, -3.65). Its dock and cache stop stay where they are. The trip then works like the first one: the bot charges, drives out, surveys, registers 40 kg outcrop C, brings a 0.5 kg core to the cache and parks. When C is found, no further site is offered.
+
+Outcrop C is a **hard insulator**: it fractures at 962 N and has very high resistance. That sets it apart from conductive, hard B and from brittle A. The mining bot cycles A → B → C → A with **Mining bot: work …**, and its C stop is `BOT["c_stop"]` (6.3, -2.52, -3.65). The station can portion C rock, and Engineering lists C as bulk rock.
+
+No new save field. The re-targeted scout saves its existing `outcrop_id`, `site_m`, `site_radius_m` and stop, and the existing surveyor validation applies to C. The checkpoint contract only allows C at its authored site with 40 kg, no cuts, and both the scout and B present.
+
+Native: `get_scout_site_blocker`, `set_scout_site`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `outcrop_c_checks` (243 checks). It sends the bot farther, finds and draws C, checks that no third survey is offered, round-trips a checkpoint, sends the miner to C and hauls C rock, portions C, and refuses a forged C.
+- `specimen_native_smoke.cpp` adds `outcrop_c=pass`.
+
+## Mine slice 11: an insulated charging lead from outcrop C (Dec 22)
+
+The fabricator gains a third recipe, **Insulate bot charging lead**. It uses 1.0 kg of cache rock, 2000 J and 60 s. Afterwards worker bots charge from the probe at 80 W instead of 40 W. The 20 kJ probe floor and the docked-and-working rule still apply.
+
+The reason is physical. The bare lead is current-limited because conductive drill dust (from B) would short it. A sleeve needs rock that neither conducts nor cracks, so the recipe needs rock that is **both** proven hard (a banked lot survived the 750 N crush) **and** proven insulating (a banked lot measured at least 10 kohm at 1 V in Research). Of the current rocks only C qualifies: A is brittle and B conducts. The panel chooses the qualifying rock with the most cache stock.
+
+The sleeved lead is drawn along the floor from the bots' dock toward the wreck, as a dark cable with pale C-rock beads. It is visual only.
+
+Save data: `opening_upgrades` accepts `"insulated-lead"`. A save is refused when the lead appears without a fabricator, without a worker bot, or without one outcrop that has both hard and insulating proof among its banked lots.
+
+Native: the recipe's `proof` field (`"hard"` or `"insulator"`), `rock_proven_insulator`, `bot_charge_w`. `get_fabricator` adds `rock_proven_insulator`, `insulated_lead` and `insulated_charge_w`, and `get_bot` reports the current `charge_w`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `lead_checks` (266 checks). It checks the blocked recipe, then auto-banks a C portion, crushes it and measures its resistance. It then fabricates the lead and checks the C rock used, the 80 W charge, the drawn lead, a checkpoint round trip, and the refusal of a forged lead.
+- `specimen_native_smoke.cpp` adds `insulated_lead=pass`.
+
+## Mine slice 12: a second mining bot (Dec 22)
+
+Once outcrop C is found and the first mining bot exists, Recovery offers **Build second mining bot**. It costs the same as the first: 4.0 kg of cache rock, the probe's fitted drill bit (so grind a second bit from another hard lot), 6000 J and 120 s. `BOT2` `crash-bot-02` has its own dock (3.55, -1.45), a cache stop on the north-east side of the cache (3.113, -1.813) and a stop on the north side of C (6.3, -1.50). Its route crosses no other bot's dock or stops. It starts at C, so the two bots can drill at once (C from both sides, or the first bot at A or B). Both charge from the probe, which never drops below 20 kJ. The darker hull tells the two apart.
+
+Native: `start_bot_build` now picks the outcrop whose stop is beside the new bot (gap at most 0.10 m), instead of the first outcrop. At most `kWorkerBotMaxMiners` = 2 miners. With two parked miners, hard-facing goes to the one whose bit isn't faced yet.
+
+Save data: `worker_bots` may hold two miners and one surveyor, each miner with its own bit lot. The checkpoint contract requires the second miner to come with the first, the station, the cache and outcrop C.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `bot2_checks` (287 checks). It grinds the second bit, refills the cache with the first bot, then builds and draws the second bot. It checks a checkpoint, has both bots drilling C at once without overlapping, round-trips the checkpoint, and refuses a forged second bot that uses the first bot's bit.
+- `specimen_native_smoke.cpp` adds `second_miner=pass`.
+
+## Mine slice 13: wider cargo trays (Dec 22)
+
+A fourth fabricator recipe, **Widen bot cargo trays**: 1.5 kg of proven-hard rock, 3000 J and 90 s. Hard rock plates widen every mining bot's tray from 1.0 kg to 1.5 kg, so a trip brings three drill passes instead of two. A miner waits at its dock for enough charge to make all three passes (`bot_leave_j`: each extra pass adds its energy plus 400 J of drive margin). The survey bot is unchanged. The tray and its load are drawn half as wide again.
+
+Save data: `opening_upgrades` accepts `"wide-tray"`, which needs a fabricator, hard proof and a mining bot. A miner's saved cargo may go up to 1.5 kg only with the upgrade.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `tray_checks` (303 checks). It fabricates the trays from proven-hard rock and checks the 1.5 kg capacity on both miners, a full 1.5 kg trip, the drawn tray, a checkpoint round trip with the load, and the refusal of a forged load without the upgrade.
+- `specimen_native_smoke.cpp` adds `wide_tray=pass`.

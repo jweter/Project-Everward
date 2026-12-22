@@ -40,10 +40,11 @@ scripts are ordinary headless tests, as in CI.
 | Mode | What it plays |
 |---|---|
 | `openingtest` | the opening from blind to hibernation through the real control path (`test_player_experience.gd`) |
-| `controltest` | every opening key in the real key handler (O, X, V, M, Tab, N, G, H, C) with the effect each must have, and that the probe never moves: no drive is installed (`test_playtest_controls.gd`) |
+| `controltest` | every opening key in the real key handler (O, X, V, M, Tab, F5, N, G, H, C) with the effect each must have, and that the probe never moves: no drive is installed (`test_playtest_controls.gd`) |
 | `exploretest` | seeded random keys, module switches, guidance buttons, recoveries and waits; after each one energy stays in range, storage never shrinks or overflows, the probe stays put, every Engineering plan passes its audit, and a save reloads identically. `--seed` and `--explore-steps` (default 40) replay the same trace |
 | `researchtest` | the research terminal and its experiments (`test_research_terminal.gd`) |
 | `miningtest` | outcrop recovery and storage (`test_outcrop_mining.gd`) |
+| `savetest` | named save games: save under a typed name, list, load any save (also mid-job), delete, damaged files. Uses its own folder, never the player's saves (`test_save_games.gd`) |
 | `feedbacktest` | what the player is told after each action (`test_opening_feedback.gd`) |
 | `engineeringtest` | the Engineering terminal and its plans (`test_engineering_terminal.gd`) |
 | `planstest` | the Engineering plan smoke check, below |

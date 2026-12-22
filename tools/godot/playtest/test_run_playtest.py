@@ -328,7 +328,7 @@ def incomplete_opening_pngs_do_not_count(d: Path) -> None:
     assert not rendered["frames"]
 
 
-EARNED = ["controltest", "exploretest", "researchtest", "miningtest", "feedbacktest", "engineeringtest"]
+EARNED = ["controltest", "exploretest", "researchtest", "miningtest", "savetest", "feedbacktest", "engineeringtest"]
 LEGACY = ["firstloop", "powertest", "hudtest", "approachtest", "contacttest", "visualtest"]
 
 

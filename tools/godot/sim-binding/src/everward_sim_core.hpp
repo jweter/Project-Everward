@@ -1548,6 +1548,17 @@ public:
     static constexpr double kBotTripReserveJ = 600.0;     // drive home and unload after a pass
     // Leave the dock once a full load (two passes) and the trip home are covered.
     static constexpr double kBotLeaveJ = 2 * kDrillPassJ + kBotTripReserveJ + 400.0;
+    // Mine slice 13: a miner's tray holds 1.0 kg, or 1.5 kg once widened.
+    [[nodiscard]] double bot_cargo_kg(const WorkerBotSaveData& b) const {
+        return b.kind == "miner" && upgrades_.contains("wide-tray") ? kWorkerBotWideTrayKg : kBotCargoKg;
+    }
+    // Leave the dock once a full tray of passes and the trip home are covered.
+    [[nodiscard]] double bot_leave_j(const WorkerBotSaveData& b) const {
+        // Two passes leave at kBotLeaveJ; each extra pass adds its energy
+        // plus 400 J of drive margin.
+        const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg);
+        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0);
+    }
 
     struct BotInfo {
         bool exists{false};
@@ -1591,13 +1602,14 @@ public:
                                                 const Vector3d& dock, const Vector3d& cache_point, const Vector3d& outcrop_point) const {
         if (id.empty() || id.find(':') != std::string::npos) return "Invalid bot id";
         if (bots_.contains(id) || find_body(id)) return "Mining bot already built";
-        for (const auto& [bid, other] : bots_) if (other.kind == "miner") return "One mining bot at the crash site for now";
+        int miners = 0;
+        for (const auto& [bid, other] : bots_) if (other.kind == "miner") ++miners;
+        if (miners >= kWorkerBotMaxMiners) return "Two mining bots at the crash site for now";
         const auto sbody = find_body(station);
         if (!stations_.contains(station) || !sbody) return "Build the research station first";
         if (caches_.empty()) return "Build the storage cache first";
-        std::string outcrop;
-        for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) { outcrop = did; break; }
-        if (outcrop.empty()) return "No registered outcrop";
+        const std::string outcrop = miner_outcrop_at(outcrop_point);
+        if (outcrop.empty()) return any_outcrop() ? "Outcrop stop is not at the outcrop" : "No registered outcrop";
         if (fitted_drill_bit().empty()) return "Fit a drill bit to the probe first; the bot takes it";
         if (cache_rock_kg() + 1e-9 < kBotBuildKg) return "4 kg of rock in the cache required";
         if (auto r = bot_point_blocker(id, dock); !r.empty()) return "Dock: " + r;
@@ -1606,14 +1618,28 @@ public:
         if (auto r = bot_route_blocker(id, dock, cache_point); !r.empty()) return "Dock to cache: " + r;
         if (auto r = bot_route_blocker(id, cache_point, outcrop_point); !r.empty()) return "Cache to outcrop: " + r;
         const auto cbody = find_body(caches_.begin()->first);
-        const auto obody = find_body(outcrop);
         const auto gap = [&](const Vector3d& p, const StaticSphereBody& b) {
             const auto d = contact_subtract(p, b.center_m);
             return std::sqrt(contact_dot(d, d)) - b.radius_m - kBotRadiusM;
         };
         if (!cbody || gap(cache_point, *cbody) > 0.10) return "Cache stop is not beside the cache";
-        if (!obody || gap(outcrop_point, *obody) > 0.10) return "Outcrop stop is not at the outcrop";
         return tool_job_blocker(arm, sbody->center_m, sbody->radius_m, kBotBuildJ, "research station");
+    }
+    [[nodiscard]] bool any_outcrop() const {
+        for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) return true;
+        return false;
+    }
+    // Mine slice 12: a new miner works the registered outcrop its stop is
+    // beside (gap at most 0.10 m), so the second bot can start at C.
+    [[nodiscard]] std::string miner_outcrop_at(const Vector3d& stop) const {
+        for (const auto& [did, d] : deposits_) {
+            if (!is_outcrop_material(d.deposit.material_id)) continue;
+            const auto body = find_body(did);
+            if (!body) continue;
+            const auto delta = contact_subtract(stop, body->center_m);
+            if (std::sqrt(contact_dot(delta, delta)) - body->radius_m - kBotRadiusM <= 0.10) return did;
+        }
+        return {};
     }
     bool start_bot_build(int arm, const std::string& id, const std::string& station,
                          const Vector3d& dock, const Vector3d& cache_point, const Vector3d& outcrop_point) {
@@ -1709,6 +1735,52 @@ public:
     }
     [[nodiscard]] bool site_found(const WorkerBotSaveData& b) const { return deposits_.contains(b.outcrop_id); }
 
+    // ---- mine slice 10: send the survey bot to a farther site. Once its
+    // current site is found, a parked, idle, empty survey bot can be given a
+    // new, still unknown site and stop; its dock and cache stop stay. No new
+    // save field: the target is its existing outcrop_id, site_m and stop.
+    [[nodiscard]] std::string scout_site_blocker(const std::string& id, const std::string& site_id, const Vector3d& site,
+                                                 double site_radius, const Vector3d& stop) const {
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || it->second.kind != "surveyor") return "No survey bot built";
+        const auto& b = it->second;
+        if (!site_found(b)) return "Finish the current survey first";
+        if (b.working || b.state != "docked" || b.cargo_kg > 1e-9) return "Recall the survey bot and let it park empty first";
+        if (site_id.empty() || site_id.find(':') != std::string::npos || site_id == id) return "Invalid survey site";
+        if (!std::isfinite(site.x) || !std::isfinite(site.y) || !std::isfinite(site.z) || !std::isfinite(site_radius) ||
+            site_radius < 0.15 || site_radius > 0.5) return "Invalid survey site";
+        if (deposits_.contains(site_id) || find_body(site_id)) return "Survey site already known";
+        if (auto r = bot_point_blocker(id, stop); !r.empty()) return "Survey stop: " + r;
+        if (auto r = bot_route_blocker(id, b.cache_point_m, stop); !r.empty()) return "Cache to survey site: " + r;
+        const auto len = [](const Vector3d& p, const Vector3d& q) {
+            const auto d = contact_subtract(p, q);
+            return std::sqrt(contact_dot(d, d));
+        };
+        const double gap = len(stop, site) - site_radius - kBotRadiusM;
+        if (gap < 0.0 || gap > 0.10) return "Survey stop is not at the survey site";
+        constexpr int kSamples = 40;
+        for (const auto& [from, to] : {std::pair{b.dock_m, b.cache_point_m}, std::pair{b.cache_point_m, stop}})
+            for (int i = 0; i <= kSamples; ++i) {
+                const double t = static_cast<double>(i) / kSamples;
+                const Vector3d q{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t};
+                if (len(q, site) < site_radius + kBotRadiusM - 1e-9) return "Route crosses the survey site";
+            }
+        for (const auto& other : runtime_.static_bodies())
+            if (len(site, other.center_m) < other.radius_m + site_radius + 0.05) return "Survey site overlaps " + other.body_id;
+        return {};
+    }
+    bool set_scout_site(const std::string& id, const std::string& site_id, const Vector3d& site, double site_radius,
+                        const Vector3d& stop) {
+        if (!scout_site_blocker(id, site_id, site, site_radius, stop).empty()) return false;
+        auto& b = bots_.at(id);
+        b.outcrop_id = site_id;
+        b.site_m = site;
+        b.site_radius_m = site_radius;
+        b.outcrop_point_m = stop;
+        b.status = "Next survey site set. Send it when ready.";
+        return true;
+    }
+
     // ---- fabricator (mine slice 8)
     // A third structure, built beside the station from cache rock. It turns
     // cache rock of a rock proven hard (a banked lot from that outcrop that
@@ -1720,11 +1792,35 @@ public:
     static constexpr std::int64_t kFabBuildTicks = 120 * SimulationClock::TicksPerSecond;
     static constexpr double kHardFacedPassJ = 900.0;
     static constexpr std::int64_t kHardFacedPassTicks = 36 * SimulationClock::TicksPerSecond;
-    struct Recipe { const char* id; double rock_kg; double energy_j; std::int64_t ticks; };
+    // proof: "hard" (a banked lot survived the 750 N crush) or "insulator"
+    // (hard, and a banked lot measured at least 10 kohm at 1 V).
+    struct Recipe { const char* id; double rock_kg; double energy_j; std::int64_t ticks; const char* proof; };
     static constexpr Recipe kRecipes[] = {
-        {"hard-faced-bit", 1.0, 2500.0, 60 * SimulationClock::TicksPerSecond},
-        {"cache-wall", 2.0, 3000.0, 90 * SimulationClock::TicksPerSecond},
+        {"hard-faced-bit", 1.0, 2500.0, 60 * SimulationClock::TicksPerSecond, "hard"},
+        {"cache-wall", 2.0, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
+        // Mine slice 11: an insulated charging lead for the bot docks. The
+        // bare lead is current-limited to 40 W because conductive drill dust
+        // would short it; sleeved in hard insulating rock (one that neither
+        // conducts nor cracks) it can carry 80 W.
+        {"insulated-lead", 1.0, 2000.0, 60 * SimulationClock::TicksPerSecond, "insulator"},
+        // Mine slice 13: hard rock plates widen the miners' cargo trays, so
+        // a trip carries three drill passes (1.5 kg) instead of two.
+        {"wide-tray", 1.5, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
     };
+    static constexpr double kWideTrayKg = kWorkerBotWideTrayKg;
+    static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
+    static constexpr double kInsulatedChargeW = 80.0;
+    [[nodiscard]] double bot_charge_w() const { return upgrades_.contains("insulated-lead") ? kInsulatedChargeW : kBotChargeW; }
+    // A banked lot from this outcrop measured as an insulator at 1 V.
+    [[nodiscard]] bool rock_proven_insulator(const std::string& outcrop) const {
+        for (const auto& [lot, r] : specimen_receipts_)
+            if (material_source_key(r.source_body_id) == outcrop && r.electrical_resistance_ohm &&
+                *r.electrical_resistance_ohm >= kInsulatorOhm) return true;
+        return false;
+    }
+    [[nodiscard]] bool rock_proven(const std::string& outcrop, const std::string& proof) const {
+        return proof == "insulator" ? rock_proven_hard(outcrop) && rock_proven_insulator(outcrop) : rock_proven_hard(outcrop);
+    }
     [[nodiscard]] static const Recipe* recipe(const std::string& id) {
         for (const auto& r : kRecipes) if (id == r.id) return &r;
         return nullptr;
@@ -1743,9 +1839,14 @@ public:
     [[nodiscard]] std::string facing_target_bit() const {
         const auto bit = fitted_drill_bit();
         if (!bit.empty()) return bit;
+        // Mine slice 12: with two parked miners, face the one not done yet.
+        std::string done;
         for (const auto& [id, b] : bots_)
-            if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) return b.drill_bit_lot;
-        return {};
+            if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) {
+                if (!hard_faced(b.drill_bit_lot)) return b.drill_bit_lot;
+                if (done.empty()) done = b.drill_bit_lot;
+            }
+        return done;
     }
     [[nodiscard]] bool has_upgrade(const std::string& id) const { return upgrades_.contains(id); }
     [[nodiscard]] const std::set<std::string>& upgrades() const { return upgrades_; }
@@ -1793,7 +1894,20 @@ public:
         const auto* r = recipe(what);
         if (!r) return "Unknown recipe";
         if (!deposits_.contains(rock) || !is_outcrop_material(deposits_.at(rock).deposit.material_id)) return "No such rock";
-        if (!rock_proven_hard(rock)) return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
+        if (!rock_proven_hard(rock))
+            return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
+        if (std::string(r->proof) == "insulator" && !rock_proven_insulator(rock))
+            return "Prove the rock insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
+        if (what == "wide-tray") {
+            if (upgrades_.contains("wide-tray")) return "The cargo trays are already widened";
+            bool miner = false;
+            for (const auto& [bid, b] : bots_) miner = miner || b.kind == "miner";
+            if (!miner) return "Build a mining bot first";
+        }
+        if (what == "insulated-lead") {
+            if (upgrades_.contains("insulated-lead")) return "The charging lead is already insulated";
+            if (bots_.empty()) return "Build a worker bot first";
+        }
         if (what == "hard-faced-bit") {
             const auto bit = facing_target_bit();
             if (bit.empty()) return "Fit a drill bit to the probe, or park the mining bot, first";
@@ -2003,7 +2117,7 @@ private:
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
             }
-            if (b.cargo_kg + kDrillPassKg <= kBotCargoKg + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
+            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
                 b.battery_j -= drill_pass_j(b.drill_bit_lot);  // prepaid from the bot battery
                 b.state = "drilling";
                 b.job_ticks_left = drill_pass_ticks(b.drill_bit_lot);
@@ -2063,7 +2177,7 @@ private:
                 if (b.state == "drilling") {
                     auto d = deposits_.find(b.outcrop_id);
                     const double kg = d == deposits_.end() ? 0.0 :
-                        std::min({kDrillPassKg, d->second.deposit.remaining_kg, kBotCargoKg - b.cargo_kg});
+                        std::min({kDrillPassKg, d->second.deposit.remaining_kg, bot_cargo_kg(b) - b.cargo_kg});
                     if (kg > 1e-9) {
                         d->second.deposit.remaining_kg = std::max(0.0, d->second.deposit.remaining_kg - kg);
                         d->second.extracted_kg += kg;
@@ -2092,13 +2206,13 @@ private:
                 if (!b.working) continue;
                 if (b.cargo_kg > 1e-9 && b.battery_j >= kBotTripReserveJ) { b.state = "to_cache"; b.status = "Taking its load to the cache."; continue; }
                 if (b.kind == "surveyor" && site_found(b)) { b.working = false; b.status = "Survey done: no other survey site in range."; continue; }
-                if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : kBotLeaveJ)) {
+                if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : bot_leave_j(b))) {
                     b.state = "to_outcrop";
                     b.status = b.kind == "surveyor" ? "Driving to the survey site." : "Driving to the outcrop.";
                     continue;
                 }
                 const double probe_j = runtime_.snapshot().stored_energy_j;
-                const double give = std::min({kBotChargeW * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
+                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
                 if (give > 0.0) {
                     runtime_.consume_stored_energy_j(give);
                     b.battery_j += give;
@@ -2201,6 +2315,12 @@ private:
                 std::snprintf(text, sizeof text, "Drill bit %s hard-faced with %.1f kg of %s rock: a drill pass now takes %.0f J and %.0f s.",
                               bit.c_str(), r->rock_kg, label.c_str(), kHardFacedPassJ,
                               static_cast<double>(kHardFacedPassTicks) / SimulationClock::TicksPerSecond);
+            else if (what == "wide-tray")
+                std::snprintf(text, sizeof text, "Cargo trays widened with %.1f kg of %s rock plates: each mining bot now carries %.1f kg (three drill passes) per trip.",
+                              r->rock_kg, label.c_str(), kWorkerBotWideTrayKg);
+            else if (what == "insulated-lead")
+                std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
+                              r->rock_kg, label.c_str(), kInsulatedChargeW);
             else
                 std::snprintf(text, sizeof text, "Cache wall raised with %.1f kg of %s rock blocks: the cache now holds %.0f kg.",
                               r->rock_kg, label.c_str(), cache_capacity_kg());
@@ -2233,8 +2353,7 @@ private:
         }
         if (c.kind == OutcropJobKind::BotBuild) {
             const auto bit = fitted_drill_bit();
-            std::string outcrop;
-            for (const auto& [did, d] : deposits_) if (is_outcrop_material(d.deposit.material_id)) { outcrop = did; break; }
+            const std::string outcrop = pending_bot_ ? miner_outcrop_at(pending_bot_->outcrop_point_m) : std::string{};
             if (!pending_bot_ || bit.empty() || outcrop.empty() || caches_.empty() || cache_rock_kg() + 1e-9 < kBotBuildKg ||
                 !bot_point_blocker(c.detail, pending_bot_->dock_m).empty()) {
                 last_outcrop_result_ = "Bot assembly interrupted: the bit, cache rock or dock is no longer available.";
@@ -2652,8 +2771,9 @@ public:
         const bool processed=r.refinement_evidence && r.tray_stages.size()<4 &&
             inventory_kg(r.solar_stages.size()>=2?campaign_solar_lot(lot):r.link_stages.size()>=2?campaign_link_lot(lot):r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
         // Optical Lens Mk I works on the lot's cast blank (see lens_blocker).
-        const bool cast_blank=r.cast_evidence && r.lens_stages.size()<4 && r.collected_mass_kg>=lens_feed_kg &&
-            inventory_kg(campaign_cast_lot(lot))==lens_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size());
+        // Colour Filter Wheel Mk I cuts filters from the same blank (see filter_blocker).
+        const bool cast_blank=r.cast_evidence && (r.lens_stages.size()<4 || r.filter_stages.size()<3) &&
+            std::abs(inventory_kg(campaign_cast_lot(lot))-optical_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size(),r.filter_stages.size()))<=1e-12;
         if (!raw && !processed && !cast_blank) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
@@ -2750,6 +2870,11 @@ public:
         return {};
     }
     [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
+    [[nodiscard]] int installed_collector_count() const {
+        int n=0;
+        for (const auto& [id,r]:specimen_receipts_) if (r.solar_stages.size()==4) ++n;
+        return n;
+    }
     [[nodiscard]] std::string collector_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_) return "Fixture unavailable";
         const auto it=specimen_receipts_.find(lot);
@@ -2760,7 +2885,8 @@ public:
             !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement)) return "QC-passed electrical substrate required";
         if (inventory_kg(stage<2?campaign_link_lot(lot):campaign_solar_lot(lot))!=r.refinement_evidence->balance.retained_kg()) return "Collector precursor unavailable";
         if (stage>0 && r.solar_stages[0].measurement<=0) return "No light response measured";
-        if (stage==3 && (r.solar_stages[2].measurement<=0 || !awakening_energy_active() || collector_peak()!=0)) return "Passed load QC and empty opening collector mount required";
+        if (stage==3 && (r.solar_stages[2].measurement<=0 || !awakening_energy_active())) return "Passed load QC required";
+        if (stage==3 && installed_collector_count()>=kAwakeningCollectorMounts) return "All three collector mounts are in use";
         if (stage==1 && specimen_identity_used("",campaign_solar_lot(lot))) return "Collector lot identity occupied";
         if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat precursor in zero-load fixture";
         const auto& s=runtime_.snapshot();
@@ -2854,6 +2980,39 @@ public:
         if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
             return "Powered CPU and optics required to time the fall";
         if (s.stored_energy_j<drop_test_j) return "Insufficient stored energy";
+        return {};
+    }
+    // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md).
+    [[nodiscard]] bool vibration_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.vibration_install_tick) return true;
+        return false;
+    }
+    [[nodiscard]] std::string vibration_install_blocker(const std::string& lot) const {
+        if (vibration_installed()) return "Vibration sensor already installed";
+        auto reason=xrf_install_blocker(lot);
+        if (reason=="XRF prototype already installed") reason.clear();
+        if (!reason.empty()) return reason;
+        // xrf_install_blocker checks the XRF budget; recheck against this one.
+        if (runtime_.snapshot().stored_energy_j<vibration_install_j) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] std::string tap_test_blocker(const std::string& lot) const {
+        if (!vibration_installed()) return "Install the vibration sensor first";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.tap_test_tick) return "Tap test already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version) return "Legacy receipt lacks mechanical model";
+        if (r.phase_evidence && r.phase_evidence->melted) return "Melted specimens no longer ring as recovered";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "Fractured specimens cannot be tap-tested";
+        if (inventory_kg(lot)<=0) return "Intact specimen must be in storage";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || holding_specimen())
+            return "Fixture unavailable";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<tap_test_j) return "Insufficient stored energy";
         return {};
     }
     [[nodiscard]] bool xrf_calibrated() const {
@@ -3045,7 +3204,7 @@ public:
                 100*r.lens_stages[0].measurement,100*lens_min_transmission);
             return details;
         }
-        if (stage==1 && r.collected_mass_kg<lens_feed_kg) return "Cast blank below the 20 g lens feed";
+        if (stage==1 && inventory_kg(campaign_cast_lot(lot))<lens_feed_kg) return "Cast blank below the 20 g lens feed";
         if (stage==1 && (specimen_identity_used("",campaign_lens_lot(lot)) || specimen_identity_used("",campaign_lens_scrap_lot(lot))))
             return "Lens output identity occupied";
         if (stage==3 && !lens_qc_pass(r.lens_stages[2])) {
@@ -3060,6 +3219,40 @@ public:
         if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
         if (stage!=1 && (!s.sensors_operational || s.power_allocated_sensors_w<50.0)) return "Powered optics required";
         if (s.stored_energy_j<lens_work_j[stage]) return "Insufficient stored energy";
+        return {};
+    }
+    // Colour Filter Wheel Mk I (docs/COLOUR_FILTER_WHEEL_MK1.md).
+    [[nodiscard]] std::array<const SpecimenProvenance*,filter_band_count> installed_filters() const {
+        std::array<const SpecimenProvenance*,filter_band_count> bands{};
+        for (const auto& [id,r]:specimen_receipts_) if (r.filter_stages.size()==3) {
+            const int b=filter_band_v1(r.source_body_id);
+            if (b<filter_band_count) bands[b]=&r;
+        }
+        return bands;
+    }
+    [[nodiscard]] std::string filter_blocker(const std::string& lot,int stage) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.cast_evidence) return "Cast blank required";
+        const auto& r=it->second;
+        if (stage<0 || stage>2 || r.filter_stages.size()!=static_cast<std::size_t>(stage)) return "Complete preceding filter stages";
+        if (stage>0 && !filter_screen_pass(r.source_body_id,r.filter_stages[0])) {
+            if (filter_band_v1(r.source_body_id)>=filter_band_count) return "This glass passes all colours about equally; screen another cast blank";
+            char details[160];
+            std::snprintf(details,sizeof(details),"Selectivity %.2f is below the %.2f filter requirement; screen another cast blank",
+                r.filter_stages[0].measurement,filter_min_selectivity);
+            return details;
+        }
+        if (stage==1 && inventory_kg(campaign_cast_lot(lot))<filter_feed_kg-1e-12) return "Cast blank below the 5 g filter feed";
+        if (stage==1 && specimen_identity_used("",campaign_filter_lot(lot))) return "Filter output identity occupied";
+        if (stage==2 && !installed_lens()) return "Install a lens first; the filter wheel mounts on the lens's optical head";
+        if (stage==2 && installed_filters()[filter_band_v1(r.source_body_id)]) return "A filter is already installed in this band";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the cast blank at the fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
+        if (stage!=1 && (!s.sensors_operational || s.power_allocated_sensors_w<50.0)) return "Powered optics required";
+        if (s.stored_energy_j<filter_work_j[stage]) return "Insufficient stored energy";
         return {};
     }
     [[nodiscard]] std::string link_blocker(const std::string& lot,int stage) const {
@@ -3354,6 +3547,10 @@ public:
         if (q.id=="drop_test") return drop_test_j;
         if (q.id=="outgas_test") return outgas_test_j;
         if (q.id=="capture_gas") { const auto it=specimen_receipts_.find(lot); if (it!=specimen_receipts_.end()) return capture_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg); }
+        for (std::size_t i=0;i<lens_question.size();++i) if (q.id==lens_question[i]) return lens_work_j[i];
+        for (std::size_t i=0;i<filter_question.size();++i) if (q.id==filter_question[i]) return filter_work_j[i];
+        if (q.id=="install_vibration") return vibration_install_j;
+        if (q.id=="tap_test") return tap_test_j;
         return std::nullopt; // variable phase cycle and other work: no speculative price
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
@@ -3420,6 +3617,22 @@ public:
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?std::string(result):reason.empty()?"Run the Optical Lens Mk I stage on the seated cast blank.":reason,std::nullopt});
             }
+            if (r.cast_evidence) for (int i=0;i<3;++i) {
+                const auto reason=filter_blocker(lot,i);
+                const bool done=r.filter_stages.size()>static_cast<std::size_t>(i);
+                char result[220]{};
+                const int band=filter_band_v1(r.source_body_id);
+                if (done && i==0) {
+                    if (band>=filter_band_count) std::snprintf(result,sizeof(result),"Passes red, green and blue about equally (selectivity %.2f): not a colour filter.",r.filter_stages[0].measurement);
+                    else std::snprintf(result,sizeof(result),"Passes %s light best, selectivity %.2f (filter needs %.2f): %s.",filter_band_name[band],
+                        r.filter_stages[0].measurement,filter_min_selectivity,filter_screen_pass(r.source_body_id,r.filter_stages[0])?"filter candidate":"too weak for a filter");
+                }
+                else if (done && i==1) std::snprintf(result,sizeof(result),"Cut a 5 g %s filter disc from the blank.",filter_band_name[band]);
+                else if (done) std::snprintf(result,sizeof(result),"%s filter mounted; colour exposures are valid while the probe is stationary.",band==0?"Red":band==1?"Green":"Blue");
+                questions.push_back({filter_question[i],filter_operation[i],
+                    done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,done?std::string(result):reason.empty()?"Run the Colour Filter Wheel Mk I stage on the seated cast blank.":reason,std::nullopt});
+            }
             const auto refine_reason = phase_blocker(lot,false,true);
             questions.push_back({"refine","Separate and refine material",
                 r.refinement_evidence ? ResearchQuestionState::Investigated :
@@ -3481,6 +3694,18 @@ public:
                     r.drop_test_tick?ResearchQuestionState::Investigated:drop_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,r.drop_test_tick?std::string(result):drop_reason.empty()?"5 J; drop the intact specimen 0.30 m down the fixture guide and time the fall with the optical head.":drop_reason,std::nullopt});
             }
+            if (vibration_installed()) {
+                const auto tap_reason=tap_test_blocker(lot);
+                char result[220]{};
+                if (r.tap_test_tick) {
+                    const int q=tap_quality_v1(r.source_body_id);
+                    std::snprintf(result,sizeof(result),"Rang at %.0f Hz, Q %d: %s. A screen, not proof of strength.",
+                        tap_frequency_hz_v1(r.source_body_id),q,q<15?"rings dull, likely internal flaws":q>30?"rings clear, no evidence of large flaws":"inconclusive");
+                }
+                questions.push_back({"tap_test","How does it ring when tapped?",
+                    r.tap_test_tick?ResearchQuestionState::Investigated:tap_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.tap_test_tick?std::string(result):tap_reason.empty()?"30 J; tap the intact specimen and record ring frequency and decay (Q). Non-destructive.":tap_reason,std::nullopt});
+            }
             if (xrf_installed()) {
                 const auto scan_reason=xrf_scan_blocker(lot);
                 questions.push_back({"scan_xrf","Acquire XRF elemental screening spectrum",
@@ -3498,6 +3723,10 @@ public:
                         r.xrf_calibration_tick?ResearchQuestionState::Investigated:ref_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                         std::nullopt,r.xrf_calibration_tick?"Synthetic reference check recorded; not concentration calibration":ref_reason.empty()?"Check fictional built-in Fe/Cu reference peaks; 100 J.":ref_reason,std::nullopt});
                 }
+                const auto vib_reason=vibration_install_blocker(lot);
+                questions.push_back({"install_vibration","Build the vibration sensor (tap test)",
+                    r.vibration_install_tick?ResearchQuestionState::Investigated:vib_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.vibration_install_tick?"Vibration sensor installed; tap any intact specimen in Research.":vib_reason.empty()?"Commit QC-passed conductor to a contact transducer; 300 J.":vib_reason,std::nullopt});
                 const auto reason=fragment_screen_blocker(lot,true);
                 questions.push_back({"install_fragment_screen","Install primitive fragment screen",
                     r.fragment_screen_install_tick?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
@@ -3566,6 +3795,12 @@ public:
                 const auto reason=drive_blocker(lot,install);
                 if(!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?14:13,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<3;++i) if (id==filter_question[i]) {
+                const auto reason=filter_blocker(lot,i);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{i+19,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<4;++i) if (id==lens_question[i]) {
@@ -3677,6 +3912,28 @@ public:
                 staged.consume_stored_energy_j(drop_test_j);
                 runtime_=std::move(staged);
                 r.drop_test_tick=runtime_.tick();
+                return {true,{},std::nullopt};
+            }
+            if (id=="install_vibration") {
+                const auto reason=vibration_install_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_material_kg(campaign_link_lot(lot),r.refinement_evidence->balance.retained_kg());
+                staged.consume_stored_energy_j(vibration_install_j);
+                runtime_=std::move(staged);
+                r.vibration_install_tick=runtime_.tick();
+                release_campaign_crusher();
+                return {true,{},std::nullopt};
+            }
+            if (id=="tap_test") {
+                const auto reason=tap_test_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(tap_test_j);
+                runtime_=std::move(staged);
+                r.tap_test_tick=runtime_.tick();
                 return {true,{},std::nullopt};
             }
             if (id=="calibrate_xrf") {
@@ -4567,6 +4824,27 @@ private:
             staged.add_stored_material_kg(gas,propellant_lot);
             runtime_=std::move(staged);
             r.gas_capture=TrayStage{job.start_tick,runtime_.tick(),target,gas};
+            release_campaign_crusher();return;
+        }
+        if (job.stage>=19) {
+            const int i=job.stage-19;
+            if ((i!=1 && (!s.sensors_operational || s.power_allocated_sensors_w<50)) || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double target=filter_work_j[i],remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            if (i==1 || i==2) {
+                auto staged=runtime_;
+                if (i==1) {
+                    staged.consume_stored_material_kg(campaign_cast_lot(r.lot_id),filter_feed_kg);
+                    staged.add_stored_material_kg(filter_feed_kg,campaign_filter_lot(r.lot_id));
+                } else staged.consume_stored_material_kg(campaign_filter_lot(r.lot_id),filter_feed_kg);
+                runtime_=std::move(staged);
+            }
+            r.filter_stages.push_back({job.start_tick,runtime_.tick(),target,i==0?filter_selectivity_v1(r.source_body_id):0.0});
             release_campaign_crusher();return;
         }
         if (job.stage>=15) {

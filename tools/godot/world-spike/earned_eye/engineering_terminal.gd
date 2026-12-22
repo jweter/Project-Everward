@@ -16,6 +16,10 @@ const HardwareView = preload("res://earned_eye/hardware_view.gd")
 var hardware_view: VBoxContainer
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
+const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
+var fix_it: VBoxContainer
+const SavePanel = preload("res://earned_eye/save_panel.gd")
+var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
 var sensor_button: Button
@@ -170,9 +174,9 @@ func mount(eye: Node) -> void:
 	layout = VBoxContainer.new()
 	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(layout)
-	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
+	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
-		button.text = module
+		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
 		button.theme_type_variation = "NavButton"
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -491,6 +495,15 @@ func mount(eye: Node) -> void:
 		content.add_child(recovery)
 		recovery.mount(host)
 		recovery.hide()
+		fix_it = FixItPanel.new()
+		content.add_child(fix_it)
+		fix_it.mount(self)
+		fix_it.hide()
+		saves = SavePanel.new()
+		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(saves)
+		saves.mount(host)
+		saves.hide()
 	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -498,6 +511,14 @@ func mount(eye: Node) -> void:
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
+func open_saves() -> void:
+	if saves == null:
+		return
+	menu.show()
+	show_module("Saves")
+	saves.focus_name()
 
 func toggle() -> void:
 	menu.visible = not menu.visible
@@ -507,6 +528,10 @@ func toggle() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and menu.visible and active_module == "Recovery" and recovery != null and not host.research_demo:
 		recovery.cycle_local()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5 and saves != null and not host.research_demo:
+		open_saves()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
@@ -572,7 +597,7 @@ func snapshot() -> Dictionary:
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
 				# Mine slice 6: outcrop B joins once the survey bot has found it.
-				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"]]:
+				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"],[CrashSite.SCOUT["next_site"]["id"],"Surveyed outcrop C rock"]]:
 					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
 					if not outcrop.is_empty():
 						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
@@ -628,7 +653,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module == "Recovery" and recovery != null):
+	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -637,9 +662,14 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		saves.visible = module == "Saves"
+		if module == "Saves":
+			saves.open()
+	if fix_it != null:
+		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
 	hardware_view.visible = module == "Hardware"
@@ -755,6 +785,11 @@ func guidance_state() -> Dictionary:
 			var target:=live_project_target(item)
 			if not target.is_empty():
 				return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":item}
+	# No Engineering route left: Fix_It's own top advice about the whole machine.
+	if chosen_id.is_empty() and fix_it!=null:
+		var advice: Dictionary=fix_it.top()
+		if not advice.is_empty():
+			return {"text":"FIX_IT: %s. %s"%[advice["title"],advice["limit"]],"label":"Fix_It","module":"Fix_It","enabled":true,"control":"Fix_It → read the advice → Show me where"}
 	return {"text":"No actionable project route found. Review acquired samples and their native requirements, or choose a goal in Engineering.","label":"Research","module":"Research","enabled":true,"control":"Research → choose specimen → choose investigation"}
 
 # Planner targets include several record shapes. Resolve the exact current
@@ -807,6 +842,9 @@ func active_goal_guidance() -> Dictionary:
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
 			var context: String=target.get("purpose","Review the experiment and its native requirements.")
+			var array_note: String=String(item.get("prototype",{}).get("array",""))
+			if not array_note.is_empty():
+				context=array_note+" "+context
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
@@ -951,6 +989,10 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Recovery" and recovery != null:
 		recovery.refresh()
+	elif active_module == "Fix_It" and fix_it != null:
+		fix_it.refresh()
+	elif active_module == "Saves" and saves != null:
+		saves.refresh()
 	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
 		data_label.text = module_text(active_module, latest_snapshot)
 		data_view.present(data_label.text)
@@ -986,6 +1028,39 @@ func refresh_process_view() -> void:
 				cell=record
 				break
 	process_view.present(true,online,phase,cell)
+
+## Navigation only: opens the screen for one piece of advice and focuses its
+## control. The optical feed is the one direct action, as on the guide button.
+func open_fix_it_advice(item: Dictionary) -> void:
+	match String(item["module"]):
+		"eye":
+			if host.route_optical_power(true) and host.eye_online:
+				refresh()
+			return
+		"goal_research":
+			if not focus_research_target(item["target"]):
+				show_module("Research")
+			return
+	show_module(String(item["module"]))
+	if item.has("project"):
+		for i in entries.size():
+			if entries[i]["id"]==item["project"]:
+				projects.select(i)
+				inspect_index(i)
+	var control: Variant=recovery.get(String(item["control"])) if item["module"]=="Recovery" and not String(item["control"]).is_empty() else null
+	if item["id"]=="specimen" or item["id"]=="portion":
+		control=recovery.action
+	if control is Control:
+		# The control may sit in a Recovery section the player folded away.
+		var above: Node=control.get_parent()
+		while above!=null and above!=recovery:
+			if above is FoldableContainer:
+				above.folded=false
+			above=above.get_parent()
+	if control is Control and control.is_visible_in_tree():
+		if not (control is Button and control.disabled):
+			control.grab_focus()
+		module_scroll.ensure_control_visible.call_deferred(control)
 
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")

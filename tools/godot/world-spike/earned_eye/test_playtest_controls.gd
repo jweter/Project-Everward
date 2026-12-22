@@ -131,6 +131,11 @@ func controls() -> void:
 	await key(KEY_TAB)
 	check(t.menu.visible, "Tab reopens the onboard computer")
 	await key(KEY_TAB)
+	# F5 opens the save games from the optical feed, without saving anything itself.
+	var save_count: int = t.saves.library.entries().size()
+	await key(KEY_F5)
+	check(t.menu.visible and t.active_module == "Saves" and t.saves.library.entries().size() == save_count, "F5 opens the save games and writes nothing")
+	await key(KEY_TAB)
 	# V switches the camera between forward and work framing, without spending time or energy.
 	var clock: int = eye.sim.get_tick()
 	var charge: float = eye.sim.get_stored_energy_j()
@@ -194,7 +199,7 @@ func explore(args: PackedStringArray) -> void:
 			steps = clampi(int(a.substr(8)), 1, 200)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	var modules := ["Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]
+	var modules := ["Fix_It","Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]
 	var actions := ["O","X","V","M","H","C","N","G","Tab","module","guidance","acquire","wait","wait"]
 	var capacity: float = eye.sim.get_energy_capacity_j()
 	var stored: float = eye.sim.get_storage_used_kg()
