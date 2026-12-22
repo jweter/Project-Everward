@@ -5,6 +5,8 @@
 #include "everward/simulation/refinement_research.hpp"
 #include "everward/simulation/tray_component.hpp"
 #include "everward/simulation/lens_component.hpp"
+#include "everward/simulation/local_gravity.hpp"
+#include "everward/simulation/propellant_source.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
@@ -190,6 +192,12 @@ struct SpecimenProvenance {
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::optional<std::int64_t> fragment_screen_install_tick;
     std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
+    // Flight Recovery Mk I slice 1: timed drop of this intact specimen (drop_test_v1).
+    std::optional<std::int64_t> drop_test_tick;
+    // Flight Recovery Mk I slice 2: headspace outgassing test (outgas_test_v1).
+    std::optional<std::int64_t> outgas_test_tick;
+    // Slice 3: the whole specimen heated in the sealed fixture; measurement = gas kg (gas_capture_v1).
+    std::optional<TrayStage> gas_capture;
     // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): conductor consumed
     // into the transducer, and the non-destructive tap test on this specimen.
     std::optional<std::int64_t> vibration_install_tick, tap_test_tick;
@@ -1298,6 +1306,16 @@ namespace detail {
             }
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
             if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
+            if (r.drop_test_tick) e.set("drop_test_v1",detail::int64_to_json(*r.drop_test_tick));
+            if (r.outgas_test_tick) e.set("outgas_test_v1",detail::int64_to_json(*r.outgas_test_tick));
+            if (r.gas_capture) {
+                JsonValue v=JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(r.gas_capture->start_tick));
+                v.set("end_tick",detail::int64_to_json(r.gas_capture->end_tick));
+                v.set("energy_j",JsonValue(r.gas_capture->energy_j));
+                v.set("measurement",JsonValue(r.gas_capture->measurement));
+                e.set("gas_capture_v1",std::move(v));
+            }
             if (r.vibration_install_tick) e.set("vibration_install_v1",detail::int64_to_json(*r.vibration_install_tick));
             if (r.tap_test_tick) e.set("tap_test_v1",detail::int64_to_json(*r.tap_test_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
@@ -1836,7 +1854,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id) || lens_reserved(r.lot_id) || filter_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id) || lens_reserved(r.lot_id) || propellant_reserved(r.lot_id) || filter_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -2013,6 +2031,39 @@ namespace detail {
                     tick<=0 || tick<r.link_stages[2].end_tick)
                     throw std::runtime_error("invalid XRF installation");
                 r.xrf_install_tick=tick;
+            }
+            if (const auto* v=e.find("drop_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<=0 || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid drop test");
+                r.drop_test_tick=tick;
+            }
+            if (const auto* v=e.find("outgas_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<=0 || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid outgassing test");
+                r.outgas_test_tick=tick;
+            }
+            if (const auto* v=e.find("gas_capture_v1")) {
+                TrayStage s{detail::int64_from_json(v->require("start_tick")),detail::int64_from_json(v->require("end_tick")),
+                    v->require("energy_j").as_double(),v->require("measurement").as_double()};
+                const double energy=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg);
+                const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
+                const auto raw=data.probe.material_inventory_kg.find(r.lot_id);
+                const double raw_kg=raw==data.probe.material_inventory_kg.end()?0.0:raw->second;
+                if (!r.outgas_test_tick || s.start_tick<*r.outgas_test_tick || s.end_tick<=s.start_tick ||
+                    outgas_measured_fraction_v1(r.source_body_id)<propellant_min_fraction ||
+                    std::abs(s.energy_j-energy)>1e-6 || s.measurement!=gas ||
+                    double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond+0.02<energy/capture_power_w ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().tick>s.start_tick) ||
+                    (r.phase_evidence && r.phase_evidence->start_tick<s.end_tick) ||
+                    raw_kg>r.collected_mass_kg-gas+1e-12)
+                    throw std::runtime_error("invalid gas capture");
+                r.gas_capture=s;
             }
             if (const auto* v=e.find("vibration_install_v1")) {
                 const auto tick=detail::int64_from_json(*v);
@@ -2522,6 +2573,15 @@ namespace detail {
     for (const auto& r : data.specimen_provenance) if (r.lens_stages.size() == 4) ++installed_lenses;
     if (installed_lenses > 1) throw std::runtime_error("duplicate lens installation");
     {
+        double captured=0.0;
+        for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
+        for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
+            if (!propellant_reserved(lot)) continue;
+            if (lot!=propellant_lot || !std::isfinite(mass) || mass<0.0 || mass>captured+1e-12)
+                throw std::runtime_error("propellant exceeds captured gas");
+        }
+    }
+    {
         std::array<bool,filter_band_count> filled{};
         std::optional<std::int64_t> lens_installed_tick;
         for (const auto& r : data.specimen_provenance) if (r.lens_stages.size() == 4) lens_installed_tick = r.lens_stages[3].end_tick;
@@ -2573,9 +2633,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -2676,6 +2736,9 @@ namespace detail {
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
             if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
+            if (r.drop_test_tick && *r.drop_test_tick>save.simulation_tick) throw std::runtime_error("future drop test");
+            if (r.outgas_test_tick && *r.outgas_test_tick>save.simulation_tick) throw std::runtime_error("future outgassing test");
+            if (r.gas_capture && r.gas_capture->end_tick>save.simulation_tick) throw std::runtime_error("future gas capture");
             if (r.vibration_install_tick && *r.vibration_install_tick>save.simulation_tick) throw std::runtime_error("future vibration sensor installation");
             if (r.tap_test_tick && *r.tap_test_tick>save.simulation_tick) throw std::runtime_error("future tap test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");

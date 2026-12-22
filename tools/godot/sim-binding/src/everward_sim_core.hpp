@@ -2920,6 +2920,68 @@ public:
         if (s.stored_energy_j<xrf_install_j) return "Insufficient stored energy";
         return {};
     }
+    // Flight Recovery Mk I slice 1 (docs/FLIGHT_RECOVERY_MK1.md): local gravity
+    // measured by timing an intact specimen's fall down the fixture guide.
+    [[nodiscard]] bool gravity_measured() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.drop_test_tick) return true;
+        return false;
+    }
+    // Flight Recovery Mk I slice 2: headspace outgassing (volatile fraction).
+    [[nodiscard]] std::string outgas_test_blocker(const std::string& lot) const {
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.outgas_test_tick) return "Outgassing test already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version) return "Legacy receipt lacks mechanical model";
+        if (r.phase_evidence && r.phase_evidence->melted) return "Melting already drove off its volatiles";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "Fractured specimens leak gas before they can be sealed";
+        if (inventory_kg(lot)<=0) return "Intact specimen must be in storage";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || holding_specimen())
+            return "Fixture unavailable";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<outgas_test_j) return "Insufficient stored energy";
+        return {};
+    }
+    // Slice 3: capture a gas-rich specimen's volatiles as propellant.
+    [[nodiscard]] std::string gas_capture_blocker(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.gas_capture) return "Gas already captured";
+        if (!r.outgas_test_tick) return "Run the outgassing test first";
+        if (outgas_measured_fraction_v1(r.source_body_id)<propellant_min_fraction) return "Too little gas to be worth capturing";
+        if (inventory_kg(lot)!=r.collected_mass_kg || inventory_kg(campaign_fragment_lot(lot))!=0.0 ||
+            (r.phase_evidence && r.phase_evidence->melted)) return "The whole intact specimen is required";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the specimen at the fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0 || !s.sensors_operational || s.power_allocated_sensors_w<50.0)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] std::string drop_test_blocker(const std::string& lot) const {
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.drop_test_tick) return "Drop test already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version) return "Legacy receipt lacks mechanical model";
+        if (r.phase_evidence && r.phase_evidence->melted) return "Melted specimens are no longer whole";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "Fractured specimens cannot be dropped as one piece";
+        if (inventory_kg(lot)<=0) return "Intact specimen must be in storage";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || holding_specimen())
+            return "Fixture unavailable";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and optics required to time the fall";
+        if (s.stored_energy_j<drop_test_j) return "Insufficient stored energy";
+        return {};
+    }
     // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md).
     [[nodiscard]] bool vibration_installed() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.vibration_install_tick) return true;
@@ -3482,6 +3544,9 @@ public:
         if (q.id=="install_drive") return drive_install_j;
         if (q.id=="install_metrology") return metrology_install_j;
         if (q.id=="measure_density") return metrology_measure_j;
+        if (q.id=="drop_test") return drop_test_j;
+        if (q.id=="outgas_test") return outgas_test_j;
+        if (q.id=="capture_gas") { const auto it=specimen_receipts_.find(lot); if (it!=specimen_receipts_.end()) return capture_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg); }
         for (std::size_t i=0;i<lens_question.size();++i) if (q.id==lens_question[i]) return lens_work_j[i];
         for (std::size_t i=0;i<filter_question.size();++i) if (q.id==filter_question[i]) return filter_work_j[i];
         if (q.id=="install_vibration") return vibration_install_j;
@@ -3597,6 +3662,37 @@ public:
                 questions.push_back({install?"install_metrology":"measure_density",install?"Install metrology attachment":"What is the sample's apparent density?",
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
+            }
+            {
+                const auto drop_reason=drop_test_blocker(lot);
+                char result[240]{};
+                if (r.drop_test_tick) std::snprintf(result,sizeof(result),"Fell %.2f m in %.2f s (timed to 1/30 s): local gravity %.3f +- %.3f m/s2, about %.1f%% of Earth's.",
+                    drop_height_m,drop_measured_time_s(),drop_gravity_estimate_mps2(),drop_gravity_uncertainty_mps2(),100.0*drop_gravity_estimate_mps2()/9.80665);
+                const auto gas_reason=outgas_test_blocker(lot);
+                char gas[240]{};
+                if (r.outgas_test_tick) {
+                    const double f=outgas_measured_fraction_v1(r.source_body_id);
+                    std::snprintf(gas,sizeof(gas),"Released gas equal to %.1f%% of its mass at 373 K: %s",100*f,
+                        f>=propellant_min_fraction?"promising propellant feedstock.":f>0?"too little gas to be worth capturing.":"dry; no measurable gas.");
+                }
+                questions.push_back({"outgas_test","Does it give off gas when heated?",
+                    r.outgas_test_tick?ResearchQuestionState::Investigated:gas_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.outgas_test_tick?std::string(gas):gas_reason.empty()?"200 J; seal the intact specimen, warm it to 373 K and measure the gas it releases. Non-destructive.":gas_reason,std::nullopt});
+                if (r.outgas_test_tick && outgas_measured_fraction_v1(r.source_body_id)>=propellant_min_fraction) {
+                    const auto cap_reason=gas_capture_blocker(lot);
+                    char cap[240]{};
+                    const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
+                    if (r.gas_capture) std::snprintf(cap,sizeof(cap),"Captured %.1f g of gas into the propellant tank; %.1f g of degassed rock stays in storage.",
+                        1000*r.gas_capture->measurement,1000*(r.collected_mass_kg-r.gas_capture->measurement));
+                    else std::snprintf(cap,sizeof(cap),"%.1f kJ: heat the whole specimen to 373 K in the sealed fixture and bank about %.1f g of gas as propellant.",
+                        capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/1000.0,1000*gas);
+                    questions.push_back({"capture_gas","Capture its gas as propellant",
+                        r.gas_capture?ResearchQuestionState::Investigated:cap_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                        std::nullopt,r.gas_capture||cap_reason.empty()?std::string(cap):cap_reason,std::nullopt});
+                }
+                questions.push_back({"drop_test","How strong is local gravity?",
+                    r.drop_test_tick?ResearchQuestionState::Investigated:drop_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.drop_test_tick?std::string(result):drop_reason.empty()?"5 J; drop the intact specimen 0.30 m down the fixture guide and time the fall with the optical head.":drop_reason,std::nullopt});
             }
             if (vibration_installed()) {
                 const auto tap_reason=tap_test_blocker(lot);
@@ -3790,6 +3886,32 @@ public:
                 r.xrf_scan_tick=runtime_.tick();
                 r.xrf_scan_model_version=2;
                 r.xrf_scan_fragments=!r.crush_trials.empty() && r.crush_trials.back().fractured;
+                return {true,{},std::nullopt};
+            }
+            if (id=="capture_gas" && !research_bench_ && !specimen_research_preview_) {
+                const auto reason=gas_capture_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{30,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id=="outgas_test") {
+                const auto reason=outgas_test_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(outgas_test_j);
+                runtime_=std::move(staged);
+                r.outgas_test_tick=runtime_.tick();
+                return {true,{},std::nullopt};
+            }
+            if (id=="drop_test") {
+                const auto reason=drop_test_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(drop_test_j);
+                runtime_=std::move(staged);
+                r.drop_test_tick=runtime_.tick();
                 return {true,{},std::nullopt};
             }
             if (id=="install_vibration") {
@@ -4686,6 +4808,23 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage==30) {
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            const double target=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg),remaining=target-job.input_j;
+            const double work=std::min(capture_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
+            auto staged=runtime_;
+            staged.consume_stored_material_kg(r.lot_id,gas);
+            staged.add_stored_material_kg(gas,propellant_lot);
+            runtime_=std::move(staged);
+            r.gas_capture=TrayStage{job.start_tick,runtime_.tick(),target,gas};
+            release_campaign_crusher();return;
         }
         if (job.stage>=19) {
             const int i=job.stage-19;

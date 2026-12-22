@@ -1,0 +1,41 @@
+#pragma once
+// Flight Recovery Mk I, slice 2 (docs/FLIGHT_RECOVERY_MK1.md). Versioned
+// gameplay balance proposal (v1). Some rock holds volatiles (bound water,
+// trapped gas) that a heated sample releases. Headspace outgassing at 373 K
+// measures the volatile mass fraction without consuming the specimen: the gas
+// evolved in the test is below the storage balance's resolution.
+#include "everward/simulation/material_source.hpp"
+#include "everward/simulation/thermal_research.hpp"
+#include <cmath>
+#include <cstdint>
+#include <string>
+namespace everward::simulation {
+inline constexpr double outgas_test_j = 200.0;
+inline constexpr double outgas_resolution = 0.001;      // reported to 0.1 % of mass
+inline constexpr double propellant_min_fraction = 0.02; // worth capturing as propellant
+// Fixed per source: most rock is nearly dry (0-0.3 %); some holds 2-12 %.
+inline double volatile_fraction_v1(const std::string& source_id) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : std::string("volatile-v1:") + material_source_key(source_id)) { h ^= c; h *= 16777619u; }
+    const int r = static_cast<int>(h % 100u);
+    return r < 55 ? (r % 4) * 0.001 : 0.02 + (r - 55) * 0.10 / 44.0;
+}
+inline double outgas_measured_fraction_v1(const std::string& source_id) {
+    return std::round(volatile_fraction_v1(source_id) / outgas_resolution) * outgas_resolution;
+}
+// Slice 3: gas capture. The whole intact specimen is heated in the sealed
+// fixture to 373.15 K; its volatiles are released and condensed into the
+// propellant tank, and the degassed rock stays in storage (mass conserved).
+inline constexpr double capture_peak_k = 373.15;
+inline constexpr double capture_desorption_j_kg = 2.5e6;  // roughly water's heat of vaporisation
+inline constexpr double capture_power_w = 100.0;          // fixture tray-job power
+inline const std::string propellant_lot = "propellant:gas";
+inline bool propellant_reserved(const std::string& lot) { return lot.starts_with("propellant:"); }
+inline double capture_gas_kg_v1(const std::string& source_id, double mass_kg) {
+    return mass_kg * outgas_measured_fraction_v1(source_id);
+}
+inline double capture_energy_j_v1(const std::string& source_id, double mass_kg) {
+    return mass_kg * campaign_heat_capacity_v1(material_source_key(source_id)) * (capture_peak_k - thermal_baseline_k)
+        + capture_gas_kg_v1(source_id, mass_kg) * capture_desorption_j_kg;
+}
+}  // namespace everward::simulation

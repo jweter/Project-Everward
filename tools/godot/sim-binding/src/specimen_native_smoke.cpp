@@ -504,6 +504,89 @@ int main() {
         assert(electrical_component.release_campaign_crusher());
         const auto link_save=electrical_component.save_json();
         {
+            // Flight Recovery Mk I slice 1: time an intact specimen's fall to measure local gravity.
+            SimCore grav;
+            assert(grav.load_json(link_save) && !grav.gravity_measured());
+            assert(grav.drop_test_blocker("lot-second")=="Melted specimens are no longer whole");
+            assert(grav.drop_test_blocker("unknown-lot")=="Fractured specimens cannot be dropped as one piece");
+            grav.release_campaign_crusher();
+            grav.detach_tool(arm);
+            assert(grav.set_joint_targets(arm,0,0,0) && grav.advance_ticks(10000000));
+            const auto p=grav.arm_points(arm).at(2);
+            assert(grav.add_specimen("drop-one",p.x,p.y,p.z,.05,"lot-drop",.2));
+            assert(grav.grasp_specimen(arm,"drop-one"));
+            auto path=grav.plan_specimen_delivery(arm);
+            assert(path && !path->empty());
+            for (const auto& a:*path) { assert(grav.set_joint_targets(arm,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees)); assert(grav.advance_ticks(10000000)); }
+            assert(grav.deliver_specimen(arm));
+            const auto why=grav.drop_test_blocker("lot-drop");
+            if(!why.empty()) std::printf("drop blocker: %s\n",why.c_str());
+            assert(why.empty());
+            const auto e0=grav.stored_energy_j();
+            assert(grav.run_research_question("lot-drop","drop_test").accepted);
+            assert(std::abs(grav.stored_energy_j()-(e0-drop_test_j))<1e-6 && grav.gravity_measured());
+            assert(!grav.run_research_question("lot-drop","drop_test").accepted);
+            assert(grav.inventory_kg("lot-drop")>0);  // non-destructive
+            const auto dropped=grav.save_json();
+            assert(grav.load_json(dropped) && grav.save_json()==dropped && grav.gravity_measured());
+            auto forged=deserialize_save_game(dropped);
+            for (auto& r:forged.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.drop_test_tick=forged.simulation_tick;
+            assert(!grav.load_json(serialize_save_game(forged)) && grav.save_json()==dropped);
+            auto future=deserialize_save_game(dropped);
+            for (auto& r:future.probes[0].specimen_provenance) if (r.drop_test_tick) r.drop_test_tick=future.simulation_tick+1;
+            assert(!grav.load_json(serialize_save_game(future)) && grav.save_json()==dropped);
+            // 0.30 m at 0.12 m/s2 falls in 2.236 s; 30 fps timing reads 2.233 s -> 0.1203 +- 0.0018.
+            assert(std::abs(drop_measured_time_s()-67.0/30.0)<1e-12);
+            assert(std::abs(drop_gravity_estimate_mps2()-crash_site_gravity_mps2)<=drop_gravity_uncertainty_mps2());
+            // Slice 2: outgassing on the same intact specimen; non-destructive.
+            const auto g0=grav.stored_energy_j();
+            const auto m0=grav.inventory_kg("lot-drop");
+            assert(grav.outgas_test_blocker("lot-second")=="Melting already drove off its volatiles");
+            assert(grav.run_research_question("lot-drop","outgas_test").accepted);
+            assert(std::abs(grav.stored_energy_j()-(g0-outgas_test_j))<1e-6 && grav.inventory_kg("lot-drop")==m0);
+            assert(!grav.run_research_question("lot-drop","outgas_test").accepted);
+            const auto gassed=grav.save_json();
+            assert(grav.load_json(gassed) && grav.save_json()==gassed);
+            auto fake=deserialize_save_game(gassed);
+            for (auto& r:fake.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.outgas_test_tick=fake.simulation_tick;
+            assert(!grav.load_json(serialize_save_game(fake)) && grav.save_json()==gassed);
+            // Slice 3: capture the 4.3 % gas of lot-drop into the propellant tank (mass conserved).
+            {
+                const double gas=capture_gas_kg_v1("drop-one",.2), energy=capture_energy_j_v1("drop-one",.2);
+                assert(std::abs(gas-.2*0.043)<1e-12);
+                assert(grav.gas_capture_blocker("lot-drop")=="Seat the specimen at the fixture");
+                assert(grav.stage_campaign_optics("lot-drop") && grav.run_research_question("lot-drop","inspect").accepted);
+                grav.attach_tool(arm);
+                if (!grav.seat_campaign_crusher("lot-drop")) { std::fprintf(stderr,"seat refused: %s\n",grav.gas_capture_blocker("lot-drop").c_str()); assert(false); }
+                const auto why2=grav.gas_capture_blocker("lot-drop");
+                if(!why2.empty()) std::printf("capture blocker: %s\n",why2.c_str());
+                assert(why2.empty());
+                const double before=grav.stored_energy_j();
+                assert(grav.run_research_question("lot-drop","capture_gas").accepted);
+                assert(grav.save_json().empty());
+                for (int i=0;i<200 && grav.tray_job();++i) assert(grav.advance_ticks(50000000));
+                assert(!grav.tray_job());
+                const auto rr=grav.specimen_provenance("lot-drop");
+                assert(rr->gas_capture && rr->gas_capture->measurement==gas && std::abs(rr->gas_capture->energy_j-energy)<1e-6);
+                assert(std::abs(grav.inventory_kg(propellant_lot)-gas)<1e-12 && std::abs(grav.inventory_kg("lot-drop")-(.2-gas))<1e-12);
+                assert(before-grav.stored_energy_j()>=energy-1e-6);
+                assert(!grav.run_research_question("lot-drop","capture_gas").accepted);
+                const auto captured=grav.save_json();
+                assert(!captured.empty() && grav.load_json(captured) && grav.save_json()==captured);
+                auto extra=deserialize_save_game(captured);
+                extra.probes[0].probe.material_inventory_kg[propellant_lot]+=0.001;
+                assert(!grav.load_json(serialize_save_game(extra)) && grav.save_json()==captured);
+                auto kept=deserialize_save_game(captured);
+                kept.probes[0].probe.material_inventory_kg["lot-drop"]=.2;
+                assert(!grav.load_json(serialize_save_game(kept)) && grav.save_json()==captured);
+                std::printf("PROPELLANT_NATIVE_PASS gas_g=%.1f energy_kj=%.1f\n",1000*gas,energy/1000);
+            }
+            // In-game sources: specimen 08 ~9 %, outcrop A ~5 % (bulk feedstock), survey specimen dry.
+            assert(outgas_measured_fraction_v1("awakening-specimen-08")>=0.09 && outgas_measured_fraction_v1("crash-outcrop-a:portion-01")>=0.05);
+            assert(outgas_measured_fraction_v1("survey-specimen-01")==0.0);
+            std::printf("GRAVITY_NATIVE_PASS g=%.4f +- %.4f\n",drop_gravity_estimate_mps2(),drop_gravity_uncertainty_mps2());
+        }
+        {
             // Vibration Sensor Mk I: consumes the QC-passed conductor, then taps intact specimens.
             SimCore vib;
             assert(vib.load_json(link_save) && !vib.vibration_installed());

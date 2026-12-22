@@ -27,6 +27,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
+    ClassDB::bind_method(D_METHOD("get_local_gravity"),&EverwardSim::get_local_gravity);
     ClassDB::bind_method(D_METHOD("get_colour_filters"),&EverwardSim::get_colour_filters);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
@@ -380,6 +381,16 @@ Dictionary EverwardSim::get_optical_lens() const {
     d["transmission"]=r?r->lens_stages[0].measurement:0.0;
     return d;
 }
+// Flight Recovery Mk I: local gravity is reported only once a drop test measured it.
+Dictionary EverwardSim::get_local_gravity() const {
+    Dictionary d;
+    d["measured"]=core_.gravity_measured();
+    if (core_.gravity_measured()) {
+        d["gravity_mps2"]=everward::simulation::drop_gravity_estimate_mps2();
+        d["uncertainty_mps2"]=everward::simulation::drop_gravity_uncertainty_mps2();
+    }
+    return d;
+}
 // Colour Filter Wheel Mk I: installed bands and their measured selectivity.
 Dictionary EverwardSim::get_colour_filters() const {
     Dictionary d;
@@ -494,6 +505,15 @@ Array EverwardSim::get_research_knowledge() const {
                 d["xrf_channels"]=channels;
             }
             if (r->xrf_install_tick) d["xrf_install_tick"]=*r->xrf_install_tick;
+            if (r->drop_test_tick) {
+                d["drop_test_tick"]=*r->drop_test_tick;
+                d["gravity_mps2"]=everward::simulation::drop_gravity_estimate_mps2();
+                d["gravity_uncertainty_mps2"]=everward::simulation::drop_gravity_uncertainty_mps2();
+            }
+            if (r->outgas_test_tick) {
+                d["outgas_test_tick"]=*r->outgas_test_tick;
+                d["volatile_fraction"]=everward::simulation::outgas_measured_fraction_v1(r->source_body_id);
+            }
             if (r->vibration_install_tick) d["vibration_install_tick"]=*r->vibration_install_tick;
             if (r->tap_test_tick) {
                 d["tap_test_tick"]=*r->tap_test_tick;
