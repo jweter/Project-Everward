@@ -415,9 +415,11 @@ func verify_lens(scene: Node) -> bool:
 		check(eye.status.text.contains("LENS MK I // 285 x 160 MONOCHROME"),"status names the lens feed")
 		audit_plans("after lens install")
 		var done_plan:=optics_plan()
-		check(done_plan["done"]==done_plan["total"]-1 and done_plan["steps"][-1]["state"]==Plan.FUTURE,"optics plan: every lens step done, only the colour sensor remains future")
+		var nxt: Dictionary=done_plan["next"]
+		check(nxt.get("question_id")=="measure_filter" and nxt.get("lot")==lot,"optics plan: lens done, next screens the same blank for a colour filter: "+str(nxt))
 		var s: String=eye.sim.save_json()
 		check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"installed lens save round trip")
+		ok=ok and filter_route(lot)
 	eye=saved[0]
 	t=saved[1]
 	r=saved[2]
@@ -440,6 +442,24 @@ func lens_route(lot: String) -> bool:
 		if not experiment(id):
 			return false
 	return true
+# Colour Filter Wheel Mk I: the survey blank's red glass becomes the first filter.
+func filter_route(lot: String) -> bool:
+	for id in ["measure_filter","cut_filter","install_filter"]:
+		if not recharge():
+			return false
+		if not experiment(id):
+			return false
+	var filters: Dictionary=eye.sim.get_colour_filters()
+	check(filters["bands"]==["red"] and is_equal_approx(float(filters["selectivity"]["red"]),0.51),"red filter mounted with its measured selectivity: "+str(filters))
+	check(is_equal_approx(eye.sim.get_inventory_kg("campaign-cast:"+lot),0.095) and eye.sim.get_inventory_kg("campaign-filter:"+lot)==0.0,"filter mass ledger: 5 g of blank became the mounted filter")
+	eye.step(0.25)
+	check(eye.status.text.contains("LENS MK I // 285 x 160 FILTERS R // TWO-TONE"),"status names the two-tone feed: "+eye.status.text)
+	var mat:=eye.image.material as ShaderMaterial
+	check(mat.get_shader_parameter("band_mask")==Vector3(1,0,0) and float(mat.get_shader_parameter("saturation"))>0.45,"feed shader shows the red band while still")
+	var plan:=optics_plan()
+	check(String(plan["steps"][-1]["title"])=="Find coloured glass for the next filter" and String(plan["steps"][-2]["title"]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
+	var s: String=eye.sim.save_json()
+	return check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip")
 func optics_plan() -> Dictionary:
 	var s: Dictionary=t.snapshot()
 	for e in Planner.recommend(s):
