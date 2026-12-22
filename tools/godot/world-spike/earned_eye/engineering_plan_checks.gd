@@ -257,14 +257,13 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
-	var screen_item := {"id":"instrument:fragments","state":"PROTOTYPE INSTALLED"}
-	var raw_fragment_feed := {"lot":"raw-feed","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[GoalChecks.question("crush","ready")]}
-	var lost_fragments := {"lot":"lost-fragments","provenance":"physical intake receipt","questions":[GoalChecks.question("fragments","blocked","Complete original fragment lot required")]}
-	var good_fragments := {"lot":"good-fragments","provenance":"physical intake receipt","questions":[GoalChecks.question("fragments","ready")]}
-	results.append({"name":"fragment screen prefers usable fragments","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed,good_fragments]})["next"].get("lot") == "good-fragments"})
-	results.append({"name":"fragment screen routes to crushing when fragments unavailable","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("question_id") == "crush"})
-	raw_fragment_feed["intact_mass_kg"] = 0.02
-	results.append({"name":"fragment screen recovers when only partial or lost stock remains","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("module") == "Recovery"})
+	var usable := GoalChecks.refined("usable")
+	for reason in ["Shortfall: 0.4 g", "Feed exceeds fixture capacity", "Target fraction below requirement"]:
+		var rejected := GoalChecks.refined("rejected")
+		rejected["questions"][-1] = GoalChecks.question("qualify_electrical","blocked",reason)
+		results.append({"name":"component skips " + reason,"ok":Plan.component_target({"campaign_research":[rejected,usable]},"conductor").get("lot") == "usable" and Plan.component_target({"campaign_research":[rejected]},"conductor").is_empty()})
+	var partial := {"lot":"partial","provenance":"physical intake receipt","intact_mass_kg":0.02,"collected_mass_kg":0.04,"optical_observation":true,"resistance_ohm":1.0,"temperature_rise_k":2.0}
+	results.append({"name":"partially consumed cell feed is not recommended for crushing","ok":Planner.research_project(partial,[GoalChecks.question("crush","blocked","Intact raw feedstock required")]).is_empty()})
 	# EP-05: a dependency plan whose evidence is missing and that no current
 	# lot can supply points somewhere (Recovery here) instead of stopping.
 	var bare := cut_s.duplicate(true)
