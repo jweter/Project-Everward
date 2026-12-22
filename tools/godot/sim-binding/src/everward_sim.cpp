@@ -1167,6 +1167,8 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["rock_proven_insulator"] = insulating;
     d["insulated_lead"] = core_.has_upgrade("insulated-lead");
     d["insulated_charge_w"] = SimCore::kInsulatedChargeW;
+    d["wide_tray"] = core_.has_upgrade("wide-tray");
+    d["wide_tray_kg"] = SimCore::kWideTrayKg;
     return d;
 }
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
@@ -1212,7 +1214,7 @@ Dictionary EverwardSim::get_bot(const String& id) const {
     d["battery_j"] = b.battery_j;
     d["battery_capacity_j"] = SimCore::kBotBatteryJ;
     d["cargo_kg"] = b.cargo_kg;
-    d["cargo_capacity_kg"] = SimCore::kBotCargoKg;
+    d["cargo_capacity_kg"] = core_.bot_cargo_kg(b);
     d["job_remaining_s"] = static_cast<double>(b.job_ticks_left) / everward::simulation::SimulationClock::TicksPerSecond;
     d["status"] = String::utf8(b.status.c_str());
     d["drill_bit_lot"] = String::utf8(b.drill_bit_lot.c_str());

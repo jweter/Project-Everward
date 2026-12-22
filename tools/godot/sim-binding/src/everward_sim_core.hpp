@@ -1548,6 +1548,17 @@ public:
     static constexpr double kBotTripReserveJ = 600.0;     // drive home and unload after a pass
     // Leave the dock once a full load (two passes) and the trip home are covered.
     static constexpr double kBotLeaveJ = 2 * kDrillPassJ + kBotTripReserveJ + 400.0;
+    // Mine slice 13: a miner's tray holds 1.0 kg, or 1.5 kg once widened.
+    [[nodiscard]] double bot_cargo_kg(const WorkerBotSaveData& b) const {
+        return b.kind == "miner" && upgrades_.contains("wide-tray") ? kWorkerBotWideTrayKg : kBotCargoKg;
+    }
+    // Leave the dock once a full tray of passes and the trip home are covered.
+    [[nodiscard]] double bot_leave_j(const WorkerBotSaveData& b) const {
+        // Two passes leave at kBotLeaveJ; each extra pass adds its energy
+        // plus 400 J of drive margin.
+        const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg);
+        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0);
+    }
 
     struct BotInfo {
         bool exists{false};
@@ -1792,7 +1803,11 @@ public:
         // would short it; sleeved in hard insulating rock (one that neither
         // conducts nor cracks) it can carry 80 W.
         {"insulated-lead", 1.0, 2000.0, 60 * SimulationClock::TicksPerSecond, "insulator"},
+        // Mine slice 13: hard rock plates widen the miners' cargo trays, so
+        // a trip carries three drill passes (1.5 kg) instead of two.
+        {"wide-tray", 1.5, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
     };
+    static constexpr double kWideTrayKg = kWorkerBotWideTrayKg;
     static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
     static constexpr double kInsulatedChargeW = 80.0;
     [[nodiscard]] double bot_charge_w() const { return upgrades_.contains("insulated-lead") ? kInsulatedChargeW : kBotChargeW; }
@@ -1883,6 +1898,12 @@ public:
             return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
         if (std::string(r->proof) == "insulator" && !rock_proven_insulator(rock))
             return "Prove the rock insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
+        if (what == "wide-tray") {
+            if (upgrades_.contains("wide-tray")) return "The cargo trays are already widened";
+            bool miner = false;
+            for (const auto& [bid, b] : bots_) miner = miner || b.kind == "miner";
+            if (!miner) return "Build a mining bot first";
+        }
         if (what == "insulated-lead") {
             if (upgrades_.contains("insulated-lead")) return "The charging lead is already insulated";
             if (bots_.empty()) return "Build a worker bot first";
@@ -2096,7 +2117,7 @@ private:
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
             }
-            if (b.cargo_kg + kDrillPassKg <= kBotCargoKg + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
+            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
                 b.battery_j -= drill_pass_j(b.drill_bit_lot);  // prepaid from the bot battery
                 b.state = "drilling";
                 b.job_ticks_left = drill_pass_ticks(b.drill_bit_lot);
@@ -2156,7 +2177,7 @@ private:
                 if (b.state == "drilling") {
                     auto d = deposits_.find(b.outcrop_id);
                     const double kg = d == deposits_.end() ? 0.0 :
-                        std::min({kDrillPassKg, d->second.deposit.remaining_kg, kBotCargoKg - b.cargo_kg});
+                        std::min({kDrillPassKg, d->second.deposit.remaining_kg, bot_cargo_kg(b) - b.cargo_kg});
                     if (kg > 1e-9) {
                         d->second.deposit.remaining_kg = std::max(0.0, d->second.deposit.remaining_kg - kg);
                         d->second.extracted_kg += kg;
@@ -2185,7 +2206,7 @@ private:
                 if (!b.working) continue;
                 if (b.cargo_kg > 1e-9 && b.battery_j >= kBotTripReserveJ) { b.state = "to_cache"; b.status = "Taking its load to the cache."; continue; }
                 if (b.kind == "surveyor" && site_found(b)) { b.working = false; b.status = "Survey done: no other survey site in range."; continue; }
-                if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : kBotLeaveJ)) {
+                if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : bot_leave_j(b))) {
                     b.state = "to_outcrop";
                     b.status = b.kind == "surveyor" ? "Driving to the survey site." : "Driving to the outcrop.";
                     continue;
@@ -2294,6 +2315,9 @@ private:
                 std::snprintf(text, sizeof text, "Drill bit %s hard-faced with %.1f kg of %s rock: a drill pass now takes %.0f J and %.0f s.",
                               bit.c_str(), r->rock_kg, label.c_str(), kHardFacedPassJ,
                               static_cast<double>(kHardFacedPassTicks) / SimulationClock::TicksPerSecond);
+            else if (what == "wide-tray")
+                std::snprintf(text, sizeof text, "Cargo trays widened with %.1f kg of %s rock plates: each mining bot now carries %.1f kg (three drill passes) per trip.",
+                              r->rock_kg, label.c_str(), kWorkerBotWideTrayKg);
             else if (what == "insulated-lead")
                 std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
                               r->rock_kg, label.c_str(), kInsulatedChargeW);

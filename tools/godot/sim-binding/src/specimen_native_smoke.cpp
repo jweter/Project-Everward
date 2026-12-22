@@ -2024,6 +2024,53 @@ int main() {
             assert(!check2.load_json(serialize_save_game(f2)));
             std::printf("SECOND_MINER_NATIVE_PASS c_extracted=%.2f\n",site.outcrop_info(cid).extracted_kg);
         }
+        // Mine slice 13: hard rock plates widen the miners' trays to 1.5 kg.
+        {
+            follow(75,40,60);
+            recharge(5000.0);
+            assert(site.bot_cargo_kg(site.bot_info("crash-bot-02").bot)==SimCore::kBotCargoKg);
+            {
+                const auto blk=site.fabricate_blocker(0,"crash-fab-a","wide-tray",cid);
+                if (!blk.empty()) { std::fprintf(stderr,"TRAY BLOCKER %s\n",blk.c_str()); std::abort(); }
+            }
+            assert(site.fabricate_blocker(0,"crash-fab-a","wide-tray","crash-outcrop-a").starts_with("Prove the rock hard first"));
+            const double c_rock=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+            assert(site.start_fabricate(0,"crash-fab-a","wide-tray",cid) && site.advance_ticks(90*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+            assert(site.has_upgrade("wide-tray") && std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-(c_rock-1.5))<1e-9);
+            assert(site.fabricate_blocker(0,"crash-fab-a","wide-tray",cid)=="The cargo trays are already widened");
+            assert(site.bot_cargo_kg(site.bot_info("crash-bot-02").bot)==SimCore::kWideTrayKg);
+            assert(site.bot_cargo_kg(site.bot_info("crash-scout-01").bot)==SimCore::kBotCargoKg);
+            // Make room: the arm takes rock loads back out of a nearly full cache.
+            follow(55,60,40);
+            for (int guard=0; site.cache_info("crash-cache-a").stored_kg>site.cache_info("crash-cache-a").capacity_kg-4.0; ++guard) {
+                assert(guard<10);
+                recharge(3000.0);
+                const auto blk=site.cache_transfer_blocker(0,"crash-cache-a",false);
+                if (!blk.empty()) { std::fprintf(stderr,"TAKE BLOCKER %s\n",blk.c_str()); std::abort(); }
+                assert(site.start_cache_transfer(0,"crash-cache-a",false) && site.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+            }
+            // The second bot now fills a 1.5 kg tray before it heads to the cache.
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-02",true));
+            double most=0.0;
+            std::string full;
+            for (int guard=0; most<SimCore::kWideTrayKg-1e-9; ++guard) {
+                if (guard>4000) { std::fprintf(stderr,"TRAY stuck: %s %s cargo %.2f cache %.2f/%.2f probe bulk %.2f\n",site.bot_info("crash-bot-02").bot.state.c_str(),site.bot_info("crash-bot-02").bot.status.c_str(),site.bot_info("crash-bot-02").bot.cargo_kg,site.cache_info("crash-cache-a").stored_kg,site.cache_info("crash-cache-a").capacity_kg,site.probe_bulk_kg()); std::abort(); }
+                assert(site.advance_ticks(5*everward::simulation::SimulationClock::TicksPerSecond));
+                most=std::max(most,site.bot_info("crash-bot-02").bot.cargo_kg);
+                if (full.empty() && most>1.0+1e-9) full=site.save_json();
+            }
+            assert(std::abs(most-SimCore::kWideTrayKg)<1e-9 && !full.empty());
+            SimCore check3;
+            assert(check3.load_json(full) && check3.save_json()==full);
+            // Forged: a 1.5 kg load without the widened tray is refused.
+            auto ft=deserialize_save_game(full);
+            std::erase(ft.probes[0].opening_upgrades,std::string("wide-tray"));
+            assert(!check3.load_json(serialize_save_game(ft)));
+            assert(site.set_bot_working("crash-bot-02",false));
+            for (int guard=0; site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
+            std::printf("WIDE_TRAY_NATIVE_PASS most=%.2f\n",most);
+        }
         const auto c_found=site.save_json();
         SimCore fourteenth;
         assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
@@ -2035,5 +2082,5 @@ int main() {
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass wide_tray=pass");
 }

@@ -167,6 +167,7 @@ func run() -> void:
 	outcrop_c_checks(eye)
 	lead_checks(eye)
 	bot2_checks(eye)
+	tray_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -928,3 +929,58 @@ func bot2_checks(eye: Node) -> void:
 			b["drill_bit_lot"] = String(sim.get_bot(bot_id)["drill_bit_lot"])
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "two bots on one bit are rejected")
+
+# Mine slice 13: hard rock plates widen the mining bots' cargo trays.
+func tray_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var bot2_id: String = CrashSite.BOT2["id"]
+	var fab_id: String = CrashSite.FAB["id"]
+	check(eye.route_optical_power(true), "optics on for the tray")
+	# The second bot hauls C rock for the plates (recharging the probe as it goes).
+	var c_id: String = CrashSite.SCOUT["next_site"]["id"]
+	sim.set_bot_working(bot2_id, true)
+	check(work_until(eye, func(): return float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(c_id, 0.0)) >= 1.6), "C rock for the plates: %.2f kg" % float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(c_id, 0.0)))
+	sim.set_bot_working(bot2_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot2_id)["state"] == "docked", 900.0), "second bot parks before the tray")
+	recharge(eye, 10000.0)
+	panel.refresh()
+	check(is_equal_approx(float(sim.get_bot(bot2_id)["cargo_capacity_kg"]), 1.0), "trays hold 1.0 kg before")
+	check(panel.fab_tray_button.visible and not panel.fab_tray_button.disabled and not panel.fab_rock("wide-tray").is_empty(), "the wide tray is offered from proven-hard rock: " + panel.fab_tray_button.tooltip_text)
+	var rock: String = panel.fab_rock("wide-tray")
+	var before: float = float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(rock, 0.0))
+	panel.fab_tray_button.pressed.emit()
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["wide_tray"]) and panel.state != "cutting", 400.0), "the trays are widened: " + panel.message)
+	check(panel.message.contains("1.5 kg"), "result names the new load: " + panel.message)
+	check(is_equal_approx(float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(rock, 0.0)), before - 1.5), "1.5 kg of hard rock used")
+	check(is_equal_approx(float(sim.get_bot(bot2_id)["cargo_capacity_kg"]), 1.5) and is_equal_approx(float(sim.get_bot(CrashSite.BOT["id"])["cargo_capacity_kg"]), 1.5), "both miners now carry 1.5 kg")
+	panel.refresh()
+	check(not panel.fab_tray_button.visible and panel.bot2_status.text.contains("of 1.5 kg"), "bot status shows the wider tray: " + panel.bot2_status.text)
+	# A full trip now brings three passes.
+	sim.set_bot_working(bot2_id, true)
+	check(work_until(eye, func(): return float(sim.get_bot(bot2_id)["cargo_kg"]) >= 1.5 - 1e-6), "the second bot fills a 1.5 kg tray: " + String(sim.get_bot(bot2_id)["status"]))
+	eye.step(0.2)
+	check(is_equal_approx(eye.crash_site.bot_parts[bot2_id]["tray"].scale.x, 1.5), "the wider tray is drawn")
+	var loaded: String = eye.capture_opening_checkpoint()
+	check(not loaded.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a 1.5 kg load")
+	sim.set_bot_working(bot2_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot2_id)["state"] == "docked", 900.0), "second bot parks")
+	eye.route_optical_power(true)
+	check(eye.restore_opening_checkpoint(loaded) and bool(sim.get_fabricator(fab_id)["wide_tray"]) and float(sim.get_bot(bot2_id)["cargo_kg"]) > 1.0, "the wide tray and its load persist")
+	var forged: Dictionary = JSON.parse_string(loaded)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	native["probes"][0]["opening_upgrades"].erase("wide-tray")
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a 1.5 kg load without the wide tray is rejected")
+
+## Alternate probe recharges and bot work until done (bots draw the probe
+## down to its 20 kJ floor while they charge).
+func work_until(eye: Node, done: Callable) -> bool:
+	for i in 12:
+		if done.call():
+			return true
+		recharge(eye, 100000.0)
+		eye.route_optical_power(false)
+		if run_until(eye, done, 900.0):
+			return true
+	return done.call()
