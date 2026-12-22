@@ -587,6 +587,22 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if int(outcrop_b.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_b["remaining_kg"])+float(outcrop_b["extracted_kg"]),40.0):
 			return false
 		expected_bodies[site["id"]]=true
+	# Mine slice 10: outcrop C likewise exists only once the scout found it.
+	var site_c: Dictionary=CrashSite.SCOUT["next_site"]
+	var outcrop_c: Dictionary=probe.get_outcrop(site_c["id"])
+	if outcrop_c.is_empty():
+		if bodies.has(site_c["id"]):
+			return false
+	else:
+		var c_center: PackedFloat64Array=probe.get_body_center(site_c["id"])
+		if scout.is_empty() or outcrop_b.is_empty() or c_center.size()!=3 or not bodies.has(site_c["id"]) or not checkpoint_scalar_matches(bodies[site_c["id"]].get("radius_m"),float(site_c["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(c_center[axis],float(site_c["native"][axis])):
+				return false
+		if int(outcrop_c.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_c["remaining_kg"])+float(outcrop_c["extracted_kg"]),40.0):
+			return false
+		expected_bodies[site_c["id"]]=true
 	if scout.is_empty():
 		if bodies.has(CrashSite.SCOUT["id"]):
 			return false
@@ -597,9 +613,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"]]):
+		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"]]:
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]:
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -629,6 +645,15 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT["id"]].get("radius_m"),float(CrashSite.BOT["radius"])):
 			return false
 		expected_bodies[CrashSite.BOT["id"]]=true
+	# Mine slice 12: the second miner needs the first, the station and outcrop C.
+	var bot2: Dictionary=probe.get_bot(CrashSite.BOT2["id"]) if probe.has_method("get_bot") else {}
+	if bot2.is_empty():
+		if bodies.has(CrashSite.BOT2["id"]):
+			return false
+	else:
+		if bot.is_empty() or outcrop_c.is_empty() or station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT2["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT2["id"]].get("radius_m"),float(CrashSite.BOT2["radius"])):
+			return false
+		expected_bodies[CrashSite.BOT2["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false

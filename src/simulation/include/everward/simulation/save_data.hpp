@@ -103,6 +103,7 @@ inline constexpr double kOpeningCacheCapacityKg = 30.0;
 // Mine slice 8: kind "fabricator" (capacity 0, nothing stored), built after a
 // station. Fabricated upgrades are listed in ProbeSaveData::opening_upgrades.
 inline constexpr double kOpeningCacheWallKg = 15.0;       // "cache-wall" adds this capacity
+inline constexpr double kOpeningInsulatorOhm = 1.0e4;     // "insulated-lead" proof (mine slice 11)
 // Mine slice 4: kind "station", a research station built from cache rock. It
 // stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
 inline constexpr double kOpeningPortionKg = 0.10;
@@ -141,6 +142,7 @@ inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found out
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
 inline constexpr double kWorkerBotRadiusM = 0.12;
+inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
     return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock" ||
            s == "surveying";
@@ -1545,7 +1547,7 @@ namespace detail {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -1640,9 +1642,12 @@ namespace detail {
             for (const auto& body : data.static_bodies)
                 has_body = has_body || (body.body_id == b.body_id && body.sample_mass_kg == 0.0 &&
                                         body.radius_m == kWorkerBotRadiusM && body.material_id == "bot:" + b.body_id);
-            for (const auto& earlier : data.worker_bots)
-                if (earlier.body_id == b.body_id || earlier.kind == b.kind ||
-                    (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            int same_kind = 0;
+            for (const auto& earlier : data.worker_bots) {
+                if (earlier.kind == b.kind) ++same_kind;
+                if (earlier.body_id == b.body_id || (!surveyor && earlier.drill_bit_lot == b.drill_bit_lot)) has_body = false;
+            }
+            if (same_kind >= (surveyor ? 1 : kWorkerBotMaxMiners)) has_body = false;
             for (const auto& st : data.opening_structures) if (st.body_id == b.body_id) has_body = false;
             const bool has_cache = std::any_of(data.opening_structures.begin(), data.opening_structures.end(),
                 [&](const auto& st){ return st.kind == "cache" && st.body_id == b.cache_id && st.built_tick <= b.built_tick; });
@@ -2242,12 +2247,26 @@ namespace detail {
     // the probe's fitted bit or a miner's bit.
     if (!data.opening_upgrades.empty()) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
-        const bool hard=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+        // Outcrops with a banked lot that survived the 750 N crush, and with a
+        // banked lot that measured as an insulator at 1 V.
+        std::set<std::string> hard_src, insulating_src;
+        for (const auto& r:data.specimen_provenance) {
             const auto src=material_source_key(r.source_body_id);
-            return std::any_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}) &&
-                std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);});});
-        if (!fab || !hard) throw std::runtime_error("upgrade without a fabricator or hard rock");
+            if (std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}))
+                continue;
+            if (std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+                hard_src.insert(src);
+            if (r.electrical_resistance_ohm && *r.electrical_resistance_ohm>=kOpeningInsulatorOhm) insulating_src.insert(src);
+        }
+        const bool hard=!hard_src.empty();
+        const bool insulating=std::any_of(hard_src.begin(),hard_src.end(),[&](const auto& s){return insulating_src.contains(s);});
+        const bool needs_hard=std::any_of(data.opening_upgrades.begin(),data.opening_upgrades.end(),[](const auto& u){return u!="insulated-lead";});
+        if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
+            if (u=="insulated-lead") {
+                if (!insulating || data.worker_bots.empty()) throw std::runtime_error("insulated lead without hard insulating rock or a bot");
+                continue;
+            }
             if (u=="cache-wall") {
                 if (std::none_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="cache";}))
                     throw std::runtime_error("cache wall without a cache");

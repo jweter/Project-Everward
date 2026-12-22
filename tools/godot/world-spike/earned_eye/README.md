@@ -254,3 +254,55 @@ Presentation only: no simulation, save, collision or native-coordinate change.
 - **Photo mode:** P in the eye view (`photo_mode.gd`). Pauses the clock, hides the HUD, orbits and zooms, Enter saves a PNG to `user://photos`. It needs a working eye and changes nothing in the simulation.
 
 Not measured: frame rate on real graphics hardware. Use `--graphics=low` if the default is too slow.
+
+## Mine slice 9: bank test portions without fetching them (Dec 22)
+
+The station's **Bank portion when ready** option (on by default) sends the arm to the bench as soon as a test portion is ready. The arm then picks the portion up and banks it through the intake. This is the same physical route and native receipt as **Acquire**, so the bench is clear again for the next portion. Turn the option off to leave portions on the bench.
+
+A separate hauler bot was considered and dropped. The bench is already in the arm's reach, and every banked sample has to pass through the arm's intake to get its receipt, so a hauler would only duplicate the arm.
+
+No native or save change.
+
+**Tests.** `test_outcrop_mining.gd` checks that a new outcrop B portion is banked without pressing Acquire, that the bench is clear afterwards and that the receipt is a physical intake receipt (228 checks).
+
+## Mine slice 10: a second survey finds outcrop C (Dec 22)
+
+Once outcrop B is found, the parked survey bot offers **Send survey bot farther**. Native `set_scout_site` gives it a second unseen site, `SCOUT["next_site"]` `crash-outcrop-c` at native (6.3, -2.0, -3.80), radius 0.35, with a new survey stop at (5.784, -2.064, -3.65). Its dock and cache stop stay where they are. The trip then works like the first one: the bot charges, drives out, surveys, registers 40 kg outcrop C, brings a 0.5 kg core to the cache and parks. When C is found, no further site is offered.
+
+Outcrop C is a **hard insulator**: it fractures at 962 N and has very high resistance. That sets it apart from conductive, hard B and from brittle A. The mining bot cycles A → B → C → A with **Mining bot: work …**, and its C stop is `BOT["c_stop"]` (6.3, -2.52, -3.65). The station can portion C rock, and Engineering lists C as bulk rock.
+
+No new save field. The re-targeted scout saves its existing `outcrop_id`, `site_m`, `site_radius_m` and stop, and the existing surveyor validation applies to C. The checkpoint contract only allows C at its authored site with 40 kg, no cuts, and both the scout and B present.
+
+Native: `get_scout_site_blocker`, `set_scout_site`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `outcrop_c_checks` (243 checks). It sends the bot farther, finds and draws C, checks that no third survey is offered, round-trips a checkpoint, sends the miner to C and hauls C rock, portions C, and refuses a forged C.
+- `specimen_native_smoke.cpp` adds `outcrop_c=pass`.
+
+## Mine slice 11: an insulated charging lead from outcrop C (Dec 22)
+
+The fabricator gains a third recipe, **Insulate bot charging lead**. It uses 1.0 kg of cache rock, 2000 J and 60 s. Afterwards worker bots charge from the probe at 80 W instead of 40 W. The 20 kJ probe floor and the docked-and-working rule still apply.
+
+The reason is physical. The bare lead is current-limited because conductive drill dust (from B) would short it. A sleeve needs rock that neither conducts nor cracks, so the recipe needs rock that is **both** proven hard (a banked lot survived the 750 N crush) **and** proven insulating (a banked lot measured at least 10 kohm at 1 V in Research). Of the current rocks only C qualifies: A is brittle and B conducts. The panel chooses the qualifying rock with the most cache stock.
+
+The sleeved lead is drawn along the floor from the bots' dock toward the wreck, as a dark cable with pale C-rock beads. It is visual only.
+
+Save data: `opening_upgrades` accepts `"insulated-lead"`. A save is refused when the lead appears without a fabricator, without a worker bot, or without one outcrop that has both hard and insulating proof among its banked lots.
+
+Native: the recipe's `proof` field (`"hard"` or `"insulator"`), `rock_proven_insulator`, `bot_charge_w`. `get_fabricator` adds `rock_proven_insulator`, `insulated_lead` and `insulated_charge_w`, and `get_bot` reports the current `charge_w`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `lead_checks` (266 checks). It checks the blocked recipe, then auto-banks a C portion, crushes it and measures its resistance. It then fabricates the lead and checks the C rock used, the 80 W charge, the drawn lead, a checkpoint round trip, and the refusal of a forged lead.
+- `specimen_native_smoke.cpp` adds `insulated_lead=pass`.
+
+## Mine slice 12: a second mining bot (Dec 22)
+
+Once outcrop C is found and the first mining bot exists, Recovery offers **Build second mining bot**. It costs the same as the first: 4.0 kg of cache rock, the probe's fitted drill bit (so grind a second bit from another hard lot), 6000 J and 120 s. `BOT2` `crash-bot-02` has its own dock (3.55, -1.45), a cache stop on the north-east side of the cache (3.113, -1.813) and a stop on the north side of C (6.3, -1.50). Its route crosses no other bot's dock or stops. It starts at C, so the two bots can drill at once (C from both sides, or the first bot at A or B). Both charge from the probe, which never drops below 20 kJ. The darker hull tells the two apart.
+
+Native: `start_bot_build` now picks the outcrop whose stop is beside the new bot (gap at most 0.10 m), instead of the first outcrop. At most `kWorkerBotMaxMiners` = 2 miners. With two parked miners, hard-facing goes to the one whose bit isn't faced yet.
+
+Save data: `worker_bots` may hold two miners and one surveyor, each miner with its own bit lot. The checkpoint contract requires the second miner to come with the first, the station, the cache and outcrop C.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `bot2_checks` (287 checks). It grinds the second bit, refills the cache with the first bot, then builds and draws the second bot. It checks a checkpoint, has both bots drilling C at once without overlapping, round-trips the checkpoint, and refuses a forged second bot that uses the first bot's bit.
+- `specimen_native_smoke.cpp` adds `second_miner=pass`.
