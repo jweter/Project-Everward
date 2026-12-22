@@ -712,6 +712,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	set_work_view(false) if eye_online else false
 	terminal.show_module("Recovery")
 	terminal.refresh()
+	terminal.hardware_view.forget_news()
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
