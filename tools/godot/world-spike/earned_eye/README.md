@@ -16,6 +16,16 @@ Azathoth: ENGINEERING_TERMINAL_PASS checks=27; earned-eye 24, awakening guide 43
 ## Onboard computer modules
 Engineering remains the default page. Power, Materials, Diagnostics and Knowledge pages are available before vision; they share a read-only native telemetry snapshot. Power distinguishes charge from unverified capacity/generation; Materials reports actual total mass and storage capacity, not fabricated composition. Diagnostics reports native CPU/sensor/thermal integrity and distinguishes the absent starting drive from the legacy runtime's drive integrity. Knowledge deliberately reports unidentified environment and unknown composition rather than inferring discoveries from a camera feed. Switching modules preserves project selection and does not change native state. Layout, module names and ordering are provisional; no persistent knowledge database, manufacturing, flight integration or new simulation authority. Godot headless terminal checks=49, earned eye=24, awakening guide=43, stage08=43, all passed. Interactive pixel acceptance outstanding.
 
+## Named save games (Dec 22)
+
+The onboard computer has a **Saves** tab, also opened by **F5** from anywhere and by **Save or load game** in Recovery. Type a name (or leave it blank for "Save 1", "Save 2" and so on) and select **Save game** or press Enter. Every save is a new file stamped with its date and time; saving never replaces an earlier save. The list shows name, local date and time, mission time and battery, newest first. Select one, then **Load selected save** or **Delete selected save**; both ask first.
+
+Files are `user://saves/save-<unix time>-<nnn>.json`. Each is an ordinary version 1 opening checkpoint with extra keys (`save_name`, `saved_unix`, `played_s`, `reserve_fraction`) that `restore_opening_checkpoint` ignores, so the native save format and the checkpoint contract are unchanged. The single checkpoint from earlier builds (`user://genesis-opening-v1.json`) appears in the same list as "Opening checkpoint". A damaged file is listed but cannot be loaded.
+
+Saving still waits for a quiet moment (no arm job, drive pulse or seated fixture) and says what it is waiting for. Loading does not: it replaces the whole game, so it works mid-job. The save is always checked on a separate simulation first, and the current game is kept if it is refused.
+
+Test: `test_save_games.gd` (real scene and native extension, in its own folder).
+
 
 ## Research terminal and opt-in bench
 The Research tab now reads question states and session observations from the native C++ laboratory via EverwardSim. Selection and actions are separate; the native bridge rechecks readiness, and exposes no hidden material threshold. In a normal opening there are no acquired research samples and execution is blocked. Production physical sample collection and tool-contact integration are not yet implemented.

@@ -16,6 +16,8 @@ const HardwareView = preload("res://earned_eye/hardware_view.gd")
 var hardware_view: VBoxContainer
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
+const SavePanel = preload("res://earned_eye/save_panel.gd")
+var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
 var sensor_button: Button
@@ -160,9 +162,9 @@ func mount(eye: Node) -> void:
 		layout.add_child(reserve_strip)
 	module_tabs = HBoxContainer.new()
 	layout.add_child(module_tabs)
-	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
+	for module in MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
-		button.text = module
+		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
 		button.toggle_mode = true
 		button.button_pressed = module == active_module
@@ -476,12 +478,25 @@ func mount(eye: Node) -> void:
 		content.add_child(recovery)
 		recovery.mount(host)
 		recovery.hide()
+		saves = SavePanel.new()
+		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(saves)
+		saves.mount(host)
+		saves.hide()
 	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
+func open_saves() -> void:
+	if saves == null:
+		return
+	menu.show()
+	show_module("Saves")
+	saves.focus_name()
 
 func toggle() -> void:
 	menu.visible = not menu.visible
@@ -491,6 +506,10 @@ func toggle() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and menu.visible and active_module == "Recovery" and recovery != null and not host.research_demo:
 		recovery.cycle_local()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5 and saves != null and not host.research_demo:
+		open_saves()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
@@ -610,7 +629,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module == "Recovery" and recovery != null):
+	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -619,9 +638,12 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		saves.visible = module == "Saves"
+		if module == "Saves":
+			saves.open()
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
 	hardware_view.visible = module == "Hardware"
@@ -931,6 +953,8 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Recovery" and recovery != null:
 		recovery.refresh()
+	elif active_module == "Saves" and saves != null:
+		saves.refresh()
 	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
 		data_label.text = module_text(active_module, latest_snapshot)
 
