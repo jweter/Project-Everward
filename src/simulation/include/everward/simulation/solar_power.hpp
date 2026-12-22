@@ -66,6 +66,9 @@ inline constexpr double kSolarConstantWPerM2 = 1361.0;   // at 1 AU
 // Opening-only authored effective incident-light curve, not an orbital ephemeris.
 // Start at peak light; sunset at 150 s, sunrise at 450 s, repeat at 600 s.
 inline constexpr double kAwakeningBatteryCapacityJ=120000.0;
+// Opening solar array: up to three earned collectors, each rated at most 8 W.
+inline constexpr int kAwakeningCollectorMounts=3;
+inline constexpr double kAwakeningCollectorMaxPeakW=8.0;
 inline constexpr double kAwakeningInitialChargeJ=24000.0;
 inline constexpr double kAwakeningFragmentAreaM2=0.5;
 inline constexpr double kAwakeningFragmentEfficiency=0.20;

@@ -807,6 +807,9 @@ func active_goal_guidance() -> Dictionary:
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
 			var context: String=target.get("purpose","Review the experiment and its native requirements.")
+			var array_note: String=String(item.get("prototype",{}).get("array",""))
+			if not array_note.is_empty():
+				context=array_note+" "+context
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}

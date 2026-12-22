@@ -2390,6 +2390,7 @@ namespace detail {
     if (data.probe.awakening_fragment_v1 && (data.probe.velocity_mps.x!=0 || data.probe.velocity_mps.y!=0 || data.probe.velocity_mps.z!=0))
         throw std::runtime_error("opening save must be stationary");
     double installed_collector_peak=0;
+    int installed_collectors=0;
     for(const auto& r:data.specimen_provenance) {
         if (r.solar_stages.size()<2) continue;
         const auto it=data.probe.material_inventory_kg.find(campaign_solar_lot(r.lot_id));
@@ -2397,11 +2398,12 @@ namespace detail {
         if (kg!=(r.solar_stages.size()==4?0.0:r.refinement_evidence->balance.retained_kg()))
             throw std::runtime_error("collector mass ledger");
         if (r.solar_stages.size()==4) {
-            if (installed_collector_peak!=0 || !data.probe.awakening_fragment_v1) throw std::runtime_error("duplicate or unavailable collector mount");
-            installed_collector_peak=collector_peak_w(r.solar_stages[2].measurement);
+            if (++installed_collectors>kAwakeningCollectorMounts || !data.probe.awakening_fragment_v1) throw std::runtime_error("duplicate or unavailable collector mount");
+            installed_collector_peak+=collector_peak_w(r.solar_stages[2].measurement);
         }
     }
-    if (data.probe.awakening_collector_peak_w!=installed_collector_peak) throw std::runtime_error("collector rating lacks receipt");
+    // Summed in receipt order; installation order can differ, so allow rounding.
+    if (std::abs(data.probe.awakening_collector_peak_w-installed_collector_peak)>1e-9) throw std::runtime_error("collector rating lacks receipt");
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
         if (!solar_reserved(lot)) continue;
         if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){

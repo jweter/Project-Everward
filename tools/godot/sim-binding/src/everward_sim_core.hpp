@@ -2845,6 +2845,11 @@ public:
         return {};
     }
     [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
+    [[nodiscard]] int installed_collector_count() const {
+        int n=0;
+        for (const auto& [id,r]:specimen_receipts_) if (r.solar_stages.size()==4) ++n;
+        return n;
+    }
     [[nodiscard]] std::string collector_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_) return "Fixture unavailable";
         const auto it=specimen_receipts_.find(lot);
@@ -2855,7 +2860,8 @@ public:
             !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement)) return "QC-passed electrical substrate required";
         if (inventory_kg(stage<2?campaign_link_lot(lot):campaign_solar_lot(lot))!=r.refinement_evidence->balance.retained_kg()) return "Collector precursor unavailable";
         if (stage>0 && r.solar_stages[0].measurement<=0) return "No light response measured";
-        if (stage==3 && (r.solar_stages[2].measurement<=0 || !awakening_energy_active() || collector_peak()!=0)) return "Passed load QC and empty opening collector mount required";
+        if (stage==3 && (r.solar_stages[2].measurement<=0 || !awakening_energy_active())) return "Passed load QC required";
+        if (stage==3 && installed_collector_count()>=kAwakeningCollectorMounts) return "All three collector mounts are in use";
         if (stage==1 && specimen_identity_used("",campaign_solar_lot(lot))) return "Collector lot identity occupied";
         if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat precursor in zero-load fixture";
         const auto& s=runtime_.snapshot();

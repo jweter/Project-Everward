@@ -31,6 +31,17 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"no viable stock requests another physical candidate","ok":next.get("state")=="acquire" and not next.has("question_id")})
 	s["survival_energy"]={"collector_peak_w":1.4}
 	results.append({"name":"installed capability supersedes incomplete production DAG","ok":Planner.prototype_goal("solar",s).get("state")=="complete"})
+	s["survival_energy"]={"collector_peak_w":1.4,"collector_mounts_used":1,"collector_mounts":3}
+	s["campaign_research"]=[spent,short,available]
+	var more:=Planner.prototype_goal("solar",s)
+	results.append({"name":"one of three collectors installed: the next collector route continues on another lot","ok":more.get("lot")=="lot-04" and more.get("state")!="complete" and String(more.get("array","")).contains("1 of 3 collectors")})
+	s["survival_energy"]={"collector_peak_w":4.2,"collector_mounts_used":3,"collector_mounts":3}
+	results.append({"name":"all three collector mounts used completes the solar array","ok":Planner.prototype_goal("solar",s).get("state")=="complete"})
+	s["campaign_research"]=[spent,short]
+	s["survival_energy"]={"collector_peak_w":1.4,"collector_mounts_used":1,"collector_mounts":3}
+	var none_left:=Planner.prototype_goal("solar",s)
+	results.append({"name":"one collector and no lot for the next: report the rating and how to extend the array","ok":none_left.get("state")=="complete" and String(none_left.get("reason","")).contains("1.400 W peak") and String(none_left.get("reason","")).contains("1 of 3 collectors")})
+	s["survival_energy"]={"collector_peak_w":1.4}
 	s.erase("survival_energy")
 	var conductor:=refined("conductor")
 	conductor.merge({"electrical_stage_count":3,"electrical_kind":"conductor","electrical_qc_pass":true,"electrical_available_kg":0.2},true)

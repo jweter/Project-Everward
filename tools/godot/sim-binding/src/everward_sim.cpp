@@ -392,6 +392,8 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["ground_trial_targeted"]=core_.ground_trial_targeted();
     d["ground_trial_blocker"]=String(core_.ground_trial_blocker().c_str());
     d["collector_peak_w"]=core_.collector_peak();
+    d["collector_mounts_used"]=core_.installed_collector_count();
+    d["collector_mounts"]=everward::simulation::kAwakeningCollectorMounts;
     d["collector_generation_w"]=core_.collector_peak()*core_.awakening_irradiance()/1000.0;
     d["irradiance_w_m2"]=core_.awakening_irradiance();
     d["load_w"]=load;

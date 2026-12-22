@@ -882,10 +882,13 @@ func run() -> void:
 		check(eye.sim.save_json()==before_ack and not t.newly_ready_questions.has(t.research_lot+":"+t.research_id),"D03 unlock shortcut only selects and acknowledges")
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
+	check(p["collector_mounts_used"]==1 and p["collector_mounts"]==3,"one of three opening collector mounts used: "+str(p))
 	var installed_goal: Dictionary=t.active_goal_guidance()
-	check(installed_goal.get("module")=="Power","installed collector guides actual capability verification")
 	var installed_text: String=String(installed_goal.get("text",""))
-	check(installed_text.contains("1.429 W peak rating") and installed_text.contains("see Power"),"D11 names the peak rating (not a generic line), without claiming that is the current output")
+	if installed_goal.get("module")=="Power":
+		check(installed_text.contains("1.429 W peak rating") and installed_text.contains("see Power") and installed_text.contains("1 of 3 collectors"),"D11 names the peak rating and how to extend the array: "+installed_text)
+	else:
+		check(installed_goal.get("module")=="goal_research" and installed_text.contains("1 of 3 collectors installed (1.429 W peak)"),"with another usable lot, guidance continues to the next collector and names the installed array: "+installed_text)
 	t.chosen_id=""
 	t.refresh()
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")

@@ -349,8 +349,8 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		result.append(project("endurance","Preserve energy reserve",120 if power.get("critical",false) else 95,"Native bus deficit or low reserve. Disconnect unused loads; hibernate to recharge through the surviving fragment.","Open Power to control CPU, optics and thermal circuits. Instantaneous estimate excludes process work.","CRITICAL" if power.get("critical",false) else "POWER DEFICIT"))
 	var collector_peak: float=float(power.get("collector_peak_w",0.0))
 	result.append(project("solar", "Solar collector extension", 90 if draining else 50,
-		"Prototype collector installed: %.3f W peak. Evaluate remaining generation deficit." % collector_peak if collector_peak>0 else "Measured native solar output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Investigate the surviving solar fragment and ways to increase charging.",
-		"Scoped photovoltaic screening, forming, load QC and explicit opening installation; larger rated arrays remain research.", "PROTOTYPE INSTALLED" if collector_peak>0 else "RESEARCH REQUIRED"))
+		(solar_array_note(power) if not solar_array_full(power) and power.has("collector_mounts") else "Collector array installed: %.3f W peak. Evaluate remaining generation deficit." % collector_peak) if collector_peak>0 else "Measured native solar output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Investigate the surviving solar fragment and ways to increase charging.",
+		"Scoped photovoltaic screening, forming, load QC and explicit installation, one refined lot per collector, up to %d mounts; larger rated arrays remain research." % int(power.get("collector_mounts",1)), "PROTOTYPE INSTALLED" if solar_array_full(power) else "RESEARCH REQUIRED"))
 	result.append(project("arm", "Manipulator recovery", 70 if online else 45,
 		"Restore physical interaction to retrieve and assemble materials.",
 		"Actuator diagnostics, control, power, reachable materials. No stationary-slice arm command yet.", "DIAGNOSE"))
@@ -387,7 +387,10 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if not PROTOTYPE_PATHS.has(id):
 		return {}
 	var power: Dictionary=s.get("survival_energy",{})
-	if (id=="solar" and positive_value(power.get("collector_peak_w"))) or (id=="propulsion" and positive_value(power.get("drive_force_n"))):
+	# The opening solar array has several mounts: one installed collector only
+	# completes the route when every mount is used (or the snapshot predates mounts).
+	var array_done: bool=solar_array_full(power)
+	if (id=="solar" and array_done) or (id=="propulsion" and positive_value(power.get("drive_force_n"))):
 		# D11: name the actual unlocked capability, not a generic
 		# "verify the capability" -- the owner finding specifically asked
 		# what an installed milestone unlocks. Collector wording names the
@@ -445,10 +448,32 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		if rank>best_rank:
 			best_rank=rank
 			best={"lot":lot,"question_id":q["id"],"question":q["question"],"state":q["state"],"reason":reason,"purpose":PURPOSES[route[stage]],"stage":stage+1,"total":route.size()}
+	var array_note: String=solar_array_note(power) if id=="solar" else ""
+	if best.is_empty() and not array_note.is_empty():
+		# Some collectors are installed and no lot can build the next one now:
+		# report the installed rating first, then how to extend the array.
+		return {"state":"complete","reason":"Collector installed, %.3f W peak rating (actual output scales with current light; see Power). %s" % [float(power["collector_peak_w"]),array_note],"excluded":rejected}
 	if best.is_empty():
-		return {"state":"acquire","reason":"Recover another unspent physical specimen; no current lot can advance this route.","excluded":rejected}
+		return {"state":"acquire","reason":(array_note+" " if not array_note.is_empty() else "")+"Recover another unspent physical specimen; no current lot can advance this route.","excluded":rejected}
 	best["excluded"]=rejected
+	if not array_note.is_empty():
+		best["array"]=array_note
 	return best
+
+## True when every opening collector mount is used. Snapshots without mount
+## counts keep the old single-collector meaning (any installed collector).
+static func solar_array_full(power: Dictionary) -> bool:
+	if not positive_value(power.get("collector_peak_w")):
+		return false
+	if not power.has("collector_mounts"):
+		return true
+	return int(power.get("collector_mounts_used",0))>=int(power["collector_mounts"])
+
+## "1 of 3 collectors installed (1.429 W peak)." or empty before the first.
+static func solar_array_note(power: Dictionary) -> String:
+	if not positive_value(power.get("collector_peak_w")) or not power.has("collector_mounts"):
+		return ""
+	return "%d of %d collectors installed (%.3f W peak); build the next from another refined lot." % [int(power.get("collector_mounts_used",0)),int(power["collector_mounts"]),float(power["collector_peak_w"])]
 
 ## Native recipe/qualification explanations that no later action clears for
 ## the same lot: its mass, purity or fit is simply wrong for the recipe.
