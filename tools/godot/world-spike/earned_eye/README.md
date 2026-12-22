@@ -264,3 +264,19 @@ Native: `get_scout_site_blocker`, `set_scout_site`.
 **Tests.**
 - `test_outcrop_mining.gd` adds `outcrop_c_checks` (243 checks). It sends the bot farther, finds and draws C, checks that no third survey is offered, round-trips a checkpoint, sends the miner to C and hauls C rock, portions C, and refuses a forged C.
 - `specimen_native_smoke.cpp` adds `outcrop_c=pass`.
+
+## Mine slice 11: an insulated charging lead from outcrop C (Dec 22)
+
+The fabricator gains a third recipe, **Insulate bot charging lead**. It uses 1.0 kg of cache rock, 2000 J and 60 s. Afterwards worker bots charge from the probe at 80 W instead of 40 W. The 20 kJ probe floor and the docked-and-working rule still apply.
+
+The reason is physical. The bare lead is current-limited because conductive drill dust (from B) would short it. A sleeve needs rock that neither conducts nor cracks, so the recipe needs rock that is **both** proven hard (a banked lot survived the 750 N crush) **and** proven insulating (a banked lot measured at least 10 kohm at 1 V in Research). Of the current rocks only C qualifies: A is brittle and B conducts. The panel chooses the qualifying rock with the most cache stock.
+
+The sleeved lead is drawn along the floor from the bots' dock toward the wreck, as a dark cable with pale C-rock beads. It is visual only.
+
+Save data: `opening_upgrades` accepts `"insulated-lead"`. A save is refused when the lead appears without a fabricator, without a worker bot, or without one outcrop that has both hard and insulating proof among its banked lots.
+
+Native: the recipe's `proof` field (`"hard"` or `"insulator"`), `rock_proven_insulator`, `bot_charge_w`. `get_fabricator` adds `rock_proven_insulator`, `insulated_lead` and `insulated_charge_w`, and `get_bot` reports the current `charge_w`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `lead_checks` (266 checks). It checks the blocked recipe, then auto-banks a C portion, crushes it and measures its resistance. It then fabricates the lead and checks the C rock used, the 80 W charge, the drawn lead, a checkpoint round trip, and the refusal of a forged lead.
+- `specimen_native_smoke.cpp` adds `insulated_lead=pass`.

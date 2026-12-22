@@ -1921,6 +1921,62 @@ int main() {
             assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
         }
         assert(site.set_bot_working("crash-bot-01",false));
+        for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        // Mine slice 11: the insulated charging lead needs rock that is hard
+        // AND insulating. B is hard but conducts; C is both.
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",bid).starts_with("Prove the rock insulating first"));
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid).starts_with("Prove the rock hard first"));
+        follow(65,30,60);
+        recharge(3000.0);
+        assert(site.start_portion(0,"crash-station-a",bench,cid) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+        const auto clot=SimCore::portion_lot(cid,1);
+        bank(SimCore::portion_id(cid,1));
+        assert(site.detach_tool(0));
+        assert(site.stage_campaign_optics(clot) && site.run_research_question(clot,"inspect").accepted);
+        assert(site.attach_tool(0));
+        assert(site.seat_campaign_crusher(clot) && site.set_campaign_crusher_load(1));
+        assert(site.run_research_question(clot,"crush").accepted);
+        assert(site.set_campaign_crusher_load(2));
+        assert(site.run_research_question(clot,"higher_load").observation->outcome==PrimitiveOutcome::NoFracture);
+        assert(site.rock_proven_hard(cid) && !site.rock_proven_insulator(cid));
+        assert(site.set_campaign_crusher_load(0));
+        const auto cel=site.run_research_question(clot,"electrical");
+        assert(cel.accepted && *cel.observation->measured_resistance_ohm>=SimCore::kInsulatorOhm);
+        assert(site.rock_proven_insulator(cid) && !site.rock_proven_insulator(bid));
+        follow(75,40,60);
+        recharge(4000.0);
+        {
+            const auto blk=site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid);
+            if (!blk.empty()) { std::fprintf(stderr,"LEAD BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.bot_charge_w()==SimCore::kBotChargeW);
+        const double c_rock=site.station_info("crash-station-a").rock_cache_kg.at(cid);
+        assert(site.start_fabricate(0,"crash-fab-a","insulated-lead",cid) && site.advance_ticks(60*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+        assert(site.has_upgrade("insulated-lead") && site.bot_charge_w()==SimCore::kInsulatedChargeW);
+        assert(std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-(c_rock-1.0))<1e-9);
+        assert(site.fabricate_blocker(0,"crash-fab-a","insulated-lead",cid)=="The charging lead is already insulated");
+        {
+            // Forged: the lead without an insulating measurement is refused.
+            const auto led=site.save_json();
+            SimCore check;
+            assert(!led.empty() && check.load_json(led) && check.save_json()==led);
+            auto fl=deserialize_save_game(led);
+            for (auto& r:fl.probes[0].specimen_provenance) if (r.lot_id==clot) r.electrical_resistance_ohm=100.0;
+            assert(!check.load_json(serialize_save_game(fl)));
+        }
+        // The docked, working miner now charges at 80 W.
+        {
+            recharge(80000.0);
+            assert(site.set_bot_working("crash-bot-01",true));
+            const double b0=site.bot_info("crash-bot-01").bot.battery_j;
+            assert(site.advance_ticks(SimCore::kFixedStepTicks*10));
+            const double b1=site.bot_info("crash-bot-01").bot.battery_j;
+            const double dt=static_cast<double>(SimCore::kFixedStepTicks*10)/everward::simulation::SimulationClock::TicksPerSecond;
+            assert(b1<=b0+SimCore::kInsulatedChargeW*dt+1e-6);
+            assert(site.set_bot_working("crash-bot-01",false));
+            for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        }
+        std::printf("INSULATED_LEAD_NATIVE_PASS c_ohm=%.0f charge_w=%.0f\n",*cel.observation->measured_resistance_ohm,site.bot_charge_w());
         const auto c_found=site.save_json();
         SimCore fourteenth;
         assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
@@ -1932,5 +1988,5 @@ int main() {
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass");
 }

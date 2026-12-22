@@ -67,6 +67,7 @@ const FAB := {
 }
 var collision_visuals: Dictionary={}
 var fab_visual: Node3D
+var lead_visual: Node3D
 var fab_ram: MeshInstance3D
 var fab_lamp: MeshInstance3D
 var cache_wall_visual: Node3D
@@ -515,11 +516,55 @@ func build_fab_visual() -> void:
 	fab_visual.add_child(fab_lamp)
 	fab_lamp.position=Vector3(c.x+0.15,top+0.32,c.z)
 	fab_visual.hide()
+	build_lead_visual()
+
+## Mine slice 11: the insulated charging lead. A dark cable runs along the
+## floor from the bots' dock toward the wreck, sleeved in pale beads of hard,
+## insulating rock. Visual only; native state holds the upgrade.
+func build_lead_visual() -> void:
+	lead_visual=Node3D.new()
+	lead_visual.name="InsulatedLead"
+	add_child(lead_visual)
+	var route: Array=BOT["route"]
+	var start: Vector3=point([route[0]+0.10,route[1],route[2]])
+	var end: Vector3=point([route[0]+0.10,-0.70,route[2]])
+	start.y=floor_surface_y+0.025
+	end.y=floor_surface_y+0.025
+	var length: float=start.distance_to(end)
+	var cable:=MeshInstance3D.new()
+	cable.name="LeadCable"
+	var tube:=CylinderMesh.new()
+	tube.top_radius=0.012
+	tube.bottom_radius=0.012
+	tube.height=length
+	cable.mesh=tube
+	cable.material_override=material(Color(0.10,0.10,0.11))
+	lead_visual.add_child(cable)
+	cable.position=(start+end)*0.5
+	cable.rotation=Vector3(0.0,0.0,PI*0.5) if absf(end.x-start.x)>absf(end.z-start.z) else Vector3(PI*0.5,0.0,0.0)
+	var sleeve:=material(Color(0.62,0.60,0.56))
+	var beads: int=int(length/0.12)
+	for i in range(beads):
+		var bead:=MeshInstance3D.new()
+		bead.name="LeadSleeve%d"%i
+		var ring:=CylinderMesh.new()
+		ring.top_radius=0.022
+		ring.bottom_radius=0.022
+		ring.height=0.07
+		bead.mesh=ring
+		bead.material_override=sleeve
+		lead_visual.add_child(bead)
+		bead.position=start.lerp(end,(i+0.5)/float(beads))
+		bead.rotation=cable.rotation
+	box_mesh(lead_visual,"LeadPost",Vector3(start.x,floor_surface_y+0.09,start.z),Vector3(0.06,0.18,0.06),material(Color(0.58,0.60,0.63)))
+	lead_visual.hide()
 
 func sync_fab(sim: Object, online: bool) -> void:
 	if fab_visual==null:
 		return
 	var info: Dictionary=sim.get_fabricator(FAB["id"]) if sim!=null and online and sim.has_method("get_fabricator") else {}
+	if lead_visual!=null:
+		lead_visual.visible=bool(info.get("insulated_lead",false))
 	fab_visual.visible=bool(info.get("exists",false))
 	if not fab_visual.visible:
 		return

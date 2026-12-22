@@ -1766,11 +1766,31 @@ public:
     static constexpr std::int64_t kFabBuildTicks = 120 * SimulationClock::TicksPerSecond;
     static constexpr double kHardFacedPassJ = 900.0;
     static constexpr std::int64_t kHardFacedPassTicks = 36 * SimulationClock::TicksPerSecond;
-    struct Recipe { const char* id; double rock_kg; double energy_j; std::int64_t ticks; };
+    // proof: "hard" (a banked lot survived the 750 N crush) or "insulator"
+    // (hard, and a banked lot measured at least 10 kohm at 1 V).
+    struct Recipe { const char* id; double rock_kg; double energy_j; std::int64_t ticks; const char* proof; };
     static constexpr Recipe kRecipes[] = {
-        {"hard-faced-bit", 1.0, 2500.0, 60 * SimulationClock::TicksPerSecond},
-        {"cache-wall", 2.0, 3000.0, 90 * SimulationClock::TicksPerSecond},
+        {"hard-faced-bit", 1.0, 2500.0, 60 * SimulationClock::TicksPerSecond, "hard"},
+        {"cache-wall", 2.0, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
+        // Mine slice 11: an insulated charging lead for the bot docks. The
+        // bare lead is current-limited to 40 W because conductive drill dust
+        // would short it; sleeved in hard insulating rock (one that neither
+        // conducts nor cracks) it can carry 80 W.
+        {"insulated-lead", 1.0, 2000.0, 60 * SimulationClock::TicksPerSecond, "insulator"},
     };
+    static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
+    static constexpr double kInsulatedChargeW = 80.0;
+    [[nodiscard]] double bot_charge_w() const { return upgrades_.contains("insulated-lead") ? kInsulatedChargeW : kBotChargeW; }
+    // A banked lot from this outcrop measured as an insulator at 1 V.
+    [[nodiscard]] bool rock_proven_insulator(const std::string& outcrop) const {
+        for (const auto& [lot, r] : specimen_receipts_)
+            if (material_source_key(r.source_body_id) == outcrop && r.electrical_resistance_ohm &&
+                *r.electrical_resistance_ohm >= kInsulatorOhm) return true;
+        return false;
+    }
+    [[nodiscard]] bool rock_proven(const std::string& outcrop, const std::string& proof) const {
+        return proof == "insulator" ? rock_proven_hard(outcrop) && rock_proven_insulator(outcrop) : rock_proven_hard(outcrop);
+    }
     [[nodiscard]] static const Recipe* recipe(const std::string& id) {
         for (const auto& r : kRecipes) if (id == r.id) return &r;
         return nullptr;
@@ -1839,7 +1859,14 @@ public:
         const auto* r = recipe(what);
         if (!r) return "Unknown recipe";
         if (!deposits_.contains(rock) || !is_outcrop_material(deposits_.at(rock).deposit.material_id)) return "No such rock";
-        if (!rock_proven_hard(rock)) return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
+        if (!rock_proven_hard(rock))
+            return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
+        if (std::string(r->proof) == "insulator" && !rock_proven_insulator(rock))
+            return "Prove the rock insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
+        if (what == "insulated-lead") {
+            if (upgrades_.contains("insulated-lead")) return "The charging lead is already insulated";
+            if (bots_.empty()) return "Build a worker bot first";
+        }
         if (what == "hard-faced-bit") {
             const auto bit = facing_target_bit();
             if (bit.empty()) return "Fit a drill bit to the probe, or park the mining bot, first";
@@ -2144,7 +2171,7 @@ private:
                     continue;
                 }
                 const double probe_j = runtime_.snapshot().stored_energy_j;
-                const double give = std::min({kBotChargeW * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
+                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
                 if (give > 0.0) {
                     runtime_.consume_stored_energy_j(give);
                     b.battery_j += give;
@@ -2247,6 +2274,9 @@ private:
                 std::snprintf(text, sizeof text, "Drill bit %s hard-faced with %.1f kg of %s rock: a drill pass now takes %.0f J and %.0f s.",
                               bit.c_str(), r->rock_kg, label.c_str(), kHardFacedPassJ,
                               static_cast<double>(kHardFacedPassTicks) / SimulationClock::TicksPerSecond);
+            else if (what == "insulated-lead")
+                std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
+                              r->rock_kg, label.c_str(), kInsulatedChargeW);
             else
                 std::snprintf(text, sizeof text, "Cache wall raised with %.1f kg of %s rock blocks: the cache now holds %.0f kg.",
                               r->rock_kg, label.c_str(), cache_capacity_kg());

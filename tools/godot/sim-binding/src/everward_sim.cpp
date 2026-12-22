@@ -1143,6 +1143,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
         rd["rock_kg"] = r.rock_kg;
         rd["energy_j"] = r.energy_j;
         rd["seconds"] = static_cast<double>(r.ticks) / everward::simulation::SimulationClock::TicksPerSecond;
+        rd["proof"] = String(r.proof);
         recipes[String(r.id)] = rd;
     }
     d["recipes"] = recipes;
@@ -1160,6 +1161,12 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
         proven[String::utf8(rock.c_str())] = core_.rock_proven_hard(rock);
     d["rock_proven_hard"] = proven;
+    Dictionary insulating;
+    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
+        insulating[String::utf8(rock.c_str())] = core_.rock_proven_insulator(rock);
+    d["rock_proven_insulator"] = insulating;
+    d["insulated_lead"] = core_.has_upgrade("insulated-lead");
+    d["insulated_charge_w"] = SimCore::kInsulatedChargeW;
     return d;
 }
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
@@ -1224,7 +1231,7 @@ Dictionary EverwardSim::get_bot(const String& id) const {
         d["leave_j"] = SimCore::kScoutLeaveJ;
         d["cargo_capacity_kg"] = SimCore::kSurveyCoreKgNative;
     }
-    d["charge_w"] = SimCore::kBotChargeW;
+    d["charge_w"] = core_.bot_charge_w();
     d["speed_mps"] = SimCore::kBotSpeedMps;
     return d;
 }

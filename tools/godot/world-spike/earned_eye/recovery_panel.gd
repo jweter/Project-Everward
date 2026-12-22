@@ -130,11 +130,12 @@ var scout_send_button: Button
 var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
 var fab_bit_button: Button
+var fab_lead_button: Button
 var fab_status: Label
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
@@ -305,6 +306,11 @@ func mount(eye: Node) -> void:
 	fab_bit_button.pressed.connect(start_fab_job.bind("fabricate","hard-faced-bit"))
 	fab_bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(fab_bit_button)
+	fab_lead_button=Button.new()
+	fab_lead_button.text="Fabricate: "+FAB_RECIPES["insulated-lead"]
+	fab_lead_button.pressed.connect(start_fab_job.bind("fabricate","insulated-lead"))
+	fab_lead_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_lead_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -1518,13 +1524,17 @@ func fab_info() -> Dictionary:
 	return host.sim.get_fabricator(CrashSite.FAB["id"]) if ready_native() and host.sim.has_method("get_fabricator") else {}
 
 ## The rock a recipe uses: the proven-hard rock with the most cache stock.
+## The insulated lead also needs the rock measured as an insulator.
 func fab_rock(recipe: String) -> String:
 	var info:=fab_info()
 	var station:=station_info()
+	var needs_insulator:=String(info.get("recipes",{}).get(recipe,{}).get("proof",""))=="insulator"
 	var best:=""
 	var best_kg:=-1.0
 	for rock in info.get("rock_proven_hard",{}):
 		var kg: float=float(station.get("rock_cache_kg",{}).get(rock,0.0))
+		if needs_insulator and not bool(info.get("rock_proven_insulator",{}).get(rock,false)):
+			continue
 		if bool(info["rock_proven_hard"][rock]) and kg>best_kg:
 			best=rock
 			best_kg=kg
@@ -1547,10 +1557,17 @@ func fab_request_blocker(job: String, recipe: String) -> String:
 		return ""
 	if not bool(info.get("exists",false)):
 		return "Build the fabricator first."
+	var r: Dictionary=info.get("recipes",{}).get(recipe,{})
+	if recipe=="insulated-lead":
+		if bool(info.get("insulated_lead",false)):
+			return "The charging lead is already insulated."
+		if bot_info().is_empty() and scout_info().is_empty():
+			return "Build a worker bot first."
 	var rock:=fab_rock(recipe)
 	if rock.is_empty():
+		if String(r.get("proof",""))=="insulator":
+			return "Needs rock that is hard and insulating: crush a banked lot at 750 N without a fracture, then measure its resistance in Research (at least 10 kohm)."
 		return "Prove a rock hard first: bank a test portion and crush it at 750 N in Research without a fracture."
-	var r: Dictionary=info.get("recipes",{}).get(recipe,{})
 	if recipe=="cache-wall" and bool(info.get("cache_wall",false)):
 		return "The cache wall is already raised."
 	if recipe=="hard-faced-bit":
@@ -1612,7 +1629,8 @@ func refresh_fab() -> void:
 	fab_build_button.visible=shown and not built
 	fab_wall_button.visible=shown and built and not bool(info.get("cache_wall",false))
 	fab_bit_button.visible=shown and built
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"]]:
+	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
+	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"]]:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
@@ -1635,6 +1653,13 @@ Cache wall: %s (%.1f kg rock, %.0f J, %.0f s; cache 30 to 45 kg)." % ["raised" i
 		var target:=String(info.get("facing_bit",""))
 		line+="
 Hard-faced bit (%.1f kg rock, %.0f J, %.0f s): a drill pass takes %.0f J and %.0f s instead of 1500 J and 60 s. %s" % [float(bit.get("rock_kg",0.0)),float(bit.get("energy_j",0.0)),float(bit.get("seconds",0.0)),float(info.get("hard_faced_pass_energy_j",900.0)),float(info.get("hard_faced_pass_seconds",36.0)),("Bit %s is hard-faced." % target) if bool(info.get("facing_bit_hard_faced",false)) else ("Next bit: %s." % target) if not target.is_empty() else "No bit to face: fit one or park the mining bot."]
+		var lead: Dictionary=recipes.get("insulated-lead",{})
+		var insulating: Array=[]
+		for rock in info.get("rock_proven_insulator",{}):
+			if bool(info["rock_proven_insulator"][rock]) and bool(info.get("rock_proven_hard",{}).get(rock,false)):
+				insulating.append(rock_label(rock))
+		line+="
+Insulated charging lead (%.1f kg rock, %.0f J, %.0f s): bots charge at %.0f W instead of 40 W. Needs hard, insulating rock: %s." % [float(lead.get("rock_kg",0.0)),float(lead.get("energy_j",0.0)),float(lead.get("seconds",0.0)),float(info.get("insulated_charge_w",80.0)),"done" if bool(info.get("insulated_lead",false)) else (", ".join(insulating) if not insulating.is_empty() else "none proven yet (measure resistance in Research)")]
 		fab_status.text=line
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in FAB_JOBS:

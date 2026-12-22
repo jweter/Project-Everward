@@ -165,6 +165,7 @@ func run() -> void:
 	retarget_checks(eye)
 	fab_checks(eye)
 	outcrop_c_checks(eye)
+	lead_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -778,3 +779,76 @@ func outcrop_c_checks(eye: Node) -> void:
 			d["remaining_kg"] = float(d["remaining_kg"]) + 5.0
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "outcrop C with extra rock is rejected")
+
+# Mine slice 11: prove C hard and insulating, then fabricate the insulated
+# charging lead (bots charge at 80 W instead of 40 W).
+func lead_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var bot_id: String = CrashSite.BOT["id"]
+	var c_id: String = CrashSite.SCOUT["next_site"]["id"]
+	var b_id: String = CrashSite.SCOUT["site"]["id"]
+	var fab_id: String = CrashSite.FAB["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	if bool(sim.get_bot(bot_id)["working"]):
+		sim.set_bot_working(bot_id, false)
+	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 600.0), "mining bot parks before the lead")
+	check(eye.route_optical_power(true), "optics on for the lead")
+	recharge(eye, 20000.0)
+	panel.refresh()
+	check(panel.fab_lead_button.visible and panel.fab_lead_button.disabled and panel.fab_lead_button.tooltip_text.contains("hard and insulating"), "the lead waits for hard, insulating rock: " + panel.fab_lead_button.tooltip_text)
+	check(panel.fab_status.text.contains("40 W") and panel.fab_status.text.contains("none proven yet"), "status explains the lead: " + panel.fab_status.text)
+	check(not bool(sim.get_fabricator(fab_id)["rock_proven_insulator"][b_id]), "conductive B is not an insulator")
+	# Bank a C portion straight from the bench.
+	panel.bank_portion.button_pressed = true
+	var guard := 0
+	while panel.portion_rock != c_id and guard < 5:
+		guard += 1
+		panel.portion_rock_button.pressed.emit()
+	var n_before: int = int(sim.get_station(CrashSite.STATION["id"])["rock_portions"].get(c_id, 0))
+	var c_lot: String = c_id + "-portion-%02d" % (n_before + 1)
+	check(panel.station_request_blocker("portion").is_empty(), "a C portion can be prepared: " + panel.station_request_blocker("portion"))
+	panel.portion_button.pressed.emit()
+	check(run_until(eye, func(): return panel.state == "complete" and sim.get_research_samples().has(c_lot), 600.0), "the C portion is banked: " + panel.message)
+	# Prove C hard, then measure it.
+	if bool(sim.get_arm_state(0).get("tool_attached", false)):
+		check(sim.detach_tool(0), "fixture work needs the bare gripper")
+	eye.step(0.2)
+	check(sim.stage_campaign_optics(c_lot) and sim.run_research_question(c_lot, "inspect")["accepted"], "inspect the outcrop C lot")
+	check(sim.attach_tool(0) and sim.seat_campaign_crusher(c_lot) and sim.set_campaign_crusher_load(1) and sim.run_research_question(c_lot, "crush")["accepted"], "crush outcrop C at 250 N")
+	var high: Dictionary = {}
+	if sim.set_campaign_crusher_load(2):
+		high = sim.run_research_question(c_lot, "higher_load")
+	check(high.get("accepted", false) and String(high["observation"].get("outcome", "")).to_lower().contains("no"), "outcrop C does not fracture at 750 N")
+	var el: Dictionary = {}
+	if sim.set_campaign_crusher_load(0):
+		el = sim.run_research_question(c_lot, "electrical")
+	check(el.get("accepted", false) and float(el["observation"].get("resistance_ohm", 0.0)) >= 1.0e4, "outcrop C measures as an insulator: %s" % str(el.get("observation", {}).get("resistance_ohm", "none")))
+	sim.release_campaign_crusher()
+	check(bool(sim.get_fabricator(fab_id)["rock_proven_insulator"][c_id]) and bool(sim.get_fabricator(fab_id)["rock_proven_hard"][c_id]), "C is proven hard and insulating")
+	# Fabricate the lead.
+	recharge(eye, 8000.0)
+	panel.refresh()
+	check(not panel.fab_lead_button.disabled and panel.fab_rock("insulated-lead") == c_id, "the lead is offered from C rock: " + panel.fab_lead_button.tooltip_text)
+	var c_before: float = float(sim.get_cache(cache_id)["stored"].get("bulk:" + c_id, 0.0))
+	check(is_equal_approx(float(sim.get_bot(bot_id)["charge_w"]), 40.0), "bots charge at 40 W before")
+	panel.fab_lead_button.pressed.emit()
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["insulated_lead"]) and panel.state != "cutting", 400.0), "the lead is insulated: " + panel.message)
+	check(panel.message.contains("80 W"), "result names the new charge rate: " + panel.message)
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored"].get("bulk:" + c_id, 0.0)), c_before - 1.0), "1.0 kg of C rock used")
+	check(is_equal_approx(float(sim.get_bot(bot_id)["charge_w"]), 80.0), "bots now charge at 80 W")
+	eye.step(0.2)
+	check(eye.crash_site.lead_visual.visible, "the sleeved lead is drawn at the dock")
+	panel.refresh()
+	check(not panel.fab_lead_button.visible and panel.bot_status.text.contains("80 W"), "bot status shows the faster charge: " + panel.bot_status.text)
+	var led: String = eye.capture_opening_checkpoint()
+	check(not led.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with the insulated lead")
+	check(eye.restore_opening_checkpoint(led) and bool(sim.get_fabricator(fab_id)["insulated_lead"]), "the lead persists")
+	# Forged: the lead without an insulating measurement is refused.
+	var forged: Dictionary = JSON.parse_string(led)
+	var native: Dictionary = JSON.parse_string(forged["native"])
+	for r in native["probes"][0]["specimen_provenance"]:
+		if r["lot_id"] == c_lot:
+			r["electrical_resistance_ohm"] = 100.0
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(not probe.load_json(JSON.stringify(native)), "a lead without insulating proof is rejected")
