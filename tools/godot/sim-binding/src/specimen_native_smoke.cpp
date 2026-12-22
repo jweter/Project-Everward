@@ -550,6 +550,37 @@ int main() {
             auto fake=deserialize_save_game(gassed);
             for (auto& r:fake.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.outgas_test_tick=fake.simulation_tick;
             assert(!grav.load_json(serialize_save_game(fake)) && grav.save_json()==gassed);
+            // Slice 3: capture the 4.3 % gas of lot-drop into the propellant tank (mass conserved).
+            {
+                const double gas=capture_gas_kg_v1("drop-one",.2), energy=capture_energy_j_v1("drop-one",.2);
+                assert(std::abs(gas-.2*0.043)<1e-12);
+                assert(grav.gas_capture_blocker("lot-drop")=="Seat the specimen at the fixture");
+                assert(grav.stage_campaign_optics("lot-drop") && grav.run_research_question("lot-drop","inspect").accepted);
+                grav.attach_tool(arm);
+                if (!grav.seat_campaign_crusher("lot-drop")) { std::fprintf(stderr,"seat refused: %s\n",grav.gas_capture_blocker("lot-drop").c_str()); assert(false); }
+                const auto why2=grav.gas_capture_blocker("lot-drop");
+                if(!why2.empty()) std::printf("capture blocker: %s\n",why2.c_str());
+                assert(why2.empty());
+                const double before=grav.stored_energy_j();
+                assert(grav.run_research_question("lot-drop","capture_gas").accepted);
+                assert(grav.save_json().empty());
+                for (int i=0;i<200 && grav.tray_job();++i) assert(grav.advance_ticks(50000000));
+                assert(!grav.tray_job());
+                const auto rr=grav.specimen_provenance("lot-drop");
+                assert(rr->gas_capture && rr->gas_capture->measurement==gas && std::abs(rr->gas_capture->energy_j-energy)<1e-6);
+                assert(std::abs(grav.inventory_kg(propellant_lot)-gas)<1e-12 && std::abs(grav.inventory_kg("lot-drop")-(.2-gas))<1e-12);
+                assert(before-grav.stored_energy_j()>=energy-1e-6);
+                assert(!grav.run_research_question("lot-drop","capture_gas").accepted);
+                const auto captured=grav.save_json();
+                assert(!captured.empty() && grav.load_json(captured) && grav.save_json()==captured);
+                auto extra=deserialize_save_game(captured);
+                extra.probes[0].probe.material_inventory_kg[propellant_lot]+=0.001;
+                assert(!grav.load_json(serialize_save_game(extra)) && grav.save_json()==captured);
+                auto kept=deserialize_save_game(captured);
+                kept.probes[0].probe.material_inventory_kg["lot-drop"]=.2;
+                assert(!grav.load_json(serialize_save_game(kept)) && grav.save_json()==captured);
+                std::printf("PROPELLANT_NATIVE_PASS gas_g=%.1f energy_kj=%.1f\n",1000*gas,energy/1000);
+            }
             // In-game sources: specimen 08 ~9 %, outcrop A ~5 % (bulk feedstock), survey specimen dry.
             assert(outgas_measured_fraction_v1("awakening-specimen-08")>=0.09 && outgas_measured_fraction_v1("crash-outcrop-a:portion-01")>=0.05);
             assert(outgas_measured_fraction_v1("survey-specimen-01")==0.0);

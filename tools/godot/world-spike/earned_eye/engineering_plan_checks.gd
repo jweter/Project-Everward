@@ -132,19 +132,22 @@ static func verify() -> Array[Dictionary]:
 	var driven := stocked.duplicate(true)
 	driven["survival_energy"]["drive_force_n"] = 182.0
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
-	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 4 and prop["steps"][-1]["title"] == "Flight propulsion" and prop["steps"][-3]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-2]["title"] == "Find rock that gives off gas when heated"})
+	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 5 and prop["steps"][-1]["title"] == "Flight propulsion" and prop["steps"][-4]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-3]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-2]["title"] == "Capture the gas as propellant"})
 	var dropped := driven.duplicate(true)
 	var intact := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
 	dropped["campaign_research"] = [intact]
 	var measured := Plan.for_item(item(Planner.recommend(dropped), "propulsion"), dropped)
-	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-3]["state"] == Plan.DONE and audit(dropped).is_empty()})
+	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-4]["state"] == Plan.DONE and audit(dropped).is_empty()})
 	var gassy := driven.duplicate(true)
 	gassy["campaign_research"] = [{"lot":"lot-02","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[{"id":"outgas_test","state":"investigated","explanation":"Released gas equal to 0.1% of its mass at 373 K: too little gas to be worth capturing."}]},{"lot":"lot-08","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("outgas_test","ready")]}]
 	var gas_plan := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
-	results.append({"name":"a dry rock sends the plan to test another for gas","ok":gas_plan["steps"][-2]["state"] == Plan.TODO and String(gas_plan["steps"][-2]["note"]).begins_with("1 tested so far") and audit(gassy).is_empty()})
+	results.append({"name":"a dry rock sends the plan to test another for gas","ok":gas_plan["steps"][-3]["state"] == Plan.TODO and String(gas_plan["steps"][-3]["note"]).begins_with("1 tested so far") and audit(gassy).is_empty()})
 	gassy["campaign_research"][1]["questions"] = [{"id":"outgas_test","state":"investigated","explanation":"Released gas equal to 9.0% of its mass at 373 K: promising propellant feedstock."}]
 	var found := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
-	results.append({"name":"a gas-rich rock marks the propellant source found","ok":found["steps"][-2]["state"] == Plan.DONE})
+	results.append({"name":"a gas-rich rock marks the propellant source found","ok":found["steps"][-3]["state"] == Plan.DONE})
+	gassy["campaign_research"][1]["questions"].append(GoalChecks.question("capture_gas","ready"))
+	var cap := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
+	results.append({"name":"after a gas-rich result, capturing it is the next propulsion step when nothing else leads","ok":cap["steps"][-2]["question_id"] == "capture_gas" if cap["steps"][-2].has("question_id") else cap["steps"][-2]["state"] == Plan.TODO})
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
 	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.FUTURE]})

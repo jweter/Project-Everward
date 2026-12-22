@@ -45,6 +45,7 @@ const STEP_TITLES := {
 	"install_lens":"Install the lens in the optical head",
 	"drop_test":"Measure local gravity (timed drop)",
 	"outgas_test":"Find rock that gives off gas when heated",
+	"capture_gas":"Capture the gas as propellant",
 }
 
 ## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
@@ -177,7 +178,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(step("Run a bounded ground trial", "Power", NEXT if complete else TODO, "Stow both arms first; about 4 s and 400 J per trial; use the brake to stop.", {"module":"Power"} if complete else {}))
 		steps.append(gravity_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(outgas_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
-		steps.append(step("Flight propulsion", "—", FUTURE, "Next in Flight Recovery Mk I: capture the gas as propellant, then make and qualify a nozzle. Not built yet."))
+		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		steps.append(step("Flight propulsion", "—", FUTURE, "Next in Flight Recovery Mk I: make a nozzle and valve, measure their thrust, then install the thruster. Not built yet."))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -219,6 +221,23 @@ static func outgas_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var ready: bool = candidate["q"]["state"] == "ready"
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":"outgas_test"})
+
+## Flight Recovery Mk I slice 3: bank a gas-rich specimen's volatiles as propellant.
+static func capture_step(s: Dictionary, may_lead: bool) -> Dictionary:
+	var title := String(STEP_TITLES["capture_gas"])
+	var candidate: Dictionary = {}
+	for r in records(s):
+		var q := question_of(r, "capture_gas")
+		if q.get("state") == "investigated":
+			return step(title, "Research • " + String(r["lot"]), DONE)
+		if q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+			candidate = {"lot":r["lot"],"q":q}
+	var purpose := String(Planner.PURPOSES["capture_gas"])
+	if candidate.is_empty() or not may_lead:
+		return step(title, "Research", TODO, purpose)
+	var ready: bool = candidate["q"]["state"] == "ready"
+	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
+	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":"capture_gas"})
 
 ## Where a dependency step goes when its evidence is missing and no lot offers
 ## the experiment. Anything else needs a specimen it can use: Recovery.

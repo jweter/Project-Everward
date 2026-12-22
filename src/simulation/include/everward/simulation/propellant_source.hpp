@@ -5,6 +5,7 @@
 // measures the volatile mass fraction without consuming the specimen: the gas
 // evolved in the test is below the storage balance's resolution.
 #include "everward/simulation/material_source.hpp"
+#include "everward/simulation/thermal_research.hpp"
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -21,5 +22,20 @@ inline double volatile_fraction_v1(const std::string& source_id) {
 }
 inline double outgas_measured_fraction_v1(const std::string& source_id) {
     return std::round(volatile_fraction_v1(source_id) / outgas_resolution) * outgas_resolution;
+}
+// Slice 3: gas capture. The whole intact specimen is heated in the sealed
+// fixture to 373.15 K; its volatiles are released and condensed into the
+// propellant tank, and the degassed rock stays in storage (mass conserved).
+inline constexpr double capture_peak_k = 373.15;
+inline constexpr double capture_desorption_j_kg = 2.5e6;  // roughly water's heat of vaporisation
+inline constexpr double capture_power_w = 100.0;          // fixture tray-job power
+inline const std::string propellant_lot = "propellant:gas";
+inline bool propellant_reserved(const std::string& lot) { return lot.starts_with("propellant:"); }
+inline double capture_gas_kg_v1(const std::string& source_id, double mass_kg) {
+    return mass_kg * outgas_measured_fraction_v1(source_id);
+}
+inline double capture_energy_j_v1(const std::string& source_id, double mass_kg) {
+    return mass_kg * campaign_heat_capacity_v1(material_source_key(source_id)) * (capture_peak_k - thermal_baseline_k)
+        + capture_gas_kg_v1(source_id, mass_kg) * capture_desorption_j_kg;
 }
 }  // namespace everward::simulation
