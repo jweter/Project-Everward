@@ -43,10 +43,14 @@ const STEP_TITLES := {
 	"form_lens":"Grind and polish a lens from the blank",
 	"inspect_lens":"Check the lens resolution (QC)",
 	"install_lens":"Install the lens in the optical head",
+	"measure_filter":"Measure the blank's colour transmission",
+	"cut_filter":"Cut a colour filter from the blank",
+	"install_filter":"Mount the filter in the wheel",
 }
 
 ## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
 const LENS_ROUTE := ["inspect","thermal","melt","cast_blank","qualify_lens","form_lens","inspect_lens","install_lens"]
+const FILTER_ROUTE := ["measure_filter","cut_filter","install_filter"]
 
 static func label(state: String) -> String:
 	match state:
@@ -266,9 +270,51 @@ static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionar
 			var q: Dictionary = at["question"]
 			var current := {"lot":record["lot"],"question_id":LENS_ROUTE[at["index"]],"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
 			steps.append_array(lot_route(record, LENS_ROUTE, current))
-	var px := int(lens.get("resolution_px", 160)) if installed else 160
-	steps.append(step("Colour imaging sensor", "—", FUTURE, "A lens sharpens the %d px monochrome feed; colour needs a new sensor, and no sensor recipe exists yet." % px))
+	steps.append_array(filter_steps(s, installed))
 	return steps
+
+## A cast blank whose glass is neutral or too weak, or whose band already has a filter.
+static func filter_dead(record: Dictionary) -> bool:
+	var screen := String(question_of(record, "measure_filter").get("explanation",""))
+	return screen.contains("not a colour filter") or screen.contains("too weak") \
+		or String(question_of(record, "install_filter").get("explanation","")).contains("already installed in this band")
+
+## Colour Filter Wheel Mk I (docs/COLOUR_FILTER_WHEEL_MK1.md): one filter per
+## band, cut from cast blanks and mounted after the lens.
+static func filter_steps(s: Dictionary, lens_installed: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var filters: Dictionary = s.get("colour_filters", {}) if s.get("colour_filters") is Dictionary else {}
+	var bands: Array = filters.get("bands", []) if filters.get("bands") is Array else []
+	if not lens_installed:
+		out.append(step("Colour filters (red, green, blue)", "Research", TODO, "After the lens: cut coloured-glass filters from cast blanks; the detector stays monochrome, so colour comes from one exposure per filter."))
+		return out
+	var have := "%d of 3 bands mounted%s" % [bands.size(), (" (" + ", ".join(bands) + ")") if not bands.is_empty() else ""]
+	if bands.size() >= 3:
+		out.append(step("Colour filters: " + have, "Research", DONE))
+		return out
+	var best: Dictionary = {}
+	var best_rank := -1
+	for r in records(s):
+		if filter_dead(r):
+			continue
+		var at := Planner.route_position(r, FILTER_ROUTE)
+		if at.is_empty():
+			continue
+		var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
+		if rank > best_rank:
+			best_rank = rank
+			best = r
+	if not bands.is_empty():
+		out.append(step("Colour filters: " + have, "Research", DONE))
+	if best.is_empty():
+		out.append(step("Find coloured glass for the next filter", "Research", TODO,
+			"Melt and cast another whole specimen, then measure its colour transmission. Neutral or weakly coloured glass cannot make a filter."))
+		return out
+	var at := Planner.route_position(best, FILTER_ROUTE)
+	var q: Dictionary = at["question"]
+	var current := {"lot":best["lot"],"question_id":FILTER_ROUTE[at["index"]],"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
+	out.append_array(lot_route(best, FILTER_ROUTE, current))
+	return out
 
 ## Power allocation order: [0] optics/sensors, [2] computation, [3] thermal.
 static func circuit_on(s: Dictionary, index: int) -> bool:
