@@ -143,10 +143,14 @@ var bot_status: Label
 ## Mine slice 1 route states: cut_deploy -> cut_approach -> cutting.
 const CUT_STATES := ["cut_deploy","cut_approach","cutting"]
 
+## Section title -> its collapsible group.
+var sections: Dictionary={}
+
 func mount(eye: Node) -> void:
 	host = eye
 	var heading := Label.new()
-	heading.text = "FIX_IT // FIRST RECOVERY"
+	heading.text = "Recovery and site work"
+	heading.theme_type_variation = "HeadingLabel"
 	add_child(heading)
 	var sources := HBoxContainer.new()
 	add_child(sources)
@@ -163,12 +167,9 @@ func mount(eye: Node) -> void:
 	add_child(plot)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var commands:=GridContainer.new()
-	commands.columns=2
-	add_child(commands)
+	var commands:=section("Specimen recovery")
 	recharge_status=Label.new()
 	recharge_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(recharge_status)
 	action = Button.new()
 	action.pressed.connect(start_or_retry)
 	action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -187,6 +188,7 @@ func mount(eye: Node) -> void:
 	research_button.pressed.connect(inspect_delivery)
 	research_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(research_button)
+	commands=section("Recharge")
 	recharge_button=Button.new()
 	recharge_button.text="Wait 10 simulated min (1 cycle)"
 	recharge_button.pressed.connect(wait_for_recharge)
@@ -208,6 +210,8 @@ func mount(eye: Node) -> void:
 	recharge_target_button.pressed.connect(wait_to_target)
 	recharge_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_target_button)
+	note("Recharge",recharge_status)
+	commands=section("Outcrop: cut and drill")
 	outcrop_button=Button.new()
 	outcrop_button.text="Cut outcrop sample"
 	outcrop_button.pressed.connect(start_outcrop_cut)
@@ -227,6 +231,7 @@ func mount(eye: Node) -> void:
 	bit_button.pressed.connect(start_drill_bit)
 	bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bit_button)
+	commands=section("Storage cache")
 	cache_build_button=Button.new()
 	cache_build_button.text="Build storage cache"
 	cache_build_button.pressed.connect(start_cache_job.bind("build"))
@@ -243,6 +248,7 @@ func mount(eye: Node) -> void:
 	cache_take_button.pressed.connect(start_cache_job.bind("take"))
 	cache_take_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(cache_take_button)
+	commands=section("Research station")
 	station_build_button=Button.new()
 	station_build_button.text="Build research station"
 	station_build_button.pressed.connect(start_station_job.bind("station"))
@@ -258,6 +264,7 @@ func mount(eye: Node) -> void:
 	portion_rock_button.pressed.connect(cycle_portion_rock)
 	portion_rock_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(portion_rock_button)
+	commands=section("Mining bot")
 	bot_build_button=Button.new()
 	bot_build_button.text="Build mining bot"
 	bot_build_button.pressed.connect(start_station_job.bind("bot"))
@@ -273,6 +280,7 @@ func mount(eye: Node) -> void:
 	bot_target_button.pressed.connect(toggle_bot_target)
 	bot_target_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bot_target_button)
+	commands=section("Survey bot")
 	scout_build_button=Button.new()
 	scout_build_button.text="Build survey bot"
 	scout_build_button.pressed.connect(start_station_job.bind("scout"))
@@ -283,6 +291,7 @@ func mount(eye: Node) -> void:
 	scout_send_button.pressed.connect(toggle_scout)
 	scout_send_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(scout_send_button)
+	commands=section("Fabricator")
 	fab_build_button=Button.new()
 	fab_build_button.text="Build fabricator"
 	fab_build_button.pressed.connect(start_fab_job.bind("fabricator",""))
@@ -302,7 +311,8 @@ func mount(eye: Node) -> void:
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
 	outcrop_cancel_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	commands.add_child(outcrop_cancel_button)
+	add_child(outcrop_cancel_button)
+	commands=section("Checkpoints")
 	checkpoint_save_button=Button.new()
 	checkpoint_save_button.text="Save opening checkpoint"
 	checkpoint_save_button.pressed.connect(ask_checkpoint.bind("save"))
@@ -314,27 +324,28 @@ func mount(eye: Node) -> void:
 	# José Take the Wheel: drive back to a place the probe has been.
 	outcrop_status=Label.new()
 	outcrop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(outcrop_status)
+	note("Outcrop: cut and drill",outcrop_status)
 	cache_status=Label.new()
 	cache_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(cache_status)
+	note("Storage cache",cache_status)
 	station_status=Label.new()
 	station_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(station_status)
+	note("Research station",station_status)
 	bot_status=Label.new()
 	bot_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(bot_status)
+	note("Mining bot",bot_status)
 	fab_status=Label.new()
 	fab_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(fab_status)
+	note("Fabricator",fab_status)
 	scout_status=Label.new()
 	scout_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(scout_status)
+	note("Survey bot",scout_status)
 	jose_status=Label.new()
 	jose_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	add_child(jose_status)
+	section("José: drive to a known place").columns=1
+	note("José: drive to a known place",jose_status)
 	var jose_row:=HBoxContainer.new()
-	add_child(jose_row)
+	(sections["José: drive to a known place"].get_child(0) as VBoxContainer).add_child(jose_row)
 	jose_picker=OptionButton.new()
 	for place in JOSE_PLACES:
 		jose_picker.add_item(place["name"])
@@ -350,8 +361,39 @@ func mount(eye: Node) -> void:
 	checkpoint_dialog.confirmed.connect(commit_checkpoint)
 	checkpoint_dialog.canceled.connect(func(): checkpoint_action="")
 	add_child(checkpoint_dialog)
-	add_child(status)
+	note("Specimen recovery",status)
+	# The stop control stays beside the specimen commands it can interrupt.
+	move_child(outcrop_cancel_button,sections["Specimen recovery"].get_index()+1)
+	move_child(sections["José: drive to a known place"],sections["Recharge"].get_index()+1)
 	refresh()
+
+## A titled, collapsible group. Returns the grid that holds its controls.
+func section(title: String) -> GridContainer:
+	var group:=FoldableContainer.new()
+	group.title=title
+	add_child(group)
+	sections[title]=group
+	var stack:=VBoxContainer.new()
+	group.add_child(stack)
+	var grid:=GridContainer.new()
+	grid.columns=2
+	stack.add_child(grid)
+	return grid
+
+func note(title: String, label: Label) -> void:
+	(sections[title].get_child(0) as VBoxContainer).add_child(label)
+
+## A group with nothing to show yet would be an empty box.
+func refresh_sections() -> void:
+	for group in sections.values():
+		var used:=false
+		for part in group.get_child(0).get_children():
+			if part is Label:
+				used=used or (part.visible and not part.text.is_empty())
+			else:
+				for control in part.get_children():
+					used=used or control.visible
+		group.visible=used
 
 func ready_native() -> bool:
 	return host != null and host.ready_for_boot and host.sim != null and host.integrated_awakening and not host.research_demo
@@ -646,6 +688,7 @@ func refresh() -> void:
 	if message==INITIAL_MESSAGE and online:
 		feedback="Select Acquire local specimen. The arm will approach, grasp and deliver the sample."
 	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",feedback]
+	refresh_sections()
 
 func start_or_retry() -> void:
 	if not acquisition_allowed():
