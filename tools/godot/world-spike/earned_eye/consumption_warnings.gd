@@ -19,6 +19,7 @@ const WARNINGS := {
 	"install_drive":"Uses up the electrical part in the ground drive. It can no longer become a solar collector or an instrument.",
 	"install_metrology":"Uses up the electrical part in the metrology attachment. It can no longer become a solar collector or ground drive.",
 	"install_xrf":"Uses up the electrical part in the XRF prototype. It can no longer become a solar collector or ground drive.",
+	"install_vibration":"Uses up the electrical part in the vibration sensor. It can no longer become a solar collector, ground drive or other instrument.",
 	"form_lens":"Uses 20 g of the cast blank to grind one lens (12 g lens, 8 g scrap kept).",
 	"install_lens":"Installs the lens permanently on the optical head.",
 	"install_fragment_screen":"Uses up the electrical part in the fragment screen. It can no longer become a solar collector or ground drive.",

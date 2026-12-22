@@ -2794,6 +2794,39 @@ public:
         if (s.stored_energy_j<xrf_install_j) return "Insufficient stored energy";
         return {};
     }
+    // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md).
+    [[nodiscard]] bool vibration_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.vibration_install_tick) return true;
+        return false;
+    }
+    [[nodiscard]] std::string vibration_install_blocker(const std::string& lot) const {
+        if (vibration_installed()) return "Vibration sensor already installed";
+        auto reason=xrf_install_blocker(lot);
+        if (reason=="XRF prototype already installed") reason.clear();
+        if (!reason.empty()) return reason;
+        // xrf_install_blocker checks the XRF budget; recheck against this one.
+        if (runtime_.snapshot().stored_energy_j<vibration_install_j) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] std::string tap_test_blocker(const std::string& lot) const {
+        if (!vibration_installed()) return "Install the vibration sensor first";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.tap_test_tick) return "Tap test already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version) return "Legacy receipt lacks mechanical model";
+        if (r.phase_evidence && r.phase_evidence->melted) return "Melted specimens no longer ring as recovered";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "Fractured specimens cannot be tap-tested";
+        if (inventory_kg(lot)<=0) return "Intact specimen must be in storage";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || holding_specimen())
+            return "Fixture unavailable";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<tap_test_j) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] bool xrf_calibrated() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.xrf_install_tick && r.xrf_calibration_tick) return true;
         return false;
@@ -3289,6 +3322,8 @@ public:
         if (q.id=="install_drive") return drive_install_j;
         if (q.id=="install_metrology") return metrology_install_j;
         if (q.id=="measure_density") return metrology_measure_j;
+        if (q.id=="install_vibration") return vibration_install_j;
+        if (q.id=="tap_test") return tap_test_j;
         return std::nullopt; // variable phase cycle and other work: no speculative price
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
@@ -3385,6 +3420,18 @@ public:
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?"Recorded native metrology evidence":reason.empty()?(install?"Consume qualified conductor into existing fixture; 200 J.":"Measure sphere-proxy volume at 1 cm3 resolution; 50 J."):reason,std::nullopt});
             }
+            if (vibration_installed()) {
+                const auto tap_reason=tap_test_blocker(lot);
+                char result[220]{};
+                if (r.tap_test_tick) {
+                    const int q=tap_quality_v1(r.source_body_id);
+                    std::snprintf(result,sizeof(result),"Rang at %.0f Hz, Q %d: %s. A screen, not proof of strength.",
+                        tap_frequency_hz_v1(r.source_body_id),q,q<15?"rings dull, likely internal flaws":q>30?"rings clear, no evidence of large flaws":"inconclusive");
+                }
+                questions.push_back({"tap_test","How does it ring when tapped?",
+                    r.tap_test_tick?ResearchQuestionState::Investigated:tap_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.tap_test_tick?std::string(result):tap_reason.empty()?"30 J; tap the intact specimen and record ring frequency and decay (Q). Non-destructive.":tap_reason,std::nullopt});
+            }
             if (xrf_installed()) {
                 const auto scan_reason=xrf_scan_blocker(lot);
                 questions.push_back({"scan_xrf","Acquire XRF elemental screening spectrum",
@@ -3402,6 +3449,10 @@ public:
                         r.xrf_calibration_tick?ResearchQuestionState::Investigated:ref_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                         std::nullopt,r.xrf_calibration_tick?"Synthetic reference check recorded; not concentration calibration":ref_reason.empty()?"Check fictional built-in Fe/Cu reference peaks; 100 J.":ref_reason,std::nullopt});
                 }
+                const auto vib_reason=vibration_install_blocker(lot);
+                questions.push_back({"install_vibration","Build the vibration sensor (tap test)",
+                    r.vibration_install_tick?ResearchQuestionState::Investigated:vib_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.vibration_install_tick?"Vibration sensor installed; tap any intact specimen in Research.":vib_reason.empty()?"Commit QC-passed conductor to a contact transducer; 300 J.":vib_reason,std::nullopt});
                 const auto reason=fragment_screen_blocker(lot,true);
                 questions.push_back({"install_fragment_screen","Install primitive fragment screen",
                     r.fragment_screen_install_tick?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
@@ -3555,6 +3606,28 @@ public:
                 r.xrf_scan_tick=runtime_.tick();
                 r.xrf_scan_model_version=2;
                 r.xrf_scan_fragments=!r.crush_trials.empty() && r.crush_trials.back().fractured;
+                return {true,{},std::nullopt};
+            }
+            if (id=="install_vibration") {
+                const auto reason=vibration_install_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_material_kg(campaign_link_lot(lot),r.refinement_evidence->balance.retained_kg());
+                staged.consume_stored_energy_j(vibration_install_j);
+                runtime_=std::move(staged);
+                r.vibration_install_tick=runtime_.tick();
+                release_campaign_crusher();
+                return {true,{},std::nullopt};
+            }
+            if (id=="tap_test") {
+                const auto reason=tap_test_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto& r=specimen_receipts_.at(lot);
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(tap_test_j);
+                runtime_=std::move(staged);
+                r.tap_test_tick=runtime_.tick();
                 return {true,{},std::nullopt};
             }
             if (id=="calibrate_xrf") {

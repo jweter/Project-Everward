@@ -186,6 +186,9 @@ struct SpecimenProvenance {
     std::optional<TrayStage> metrology_install, metrology_measure;
     std::optional<std::int64_t> fragment_screen_install_tick;
     std::optional<std::int64_t> xrf_install_tick, xrf_calibration_tick, xrf_scan_tick;
+    // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): conductor consumed
+    // into the transducer, and the non-destructive tap test on this specimen.
+    std::optional<std::int64_t> vibration_install_tick, tap_test_tick;
     bool xrf_scan_fragments{};
     int xrf_scan_model_version{1};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
@@ -324,6 +327,22 @@ inline double campaign_fracture_threshold_v1(const std::string& source_id) {
     std::uint32_t h = 2166136261u;
     for (unsigned char c : source) { h ^= c; h *= 16777619u; }
     return 350.0 + static_cast<double>(h % 651u);
+}
+inline constexpr double vibration_install_j=300.0, tap_test_j=30.0;
+inline std::uint32_t tap_hash_v1(const std::string& salt,const std::string& source_id) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : salt+material_source_key(source_id)) { h ^= c; h *= 16777619u; }
+    return h;
+}
+// Dominant ring frequency: size, shape and stiffness together; not an identity.
+inline double tap_frequency_hz_v1(const std::string& source_id) {
+    return 1500.0 + static_cast<double>(tap_hash_v1("tap-frequency-v1:",source_id) % 4501u);
+}
+// Quality factor rises with hidden toughness (350-1000 N -> 5-50), +-2 scatter.
+inline int tap_quality_v1(const std::string& source_id) {
+    const double t=std::clamp((campaign_fracture_threshold_v1(source_id)-350.0)/650.0,0.0,1.0);
+    const int jitter=static_cast<int>(tap_hash_v1("tap-quality-v1:",source_id)%5u)-2;
+    return std::clamp(static_cast<int>(std::lround(5.0+45.0*t))+jitter,3,52);
 }
 
 // A single probe's persisted state. Grouped separately from the top-level
@@ -1273,6 +1292,8 @@ namespace detail {
             }
             if (r.fragment_screen_install_tick) e.set("fragment_screen_install_v1",detail::int64_to_json(*r.fragment_screen_install_tick));
             if (r.xrf_install_tick) e.set("xrf_install_v1",detail::int64_to_json(*r.xrf_install_tick));
+            if (r.vibration_install_tick) e.set("vibration_install_v1",detail::int64_to_json(*r.vibration_install_tick));
+            if (r.tap_test_tick) e.set("tap_test_v1",detail::int64_to_json(*r.tap_test_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
             if (r.xrf_scan_tick) {
                 JsonValue v=JsonValue::make_object();
@@ -1949,6 +1970,23 @@ namespace detail {
                     throw std::runtime_error("invalid XRF installation");
                 r.xrf_install_tick=tick;
             }
+            if (const auto* v=e.find("vibration_install_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                    link_kind(r.link_stages[0].measurement)!=1 ||
+                    !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                    tick<=0 || tick<r.link_stages[2].end_tick)
+                    throw std::runtime_error("invalid vibration sensor installation");
+                r.vibration_install_tick=tick;
+            }
+            if (const auto* v=e.find("tap_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || tick<=0 || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
+                    throw std::runtime_error("invalid tap test");
+                r.tap_test_tick=tick;
+            }
             if (const auto* v=e.find("xrf_calibration_v1")) {
                 const auto tick=detail::int64_from_json(*v);
                 if (!r.xrf_install_tick || tick<*r.xrf_install_tick)
@@ -2211,6 +2249,13 @@ namespace detail {
     for (const auto& r:data.specimen_provenance) if (r.xrf_scan_tick &&
         (!xrf_ref_tick || *r.xrf_scan_tick<*xrf_ref_tick))
         throw std::runtime_error("XRF scan without prior reference check");
+    std::optional<std::int64_t> vibration_tick;
+    for (const auto& r:data.specimen_provenance) if (r.vibration_install_tick) {
+        if (vibration_tick) throw std::runtime_error("duplicate vibration sensor installation");
+        vibration_tick=r.vibration_install_tick;
+    }
+    for (const auto& r:data.specimen_provenance) if (r.tap_test_tick && (!vibration_tick || *r.tap_test_tick<*vibration_tick))
+        throw std::runtime_error("tap test without installed vibration sensor");
     std::optional<std::int64_t> screen_tick;
     for (const auto& r:data.specimen_provenance) if (r.fragment_screen_install_tick) {
         if (screen_tick) throw std::runtime_error("duplicate fragment screen");
@@ -2346,6 +2391,7 @@ namespace detail {
         const auto lot=campaign_link_lot(r.lot_id);
         bool consumed=r.metrology_install.has_value();
         if (r.xrf_install_tick) {if (consumed) throw std::runtime_error("XRF precursor reused"); consumed=true;}
+        if (r.vibration_install_tick) {if (consumed) throw std::runtime_error("vibration sensor precursor reused"); consumed=true;}
         if (r.fragment_screen_install_tick) {if (consumed) throw std::runtime_error("fragment screen precursor reused"); consumed=true;}
         if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
@@ -2546,6 +2592,8 @@ namespace detail {
                 (r.metrology_measure && r.metrology_measure->end_tick>save.simulation_tick))
                 throw std::runtime_error("future metrology evidence");
             if (r.xrf_install_tick && *r.xrf_install_tick>save.simulation_tick) throw std::runtime_error("future XRF installation");
+            if (r.vibration_install_tick && *r.vibration_install_tick>save.simulation_tick) throw std::runtime_error("future vibration sensor installation");
+            if (r.tap_test_tick && *r.tap_test_tick>save.simulation_tick) throw std::runtime_error("future tap test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
             if (r.xrf_scan_tick && *r.xrf_scan_tick>save.simulation_tick) throw std::runtime_error("future XRF scan");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||
