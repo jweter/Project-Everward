@@ -43,10 +43,13 @@ func mount(eye: Node) -> void:
 	screen.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	screen.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	screen.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	screen.custom_minimum_size.y=130
+	screen.custom_minimum_size.y=230
 	add_child(screen)
+	# The picture leads; the mount list and notes follow it.
+	move_child(screen,0)
 	var zoom_row:=HBoxContainer.new()
 	add_child(zoom_row)
+	move_child(zoom_row,1)
 	zoom_out_button=Button.new()
 	zoom_out_button.text="Zoom out"
 	zoom_out_button.pressed.connect(func(): adjust_zoom(1.25))

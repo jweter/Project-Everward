@@ -8,13 +8,38 @@ extends RefCounted
 
 const DEFAULT := "medium"
 const PRESETS := {
-	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":0.8,"sun_angle":0.5,"scatter":500,"hull_texture":256},
-	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":1.0,"sun_angle":0.6,"scatter":1200,"hull_texture":512},
-	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":60.0,"volumetric":true,"shadow_blur":1.2,"sun_angle":0.7,"scatter":2400,"hull_texture":1024},
+	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":150.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":500,"hull_texture":256},
+	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":150.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":1200,"hull_texture":512},
+	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":150.0,"volumetric":true,"dust":0.024,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":2400,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
 const HAZE := Color(0.34, 0.37, 0.41)  # matches the lit background, so distant ground fades into it
+
+## Low warm sunlight against cool sky fill: long shadows and readable relief.
+const SUN_COLOR := Color(1.0, 0.87, 0.73)
+const SUN_ENERGY := 2.1
+const AMBIENT_COLOR := Color(0.60, 0.68, 0.80)
+
+## Sunlit ground lights the undersides and shaded faces above it. A second,
+## shadowless light from below stands in for that bounce at almost no cost.
+const BOUNCE_COLOR := Color(1.0, 0.78, 0.60)
+const BOUNCE_ENERGY := 0.30
+
+static func bounce_light(sun: DirectionalLight3D) -> DirectionalLight3D:
+	var light := DirectionalLight3D.new()
+	light.name = "GroundBounce"
+	light.light_color = BOUNCE_COLOR
+	light.light_energy = 0.0
+	light.light_specular = 0.0
+	light.light_volumetric_fog_energy = 0.0
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	light.rotation_degrees = Vector3(35.0, sun.rotation_degrees.y + 180.0, 0.0)
+	return light
+
+## Fill light follows the native illumination, down to a bare trace at night.
+static func ambient(light_fraction: float) -> float:
+	return 0.03 + 0.72*light_fraction
 
 static func preset_from_args(args: PackedStringArray) -> String:
 	for arg in args:
@@ -52,18 +77,36 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.fog_light_color = HAZE
 	env.fog_sun_scatter = 0.15
 	env.volumetric_fog_enabled = p["volumetric"]
-	env.volumetric_fog_density = 0.006
+	# Light shafts: thin air everywhere, thicker dust low down (dust_air.gd).
+	# It scatters only the shadowed sun, so it goes dark with the native light.
+	env.volumetric_fog_density = 0.0012
+	env.volumetric_fog_anisotropy = 0.62
+	env.volumetric_fog_ambient_inject = 0.0
+	env.volumetric_fog_detail_spread = 1.6
+	if int(p["fog_grid"]) > 0:
+		RenderingServer.environment_set_volumetric_fog_volume_size(p["fog_grid"], 64)
+	RenderingServer.directional_shadow_atlas_set_size(p["shadow_size"], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(p["shadow_filter"])
 	env.volumetric_fog_albedo = Color(0.85, 0.86, 0.88)
 	env.volumetric_fog_length = 40.0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.08
 	env.adjustment_saturation = 0.95
+	env.ambient_light_color = AMBIENT_COLOR
 	if sun != null:
+		sun.light_color = SUN_COLOR
 		sun.light_angular_distance = p["sun_angle"]
 		sun.shadow_blur = p["shadow_blur"]
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.2
-		sun.light_volumetric_fog_energy = 1.5
+		sun.light_volumetric_fog_energy = 2.4
+		# Finest shadow texels go to the wreck, arm and arch near the eye.
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_split_1 = 0.10
+		sun.directional_shadow_split_2 = 0.24
+		sun.directional_shadow_split_3 = 0.52
+		sun.directional_shadow_blend_splits = true
+		sun.directional_shadow_fade_start = 0.85
 	return p
 
 ## Called with the native illumination fraction on every sync.

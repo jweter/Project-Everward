@@ -1,0 +1,91 @@
+extends MeshInstance3D
+## The broken natural arch that carries the authored specimens (graphics
+## pass 3). The eleven specimens lie on one circle in the plane x = -1.2587,
+## so the rock behind them is a curved rib following that circle, instead of
+## eleven free-standing planks. Presentation only: no collision body, and it
+## stays behind the shelves (x < FACE) and outside the arm's side of the
+## circle, so the acquisition path and the view to the work floor stay open.
+
+const CENTER := Vector2(-1.2, -0.92)  # Godot (z, y) of the specimen circle
+const RADIUS := 3.2436
+const FACE := -1.44
+const INNER := RADIUS - 0.13
+const ALONG := 74
+const AROUND := 28
+const FOOT := 68.0
+const TIP := -83.0
+
+static func on_circle(degrees: float, radius: float) -> Vector2:
+	var a := deg_to_rad(degrees)
+	return CENTER + Vector2(-cos(a), -sin(a))*radius
+
+func build(_floor_y: float, mat: Material) -> void:
+	name = "SpecimenArch"
+	var noise := FastNoiseLite.new()
+	noise.seed = 0x51A7
+	noise.frequency = 0.42
+	noise.fractal_octaves = 3
+	var rows: Array[PackedVector3Array] = []
+	for i in range(ALONG + 1):
+		var t := float(i)/float(ALONG)
+		var degrees := lerpf(FOOT, TIP, t)
+		# Heavy foot, a narrow waist (the first eye sees the far native rocks
+		# past it), then a broken overhang.
+		var width := lerpf(2.6, 0.95, smoothstep(0.0, 0.40, t)) + 0.55*exp(-pow((t - 0.02)/0.10, 2.0))
+		var depth := 0.75 + 0.75*smoothstep(0.10, 0.32, t)*(1.0 - 0.55*smoothstep(0.55, 1.0, t))
+		var close := 1.0 - 0.45*smoothstep(0.975, 1.0, t)
+		width *= close
+		depth *= close
+		# One bite per cross-section shapes the outer silhouette, so the face
+		# in front never folds over itself.
+		var rim := on_circle(degrees, INNER + width)
+		var bite := 0.75*clampf(0.5 + 1.1*noise.get_noise_2d(rim.x*1.8, rim.y*1.8), 0.0, 1.0)
+		var row := PackedVector3Array()
+		for s in range(AROUND):
+			var a := TAU*float(s)/float(AROUND)
+			# Rounded-square section: u along the radius, v into the rock (-x).
+			var c := cos(a)
+			var d := sin(a)
+			var k := lerpf(1.0, 1.0/maxf(absf(c), absf(d)), 0.72)
+			var u := 0.5 + 0.5*c*k
+			var v := 0.5 + 0.5*d*k
+			# Uneven joints: no straight rows across the face, ends stay put.
+			var along := degrees
+			if i > 0 and i < ALONG:
+				along += 0.85*sin(float(i*7 + s*13))
+			var ring := on_circle(along, INNER + width*u)
+			var p := Vector3(FACE - depth*v, ring.y, ring.x)
+			var lump := 0.5 + 0.5*noise.get_noise_3d(p.x, p.y, p.z)
+			# Bedding: harder layers stand proud of softer ones at fixed heights.
+			var layer := p.y*1.5 + 0.8*noise.get_noise_2d(p.z*0.7, 9.0)
+			var bed := 0.5 + 0.5*noise.get_noise_1d(floorf(layer)*37.0)
+			var lip := smoothstep(0.0, 0.5, layer - floorf(layer))
+			# Erosion only removes rock: inward from the back and outer sides.
+			var cut := clampf(0.70*lump + 0.10*bed*lip, 0.0, 0.92)
+			u -= bite*maxf(u - 0.30, 0.0)
+			v -= cut*maxf(v - 0.25, 0.0)
+			# The front face keeps close to the shelves beside the circle.
+			v += (0.16*lump + 0.10*bed*lip)*(1.0 - v)*smoothstep(0.20, 0.75, u)
+			ring = on_circle(along, INNER + width*u)
+			row.append(Vector3(FACE - depth*v, ring.y, ring.x))
+		rows.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Hard edges between fracture faces, like the loose stones.
+	st.set_smooth_group(-1)
+	for i in range(ALONG):
+		for s in range(AROUND):
+			var n := (s + 1) % AROUND
+			for v in [rows[i][s], rows[i + 1][n], rows[i][n], rows[i][s], rows[i + 1][s], rows[i + 1][n]]:
+				st.add_vertex(v)
+	for end in [0, ALONG]:
+		var mid := Vector3.ZERO
+		for p in rows[end]:
+			mid += p/float(AROUND)
+		for s in range(AROUND):
+			var n := (s + 1) % AROUND
+			for v in ([mid, rows[end][s], rows[end][n]] if end == 0 else [mid, rows[end][n], rows[end][s]]):
+				st.add_vertex(v)
+	st.generate_normals()
+	mesh = st.commit()
+	material_override = mat

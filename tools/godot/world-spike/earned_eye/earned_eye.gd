@@ -3,6 +3,12 @@ extends Node3D
 ## allocations; never creates energy, repairs, motion or environmental readings.
 ## The legacy sensor scan floor is a provisional optical power proxy.
 
+const InterfaceTheme = preload("res://earned_eye/interface_theme.gd")
+const CameraHud = preload("res://earned_eye/camera_hud.gd")
+const DustAir = preload("res://earned_eye/dust_air.gd")
+const HullDust = preload("res://earned_eye/hull_dust.gd")
+const PhotoMode = preload("res://earned_eye/photo_mode.gd")
+const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
@@ -18,6 +24,9 @@ var feed: SubViewport
 var image: TextureRect
 var blackout: ColorRect
 var status: Label
+var hud: VBoxContainer
+var photo_mode: CanvasLayer
+var ground_bounce: DirectionalLight3D
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -37,6 +46,8 @@ var native_arm: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
+const OpeningSky=preload("res://earned_eye/opening_sky.gd")
+var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
@@ -56,6 +67,8 @@ func _ready() -> void:
 		add_child(interface_cues)
 		if get_tree().current_scene == self:
 			interface_cues.load_preferences(InterfaceCues.MIX_PATH)
+			if DisplayServer.get_name() != "headless":
+				add_child(WindowFit.new())
 	_mount_terminal()
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
@@ -138,6 +151,9 @@ func _mount_terminal() -> void:
 	if integrated_awakening and not research_demo:
 		terminal.menu.visibility_changed.connect(_sync_hud_visibility)
 		_sync_hud_visibility()
+		photo_mode = PhotoMode.new()
+		add_child(photo_mode)
+		photo_mode.mount(self)
 
 func _sync_hud_visibility() -> void:
 	status_panel.visible=not terminal.menu.visible
@@ -183,7 +199,7 @@ func _build_interface() -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.offset_top = -146
 	if integrated_awakening and not research_demo:
-		panel.offset_top=-110
+		panel.offset_top=-96
 		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
 		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		panel.resized.connect(_reserve_hud_space)
@@ -193,6 +209,13 @@ func _build_interface() -> void:
 	status.add_theme_font_size_override("font_size", 16 if integrated_awakening and not research_demo else 18)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(status)
+	if integrated_awakening and not research_demo:
+		# The label keeps the complete plain text; the HUD lays it out.
+		status.hide()
+		panel.theme = InterfaceTheme.theme()
+		panel.add_theme_stylebox_override("panel", InterfaceTheme.box(InterfaceTheme.BASALT, 16, 8, 0))
+		hud = CameraHud.new()
+		panel.add_child(hud)
 
 func _build_world() -> bool:
 	var doc := GLTFDocument.new()
@@ -223,7 +246,7 @@ func _build_world() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 82.0 if integrated_awakening and not research_demo else 53.0
 	camera.near = 0.05
-	camera.far = 100.0
+	camera.far = 160.0
 	feed.add_child(camera)
 	camera.global_position = eye.global_position + facing * 0.4
 	camera.look_at(camera.global_position + facing - Vector3.UP * (0.55 if integrated_awakening and not research_demo else 0.15))
@@ -239,15 +262,21 @@ func _build_world() -> bool:
 	add_child(env)
 	world_environment = env.environment
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, -35, 0)
+	sun.rotation_degrees = Vector3(-27, -42, 0) if integrated_awakening and not research_demo else Vector3(-35, -35, 0)
 	sun.light_energy = 1.2
 	if integrated_awakening and not research_demo:
 		sun.shadow_enabled=true
-		sun.directional_shadow_max_distance=24.0
+		sun.directional_shadow_max_distance=40.0
 	add_child(sun)
 	world_sun = sun
 	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	if integrated_awakening and not research_demo:
+		opening_sky = OpeningSky.new()
+		opening_sky.mount(world_environment)
+		ground_bounce = VisualQuality.bounce_light(world_sun)
+		add_child(ground_bounce)
+		HullDust.apply(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
 		native_arm=NativeArmVisual.new()
@@ -263,6 +292,10 @@ func _build_world() -> bool:
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
 		crash_ground.build(crash_site,terminal.recovery.SOURCES,preset_settings)
+		if preset_settings["dust"] > 0.0:
+			var dust_air := DustAir.new()
+			add_child(dust_air)
+			dust_air.mount(crash_ground.floor_y,preset_settings["dust"])
 		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
@@ -743,6 +776,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			route_optical_power(false)
 		elif event.keycode == KEY_V and not terminal.menu.visible:
 			set_work_view(not work_view)
+		elif event.keycode == KEY_P and photo_mode!=null and not terminal.menu.visible:
+			photo_mode.enter()
 		elif event.keycode == KEY_M and interface_cues!=null:
 			interface_cues.set_enabled(not interface_cues.enabled)
 			_refresh()
@@ -797,13 +832,16 @@ func _refresh() -> void:
 			camera.global_position=initial_optical_position+offset
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		if world_sun != null:
-			world_sun.light_energy = 1.2*light_fraction
+			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
+		if ground_bounce != null:
+			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
 		if world_environment != null:
-			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
+			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
 			VisualQuality.apply_light(world_environment, light_fraction)
 			if integrated_awakening and not research_demo:
-				# Presentation only: no inferred atmosphere, stars or new sensor data.
+				# Presentation only: no world is identified and no sensor data added.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)
+				opening_sky.sync(world_environment.background_color,light_fraction)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
@@ -835,4 +873,15 @@ func _refresh() -> void:
 		elif not power.is_empty() and power.hibernate and power.reserve_j >= power.capacity_j * route.recharge_target_fraction:
 			action_feedback = "Reserve target reached. Open Power to restart the CPU."
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   M: UI tones" if interface_cues!=null else "")
+	if hud!=null:
+		var key_list: Array=[["Tab","onboard computer"]]
+		if eye_online:
+			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
+		else:
+			key_list.append(["O","optics on"])
+		if not power.is_empty():
+			key_list.append_array([["C","CPU"],["H","hibernate"]])
+		if interface_cues!=null:
+			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list)
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")
