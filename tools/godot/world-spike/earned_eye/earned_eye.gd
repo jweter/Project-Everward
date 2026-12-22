@@ -521,6 +521,20 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			if not is_equal_approx(plinth[axis],float(CrashSite.STATION["native"][axis])):
 				return false
 		expected_bodies[CrashSite.STATION["id"]]=true
+	# Mine slice 8: a built fabricator must be the authored site, built after
+	# the station (native load validation checks its upgrades and proof).
+	var fab: Dictionary=probe.get_fabricator(CrashSite.FAB["id"]) if probe.has_method("get_fabricator") else {}
+	if not bool(fab.get("exists",false)):
+		if bodies.has(CrashSite.FAB["id"]):
+			return false
+	else:
+		var bench_center: PackedFloat64Array=probe.get_body_center(CrashSite.FAB["id"])
+		if bench_center.size()!=3 or station.is_empty() or not bodies.has(CrashSite.FAB["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.FAB["id"]].get("radius_m"),float(CrashSite.FAB["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(bench_center[axis],float(CrashSite.FAB["native"][axis])):
+				return false
+		expected_bodies[CrashSite.FAB["id"]]=true
 	# Mine slice 6: outcrop B exists only once the survey bot found it; then
 	# it must be the authored survey site with its full rock budget, and the
 	# arm cannot reach it, so it has no cut samples.

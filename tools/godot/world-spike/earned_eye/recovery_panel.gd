@@ -126,6 +126,14 @@ var portion_rock_button: Button
 var scout_build_button: Button
 var scout_send_button: Button
 var scout_status: Label
+## Mine slice 8: the fabricator (beside the station) and its recipes.
+const FAB_JOBS := ["fabricator","fabricate"]
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit"}
+var fab_recipe := ""
+var fab_build_button: Button
+var fab_wall_button: Button
+var fab_bit_button: Button
+var fab_status: Label
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
 ## Mine slice 5: the mining bot (built at the station; works on its own).
@@ -275,6 +283,21 @@ func mount(eye: Node) -> void:
 	scout_send_button.pressed.connect(toggle_scout)
 	scout_send_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(scout_send_button)
+	fab_build_button=Button.new()
+	fab_build_button.text="Build fabricator"
+	fab_build_button.pressed.connect(start_fab_job.bind("fabricator",""))
+	fab_build_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_build_button)
+	fab_wall_button=Button.new()
+	fab_wall_button.text="Fabricate: "+FAB_RECIPES["cache-wall"]
+	fab_wall_button.pressed.connect(start_fab_job.bind("fabricate","cache-wall"))
+	fab_wall_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_wall_button)
+	fab_bit_button=Button.new()
+	fab_bit_button.text="Fabricate: "+FAB_RECIPES["hard-faced-bit"]
+	fab_bit_button.pressed.connect(start_fab_job.bind("fabricate","hard-faced-bit"))
+	fab_bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_bit_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -301,6 +324,9 @@ func mount(eye: Node) -> void:
 	bot_status=Label.new()
 	bot_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(bot_status)
+	fab_status=Label.new()
+	fab_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	add_child(fab_status)
 	scout_status=Label.new()
 	scout_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	add_child(scout_status)
@@ -850,6 +876,9 @@ func advance_route() -> void:
 	elif state == "cut_approach" and cut_job in STATION_JOBS:
 		if not begin_station_job():
 			return
+	elif state == "cut_approach" and cut_job in FAB_JOBS:
+		if not begin_fab_job():
+			return
 	elif state == "cut_approach":
 		var pickup: Array=CrashSite.OUTCROP["pickup"]
 		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
@@ -942,8 +971,8 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
-		var site: String="research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
+		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
+		var site: String="fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
 			block("Native planner found no clear path to the "+site)
@@ -958,9 +987,14 @@ func advance_cut(arm: Dictionary) -> bool:
 	if state=="cutting":
 		var info: Dictionary=outcrop_info()
 		var running: String=String(host.sim.get_outcrop_job().get("kind",""))
-		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or running in CACHE_JOBS or running in STATION_JOBS:
+		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or running in CACHE_JOBS or running in STATION_JOBS or running in FAB_JOBS:
 			return true
 		var result: String=host.sim.get_last_outcrop_result()
+		if cut_job in FAB_JOBS:
+			state="idle"
+			message=result
+			refresh()
+			return true
 		if cut_job in STATION_JOBS:
 			state="idle"
 			message=result
@@ -1433,9 +1467,138 @@ func refresh_scout() -> void:
 		line+="\nOutcrop B found. Its core is in the cache: choose it with Portion rock at the station and test it in Research."
 	scout_status.text=line
 
+# ------------------------------------------------------------------ mine slice 8: fabricator
+func fab_info() -> Dictionary:
+	return host.sim.get_fabricator(CrashSite.FAB["id"]) if ready_native() and host.sim.has_method("get_fabricator") else {}
+
+## The rock a recipe uses: the proven-hard rock with the most cache stock.
+func fab_rock(recipe: String) -> String:
+	var info:=fab_info()
+	var station:=station_info()
+	var best:=""
+	var best_kg:=-1.0
+	for rock in info.get("rock_proven_hard",{}):
+		var kg: float=float(station.get("rock_cache_kg",{}).get(rock,0.0))
+		if bool(info["rock_proven_hard"][rock]) and kg>best_kg:
+			best=rock
+			best_kg=kg
+	return best
+
+## What is knowable before the arm moves; the native gate decides at the bench.
+func fab_request_blocker(job: String, recipe: String) -> String:
+	var shared:=station_request_blocker("portion")
+	if shared in ["Restore the optical feed first.","No registered outcrop in this world.","Finish the current arm route first.","A cut, drill or bit job is already running.","Finish or release the fixture first.","Build the storage cache first.","Build the research station first."] or shared.begins_with("Return to the crash site"):
+		return shared.replace("the station is","the fabricator is")
+	var info:=fab_info()
+	var cache:=cache_info()
+	if job=="fabricator":
+		if bool(info.get("exists",false)):
+			return "The fabricator is built."
+		if float(cache.get("stored_kg",0.0))+1e-9<float(info.get("build_kg",6.0)):
+			return "Needs %.1f kg of rock stored in the cache (%.1f kg now)." % [float(info.get("build_kg",6.0)),float(cache.get("stored_kg",0.0))]
+		if host.sim.get_stored_energy_j()<float(info.get("build_energy_j",5000.0))+1.0:
+			return "Needs %.0f J stored; recharge first." % float(info.get("build_energy_j",5000.0))
+		return ""
+	if not bool(info.get("exists",false)):
+		return "Build the fabricator first."
+	var rock:=fab_rock(recipe)
+	if rock.is_empty():
+		return "Prove a rock hard first: bank a test portion and crush it at 750 N in Research without a fracture."
+	var r: Dictionary=info.get("recipes",{}).get(recipe,{})
+	if recipe=="cache-wall" and bool(info.get("cache_wall",false)):
+		return "The cache wall is already raised."
+	if recipe=="hard-faced-bit":
+		if String(info.get("facing_bit","")).is_empty():
+			return "Fit a drill bit to the probe, or park the mining bot, first."
+		if bool(info.get("facing_bit_hard_faced",false)):
+			return "That drill bit is already hard-faced."
+	var have: float=float(station_info().get("rock_cache_kg",{}).get(rock,0.0))
+	if have+1e-9<float(r.get("rock_kg",0.0)):
+		return "Needs %.1f kg of %s in the cache (%.1f kg now)." % [float(r.get("rock_kg",0.0)),rock_label(rock),have]
+	if host.sim.get_stored_energy_j()<float(r.get("energy_j",0.0))+1.0:
+		return "Needs %.0f J stored; recharge first." % float(r.get("energy_j",0.0))
+	return ""
+
+func start_fab_job(job: String, recipe: String) -> void:
+	var refusal:=fab_request_blocker(job,recipe)
+	if not refusal.is_empty():
+		message=refusal
+		refresh()
+		return
+	paused=false
+	cut_job=job
+	fab_recipe=recipe
+	state="cut_deploy"
+	message=("Building the fabricator" if job=="fabricator" else "Fabricating: "+FAB_RECIPES[recipe])+": deploy the port arm, fit the tool and move it to the fabricator site."
+	refresh()
+
+func begin_fab_job() -> bool:
+	var c: Dictionary=CrashSite.FAB
+	var p: Array=c["native"]
+	var refusal: String
+	var ok:=false
+	var rock:=fab_rock(fab_recipe)
+	if cut_job=="fabricator":
+		refusal=host.sim.get_fabricator_build_blocker(0,c["id"],p[0],p[1],p[2],c["radius"])
+		ok=refusal.is_empty() and host.sim.start_fabricator_build(0,c["id"],p[0],p[1],p[2],c["radius"])
+	else:
+		refusal=host.sim.get_fabricate_blocker(0,c["id"],fab_recipe,rock)
+		ok=refusal.is_empty() and host.sim.start_fabricate(0,c["id"],fab_recipe,rock)
+	if not ok:
+		block("Native fabricator job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		resume_state="cut_deploy"
+		return false
+	state="cutting"
+	var info:=fab_info()
+	if cut_job=="fabricator":
+		message="Building the fabricator from %.1f kg of cache rock: prepaid %.0f J; the tool must stay at the site for %.0f simulated seconds." % [float(info["build_kg"]),float(info["build_energy_j"]),float(info["build_seconds"])]
+	else:
+		var r: Dictionary=info["recipes"][fab_recipe]
+		message="%s from %.1f kg of %s: prepaid %.0f J, %.0f simulated seconds." % [FAB_RECIPES[fab_recipe],float(r["rock_kg"]),rock_label(rock),float(r["energy_j"]),float(r["seconds"])]
+	return true
+
+func refresh_fab() -> void:
+	if fab_build_button==null:
+		return
+	var info:=fab_info()
+	var built:=bool(info.get("exists",false))
+	var shown:=optical_online() and not station_info().is_empty() and not cache_info().is_empty()
+	fab_build_button.visible=shown and not built
+	fab_wall_button.visible=shown and built and not bool(info.get("cache_wall",false))
+	fab_bit_button.visible=shown and built
+	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"]]:
+		var refusal:=fab_request_blocker(pair[1],pair[2])
+		pair[0].disabled=not refusal.is_empty() or state=="blocked"
+		pair[0].tooltip_text=refusal
+	if not shown:
+		fab_status.text=""
+		return
+	if not built:
+		fab_status.text="FABRICATOR: not built. A press bench beside the station takes %.1f kg of cache rock, %.0f J and %.0f simulated s. It turns rock proven hard into upgrades." % [float(info.get("build_kg",6.0)),float(info.get("build_energy_j",5000.0)),float(info.get("build_seconds",120.0))]
+	else:
+		var proven: Array=[]
+		for rock in info.get("rock_proven_hard",{}):
+			if bool(info["rock_proven_hard"][rock]):
+				proven.append(rock_label(rock))
+		var recipes: Dictionary=info.get("recipes",{})
+		var wall: Dictionary=recipes.get("cache-wall",{})
+		var bit: Dictionary=recipes.get("hard-faced-bit",{})
+		var line:="FABRICATOR: built. Proven-hard rock: %s." % (", ".join(proven) if not proven.is_empty() else "none yet (bank a test portion and crush it at 750 N without a fracture)")
+		line+="
+Cache wall: %s (%.1f kg rock, %.0f J, %.0f s; cache 30 to 45 kg)." % ["raised" if bool(info.get("cache_wall",false)) else "not raised",float(wall.get("rock_kg",0.0)),float(wall.get("energy_j",0.0)),float(wall.get("seconds",0.0))]
+		var target:=String(info.get("facing_bit",""))
+		line+="
+Hard-faced bit (%.1f kg rock, %.0f J, %.0f s): a drill pass takes %.0f J and %.0f s instead of 1500 J and 60 s. %s" % [float(bit.get("rock_kg",0.0)),float(bit.get("energy_j",0.0)),float(bit.get("seconds",0.0)),float(info.get("hard_faced_pass_energy_j",900.0)),float(info.get("hard_faced_pass_seconds",36.0)),("Bit %s is hard-faced." % target) if bool(info.get("facing_bit_hard_faced",false)) else ("Next bit: %s." % target) if not target.is_empty() else "No bit to face: fit one or park the mining bot."]
+		fab_status.text=line
+	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
+	if kind in FAB_JOBS:
+		fab_status.text+="
+%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="fabricator" else "Fabricating",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
+
 func refresh_outcrop() -> void:
 	refresh_cache()
 	refresh_station()
+	refresh_fab()
 	refresh_bot()
 	refresh_scout()
 	if outcrop_button==null:

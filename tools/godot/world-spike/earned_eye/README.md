@@ -221,3 +221,22 @@ Native: `get_bot_target_blocker`, `set_bot_target`.
 - `test_outcrop_mining.gd` grew to 189 checks. The new checks retarget the parked miner, haul 1.0 kg of B rock into the cache, refuse retargeting while it works, and check a checkpoint.
 - `specimen_native_smoke.cpp` has a new `miner_retarget=pass` block.
 
+
+## Mine slice 8: fabricator and upgrades from hard rock (Dec 21)
+
+Once the research station exists, Recovery offers **Build fabricator**: a press bench beside the station (`crash-fab-a`, native (2.451, -1.324, -3.773), radius 0.25), built by the arm at `FAB["angles"]` [75, 40, 60] from 6.0 kg of cache rock, 5000 J and 120 s. The site is clear of every bot route, pickup and the rock spine.
+
+The fabricator turns cache rock into upgrades, but only rock **proven hard**: a banked lot from that outcrop must have survived the 750 N crush with no fracture. Outcrop B (915 N) qualifies once one of its test portions is crushed; brittle outcrop A (405 N) never does. Each recipe uses the proven rock with the most cache stock.
+
+- **Raise cache wall** (2.0 kg rock, 3000 J, 90 s): a second course of hard blocks lifts the cache from 30 to 45 kg.
+- **Hard-face drill bit** (1.0 kg rock, 2500 J, 60 s): the probe's fitted bit, or else the bit of the parked mining bot. A hard-faced bit drills each 0.5 kg pass for 900 J and 36 s instead of 1500 J and 60 s, for the probe's drill and for the miner.
+
+Like other arm jobs, energy is prepaid and never refunded, and stopping a job uses no rock. The bench's ram strokes and its lamp turns amber while a job runs; the cache shows the wall once it is raised.
+
+New save data (additive, approved with the crash-site plan): `opening_structures` kind `"fabricator"` (capacity 0, built after a station) and `opening_upgrades` (`"cache-wall"`, `"hard-faced-bit:<lot>"`), written only when non-empty. Native load validation refuses upgrades without a fabricator or without hard proof, a hard-faced bit that is neither fitted nor on a miner, and a cache whose capacity disagrees with its wall. Older saves load unchanged.
+
+Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_build`, `get_fabricate_blocker`, `start_fabricate`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
+- `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).

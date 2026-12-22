@@ -144,6 +144,12 @@ public:
     bool start_station_build(int64_t arm, const String& id, double x, double y, double z, double radius);
     String get_portion_blocker(int64_t arm, const String& id, double x, double y, double z, const String& rock = String()) const;
     bool start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock = String());
+    // Mine slice 8: fabricator and upgrades built from proven-hard rock.
+    Dictionary get_fabricator(const String& id) const;
+    String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
+    bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);
+    String get_fabricate_blocker(int64_t arm, const String& id, const String& recipe, const String& rock) const;
+    bool start_fabricate(int64_t arm, const String& id, const String& recipe, const String& rock);
     // Mine slice 5: worker bot. route = dock, cache stop, outcrop stop (native xyz each).
     Dictionary get_bot(const String& id) const;
     String get_bot_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route) const;
