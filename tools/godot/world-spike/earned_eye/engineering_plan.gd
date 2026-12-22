@@ -89,6 +89,7 @@ static func record_for(s: Dictionary, lot: String) -> Dictionary:
 const PERMANENT_BLOCKERS := {
 	"measure_density": ["Untested intact pre-heating sample"],
 	"scan_xrf": ["Unprocessed physical specimen or complete original fragments required", "Complete original specimen mass required"],
+	"fragments": ["Complete original fragment lot required", "Classification already recorded", "Classification output identity already used"],
 }
 
 ## The lot to point a step at: a ready question first, else one that is only
@@ -175,6 +176,13 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(step("Flight propulsion", "—", FUTURE, "Reaction mass, thrust physics and flight hardware are not implemented."))
 	return steps
 
+## Where a dependency step goes when its evidence is missing and no lot offers
+## the experiment. Anything else needs a specimen it can use: Recovery.
+const MISSING_EVIDENCE_TARGETS := {
+	"power_trend": {"module":"Power"},
+	"prototype_battery": {"project":"battery"},
+}
+
 static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	# A step with no implemented instrument stays FUTURE even while it also waits on prerequisites.
 	var graph: Dictionary = Dependencies.catalog(s)
@@ -195,7 +203,17 @@ static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dict
 			state = FUTURE
 		if not action.is_empty() and state in [READY, BLOCKED]:
 			extra = {"lot":action["lot"],"question_id":action["question_id"]}
+		elif String(row["state"]) == "MISSING EVIDENCE" and state == TODO:
+			# Prerequisites met, but no current lot offers the experiment
+			# (nothing collected, or the candidate was partly used): say where to go.
+			var target: Dictionary = MISSING_EVIDENCE_TARGETS.get(String(row["id"]), {"module":"Recovery"})
+			state = READY
+			extra = target
 		var where := "Research" if not extra.is_empty() else ("—" if state == FUTURE else "Research")
+		if extra.has("module"):
+			where = String(extra["module"])
+		elif extra.has("project"):
+			where = "Engineering"
 		steps.append(step(String(row["title"]), where, state, "" if state == DONE else String(row["reason"]), extra))
 	return steps
 
@@ -339,6 +357,8 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 		var index: int = at["index"]
 		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):
 			continue
+		if at["question"].get("state") == "blocked" and Planner.permanent_recipe_failure(String(at["question"].get("explanation",""))):
+			continue
 		if index > Planner.COMPONENT_PATH.find("refine") and stage == 0 and not Planner.positive_value(r.get("refined_available_kg")):
 			continue
 		var rank: int = index * 2 + (1 if at["question"].get("state") == "ready" else 0)
@@ -459,10 +479,13 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles],
 		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge."],
 	]
+	var actions := ["assemble", "measure", "discharge" if cell.get("charged", false) else "charge", "thermal"]
+	var action_index := 0
 	var ready := screened_all
 	for row in cell_rows:
 		var done: bool = row[1] or bool(cell.get("module_manufactured", false))
-		steps.append(step(row[0], bench, DONE if done else (NEXT if ready else TODO), "" if done else row[2], {"module":"Research"} if ready and not done else {}))
+		steps.append(step(row[0], bench, DONE if done else (NEXT if ready else TODO), "" if done else row[2], {"module":"Research","cell_action":actions[action_index],"cell_lot":cell.get("lot", "")} if ready and not done else {}))
+		action_index += 1
 		ready = ready and done
 	var banked := bool(cell.get("module_manufactured", false))
 	# Until the cell is assembled, keep the role specimens out of the melt route.
@@ -484,10 +507,10 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
 	var manufacture_ready: bool = ready and parts_ready and bool(cell.get("qualified_candidate", false))
 	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if manufacture_ready else TODO),
-		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research"} if manufacture_ready and not banked else {}))
+		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research","cell_action":"manufacture","cell_lot":cell.get("lot", "")} if manufacture_ready and not banked else {}))
 	var installed := bool(cell.get("module_installed", false))
 	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
-		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research"} if banked and not installed else {}))
+		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research","cell_action":"install_battery","cell_lot":cell.get("lot", "")} if banked and not installed else {}))
 	steps.append(step("Production battery design", "—", FUTURE, "Long-cycle safety, rated protection circuitry and production mounting have no recipe yet."))
 	return steps
 
@@ -520,13 +543,13 @@ static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dicti
 	else:
 		steps.append(step("Install the fragment screen", "Research", TODO, "200 J in the existing fixture."))
 	var sorted := false
-	var target := {}
 	for r in records(s):
 		if r.has("fragment_screen_tick"):
 			sorted = true
-		var q := question_of(r, "fragments")
-		if target.is_empty() and q.get("state") in ["ready","blocked"]:
-			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	# Unfractured or already sorted lots can never be sorted (fragment_screen_blocker).
+	var target := question_target(s, "fragments")
+	if installed and not sorted and target.is_empty():
+		steps.append(fracture_step(s))
 	if sorted:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", DONE))
 	elif installed and not target.is_empty():
@@ -536,6 +559,25 @@ static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dicti
 	else:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", TODO, "50 J. Needs a fractured lot with its fragments."))
 	return steps
+
+## The screen sorts only a complete fragment lot, so with none on hand the
+## next step is to fracture a whole specimen at a controlled load, or to
+## recover one when no whole specimen is left.
+static func fracture_step(s: Dictionary) -> Dictionary:
+	var title := "Fracture a whole specimen at a controlled load"
+	var crush := {}
+	for r in records(s):
+		if not Planner.whole_specimen(r):
+			continue
+		var q := question_of(r, "crush")
+		if q.get("state") in ["ready","blocked"] and (crush.is_empty() or (crush["state"] != "ready" and q["state"] == "ready")):
+			crush = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	var note := "The fragment screen sorts only the complete fragments of one fractured lot."
+	if crush.is_empty():
+		return step(title, "Recovery", NEXT, "No whole specimen is left to fracture. Recover one. " + note, {"module":"Recovery"})
+	var blocked: bool = crush["state"] != "ready"
+	return step(title, "Research • " + String(crush["lot"]), BLOCKED if blocked else NEXT,
+		("Blocked: " + String(crush["reason"]) + "\n" if blocked and not String(crush["reason"]).is_empty() else "") + note, {"lot":crush["lot"],"question_id":"crush"})
 
 static func question_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var steps: Array[Dictionary] = [acquire_step(s, false)]

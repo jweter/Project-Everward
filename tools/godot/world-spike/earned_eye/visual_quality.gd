@@ -8,9 +8,9 @@ extends RefCounted
 
 const DEFAULT := "medium"
 const PRESETS := {
-	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":0.8,"sun_angle":0.5},
-	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":1.0,"sun_angle":0.6},
-	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":60.0,"volumetric":true,"shadow_blur":1.2,"sun_angle":0.7},
+	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":0.8,"sun_angle":0.5,"scatter":500,"hull_texture":256},
+	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":60.0,"volumetric":false,"shadow_blur":1.0,"sun_angle":0.6,"scatter":1200,"hull_texture":512},
+	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":60.0,"volumetric":true,"shadow_blur":1.2,"sun_angle":0.7,"scatter":2400,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
