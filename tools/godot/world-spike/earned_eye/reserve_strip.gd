@@ -5,29 +5,44 @@ var caption: Label
 var fraction := 0.0
 var goal := 0.0
 var critical := false
-const AQUA := Color("78e8d2")
-const AMBER := Color("ffbf75")
+const Look = preload("res://earned_eye/interface_theme.gd")
+var values: Dictionary = {}
 
 func _ready() -> void:
+	add_theme_constant_override("separation", 16)
 	gauge = Control.new()
 	gauge.custom_minimum_size = Vector2(144, 20)
 	gauge.draw.connect(draw_gauge)
 	add_child(gauge)
+	for title in ["Reserve", "Solar", "Load", "Net"]:
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", -3)
+		add_child(cell)
+		var name_label := Label.new()
+		name_label.text = title
+		name_label.theme_type_variation = "MutedLabel"
+		name_label.add_theme_font_size_override("font_size", 12)
+		cell.add_child(name_label)
+		var value := Label.new()
+		value.add_theme_font_size_override("font_size", 15)
+		cell.add_child(value)
+		values[title] = value
 	caption = Label.new()
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	caption.add_theme_font_size_override("font_size", 15)
+	caption.add_theme_font_size_override("font_size", 13)
 	add_child(caption)
 	hide()
 
 func draw_gauge() -> void:
 	var width := gauge.size.x - 6.0
 	var y := floorf(gauge.size.y / 2.0)
-	gauge.draw_rect(Rect2(1, y - 4, width, 8), Color("24413f"))
-	gauge.draw_rect(Rect2(1, y - 4, width * fraction, 8), AMBER if critical else AQUA)
+	gauge.draw_rect(Rect2(1, y - 4, width, 8), Look.RAISED)
+	gauge.draw_rect(Rect2(1, y - 4, width * fraction, 8), Look.RED if critical else Look.ICE)
 	for i in range(1, 10):
 		var x := 1.0 + floorf(width * i / 10.0)
-		gauge.draw_line(Vector2(x, y - 4), Vector2(x, y + 4), Color("0a1719"), 2.0)
+		gauge.draw_line(Vector2(x, y - 4), Vector2(x, y + 4), Look.BASALT, 2.0)
 	var mark := 1.0 + floorf(width * goal)
 	gauge.draw_line(Vector2(mark, y - 8), Vector2(mark, y + 8), Color.WHITE, 2.0)
 
@@ -54,11 +69,17 @@ func present(p: Dictionary, target: float) -> void:
 	fraction = clampf(p.charge_fraction, 0, 1)
 	goal = target
 	critical = p.critical
+	values["Reserve"].text = "%.2f / %.0f kJ" % [p.reserve_j/1000.0, p.capacity_j/1000.0]
+	values["Solar"].text = "%.1f W" % p.generation_w
+	values["Load"].text = "%.1f W" % p.load_w
+	values["Net"].text = "%+.1f W" % p.net_w
+	values["Reserve"].add_theme_color_override("font_color", Look.RED if critical else Look.INK)
+	values["Net"].add_theme_color_override("font_color", Look.AMBER if p.net_w < 0 else Look.GREEN)
 	var warning := String(p.warning) + "  " if critical else ""
 	var summary := "%d%%   /   %d%% target     %s%s" % [floori(fraction * 100), roundi(goal * 100), warning, outlook(p, target)]
 	if caption.text != summary:
 		caption.text = summary
-		caption.add_theme_color_override("font_color", AMBER if critical else AQUA)
+		caption.add_theme_color_override("font_color", Look.RED if critical else Look.ICE)
 		gauge.queue_redraw()
 	elif not is_equal_approx(fraction, previous):
 		gauge.queue_redraw()

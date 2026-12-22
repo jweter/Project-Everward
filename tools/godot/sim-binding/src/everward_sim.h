@@ -161,6 +161,9 @@ public:
                                    const String& site_id, const PackedFloat64Array& site) const;
     bool start_scout_build(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route,
                            const String& site_id, const PackedFloat64Array& site);
+    String get_scout_site_blocker(const String& id, const String& site_id, const PackedFloat64Array& site,
+                                  const PackedFloat64Array& stop) const;
+    bool set_scout_site(const String& id, const String& site_id, const PackedFloat64Array& site, const PackedFloat64Array& stop);
     bool set_bot_working(const String& id, bool working);
     Dictionary arm_toggle_plan(int arm) const;
     void enable_fix_it(bool seed_damaged_awakening);

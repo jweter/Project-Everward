@@ -1,10 +1,10 @@
 extends Control
 ## Metric plan view of registered sources. Selection never dispatches the arm.
 signal source_clicked(index: int)
-const GRID := Color("#223f47")
-const MUTED := Color("#9abfc4")
-const GOLD := Color("#ffce79")
-const MINT := Color("#7cebd1")
+const GRID := Color("#27323d")
+const MUTED := Color("#9aa6ad")
+const GOLD := Color("#e8a95f")
+const MINT := Color("#8fc7d6")
 var points: Array[Dictionary] = []
 var probe := Vector2.ZERO
 var online := false
@@ -55,7 +55,7 @@ func label(at: Vector2, caption: String, ink := MUTED, pixels := 13) -> void:
 	draw_string(ThemeDB.fallback_font, at, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, ink)
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#0a151c"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#141b22"))
 	if not online:
 		label(Vector2(16, 32), "Optical feed offline")
 		return
@@ -64,7 +64,7 @@ func _draw() -> void:
 	for x in range(6):
 		draw_line(pixel_of(Vector2(x, -4)), pixel_of(Vector2(x, 4)), GRID)
 	for z in range(-4, 5):
-		draw_line(pixel_of(Vector2(0, z)), pixel_of(Vector2(5, z)), Color("#3d656b") if z == 0 else GRID)
+		draw_line(pixel_of(Vector2(0, z)), pixel_of(Vector2(5, z)), Color("#4a5a68") if z == 0 else GRID)
 	var wide := size.x >= 720.0
 	if wide:
 		label(Vector2(20, 33), "NATIVE X / Z    •    1 m grid")

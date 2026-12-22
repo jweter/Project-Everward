@@ -40,6 +40,16 @@ const BOT := {
 	"route":[2.86,-2.93,-3.65, 2.80,-2.53,-3.65, 1.70,-2.49,-3.65],
 	## Mine slice 7: its stop at outcrop B (north side, clear of the scout's routes).
 	"b_stop":[5.45,-3.40,-3.65],
+	## Mine slice 10: its stop at outcrop C (south side, clear of the scout's stop).
+	"c_stop":[6.3,-2.52,-3.65],
+}
+## Mine slice 12: a second miner with its own dock, cache stop (north-east
+## side of the cache) and a stop on the north side of outcrop C. It starts
+## at C, so the first miner can keep working A or B. Verified in
+## specimen_native_smoke.cpp.
+const BOT2 := {
+	"id":"crash-bot-02","radius":0.12,
+	"route":[3.55,-1.45,-3.65, 3.113,-1.813,-3.65, 6.3,-1.50,-3.65],
 }
 ## Mine slice 6: a light survey bot. It is built at the station, needs no
 ## drill bit, and makes one trip: dock -> cache stop -> survey stop beside an
@@ -51,6 +61,10 @@ const SCOUT := {
 	"id":"crash-scout-01","radius":0.12,
 	"route":[3.75,-2.20,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
 	"site":{"id":"crash-outcrop-b","native":[5.6,-3.9,-3.80],"radius":0.35},
+	## Mine slice 10: once B is found, the parked scout can be sent farther
+	## to a second unseen site (same dock and cache stop, a new survey stop).
+	"next_site":{"id":"crash-outcrop-c","native":[6.3,-2.0,-3.80],"radius":0.35},
+	"next_stop":[5.784,-2.064,-3.65],
 }
 ## Mine slice 8: the fabricator, built beside the station from cache rock.
 ## It turns rock proven hard (a lot that survived the 750 N crush) into
@@ -61,6 +75,7 @@ const FAB := {
 }
 var collision_visuals: Dictionary={}
 var fab_visual: Node3D
+var lead_visual: Node3D
 var fab_ram: MeshInstance3D
 var fab_lamp: MeshInstance3D
 var cache_wall_visual: Node3D
@@ -72,18 +87,22 @@ var scout_heading: float=0.0
 var outcrop_b_visual: MeshInstance3D
 var scout_light: OmniLight3D
 var survey_beacon: Node3D
+var outcrop_c_visual: MeshInstance3D
 var bot_visual: Node3D
 var bot_drill: Node3D
 var bot_load: MeshInstance3D
 var bot_lamp: MeshInstance3D
 var bot_heading: float=0.0
+var bot_parts: Dictionary={}
+var bot2_visual: Node3D
 var station_visual: Node3D
 var station_lamp: MeshInstance3D
 var cache_visual: Node3D
 var cache_fill: MeshInstance3D
 var outcrop_visual: MeshInstance3D
 var shelves: Dictionary={}
-var buttresses: Dictionary={}
+## The natural arch every shelf grows out of.
+var arch: MeshInstance3D
 var floor_surface_y: float=-3.75
 
 static func point(p: Array) -> Vector3:
@@ -110,58 +129,20 @@ static func seed_outcrop(sim: Object) -> bool:
 	var p: Array=OUTCROP["native"]
 	return sim.add_opening_outcrop(OUTCROP["id"],p[0],p[1],p[2],OUTCROP["radius"],OUTCROP["remaining_kg"])
 
-# Broad albedo variation survives the damaged 160x90 sensor; no displacement
-# or collision changes. Procedural color is artistic, not scientific evidence.
-func material(color: Color) -> ShaderMaterial:
-	var shader:=Shader.new()
-	shader.code="""
-shader_type spatial;
-uniform vec4 base_color : source_color = vec4(0.31,0.29,0.26,1.0);
-varying vec3 world_point;
-float hash3(vec3 p) {
-	return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);
-}
-float noise3(vec3 p) {
-	vec3 i=floor(p);
-	vec3 f=fract(p);
-	f=f*f*(3.0-2.0*f);
-	float a=mix(hash3(i),hash3(i+vec3(1,0,0)),f.x);
-	float b=mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x);
-	float c=mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x);
-	float d=mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x);
-	return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
-}
-varying vec3 world_normal;
-void vertex() {
-	world_point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
-	world_normal=normalize((MODEL_MATRIX*vec4(NORMAL,0.0)).xyz);
-}
-// Layered rock relief: broad lumps, layered strata and fine grit.
-float relief(vec3 p) {
-	return 0.55*noise3(p*1.3)+0.30*noise3(p*vec3(2.2,7.5,2.2))+0.15*noise3(p*11.0);
-}
-void fragment() {
-	float coarse=noise3(world_point*0.65);
-	float strata=noise3(world_point*vec3(1.8,6.0,1.8));
-	float grain=noise3(world_point*9.0);
-	// Surface-detail normals from the relief gradient (presentation only;
-	// collision and contact geometry are unchanged).
-	float e=0.03;
-	float h=relief(world_point);
-	vec3 grad=vec3(relief(world_point+vec3(e,0,0))-h,relief(world_point+vec3(0,e,0))-h,relief(world_point+vec3(0,0,e))-h)/e;
-	vec3 n=normalize(world_normal-0.22*(grad-dot(grad,world_normal)*world_normal));
-	NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
-	// Recesses read darker and rougher; exposed faces slightly brighter.
-	float cavity=smoothstep(0.25,0.75,h);
-	ALBEDO=base_color.rgb*(0.48+0.80*coarse+0.30*strata+0.13*grain)*mix(0.86,1.06,cavity);
-	ROUGHNESS=mix(1.0,0.82,cavity*grain);
-	AO=mix(0.75,1.0,cavity);
-	AO_LIGHT_AFFECT=0.35;
-}
-"""
-	var m:=ShaderMaterial.new()
-	m.shader=shader
-	m.set_shader_parameter("base_color",color)
+# One shared rock surface (rock_material.gd). Procedural colour is artistic,
+# not scientific evidence, and never changes collision.
+const RockMaterial=preload("res://earned_eye/rock_material.gd")
+const RockArch=preload("res://earned_eye/rock_arch.gd")
+func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
+	return RockMaterial.make(color,dust,carve,carve_scale)
+
+# Worker machines are made, not mined: plain machined or painted metal, so
+# they read apart from the rock they stand on.
+static func machined(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
+	var m:=StandardMaterial3D.new()
+	m.albedo_color=color
+	m.metallic=metallic
+	m.roughness=roughness
 	return m
 
 func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
@@ -223,9 +204,8 @@ func fractured_mesh(label: String, center: Vector3, dimensions: Vector3, mat: Ma
 	return node
 
 func build(sources: Array) -> void:
-	var ground:=material(Color(0.31,0.29,0.26))
-	var shelf_mat:=material(Color(0.26,0.25,0.23))
-	var rock_mat:=material(Color(0.37,0.34,0.30))
+	var ground:=material(Color(0.24,0.215,0.19),1.0)
+	var shelf_mat:=material(Color(0.38,0.33,0.285),0.35)
 	# Keep the visual basin below the lowest authored specimen, rather than
 	# intersecting the original native coordinate volume.
 	for source in sources:
@@ -238,12 +218,11 @@ func build(sources: Array) -> void:
 		var center:=point(source["position"])
 		var shelf:=fractured_mesh("Shelf_"+source["id"],center+Vector3(-0.15,-RADIUS-0.03,0),Vector3(0.34,0.06,0.08),shelf_mat)
 		shelves[source["id"]]=shelf
-		# Grounded rock mass behind each shelf, outside the specimen volume.
-		# Never shift the native specimen to make the artwork fit.
-		var top: float=center.y-RADIUS-0.05
-		var height: float=top-floor_surface_y
-		var buttress:=fractured_mesh("Outcrop_"+source["id"],Vector3(center.x-0.40,floor_surface_y+height*0.5,center.z),Vector3(0.18,height,0.08),rock_mat)
-		buttresses[source["id"]]=buttress
+	# One grounded rock mass behind every shelf, outside the specimen volume.
+	# Never shift the native specimen to make the artwork fit.
+	arch=RockArch.new()
+	add_child(arch)
+	arch.build(floor_surface_y,material(Color(0.40,0.345,0.295),0.75))
 
 	# The outcrop is visible native collision geometry, like the rocks: a
 	# partly buried bedrock knob whose sphere is the authoritative envelope.
@@ -255,7 +234,7 @@ func build(sources: Array) -> void:
 	knob.radial_segments=24
 	knob.rings=12
 	outcrop_visual.mesh=knob
-	outcrop_visual.material_override=material(Color(0.42,0.36,0.29))
+	outcrop_visual.material_override=material(Color(0.40,0.30,0.20),0.25,0.05,5.0)
 	add_child(outcrop_visual)
 	outcrop_visual.position=point(OUTCROP["native"])
 	outcrop_visual.hide()
@@ -273,20 +252,35 @@ func build(sources: Array) -> void:
 	knob_b.radial_segments=24
 	knob_b.rings=12
 	outcrop_b_visual.mesh=knob_b
-	outcrop_b_visual.material_override=material(Color(0.30,0.32,0.35))
+	outcrop_b_visual.material_override=material(Color(0.25,0.28,0.33),0.25,0.06,5.0)
 	add_child(outcrop_b_visual)
 	outcrop_b_visual.position=point(SCOUT["site"]["native"])
 	outcrop_b_visual.hide()
+	# Outcrop C (mine slice 10): a pale, glassy-grey insulator rock.
+	outcrop_c_visual=MeshInstance3D.new()
+	outcrop_c_visual.name="SurveyedOutcropC"
+	var knob_c:=SphereMesh.new()
+	knob_c.radius=SCOUT["next_site"]["radius"]
+	knob_c.height=2.0*SCOUT["next_site"]["radius"]
+	knob_c.radial_segments=20
+	knob_c.rings=8
+	outcrop_c_visual.mesh=knob_c
+	outcrop_c_visual.material_override=material(Color(0.62,0.60,0.56))
+	add_child(outcrop_c_visual)
+	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
+	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
+	outcrop_c_visual.hide()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		var shape:=SphereMesh.new()
 		shape.radius=rock["radius"]
 		shape.height=2.0*rock["radius"]
-		shape.radial_segments=32
-		shape.rings=16
+		shape.radial_segments=40
+		shape.rings=20
 		node.mesh=shape
-		node.material_override=rock_mat
+		# Weathered inward from the authoritative sphere, never past it.
+		node.material_override=material(Color(0.38,0.335,0.295),0.7,float(rock["radius"])*0.30,1.3/float(rock["radius"]))
 		add_child(node)
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node
@@ -380,8 +374,8 @@ func build_station_visual() -> void:
 	var top: float=c.y+0.5*float(STATION["radius"])
 	var base_y: float=floor_surface_y
 	var wall:=material(Color(0.45,0.40,0.34))
-	var metal:=material(Color(0.62,0.64,0.66))
-	var dark:=material(Color(0.16,0.17,0.18))
+	var metal:=machined(Color(0.62,0.64,0.66),0.85,0.42)
+	var dark:=machined(Color(0.16,0.17,0.18),0.35,0.7)
 	var plinth:=MeshInstance3D.new()
 	plinth.name="StationPlinth"
 	var box:=BoxMesh.new()
@@ -471,8 +465,8 @@ func build_fab_visual() -> void:
 	var top: float=c.y+0.5*float(FAB["radius"])
 	var base_y: float=floor_surface_y
 	var stone:=material(Color(0.33,0.33,0.36))
-	var metal:=material(Color(0.58,0.60,0.63))
-	var dark:=material(Color(0.14,0.15,0.16))
+	var metal:=machined(Color(0.58,0.60,0.63),0.85,0.42)
+	var dark:=machined(Color(0.14,0.15,0.16),0.35,0.7)
 	box_mesh(fab_visual,"FabBase",Vector3(c.x,base_y+0.5*maxf(top-base_y,0.08),c.z),Vector3(0.40,maxf(top-base_y,0.08),0.34),stone)
 	box_mesh(fab_visual,"FabAnvil",Vector3(c.x,top+0.02,c.z),Vector3(0.20,0.04,0.16),dark)
 	for side in [-1.0,1.0]:
@@ -494,11 +488,55 @@ func build_fab_visual() -> void:
 	fab_visual.add_child(fab_lamp)
 	fab_lamp.position=Vector3(c.x+0.15,top+0.32,c.z)
 	fab_visual.hide()
+	build_lead_visual()
+
+## Mine slice 11: the insulated charging lead. A dark cable runs along the
+## floor from the bots' dock toward the wreck, sleeved in pale beads of hard,
+## insulating rock. Visual only; native state holds the upgrade.
+func build_lead_visual() -> void:
+	lead_visual=Node3D.new()
+	lead_visual.name="InsulatedLead"
+	add_child(lead_visual)
+	var route: Array=BOT["route"]
+	var start: Vector3=point([route[0]+0.10,route[1],route[2]])
+	var end: Vector3=point([route[0]+0.10,-0.70,route[2]])
+	start.y=floor_surface_y+0.025
+	end.y=floor_surface_y+0.025
+	var length: float=start.distance_to(end)
+	var cable:=MeshInstance3D.new()
+	cable.name="LeadCable"
+	var tube:=CylinderMesh.new()
+	tube.top_radius=0.012
+	tube.bottom_radius=0.012
+	tube.height=length
+	cable.mesh=tube
+	cable.material_override=material(Color(0.10,0.10,0.11))
+	lead_visual.add_child(cable)
+	cable.position=(start+end)*0.5
+	cable.rotation=Vector3(0.0,0.0,PI*0.5) if absf(end.x-start.x)>absf(end.z-start.z) else Vector3(PI*0.5,0.0,0.0)
+	var sleeve:=material(Color(0.62,0.60,0.56))
+	var beads: int=int(length/0.12)
+	for i in range(beads):
+		var bead:=MeshInstance3D.new()
+		bead.name="LeadSleeve%d"%i
+		var ring:=CylinderMesh.new()
+		ring.top_radius=0.022
+		ring.bottom_radius=0.022
+		ring.height=0.07
+		bead.mesh=ring
+		bead.material_override=sleeve
+		lead_visual.add_child(bead)
+		bead.position=start.lerp(end,(i+0.5)/float(beads))
+		bead.rotation=cable.rotation
+	box_mesh(lead_visual,"LeadPost",Vector3(start.x,floor_surface_y+0.09,start.z),Vector3(0.06,0.18,0.06),material(Color(0.58,0.60,0.63)))
+	lead_visual.hide()
 
 func sync_fab(sim: Object, online: bool) -> void:
 	if fab_visual==null:
 		return
 	var info: Dictionary=sim.get_fabricator(FAB["id"]) if sim!=null and online and sim.has_method("get_fabricator") else {}
+	if lead_visual!=null:
+		lead_visual.visible=bool(info.get("insulated_lead",false))
 	fab_visual.visible=bool(info.get("exists",false))
 	if not fab_visual.visible:
 		return
@@ -519,20 +557,20 @@ func sync_fab(sim: Object, online: bool) -> void:
 # A low tracked chassis with a forward drill boom, an open cargo tray whose
 # load rises with the carried mass, and a status lamp. Visual only; the
 # native sphere is the collision and the native route is the motion.
-func build_bot_visual() -> void:
-	bot_visual=Node3D.new()
-	bot_visual.name="CrashBot01"
-	add_child(bot_visual)
-	var hull:=material(Color(0.58,0.55,0.48))
-	var track:=material(Color(0.14,0.14,0.15))
-	var metal:=material(Color(0.66,0.68,0.70))
+func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
+	var root:=Node3D.new()
+	root.name=label
+	add_child(root)
+	var hull:=machined(hull_color,0.25,0.55)
+	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
+	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="BotChassis"
 	var box:=BoxMesh.new()
 	box.size=Vector3(0.16,0.07,0.22)
 	body.mesh=box
 	body.material_override=hull
-	bot_visual.add_child(body)
+	root.add_child(body)
 	body.position=Vector3(0,0.075,0)
 	for side in [-1.0,1.0]:
 		var t:=MeshInstance3D.new()
@@ -541,7 +579,7 @@ func build_bot_visual() -> void:
 		tb.size=Vector3(0.045,0.06,0.25)
 		t.mesh=tb
 		t.material_override=track
-		bot_visual.add_child(t)
+		root.add_child(t)
 		t.position=Vector3(side*0.10,0.03,0)
 	var tray:=MeshInstance3D.new()
 	tray.name="BotTray"
@@ -549,19 +587,19 @@ func build_bot_visual() -> void:
 	tr.size=Vector3(0.13,0.03,0.10)
 	tray.mesh=tr
 	tray.material_override=track
-	bot_visual.add_child(tray)
+	root.add_child(tray)
 	tray.position=Vector3(0,0.125,0.04)
-	bot_load=MeshInstance3D.new()
-	bot_load.name="BotLoad"
+	var load_node:=MeshInstance3D.new()
+	load_node.name="BotLoad"
 	var load_box:=BoxMesh.new()
 	load_box.size=Vector3(0.11,1.0,0.085)
-	bot_load.mesh=load_box
-	bot_load.material_override=material(Color(0.42,0.36,0.29))
-	bot_visual.add_child(bot_load)
-	bot_drill=Node3D.new()
-	bot_drill.name="BotDrill"
-	bot_visual.add_child(bot_drill)
-	bot_drill.position=Vector3(0,0.07,-0.13)
+	load_node.mesh=load_box
+	load_node.material_override=material(Color(0.42,0.36,0.29))
+	root.add_child(load_node)
+	var drill:=Node3D.new()
+	drill.name="BotDrill"
+	root.add_child(drill)
+	drill.position=Vector3(0,0.07,-0.13)
 	var boom:=MeshInstance3D.new()
 	boom.name="BotDrillBit"
 	var cone:=CylinderMesh.new()
@@ -570,32 +608,54 @@ func build_bot_visual() -> void:
 	cone.height=0.12
 	boom.mesh=cone
 	boom.material_override=metal
-	bot_drill.add_child(boom)
+	drill.add_child(boom)
 	boom.rotation=Vector3(-PI*0.5,0,0)
 	boom.position=Vector3(0,0,-0.05)
-	bot_lamp=MeshInstance3D.new()
-	bot_lamp.name="BotLamp"
+	var lamp:=MeshInstance3D.new()
+	lamp.name="BotLamp"
 	var bulb:=SphereMesh.new()
 	bulb.radius=0.015
 	bulb.height=0.03
-	bot_lamp.mesh=bulb
+	lamp.mesh=bulb
 	var glow:=StandardMaterial3D.new()
 	glow.emission_enabled=true
-	bot_lamp.material_override=glow
-	bot_visual.add_child(bot_lamp)
-	bot_lamp.position=Vector3(0.05,0.13,-0.07)
-	bot_visual.hide()
+	lamp.material_override=glow
+	root.add_child(lamp)
+	lamp.position=Vector3(0.05,0.13,-0.07)
+	root.hide()
+	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"heading":0.0}
+
+func build_bot_visual() -> void:
+	var one:=make_bot_parts("CrashBot01",Color(0.58,0.55,0.48))
+	bot_visual=one["root"]
+	bot_drill=one["drill"]
+	bot_load=one["load"]
+	bot_lamp=one["lamp"]
+	bot_parts[BOT["id"]]=one
+	# Mine slice 12: the second miner, a darker hull so the two read apart.
+	bot_parts[BOT2["id"]]=make_bot_parts("CrashBot02",Color(0.40,0.44,0.50))
+	bot2_visual=bot_parts[BOT2["id"]]["root"]
 
 func sync_bot(sim: Object, online: bool) -> void:
 	if bot_visual==null:
 		return
-	var info: Dictionary=sim.get_bot(BOT["id"]) if sim!=null and online and sim.has_method("get_bot") else {}
-	bot_visual.visible=not info.is_empty()
-	if not bot_visual.visible:
+	for id in bot_parts:
+		sync_bot_parts(sim,online,id,bot_parts[id])
+	bot_heading=float(bot_parts[BOT["id"]]["heading"])
+
+func sync_bot_parts(sim: Object, online: bool, id: String, parts: Dictionary) -> void:
+	var p_visual: Node3D=parts["root"]
+	var p_drill: Node3D=parts["drill"]
+	var p_load: MeshInstance3D=parts["load"]
+	var p_lamp: MeshInstance3D=parts["lamp"]
+	var p_heading: float=float(parts["heading"])
+	var info: Dictionary=sim.get_bot(id) if sim!=null and online and sim.has_method("get_bot") else {}
+	p_visual.visible=not info.is_empty()
+	if not p_visual.visible:
 		return
 	var p: PackedFloat64Array=info["position"]
 	var at:=Vector3(p[1],floor_surface_y,-p[0])
-	var moved:=at-bot_visual.global_position
+	var moved:=at-p_visual.global_position
 	moved.y=0.0
 	var state:=String(info.get("state",""))
 	# Face the rock while drilling and the bin while unloading; else face travel.
@@ -604,16 +664,17 @@ func sync_bot(sim: Object, online: bool) -> void:
 	var face: Vector3=rock_at-at if state=="drilling" else point(CACHE["native"])-at if state=="unloading" else moved
 	face.y=0.0
 	if face.length()>1e-4:
-		bot_heading=atan2(-face.x,-face.z)
-	bot_visual.global_position=at
-	bot_visual.rotation=Vector3(0,bot_heading,0)
+		p_heading=atan2(-face.x,-face.z)
+	p_visual.global_position=at
+	p_visual.rotation=Vector3(0,p_heading,0)
+	parts["heading"]=p_heading
 	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",1.0)),0.001),0.0,1.0)
-	bot_load.visible=level>0.0
-	bot_load.scale=Vector3(1,maxf(0.05*level,0.001),1)
-	bot_load.position=Vector3(0,0.14+0.025*level,0.04)
+	p_load.visible=level>0.0
+	p_load.scale=Vector3(1,maxf(0.05*level,0.001),1)
+	p_load.position=Vector3(0,0.14+0.025*level,0.04)
 	if state=="drilling":
-		bot_drill.rotation.z=fmod(float(sim.get_tick())*1e-6*18.0,TAU) if sim.has_method("get_tick") else bot_drill.rotation.z+0.3
-	var glow: StandardMaterial3D=bot_lamp.material_override
+		p_drill.rotation.z=fmod(float(sim.get_tick())*1e-6*18.0,TAU) if sim.has_method("get_tick") else p_drill.rotation.z+0.3
+	var glow: StandardMaterial3D=p_lamp.material_override
 	var color:=Color(0.95,0.65,0.20) if state in ["drilling","unloading"] else Color(0.35,0.85,0.55) if bool(info.get("working",false)) else Color(0.45,0.50,0.60)
 	glow.albedo_color=color
 	glow.emission=color
@@ -622,9 +683,9 @@ func build_scout_visual() -> void:
 	scout_visual=Node3D.new()
 	scout_visual.name="CrashScout01"
 	add_child(scout_visual)
-	var hull:=material(Color(0.70,0.64,0.42))
-	var track:=material(Color(0.14,0.14,0.15))
-	var metal:=material(Color(0.66,0.68,0.70))
+	var hull:=machined(Color(0.70,0.64,0.42),0.25,0.55)
+	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
+	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="ScoutChassis"
 	var box:=BoxMesh.new()
@@ -752,7 +813,8 @@ func sync_scout(sim: Object, online: bool) -> void:
 	var moved:=at-scout_visual.global_position
 	moved.y=0.0
 	var state:=String(info.get("state",""))
-	var face: Vector3=point(SCOUT["site"]["native"])-at if state=="surveying" else point(CACHE["native"])-at if state=="unloading" else moved
+	var surveyed: Dictionary=SCOUT["next_site"] if String(info.get("outcrop_id",""))==SCOUT["next_site"]["id"] else SCOUT["site"]
+	var face: Vector3=point(surveyed["native"])-at if state=="surveying" else point(CACHE["native"])-at if state=="unloading" else moved
 	face.y=0.0
 	if face.length()>1e-4:
 		scout_heading=atan2(-face.x,-face.z)
@@ -776,6 +838,11 @@ func sync(sim: Object, online: bool) -> void:
 	sync_fab(sim,online)
 	sync_bot(sim,online)
 	sync_scout(sim,online)
+	if outcrop_c_visual!=null:
+		var c_center: PackedFloat64Array=sim.get_body_center(SCOUT["next_site"]["id"]) if sim!=null and online else PackedFloat64Array()
+		outcrop_c_visual.visible=c_center.size()==3
+		if outcrop_c_visual.visible:
+			outcrop_c_visual.global_position=Vector3(c_center[1],c_center[2],-c_center[0])
 	if outcrop_b_visual!=null:
 		var b_center: PackedFloat64Array=sim.get_body_center(SCOUT["site"]["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_b_visual.visible=b_center.size()==3

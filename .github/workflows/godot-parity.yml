@@ -157,6 +157,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

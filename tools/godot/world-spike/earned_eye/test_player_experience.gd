@@ -82,6 +82,7 @@ func run() -> void:
 	check(t.guidance_button.text=="Restore eye","clear first action")
 	check(t.guidance.text.contains("working optical feed") and t.guidance.text.contains("NEXT: Restore eye"),"blind probe explains need, purpose and exact first control")
 	check(not eye.status_panel.visible,"HUD hidden behind onboard computer")
+	check(not eye.photo_mode.enter(),"photo mode refused while blind")
 	var cues=eye.interface_cues
 	check(cues!=null and not cues.enabled and cues.played_count==0,"silent initial opening")
 	for cue in cues.cues.values():
@@ -208,6 +209,23 @@ func run() -> void:
 		var hud_rect: Rect2=eye.status_panel.get_global_rect()
 		check(not image_rect.intersects(hud_rect) and Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(hud_rect),"optical image and HUD separated "+str(dimensions))
 	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_CENTERED,"monochrome feed aspect preserved")
+	# Photo mode: read-only, pauses the clock, swallows game keys, restores the HUD.
+	var was_running: bool=eye.running
+	var before_photo: String=eye.sim.save_json()
+	for code in [KEY_P,KEY_H,KEY_TAB,KEY_X,KEY_LEFT]:
+		var photo_key:=InputEventKey.new()
+		photo_key.keycode=code
+		photo_key.pressed=true
+		Input.parse_input_event(photo_key)
+		await settle()
+	check(eye.photo_mode.active and not eye.running and not eye.status_panel.is_visible_in_tree() and not t.menu.visible,"photo mode hides the HUD and pauses")
+	check(eye.sim.save_json()==before_photo,"photo mode leaves the simulation unchanged")
+	eye.photo_mode.leave()
+	await settle()
+	check(not eye.photo_mode.active and eye.running==was_running and eye.status_panel.is_visible_in_tree(),"leaving photo mode restores the HUD and clock state")
+	check(eye.WindowFit.scale_for(Vector2(960,540))==1.0 and eye.WindowFit.scale_for(Vector2(2560,1440))==2.0,"interface enlarges with the window and never shrinks")
+	for title in r.sections:
+		check(r.sections[title] is FoldableContainer,"recovery group "+title)
 	var moved:=false
 	var saw_held:=false
 	var initial_tip: Vector3=eye.native_arm.joints[3].global_position
