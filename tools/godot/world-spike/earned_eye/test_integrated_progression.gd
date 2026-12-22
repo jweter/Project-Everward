@@ -296,6 +296,7 @@ func audit_plans(label: String) -> void:
 	plan_audits+=1
 	plan_check(problems.is_empty(),"Engineering plans sound "+label+("" if problems.is_empty() else ": "+"; ".join(problems)))
 	var before: String=eye.sim.save_json()
+	var lab_open: bool=t.cell_lab_toggle.button_pressed
 	var module: String=t.active_module
 	var lot: String=t.research_lot
 	var question: String=t.research_id
@@ -308,7 +309,9 @@ func audit_plans(label: String) -> void:
 			continue
 		t.go_to_plan_step()
 		var ok: bool
-		if nxt.has("question_id"):
+		if nxt.has("cell_action"):
+			ok=t.active_module=="Research" and t.cell_lab.visible and cell_lab_shows(nxt)
+		elif nxt.has("question_id"):
 			ok=t.active_module=="Research" and t.research_lot==nxt["lot"] and t.research_id==nxt["question_id"]
 		elif nxt.has("project"):
 			ok=t.active_module=="Engineering" and t.inspected_id==nxt["project"]
@@ -320,8 +323,19 @@ func audit_plans(label: String) -> void:
 	plan_check(eye.sim.save_json()==before,"plan navigation is read-only "+label)
 	t.research_lot=lot
 	t.research_id=question
+	t.cell_lab_toggle.button_pressed=lab_open
 	t.show_module(module)
 	t.refresh()
+## The cell lab selects what a battery plan step names: the cell and its
+## action (assembly only focuses the button; the player picks the roles).
+func cell_lab_shows(nxt: Dictionary) -> bool:
+	var lab=t.cell_lab
+	var action: String=nxt["cell_action"]
+	if action=="assemble":
+		return true
+	if lab._selected_text(lab.cell_picker)!=String(nxt["cell_lot"]):
+		return false
+	return action=="manufacture" or lab._selected_text(lab.step_picker)==action
 func experiment(id: String,seat: bool=true) -> bool:
 	audit_plans("before "+id)
 	t.show_module("Research")
@@ -1169,6 +1183,7 @@ func battery_campaign() -> bool:
 			if not experiment(id):
 				return false
 		check(eye.sim.get_inventory_kg(lot)==0.04,"untreated screened role mass "+lot)
+	audit_plans("before cell assembly")
 	t.show_module("Research")
 	t.refresh()
 	var lab: VBoxContainer=t.cell_lab
@@ -1192,6 +1207,7 @@ func battery_campaign() -> bool:
 		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
 	for step in ["measure","charge","discharge","charge","discharge","thermal"]:
 		eye.step(0.05)
+		audit_plans("before cell "+step)
 		t.show_module("Research")
 		lab.refresh()
 		if not choose(lab.step_picker,step) or not check(not lab.run_button.disabled and lab.step_picker.get_item_text(lab.step_picker.selected)==step,"cell experiment ready "+step):
@@ -1218,6 +1234,7 @@ func battery_campaign() -> bool:
 			if not experiment(id):
 				return false
 	eye.step(0.05)
+	audit_plans("before battery manufacture")
 	t.show_module("Research")
 	t.refresh()
 	var conductor: String="campaign-electrical:awakening-lot-09"
@@ -1240,6 +1257,7 @@ func battery_campaign() -> bool:
 	check(lab.diagram_package.text.contains("BANKED / NOT INSTALLED") and lab.diagram_state==cell,"banked module receipt distinct from installation")
 	await battery_capture("03_banked",lab)
 	eye.step(0.05)
+	audit_plans("before battery install")
 	t.show_module("Research")
 	lab.refresh()
 	if not choose(lab.step_picker,"install_battery") or not check(not lab.run_button.disabled,"installation ready"):
