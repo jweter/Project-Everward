@@ -1709,6 +1709,52 @@ public:
     }
     [[nodiscard]] bool site_found(const WorkerBotSaveData& b) const { return deposits_.contains(b.outcrop_id); }
 
+    // ---- mine slice 10: send the survey bot to a farther site. Once its
+    // current site is found, a parked, idle, empty survey bot can be given a
+    // new, still unknown site and stop; its dock and cache stop stay. No new
+    // save field: the target is its existing outcrop_id, site_m and stop.
+    [[nodiscard]] std::string scout_site_blocker(const std::string& id, const std::string& site_id, const Vector3d& site,
+                                                 double site_radius, const Vector3d& stop) const {
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || it->second.kind != "surveyor") return "No survey bot built";
+        const auto& b = it->second;
+        if (!site_found(b)) return "Finish the current survey first";
+        if (b.working || b.state != "docked" || b.cargo_kg > 1e-9) return "Recall the survey bot and let it park empty first";
+        if (site_id.empty() || site_id.find(':') != std::string::npos || site_id == id) return "Invalid survey site";
+        if (!std::isfinite(site.x) || !std::isfinite(site.y) || !std::isfinite(site.z) || !std::isfinite(site_radius) ||
+            site_radius < 0.15 || site_radius > 0.5) return "Invalid survey site";
+        if (deposits_.contains(site_id) || find_body(site_id)) return "Survey site already known";
+        if (auto r = bot_point_blocker(id, stop); !r.empty()) return "Survey stop: " + r;
+        if (auto r = bot_route_blocker(id, b.cache_point_m, stop); !r.empty()) return "Cache to survey site: " + r;
+        const auto len = [](const Vector3d& p, const Vector3d& q) {
+            const auto d = contact_subtract(p, q);
+            return std::sqrt(contact_dot(d, d));
+        };
+        const double gap = len(stop, site) - site_radius - kBotRadiusM;
+        if (gap < 0.0 || gap > 0.10) return "Survey stop is not at the survey site";
+        constexpr int kSamples = 40;
+        for (const auto& [from, to] : {std::pair{b.dock_m, b.cache_point_m}, std::pair{b.cache_point_m, stop}})
+            for (int i = 0; i <= kSamples; ++i) {
+                const double t = static_cast<double>(i) / kSamples;
+                const Vector3d q{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t};
+                if (len(q, site) < site_radius + kBotRadiusM - 1e-9) return "Route crosses the survey site";
+            }
+        for (const auto& other : runtime_.static_bodies())
+            if (len(site, other.center_m) < other.radius_m + site_radius + 0.05) return "Survey site overlaps " + other.body_id;
+        return {};
+    }
+    bool set_scout_site(const std::string& id, const std::string& site_id, const Vector3d& site, double site_radius,
+                        const Vector3d& stop) {
+        if (!scout_site_blocker(id, site_id, site, site_radius, stop).empty()) return false;
+        auto& b = bots_.at(id);
+        b.outcrop_id = site_id;
+        b.site_m = site;
+        b.site_radius_m = site_radius;
+        b.outcrop_point_m = stop;
+        b.status = "Next survey site set. Send it when ready.";
+        return true;
+    }
+
     // ---- fabricator (mine slice 8)
     // A third structure, built beside the station from cache rock. It turns
     // cache rock of a rock proven hard (a banked lot from that outcrop that

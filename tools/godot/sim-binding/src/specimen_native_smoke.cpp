@@ -1878,9 +1878,59 @@ int main() {
         }
         assert(saw_short);
         assert(site.set_bot_working("crash-bot-01",false));
+        for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+        // Mine slice 10: the survey bot goes farther and finds outcrop C
+        // (same site and stops as crash_site.gd SCOUT["next_site"], BOT["c_stop"]).
+        const std::string cid="crash-outcrop-c";
+        const Vector3d csite{6.3,-2.0,-3.80}, cstop{5.784,-2.064,-3.65}, mstop_c{6.3,-2.52,-3.65};
+        assert(site.scout_site_blocker("crash-scout-01",bid,bsite,0.35,sstop)=="Survey site already known");
+        assert(site.scout_site_blocker("crash-scout-01",cid,csite,0.35,{5.0,-2.0,-3.65})=="Survey stop is not at the survey site");
+        {
+            const auto blk=site.scout_site_blocker("crash-scout-01",cid,csite,0.35,cstop);
+            if (!blk.empty()) { std::fprintf(stderr,"C SITE BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.set_scout_site("crash-scout-01",cid,csite,0.35,cstop) && !site.site_found(site.bot_info("crash-scout-01").bot));
+        assert(site.scout_site_blocker("crash-scout-01",cid,csite,0.35,cstop)=="Finish the current survey first");
+        const auto c_set=site.save_json();
+        SimCore thirteenth;
+        assert(!c_set.empty() && thirteenth.load_json(c_set) && thirteenth.save_json()==c_set);
+        const double c_cache_pre=site.cache_info("crash-cache-a").stored_kg;
+        recharge(80000.0);
+        assert(site.set_bot_working("crash-scout-01",true));
+        for (int guard=0; !(site.bot_info("crash-scout-01").bot.state=="docked" && site.site_found(site.bot_info("crash-scout-01").bot)); ++guard) {
+            if (guard>3000) { std::fprintf(stderr,"SCOUT-C stuck: %s %s\n",site.bot_info("crash-scout-01").bot.state.c_str(),site.bot_info("crash-scout-01").bot.status.c_str()); std::abort(); }
+            assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
+        }
+        const auto c_info=site.outcrop_info(cid);
+        assert(c_info.exists && std::abs(c_info.remaining_kg-(everward::simulation::kSurveySiteKg-0.5))<1e-9);
+        assert(std::abs(site.cache_info("crash-cache-a").stored_kg-(c_cache_pre+0.5))<1e-9);
+        assert(std::abs(site.station_info("crash-station-a").rock_cache_kg.at(cid)-0.5)<1e-9);
+        // C is a hard insulator: unlike conductive B and brittle A.
+        assert(everward::simulation::campaign_fracture_threshold_v1(cid)>=750.0);
+        assert(everward::simulation::campaign_resistance_v1(cid)>1e5 && everward::simulation::campaign_resistance_v1(bid)<1e3);
+        // The mining bot can work C too.
+        {
+            const auto blk=site.bot_target_blocker("crash-bot-01",cid,mstop_c);
+            if (!blk.empty()) { std::fprintf(stderr,"MINER-C BLOCKER %s\n",blk.c_str()); std::abort(); }
+        }
+        assert(site.set_bot_target("crash-bot-01",cid,mstop_c));
+        recharge(80000.0);
+        assert(site.set_bot_working("crash-bot-01",true));
+        for (int guard=0; site.station_info("crash-station-a").rock_cache_kg.at(cid)<1.5-1e-9; ++guard) {
+            if (guard>3000) { std::fprintf(stderr,"MINER-C stuck: %s %s\n",site.bot_info("crash-bot-01").bot.state.c_str(),site.bot_info("crash-bot-01").bot.status.c_str()); std::abort(); }
+            assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond));
+        }
+        assert(site.set_bot_working("crash-bot-01",false));
+        const auto c_found=site.save_json();
+        SimCore fourteenth;
+        assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
+        auto fc=deserialize_save_game(c_found);
+        for (auto& d:fc.probes[0].world_deposits) if (d.body_id==cid) d.remaining_kg+=3.0;
+        assert(!fourteenth.load_json(serialize_save_game(fc)));
+        std::printf("OUTCROP_C_NATIVE_PASS c_remaining=%.2f c_cached=%.2f\n",site.outcrop_info(cid).remaining_kg,site.station_info("crash-station-a").rock_cache_kg.at(cid));
         std::printf("FAB_NATIVE_PASS upgrades=%zu cache_capacity=%.0f\n",site.upgrades().size(),site.cache_info("crash-cache-a").capacity_kg);
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass");
 }

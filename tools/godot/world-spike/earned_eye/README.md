@@ -250,3 +250,17 @@ A separate hauler bot was considered and dropped. The bench is already in the ar
 No native or save change.
 
 **Tests.** `test_outcrop_mining.gd` checks that a new outcrop B portion is banked without pressing Acquire, that the bench is clear afterwards and that the receipt is a physical intake receipt (228 checks).
+
+## Mine slice 10: a second survey finds outcrop C (Dec 22)
+
+Once outcrop B is found, the parked survey bot offers **Send survey bot farther**. Native `set_scout_site` gives it a second unseen site, `SCOUT["next_site"]` `crash-outcrop-c` at native (6.3, -2.0, -3.80), radius 0.35, with a new survey stop at (5.784, -2.064, -3.65). Its dock and cache stop stay where they are. The trip then works like the first one: the bot charges, drives out, surveys, registers 40 kg outcrop C, brings a 0.5 kg core to the cache and parks. When C is found, no further site is offered.
+
+Outcrop C is a **hard insulator**: it fractures at 962 N and has very high resistance. That sets it apart from conductive, hard B and from brittle A. The mining bot cycles A → B → C → A with **Mining bot: work …**, and its C stop is `BOT["c_stop"]` (6.3, -2.52, -3.65). The station can portion C rock, and Engineering lists C as bulk rock.
+
+No new save field. The re-targeted scout saves its existing `outcrop_id`, `site_m`, `site_radius_m` and stop, and the existing surveyor validation applies to C. The checkpoint contract only allows C at its authored site with 40 kg, no cuts, and both the scout and B present.
+
+Native: `get_scout_site_blocker`, `set_scout_site`.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `outcrop_c_checks` (243 checks). It sends the bot farther, finds and draws C, checks that no third survey is offered, round-trips a checkpoint, sends the miner to C and hauls C rock, portions C, and refuses a forged C.
+- `specimen_native_smoke.cpp` adds `outcrop_c=pass`.

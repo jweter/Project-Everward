@@ -40,6 +40,8 @@ const BOT := {
 	"route":[2.86,-2.93,-3.65, 2.80,-2.53,-3.65, 1.70,-2.49,-3.65],
 	## Mine slice 7: its stop at outcrop B (north side, clear of the scout's routes).
 	"b_stop":[5.45,-3.40,-3.65],
+	## Mine slice 10: its stop at outcrop C (south side, clear of the scout's stop).
+	"c_stop":[6.3,-2.52,-3.65],
 }
 ## Mine slice 6: a light survey bot. It is built at the station, needs no
 ## drill bit, and makes one trip: dock -> cache stop -> survey stop beside an
@@ -51,6 +53,10 @@ const SCOUT := {
 	"id":"crash-scout-01","radius":0.12,
 	"route":[3.75,-2.20,-3.65, 3.07,-2.40,-3.65, 5.153,-3.635,-3.65],
 	"site":{"id":"crash-outcrop-b","native":[5.6,-3.9,-3.80],"radius":0.35},
+	## Mine slice 10: once B is found, the parked scout can be sent farther
+	## to a second unseen site (same dock and cache stop, a new survey stop).
+	"next_site":{"id":"crash-outcrop-c","native":[6.3,-2.0,-3.80],"radius":0.35},
+	"next_stop":[5.784,-2.064,-3.65],
 }
 ## Mine slice 8: the fabricator, built beside the station from cache rock.
 ## It turns rock proven hard (a lot that survived the 750 N crush) into
@@ -72,6 +78,7 @@ var scout_heading: float=0.0
 var outcrop_b_visual: MeshInstance3D
 var scout_light: OmniLight3D
 var survey_beacon: Node3D
+var outcrop_c_visual: MeshInstance3D
 var bot_visual: Node3D
 var bot_drill: Node3D
 var bot_load: MeshInstance3D
@@ -277,6 +284,20 @@ func build(sources: Array) -> void:
 	add_child(outcrop_b_visual)
 	outcrop_b_visual.position=point(SCOUT["site"]["native"])
 	outcrop_b_visual.hide()
+	# Outcrop C (mine slice 10): a pale, glassy-grey insulator rock.
+	outcrop_c_visual=MeshInstance3D.new()
+	outcrop_c_visual.name="SurveyedOutcropC"
+	var knob_c:=SphereMesh.new()
+	knob_c.radius=SCOUT["next_site"]["radius"]
+	knob_c.height=2.0*SCOUT["next_site"]["radius"]
+	knob_c.radial_segments=20
+	knob_c.rings=8
+	outcrop_c_visual.mesh=knob_c
+	outcrop_c_visual.material_override=material(Color(0.62,0.60,0.56))
+	add_child(outcrop_c_visual)
+	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
+	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
+	outcrop_c_visual.hide()
 	for rock in ROCKS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
@@ -752,7 +773,8 @@ func sync_scout(sim: Object, online: bool) -> void:
 	var moved:=at-scout_visual.global_position
 	moved.y=0.0
 	var state:=String(info.get("state",""))
-	var face: Vector3=point(SCOUT["site"]["native"])-at if state=="surveying" else point(CACHE["native"])-at if state=="unloading" else moved
+	var surveyed: Dictionary=SCOUT["next_site"] if String(info.get("outcrop_id",""))==SCOUT["next_site"]["id"] else SCOUT["site"]
+	var face: Vector3=point(surveyed["native"])-at if state=="surveying" else point(CACHE["native"])-at if state=="unloading" else moved
 	face.y=0.0
 	if face.length()>1e-4:
 		scout_heading=atan2(-face.x,-face.z)
@@ -776,6 +798,11 @@ func sync(sim: Object, online: bool) -> void:
 	sync_fab(sim,online)
 	sync_bot(sim,online)
 	sync_scout(sim,online)
+	if outcrop_c_visual!=null:
+		var c_center: PackedFloat64Array=sim.get_body_center(SCOUT["next_site"]["id"]) if sim!=null and online else PackedFloat64Array()
+		outcrop_c_visual.visible=c_center.size()==3
+		if outcrop_c_visual.visible:
+			outcrop_c_visual.global_position=Vector3(c_center[1],c_center[2],-c_center[0])
 	if outcrop_b_visual!=null:
 		var b_center: PackedFloat64Array=sim.get_body_center(SCOUT["site"]["id"]) if sim!=null and online else PackedFloat64Array()
 		outcrop_b_visual.visible=b_center.size()==3

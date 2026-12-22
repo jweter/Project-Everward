@@ -121,6 +121,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_bot_target", "id", "outcrop", "stop"), &EverwardSim::set_bot_target);
     ClassDB::bind_method(D_METHOD("get_scout_build_blocker", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::get_scout_build_blocker);
     ClassDB::bind_method(D_METHOD("start_scout_build", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::start_scout_build);
+    ClassDB::bind_method(D_METHOD("get_scout_site_blocker", "id", "site_id", "site", "stop"), &EverwardSim::get_scout_site_blocker);
+    ClassDB::bind_method(D_METHOD("set_scout_site", "id", "site_id", "site", "stop"), &EverwardSim::set_scout_site);
     ClassDB::bind_method(D_METHOD("set_bot_working", "id", "working"), &EverwardSim::set_bot_working);
     ClassDB::bind_method(D_METHOD("arm_toggle_plan", "arm"), &EverwardSim::arm_toggle_plan);
     ClassDB::bind_method(D_METHOD("enable_fix_it", "seed_damaged_awakening"), &EverwardSim::enable_fix_it);
@@ -1155,7 +1157,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
     Dictionary proven;
-    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b")})
+    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
         proven[String::utf8(rock.c_str())] = core_.rock_proven_hard(rock);
     d["rock_proven_hard"] = proven;
     return d;
@@ -1256,6 +1258,17 @@ String EverwardSim::get_bot_target_blocker(const String& id, const String& outcr
 }
 bool EverwardSim::set_bot_target(const String& id, const String& outcrop, const PackedFloat64Array& stop) {
     return stop.size() == 3 && core_.set_bot_target(to_std(id), to_std(outcrop), {stop[0], stop[1], stop[2]});
+}
+String EverwardSim::get_scout_site_blocker(const String& id, const String& site_id, const PackedFloat64Array& site,
+                                           const PackedFloat64Array& stop) const {
+    if (site.size() != 4 || stop.size() != 3) return "Invalid survey site";
+    return String::utf8(core_.scout_site_blocker(to_std(id), to_std(site_id), {site[0], site[1], site[2]}, site[3],
+                                                 {stop[0], stop[1], stop[2]}).c_str());
+}
+bool EverwardSim::set_scout_site(const String& id, const String& site_id, const PackedFloat64Array& site,
+                                 const PackedFloat64Array& stop) {
+    return site.size() == 4 && stop.size() == 3 &&
+        core_.set_scout_site(to_std(id), to_std(site_id), {site[0], site[1], site[2]}, site[3], {stop[0], stop[1], stop[2]});
 }
 bool EverwardSim::set_bot_working(const String& id, bool working) { return core_.set_bot_working(to_std(id), working); }
 

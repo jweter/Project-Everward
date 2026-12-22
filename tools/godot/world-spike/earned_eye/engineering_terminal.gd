@@ -556,7 +556,7 @@ func snapshot() -> Dictionary:
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
 				# Mine slice 6: outcrop B joins once the survey bot has found it.
-				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"]]:
+				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"],[CrashSite.SCOUT["next_site"]["id"],"Surveyed outcrop C rock"]]:
 					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
 					if not outcrop.is_empty():
 						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}

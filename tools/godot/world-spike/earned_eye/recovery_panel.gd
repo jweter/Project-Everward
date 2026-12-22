@@ -60,7 +60,7 @@ func sources() -> Array:
 	var station: Dictionary=host.sim.get_station(CrashSite.STATION["id"]) if host.sim.has_method("get_station") else {}
 	# Mine slice 6: portions of every known outcrop (A, and B once surveyed).
 	var rocks: Dictionary=station.get("rock_portions",{})
-	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"]]:
+	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"]]:
 		for n in range(1,int(rocks.get(rock,0))+1):
 			var suffix: String="%02d"%n
 			all.append({"id":rock+":portion-"+suffix,"lot":rock+"-portion-"+suffix,
@@ -430,7 +430,8 @@ func source_name(i: int) -> String:
 	if source.has("outcrop_cut"):
 		return "Outcrop cut sample %02d" % int(source["outcrop_cut"])
 	if source.has("portion"):
-		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if String(source.get("rock",""))==CrashSite.SCOUT["site"]["id"] else "")
+		var rock_id: String=String(source.get("rock",""))
+		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if rock_id==CrashSite.SCOUT["site"]["id"] else " (outcrop C)" if rock_id==CrashSite.SCOUT["next_site"]["id"] else "")
 	return "Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i + 1]
 
 func acquisition_allowed() -> bool:
@@ -1365,15 +1366,23 @@ func toggle_bot_work() -> void:
 	message="Mining bot started: it charges at its dock, then drills the outcrop and hauls rock to the cache." if not bool(info.get("working",false)) else "Mining bot stopped: it returns to its dock with whatever it carries."
 	refresh()
 
-## The other outcrop the mining bot could work, with its stop there.
+## The next known outcrop the mining bot could work (A -> B -> C -> A),
+## with its stop there.
 func bot_other_target() -> Array:
 	var info:=bot_info()
-	var b_id: String=CrashSite.SCOUT["site"]["id"]
-	if info.is_empty() or host.sim.get_outcrop(b_id).is_empty():
+	if info.is_empty():
 		return []
-	if String(info.get("outcrop_id",""))==b_id:
-		return [CrashSite.OUTCROP["id"],PackedFloat64Array(CrashSite.BOT["route"].slice(6,9))]
-	return [b_id,PackedFloat64Array(CrashSite.BOT["b_stop"])]
+	var known: Array=[[CrashSite.OUTCROP["id"],PackedFloat64Array(CrashSite.BOT["route"].slice(6,9))]]
+	for pair in [[CrashSite.SCOUT["site"]["id"],CrashSite.BOT["b_stop"]],[CrashSite.SCOUT["next_site"]["id"],CrashSite.BOT["c_stop"]]]:
+		if not host.sim.get_outcrop(pair[0]).is_empty():
+			known.append([pair[0],PackedFloat64Array(pair[1])])
+	if known.size()<2:
+		return []
+	var at:=0
+	for i in known.size():
+		if known[i][0]==String(info.get("outcrop_id","")):
+			at=i
+	return known[(at+1)%known.size()]
 
 func toggle_bot_target() -> void:
 	var other:=bot_other_target()
@@ -1423,6 +1432,8 @@ static func rock_label(rock: String) -> String:
 		return "outcrop A rock"
 	if rock==CrashSite.SCOUT["site"]["id"]:
 		return "outcrop B rock"
+	if rock==CrashSite.SCOUT["next_site"]["id"]:
+		return "outcrop C rock"
 	return rock+" rock"
 
 func portion_rocks() -> Array:
@@ -1446,12 +1457,28 @@ func toggle_scout() -> void:
 	if info.is_empty():
 		return
 	var going:=not bool(info.get("working",false))
+	# Mine slice 10: once its site is found, send it farther to the next one.
+	var farther:=going and bool(info.get("site_found",false)) and next_survey_site_open()
+	if farther:
+		var site: Dictionary=CrashSite.SCOUT["next_site"]
+		var sp: Array=site["native"]
+		var where:=PackedFloat64Array([sp[0],sp[1],sp[2],site["radius"]])
+		var stop:=PackedFloat64Array(CrashSite.SCOUT["next_stop"])
+		var refusal: String=host.sim.get_scout_site_blocker(CrashSite.SCOUT["id"],site["id"],where,stop)
+		if not refusal.is_empty() or not host.sim.set_scout_site(CrashSite.SCOUT["id"],site["id"],where,stop):
+			message="Survey bot not sent farther: "+refusal+"."
+			refresh()
+			return
 	var ok: bool=host.sim.set_bot_working(CrashSite.SCOUT["id"],going)
 	if going:
-		message="Survey bot sent: it charges at its dock, then drives past the arm's reach to survey a site." if ok else String(scout_info().get("status","The survey bot refused."))
+		message=("Survey bot sent farther: it charges at its dock, then drives out to a second unseen site." if farther else "Survey bot sent: it charges at its dock, then drives past the arm's reach to survey a site.") if ok else String(scout_info().get("status","The survey bot refused."))
 	else:
 		message="Survey bot recalled: it returns to its dock."
 	refresh()
+
+## A second survey site is still unknown (outcrop C not yet registered).
+func next_survey_site_open() -> bool:
+	return host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty()
 
 const SCOUT_STATES := {"docked":"at its dock","to_outcrop":"driving to the survey site","surveying":"surveying the site","to_cache":"driving to the cache","unloading":"unloading its core into the cache","to_dock":"driving to its dock"}
 
@@ -1468,8 +1495,9 @@ func refresh_scout() -> void:
 		scout_status.text="SURVEY BOT: not built. A light scout assembled at the station from 3.0 kg of cache rock, 4000 J and 90 simulated s. No drill bit needed. It drives past the arm's reach to look for new rock." if scout_build_button.visible else ""
 		return
 	var found:=bool(info.get("site_found",false))
-	scout_send_button.text="Recall survey bot" if bool(info.get("working",false)) else "Send survey bot"
-	scout_send_button.disabled=found and not bool(info.get("working",false)) and float(info.get("cargo_kg",0.0))<=0.0
+	var can_go_farther:=found and next_survey_site_open()
+	scout_send_button.text="Recall survey bot" if bool(info.get("working",false)) else "Send survey bot farther" if can_go_farther else "Send survey bot"
+	scout_send_button.disabled=found and not can_go_farther and not bool(info.get("working",false)) and float(info.get("cargo_kg",0.0))<=0.0
 	scout_send_button.tooltip_text="Survey done: no other site in range." if scout_send_button.disabled else ""
 	var line:="SURVEY BOT: %s. Battery %.1f of %.0f kJ%s." % [SCOUT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,(", carrying a %.2f kg core" % float(info["cargo_kg"])) if float(info.get("cargo_kg",0.0))>0.0 else ""]
 	if float(info.get("job_remaining_s",0.0))>0.0:
@@ -1479,7 +1507,10 @@ func refresh_scout() -> void:
 	if not found:
 		line+="\nA survey costs %.0f J from its own battery and takes %.0f s. It leaves the dock once it holds %.1f kJ." % [float(info.get("survey_energy_j",0.0)),float(info.get("survey_seconds",0.0)),float(info.get("leave_j",0.0))/1000.0]
 	else:
-		line+="\nOutcrop B found. Its core is in the cache: choose it with Portion rock at the station and test it in Research."
+		var found_label: String=rock_label(String(info.get("outcrop_id",""))).trim_suffix(" rock")
+		line+="\n%s found. Its core is in the cache: choose it with Portion rock at the station and test it in Research." % found_label.capitalize()
+		if can_go_farther:
+			line+=" Send it farther to survey a second site."
 	scout_status.text=line
 
 # ------------------------------------------------------------------ mine slice 8: fabricator
