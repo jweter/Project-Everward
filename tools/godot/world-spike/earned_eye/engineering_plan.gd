@@ -46,6 +46,8 @@ const STEP_TITLES := {
 	"measure_filter":"Measure the blank's colour transmission",
 	"cut_filter":"Cut a colour filter from the blank",
 	"install_filter":"Mount the filter in the wheel",
+	"install_vibration":"Build the vibration sensor (tap test)",
+	"tap_test":"Tap-test an intact specimen",
 }
 
 ## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
@@ -174,7 +176,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 			steps.append(step(String(STEP_TITLES.get(qid, qid)), "Research", TODO, String(Planner.PURPOSES.get(qid, ""))))
 	if id == "solar":
 		steps.append(step("Check the added solar generation", "Power", NEXT if complete else TODO, "Output scales with current light; none in darkness.", {"module":"Power"} if complete else {}))
-		steps.append(step("Larger rated solar arrays", "—", FUTURE, "No native recipe for rated arrays exists yet."))
+		steps.append(step("Larger rated solar arrays", "—", FUTURE, "Up to three earned collectors share the opening bus; rated arrays beyond that have no recipe yet."))
 	else:
 		steps.append(step("Run a bounded ground trial", "Power", NEXT if complete else TODO, "Stow both arms first; about 4 s and 400 J per trial; use the brake to stop.", {"module":"Power"} if complete else {}))
 		steps.append(step("Flight propulsion", "—", FUTURE, "Reaction mass, thrust physics and flight hardware are not implemented."))
@@ -340,6 +342,34 @@ static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {}),
 		step("Repair or replace the damaged arm", "—", FUTURE, "No actuator repair recipe exists yet."),
 	]
+
+static func vibration_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
+	var installed: bool = item.get("state") == "PROTOTYPE INSTALLED"
+	var steps: Array[Dictionary] = []
+	if installed or item.get("question_id") == "install_vibration":
+		steps.append(step("Make a QC-passed electrical conductor", "Research", DONE))
+	else:
+		steps.append(component_step("conductor", s, "Same first eight steps as the solar route; the conductor becomes the transducer."))
+	var build := step(String(STEP_TITLES["install_vibration"]), "Research", DONE if installed else TODO, "" if installed else String(Planner.PURPOSES["install_vibration"]))
+	if not installed and item.get("question_id") == "install_vibration":
+		build["state"] = NEXT if item.get("state") == "EXPERIMENT AVAILABLE" else BLOCKED
+		build["lot"] = item["lot"]
+		build["question_id"] = "install_vibration"
+		build["where"] = "Research • " + String(item["lot"])
+	steps.append(build)
+	var tapped := false
+	for r in records(s):
+		tapped = tapped or r.has("tap_test_tick")
+	var tap := step(String(STEP_TITLES["tap_test"]), "Research", DONE if tapped and not item.has("tap_lot") else (NEXT if installed else TODO), String(Planner.PURPOSES["tap_test"]))
+	if installed and item.has("tap_lot"):
+		tap["state"] = NEXT
+		tap["lot"] = item["tap_lot"]
+		tap["question_id"] = "tap_test"
+		tap["where"] = "Research • " + String(item["tap_lot"])
+	elif installed and not tapped:
+		tap = acquire_step(s, true, "Tap tests need an intact specimen in storage (not melted or fractured).")
+	steps.append(tap)
+	return steps
 
 static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var state := String(item.get("state",""))
@@ -654,6 +684,8 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 		steps = fragment_screen_plan(item, s)
 	elif id == "arm":
 		steps = arm_plan(s)
+	elif id == "acoustics":
+		steps = vibration_plan(item, s)
 	elif id == "instrument:xrf":
 		steps = xrf_plan(item, s)
 	elif id == "instrument:metrology":

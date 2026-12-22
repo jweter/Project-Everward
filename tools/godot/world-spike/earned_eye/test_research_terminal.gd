@@ -802,18 +802,13 @@ func run() -> void:
 	check(t.research_journal.text.contains("Auxiliary tray installed") and t.research_journal.text.contains("QC passed"), "installed component and qualification journal visible")
 	t.show_module("Hardware")
 	check(t.hardware_view.screen.visible and hardware.installed["tray"]["lot"]=="campaign-tray:cast-source","hardware panel shows earned tray")
-	# D16: camera frames every mount (tray/battery/metrology AND the lower
-	# collector/drive/screen row), not just the tray/battery pair, and zoom
-	# controls actually change the frame and can be reset.
-	var min_y: float=INF
-	var max_y: float=-INF
+	# D16: the opening view holds every mount outline inside the picture, and
+	# zoom controls actually change the frame and can be reset.
+	var picture:=Rect2(0,0,1,1)
 	for kind in hardware.mounts:
-		var y: float=hardware.mounts[kind].position.y
-		min_y=minf(min_y,y)
-		max_y=maxf(max_y,y)
-	var expected_center_y: float=(min_y+max_y)/2.0
-	var framed_center_y: float=hardware.core.to_local(t.hardware_view.camera.global_position).y
-	check(is_equal_approx(framed_center_y,expected_center_y),"hardware camera centers on the full mount extent, not only tray/battery")
+		for corner in t.hardware_view.outline(kind):
+			check(picture.has_point(corner),"hardware picture frames the whole "+kind+" mount")
+	check(t.hardware_view.state_of("tray")=="installed" and t.hardware_view.state_of("drive")=="empty","installed and empty mounts are told apart")
 	var base_camera_size: float=t.hardware_view.camera.size
 	t.hardware_view.zoom_in_button.pressed.emit()
 	check(t.hardware_view.camera.size<base_camera_size,"zoom in narrows the frame")

@@ -3,6 +3,12 @@ extends Node3D
 ## allocations; never creates energy, repairs, motion or environmental readings.
 ## The legacy sensor scan floor is a provisional optical power proxy.
 
+const InterfaceTheme = preload("res://earned_eye/interface_theme.gd")
+const CameraHud = preload("res://earned_eye/camera_hud.gd")
+const DustAir = preload("res://earned_eye/dust_air.gd")
+const HullDust = preload("res://earned_eye/hull_dust.gd")
+const PhotoMode = preload("res://earned_eye/photo_mode.gd")
+const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
@@ -18,6 +24,9 @@ var feed: SubViewport
 var image: TextureRect
 var blackout: ColorRect
 var status: Label
+var hud: VBoxContainer
+var photo_mode: CanvasLayer
+var ground_bounce: DirectionalLight3D
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -37,6 +46,8 @@ var native_arm: Node3D
 var initial_optical_position: Vector3
 var world_sun: DirectionalLight3D
 var world_environment: Environment
+const OpeningSky=preload("res://earned_eye/opening_sky.gd")
+var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
@@ -56,6 +67,8 @@ func _ready() -> void:
 		add_child(interface_cues)
 		if get_tree().current_scene == self:
 			interface_cues.load_preferences(InterfaceCues.MIX_PATH)
+			if DisplayServer.get_name() != "headless":
+				add_child(WindowFit.new())
 	_mount_terminal()
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
@@ -138,6 +151,9 @@ func _mount_terminal() -> void:
 	if integrated_awakening and not research_demo:
 		terminal.menu.visibility_changed.connect(_sync_hud_visibility)
 		_sync_hud_visibility()
+		photo_mode = PhotoMode.new()
+		add_child(photo_mode)
+		photo_mode.mount(self)
 
 func _sync_hud_visibility() -> void:
 	status_panel.visible=not terminal.menu.visible
@@ -183,7 +199,7 @@ func _build_interface() -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	panel.offset_top = -146
 	if integrated_awakening and not research_demo:
-		panel.offset_top=-110
+		panel.offset_top=-96
 		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
 		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		panel.resized.connect(_reserve_hud_space)
@@ -193,6 +209,13 @@ func _build_interface() -> void:
 	status.add_theme_font_size_override("font_size", 16 if integrated_awakening and not research_demo else 18)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(status)
+	if integrated_awakening and not research_demo:
+		# The label keeps the complete plain text; the HUD lays it out.
+		status.hide()
+		panel.theme = InterfaceTheme.theme()
+		panel.add_theme_stylebox_override("panel", InterfaceTheme.box(InterfaceTheme.BASALT, 16, 8, 0))
+		hud = CameraHud.new()
+		panel.add_child(hud)
 
 ## Colour Filter Wheel Mk I: shader settings from the native filters; colour
 ## only while the probe is stationary (one exposure per filter).
@@ -244,7 +267,7 @@ func _build_world() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 82.0 if integrated_awakening and not research_demo else 53.0
 	camera.near = 0.05
-	camera.far = 100.0
+	camera.far = 160.0
 	feed.add_child(camera)
 	camera.global_position = eye.global_position + facing * 0.4
 	camera.look_at(camera.global_position + facing - Vector3.UP * (0.55 if integrated_awakening and not research_demo else 0.15))
@@ -260,15 +283,21 @@ func _build_world() -> bool:
 	add_child(env)
 	world_environment = env.environment
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, -35, 0)
+	sun.rotation_degrees = Vector3(-27, -42, 0) if integrated_awakening and not research_demo else Vector3(-35, -35, 0)
 	sun.light_energy = 1.2
 	if integrated_awakening and not research_demo:
 		sun.shadow_enabled=true
-		sun.directional_shadow_max_distance=24.0
+		sun.directional_shadow_max_distance=40.0
 	add_child(sun)
 	world_sun = sun
 	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	if integrated_awakening and not research_demo:
+		opening_sky = OpeningSky.new()
+		opening_sky.mount(world_environment)
+		ground_bounce = VisualQuality.bounce_light(world_sun)
+		add_child(ground_bounce)
+		HullDust.apply(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
 		native_arm=NativeArmVisual.new()
@@ -284,6 +313,10 @@ func _build_world() -> bool:
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
 		crash_ground.build(crash_site,terminal.recovery.SOURCES,preset_settings)
+		if preset_settings["dust"] > 0.0:
+			var dust_air := DustAir.new()
+			add_child(dust_air)
+			dust_air.mount(crash_ground.floor_y,preset_settings["dust"])
 		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
@@ -393,8 +426,11 @@ func set_survival_circuit(subsystem: int, enabled: bool) -> bool:
 
 # Native saves alone are not a player scene checkpoint. Scope this envelope to
 # the authored opening, at a quiescent boundary only.
+func opening_available() -> bool:
+	return integrated_awakening and not research_demo and ready_for_boot and sim!=null and terminal.recovery!=null
+
 func opening_checkpoint_blocker() -> String:
-	if not integrated_awakening or research_demo or not ready_for_boot or sim==null or terminal.recovery==null:
+	if not opening_available():
 		return "Opening campaign unavailable."
 	if terminal.recovery.state not in ["idle","complete"]:
 		return "Finish or recover acquisition before checkpointing."
@@ -575,6 +611,22 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if int(outcrop_b.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_b["remaining_kg"])+float(outcrop_b["extracted_kg"]),40.0):
 			return false
 		expected_bodies[site["id"]]=true
+	# Mine slice 10: outcrop C likewise exists only once the scout found it.
+	var site_c: Dictionary=CrashSite.SCOUT["next_site"]
+	var outcrop_c: Dictionary=probe.get_outcrop(site_c["id"])
+	if outcrop_c.is_empty():
+		if bodies.has(site_c["id"]):
+			return false
+	else:
+		var c_center: PackedFloat64Array=probe.get_body_center(site_c["id"])
+		if scout.is_empty() or outcrop_b.is_empty() or c_center.size()!=3 or not bodies.has(site_c["id"]) or not checkpoint_scalar_matches(bodies[site_c["id"]].get("radius_m"),float(site_c["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(c_center[axis],float(site_c["native"][axis])):
+				return false
+		if int(outcrop_c.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_c["remaining_kg"])+float(outcrop_c["extracted_kg"]),40.0):
+			return false
+		expected_bodies[site_c["id"]]=true
 	if scout.is_empty():
 		if bodies.has(CrashSite.SCOUT["id"]):
 			return false
@@ -585,9 +637,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"]]):
+		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"]]:
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]:
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -617,6 +669,15 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT["id"]].get("radius_m"),float(CrashSite.BOT["radius"])):
 			return false
 		expected_bodies[CrashSite.BOT["id"]]=true
+	# Mine slice 12: the second miner needs the first, the station and outcrop C.
+	var bot2: Dictionary=probe.get_bot(CrashSite.BOT2["id"]) if probe.has_method("get_bot") else {}
+	if bot2.is_empty():
+		if bodies.has(CrashSite.BOT2["id"]):
+			return false
+	else:
+		if bot.is_empty() or outcrop_c.is_empty() or station.is_empty() or cache.is_empty() or not bodies.has(CrashSite.BOT2["id"]) or not checkpoint_scalar_matches(bodies[CrashSite.BOT2["id"]].get("radius_m"),float(CrashSite.BOT2["radius"])):
+			return false
+		expected_bodies[CrashSite.BOT2["id"]]=true
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
@@ -642,7 +703,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	return true
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
-	if not opening_checkpoint_blocker().is_empty() or sim.save_json().is_empty() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
+	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
+	# a stuck arm or a dead battery must never lock the player out of a save.
+	if not opening_available() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
 		return false
 	var data: Variant=JSON.parse_string(checkpoint)
 	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
@@ -661,7 +724,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
 		return false
 	if not sim.load_json(native):
-		return false
+		# The live simulation refuses while a job is running. The candidate has
+		# just accepted this exact save on a fresh simulation: continue on it.
+		candidate.enable_fix_it(false)
+		sim=candidate
 	var restored_exactly: bool=sim.save_json()==native
 	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
 	if not CrashSite.seed_outcrop(sim):
@@ -689,6 +755,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:
 		terminal.recovery.jose_engaged=false
+		terminal.recovery.jose_stowed=false
+		terminal.recovery.jose_was_driving=false
 		terminal.recovery.jose_message=""
 	terminal.unlock_causes.clear()
 	terminal.last_completed.clear()
@@ -700,6 +768,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	set_work_view(false) if eye_online else false
 	terminal.show_module("Recovery")
 	terminal.refresh()
+	terminal.hardware_view.forget_news()
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
@@ -764,6 +833,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			route_optical_power(false)
 		elif event.keycode == KEY_V and not terminal.menu.visible:
 			set_work_view(not work_view)
+		elif event.keycode == KEY_P and photo_mode!=null and not terminal.menu.visible:
+			photo_mode.enter()
 		elif event.keycode == KEY_M and interface_cues!=null:
 			interface_cues.set_enabled(not interface_cues.enabled)
 			_refresh()
@@ -818,13 +889,16 @@ func _refresh() -> void:
 			camera.global_position=initial_optical_position+offset
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		if world_sun != null:
-			world_sun.light_energy = 1.2*light_fraction
+			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
+		if ground_bounce != null:
+			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
 		if world_environment != null:
-			world_environment.ambient_light_energy = 0.03+0.62*light_fraction
+			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
 			VisualQuality.apply_light(world_environment, light_fraction)
 			if integrated_awakening and not research_demo:
-				# Presentation only: no inferred atmosphere, stars or new sensor data.
+				# Presentation only: no world is identified and no sensor data added.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)
+				opening_sky.sync(world_environment.background_color,light_fraction)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
@@ -857,4 +931,15 @@ func _refresh() -> void:
 		elif not power.is_empty() and power.hibernate and power.reserve_j >= power.capacity_j * route.recharge_target_fraction:
 			action_feedback = "Reserve target reached. Open Power to restart the CPU."
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   M: UI tones" if interface_cues!=null else "")
+	if hud!=null:
+		var key_list: Array=[["Tab","onboard computer"]]
+		if eye_online:
+			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
+		else:
+			key_list.append(["O","optics on"])
+		if not power.is_empty():
+			key_list.append_array([["C","CPU"],["H","hibernate"]])
+		if interface_cues!=null:
+			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list)
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")

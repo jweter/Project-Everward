@@ -100,5 +100,13 @@ Owner feedback: the probe should describe what it needs, why that is a goal and 
 - Optical head recovery is a power/diagnostic goal in the current playable slice, not an implemented lens-material upgrade recipe. Do not claim an optical material is suitable or promise fabrication until a native recipe and evidence exist.
 - Isolated Godot 4.8: 13/13 pure guidance assertions passed; terminal GDScript check-only passed. Added pure guidance assertions and fresh opening integration assertions for exact routing, no automatic selection or native mutation and the initial need/next-action text. Rendered legibility and full native journey still need exact-head verification; owner acceptance remains open.
 
+## Implementation increment — readable Hardware view (D16, Dec 22)
+
+- The picture now shows the whole rear of the wreck from a raised three-quarter view on a plain, evenly lit background (terrain is left out), captioned "Rear of the wreck, seen from behind" and "Engineering reconstruction, not a camera", with port and starboard marked.
+- All six mounts are outlined on the geometry and joined to a label: solid green for installed (with the native capability), dashed grey for an empty mount, dashed amber for the active project's part that is not built yet. Labels read live receipts and the active project only.
+- Selecting a mount (button or click) focuses it and reports its lot, mass and capability. Dragging turns the view; zoom and "Whole rear core" remain. "Show before installation" hides that part in this picture only. A receipt that appears during play is announced with before and now; a restored save is not.
+- Rendered Godot stills were checked at 960x540, 1280x720 and 1600x900 for empty, drive only, planned collector, all six and optics off. The stills used stand-in receipts, because loading a save crashes the rendered build on the cloud test machine; native receipts are covered by the headless journeys.
+- **Not closed:** owner acceptance of D16 on the actual laptop build.
+
 ## Scope boundaries
 Preserve owner-approved two-hour *meaningful* recovery experience, scientific uncertainty, scarcity, physical manipulation, deliberate energy and material accounting. Avoid adding late-game systems as a substitute for fixing this experience; do not simplify science into free upgrades. Exact design/animation choices and future pooling implementation remain proposals. No current owner approval for new schema, scheduler changes, paid Claude work, or automatic deployment.

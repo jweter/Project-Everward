@@ -662,25 +662,6 @@ func verify_recharge_batch() -> bool:
 	check(candidate.write_checkpoint_file(test_path,later) and candidate.read_checkpoint_file(test_path)==later,"verified replacement checkpoint")
 	check(candidate.restore_opening_checkpoint(candidate.read_checkpoint_file(test_path)) and candidate.sim.save_json()==target_save,"disk checkpoint restoration")
 	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))==OK,"remove isolated test artifact")
-	panel.checkpoint_path=test_path
-	panel.refresh()
-	check(panel.checkpoint_load_button.disabled,"no load without checkpoint file")
-	panel.checkpoint_save_button.pressed.emit()
-	check(panel.checkpoint_action=="save" and not FileAccess.file_exists(test_path),"opening save confirmation is not a write")
-	panel.checkpoint_dialog.canceled.emit()
-	panel.checkpoint_dialog.hide()
-	check(panel.checkpoint_action=="" and not FileAccess.file_exists(test_path),"cancel preserves state and slot")
-	panel.checkpoint_save_button.pressed.emit()
-	panel.checkpoint_dialog.confirmed.emit()
-	panel.checkpoint_dialog.hide()
-	check(FileAccess.file_exists(test_path) and panel.message.contains("saved and verified") and not panel.checkpoint_load_button.disabled,"confirmed UI save creates verified slot")
-	check(candidate.sim.load_json(start),"change live state before UI load")
-	panel.checkpoint_load_button.pressed.emit()
-	check(candidate.sim.save_json()==start,"load confirmation does not restore yet")
-	panel.checkpoint_dialog.confirmed.emit()
-	panel.checkpoint_dialog.hide()
-	check(candidate.sim.save_json()==target_save and panel.message.contains("restored"),"confirmed UI load restores saved state")
-	check(DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))==OK,"remove isolated UI test slot")
 	check(candidate.sim.load_json(batch),"restore original batch test state")
 	var selection_before: String=candidate.sim.save_json()
 	panel.select_recharge_target(0)
@@ -714,6 +695,16 @@ func verify_recharge_batch() -> bool:
 	return failures==0
 
 # Intersect the actual authored cap, not merely the AABB of the rock.
+# Frontmost (+x) point of a mesh along the x axis at one height and depth.
+func front_x(node: MeshInstance3D,y: float,z: float) -> float:
+	var best:=-INF
+	var faces: PackedVector3Array=node.mesh.get_faces()
+	for i in range(0,faces.size(),3):
+		var hit: Variant=Geometry3D.ray_intersects_triangle(Vector3(10,y,z),Vector3.LEFT,faces[i],faces[i+1],faces[i+2])
+		if hit!=null:
+			best=maxf(best,hit.x)
+	return best
+
 func surface_y(node: MeshInstance3D, x: float, z: float) -> float:
 	var a:=Vector3(x,node.position.y+node.mesh.get_aabb().end.y+0.01,z)-node.position
 	var b:=Vector3(x,node.position.y+node.mesh.get_aabb().position.y-0.01,z)-node.position
@@ -762,18 +753,16 @@ func run() -> void:
 		var center: Vector3=site.point(source["position"])
 		var shelf: MeshInstance3D=site.shelves[source["id"]]
 		var shelf_bounds: AABB=shelf.mesh.get_aabb()
-		var support: MeshInstance3D=site.buttresses[source["id"]]
-		var support_bounds: AABB=support.mesh.get_aabb()
-		check(shelf.mesh is ArrayMesh and support.mesh is ArrayMesh and shelf.mesh.get_faces().size()==144 and support.mesh.get_faces().size()==144,"faceted closed outcrop surfaces")
+		check(shelf.mesh is ArrayMesh and shelf.mesh.get_faces().size()==144,"faceted closed outcrop surfaces")
 		check(is_equal_approx(shelf.position.y+shelf_bounds.end.y,center.y-0.06) and site.floor_surface_y<center.y-0.06,"original source lower tangent and floor clearance")
-		check(is_equal_approx(support.position.y+support_bounds.position.y,site.floor_surface_y) and support.position.x+support_bounds.end.x<center.x-0.06,"outcrop grounded and behind specimen")
-		check(is_equal_approx(shelf_bounds.size.x,0.34) and is_equal_approx(shelf_bounds.size.z,0.08) and is_equal_approx(support_bounds.size.x,0.18) and is_equal_approx(support_bounds.size.z,0.08),"fractured geometry preserves verified envelope")
+		check(is_equal_approx(shelf_bounds.size.x,0.34) and is_equal_approx(shelf_bounds.size.z,0.08),"fractured geometry preserves verified envelope")
 		check(is_equal_approx(surface_y(shelf,center.x,center.z),center.y-0.06),"actual top triangles meet specimen lower tangent")
-		# ArrayMesh vertex quantization can move a cap by tens of micrometers.
-		# A 0.1 mm absolute allowance is small relative to the 5 mm overlap probe.
-		check(absf(surface_y(support,support.position.x,center.z)-(center.y-0.11))<=0.0001,"actual outcrop top reaches shelf height")
-		var overlap_x: float=center.x-0.315
-		check(absf(surface_y(shelf,overlap_x,center.z)-(center.y-0.06))<=0.0001 and absf(surface_y(support,overlap_x,center.z)-(center.y-0.11))<=0.0001,"actual shelf and support overlap at their joint")
+		# The arch face at this shelf: in front of the shelf's back end, so the
+		# shelf is rooted in rock, and behind the specimen itself.
+		var face_x: float=front_x(site.arch,center.y-0.085,center.z)
+		check(face_x>shelf.position.x+shelf_bounds.position.x+0.005 and face_x<center.x-0.06,"shelf rooted in the arch and arch behind specimen %s (face %.3f, shelf back %.3f, specimen %.3f)"%[source["id"],face_x,shelf.position.x+shelf_bounds.position.x,center.x])
+	var arch_bounds: AABB=site.arch.mesh.get_aabb()
+	check(arch_bounds.position.y<=site.floor_surface_y and arch_bounds.end.x<-1.3187,"arch grounded and entirely behind every specimen")
 
 
 	if not check(eye.route_optical_power(true),"restore optics"):
@@ -894,10 +883,13 @@ func run() -> void:
 		check(eye.sim.save_json()==before_ack and not t.newly_ready_questions.has(t.research_lot+":"+t.research_id),"D03 unlock shortcut only selects and acknowledges")
 	var p: Dictionary=eye.sim.get_awakening_energy()
 	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
+	check(p["collector_mounts_used"]==1 and p["collector_mounts"]==3,"one of three opening collector mounts used: "+str(p))
 	var installed_goal: Dictionary=t.active_goal_guidance()
-	check(installed_goal.get("module")=="Power","installed collector guides actual capability verification")
 	var installed_text: String=String(installed_goal.get("text",""))
-	check(installed_text.contains("1.429 W peak rating") and installed_text.contains("see Power"),"D11 names the peak rating (not a generic line), without claiming that is the current output")
+	if installed_goal.get("module")=="Power":
+		check(installed_text.contains("1.429 W peak rating") and installed_text.contains("see Power") and installed_text.contains("1 of 3 collectors"),"D11 names the peak rating and how to extend the array: "+installed_text)
+	else:
+		check(installed_goal.get("module")=="goal_research" and installed_text.contains("1 of 3 collectors installed (1.429 W peak)"),"with another usable lot, guidance continues to the next collector and names the installed array: "+installed_text)
 	t.chosen_id=""
 	t.refresh()
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")

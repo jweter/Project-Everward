@@ -73,7 +73,7 @@ public:
             throw std::invalid_argument("energy_generation_w must be finite and non-negative");
         }
         if (!std::isfinite(snapshot.awakening_drive_force_n) || (snapshot.awakening_drive_force_n!=0 && (!snapshot.awakening_fragment_v1 || snapshot.awakening_drive_force_n<125 || snapshot.awakening_drive_force_n>200))) throw std::invalid_argument("invalid opening drive rating");
-        if (!std::isfinite(snapshot.awakening_collector_peak_w) || snapshot.awakening_collector_peak_w<0 || snapshot.awakening_collector_peak_w>8 || (!snapshot.awakening_fragment_v1 && snapshot.awakening_collector_peak_w!=0)) throw std::invalid_argument("invalid collector rating");
+        if (!std::isfinite(snapshot.awakening_collector_peak_w) || snapshot.awakening_collector_peak_w<0 || snapshot.awakening_collector_peak_w>kAwakeningCollectorMounts*kAwakeningCollectorMaxPeakW || (!snapshot.awakening_fragment_v1 && snapshot.awakening_collector_peak_w!=0)) throw std::invalid_argument("invalid collector rating");
         if (snapshot.awakening_fragment_v1 && (snapshot.energy_generation_w!=0.0 || snapshot.power_allocated_propulsion_w!=0.0 || snapshot.can_thrust || snapshot.energy_capacity_j<kAwakeningBatteryCapacityJ || (snapshot.stored_energy_j==0.0 && (snapshot.power_allocated_sensors_w!=0.0 || snapshot.power_allocated_computation_w!=0.0 || snapshot.power_allocated_thermal_w!=0.0)))) throw std::invalid_argument("invalid opening energy profile");
         if (!std::isfinite(snapshot.temperature_k) || snapshot.temperature_k <= 0.0) {
             throw std::invalid_argument("temperature_k must be finite and positive");
@@ -181,9 +181,11 @@ public:
         return true;
     }
     bool install_awakening_collector(double peak_w) {
-        if (!probe_.awakening_fragment_v1 || probe_.awakening_collector_peak_w!=0 ||
-            !std::isfinite(peak_w) || peak_w<=0 || peak_w>8.0) return false;
-        probe_.awakening_collector_peak_w=peak_w;
+        // Up to kAwakeningCollectorMounts collectors share the opening bus; the
+        // caller (receipt ledger) enforces the mount count, this the total rating.
+        if (!probe_.awakening_fragment_v1 || !std::isfinite(peak_w) || peak_w<=0 || peak_w>kAwakeningCollectorMaxPeakW ||
+            probe_.awakening_collector_peak_w+peak_w>kAwakeningCollectorMounts*kAwakeningCollectorMaxPeakW) return false;
+        probe_.awakening_collector_peak_w+=peak_w;
         return true;
     }
     bool configure_awakening_energy() {

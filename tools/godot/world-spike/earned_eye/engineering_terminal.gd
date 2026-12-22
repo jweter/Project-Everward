@@ -16,6 +16,8 @@ const HardwareView = preload("res://earned_eye/hardware_view.gd")
 var hardware_view: VBoxContainer
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
+const SavePanel = preload("res://earned_eye/save_panel.gd")
+var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
 var sensor_button: Button
@@ -87,8 +89,14 @@ var unlock_seq:=0
 var research_unlock: Label
 var research_unlock_go: Button
 var research_message := ""
-var module_tabs: HBoxContainer
+var module_tabs: VBoxContainer
 var module_scroll: ScrollContainer
+const Look = preload("res://earned_eye/interface_theme.gd")
+const Readout = preload("res://earned_eye/readout.gd")
+const GuidanceCard = preload("res://earned_eye/guidance_card.gd")
+## Styled view of data_label, which keeps the plain report text.
+var data_view: VBoxContainer
+var guidance_card: PanelContainer
 const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
 var reserve_strip: HBoxContainer
 var guidance: Label
@@ -130,22 +138,16 @@ func mount(eye: Node) -> void:
 	menu.offset_top = 18
 	menu.offset_right = -18
 	menu.offset_bottom = -18
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.025, 0.055, 0.055, 1)
-	style.border_color = Color(0.24, 0.48, 0.42)
-	style.set_border_width_all(1)
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	menu.add_theme_stylebox_override("panel", style)
+	menu.theme = Look.theme()
+	menu.add_theme_stylebox_override("panel", Look.box(Look.BASALT, 14, 10, 6, Look.LINE))
 	var layout := VBoxContainer.new()
 	menu.add_child(layout)
 	var header := HBoxContainer.new()
 	layout.add_child(header)
 	var title := Label.new()
-	title.text = "FIX_IT // ONBOARD COMPUTER"
-	title.add_theme_font_size_override("font_size", 23)
+	title.text = "Fix_It onboard computer"
+	title.theme_type_variation = "HeadingLabel"
+	title.add_theme_font_size_override("font_size", 20)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close := Button.new()
@@ -158,26 +160,34 @@ func mount(eye: Node) -> void:
 	if host.interface_cues != null:
 		reserve_strip = ReserveStrip.new()
 		layout.add_child(reserve_strip)
-	module_tabs = HBoxContainer.new()
-	layout.add_child(module_tabs)
-	for module in MODULES + (["Recovery"] if host.integrated_awakening else []):
+	var frame := HBoxContainer.new()
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.add_theme_constant_override("separation", 12)
+	layout.add_child(frame)
+	module_tabs = VBoxContainer.new()
+	module_tabs.custom_minimum_size.x = 124
+	module_tabs.add_theme_constant_override("separation", 1)
+	frame.add_child(module_tabs)
+	# Everything beside the navigation rail.
+	layout = VBoxContainer.new()
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.add_child(layout)
+	for module in MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
-		button.text = module
+		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
+		button.theme_type_variation = "NavButton"
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_pressed = module == active_module
 		button.pressed.connect(show_module.bind(module))
 		module_tabs.add_child(button)
-	var guide_row := HBoxContainer.new()
-	layout.add_child(guide_row)
-	guidance=Label.new()
-	guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	guidance.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	guide_row.add_child(guidance)
-	guidance_button=Button.new()
+	guidance_card = GuidanceCard.new()
+	layout.add_child(guidance_card)
+	guidance = guidance_card.source
+	guidance_button = guidance_card.button
 	guidance_button.pressed.connect(follow_guidance)
-	guide_row.add_child(guidance_button)
-	guide_row.visible=host.integrated_awakening
+	guidance_card.visible = host.integrated_awakening
 	module_scroll=ScrollContainer.new()
 	module_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	module_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -192,7 +202,7 @@ func mount(eye: Node) -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(body)
 	projects = ItemList.new()
-	projects.custom_minimum_size=Vector2(265,140)
+	projects.custom_minimum_size=Vector2(300,190)
 	projects.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	projects.item_selected.connect(inspect_index)
 	body.add_child(projects)
@@ -200,7 +210,7 @@ func mount(eye: Node) -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(right)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y=140
+	scroll.custom_minimum_size.y=150
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(scroll)
 	var detail_stack := VBoxContainer.new()
@@ -244,13 +254,16 @@ func mount(eye: Node) -> void:
 	material_filter_row.hide()
 	data_scroll = ScrollContainer.new()
 	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	data_scroll.custom_minimum_size.y=120
+	data_scroll.custom_minimum_size.y=180
 	content.add_child(data_scroll)
 	data_label = Label.new()
 	data_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	data_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	data_label.add_theme_font_size_override("font_size", 18)
-	data_scroll.add_child(data_label)
+	data_label.hide()
+	content.add_child(data_label)
+	data_view = Readout.new()
+	data_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	data_scroll.add_child(data_view)
 	data_scroll.hide()
 	if host.integrated_awakening:
 		survival_buttons = HBoxContainer.new()
@@ -291,6 +304,10 @@ func mount(eye: Node) -> void:
 		if host.interface_cues != null:
 			host.interface_cues.add_controls(header, content)
 			header.move_child(close, -1)
+			# Controls first: they were below the fold under the report.
+			content.move_child(survival_buttons, 0)
+			content.move_child(mobility_buttons, 1)
+			content.move_child(host.interface_cues.levels, 2)
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
@@ -318,7 +335,7 @@ func mount(eye: Node) -> void:
 	# D03: what the last result unlocked, with a navigation-only shortcut.
 	research_unlock = Label.new()
 	research_unlock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	research_unlock.add_theme_color_override("font_color", Color("7fe08a"))
+	research_unlock.add_theme_color_override("font_color", Look.GREEN)
 	research_unlock.hide()
 	research_right.add_child(research_unlock)
 	research_unlock_go = Button.new()
@@ -332,7 +349,7 @@ func mount(eye: Node) -> void:
 	research_right.add_child(research_info)
 	research_consumption = Label.new()
 	research_consumption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	research_consumption.add_theme_color_override("font_color", Color("ffb347"))
+	research_consumption.add_theme_color_override("font_color", Look.AMBER)
 	research_consumption.hide()
 	research_right.add_child(research_consumption)
 	readiness_box = VBoxContainer.new()
@@ -476,12 +493,26 @@ func mount(eye: Node) -> void:
 		content.add_child(recovery)
 		recovery.mount(host)
 		recovery.hide()
+		saves = SavePanel.new()
+		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(saves)
+		saves.mount(host)
+		saves.hide()
 	menu.visibility_changed.connect(refresh_process_view)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	selected_label.theme_type_variation = "MutedLabel"
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
+func open_saves() -> void:
+	if saves == null:
+		return
+	menu.show()
+	show_module("Saves")
+	saves.focus_name()
 
 func toggle() -> void:
 	menu.visible = not menu.visible
@@ -491,6 +522,10 @@ func toggle() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_N and menu.visible and active_module == "Recovery" and recovery != null and not host.research_demo:
 		recovery.cycle_local()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5 and saves != null and not host.research_demo:
+		open_saves()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
@@ -558,7 +593,7 @@ func snapshot() -> Dictionary:
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
 				# Mine slice 6: outcrop B joins once the survey bot has found it.
-				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"]]:
+				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"],[CrashSite.SCOUT["next_site"]["id"],"Surveyed outcrop C rock"]]:
 					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
 					if not outcrop.is_empty():
 						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
@@ -593,6 +628,8 @@ func refresh(sample_energy: bool = false) -> void:
 	if not s.get("survival_energy",{}).is_empty():
 		var p: Dictionary = s["survival_energy"]
 		telemetry.text = "BATTERY %.2f / %.2f kJ | SOLAR %.1f W | DRAW %.1f W | NET %+.1f W%s" % [p["reserve_j"]/1000.0,p["capacity_j"]/1000.0,p["generation_w"],p["load_w"],p["net_w"]," | CRITICAL" if p["critical"] else ""]
+	# The reserve strip shows the same figures as separate readouts.
+	telemetry.visible=reserve_strip==null or s.get("survival_energy",{}).is_empty()
 	entries = Planner.recommend(s)
 	# Preserve inspected project by identity when recommendation order changes.
 	projects.clear()
@@ -612,7 +649,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module == "Recovery" and recovery != null):
+	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -621,9 +658,12 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		saves.visible = module == "Saves"
+		if module == "Saves":
+			saves.open()
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
 	hardware_view.visible = module == "Hardware"
@@ -641,6 +681,7 @@ func select_material_filter(index: int) -> void:
 		return
 	material_filter_key=MaterialCatalog.FILTER_KEYS[index]
 	data_label.text=module_text("Materials",latest_snapshot)
+	data_view.present(data_label.text)
 
 func toggle_survival_circuit(circuit: int) -> void:
 	if host.survival_energy().is_empty() or active_module != "Power":
@@ -790,6 +831,9 @@ func active_goal_guidance() -> Dictionary:
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
 			var context: String=target.get("purpose","Review the experiment and its native requirements.")
+			var array_note: String=String(item.get("prototype",{}).get("array",""))
+			if not array_note.is_empty():
+				context=array_note+" "+context
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
@@ -895,7 +939,8 @@ func refresh_guidance() -> void:
 	guidance.tooltip_text=String(target.get("reason",""))
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
-	guidance.add_theme_color_override("font_color",Color("78e8d2") if g["module"]=="goal_research" else Color("e0efec"))
+	guidance_card.tooltip_text=guidance.tooltip_text
+	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
 
 func follow_guidance() -> void:
@@ -933,8 +978,11 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Recovery" and recovery != null:
 		recovery.refresh()
+	elif active_module == "Saves" and saves != null:
+		saves.refresh()
 	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
 		data_label.text = module_text(active_module, latest_snapshot)
+		data_view.present(data_label.text)
 
 func refresh_process_view() -> void:
 	if hardware_view != null:
@@ -988,7 +1036,7 @@ func refresh_research_controls() -> void:
 		button.text="%s %s · %.0f W"%[pair[1],"ON" if energized else "OFF",allocation[circuit]]
 		button.tooltip_text="Click to switch %s %s."%[pair[1],"off" if energized else "on"]
 		button.disabled=not energized and power["depleted"]
-		button.add_theme_color_override("font_color",Color("78e8d2") if energized else Color("ffbf75"))
+		button.add_theme_color_override("font_color",Look.ICE if energized else Look.AMBER)
 	var arm: Dictionary=host.sim.get_arm_state(0)
 	var attached: bool=arm.get("tool_attached",false)
 	research_tool_button.text="Remove tool" if attached else "Fit tool"
@@ -1739,6 +1787,7 @@ func show_plan(item: Dictionary) -> void:
 		child.queue_free()
 	var head := Label.new()
 	head.text = Plan.header(current_plan)
+	head.theme_type_variation = "HeadingLabel"
 	plan_box.add_child(head)
 	var steps: Array = current_plan["steps"]
 	for i in steps.size():
@@ -1754,7 +1803,7 @@ func show_plan(item: Dictionary) -> void:
 			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			note.text = "     " + String(row["note"]).replace("\n", "\n     ")
-			note.add_theme_color_override("font_color", Color("8fa3a3"))
+			note.add_theme_color_override("font_color", Look.MUTED)
 			plan_box.add_child(note)
 	var next: Dictionary = current_plan["next"]
 	plan_go.visible = next.has("question_id") or next.has("module") or next.has("project")
