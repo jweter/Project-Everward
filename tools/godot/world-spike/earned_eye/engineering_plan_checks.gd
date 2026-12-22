@@ -19,7 +19,7 @@ static func item(entries: Array, id: String) -> Dictionary:
 
 ## Native explanations that can never clear on the same lot. A plan whose next
 ## step waits on one of these sends the player to a dead end.
-const DEAD_ENDS := ["Intact raw feedstock required","already recorded","already completed","already manufactured","committed to","identity occupied","Shortfall:","not suitable","QC failed"]
+const DEAD_ENDS := ["Intact raw feedstock required","already recorded","already completed","already manufactured","committed to","identity occupied","Shortfall:","not suitable","QC failed","Untested intact pre-heating sample","Unprocessed physical specimen or complete original fragments required","Complete original specimen mass required"]
 const MODULES := ["Power","Recovery","Research","Engineering"]
 
 ## Smoke check for every Engineering plan in one live snapshot (used by the
@@ -59,6 +59,12 @@ static func audit(s: Dictionary) -> Array[String]:
 				problems.append("%s: next step opens missing project %s" % [id, nxt["project"]])
 		elif not nxt.is_empty():
 			problems.append("%s: next step \"%s\" has nowhere to go" % [id, nxt.get("title","")])
+		# An unfinished plan always says what to do next, unless everything left
+		# is explicitly future (no recipe or instrument in this build yet).
+		if nxt.is_empty():
+			var open: Array = plan["steps"].filter(func(row): return row["state"] not in [Plan.DONE, Plan.SKIPPED, Plan.FUTURE])
+			if not open.is_empty():
+				problems.append("%s: unfinished, but no step is actionable (first open step: %s, %s)" % [id, open[0]["title"], open[0]["state"]])
 		# Finished hardware never leaves an outstanding route step behind.
 		if e["state"] in ["PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED"]:
 			for row in plan["steps"]:
@@ -68,8 +74,21 @@ static func audit(s: Dictionary) -> Array[String]:
 			problems.append("battery: installed, but the plan still points at " + str(nxt.get("title","")))
 	return problems
 
-static func verify() -> Array[Dictionary]:
+static func specimen_target_regressions() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
+	for id in ["scan_xrf", "measure_density"]:
+		var reason: String = Plan.PERMANENT_BLOCKERS[id][0]
+		var used := {"lot":"used","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked",reason)]}
+		var waiting := {"lot":"waiting","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"blocked","Seat lot in zero-load fixture")]}
+		var ready := {"lot":"ready","provenance":"physical intake receipt","questions":[GoalChecks.question(id,"ready")]}
+		for lots in [[used,waiting,ready],[ready,waiting,used]]:
+			results.append({"name":id + ": ready wins in either order","ok":Plan.question_target({"campaign_research":lots},id).get("lot") == "ready"})
+		results.append({"name":id + ": temporary blocker wins over permanent blocker","ok":Plan.question_target({"campaign_research":[used,waiting]},id).get("lot") == "waiting"})
+		results.append({"name":id + ": permanently blocked stock has no target","ok":Plan.question_target({"campaign_research":[used]},id).is_empty()})
+	return results
+
+static func verify() -> Array[Dictionary]:
+	var results: Array[Dictionary] = specimen_target_regressions()
 	# Every recommended project, blind opening through refined stock, gets a plan
 	# with at most one primary NEXT step and never an empty list.
 	var lot := GoalChecks.refined("lot-04")
@@ -168,6 +187,12 @@ static func verify() -> Array[Dictionary]:
 	fail_s["experimental_cells"].append(replacement)
 	var retry_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
 	results.append({"name":"in-progress replacement wins over completed failed cell","ok":Plan.best_cell(fail_s).get("lot") == "replacement-cell" and retry_plan["next"].get("title") == "Measure the cell's voltage and load response"})
+	results.append({"name":"replacement cell navigation selects exact measurement target","ok":retry_plan["next"].get("cell_lot") == "replacement-cell" and retry_plan["next"].get("cell_action") == "measure"})
+	for charged in [false,true]:
+		replacement["measured_tick"] = 5
+		replacement["charged"] = charged
+		var cycle_plan := Plan.for_item(item(Planner.recommend(fail_s), "battery"), fail_s)
+		results.append({"name":"cycle navigation follows charge state " + str(charged),"ok":cycle_plan["next"].get("cell_action") == ("discharge" if charged else "charge")})
 	# A skipped optional screen does not pin the route to an earlier step.
 	var skipper := GoalChecks.refined("lot-10")
 	skipper["questions"][1]["state"] = "ready"
@@ -240,4 +265,72 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"fragment screen routes to crushing when fragments unavailable","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("question_id") == "crush"})
 	raw_fragment_feed["intact_mass_kg"] = 0.02
 	results.append({"name":"fragment screen recovers when only partial or lost stock remains","ok":Plan.for_item(screen_item,{"campaign_research":[lost_fragments,raw_fragment_feed]})["next"].get("module") == "Recovery"})
+	# EP-05: a dependency plan whose evidence is missing and that no current
+	# lot can supply points somewhere (Recovery here) instead of stopping.
+	var bare := cut_s.duplicate(true)
+	bare["campaign_research"] = []
+	var sensor := Plan.for_item(item(Planner.recommend(bare), "acoustics"), bare)
+	results.append({"name":"vibration sensor plan with no specimen points to Recovery","ok":sensor["next"].get("module") == "Recovery" and audit(bare).is_empty()})
+	# EP-04: an installed fragment screen with no fractured lot sends the
+	# player to fracture a whole specimen, or to Recovery when none is left.
+	var screen := {"state":"PROTOTYPE INSTALLED"}
+	var unfractured := {"lot":"unfractured","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[GoalChecks.question("crush","ready"),GoalChecks.question("fragments","blocked","Complete original fragment lot required")]}
+	var fractured := {"lot":"fractured","provenance":"physical intake receipt","intact_mass_kg":0.0,"collected_mass_kg":0.04,"questions":[GoalChecks.question("fragments","ready")]}
+	var first_next := func(rows: Array) -> Dictionary:
+		for row in rows:
+			if row["state"] in [Plan.NEXT, Plan.BLOCKED]:
+				return row
+		return {}
+	var to_crush: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":[unfractured]}))
+	results.append({"name":"installed screen with nothing fractured points to crushing a whole specimen","ok":to_crush.get("question_id") == "crush" and to_crush.get("lot") == "unfractured" and to_crush["state"] == Plan.NEXT})
+	for receipts in [[unfractured,fractured],[fractured,unfractured]]:
+		var to_sort: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":receipts}))
+		results.append({"name":"installed screen sorts the fractured lot after " + String(receipts[0]["lot"]),"ok":to_sort.get("question_id") == "fragments" and to_sort.get("lot") == "fractured"})
+	var used_up := unfractured.duplicate(true)
+	used_up["intact_mass_kg"] = 0.02
+	var to_recover: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":[used_up]}))
+	results.append({"name":"installed screen with no whole specimen points to Recovery","ok":to_recover.get("module") == "Recovery"})
+	# EP-02: a lot whose recipe gate failed for good (mass shortfall, purity,
+	# fixture fit) is never the component target, even when it is furthest on.
+	var path_q := func(upto: int, state: String, why: String) -> Array:
+		var qs: Array = []
+		for i in Planner.COMPONENT_PATH.size():
+			if i < upto:
+				qs.append(GoalChecks.question(Planner.COMPONENT_PATH[i], "investigated"))
+			elif i == upto:
+				qs.append(GoalChecks.question(Planner.COMPONENT_PATH[i], state, why))
+		return qs
+	var short := {"lot":"short","provenance":"physical intake receipt","intact_mass_kg":0.004,"collected_mass_kg":0.004,"questions":path_q.call(3, "blocked", "Shortfall: 2.0 g below the 6.0 g melt charge")}
+	var fresh := {"lot":"fresh","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":path_q.call(0, "ready", "")}
+	for receipts in [[short,fresh],[fresh,short]]:
+		var target := Plan.component_target({"campaign_research":receipts}, "conductor")
+		results.append({"name":"component target skips a permanent recipe failure after " + String(receipts[0]["lot"]),"ok":target.get("lot") == "fresh"})
+	var nothing := Plan.component_target({"campaign_research":[short]}, "conductor")
+	results.append({"name":"component target is empty when only failed lots remain","ok":nothing.is_empty()})
+	# EP-02: part of a specimen went into a test cell; the crusher cannot seat
+	# it, so research never recommends intact crushing for it.
+	var crush_q := [GoalChecks.question("inspect","investigated"), GoalChecks.question("crush","ready")]
+	var intact_lot := {"lot":"whole","provenance":"physical intake receipt","optical_observation":"grey","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":crush_q}
+	var cell_feed := intact_lot.duplicate(true)
+	cell_feed["lot"] = "cell-feed"
+	cell_feed["intact_mass_kg"] = 0.03
+	results.append({"name":"a whole specimen may be crushed; partly used cell feed is not offered for crushing","ok":Planner.research_project(intact_lot, crush_q).get("question_id") == "crush" and Planner.research_project(cell_feed, crush_q).is_empty()})
+	# EP-01: a processed lot the native XRF gate rejects for good is never the
+	# target, whatever its order; with only such lots the step goes to Recovery.
+	var xrf_melted := {"lot":"melted","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked","explanation":"Unprocessed physical specimen or complete original fragments required"}]}
+	var xrf_waiting := {"lot":"waiting","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked","explanation":"Deployed port tool required"}]}
+	for receipts in [[xrf_melted,xrf_waiting],[xrf_waiting,xrf_melted]]:
+		var rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
+		results.append({"name":"XRF skips a permanently ineligible lot after " + String(receipts[0]["lot"]),"ok":rows[-1].get("lot") == "waiting" and rows[-1]["state"] == Plan.BLOCKED})
+	var xrf_none := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":[xrf_melted]})
+	results.append({"name":"XRF with only ineligible lots points to Recovery","ok":xrf_none[-1].get("module") == "Recovery" and xrf_none[-1]["state"] == Plan.NEXT})
+	# EP-01: density prefers a ready specimen over a temporarily blocked one in either order.
+	var d_ready := {"lot":"ready","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"ready"}]}
+	var d_wait := {"lot":"wait","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"blocked","explanation":"Seat lot in zero-load fixture"}]}
+	var d_heated := {"lot":"heated","provenance":"physical intake receipt","questions":[{"id":"measure_density","state":"blocked","explanation":"Untested intact pre-heating sample within 10-150 mm radius required"}]}
+	for receipts in [[d_wait,d_ready],[d_ready,d_wait],[d_heated,d_wait,d_ready]]:
+		var use := Plan.metrology_use({"campaign_research":receipts})
+		results.append({"name":"density prefers ready stock after " + String(receipts[0]["lot"]),"ok":use.get("lot") == "ready" and use["state"] == Plan.NEXT})
+	var d_only_heated := Plan.metrology_use({"campaign_research":[d_heated]})
+	results.append({"name":"density with only heated lots points to Recovery","ok":d_only_heated.get("module") == "Recovery"})
 	return results

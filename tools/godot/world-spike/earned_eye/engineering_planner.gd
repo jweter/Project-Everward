@@ -84,6 +84,10 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		title = "Manufacture a primitive cast blank"
 		why = "%s melted and resolidified in a completed experiment. Casting is now possible; it consumes the intact sample and prevents further intact-sample tests." % lot
 		requirements = "Sealed zero-load logical mold, computation, thermal power and stored energy. Purity and engineering suitability remain unknown. Alternatively, choose Separate and refine material in Research to investigate binary separation instead of casting this lot."
+	elif record.has("optical_observation") and partly_used(record):
+		# The crusher seats only a whole specimen (everward_sim_core
+		# can_seat_campaign_crusher); cell feed and cut lots are past it.
+		return {}
 	elif record.has("optical_observation"):
 		question_id = "crush"
 		title = "Investigate mechanical processing"
@@ -434,7 +438,7 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		var reason: String=q.get("explanation","")
 		# Native gate explicitly reports recipe/observed qualification failure;
 		# don't advise endlessly repeating the same impossible setup.
-		if reason.contains("Shortfall:") or reason.contains("Feed exceeds fixture capacity") or reason.contains("Target fraction below requirement") or reason.contains("No light response measured") or reason.contains("Passed load QC") or reason.contains("Passed 125 N proxy"):
+		if permanent_recipe_failure(reason):
 			rejected.append(lot+": "+reason)
 			continue
 		var rank: int=stage*2+(1 if q["state"]=="ready" else 0)
@@ -445,6 +449,18 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		return {"state":"acquire","reason":"Recover another unspent physical specimen; no current lot can advance this route.","excluded":rejected}
 	best["excluded"]=rejected
 	return best
+
+## Native recipe/qualification explanations that no later action clears for
+## the same lot: its mass, purity or fit is simply wrong for the recipe.
+const RECIPE_FAILURES := ["Shortfall:","Feed exceeds fixture capacity","Target fraction below requirement","No light response measured","Passed load QC","Passed 125 N proxy"]
+
+static func permanent_recipe_failure(reason: String) -> bool:
+	return RECIPE_FAILURES.any(func(p): return reason.contains(p))
+
+## Some of the collected specimen is gone (cut, used in a cell, processed).
+## Unlike whole_specimen, a record without both masses is not called partly used.
+static func partly_used(record: Dictionary) -> bool:
+	return known_number(record.get("collected_mass_kg")) and known_number(record.get("intact_mass_kg")) and not whole_specimen(record)
 
 const PARTLY_USED := "the intact specimen is no longer whole (cut, used in a test cell or processed), and melting needs all of it"
 
