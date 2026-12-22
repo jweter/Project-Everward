@@ -240,3 +240,13 @@ Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_buil
 **Tests.**
 - `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
 - `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).
+
+## Mine slice 9: bank test portions without fetching them (Dec 22)
+
+The station's **Bank portion when ready** option (on by default) sends the arm to the bench as soon as a test portion is ready. The arm then picks the portion up and banks it through the intake. This is the same physical route and native receipt as **Acquire**, so the bench is clear again for the next portion. Turn the option off to leave portions on the bench.
+
+A separate hauler bot was considered and dropped. The bench is already in the arm's reach, and every banked sample has to pass through the arm's intake to get its receipt, so a hauler would only duplicate the arm.
+
+No native or save change.
+
+**Tests.** `test_outcrop_mining.gd` checks that a new outcrop B portion is banked without pressing Acquire, that the bench is clear afterwards and that the receipt is a physical intake receipt (228 checks).

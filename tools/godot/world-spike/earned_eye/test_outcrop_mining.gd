@@ -339,6 +339,7 @@ func station_checks(eye: Node) -> void:
 	check(panel.station_status.text.contains("0 test portions"), "station status: " + panel.station_status.text)
 	recharge(eye, 3000.0)
 	panel.refresh()
+	panel.bank_portion.button_pressed = false  # these checks inspect the loose portion on the bench
 	panel.portion_button.pressed.emit()
 	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "portion", 120.0), "portion preparation runs")
 	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 60.0), "portion prepared: " + panel.message)
@@ -532,6 +533,7 @@ func scout_checks(eye: Node) -> void:
 	recharge(eye, 5000.0)
 	panel.refresh()
 	check(panel.station_request_blocker("portion").is_empty(), "portion of B can be prepared: " + panel.station_request_blocker("portion"))
+	panel.bank_portion.button_pressed = false  # these checks inspect the loose portion on the bench
 	panel.portion_button.pressed.emit()
 	check(run_until(eye, func(): return int(sim.get_station(CrashSite.STATION["id"])["rock_portions"].get(site["id"], 0)) == 1 and panel.state != "cutting", 200.0), "a test portion of outcrop B is on the bench: " + panel.message)
 	var names: Array = []
@@ -683,6 +685,25 @@ func fab_checks(eye: Node) -> void:
 	check(float(sim.get_bot(bot_id)["job_remaining_s"]) <= 36.0 + 1e-6, "a pass now takes at most 36 s: %.1f" % float(sim.get_bot(bot_id)["job_remaining_s"]))
 	eye.route_optical_power(true)
 	check(eye.restore_opening_checkpoint(faced) and bool(sim.get_fabricator(fab_id)["cache_wall"]) and bool(sim.get_fabricator(fab_id)["exists"]), "fabricator and upgrades persist")
+	# Mine slice 9: with Bank portion when ready on, a new portion goes
+	# straight from the bench through the arm intake into the bank.
+	recharge(eye, 20000.0)
+	panel.refresh()
+	check(panel.bank_portion.visible, "the auto-bank option is shown at the station")
+	panel.bank_portion.button_pressed = true
+	while panel.portion_rock != b_id:
+		panel.portion_rock_button.pressed.emit()
+	var n_before: int = int(sim.get_station(CrashSite.STATION["id"])["rock_portions"].get(b_id, 0))
+	var next_lot: String = b_id + "-portion-%02d" % (n_before + 1)
+	check(panel.station_request_blocker("portion").is_empty(), "another B portion can be prepared: " + panel.station_request_blocker("portion"))
+	panel.portion_button.pressed.emit()
+	check(run_until(eye, func(): return panel.state == "complete" and sim.get_research_samples().has(next_lot), 600.0), "the portion is banked without pressing Acquire: " + panel.message)
+	check(String(sim.get_station(CrashSite.STATION["id"])["loose_portion"]).is_empty(), "the bench is clear again")
+	var rec: Dictionary = {}
+	for r in sim.get_research_knowledge():
+		if r.get("lot", "") == next_lot:
+			rec = r
+	check(rec.get("provenance", "") == "physical intake receipt" and rec.get("source_body_id", "") == b_id + ":portion-%02d" % (n_before + 1), "the receipt came through the ordinary intake: %s" % rec.get("provenance", ""))
 	# Forged upgrades are refused.
 	var forged: Dictionary = JSON.parse_string(faced)
 	var native: Dictionary = JSON.parse_string(forged["native"])

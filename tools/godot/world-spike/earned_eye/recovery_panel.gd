@@ -122,6 +122,8 @@ const STATION_JOBS := ["station","portion","bot","scout"]
 ## Mine slice 6: which outcrop's cache rock the next portion uses ("" = most).
 var portion_rock := ""
 var portion_rock_button: Button
+## Mine slice 9: bank each new test portion with the arm as soon as it is ready.
+var bank_portion: CheckBox
 ## Mine slice 6: the survey bot (built at the station; one trip to a new site).
 var scout_build_button: Button
 var scout_send_button: Button
@@ -258,6 +260,11 @@ func mount(eye: Node) -> void:
 	portion_rock_button.pressed.connect(cycle_portion_rock)
 	portion_rock_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(portion_rock_button)
+	bank_portion=CheckBox.new()
+	bank_portion.text="Bank portion when ready"
+	bank_portion.tooltip_text="When a test portion is ready on the bench, the arm picks it up and banks it through the intake right away."
+	bank_portion.button_pressed=true
+	commands.add_child(bank_portion)
 	bot_build_button=Button.new()
 	bot_build_button.text="Build mining bot"
 	bot_build_button.pressed.connect(start_station_job.bind("bot"))
@@ -1005,6 +1012,12 @@ func advance_cut(arm: Dictionary) -> bool:
 					if all[i]["id"]==String(station_info().get("loose_portion","")):
 						selected=i
 						message=result+" Select Acquire local specimen to pick it up from the bench and bank it for Research."
+				# The same physical route as Acquire: the arm fetches it from the
+				# bench and delivers it through the intake, which writes the receipt.
+				if bank_portion!=null and bank_portion.button_pressed and acquisition_allowed() and target()==String(station_info().get("loose_portion","")):
+					start_or_retry()
+					message=result+" Banking it now: the arm fetches it from the bench."
+					return true
 			refresh()
 			return true
 		if cut_job in CACHE_JOBS:
@@ -1312,6 +1325,7 @@ func refresh_station() -> void:
 		pair[0].tooltip_text=refusal
 	station_build_button.visible=info.is_empty()
 	portion_button.visible=not info.is_empty()
+	bank_portion.visible=portion_button.visible
 	# The rock choice matters only once the cache holds more than one rock.
 	var stocked: Array=portion_rocks()
 	if not portion_rock.is_empty() and not stocked.has(portion_rock):
@@ -1321,6 +1335,7 @@ func refresh_station() -> void:
 	if not optical_online() or outcrop_info().is_empty() or cache_info().is_empty():
 		station_status.text=""
 		station_build_button.visible=false
+		bank_portion.visible=false
 		return
 	if info.is_empty():
 		station_status.text="RESEARCH STATION: not built. An instrument plinth beside the cache takes 8.0 kg of cache rock, 4000 J and 90 simulated s. It prepares test portions of cache rock for Research."
