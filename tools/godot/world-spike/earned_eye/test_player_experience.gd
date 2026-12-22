@@ -160,7 +160,7 @@ func run() -> void:
 		root.size=dimensions
 		await settle()
 		var screen:=Rect2(Vector2.ZERO,Vector2(dimensions))
-		for module in ["Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]:
+		for module in ["Fix_It","Engineering","Power","Recovery","Research","Observe","Hardware","Knowledge","Materials","Diagnostics"]:
 			t.show_module(module)
 			await settle()
 			check(screen.encloses(t.menu.get_global_rect()) and screen.encloses(t.module_tabs.get_global_rect()) and screen.encloses(t.guidance_button.get_global_rect()),"pinned navigation fits "+module+" "+str(dimensions))

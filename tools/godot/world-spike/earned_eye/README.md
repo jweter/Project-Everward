@@ -251,6 +251,13 @@ Native: `get_fabricator`, `get_fabricator_build_blocker`, `start_fabricator_buil
 - `test_outcrop_mining.gd` adds `fab_checks`: build, proof gate, crush B at 750 N, raise the wall (45 kg, drawn), hard-face the miner's bit, a shorter miner pass, checkpoint round trip and forged saves.
 - `specimen_native_smoke.cpp` has a new `fabricator=pass` block (site and arm pose verified natively, interrupted job, both recipes, forged saves, a hard-faced miner pass).
 
+## The evolving Fix_It program, slice 1 (Dec 22)
+The onboard computer has a **Fix_It** tab. It looks at the whole machine (power, research, storage, structures, worker bots, outcrops, upgrades), ranks what is limiting it, and for each item states the limit, why it matters now, the gain, the cost in material, energy and time, what it needs, the trade-off and other ways. "Show me where" only opens the right screen and focuses the control; "Not now" moves advice to the bottom for this session, except a critical reserve. When Engineering has no route left, the guide line shows Fix_It's top advice.
+
+The program has a version, 0.1 Survive to 0.7 Improve. Each version is earned by something the machine did (restored feed, first test, drill bit, cache, bot, fabricated upgrade) and is worked out from the current state, so old saves get the right version and there is no new save data. From 0.6 it times the bots at work once per simulated second. Charging is named as the miner's limit only after ten watched minutes with at least 30% spent charging, and an outcrop's remaining life is forecast from the measured rate. This log lasts for the session, is cleared when a checkpoint loads, and does not count waits that jump time.
+
+Logic: `fix_it_program.gd`; screen: `fix_it_panel.gd`; pure checks: `fix_it_checks.gd`. `test_outcrop_mining.gd` plays it through the real campaign at eight points. New fabricator recipes get advice from their native cost without a change here; add words in `RECIPES` to explain them better.
+
 ## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
 
 Presentation only: no simulation, save, collision or native-coordinate change.
@@ -316,3 +323,13 @@ Save data: `worker_bots` may hold two miners and one surveyor, each miner with i
 **Tests.**
 - `test_outcrop_mining.gd` adds `bot2_checks` (287 checks). It grinds the second bit, refills the cache with the first bot, then builds and draws the second bot. It checks a checkpoint, has both bots drilling C at once without overlapping, round-trips the checkpoint, and refuses a forged second bot that uses the first bot's bit.
 - `specimen_native_smoke.cpp` adds `second_miner=pass`.
+
+## Mine slice 13: wider cargo trays (Dec 22)
+
+A fourth fabricator recipe, **Widen bot cargo trays**: 1.5 kg of proven-hard rock, 3000 J and 90 s. Hard rock plates widen every mining bot's tray from 1.0 kg to 1.5 kg, so a trip brings three drill passes instead of two. A miner waits at its dock for enough charge to make all three passes (`bot_leave_j`: each extra pass adds its energy plus 400 J of drive margin). The survey bot is unchanged. The tray and its load are drawn half as wide again.
+
+Save data: `opening_upgrades` accepts `"wide-tray"`, which needs a fabricator, hard proof and a mining bot. A miner's saved cargo may go up to 1.5 kg only with the upgrade.
+
+**Tests.**
+- `test_outcrop_mining.gd` adds `tray_checks` (303 checks). It fabricates the trays from proven-hard rock and checks the 1.5 kg capacity on both miners, a full 1.5 kg trip, the drawn tray, a checkpoint round trip with the load, and the refusal of a forged load without the upgrade.
+- `specimen_native_smoke.cpp` adds `wide_tray=pass`.

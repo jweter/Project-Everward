@@ -623,7 +623,7 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	root.add_child(lamp)
 	lamp.position=Vector3(0.05,0.13,-0.07)
 	root.hide()
-	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"heading":0.0}
+	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0}
 
 func build_bot_visual() -> void:
 	var one:=make_bot_parts("CrashBot01",Color(0.58,0.55,0.48))
@@ -669,8 +669,11 @@ func sync_bot_parts(sim: Object, online: bool, id: String, parts: Dictionary) ->
 	p_visual.rotation=Vector3(0,p_heading,0)
 	parts["heading"]=p_heading
 	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",1.0)),0.001),0.0,1.0)
+	# Mine slice 13: a widened tray (1.5 kg) is drawn half as wide again.
+	var wide: float=1.5 if float(info.get("cargo_capacity_kg",1.0))>1.0+1e-6 else 1.0
+	(parts["tray"] as Node3D).scale=Vector3(wide,1,1)
 	p_load.visible=level>0.0
-	p_load.scale=Vector3(1,maxf(0.05*level,0.001),1)
+	p_load.scale=Vector3(wide,maxf(0.05*level,0.001),1)
 	p_load.position=Vector3(0,0.14+0.025*level,0.04)
 	if state=="drilling":
 		p_drill.rotation.z=fmod(float(sim.get_tick())*1e-6*18.0,TAU) if sim.has_method("get_tick") else p_drill.rotation.z+0.3

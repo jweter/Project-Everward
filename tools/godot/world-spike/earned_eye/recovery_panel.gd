@@ -126,12 +126,13 @@ var scout_send_button: Button
 var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
 var fab_bit_button: Button
 var fab_lead_button: Button
+var fab_tray_button: Button
 var fab_status: Label
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
@@ -329,6 +330,11 @@ func mount(eye: Node) -> void:
 	fab_lead_button.pressed.connect(start_fab_job.bind("fabricate","insulated-lead"))
 	fab_lead_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(fab_lead_button)
+	fab_tray_button=Button.new()
+	fab_tray_button.text="Fabricate: "+FAB_RECIPES["wide-tray"]
+	fab_tray_button.pressed.connect(start_fab_job.bind("fabricate","wide-tray"))
+	fab_tray_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_tray_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -1631,6 +1637,11 @@ func fab_request_blocker(job: String, recipe: String) -> String:
 	if not bool(info.get("exists",false)):
 		return "Build the fabricator first."
 	var r: Dictionary=info.get("recipes",{}).get(recipe,{})
+	if recipe=="wide-tray":
+		if bool(info.get("wide_tray",false)):
+			return "The cargo trays are already widened."
+		if bot_info().is_empty() and bot2_info().is_empty():
+			return "Build a mining bot first."
 	if recipe=="insulated-lead":
 		if bool(info.get("insulated_lead",false)):
 			return "The charging lead is already insulated."
@@ -1703,7 +1714,8 @@ func refresh_fab() -> void:
 	fab_wall_button.visible=shown and built and not bool(info.get("cache_wall",false))
 	fab_bit_button.visible=shown and built
 	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"]]:
+	fab_tray_button.visible=shown and built and not bool(info.get("wide_tray",false))
+	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"]]:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
@@ -1733,6 +1745,9 @@ Hard-faced bit (%.1f kg rock, %.0f J, %.0f s): a drill pass takes %.0f J and %.0
 				insulating.append(rock_label(rock))
 		line+="
 Insulated charging lead (%.1f kg rock, %.0f J, %.0f s): bots charge at %.0f W instead of 40 W. Needs hard, insulating rock: %s." % [float(lead.get("rock_kg",0.0)),float(lead.get("energy_j",0.0)),float(lead.get("seconds",0.0)),float(info.get("insulated_charge_w",80.0)),"done" if bool(info.get("insulated_lead",false)) else (", ".join(insulating) if not insulating.is_empty() else "none proven yet (measure resistance in Research)")]
+		var tray: Dictionary=recipes.get("wide-tray",{})
+		line+="
+Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.1f kg (three drill passes) per trip instead of 1.0 kg. %s" % [float(tray.get("rock_kg",0.0)),float(tray.get("energy_j",0.0)),float(tray.get("seconds",0.0)),float(info.get("wide_tray_kg",1.5)),"Done." if bool(info.get("wide_tray",false)) else "Not yet."]
 		fab_status.text=line
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in FAB_JOBS:
