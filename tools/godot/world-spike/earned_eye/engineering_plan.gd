@@ -89,6 +89,7 @@ static func record_for(s: Dictionary, lot: String) -> Dictionary:
 const PERMANENT_BLOCKERS := {
 	"measure_density": ["Untested intact pre-heating sample"],
 	"scan_xrf": ["Unprocessed physical specimen or complete original fragments required", "Complete original specimen mass required"],
+	"fragments": ["Complete original fragment lot required", "Classification already recorded", "Classification output identity already used"],
 }
 
 ## The lot to point a step at: a ready question first, else one that is only
@@ -523,13 +524,13 @@ static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dicti
 	else:
 		steps.append(step("Install the fragment screen", "Research", TODO, "200 J in the existing fixture."))
 	var sorted := false
-	var target := {}
 	for r in records(s):
 		if r.has("fragment_screen_tick"):
 			sorted = true
-		var q := question_of(r, "fragments")
-		if target.is_empty() and q.get("state") in ["ready","blocked"]:
-			target = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	# Unfractured or already sorted lots can never be sorted (fragment_screen_blocker).
+	var target := question_target(s, "fragments")
+	if installed and not sorted and target.is_empty():
+		steps.append(fracture_step(s))
 	if sorted:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", DONE))
 	elif installed and not target.is_empty():
@@ -539,6 +540,25 @@ static func fragment_screen_plan(item: Dictionary, s: Dictionary) -> Array[Dicti
 	else:
 		steps.append(step("Sort a fractured lot into fine and coarse fractions", "Research", TODO, "50 J. Needs a fractured lot with its fragments."))
 	return steps
+
+## The screen sorts only a complete fragment lot, so with none on hand the
+## next step is to fracture a whole specimen at a controlled load, or to
+## recover one when no whole specimen is left.
+static func fracture_step(s: Dictionary) -> Dictionary:
+	var title := "Fracture a whole specimen at a controlled load"
+	var crush := {}
+	for r in records(s):
+		if not Planner.whole_specimen(r):
+			continue
+		var q := question_of(r, "crush")
+		if q.get("state") in ["ready","blocked"] and (crush.is_empty() or (crush["state"] != "ready" and q["state"] == "ready")):
+			crush = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+	var note := "The fragment screen sorts only the complete fragments of one fractured lot."
+	if crush.is_empty():
+		return step(title, "Recovery", NEXT, "No whole specimen is left to fracture. Recover one. " + note, {"module":"Recovery"})
+	var blocked: bool = crush["state"] != "ready"
+	return step(title, "Research • " + String(crush["lot"]), BLOCKED if blocked else NEXT,
+		("Blocked: " + String(crush["reason"]) + "\n" if blocked and not String(crush["reason"]).is_empty() else "") + note, {"lot":crush["lot"],"question_id":"crush"})
 
 static func question_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var steps: Array[Dictionary] = [acquire_step(s, false)]

@@ -251,6 +251,25 @@ static func verify() -> Array[Dictionary]:
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
 		var xrf_rows := Plan.xrf_plan({"state":"PROTOTYPE REFERENCE CHECKED"},{"campaign_research":receipts})
 		results.append({"name":"XRF prefers ready stock after " + String(receipts[0]["lot"]),"ok":xrf_rows[-1].get("lot") == "raw" and xrf_rows[-1]["state"] == Plan.NEXT})
+	# EP-04: an installed fragment screen with no fractured lot sends the
+	# player to fracture a whole specimen, or to Recovery when none is left.
+	var screen := {"state":"PROTOTYPE INSTALLED"}
+	var unfractured := {"lot":"unfractured","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[GoalChecks.question("crush","ready"),GoalChecks.question("fragments","blocked","Complete original fragment lot required")]}
+	var fractured := {"lot":"fractured","provenance":"physical intake receipt","intact_mass_kg":0.0,"collected_mass_kg":0.04,"questions":[GoalChecks.question("fragments","ready")]}
+	var first_next := func(rows: Array) -> Dictionary:
+		for row in rows:
+			if row["state"] in [Plan.NEXT, Plan.BLOCKED]:
+				return row
+		return {}
+	var to_crush: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":[unfractured]}))
+	results.append({"name":"installed screen with nothing fractured points to crushing a whole specimen","ok":to_crush.get("question_id") == "crush" and to_crush.get("lot") == "unfractured" and to_crush["state"] == Plan.NEXT})
+	for receipts in [[unfractured,fractured],[fractured,unfractured]]:
+		var to_sort: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":receipts}))
+		results.append({"name":"installed screen sorts the fractured lot after " + String(receipts[0]["lot"]),"ok":to_sort.get("question_id") == "fragments" and to_sort.get("lot") == "fractured"})
+	var used_up := unfractured.duplicate(true)
+	used_up["intact_mass_kg"] = 0.02
+	var to_recover: Dictionary = first_next.call(Plan.fragment_screen_plan(screen, {"campaign_research":[used_up]}))
+	results.append({"name":"installed screen with no whole specimen points to Recovery","ok":to_recover.get("module") == "Recovery"})
 	# EP-02: a lot whose recipe gate failed for good (mass shortfall, purity,
 	# fixture fit) is never the component target, even when it is furthest on.
 	var path_q := func(upto: int, state: String, why: String) -> Array:
