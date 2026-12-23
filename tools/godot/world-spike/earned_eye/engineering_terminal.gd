@@ -839,7 +839,7 @@ func active_goal_guidance() -> Dictionary:
 					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
 					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
 					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s In Recovery, let José take the wheel to the survey station, or stow arms and use bounded ground trials in Power."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → José, take the wheel"}
-				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
+				return alternative_goal_guidance(title, "No uncollected sources detected (local or outside this station).")
 		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
@@ -850,8 +850,17 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"GOAL: %s | NEXT: %s (%s) — %s%s"%[title,label,target["lot"],context," [SETUP REQUIRED]" if target.get("state")=="blocked" else " [READY]" if target.get("state")=="ready" else ""],"label":"Go to experiment","module":"goal_research","enabled":true,"target":target}
 		if chosen_id=="endurance":
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
-		return {"text":"No runnable experiment for this project yet. Review its requirements or change your project.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
+		return alternative_goal_guidance(title, "No runnable experiment for this project yet.")
 	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
+
+func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
+	for alternative in entries:
+		if alternative["id"]==chosen_id:
+			continue
+		var target:=live_project_target(alternative)
+		if target.get("state")=="ready":
+			return PurposeGuide.alternative_advice(title,reason,alternative,target)
+	return {"text":reason+" No other ready project experiment found.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 
 func next_goal_source() -> Dictionary:
 	if recovery==null or not recovery.optical_online():

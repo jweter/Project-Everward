@@ -31,6 +31,9 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 		lines.append("%s: %s — %s"%["GOAL" if selected else "SUGGESTED GOAL",project["title"],need(project)])
 	var target: Dictionary=advice.get("target",{})
 	if module=="goal_research" and not target.is_empty():
+		if advice.has("alternative_reason"):
+			lines.append("BLOCKED: "+String(advice["alternative_reason"]))
+			lines.append("OPTIONAL ALTERNATIVE: "+String(advice["alternative_title"])+" (selected goal unchanged)")
 		var purpose: String=target.get("purpose","")
 		if not purpose.is_empty():
 			lines.append("NEED: "+purpose)
@@ -74,3 +77,6 @@ static func setup_control(target: Dictionary, setup: Dictionary) -> String:
 	if seat_required and setup.get("can_seat",false):
 		return "Seat / test contacts"
 	return ""
+
+static func alternative_advice(title: String, reason: String, alternative: Dictionary, target: Dictionary) -> Dictionary:
+	return {"module":"goal_research","label":"Optional experiment","enabled":true,"text":"","alternative_reason":title+" — "+reason,"alternative_title":alternative["title"],"target":target.duplicate(true)}
