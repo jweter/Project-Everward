@@ -868,11 +868,12 @@ func next_goal_source() -> Dictionary:
 	var remote: Dictionary={}
 	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
-	for i in recovery.SOURCES.size():
-		if host.sim.get_body_center(recovery.SOURCES[i]["id"]).size()!=3:
+	var available_sources: Array=recovery.sources()
+	for i in available_sources.size():
+		if host.sim.get_body_center(available_sources[i]["id"]).size()!=3:
 			recovered+=1
 			continue
-		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
+		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(available_sources[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
 		if source["local"]:
 			return source
 		if remote.is_empty() or absf(source["station"]-pos[0])<absf(remote["station"]-pos[0]):
