@@ -775,9 +775,11 @@ func run() -> void:
 		check(mesh.visible and mesh.global_position.is_equal_approx(eye.native_point(eye.sim.get_body_center(rock["id"]))),"native obstacle rendered at collision center")
 
 	check(eye.route_optical_power(false),"isolate optics")
+	check(t.next_goal_source().get("unavailable",false),"optical isolation reports unknown source availability, not exhaustion")
 	check(not r.plot.online and r.plot.points.is_empty(),"optical loss immediately clears plot")
 	check(not site.collision_visuals["crash-rock-01"].visible,"native obstacle geometry gated by optical isolation")
 	check(eye.route_optical_power(true),"restore optics after visual check")
+	check(t.next_goal_source().has("index") and not t.next_goal_source().get("unavailable",false),"restored optics expose a live recovery source again")
 	r.refresh()
 	var first: MeshInstance3D=eye.specimen_markers["awakening-specimen-01"]
 	check(first.visible and first.global_position.is_equal_approx(eye.native_point(eye.sim.get_body_center("awakening-specimen-01"))),"native specimen geometry follows actual world center")
