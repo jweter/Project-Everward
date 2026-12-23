@@ -858,7 +858,7 @@ func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 		if alternative["id"]==chosen_id:
 			continue
 		var target:=live_project_target(alternative)
-		if target.get("state")=="ready":
+		if PurposeGuide.eligible_alternative(alternative,chosen_id,target):
 			return PurposeGuide.alternative_advice(title,reason,alternative,target)
 	return {"text":reason+" No other ready project experiment found.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 
