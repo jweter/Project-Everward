@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) and 5A (bulk degassing of drilled rock) implemented and native-tested; 5A has headless Godot panel checks; not GODOT_VERIFIED by a human, not human-playtested. Flight is still impossible.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock) and 5B (guided hop) implemented and native-tested; 5A and 5B have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill: normal play still cannot capture enough gas for one (see the 5B finding).** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -45,7 +45,8 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
 4. Nozzle, valve and thrust qualification; install. **Implemented (4C)** — see below.
 5. Gravity and propellant in the native thrust path; take-off and landing in the opening; Godot controls and Engineering plan.
    - **5A, bulk degassing (implemented):** bake drilled outcrop rock for kg-scale propellant. See below.
-   - 5B and later, not built: hop guidance, take-off and landing, Godot flight controls.
+   - **5B, guided hop (implemented):** native take-off, arc and landing along the drive axis; Power-module hop controls; Engineering plan step. See below.
+   - Later, not built: hops in other directions, landing on uneven ground, real gravity acting on the probe outside a hop.
 
 ## Slice 4C: cold-gas thruster Mk I (implemented)
 
@@ -121,3 +122,35 @@ All 40 kg of outcrop A at 5.2 % gives **2.08 kg** of gas over ~160 batches, belo
 - a shorter first hop.
 
 ~160 batches at ~80 kJ each is also a long grind at the opening's charge rate, so Keep baking exists for that reason.
+
+## Slice 5B: guided hop (implemented)
+
+The simulation owns the hop; Godot only shows controls and draws the wreck where the core puts it.
+
+- **Profile** (`hop_flight.hpp`): boost at a fixed tilt, coast, then a mirrored brake, along the drive (x) axis. Mass is held constant over the hop (a few kg of gas against 2.5 t). Horizontal distance is \(d = a_x t_b^2 (1 + 2a_z/g)\) and gas is \(2\dot m t_b\). The tilt is the minimum-gas choice on a 4096-step grid whose arc peaks at least **10 cm** above the start (clearance over rubble). A thruster whose thrust cannot lift the wreck that far has no valid hop.
+- **Readiness:** `flight_readiness` is `ready` once the tank holds the gas for the shortest (0.10 m) guided hop. `reference_hop_kg` is now the guided 1 m cost (it was the ideal impulsive cost), `min_hop_kg` is the 0.10 m cost, and `range_m` is the guided range of the tank, capped at 3 m.
+- **Take-off checks** (`hop_blocker`): opening campaign, installed thruster, measured gravity, distance 0.10–3.00 m, gas, no active work, both arms stowed, stationary, powered CPU and sensors, and a charge covering 300 J of guidance plus the CPU/sensor load for the hop time. The whole arc is swept against every registered body; resting contact the probe moves away from is not an obstacle.
+- **Flight:** gas and the 300 J are paid before take-off. Each fixed step the core steers the wreck onto the arc with a bounded opening-only velocity command (`set_opening_hop_velocity`, at most 2 m/s; the main drive stays dead). The hop ends at rest exactly on the landing point. Contact with a body mid-arc aborts it: the wreck falls straight down under the measured gravity, the landing speed is recorded and the gas is spent. A guidance fault (such as overheating) aborts the same way. While a hop is in flight, saves, loads, ground trials, arm commands and velocity commands are refused.
+- **Save** (`hop_flights_v1`): each hop records its ticks, direction, start x, distance, gas, abort flag and landing speed. On load: an installed, fire-tested thruster and a gravity drop test must exist; the gas must equal the recomputed guided cost for that thruster; an unaborted hop must last its planned time; hops are ordered and never in the future; and the gas spent on hops is subtracted from everything ever captured, so a hop can never be funded by gas that was not made.
+- **Godot:** the Power module shows a distance picker, Hop +X / Hop -X, and a status line with gas needed against the tank, the native blocker, flight progress and the last result. The Engineering propulsion plan's "Hop flight" step is TODO while gas is short (quoting the 1 m and shortest-hop costs), NEXT in Power when the core says it can fly, and DONE after a hop.
+
+### Evidence
+
+- `hop_flight_tests` checks that the profile ends exactly at the target, is continuous, peaks at the 10 cm clearance, costs \(2\dot m t_b\), is never cheaper than the ideal hop, is refused by a thruster that cannot lift the wreck, and that range inverts gas. It prints `HOP_FLIGHT_UNIT_OK gas_1m_450N=3.30 kg total_s=6.23 peak_m=0.100 all_A_range_m=0.00..0.45`.
+- `specimen_native_smoke.cpp` first checks the honest refusal ("Need 3.97 kg…", 3.6 g in the tank) and that an injected hop record is rejected on load. A **test-only** tank fill (`EVERWARD_SIM_TEST_HOOKS`) then flies a 1 m hop: `HOP_NATIVE_PASS thrust_n=373 dir=1 d=1.00 m gas=3.97 kg total=7.92 s peak=0.100 m landed dx=1.000000 dz=0.0e+00`. The landed save carries the hop and is rejected on load only because the test fill has no capture record.
+- `test_outcrop_mining.gd` checks the binding's hop limits and its refusal before a thruster is installed. `engineering_plan_checks.gd` checks the plan step.
+- Not native-tested: the contact-abort fall (no registered body lies on the smoke's arc). Not human-playtested, not GODOT_VERIFIED.
+
+### Finding: even the shortest guided hop costs more gas than outcrop A holds for most thrusters (owner decision needed)
+
+Gravity losses and the 10 cm climb make a guided hop much dearer than the ideal impulsive estimate slice 4C quoted. At 2.5 t, g ≈ 0.120 m/s²:
+
+| Thruster | 0.10 m hop | 1 m hop | Ideal 1 m (4C estimate) | Range on all of A (2.08 kg) |
+|---|---|---|---|---|
+| 304 N (0.40 kg/s, 760 m/s) | 9.86 kg | 10.42 kg | 2.28 kg | 0 m |
+| 333 N (0.50 kg/s, 666 m/s) | 3.76 kg | 4.92 kg | 2.60 kg | 0 m |
+| 373 N (0.56 kg/s, 666 m/s) | 2.67 kg | 3.97 kg | 2.60 kg | 0 m |
+| 420 N (0.60 kg/s, 700 m/s) | 2.11 kg | 3.43 kg | 2.48 kg | 0 m |
+| 494 N (0.65 kg/s, 760 m/s) | 1.66 kg | 2.96 kg | 2.28 kg | 0.45 m |
+
+So the 5A finding is sharper: with all of outcrop A, only the strongest thrusters can hop at all. Balance has **not** been retuned. The 5A options still apply (lighter flying mass, higher vₑ, richer outcrops); a lower clearance or a stronger valve are new ones. Thrust-to-weight matters more than vₑ here.

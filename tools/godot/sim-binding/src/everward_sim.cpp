@@ -33,6 +33,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
     ClassDB::bind_method(D_METHOD("stop_bulk_degas"),&EverwardSim::stop_bulk_degas);
+    ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
+    ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
+    ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
+    ClassDB::bind_method(D_METHOD("get_hop_to_blocker","target_x"),&EverwardSim::get_hop_to_blocker);
+    ClassDB::bind_method(D_METHOD("start_hop","direction","distance_m"),&EverwardSim::start_hop);
+    ClassDB::bind_method(D_METHOD("start_hop_to","target_x"),&EverwardSim::start_hop_to);
     ClassDB::bind_method(D_METHOD("get_colour_filters"),&EverwardSim::get_colour_filters);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
@@ -444,7 +450,12 @@ Dictionary EverwardSim::get_flight_readiness() const {
     d["reference_hop_kg"]=f.reference_hop_kg;
     d["test_gas_kg"]=everward::simulation::thrust_test_gas_kg;
     d["blocker"]=String(everward::simulation::flight_blocker_id(f.blocker));
-    d["can_fly"]=false;  // slice 5 owns hop control
+    d["min_hop_m"]=everward::simulation::hop_min_m;
+    d["max_hop_m"]=everward::simulation::hop_max_m;
+    d["min_hop_kg"]=f.min_hop_kg;
+    d["hops_flown"]=int(core_.hop_flights().size());
+    d["last_hop_result"]=String(core_.last_hop_result().c_str());
+    d["can_fly"]=f.blocker==everward::simulation::FlightBlocker::Ready;  // the core still checks path, power and work
     return d;
 }
 // Colour Filter Wheel Mk I: installed bands and their measured selectivity.
@@ -1640,5 +1651,37 @@ String EverwardSim::get_bulk_degas_blocker(const String& outcrop) const {
 }
 bool EverwardSim::start_bulk_degas(const String& outcrop) { return core_.start_bulk_degas(to_std(outcrop)); }
 bool EverwardSim::stop_bulk_degas() { return core_.stop_bulk_degas(); }
+// Flight Recovery Mk I slice 5B: the guided hop.
+Dictionary EverwardSim::get_hop() const {
+    Dictionary d;
+    const auto& h=core_.hop_job();
+    d["in_flight"]=h.has_value();
+    d["progress"]=h?std::min(1.0,h->t/h->profile.total_s):0.0;
+    d["elapsed_s"]=h?h->t:0.0;
+    d["total_s"]=h?h->profile.total_s:0.0;
+    d["distance_m"]=h?h->profile.distance_m:0.0;
+    d["direction"]=h?h->direction:0;
+    d["falling"]=h?h->falling:false;
+    d["flights"]=int(core_.hop_flights().size());
+    d["last_result"]=String(core_.last_hop_result().c_str());
+    return d;
+}
+Dictionary EverwardSim::get_hop_plan(double distance_m) const {
+    const auto p=core_.hop_plan(distance_m);
+    Dictionary d;
+    d["valid"]=p.valid;
+    d["distance_m"]=distance_m;
+    d["gas_kg"]=p.gas_kg;
+    d["total_s"]=p.total_s;
+    d["boost_s"]=p.boost_s;
+    d["peak_m"]=p.peak_m;
+    d["tilt_deg"]=p.tilt_rad*180.0/3.14159265358979323846;
+    d["reserve_j"]=core_.hop_reserve_j(distance_m);
+    return d;
+}
+String EverwardSim::get_hop_blocker(int direction, double distance_m) const { return String(core_.hop_blocker(direction,distance_m).c_str()); }
+String EverwardSim::get_hop_to_blocker(double target_x) const { return String(core_.hop_to_blocker(target_x).c_str()); }
+bool EverwardSim::start_hop(int direction, double distance_m) { return core_.start_hop(direction,distance_m); }
+bool EverwardSim::start_hop_to(double target_x) { return core_.start_hop_to(target_x); }
 
 }  // namespace godot

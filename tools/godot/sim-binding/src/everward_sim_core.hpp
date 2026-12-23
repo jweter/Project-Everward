@@ -171,7 +171,9 @@ public:
                     if (!runtime_.set_opening_ground_velocity(next)) stop_ground_trial();
                 }
                 const auto before_contact=runtime_.snapshot().last_contact_tick;
+                if (hop_) steer_hop();
                 runtime_.advance_wall_ticks(kFixedStepTicks);
+                if (hop_) follow_hop(runtime_.snapshot().last_contact_tick!=before_contact);
                 if (ground_trial_ticks_>0) {
                     ground_trial_ticks_-=kFixedStepTicks;
                     // A targeted pulse (José) brakes once it reaches its stop point.
@@ -206,6 +208,7 @@ public:
     }
     [[nodiscard]] std::int64_t tick() const { return runtime_.tick(); }
     bool set_velocity(double x, double y, double z) {
+        if (hop_) return false;   // the hop guidance owns velocity until touchdown
         if ((preview_crusher_seated_ || !campaign_crusher_lot_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
@@ -609,7 +612,7 @@ public:
     }
 
     bool toggle_arm(int arm) {
-        if (ground_trial_ticks_>0) return false;
+        if (probe_motion_active()) return false;
         if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
@@ -1103,7 +1106,7 @@ public:
         const auto& d = it->second;
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1170,7 +1173,7 @@ public:
         if (inventory_kg(lot) != r.collected_mass_kg) return "The whole intact lot must still be in storage";
         if (campaign_crusher_lot_ == lot || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work first";
-        if (ground_trial_active()) return "Stop the probe first";
+        if (probe_motion_active()) return "Stop the probe first";
         const auto& s = runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational ||
             s.power_allocated_sensors_w < 50 || s.is_overheated) return "CPU and optics power required";
@@ -1193,7 +1196,7 @@ public:
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (fitted_drill_bit().empty()) return "Grind a drill bit from a hard lot first";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1286,7 +1289,7 @@ public:
                                                const std::string& site = "cache site") const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -2053,6 +2056,14 @@ private:
     std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
     std::vector<BulkDegasBatch> bulk_batches_;
     std::string last_bulk_degas_result_;
+    // Flight Recovery Mk I slice 5B: one guided hop at a time on the drive axis.
+    struct HopJob {
+        HopProfile profile; int direction{}; Vector3d start{}; std::int64_t start_tick{};
+        double t{}; bool falling{}; double fall_vz{}; std::string abort_body;
+    };
+    std::optional<HopJob> hop_;                         // session-only, like a ground trial
+    std::vector<HopFlight> hops_;
+    std::string last_hop_result_;
     struct OutcropCut {
         OutcropJobKind kind{OutcropJobKind::Cut};
         std::string outcrop;      // outcrop id, or the lot for a Bit job
@@ -2496,7 +2507,7 @@ private:
             const bool powered = s.computation_operational && s.power_allocated_computation_w >= 25 &&
                 s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated && !s.is_energy_depleted;
             const bool intact = r != specimen_receipts_.end() && inventory_kg(c.outcrop) == r->second.collected_mass_kg;
-            const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !ground_trial_active();
+            const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !probe_motion_active();
             if (!powered || !intact || !exclusive) {
                 last_outcrop_result_ = std::string("Bit grinding interrupted: ") +
                     (!powered ? "CPU or optics power was lost" : !intact ? "the lot changed" : "fixture work or movement started") +
@@ -2528,7 +2539,7 @@ private:
             std::abs(a.angles.elbow_degrees - c.angles.elbow_degrees) <= 1e-6 &&
             std::abs(a.angles.wrist_degrees - c.angles.wrist_degrees) <= 1e-6 &&
             gap && *gap <= MiningSystem::kGeneration1ToolWorkingReachM && *gap >= -0.02;
-        const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !ground_trial_active() &&
+        const bool exclusive = !phase_cycle_ && !tray_job_ && campaign_crusher_lot_.empty() && !probe_motion_active() &&
             !holding_specimen() && released_specimen_.empty() && acquisition_target_.empty();
         const bool powered = s.computation_operational && s.power_allocated_computation_w >= 25 &&
             s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
@@ -2823,10 +2834,12 @@ public:
     [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
     [[nodiscard]] double drive_force() const {return runtime_.snapshot().awakening_drive_force_n;}
     [[nodiscard]] bool ground_trial_active() const {return ground_trial_ticks_>0;}
+    [[nodiscard]] bool in_flight() const {return hop_.has_value();}
+    [[nodiscard]] bool probe_motion_active() const {return ground_trial_active() || in_flight();}
     [[nodiscard]] std::string ground_trial_blocker() const {
         const auto& s=runtime_.snapshot();
         if (!awakening_energy_active() || drive_force()<125 || research_bench_ || specimen_research_preview_) return "Earn and install ground drive";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for(auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if(rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
@@ -2857,13 +2870,14 @@ public:
     }
     [[nodiscard]] bool ground_trial_targeted() const {return ground_trial_active() && ground_trial_target_x_.has_value();}
     bool stop_ground_trial() {
+        if (hop_) return false;
         if (ground_trial_ticks_<=0 && !awakening_energy_active()) return false;
         ground_trial_ticks_=0;
         ground_trial_target_x_.reset();
         return runtime_.set_opening_ground_velocity(0);
     }
     [[nodiscard]] std::string drive_blocker(const std::string& lot,bool install) const {
-        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || ground_trial_active()) return "Fixture unavailable";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || probe_motion_active()) return "Fixture unavailable";
         const auto it=specimen_receipts_.find(lot);
         if (it==specimen_receipts_.end()) return "Physical specimen required";
         const auto& r=it->second;
@@ -2902,6 +2916,7 @@ public:
     [[nodiscard]] std::string bulk_degas_blocker(const std::string& outcrop) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (bulk_degas_) return "The fixture is already baking rock";
+        if (hop_) return "Probe is in flight";
         const auto d=deposits_.find(outcrop);
         if (d==deposits_.end() || d->second.deposit.material_id!="outcrop:"+outcrop) return "Not a registered outcrop";
         const auto f=outcrop_measured_gas_fraction(outcrop);
@@ -2915,7 +2930,7 @@ public:
                 bulk_degas_batch_kg,inventory_kg(bulk_key(outcrop)));
             return b;
         }
-        if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() || ground_trial_active() || outcrop_cut_)
+        if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() || probe_motion_active() || outcrop_cut_)
             return "Fixture unavailable: finish or release the current work";
         const auto& s=runtime_.snapshot();
         if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
@@ -2954,10 +2969,112 @@ public:
     [[nodiscard]] const std::optional<BulkDegasJob>& bulk_degas_job() const { return bulk_degas_; }
     [[nodiscard]] const std::vector<BulkDegasBatch>& bulk_degas_batches() const { return bulk_batches_; }
     [[nodiscard]] const std::string& last_bulk_degas_result() const { return last_bulk_degas_result_; }
+    // Flight Recovery Mk I slice 5B: a guided hop on the drive axis, flown by
+    // the native core from the installed thruster's measured thrust. The
+    // whole hop's gas and the guidance energy are prepaid; nothing is refunded.
+    [[nodiscard]] std::optional<SpecimenProvenance> installed_thruster() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.thruster_install) return r;
+        return std::nullopt;
+    }
+    [[nodiscard]] HopProfile hop_plan(double distance_m) const {
+        const auto r=installed_thruster();
+        if (!r || !gravity_measured()) return {};
+        const auto q=thrust_result(*r);
+        if (!q) return {};
+        return hop_profile_v1(distance_m,q->thrust_n,q->mass_flow_kg_s,runtime_.snapshot().mass_kg,drop_gravity_estimate_mps2());
+    }
+    [[nodiscard]] double hop_reserve_j(double distance_m) const {
+        const auto p=hop_plan(distance_m);
+        double load=0.0;
+        for (const double w:power_allocations()) load+=w;
+        return hop_guidance_j+load*(p.valid?p.total_s:0.0);
+    }
+    // The first registered body the hull would touch along the planned arc, if any.
+    [[nodiscard]] std::string hop_path_obstacle(int direction, const HopProfile& p) const {
+        const auto& s=runtime_.snapshot();
+        constexpr int samples=96;
+        Vector3d prev=s.position_m;
+        for (int i=1; i<=samples; ++i) {
+            const auto pt=hop_point_v1(p,p.total_s*double(i)/samples);
+            const Vector3d next{s.position_m.x+direction*pt.s,s.position_m.y,s.position_m.z+pt.z};
+            const Vector3d seg{next.x-prev.x,next.y-prev.y,next.z-prev.z};
+            for (const auto& body:runtime_.static_bodies()) {
+                const auto hit=sweep_compound_probe_against_body(prev,next,s.attitude_degrees,s.compound_collision_envelope,body);
+                if (!hit.hit) continue;
+                // Already touching but moving away (resting contact at take-off) is not an obstacle.
+                if (hit.fraction==0.0 && seg.x*hit.normal.x+seg.y*hit.normal.y+seg.z*hit.normal.z>=0.0) continue;
+                return body.body_id;
+            }
+            prev=next;
+        }
+        return {};
+    }
+    [[nodiscard]] std::string hop_blocker(int direction, double distance_m) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (hop_) return "Already in flight";
+        if (!installed_thruster()) return "Install the thruster first";
+        if (!gravity_measured()) return "Measure local gravity first";
+        if (direction!=1 && direction!=-1) return "Choose forward or back";
+        if (!std::isfinite(distance_m) || distance_m<hop_min_m-1e-12 || distance_m>hop_max_m+1e-12) {
+            char b[96]; std::snprintf(b,sizeof(b),"Hop distance must be %.2f to %.2f m",hop_min_m,hop_max_m); return b;
+        }
+        const auto p=hop_plan(distance_m);
+        if (!p.valid) {
+            char b[120]; std::snprintf(b,sizeof(b),"This thruster cannot lift the wreck %.0f cm clear of the rubble",100*hop_clearance_m); return b;
+        }
+        if (inventory_kg(propellant_lot)+1e-12<p.gas_kg) {
+            char b[160]; std::snprintf(b,sizeof(b),"Need %.2f kg of gas for a %.2f m hop; the tank holds %.3f kg",p.gas_kg,distance_m,inventory_kg(propellant_lot));
+            return b;
+        }
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
+        for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
+            if (rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.propulsion_operational || !s.computation_operational || !s.sensors_operational || s.is_overheated ||
+            s.power_allocated_computation_w<25 || s.power_allocated_sensors_w<50) return "Powered CPU and sensors required";
+        if (s.stored_energy_j<hop_reserve_j(distance_m)) {
+            char b[160]; std::snprintf(b,sizeof(b),"Charge to %.1f kJ first: guidance plus CPU and sensor load over the %.1f s hop",hop_reserve_j(distance_m)/1000,p.total_s);
+            return b;
+        }
+        if (const auto hit=hop_path_obstacle(direction,p); !hit.empty()) return "Flight path or landing site blocked by "+hit;
+        return {};
+    }
+    bool start_hop(int direction, double distance_m) {
+        if (!hop_blocker(direction,distance_m).empty()) return false;
+        const auto p=hop_plan(distance_m);
+        auto staged=runtime_;
+        staged.consume_stored_material_kg(propellant_lot,p.gas_kg);
+        staged.consume_stored_energy_j(hop_guidance_j);
+        runtime_=std::move(staged);
+        hop_=HopJob{p,direction,position(),runtime_.tick()};
+        last_hop_result_.clear();
+        return true;
+    }
+    // Same hop aimed at a point on the drive axis.
+    bool start_hop_to(double target_x) {
+        if (!std::isfinite(target_x)) return false;
+        const double offset=target_x-position().x;
+        return start_hop(offset>0?1:-1,std::abs(offset));
+    }
+    [[nodiscard]] std::string hop_to_blocker(double target_x) const {
+        if (!std::isfinite(target_x)) return "Choose a landing point";
+        const double offset=target_x-position().x;
+        return hop_blocker(offset>0?1:-1,std::abs(offset));
+    }
+    [[nodiscard]] const std::optional<HopJob>& hop_job() const { return hop_; }
+    [[nodiscard]] const std::vector<HopFlight>& hop_flights() const { return hops_; }
+    [[nodiscard]] const std::string& last_hop_result() const { return last_hop_result_; }
+#ifdef EVERWARD_SIM_TEST_HOOKS
+    // Native smoke only: fill the tank to exercise a whole hop without the
+    // ~160 bake batches it would take. The shipped binding never defines this.
+    void test_only_add_propellant_kg(double kg) { runtime_.add_stored_material_kg(kg,propellant_lot); }
+#endif
 
     [[nodiscard]] std::string thruster_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
-        if (phase_cycle_ || tray_job_ || ground_trial_active()) return "Fixture unavailable";
+        if (phase_cycle_ || tray_job_ || probe_motion_active()) return "Fixture unavailable";
         const auto it=specimen_receipts_.find(lot);
         if (it==specimen_receipts_.end()) return "Physical specimen required";
         const auto& r=it->second;
@@ -4259,6 +4376,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
+        if (hop_) return {};          // a hop in flight is session-only, like a ground trial
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
         if (!campaign_crusher_lot_.empty()) return {};
@@ -4416,6 +4534,7 @@ private:
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.bulk_degas_batches = bulk_batches_;
+        data.hop_flights = hops_;
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
         save.probes.push_back(data);
         return serialize_save_game(save);
@@ -4427,6 +4546,7 @@ public:
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
         if (ground_trial_ticks_>0) return false;
+        if (hop_) return false;
         if (outcrop_cut_) return false;
         if (bulk_degas_) return false;
         if (!campaign_crusher_lot_.empty()) return false;
@@ -4528,6 +4648,9 @@ private:
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
             last_bulk_degas_result_.clear();
+            hops_ = data.hop_flights;
+            hop_.reset();
+            last_hop_result_.clear();
             bots_.clear();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
             pending_bot_.reset();
@@ -5012,6 +5135,66 @@ private:
             bulk_degas_batch_kg,1000*gas,1000*inventory_kg(propellant_lot));
         last_bulk_degas_result_=b;
         bulk_degas_.reset();
+    }
+    // Before each fixed step: the velocity that lands the probe exactly on the
+    // planned arc (position integration is explicit Euler, so a secant is exact).
+    void steer_hop() {
+        auto& h=*hop_;
+        const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        const Vector3d at=position();
+        Vector3d v{};
+        if (!h.falling) {
+            const double t1=std::min(h.t+dt,h.profile.total_s);
+            const auto pt=hop_point_v1(h.profile,t1);
+            v={(h.start.x+h.direction*pt.s-at.x)/dt,(h.start.y-at.y)/dt,(h.start.z+pt.z-at.z)/dt};
+        } else {
+            const double vz=h.fall_vz-h.profile.gravity_mps2*dt;
+            v={0.0,0.0,at.z+vz*dt<=h.start.z?(h.start.z-at.z)/dt:vz};
+        }
+        // Guidance lost power mid-arc (e.g. overheating): the hop aborts and falls.
+        if (!runtime_.set_opening_hop_velocity(v) && !h.falling) {
+            h.falling=true; h.abort_body="a guidance fault"; h.fall_vz=std::min(0.0,velocity().z);
+            runtime_.set_opening_hop_velocity({0,0,0});
+        }
+    }
+    // After each fixed step: contact cuts the hop short (it falls straight
+    // down); otherwise it ends on the planned landing point at rest.
+    void follow_hop(bool contacted) {
+        auto& h=*hop_;
+        const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        h.t+=dt;
+        const auto finish=[&](bool aborted,double landing_speed,const std::string& text){
+            runtime_.set_opening_hop_velocity({0,0,0});
+            hops_.push_back({h.start_tick,runtime_.tick(),h.direction,h.start.x,h.profile.distance_m,h.profile.gas_kg,aborted,landing_speed});
+            last_hop_result_=text;
+            hop_.reset();
+        };
+        if (contacted) {
+            if (h.falling) {
+                char b[200]; std::snprintf(b,sizeof(b),"Hop aborted: struck %s, then came to rest on %s %.2f m above the floor.",
+                    h.abort_body.c_str(),runtime_.snapshot().last_contact_body_id.c_str(),position().z-h.start.z);
+                return finish(true,std::abs(velocity().z),b);
+            }
+            h.falling=true;
+            h.abort_body=runtime_.snapshot().last_contact_body_id;
+            h.fall_vz=std::min(0.0,velocity().z);
+            return;
+        }
+        if (h.falling) {
+            if (position().z<=h.start.z+1e-12) {
+                const double speed=std::abs(velocity().z);
+                char b[200]; std::snprintf(b,sizeof(b),"Hop aborted: struck %s and fell to the floor at %.2f m/s, %.2f m from the start. The gas was spent.",
+                    h.abort_body.c_str(),speed,std::abs(position().x-h.start.x));
+                return finish(true,speed,b);
+            }
+            h.fall_vz=velocity().z;
+            return;
+        }
+        if (h.t+1e-9>=h.profile.total_s) {
+            char b[200]; std::snprintf(b,sizeof(b),"Hop complete: %.2f m %s in %.1f s, peak %.2f m, %.2f kg of gas used (tank now %.3f kg).",
+                h.profile.distance_m,h.direction>0?"forward":"back",h.profile.total_s,h.profile.peak_m,h.profile.gas_kg,inventory_kg(propellant_lot));
+            return finish(false,0.0,b);
+        }
     }
     void advance_tray_job(double seconds) {
         if (!tray_job_) return;

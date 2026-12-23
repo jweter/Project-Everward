@@ -1,3 +1,4 @@
+#define EVERWARD_SIM_TEST_HOOKS
 #include "../src/everward_sim_core.hpp"
 #include <cassert>
 #include <cstdio>
@@ -681,6 +682,71 @@ int main() {
                         assert(!grav.load_json(serialize_save_game(twice)) && grav.save_json()==installed);
                         std::printf("THRUSTER_NATIVE_PASS thrust_n=%.0f ve=%.0f installed; hop needs %.2f kg, tank %.1f g\n",
                             f2.thrust_n,f2.exhaust_speed_mps,f2.reference_hop_kg,1000*f2.propellant_kg);
+                        // Slice 5B: the guided hop. Real gas cannot fund it in this save, so the honest
+                        // refusal comes first; then a test-only tank fill flies the native path.
+                        {
+                            auto& hop=grav;
+                            const auto plan=hop.hop_plan(1.0);
+                            assert(!plan.valid || hop.hop_blocker(1,1.0).starts_with("Need "));
+                            assert(hop.hop_blocker(0,1.0)=="Choose forward or back" && hop.hop_blocker(1,5.0).starts_with("Hop distance must be"));
+                            assert(!hop.start_hop(1,1.0) && hop.save_json()==installed);
+                            // Injecting a hop record into the save is refused: no gas was captured for it.
+                            auto inj=deserialize_save_game(installed);
+                            const auto q=thrust_test_result_v1("lot-second",inj.probes[0].probe.mass_kg,drop_gravity_estimate_mps2());
+                            if (plan.valid) {
+                                inj.probes[0].hop_flights.push_back({1,1+std::int64_t(plan.total_s*1e6)+1,1,0.0,1.0,plan.gas_kg,false,0.0});
+                                assert(!hop.load_json(serialize_save_game(inj)) && hop.save_json()==installed);
+                            }
+                            if (!plan.valid) {
+                                assert(hop.hop_blocker(1,0.10).starts_with("This thruster cannot lift"));
+                                std::printf("HOP_NATIVE_PASS thrust_n=%.0f cannot clear 10 cm; hop refused\n",f2.thrust_n);
+                            } else {
+                                hop.release_campaign_crusher();
+                                for (int arm:{0,1}) if (hop.arm_info(arm).deployment_fraction!=0) {
+                                    if (hop.arm_info(arm).tool_attached) assert(hop.detach_tool(arm));
+                                    assert(hop.toggle_arm(arm));
+                                }
+                                hop.test_only_add_propellant_kg(plan.gas_kg);
+                                assert(hop.hop_blocker(1,1.0)=="Stow both arms");
+                                for (int i=0;i<4000 && hop.hop_blocker(1,1.0)=="Stow both arms";++i) assert(hop.advance_ticks(100000));
+                                assert(hop.flight_readiness().blocker==FlightBlocker::Ready);
+                                const auto why=hop.hop_blocker(1,1.0);
+                                if (!why.empty()) std::fprintf(stderr,"hop blocker: %s\n",why.c_str());
+                                // Either a nearby registered body blocks the arc (honest refusal) or the path is clear.
+                                int dir=1;
+                                if (!why.empty()) { assert(why.starts_with("Flight path or landing site blocked by ")); dir=-1; }
+                                const auto why2=hop.hop_blocker(dir,1.0);
+                                if (!why2.empty()) std::fprintf(stderr,"hop blocker back: %s\n",why2.c_str());
+                                assert(why2.empty());
+                                const auto p0=hop.position();
+                                const double gas0=hop.inventory_kg(propellant_lot), e0=hop.stored_energy_j();
+                                assert(hop.start_hop(dir,1.0) && hop.hop_job());
+                                // Prepaid: gas and the 300 J guidance budget leave before take-off.
+                                assert(std::abs(hop.inventory_kg(propellant_lot)-(gas0-plan.gas_kg))<1e-12 && hop.stored_energy_j()<=e0-hop_guidance_j+1e-9);
+                                assert(hop.hop_blocker(dir,1.0)=="Already in flight" && !hop.start_hop(dir,1.0));
+                                assert(!hop.set_velocity(0,0,0) && hop.save_json().empty() && !hop.toggle_arm(1) && !hop.load_json(installed));
+                                double top=0.0;
+                                for (int i=0;i<4000 && hop.hop_job();++i) { assert(hop.advance_ticks(10000)); top=std::max(top,hop.position().z-p0.z); }
+                                assert(!hop.hop_job() && hop.hop_flights().size()==1);
+                                const auto& rec=hop.hop_flights().back();
+                                if (rec.aborted) std::fprintf(stderr,"%s\n",hop.last_hop_result().c_str());
+                                assert(!rec.aborted && hop.last_hop_result().starts_with("Hop complete"));
+                                const auto p1=hop.position();
+                                assert(std::abs(p1.x-(p0.x+dir*1.0))<1e-6 && std::abs(p1.z-p0.z)<1e-9 && std::abs(p1.y-p0.y)<1e-9);
+                                assert(top>=hop_clearance_m-1e-3 && rec.gas_kg==plan.gas_kg);
+                                const auto v=hop.velocity(); assert(v.x==0 && v.y==0 && v.z==0);
+                                // The landed save carries the hop; it is refused on load only because the
+                                // test-only fill is not backed by captured gas (the cap check counts hops).
+                                const auto landed=hop.save_json();
+                                assert(!landed.empty() && landed.find("hop_flights_v1")!=std::string::npos);
+                                bool refused=false;
+                                try { (void)deserialize_save_game(landed); } catch (const std::exception& e) { refused=std::string(e.what())=="hops burned more gas than was captured"; }
+                                assert(refused && !hop.load_json(landed));
+                                assert(landed.find("\"gas_kg\"")!=std::string::npos && landed.find("\"landing_speed_mps\"")!=std::string::npos);
+                                std::printf("HOP_NATIVE_PASS thrust_n=%.0f dir=%d d=1.00 m gas=%.2f kg total=%.2f s peak=%.3f m landed dx=%.6f dz=%.1e\n",
+                                    f2.thrust_n,dir,plan.gas_kg,plan.total_s,top,p1.x-p0.x,p1.z-p0.z);
+                            }
+                        }
                     }
                 }
             }

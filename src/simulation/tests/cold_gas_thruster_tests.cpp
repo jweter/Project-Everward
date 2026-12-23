@@ -28,7 +28,7 @@ int main() {
     assert(std::abs(hop_range_m_v1(need,2500.0,700.0,0.12)-1.0)<1e-6);
     assert(hop_range_m_v1(0.0,2500.0,700.0,0.12)==0.0);
     assert(hop_range_m_v1(std::numeric_limits<double>::quiet_NaN(),2500.0,700.0,0.12)==0.0);
-    // Readiness walks the real chain and never says "fly".
+    // Readiness walks the real chain; Ready only once the shortest guided hop is affordable.
     const ThrustQualification strong{450,0.64,700,true},weak{280,0.4,700,false};
     assert(flight_readiness_v1(false,1.0,2500,true,strong,true).blocker==FlightBlocker::MeasureGravity);
     assert(flight_readiness_v1(true,0.0,2500,false,std::nullopt,false).blocker==FlightBlocker::BuildThruster);
@@ -37,12 +37,12 @@ int main() {
     assert(flight_readiness_v1(true,0.02,2500,true,weak,false).blocker==FlightBlocker::ThrustBelowWeight);
     assert(flight_readiness_v1(true,0.02,2500,true,strong,false).blocker==FlightBlocker::InstallThruster);
     const auto low=flight_readiness_v1(true,0.02,2500,true,strong,true);
-    assert(low.blocker==FlightBlocker::NotEnoughPropellant && low.range_m>0 && low.range_m<0.01 && low.reference_hop_kg>2.4);
+    assert(low.blocker==FlightBlocker::NotEnoughPropellant && low.range_m==0.0 && low.reference_hop_kg>2.4 && low.min_hop_kg>low.propellant_kg);
     assert(std::abs(low.hover_s-0.02/0.64)<1e-12);
-    assert(flight_readiness_v1(true,3.0,2500,true,strong,true).blocker==FlightBlocker::HopControlNotBuilt);
+    assert(flight_readiness_v1(true,3.0,2500,true,strong,true).blocker==FlightBlocker::Ready);
     std::set<std::string> ids;
     for (auto b:{FlightBlocker::MeasureGravity,FlightBlocker::CapturePropellant,FlightBlocker::BuildThruster,FlightBlocker::TestThruster,
-                 FlightBlocker::ThrustBelowWeight,FlightBlocker::InstallThruster,FlightBlocker::NotEnoughPropellant,FlightBlocker::HopControlNotBuilt})
+                 FlightBlocker::ThrustBelowWeight,FlightBlocker::InstallThruster,FlightBlocker::NotEnoughPropellant,FlightBlocker::Ready})
         ids.insert(flight_blocker_id(b));
     assert(ids.size()==8 && !ids.contains("unknown"));
     assert(thruster_reserved(campaign_thruster_lot("lot-1")) && thruster_reserved(campaign_thruster_scrap_lot("lot-1")) && !thruster_reserved("campaign-electrical:lot-1"));
