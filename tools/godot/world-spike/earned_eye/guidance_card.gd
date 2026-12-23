@@ -39,7 +39,8 @@ func present() -> void:
 	var lines := Array(shown.split("\n"))
 	# The action leads; purpose and goal follow as supporting text.
 	var rank := func(line: String) -> int:
-		return 0 if line.begins_with("NEXT") else 1 if line.begins_with("BLOCKED") else 2
+		var key := line.strip_edges()
+		return 0 if key.begins_with("NEXT") else 1 if key.begins_with("BLOCKED") else 2
 	for wanted in 3:
 		for line: String in lines:
 			if rank.call(line) != wanted:
