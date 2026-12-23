@@ -347,6 +347,11 @@ func bake_checks(eye: Node) -> void:
 	check(panel.bake_status.text.contains("Baked so far: 1 batch,") and not panel.bake_stop_button.visible, "bake status counts the batch: " + panel.bake_status.text)
 	var baked: String = eye.capture_opening_checkpoint()
 	check(not baked.is_empty() and eye.restore_opening_checkpoint(baked) and int(sim.get_bulk_degas(id)["batches"]) == 1, "the baked batch persists")
+	# Slice 5B: the hop is native and refuses honestly before a thruster is installed.
+	var fr: Dictionary = sim.get_flight_readiness()
+	check(not bool(fr["can_fly"]) and int(fr["hops_flown"]) == 0 and is_equal_approx(float(fr["min_hop_m"]), 0.10) and is_equal_approx(float(fr["max_hop_m"]), 3.0), "flight readiness reports hop limits and no flights: " + String(fr["blocker"]))
+	check(sim.get_hop_blocker(1, 1.0) == "Install the thruster first" and sim.get_hop_to_blocker(float(sim.get_position()[0]) + 1.0) == "Install the thruster first", "hop refused without a thruster: " + sim.get_hop_blocker(1, 1.0))
+	check(not sim.start_hop(1, 1.0) and not sim.start_hop_to(float(sim.get_position()[0]) - 1.0) and not bool(sim.get_hop()["in_flight"]) and int(sim.get_hop()["flights"]) == 0, "a refused hop never takes off")
 	check(eye.restore_opening_checkpoint(before) and int(sim.get_bulk_degas(id)["batches"]) == 0, "restore the campaign before baking")
 	eye.route_optical_power(true)
 	panel.refresh()

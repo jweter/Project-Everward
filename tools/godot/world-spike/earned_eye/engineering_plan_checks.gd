@@ -132,7 +132,7 @@ static func verify() -> Array[Dictionary]:
 	var driven := stocked.duplicate(true)
 	driven["survival_energy"]["drive_force_n"] = 182.0
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
-	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 9 and prop["steps"][-1]["title"] == "Hop flight" and prop["steps"][-1]["state"] == Plan.FUTURE and prop["steps"][-3]["title"] == "Mount the thruster on the wreck" and prop["steps"][-5]["title"] == "Machine a cold-gas nozzle and valve" and prop["steps"][-8]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-7]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-6]["title"] == "Capture the gas as propellant"})
+	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 9 and prop["steps"][-1]["title"] == "Hop flight" and prop["steps"][-1]["state"] == Plan.TODO and prop["steps"][-3]["title"] == "Mount the thruster on the wreck" and prop["steps"][-5]["title"] == "Machine a cold-gas nozzle and valve" and prop["steps"][-8]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-7]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-6]["title"] == "Capture the gas as propellant"})
 	var dropped := driven.duplicate(true)
 	var drop_specimen := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
 	dropped["campaign_research"] = [drop_specimen]
@@ -157,7 +157,16 @@ static func verify() -> Array[Dictionary]:
 	thr["campaign_research"][0]["questions"] = [GoalChecks.question("drop_test","investigated"),GoalChecks.question("form_thruster","investigated"),GoalChecks.question("test_thruster","investigated")]
 	thr["flight_readiness"] = {"thruster_installed":true,"reference_hop_m":1.0,"reference_hop_kg":2.6,"propellant_kg":0.0036,"can_fly":false}
 	var hop := Plan.for_item(item(Planner.recommend(thr), "propulsion"), thr)
-	results.append({"name":"installed thruster: route steps done, hop stays future and states the propellant gap","ok":hop["steps"][-5]["state"] == Plan.DONE and hop["steps"][-4]["state"] == Plan.DONE and hop["steps"][-3]["state"] == Plan.DONE and hop["steps"][-1]["state"] == Plan.FUTURE and String(hop["steps"][-1]["note"]).contains("2.60 kg") and String(hop["steps"][-1]["note"]).contains("3.6 g")})
+	results.append({"name":"installed thruster: route steps done, hop waits on gas and states the propellant gap","ok":hop["steps"][-5]["state"] == Plan.DONE and hop["steps"][-4]["state"] == Plan.DONE and hop["steps"][-3]["state"] == Plan.DONE and hop["steps"][-1]["state"] == Plan.TODO and String(hop["steps"][-1]["note"]).contains("2.60 kg") and String(hop["steps"][-1]["note"]).contains("3.6 g")})
+	# Slice 5B: the hop leads only when native readiness says it can fly, and is done once flown.
+	var ready := thr.duplicate(true)
+	ready["flight_readiness"] = {"thruster_installed":true,"reference_hop_m":1.0,"reference_hop_kg":3.97,"min_hop_m":0.10,"min_hop_kg":1.2,"propellant_kg":4.0,"range_m":1.01,"can_fly":true,"hops_flown":0}
+	var lead_hop := Plan.hop_step(ready, true)
+	results.append({"name":"a fundable hop is next in Power","ok":lead_hop["state"] == Plan.NEXT and lead_hop.get("module") == "Power" and Plan.hop_step(ready, false)["state"] == Plan.TODO})
+	ready["flight_readiness"]["hops_flown"] = 1
+	ready["flight_readiness"]["last_hop_result"] = "Hop complete: 1.00 m forward"
+	var flown := Plan.hop_step(ready, true)
+	results.append({"name":"a flown hop is done and quotes the native result","ok":flown["state"] == Plan.DONE and String(flown["note"]).contains("Hop complete")})
 	# Slice 5A: bake drilled outcrop rock for propellant.
 	results.append({"name":"the propulsion plan lists baking drilled rock right before the hop","ok":hop["steps"][-2]["title"] == "Bake drilled rock for propellant" and hop["steps"][-2]["state"] == Plan.TODO})
 	var bake := thr.duplicate(true)
@@ -173,7 +182,7 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"an unmeasured outcrop leaves baking to do","ok":Plan.bake_step({"bulk_degas":{"measured":false}}, true)["state"] == Plan.TODO})
 	bake["bulk_degas"] = {"measured":true,"worthwhile":true,"blocker":"","baking":false,"batches":2,"progress":0.0,"gas_made_kg":0.026}
 	var bdone := Plan.for_item(item(Planner.recommend(bake), "propulsion"), bake)
-	results.append({"name":"banked batches mark baking done and state the gas made","ok":bdone["steps"][-2]["state"] == Plan.DONE and String(bdone["steps"][-2]["note"]).contains("26.0 g") and bdone["steps"][-1]["state"] == Plan.FUTURE})
+	results.append({"name":"banked batches mark baking done and state the gas made","ok":bdone["steps"][-2]["state"] == Plan.DONE and String(bdone["steps"][-2]["note"]).contains("26.0 g") and bdone["steps"][-1]["state"] == Plan.TODO})
 	# Optics: blind but powered -> step 1 done, step 2 next; online -> camera upgrade only future.
 	var optics := Plan.for_item(item(Planner.recommend(opening), "optics"), opening)
 	results.append({"name":"powered blind probe: optical power test is next, the lens waits for a view","ok":states(optics) == [Plan.DONE, Plan.NEXT, Plan.TODO, Plan.TODO]})

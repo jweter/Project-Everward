@@ -6,9 +6,10 @@
 // (slice 4B recipe), fired once on the fixture with a short pulse of captured
 // propellant (slice 4 qualification) and installed on the wreck. Thrust and
 // exhaust speed are measured from that pulse, never assumed by the caller.
-// Installation does NOT unlock flight: hop guidance and landing control are
-// the next slice. flight_readiness_v1 states exactly what still blocks a hop.
+// Slice 5B flies the hop (hop_flight.hpp); flight_readiness_v1 states exactly
+// what still blocks one.
 #include "everward/simulation/electrical_component.hpp"
+#include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/local_gravity.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thrust_qualification.hpp"
@@ -72,7 +73,7 @@ inline double hop_range_m_v1(double propellant_kg, double mass_kg, double ve, do
 
 enum class FlightBlocker {
     MeasureGravity, CapturePropellant, BuildThruster, TestThruster,
-    ThrustBelowWeight, InstallThruster, NotEnoughPropellant, HopControlNotBuilt
+    ThrustBelowWeight, InstallThruster, NotEnoughPropellant, Ready
 };
 struct FlightReadiness {
     bool gravity_measured{};
@@ -82,12 +83,14 @@ struct FlightReadiness {
     double mass_kg{}, weight_n{};
     double propellant_kg{};
     double hover_s{};                  // propellant / mass flow at full valve
-    double range_m{};                  // ballistic hop range the tank supports
-    double reference_hop_kg{};         // propellant for hop_reference_m
+    double range_m{};                  // guided hop range the tank supports (slice 5B)
+    double reference_hop_kg{};         // guided-hop propellant for hop_reference_m (0: cannot hop)
+    double min_hop_kg{};               // guided-hop propellant for hop_min_m (0: cannot hop)
     FlightBlocker blocker{FlightBlocker::MeasureGravity};
 };
 // Pure function of authoritative state; the caller passes receipts it holds.
-// Never reports a hop as possible: slice 5 owns flight control.
+// Ready means the shortest guided hop is affordable; the core still checks
+// the path, power and active work before take-off.
 inline FlightReadiness flight_readiness_v1(bool gravity_measured, double propellant_kg, double mass_kg,
     bool built, const std::optional<ThrustQualification>& tested, bool installed) {
     FlightReadiness r;
@@ -105,8 +108,10 @@ inline FlightReadiness flight_readiness_v1(bool gravity_measured, double propell
         r.mass_flow_kg_s=tested->mass_flow_kg_s;
         r.hover_s=r.propellant_kg/tested->mass_flow_kg_s;
         if (gravity_measured) {
-            r.range_m=hop_range_m_v1(r.propellant_kg,mass_kg,r.exhaust_speed_mps,r.gravity_mps2);
-            r.reference_hop_kg=hop_propellant_kg_v1(hop_reference_m,mass_kg,r.exhaust_speed_mps,r.gravity_mps2);
+            const double t=tested->thrust_n, flow=tested->mass_flow_kg_s, g=r.gravity_mps2;
+            r.range_m=std::min(hop_max_m,hop_guided_range_m_v1(r.propellant_kg,t,flow,mass_kg,g));
+            r.reference_hop_kg=hop_profile_v1(hop_reference_m,t,flow,mass_kg,g).gas_kg;
+            r.min_hop_kg=hop_profile_v1(hop_min_m,t,flow,mass_kg,g).gas_kg;
         }
     }
     if (!gravity_measured) r.blocker=FlightBlocker::MeasureGravity;
@@ -114,8 +119,8 @@ inline FlightReadiness flight_readiness_v1(bool gravity_measured, double propell
     else if (!tested) r.blocker=r.propellant_kg<thrust_test_gas_kg?FlightBlocker::CapturePropellant:FlightBlocker::TestThruster;
     else if (!tested->exceeds_hover) r.blocker=FlightBlocker::ThrustBelowWeight;
     else if (!installed) r.blocker=FlightBlocker::InstallThruster;
-    else if (r.propellant_kg<r.reference_hop_kg) r.blocker=FlightBlocker::NotEnoughPropellant;
-    else r.blocker=FlightBlocker::HopControlNotBuilt;
+    else if (!(r.min_hop_kg>0) || r.propellant_kg+1e-12<r.min_hop_kg) r.blocker=FlightBlocker::NotEnoughPropellant;
+    else r.blocker=FlightBlocker::Ready;
     return r;
 }
 inline const char* flight_blocker_id(FlightBlocker b) {
@@ -127,7 +132,7 @@ inline const char* flight_blocker_id(FlightBlocker b) {
         case FlightBlocker::ThrustBelowWeight: return "thrust_below_weight";
         case FlightBlocker::InstallThruster: return "install_thruster";
         case FlightBlocker::NotEnoughPropellant: return "not_enough_propellant";
-        case FlightBlocker::HopControlNotBuilt: return "hop_control_not_built";
+        case FlightBlocker::Ready: return "ready";
     }
     return "unknown";
 }

@@ -30,6 +30,12 @@ var stow_button: Button
 var forward_button: Button
 var reverse_button: Button
 var brake_button: Button
+# Flight Recovery Mk I slice 5B: guided cold-gas hop controls.
+var hop_row: VBoxContainer
+var hop_distance: SpinBox
+var hop_forward_button: Button
+var hop_back_button: Button
+var hop_status: Label
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe", "Hardware"]
 var process_view: VBoxContainer
 var host: Node
@@ -303,13 +309,38 @@ func mount(eye: Node) -> void:
 			host.sim.stop_ground_trial()
 			refresh())
 		mobility_buttons.hide()
+		hop_row=VBoxContainer.new()
+		content.add_child(hop_row)
+		var hop_buttons:=HBoxContainer.new()
+		hop_row.add_child(hop_buttons)
+		var hop_label:=Label.new()
+		hop_label.text="Hop (m)"
+		hop_distance=SpinBox.new()
+		hop_distance.min_value=0.10
+		hop_distance.max_value=3.00
+		hop_distance.step=0.05
+		hop_distance.value=1.00
+		hop_distance.value_changed.connect(func(_v): refresh_hop_controls())
+		hop_forward_button=Button.new()
+		hop_forward_button.text="Hop +X"
+		hop_back_button=Button.new()
+		hop_back_button.text="Hop -X"
+		for b in [hop_label,hop_distance,hop_forward_button,hop_back_button]:
+			hop_buttons.add_child(b)
+		hop_forward_button.pressed.connect(request_hop.bind(1))
+		hop_back_button.pressed.connect(request_hop.bind(-1))
+		hop_status=Label.new()
+		hop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		hop_row.add_child(hop_status)
+		hop_row.hide()
 		if host.interface_cues != null:
 			host.interface_cues.add_controls(header, content)
 			header.move_child(close, -1)
 			# Controls first: they were below the fold under the report.
 			content.move_child(survival_buttons, 0)
 			content.move_child(mobility_buttons, 1)
-			content.move_child(host.interface_cues.levels, 2)
+			content.move_child(hop_row, 2)
+			content.move_child(host.interface_cues.levels, 3)
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
@@ -729,7 +760,50 @@ func request_trial(direction: int) -> void:
 		host._refresh()
 		refresh()
 
+func request_hop(direction: int) -> void:
+	if host.sim==null or active_module!="Power" or hop_distance==null:
+		return
+	if recovery!=null:
+		recovery.jose_cancel("You took the wheel back.")
+	var d: float=hop_distance.value
+	var why: String=host.sim.get_hop_blocker(direction,d)
+	host.last_command=("Hop accepted: %.2f m %s." % [d,"forward" if direction>0 else "back"]) if host.sim.start_hop(direction,d) else "Hop refused: %s" % why
+	host._refresh()
+	refresh()
+
+# Gas needed against the tank, the native blocker, and flight progress. The
+# native core decides everything; this only reports it.
+func hop_status_text(f: Dictionary, h: Dictionary, plan: Dictionary, why_fwd: String, why_back: String) -> String:
+	if h.get("in_flight",false):
+		return "In flight: %.0f%% of %.1f s%s" % [100.0*float(h.get("progress",0.0)),float(h.get("total_s",0.0))," (falling after contact)" if h.get("falling",false) else ""]
+	var lines: Array[String]=[]
+	if plan.get("valid",false):
+		lines.append("%.2f m hop: %.2f kg gas, %.1f s, peak %.2f m. Tank %.3f kg." % [float(plan["distance_m"]),float(plan["gas_kg"]),float(plan["total_s"]),float(plan["peak_m"]),float(f.get("propellant_kg",0.0))])
+	if why_fwd.is_empty() or why_back.is_empty():
+		lines.append("Ready: %s." % ("both directions" if why_fwd.is_empty() and why_back.is_empty() else ("forward only (back: %s)" % why_back if why_fwd.is_empty() else "back only (forward: %s)" % why_fwd)))
+	else:
+		lines.append(why_fwd if why_fwd==why_back else "Forward: %s. Back: %s." % [why_fwd,why_back])
+	var last: String=h.get("last_result","")
+	if not last.is_empty():
+		lines.append(last)
+	return "\n".join(lines)
+
+func refresh_hop_controls() -> void:
+	if hop_row==null or host.sim==null or not host.sim.has_method("get_hop"):
+		return
+	var f: Dictionary=host.sim.get_flight_readiness()
+	hop_row.visible=active_module=="Power" and f.get("thruster_installed",false)
+	if not hop_row.visible:
+		return
+	var d: float=hop_distance.value
+	var why_fwd: String=host.sim.get_hop_blocker(1,d)
+	var why_back: String=host.sim.get_hop_blocker(-1,d)
+	hop_forward_button.disabled=not why_fwd.is_empty()
+	hop_back_button.disabled=not why_back.is_empty()
+	hop_status.text=hop_status_text(f,host.sim.get_hop(),host.sim.get_hop_plan(d),why_fwd,why_back)
+
 func refresh_survival_buttons() -> void:
+	refresh_hop_controls()
 	if survival_buttons == null:
 		return
 	var p: Dictionary = latest_snapshot.get("survival_energy",{})

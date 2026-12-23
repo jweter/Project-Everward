@@ -180,6 +180,19 @@ public:
         probe_.velocity_mps={speed,0,0};
         return true;
     }
+    // Flight Recovery Mk I slice 5B: the guided cold-gas hop steers the wreck along
+    // its planned arc. Only the opening fragment, powered and below 2 m/s; zero is
+    // always accepted so the guidance can stop the probe at touchdown.
+    bool set_opening_hop_velocity(Vector3d v) {
+        if (!probe_.awakening_fragment_v1 || planetary_body_ ||
+            !std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+            v.x*v.x+v.y*v.y+v.z*v.z>4.0) return false;
+        const bool stop=v.x==0 && v.y==0 && v.z==0;
+        if (!stop && (!probe_.propulsion_operational || !probe_.computation_operational ||
+            !probe_.sensors_operational || probe_.is_overheated)) return false;
+        probe_.velocity_mps=v;
+        return true;
+    }
     bool install_awakening_collector(double peak_w) {
         // Up to kAwakeningCollectorMounts collectors share the opening bus; the
         // caller (receipt ledger) enforces the mount count, this the total rating.

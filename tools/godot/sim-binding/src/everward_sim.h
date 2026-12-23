@@ -60,6 +60,12 @@ public:
     String get_bulk_degas_blocker(const String& outcrop) const;
     bool start_bulk_degas(const String& outcrop);
     bool stop_bulk_degas();
+    Dictionary get_hop() const;
+    Dictionary get_hop_plan(double distance_m) const;
+    String get_hop_blocker(int direction, double distance_m) const;
+    String get_hop_to_blocker(double target_x) const;
+    bool start_hop(int direction, double distance_m);
+    bool start_hop_to(double target_x);
     Dictionary get_colour_filters() const;
     Dictionary poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain);
     bool start_ground_trial(int direction);

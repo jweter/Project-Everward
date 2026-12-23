@@ -191,7 +191,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		for qid in ["form_thruster","test_thruster","install_thruster"]:
 			steps.append(thruster_step(s, qid, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
-		steps.append(hop_step(s))
+		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -291,13 +291,23 @@ static func bake_step(s: Dictionary, may_lead: bool) -> Dictionary:
 		return step(title, "Recovery", NEXT, purpose, {"module":"Recovery"})
 	return step(title, "Recovery", BLOCKED, "Blocked: " + refusal + "\n" + purpose, {"module":"Recovery"})
 
-## Hop guidance and landing are slice 5; show the measured gap instead.
-static func hop_step(s: Dictionary) -> Dictionary:
-	var note := "Next in Flight Recovery Mk I: hop guidance, landing and enough propellant. Not built yet."
+## Flight Recovery Mk I slice 5B: the guided hop is built (Power module).
+## It leads only when the native readiness says the tank can fund the shortest
+## hop; otherwise it states the measured propellant gap.
+static func hop_step(s: Dictionary, may_lead: bool = false) -> Dictionary:
+	var title := "Hop flight"
 	var f: Dictionary = s.get("flight_readiness", {})
-	if f.get("thruster_installed", false):
-		note += " A %.1f m hop needs about %.2f kg of gas; the tank holds %.1f g." % [float(f.get("reference_hop_m",1.0)), float(f.get("reference_hop_kg",0.0)), 1000.0*float(f.get("propellant_kg",0.0))]
-	return step("Hop flight", "—", FUTURE, note)
+	var flown := int(f.get("hops_flown", 0))
+	if flown > 0:
+		return step(title, "Power", DONE, "%d hop%s flown. %s" % [flown, "" if flown == 1 else "s", String(f.get("last_hop_result", ""))])
+	if not f.get("thruster_installed", false):
+		return step(title, "Power", TODO, "Guided cold-gas hop from the Power module once the thruster is installed and the tank holds enough gas.")
+	var note := "A %.1f m hop needs about %.2f kg of gas; the tank holds %.1f g." % [float(f.get("reference_hop_m",1.0)), float(f.get("reference_hop_kg",0.0)), 1000.0*float(f.get("propellant_kg",0.0))]
+	if float(f.get("min_hop_kg", 0.0)) > 0.0:
+		note += " The shortest %.2f m hop needs %.2f kg." % [float(f.get("min_hop_m",0.10)), float(f["min_hop_kg"])]
+	if f.get("can_fly", false) and may_lead:
+		return step(title, "Power", NEXT, "Ready to hop up to %.2f m. Stow both arms, pick a distance and hop. %s" % [float(f.get("range_m",0.0)), note], {"module":"Power"})
+	return step(title, "Power", TODO, note)
 
 ## Where a dependency step goes when its evidence is missing and no lot offers
 ## the experiment. Anything else needs a specimen it can use: Recovery.

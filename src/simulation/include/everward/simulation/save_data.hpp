@@ -9,6 +9,7 @@
 #include "everward/simulation/propellant_source.hpp"
 #include "everward/simulation/cold_gas_thruster.hpp"
 #include "everward/simulation/bulk_degassing.hpp"
+#include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
@@ -412,6 +413,7 @@ struct ProbeSaveData {
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
     // record per finished batch. Additive field, written only when non-empty.
     std::vector<BulkDegasBatch> bulk_degas_batches{};
+    std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1273,6 +1275,22 @@ namespace detail {
         }
         object.set("bulk_degas_v1", std::move(batches));
     }
+    if (!data.hop_flights.empty()) {
+        JsonValue hops = JsonValue::make_array();
+        for (const auto& h : data.hop_flights) {
+            JsonValue e = JsonValue::make_object();
+            e.set("start_tick", detail::int64_to_json(h.start_tick));
+            e.set("end_tick", detail::int64_to_json(h.end_tick));
+            e.set("direction", JsonValue(static_cast<double>(h.direction)));
+            e.set("from_x", JsonValue(h.from_x));
+            e.set("distance_m", JsonValue(h.distance_m));
+            e.set("gas_kg", JsonValue(h.gas_kg));
+            e.set("aborted", JsonValue(h.aborted));
+            e.set("landing_speed_mps", JsonValue(h.landing_speed_mps));
+            hops.push_back(std::move(e));
+        }
+        object.set("hop_flights_v1", std::move(hops));
+    }
     if (!data.worker_bots.empty()) {
         JsonValue bots = JsonValue::make_array();
         for (const auto& b : data.worker_bots) {
@@ -1650,6 +1668,27 @@ namespace detail {
                 (!data.bulk_degas_batches.empty() && b.start_tick < data.bulk_degas_batches.back().end_tick))
                 throw std::runtime_error("invalid bulk degassing batch");
             data.bulk_degas_batches.push_back(std::move(b));
+        }
+    }
+    if (const JsonValue* hops = value.find("hop_flights_v1")) {
+        for (const auto& e : hops->as_array()) {
+            HopFlight h;
+            h.start_tick = detail::int64_from_json(e.require("start_tick"));
+            h.end_tick = detail::int64_from_json(e.require("end_tick"));
+            const double dir = e.require("direction").as_double();
+            h.direction = dir == 1.0 ? 1 : dir == -1.0 ? -1 : 0;
+            h.from_x = e.require("from_x").as_double();
+            h.distance_m = e.require("distance_m").as_double();
+            h.gas_kg = e.require("gas_kg").as_double();
+            h.aborted = e.require("aborted").as_bool();
+            h.landing_speed_mps = e.require("landing_speed_mps").as_double();
+            if (h.direction == 0 || !std::isfinite(h.from_x) || !std::isfinite(h.distance_m) ||
+                h.distance_m < hop_min_m - 1e-12 || h.distance_m > hop_max_m + 1e-12 || !std::isfinite(h.gas_kg) || !(h.gas_kg > 0) ||
+                !std::isfinite(h.landing_speed_mps) || h.landing_speed_mps < 0 || (!h.aborted && h.landing_speed_mps != 0) ||
+                h.start_tick < 0 || h.end_tick <= h.start_tick ||
+                (!data.hop_flights.empty() && h.start_tick < data.hop_flights.back().end_tick))
+                throw std::runtime_error("invalid hop flight");
+            data.hop_flights.push_back(std::move(h));
         }
     }
     const bool cache_wall = std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), "cache-wall") != data.opening_upgrades.end();
@@ -2643,6 +2682,8 @@ namespace detail {
         for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
         for (const auto& r : data.specimen_provenance) if (r.thrust_test) captured-=thrust_test_gas_kg;
         for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
+        for (const auto& h : data.hop_flights) captured-=h.gas_kg;
+        if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
             if (lot!=propellant_lot || !std::isfinite(mass) || mass<0.0 || mass>captured+1e-12)
@@ -2658,6 +2699,23 @@ namespace detail {
         const bool measured=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
             return material_source_key(r.source_body_id)==b.outcrop_id && r.outgas_test_tick && *r.outgas_test_tick<=b.start_tick;});
         if (!outcrop || !measured) throw std::runtime_error("bulk degassing without a measured outcrop");
+    }
+    // Slice 5B: every hop was flown by the installed thruster after gravity was
+    // measured, prepaid exactly the guided-hop gas, and a full hop lasted its plan.
+    if (!data.hop_flights.empty()) {
+        const SpecimenProvenance* mount=nullptr;
+        bool dropped=false;
+        for (const auto& r : data.specimen_provenance) {
+            if (r.thruster_install && r.thrust_test) mount=&r;
+            if (r.drop_test_tick) dropped=true;
+        }
+        if (!mount || !dropped || !data.probe.awakening_fragment_v1) throw std::runtime_error("hop without an installed thruster");
+        const auto q=thrust_test_result_v1(mount->source_body_id,data.probe.mass_kg,drop_gravity_estimate_mps2());
+        for (const auto& h : data.hop_flights) {
+            const auto p=q?hop_profile_v1(h.distance_m,q->thrust_n,q->mass_flow_kg_s,data.probe.mass_kg,drop_gravity_estimate_mps2()):HopProfile{};
+            if (!p.valid || h.gas_kg!=p.gas_kg || (!h.aborted && static_cast<double>(h.end_tick-h.start_tick)+1.0<p.total_s*SimulationClock::TicksPerSecond))
+                throw std::runtime_error("hop gas or duration does not match its plan");
+        }
     }
     for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
         if (!degassed_reserved(lot)) continue;
@@ -2828,6 +2886,8 @@ namespace detail {
         }
         for (const auto& b : probe.bulk_degas_batches)
             if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
+        for (const auto& h : probe.hop_flights)
+            if (h.end_tick > save.simulation_tick) throw std::runtime_error("future hop flight");
         for (const auto& r : probe.specimen_provenance) {
             if (r.delivery_tick > save.simulation_tick ||
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
