@@ -830,6 +830,8 @@ func active_goal_guidance() -> Dictionary:
 			if route["state"]=="acquire":
 				var excluded: Array=route.get("excluded",[])
 				var source:=next_goal_source()
+				if source.get("unavailable",false):
+					return {"text":"GOAL: "+title+" - Source availability unknown: optical recovery is unavailable. Review power and restore the optical feed before surveying.","label":"Power","module":"Power","enabled":true,"control":"Power - review reserve and optical power"}
 				var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
 				if source.has("index"):
 					if source.get("local",false):
@@ -864,7 +866,7 @@ func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 
 func next_goal_source(first_index: int = 0) -> Dictionary:
 	if recovery==null or not recovery.optical_online():
-		return {}
+		return {"unavailable":true}
 	var remote: Dictionary={}
 	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
