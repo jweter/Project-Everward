@@ -862,14 +862,14 @@ func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 			return PurposeGuide.alternative_advice(title,reason,alternative,target)
 	return {"text":reason+" No other ready project experiment found.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 
-func next_goal_source() -> Dictionary:
+func next_goal_source(first_index: int = 0) -> Dictionary:
 	if recovery==null or not recovery.optical_online():
 		return {}
 	var remote: Dictionary={}
 	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var available_sources: Array=recovery.sources()
-	for i in available_sources.size():
+	for i in range(first_index,available_sources.size()):
 		if host.sim.get_body_center(available_sources[i]["id"]).size()!=3:
 			recovered+=1
 			continue
