@@ -1759,6 +1759,88 @@ int main() {
         forged.probes[0].probe.material_inventory_kg.erase("crash-outcrop-a-cut-01");
         assert(!fourth.load_json(serialize_save_game(forged)));
         assert(fourth.save_json()==drilled);
+        {
+            // Flight Recovery Mk I slice 5A: bake drilled outcrop rock for propellant.
+            SimCore bake;
+            assert(bake.load_json(drilled));
+            const std::string A="crash-outcrop-a", cut="crash-outcrop-a-cut-01";
+            assert(std::abs(bake.inventory_kg("bulk:"+A)-SimCore::kDrillPassKg)<1e-12);
+            assert(bake.bulk_degas_blocker(A)=="Outgas-test a sample cut from this outcrop first" && !bake.start_bulk_degas(A));
+            assert(bake.bulk_degas_blocker("crash-outcrop-z")=="Not a registered outcrop");
+            const auto ow=bake.outgas_test_blocker(cut);
+            if (!ow.empty()) std::fprintf(stderr,"outgas blocker: %s\n",ow.c_str());
+            assert(ow.empty() && bake.run_research_question(cut,"outgas_test").accepted);
+            assert(bake.outcrop_measured_gas_fraction(A) && *bake.outcrop_measured_gas_fraction(A)==outgas_measured_fraction_v1(A));
+            bake.set_solar_star({0,0,1},1e9,0);
+            const auto charge=[&](double j){
+                assert(bake.allocate_power(0,0));
+                for (int guard=0; bake.stored_energy_j()<j; ++guard) { assert(guard<4000); assert(bake.advance_ticks(10000000)); }
+                assert(bake.allocate_power(0,50) && bake.allocate_power(2,25));
+            };
+            const double need=bulk_degas_energy_j_v1(A,bulk_degas_batch_kg);
+            charge(bake.bulk_degas_reserve_j(A)+1000.0);
+            const auto bw=bake.bulk_degas_blocker(A);
+            if (!bw.empty()) std::fprintf(stderr,"bake blocker: %s\n",bw.c_str());
+            // Interrupted bake: energy spent, rock unchanged, no batch.
+            assert(bake.start_bulk_degas(A) && bake.bulk_degas_job() && !bake.start_bulk_degas(A));
+            assert(bake.save_json().empty() && !bake.load_json(drilled));
+            assert(!bake.run_research_question(cut,"outgas_test").accepted && !bake.drill_blocker(0,A).empty());
+            assert(!bake.seat_campaign_crusher(cut));
+            const double e_mid=bake.stored_energy_j();
+            assert(bake.advance_ticks(10000000) && bake.bulk_degas_job());
+            assert(bake.stop_bulk_degas() && !bake.bulk_degas_job() && bake.bulk_degas_batches().empty());
+            assert(bake.stored_energy_j()<e_mid+1e-6 && std::abs(bake.inventory_kg("bulk:"+A)-SimCore::kDrillPassKg)<1e-12);
+            assert(bake.inventory_kg(propellant_lot)==0.0 && bake.last_bulk_degas_result().starts_with("Bake stopped"));
+            // Full bake.
+            assert(bake.allocate_power(0,0) && bake.allocate_power(0,50));
+            assert(bake.bulk_degas_reserve_j(A)>need && bake.bulk_degas_reserve_j(A)<bake.energy_capacity_j());
+            if (bake.stored_energy_j()>=bake.bulk_degas_reserve_j(A)) assert(bake.bulk_degas_blocker(A).empty());
+            charge(bake.bulk_degas_reserve_j(A)+1000.0);
+            const double gas0=bake.inventory_kg(propellant_lot);
+            assert(bake.start_bulk_degas(A));
+            int steps=0;
+            for (; steps<4000 && bake.bulk_degas_job(); ++steps) {
+                assert(bake.advance_ticks(10000000));
+            }
+            if (bake.bulk_degas_batches().empty()) std::fprintf(stderr,"bake result: %s\n",bake.last_bulk_degas_result().c_str());
+            assert(!bake.bulk_degas_job() && bake.bulk_degas_batches().size()==1);
+            const auto& b=bake.bulk_degas_batches()[0];
+            const double gas=bulk_degas_gas_kg_v1(A,bulk_degas_batch_kg);
+            assert(b.outcrop_id==A && b.rock_kg==bulk_degas_batch_kg && b.gas_kg==gas && b.energy_j==need);
+            assert(double(b.end_tick-b.start_tick)/SimulationClock::TicksPerSecond+1e-9>=bulk_degas_seconds_v1(A,bulk_degas_batch_kg));
+            assert(std::abs(bake.inventory_kg("bulk:"+A)-(SimCore::kDrillPassKg-bulk_degas_batch_kg))<1e-12);
+            assert(std::abs(bake.inventory_kg(propellant_lot)-gas0-gas)<1e-12);
+            assert(std::abs(bake.inventory_kg(degassed_rock_lot(A))-(bulk_degas_batch_kg-gas))<1e-12);
+            assert(bake.bulk_degas_blocker(A).starts_with("Charge to"));  // rock left; battery drained
+            const auto baked=bake.save_json();
+            assert(!baked.empty() && bake.load_json(baked) && bake.save_json()==baked && bake.bulk_degas_batches().size()==1);
+            {
+                auto f=deserialize_save_game(baked);
+                f.probes[0].probe.material_inventory_kg[propellant_lot]+=0.001;    // gas from nowhere
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                f.probes[0].probe.material_inventory_kg[degassed_rock_lot(A)]+=0.1;  // rock from nowhere
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                f.probes[0].bulk_degas_batches[0].gas_kg*=2;                        // inflated yield
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                f.probes[0].bulk_degas_batches.push_back(f.probes[0].bulk_degas_batches[0]);  // overlapping duplicate
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                for (auto& r:f.probes[0].specimen_provenance) r.outgas_test_tick.reset();   // never measured
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                f.probes[0].bulk_degas_batches[0].end_tick=f.probes[0].bulk_degas_batches[0].start_tick+1;  // too fast
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                f=deserialize_save_game(baked);
+                f.probes[0].probe.material_inventory_kg["bulk:"+A]=SimCore::kDrillPassKg;  // baked rock re-appears
+                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+            }
+            const auto fr=bake.flight_readiness();
+            std::printf("BULK_DEGAS_NATIVE_PASS batch_gas_g=%.1f energy_kj=%.1f seconds=%.0f tank_g=%.1f\n",
+                1000*gas,need/1000,double(b.end_tick-b.start_tick)/SimulationClock::TicksPerSecond,1000*fr.propellant_kg);
+        }
         // Fix_It repairs never consume the fitted drill bit (Codex review on #665).
         SimCore repair;
         assert(repair.load_json(drilled));

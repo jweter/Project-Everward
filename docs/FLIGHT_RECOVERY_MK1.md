@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) and 4 (cold-gas thruster: machine, fire-test, install; slice 4C) implemented and native-tested; not GODOT_VERIFIED by a human, not human-playtested. Flight is still impossible.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) and 5A (bulk degassing of drilled rock) implemented and native-tested; 5A has headless Godot panel checks; not GODOT_VERIFIED by a human, not human-playtested. Flight is still impossible.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -44,6 +44,8 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
 3. Gas capture into propellant stock.
 4. Nozzle, valve and thrust qualification; install. **Implemented (4C)** — see below.
 5. Gravity and propellant in the native thrust path; take-off and landing in the opening; Godot controls and Engineering plan.
+   - **5A, bulk degassing (implemented):** bake drilled outcrop rock for kg-scale propellant. See below.
+   - 5B and later, not built: hop guidance, take-off and landing, Godot flight controls.
 
 ## Slice 4C: cold-gas thruster Mk I (implemented)
 
@@ -64,3 +66,58 @@ The Engineering plan's propulsion route now lists the three steps, then a FUTURE
 A 1 m hop (Δv = 2√(g·d)) for the 2500 kg wreck at g ≈ 0.12 m/s² with vₑ ≈ 666 m/s needs about **2.6 kg** of gas (the native smoke run reports 2.60 kg). Specimen-scale capture yields grams: the smoke journey banks 8.6 g, spends 5 g on the fire test and leaves 3.6 g. **Slice 5 therefore needs bulk degassing** of drilled outcrop rock already in the cache (kg-scale, outcrop A ~5 % volatiles), in addition to hop guidance, landing and Godot controls.
 
 Evidence: `everward_cold_gas_thruster_tests`; `specimen_native_smoke.cpp` prints `THRUSTER_NATIVE_PASS` (the install step uses the same test-only opening energy checkpoint as the collector and drive journeys; all thruster evidence before it is physically earned).
+
+## Slice 5A: bulk degassing of drilled rock (implemented)
+
+Native core (`bulk_degassing.hpp`, `save_data.hpp`, `everward_sim_core.hpp`). The sealed zero-load fixture bakes drilled outcrop rock from **probe storage** (`bulk:<outcrop>`; rock in the storage cache must be taken back first) at 373 K with the same heat model as specimen gas capture. Its gas goes to `propellant:gas`, and the baked rock stays as `degassed:<outcrop>`, so mass is conserved.
+
+| Item | Value |
+|---|---|
+| Batch size | 0.25 kg |
+| Gas per batch (outcrop A, 5.2 %) | 13.0 g |
+| Heat per batch | 45.5 kJ |
+| Bake time at 100 W | 455 s |
+| Reserve needed (incl. CPU/sensor load) | ~80 kJ |
+
+The yield uses the outcrop's measured gas fraction. Baking is refused, with the reason shown, when:
+
+- it is outside the opening campaign, or the outcrop is not registered;
+- no sample cut from that outcrop has been outgas-tested, or the rock is too dry to be worth capturing;
+- there is less than 0.25 kg of that outcrop's rock in probe storage;
+- the fixture is busy, the probe is moving, or the CPU and sensors are unpowered;
+- the battery cannot cover the whole batch, heat plus running load ("Charge to X kJ first").
+
+A 0.5 kg batch needed ~160 kJ with loads, which is more than the 120 kJ battery, so the batch is 0.25 kg. A bake stops, with no batch and the rock kept, if power drops, the rock leaves storage or the battery empties. While baking, the probe cannot drill, crush, run research, seat the crusher or ground-trial, and saving and loading are refused.
+
+Saves store each batch (`bulk_degas_v1`). Loading rejects:
+
+- a batch whose rock is not exactly 0.25 kg, or whose gas or energy does not match the recomputed values;
+- a dry or unregistered outcrop, or one with no outgas test of a lot cut from it at or before the batch start;
+- batches that are too short, overlapping, out of order or in the future;
+- degassed rock beyond what the batches produced, or propellant beyond the captured plus baked gas;
+- baked or reserved lots placed in the world.
+
+Batches also count in the outcrop mass ledger.
+
+Godot:
+
+- The Recovery panel has a "Propellant: bake drilled rock" section with Bake, Stop bake and Keep baking, which starts the next batch only when the native gate allows it. Its status shows the measured gas fraction, rock in storage, yield per batch, tank contents, progress and the native refusal.
+- The Engineering propulsion plan lists "Bake drilled rock for propellant" before "Hop flight". It is done once a batch is banked.
+
+Evidence:
+
+- `everward_bulk_degassing_tests` prints `BULK_DEGAS_UNIT_OK batch_gas_g=13.0 batch_kj=45.5 all_A_kg=2.08`.
+- `specimen_native_smoke.cpp` prints `BULK_DEGAS_NATIVE_PASS batch_gas_g=13.0 energy_kj=45.5 seconds=455 tank_g=13.0`. That run covers an interrupted bake, a full bake, save round-trip and forged-save rejection.
+- `test_outcrop_mining.gd` bakes one batch through the panel and checks persistence.
+- `engineering_plan_checks.gd` checks the plan step.
+
+### Finding: outcrop A cannot fill a 1 m hop (owner decision needed)
+
+All 40 kg of outcrop A at 5.2 % gives **2.08 kg** of gas over ~160 batches, below the ~2.6 kg a 1 m hop needs. Hop distance scales roughly with the square of the gas, so A alone gives a hop of about 0.6 m. Rock 04 (7.9 %) and 05 (3.6 %) are loose rocks, not drillable outcrops. B is 0 % and C is 0.3 %. Balance has **not** been retuned. The options, for the owner, are:
+
+- a lighter flying mass (strip the wreck to a flight core);
+- higher vₑ, for example heated gas;
+- more volatile-rich outcrops;
+- a shorter first hop.
+
+~160 batches at ~80 kJ each is also a long grind at the opening's charge rate, so Keep baking exists for that reason.

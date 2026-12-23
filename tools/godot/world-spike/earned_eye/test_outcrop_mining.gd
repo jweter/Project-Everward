@@ -165,6 +165,7 @@ func run() -> void:
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
+	bake_checks(eye)
 	fix_it_stage(eye, 3, "cache", "bit and first rock")
 	cache_checks(eye)
 	fix_it_stage(eye, 4, "station", "cache built")
@@ -310,6 +311,45 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	var drilled: String = eye.capture_opening_checkpoint()
 	check(not drilled.is_empty(), "checkpoint after drilling")
 	check(eye.restore_opening_checkpoint(drilled) and sim.get_fitted_drill_bit() == hard_lot and is_equal_approx(sim.get_outcrop(id)["bulk_stock_kg"], 1.0), "bit and bulk rock persist")
+
+# Flight Recovery Mk I slice 5A: bake drilled rock for propellant from the
+# Recovery panel, then put the campaign back exactly as it was.
+func bake_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.OUTCROP["id"]
+	var before: String = eye.capture_opening_checkpoint()
+	check(not before.is_empty(), "checkpoint before baking")
+	panel.refresh()
+	check(panel.bake_button.visible and panel.bake_button.disabled and panel.bake_button.tooltip_text == "Outgas-test a sample cut from this outcrop first" and panel.bake_status.text.contains("outgas-tested"), "baking waits for an outgas test: " + panel.bake_button.tooltip_text)
+	check(sim.run_research_question(id + "-cut-01", "outgas_test")["accepted"], "outgas-test the cut outcrop sample")
+	# A whole batch must be covered before it starts; charge through any night.
+	# Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.
+	var allocations = sim.get_power_allocations()
+	eye.route_optical_power(false)
+	sim.allocate_power(0, 0.0)
+	var guard := 0
+	while sim.get_stored_energy_j() < 95000.0 and guard < 4000 and sim.advance_ticks(10000000):
+		guard += 1
+	for i in allocations.size():
+		sim.allocate_power(i, float(allocations[i]))
+	eye.route_optical_power(true)
+	panel.refresh()
+	var b: Dictionary = sim.get_bulk_degas(id)
+	check(String(b["blocker"]).is_empty() and not panel.bake_button.disabled, "bake offered once charged: %s (%.1f of %.1f kJ)" % [String(b["blocker"]), sim.get_stored_energy_j() / 1000.0, sim.get_energy_capacity_j() / 1000.0])
+	check(panel.bake_status.text.contains("5.2% gas") and panel.bake_status.text.contains("1.00 kg of it in probe storage") and panel.bake_status.text.contains("13.0 g of gas"), "bake status states the measured yield: " + panel.bake_status.text)
+	panel.bake_button.pressed.emit()
+	check(bool(sim.get_bulk_degas(id)["baking"]) and panel.bake_stop_button.visible and panel.bake_status.text.contains("Baking:"), "the bake runs: " + panel.message)
+	check(run_until(eye, func(): return not bool(sim.get_bulk_degas(id)["baking"]), 600.0), "the bake finishes")
+	b = sim.get_bulk_degas(id)
+	check(int(b["batches"]) == 1 and is_equal_approx(float(b["rock_in_storage_kg"]), 0.75) and is_equal_approx(float(b["gas_made_kg"]), 0.013) and String(b["last_result"]).begins_with("Baked"), "one batch: 0.25 kg of rock gave 13.0 g of gas: " + String(b["last_result"]))
+	panel.refresh()
+	check(panel.bake_status.text.contains("Baked so far: 1 batch,") and not panel.bake_stop_button.visible, "bake status counts the batch: " + panel.bake_status.text)
+	var baked: String = eye.capture_opening_checkpoint()
+	check(not baked.is_empty() and eye.restore_opening_checkpoint(baked) and int(sim.get_bulk_degas(id)["batches"]) == 1, "the baked batch persists")
+	check(eye.restore_opening_checkpoint(before) and int(sim.get_bulk_degas(id)["batches"]) == 0, "restore the campaign before baking")
+	eye.route_optical_power(true)
+	panel.refresh()
 
 func recharge(eye: Node, joules: float) -> void:
 	eye.route_optical_power(false)

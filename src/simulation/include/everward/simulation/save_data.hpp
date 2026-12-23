@@ -8,6 +8,7 @@
 #include "everward/simulation/local_gravity.hpp"
 #include "everward/simulation/propellant_source.hpp"
 #include "everward/simulation/cold_gas_thruster.hpp"
+#include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
@@ -408,6 +409,9 @@ struct ProbeSaveData {
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
+    // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
+    // record per finished batch. Additive field, written only when non-empty.
+    std::vector<BulkDegasBatch> bulk_degas_batches{};
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1255,6 +1259,20 @@ namespace detail {
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
         object.set("opening_upgrades", std::move(upgrades));
     }
+    if (!data.bulk_degas_batches.empty()) {
+        JsonValue batches = JsonValue::make_array();
+        for (const auto& b : data.bulk_degas_batches) {
+            JsonValue e = JsonValue::make_object();
+            e.set("outcrop_id", JsonValue(b.outcrop_id));
+            e.set("rock_kg", JsonValue(b.rock_kg));
+            e.set("gas_kg", JsonValue(b.gas_kg));
+            e.set("energy_j", JsonValue(b.energy_j));
+            e.set("start_tick", detail::int64_to_json(b.start_tick));
+            e.set("end_tick", detail::int64_to_json(b.end_tick));
+            batches.push_back(std::move(e));
+        }
+        object.set("bulk_degas_v1", std::move(batches));
+    }
     if (!data.worker_bots.empty()) {
         JsonValue bots = JsonValue::make_array();
         for (const auto& b : data.worker_bots) {
@@ -1612,6 +1630,26 @@ namespace detail {
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
+        }
+    }
+    if (const JsonValue* batches = value.find("bulk_degas_v1")) {
+        for (const auto& e : batches->as_array()) {
+            BulkDegasBatch b;
+            b.outcrop_id = e.require("outcrop_id").as_string();
+            b.rock_kg = e.require("rock_kg").as_double();
+            b.gas_kg = e.require("gas_kg").as_double();
+            b.energy_j = e.require("energy_j").as_double();
+            b.start_tick = detail::int64_from_json(e.require("start_tick"));
+            b.end_tick = detail::int64_from_json(e.require("end_tick"));
+            // Exact, recomputed values only: a batch is the fixture's drill-pass
+            // load at the outcrop's measured fraction and the capture energy model.
+            const double min_ticks = bulk_degas_seconds_v1(b.outcrop_id, bulk_degas_batch_kg) * SimulationClock::TicksPerSecond;
+            if (b.rock_kg != bulk_degas_batch_kg || b.gas_kg != bulk_degas_gas_kg_v1(b.outcrop_id, b.rock_kg) ||
+                b.energy_j != bulk_degas_energy_j_v1(b.outcrop_id, b.rock_kg) || !bulk_degas_worthwhile_v1(b.outcrop_id) ||
+                b.start_tick < 0 || static_cast<double>(b.end_tick - b.start_tick) + 1.0 < min_ticks ||
+                (!data.bulk_degas_batches.empty() && b.start_tick < data.bulk_degas_batches.back().end_tick))
+                throw std::runtime_error("invalid bulk degassing batch");
+            data.bulk_degas_batches.push_back(std::move(b));
         }
     }
     const bool cache_wall = std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), "cache-wall") != data.opening_upgrades.end();
@@ -2395,6 +2433,12 @@ namespace detail {
         for (const auto& b:data.worker_bots) if (b.outcrop_id==outcrop) kg+=b.cargo_kg;
         return kg;
     };
+    // Slice 5A: rock baked for propellant left its outcrop too.
+    const auto baked_kg=[&](const std::string& outcrop) {
+        double kg=0.0;
+        for (const auto& b:data.bulk_degas_batches) if (b.outcrop_id==outcrop) kg+=b.rock_kg;
+        return kg;
+    };
     for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>d.extracted_kg+1e-9)
         throw std::runtime_error("worker bot cargo without its outcrop");
     // A bot's bit is the whole intact mass of one hard lot, like a fitted bit.
@@ -2468,7 +2512,7 @@ namespace detail {
             const auto c=st.stored_material_kg.find(key);
             if (c!=st.stored_material_kg.end()) rock+=c->second;
         }
-        rock+=bot_cargo_kg(d.body_id);
+        rock+=bot_cargo_kg(d.body_id)+baked_kg(d.body_id);
         if (rock>d.extracted_kg+1e-9) throw std::runtime_error("test portions without their outcrop");
     }
     // Mine slice 2: a fitted drill bit is the whole intact mass of one hard
@@ -2495,7 +2539,7 @@ namespace detail {
                 const auto c=st.stored_material_kg.find(key);
                 if (c!=st.stored_material_kg.end()) cached+=c->second;
             }
-            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)+bot_cargo_kg(id)>d->extracted_kg+1e-9)
+            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>d->extracted_kg+1e-9)
                 throw std::runtime_error("bulk rock without its outcrop");
         }
     }
@@ -2510,7 +2554,7 @@ namespace detail {
             const auto c=other.stored_material_kg.find(key);
             if (c!=other.stored_material_kg.end()) total+=c->second;
         }
-        if (d==data.world_deposits.end() || total+portion_kg(id)+bot_cargo_kg(id)>d->extracted_kg+1e-9)
+        if (d==data.world_deposits.end() || total+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>d->extracted_kg+1e-9)
             throw std::runtime_error("cached rock without its outcrop");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
@@ -2598,11 +2642,28 @@ namespace detail {
         double captured=0.0;
         for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
         for (const auto& r : data.specimen_provenance) if (r.thrust_test) captured-=thrust_test_gas_kg;
+        for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
             if (lot!=propellant_lot || !std::isfinite(mass) || mass<0.0 || mass>captured+1e-12)
                 throw std::runtime_error("propellant exceeds captured gas");
         }
+    }
+    // Slice 5A: every baked batch names a registered outcrop whose own sample
+    // was outgas-tested before baking began, and degassed rock never exceeds
+    // what those batches left behind.
+    for (const auto& b : data.bulk_degas_batches) {
+        const bool outcrop=std::any_of(data.world_deposits.begin(),data.world_deposits.end(),
+            [&](const auto& w){return w.body_id==b.outcrop_id && w.material_id=="outcrop:"+b.outcrop_id;});
+        const bool measured=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+            return material_source_key(r.source_body_id)==b.outcrop_id && r.outgas_test_tick && *r.outgas_test_tick<=b.start_tick;});
+        if (!outcrop || !measured) throw std::runtime_error("bulk degassing without a measured outcrop");
+    }
+    for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
+        if (!degassed_reserved(lot)) continue;
+        double left=0.0;
+        for (const auto& b : data.bulk_degas_batches) if (degassed_rock_lot(b.outcrop_id)==lot) left+=b.rock_kg-b.gas_kg;
+        if (!std::isfinite(mass) || mass<0.0 || mass>left+1e-9) throw std::runtime_error("degassed rock without its batches");
     }
     {
         std::array<bool,filter_band_count> filled{};
@@ -2674,9 +2735,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || thruster_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || thruster_reserved(b.material_id) || degassed_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || thruster_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || thruster_reserved(d.material_id) || degassed_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -2765,6 +2826,8 @@ namespace detail {
             throw std::runtime_error(
                 "duplicate persisted probe_id: " + probe.probe.probe_id);
         }
+        for (const auto& b : probe.bulk_degas_batches)
+            if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
         for (const auto& r : probe.specimen_provenance) {
             if (r.delivery_tick > save.simulation_tick ||
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))
