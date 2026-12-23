@@ -558,6 +558,8 @@ func snapshot() -> Dictionary:
 			s["optical_lens"] = host.sim.get_optical_lens()
 		if host.sim.has_method("get_colour_filters"):
 			s["colour_filters"] = host.sim.get_colour_filters()
+		if host.sim.has_method("get_flight_readiness"):
+			s["flight_readiness"] = host.sim.get_flight_readiness()
 		s["allocations"] = host.sim.get_power_allocations()
 		if host.sim.has_method("get_storage_used_kg"):
 			s["stored_kg"] = host.sim.get_storage_used_kg()

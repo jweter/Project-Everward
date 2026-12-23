@@ -46,6 +46,9 @@ const STEP_TITLES := {
 	"drop_test":"Measure local gravity (timed drop)",
 	"outgas_test":"Find rock that gives off gas when heated",
 	"capture_gas":"Capture the gas as propellant",
+	"form_thruster":"Machine a cold-gas nozzle and valve",
+	"test_thruster":"Fire-test the thruster (5 g of gas)",
+	"install_thruster":"Mount the thruster on the wreck",
 	"measure_filter":"Measure the blank's colour transmission",
 	"cut_filter":"Cut a colour filter from the blank",
 	"install_filter":"Mount the filter in the wheel",
@@ -185,7 +188,9 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(gravity_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(outgas_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
-		steps.append(step("Flight propulsion", "—", FUTURE, "Next in Flight Recovery Mk I: make a nozzle and valve, measure their thrust, then install the thruster. Not built yet."))
+		for qid in ["form_thruster","test_thruster","install_thruster"]:
+			steps.append(thruster_step(s, qid, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		steps.append(hop_step(s))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -244,6 +249,35 @@ static func capture_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var ready: bool = candidate["q"]["state"] == "ready"
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":"capture_gas"})
+
+## Flight Recovery Mk I slice 4C: machine, fire-test and install a cold-gas
+## thruster from a QC-passed part. One installed thruster is enough.
+static func thruster_step(s: Dictionary, qid: String, may_lead: bool) -> Dictionary:
+	var title := String(STEP_TITLES[qid])
+	var candidate: Dictionary = {}
+	var readiness: Dictionary = s.get("flight_readiness", {})
+	if qid == "install_thruster" and readiness.get("thruster_installed", false):
+		return step(title, "Research", DONE)
+	for r in records(s):
+		var q := question_of(r, qid)
+		if q.get("state") == "investigated":
+			return step(title, "Research • " + String(r["lot"]), DONE)
+		if q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+			candidate = {"lot":r["lot"],"q":q}
+	var purpose := String(Planner.PURPOSES[qid])
+	if candidate.is_empty() or not may_lead:
+		return step(title, "Research", TODO, purpose)
+	var ready: bool = candidate["q"]["state"] == "ready"
+	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
+	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":qid})
+
+## Hop guidance and landing are slice 5; show the measured gap instead.
+static func hop_step(s: Dictionary) -> Dictionary:
+	var note := "Next in Flight Recovery Mk I: hop guidance, landing and enough propellant. Not built yet."
+	var f: Dictionary = s.get("flight_readiness", {})
+	if f.get("thruster_installed", false):
+		note += " A %.1f m hop needs about %.2f kg of gas; the tank holds %.1f g." % [float(f.get("reference_hop_m",1.0)), float(f.get("reference_hop_kg",0.0)), 1000.0*float(f.get("propellant_kg",0.0))]
+	return step("Hop flight", "—", FUTURE, note)
 
 ## Where a dependency step goes when its evidence is missing and no lot offers
 ## the experiment. Anything else needs a specimen it can use: Recovery.

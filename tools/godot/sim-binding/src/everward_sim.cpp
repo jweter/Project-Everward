@@ -28,6 +28,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
     ClassDB::bind_method(D_METHOD("get_local_gravity"),&EverwardSim::get_local_gravity);
+    ClassDB::bind_method(D_METHOD("get_flight_readiness"),&EverwardSim::get_flight_readiness);
     ClassDB::bind_method(D_METHOD("get_colour_filters"),&EverwardSim::get_colour_filters);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
@@ -239,6 +240,33 @@ Dictionary EverwardSim::get_phase_cycle() const {
     Dictionary d;
     if (const auto& job=core_.tray_job()) {
         d["lot"]=String(core_.campaign_crusher_lot().c_str());
+        // Flight Recovery Mk I slice 4C: thruster forming, fire test and installation.
+        if (job->stage>=31 && job->stage<=33) {
+            const auto i=static_cast<std::size_t>(job->stage-31);
+            static constexpr double work[3]{everward::simulation::thruster_form_j,everward::simulation::thrust_test_j,everward::simulation::thruster_install_j};
+            d["operation"]="cold-gas thruster";
+            d["state"]=everward::simulation::thruster_operation[i];
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/work[i];
+            return d;
+        }
+        // Gas capture (30) and filter stages (19-21) previously fell through to the lens table.
+        if (job->stage==30) {
+            d["operation"]="gas capture";
+            d["state"]="heating the sealed specimen to 373 K";
+            d["input_j"]=job->input_j;
+            if (const auto r=core_.specimen_provenance(core_.campaign_crusher_lot()))
+                d["work_fraction"]=job->input_j/everward::simulation::capture_energy_j_v1(r->source_body_id,r->collected_mass_kg);
+            return d;
+        }
+        if (job->stage>=19 && job->stage<=21) {
+            const auto i=static_cast<std::size_t>(job->stage-19);
+            d["operation"]="colour filter";
+            d["state"]=everward::simulation::filter_operation[i];
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/everward::simulation::filter_work_j[i];
+            return d;
+        }
         if (job->stage>=15) {
             static constexpr const char* lens_states[4]{"lens transmission test","lens forming","lens resolution QC","lens installation"};
             const auto i=static_cast<std::size_t>(job->stage-15);
@@ -391,6 +419,30 @@ Dictionary EverwardSim::get_local_gravity() const {
     }
     return d;
 }
+// Flight Recovery Mk I slice 4C: everything between the wreck and its first hop.
+Dictionary EverwardSim::get_flight_readiness() const {
+    const auto f=core_.flight_readiness();
+    Dictionary d;
+    d["gravity_measured"]=f.gravity_measured;
+    d["gravity_mps2"]=f.gravity_mps2;
+    d["thruster_built"]=f.thruster_built;
+    d["thruster_tested"]=f.thruster_tested;
+    d["thruster_installed"]=f.thruster_installed;
+    d["thrust_n"]=f.thrust_n;
+    d["exhaust_speed_mps"]=f.exhaust_speed_mps;
+    d["mass_flow_kg_s"]=f.mass_flow_kg_s;
+    d["mass_kg"]=f.mass_kg;
+    d["weight_n"]=f.weight_n;
+    d["propellant_kg"]=f.propellant_kg;
+    d["hover_s"]=f.hover_s;
+    d["range_m"]=f.range_m;
+    d["reference_hop_m"]=everward::simulation::hop_reference_m;
+    d["reference_hop_kg"]=f.reference_hop_kg;
+    d["test_gas_kg"]=everward::simulation::thrust_test_gas_kg;
+    d["blocker"]=String(everward::simulation::flight_blocker_id(f.blocker));
+    d["can_fly"]=false;  // slice 5 owns hop control
+    return d;
+}
 // Colour Filter Wheel Mk I: installed bands and their measured selectivity.
 Dictionary EverwardSim::get_colour_filters() const {
     Dictionary d;
@@ -470,6 +522,12 @@ Array EverwardSim::get_research_knowledge() const {
             d["collected_mass_kg"] = r->collected_mass_kg;
             if (r->drive_test) d["drive_force_proxy_n"]=r->drive_test->measurement;
             if (r->drive_install) d["drive_installed"]=true;
+            if (r->thruster_form) d["thruster_formed"]=true;
+            if (r->thrust_test) {
+                d["thrust_n"]=r->thrust_test->measurement;
+                d["thruster_exhaust_speed_mps"]=everward::simulation::thruster_exhaust_speed_v1(r->source_body_id);
+            }
+            if (r->thruster_install) d["thruster_installed"]=true;
             d["collector_stage_count"]=static_cast<int64_t>(r->solar_stages.size());
             if (!r->solar_stages.empty()) {
                 d["pv_loaded_voltage_v"]=r->solar_stages[0].measurement;

@@ -2774,7 +2774,11 @@ public:
         // Colour Filter Wheel Mk I cuts filters from the same blank (see filter_blocker).
         const bool cast_blank=r.cast_evidence && (r.lens_stages.size()<4 || r.filter_stages.size()<3) &&
             std::abs(inventory_kg(campaign_cast_lot(lot))-optical_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size(),r.filter_stages.size()))<=1e-12;
-        if (!raw && !processed && !cast_blank) return false;
+        // Cold-gas thruster Mk I: the machined nozzle/valve returns to the fixture
+        // for its fire test and installation (see thruster_blocker).
+        const bool thruster_part=r.thruster_form && !r.thruster_install &&
+            std::abs(inventory_kg(campaign_thruster_lot(lot))-thruster_part_kg())<=1e-12;
+        if (!raw && !processed && !cast_blank && !thruster_part) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
         return a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -2868,6 +2872,80 @@ public:
         if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50 ||
             s.stored_energy_j<(install?drive_install_j:drive_test_j)) return "CPU, optics and work energy required";
         return {};
+    }
+    // Flight Recovery Mk I slice 4C (docs/FLIGHT_RECOVERY_MK1.md): machine a
+    // cold-gas nozzle and valve from a QC-passed part, fire it once on the
+    // fixture with captured propellant, then install it. Stage 0 form, 1 test, 2 install.
+    [[nodiscard]] bool thruster_installed() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.thruster_install) return true;
+        return false;
+    }
+    [[nodiscard]] std::optional<ThrustQualification> thrust_result(const SpecimenProvenance& r) const {
+        if (!r.thrust_test) return std::nullopt;
+        // Thrust and exhaust speed are fixed by the pulse; weight is today's mass under the measured gravity.
+        const double g=gravity_measured()?drop_gravity_estimate_mps2():crash_site_gravity_mps2;
+        return thrust_test_result_v1(r.source_body_id,runtime_.snapshot().mass_kg,g);
+    }
+    [[nodiscard]] std::string thruster_blocker(const std::string& lot,int stage) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_ || ground_trial_active()) return "Fixture unavailable";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        const auto& s=runtime_.snapshot();
+        if (stage==0) {
+            if (r.thruster_form) return "Nozzle and valve already machined from this lot";
+            if (!r.refinement_evidence || r.link_stages.size()!=3 || link_kind(r.link_stages[0].measurement)==0 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                inventory_kg(campaign_link_lot(lot))!=r.refinement_evidence->balance.retained_kg())
+                return "Available QC-passed electrical part required";
+            if (!plan_thruster_fabrication_v1(ThrusterFeedEvidence::QcPassedPart,r.refinement_evidence->balance.retained_kg(),thruster_form_j)) {
+                char b[120]; std::snprintf(b,sizeof(b),"Part is %.1f g; the nozzle and valve need %.1f g",
+                    1000*r.refinement_evidence->balance.retained_kg(),1000*thruster_input_kg());
+                return b;
+            }
+        } else if (stage==1) {
+            if (!r.thruster_form) return "Machine the nozzle and valve first";
+            if (r.thrust_test) return "Thrust test already recorded";
+            if (inventory_kg(campaign_thruster_lot(lot))!=thruster_part_kg()) return "Nozzle and valve not in storage";
+            if (!gravity_measured()) return "Measure local gravity first; the test compares thrust with the wreck's weight";
+            if (inventory_kg(propellant_lot)+1e-12<thrust_test_gas_kg) {
+                char b[120]; std::snprintf(b,sizeof(b),"Test pulse needs %.1f g of propellant; tank holds %.1f g",
+                    1000*thrust_test_gas_kg,1000*inventory_kg(propellant_lot));
+                return b;
+            }
+        } else if (stage==2) {
+            if (r.thruster_install) return "Thruster already installed";
+            if (!r.thrust_test) return "Fire-test the thruster first";
+            const auto q=thrust_result(r);
+            if (!q || !q->exceeds_hover) {
+                char b[140]; std::snprintf(b,sizeof(b),"Measured thrust %.0f N cannot lift the wreck's %.0f N weight; machine another nozzle",
+                    q?q->thrust_n:0.0,s.mass_kg*(gravity_measured()?drop_gravity_estimate_mps2():crash_site_gravity_mps2));
+                return b;
+            }
+            if (thruster_installed()) return "The thruster mount is already in use";
+            if (!awakening_energy_active()) return "Opening thruster mount unavailable";
+            if (inventory_kg(campaign_thruster_lot(lot))!=thruster_part_kg()) return "Nozzle and valve not in storage";
+        } else return "Unknown thruster stage";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the lot in the zero-load fixture";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<(stage==0?thruster_form_j:stage==1?thrust_test_j:thruster_install_j)) return "Insufficient stored energy";
+        return {};
+    }
+    // What still stands between the wreck and its first hop, from receipts only.
+    [[nodiscard]] FlightReadiness flight_readiness() const {
+        bool built=false;
+        std::optional<ThrustQualification> best;
+        bool installed=false;
+        for (const auto& [id,r]:specimen_receipts_) {
+            if (!r.thruster_form) continue;
+            const auto q=thrust_result(r);
+            if (r.thruster_install) {installed=true; best=q; built=true; break;}
+            if (inventory_kg(campaign_thruster_lot(id))>0) built=true;
+            if (q && (!best || (q->exceeds_hover && !best->exceeds_hover) || (q->exceeds_hover==best->exceeds_hover && q->thrust_n>best->thrust_n))) best=q;
+        }
+        return flight_readiness_v1(gravity_measured(),inventory_kg(propellant_lot),runtime_.snapshot().mass_kg,built,best,installed);
     }
     [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
     [[nodiscard]] int installed_collector_count() const {
@@ -3542,6 +3620,9 @@ public:
             if (q.id==collector_questions[i]) return collector_work_j[i];
         if (q.id=="qualify_drive") return drive_test_j;
         if (q.id=="install_drive") return drive_install_j;
+        if (q.id==thruster_question[0]) return thruster_form_j;
+        if (q.id==thruster_question[1]) return thrust_test_j;
+        if (q.id==thruster_question[2]) return thruster_install_j;
         if (q.id=="install_metrology") return metrology_install_j;
         if (q.id=="measure_density") return metrology_measure_j;
         if (q.id=="drop_test") return drop_test_j;
@@ -3650,6 +3731,29 @@ public:
             if (r.link_stages.size()==3) for(bool install:{false,true}) {
                 const auto reason=drive_blocker(lot,install);
                 questions.push_back({install?"install_drive":"qualify_drive",install?"Form and install ground drive":"Test actuator force proxy", (install?r.drive_install.has_value():r.drive_test.has_value())?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,std::nullopt,reason.empty()?"Scoped ground traction fixture":reason,std::nullopt});
+            }
+            if (r.link_stages.size()==3 && link_kind(r.link_stages[0].measurement)!=0 &&
+                link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement)) for (int i=0;i<3;++i) {
+                if (i>0 && !r.thruster_form) break;
+                const auto reason=thruster_blocker(lot,i);
+                const bool done=i==0?r.thruster_form.has_value():i==1?r.thrust_test.has_value():r.thruster_install.has_value();
+                char text[260]{};
+                if (i==0 && done) std::snprintf(text,sizeof(text),"Machined a %.0f g nozzle and %.0f g valve; %.1f g of the part became scrap.",
+                    1000*0.06,1000*0.03,1000*(r.refinement_evidence->balance.retained_kg()-thruster_part_kg()));
+                else if (i==0) std::snprintf(text,sizeof(text),"5 kJ; machine %.0f g of the part into a cold-gas nozzle and valve. Consumes the whole part: it can no longer become a drive, collector or instrument.",1000*thruster_input_kg());
+                else if (i==1 && done) {
+                    const auto q=thrust_result(r);
+                    const double w=runtime_.snapshot().mass_kg*(gravity_measured()?drop_gravity_estimate_mps2():crash_site_gravity_mps2);
+                    std::snprintf(text,sizeof(text),"%.0f g pulse: impulse %.2f N s over %.1f ms. Thrust %.0f N, exhaust speed %.0f m/s, flow %.2f kg/s. Weight %.0f N: %s",
+                        1000*thrust_test_gas_kg,thrust_test_impulse_ns_v1(r.source_body_id),1000*thrust_test_duration_s_v1(r.source_body_id),
+                        q?q->thrust_n:0.0,q?q->exhaust_speed_m_s:0.0,q?q->mass_flow_kg_s:0.0,w,q&&q->exceeds_hover?"it can lift the wreck.":"too weak to lift the wreck.");
+                }
+                else if (i==1) std::snprintf(text,sizeof(text),"100 J; fire a %.0f g pulse of stored propellant through the nozzle on the fixture and measure impulse and pulse length.",1000*thrust_test_gas_kg);
+                else if (done) std::snprintf(text,sizeof(text),"Thruster installed on the wreck. Hop guidance and landing control are not built yet.");
+                else std::snprintf(text,sizeof(text),"400 J; mount the tested nozzle and valve on the wreck's propellant line.");
+                questions.push_back({thruster_question[i],thruster_operation[i],
+                    done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,done||reason.empty()?std::string(text):reason,std::nullopt});
             }
             if (r.link_stages.size()==3) for(int i=0;i<4;++i) {
                 const auto reason=collector_blocker(lot,i);
@@ -3788,6 +3892,12 @@ public:
                 const auto reason=link_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{i+4,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<3;++i) if (id==thruster_question[i]) {
+                const auto reason=thruster_blocker(lot,i);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{31+i,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             if(id=="qualify_drive" || id=="install_drive") {
@@ -4808,6 +4918,37 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage>=31 && job.stage<=33) {
+            const int i=job.stage-31;
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double target=i==0?thruster_form_j:i==1?thrust_test_j:thruster_install_j,remaining=target-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?target:job.input_j+work;
+            if (job.input_j<target) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            auto staged=runtime_;
+            if (i==0) {
+                const double part=r.refinement_evidence->balance.retained_kg();
+                staged.consume_stored_material_kg(campaign_link_lot(r.lot_id),part);
+                staged.add_stored_material_kg(thruster_part_kg(),campaign_thruster_lot(r.lot_id));
+                staged.add_stored_material_kg(part-thruster_part_kg(),campaign_thruster_scrap_lot(r.lot_id));
+                runtime_=std::move(staged);
+                r.thruster_form=TrayStage{job.start_tick,runtime_.tick(),target,thruster_part_kg()};
+            } else if (i==1) {
+                if (inventory_kg(propellant_lot)+1e-12<thrust_test_gas_kg) {release_campaign_crusher();return;}
+                staged.consume_stored_material_kg(propellant_lot,thrust_test_gas_kg);
+                runtime_=std::move(staged);
+                r.thrust_test=TrayStage{job.start_tick,runtime_.tick(),target,
+                    thrust_test_impulse_ns_v1(r.source_body_id)/thrust_test_duration_s_v1(r.source_body_id)};
+            } else {
+                staged.consume_stored_material_kg(campaign_thruster_lot(r.lot_id),thruster_part_kg());
+                runtime_=std::move(staged);
+                r.thruster_install=TrayStage{job.start_tick,runtime_.tick(),target,0};
+            }
+            release_campaign_crusher();return;
         }
         if (job.stage==30) {
             if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}

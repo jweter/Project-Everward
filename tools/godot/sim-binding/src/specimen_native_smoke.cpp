@@ -580,6 +580,109 @@ int main() {
                 kept.probes[0].probe.material_inventory_kg["lot-drop"]=.2;
                 assert(!grav.load_json(serialize_save_game(kept)) && grav.save_json()==captured);
                 std::printf("PROPELLANT_NATIVE_PASS gas_g=%.1f energy_kj=%.1f\n",1000*gas,energy/1000);
+                // Slice 4C: machine lot-second's QC-passed part into a nozzle and valve,
+                // fire it on the fixture with 5 g of the captured gas, then install it.
+                {
+                    const auto f0=grav.flight_readiness();
+                    assert(f0.gravity_measured && f0.blocker==FlightBlocker::BuildThruster && !f0.thruster_built);
+                    const auto part=grav.specimen_provenance("lot-second")->refinement_evidence->balance.retained_kg();
+                    assert(grav.inventory_kg(campaign_link_lot("lot-second"))==part && part>=thruster_input_kg());
+                    assert(grav.thruster_blocker("lot-second",1)=="Machine the nozzle and valve first");
+                    assert(grav.thruster_blocker("lot-second",0)=="Seat the lot in the zero-load fixture");
+                    assert(!grav.run_research_question("lot-second","form_thruster").accepted);
+                    if (!grav.seat_campaign_crusher("lot-second")) { std::fprintf(stderr,"seat refused\n"); assert(false); }
+                    const auto why=grav.thruster_blocker("lot-second",0);
+                    if (!why.empty()) std::printf("thruster blocker: %s\n",why.c_str());
+                    assert(why.empty());
+                    bool listed=false;
+                    for (const auto& q:grav.research_questions("lot-second")) if (q.id=="form_thruster") listed=q.state==ResearchQuestionState::Ready;
+                    assert(listed);
+                    const double e0=grav.stored_energy_j();
+                    assert(grav.run_research_question("lot-second","form_thruster").accepted);
+                    for (int i=0;i<200 && grav.tray_job();++i) assert(grav.advance_ticks(50000000));
+                    assert(!grav.tray_job() && e0-grav.stored_energy_j()>=thruster_form_j-1e-6);
+                    assert(grav.inventory_kg(campaign_link_lot("lot-second"))==0.0);
+                    assert(std::abs(grav.inventory_kg(campaign_thruster_lot("lot-second"))-thruster_part_kg())<1e-12);
+                    assert(std::abs(grav.inventory_kg(campaign_thruster_scrap_lot("lot-second"))-(part-thruster_part_kg()))<1e-12);
+                    // The part is committed: no drive, collector or instrument from it now.
+                    assert(!grav.drive_blocker("lot-second",false).empty() && !grav.collector_blocker("lot-second",0).empty());
+                    assert(grav.flight_readiness().blocker==FlightBlocker::TestThruster);
+                    const auto formed=grav.save_json();
+                    assert(!formed.empty() && grav.load_json(formed) && grav.save_json()==formed);
+                    {
+                        auto dup=deserialize_save_game(formed);
+                        dup.probes[0].probe.material_inventory_kg[campaign_link_lot("lot-second")]=part;
+                        assert(!grav.load_json(serialize_save_game(dup)) && grav.save_json()==formed);
+                        auto orphan=deserialize_save_game(formed);
+                        orphan.probes[0].probe.material_inventory_kg[campaign_thruster_lot("lot-ghost")]=0.09;
+                        assert(!grav.load_json(serialize_save_game(orphan)) && grav.save_json()==formed);
+                        auto heavy=deserialize_save_game(formed);
+                        heavy.probes[0].probe.material_inventory_kg[campaign_thruster_lot("lot-second")]+=0.01;
+                        assert(!grav.load_json(serialize_save_game(heavy)) && grav.save_json()==formed);
+                    }
+                    // Fire test: 5 g pulse of captured gas.
+                    grav.release_campaign_crusher();
+                    assert(grav.seat_campaign_crusher("lot-second"));
+                    const double prop0=grav.inventory_kg(propellant_lot);
+                    assert(prop0>=thrust_test_gas_kg);
+                    assert(grav.run_research_question("lot-second","test_thruster").accepted);
+                    for (int i=0;i<200 && grav.tray_job();++i) assert(grav.advance_ticks(50000000));
+                    assert(!grav.tray_job());
+                    assert(std::abs(grav.inventory_kg(propellant_lot)-(prop0-thrust_test_gas_kg))<1e-12);
+                    const auto rr2=grav.specimen_provenance("lot-second");
+                    const double ve=thruster_exhaust_speed_v1(rr2->source_body_id),flow=thruster_mass_flow_v1(rr2->source_body_id);
+                    assert(rr2->thrust_test && std::abs(rr2->thrust_test->measurement-ve*flow)<1e-9);
+                    const auto f1=grav.flight_readiness();
+                    assert(f1.thruster_tested && std::abs(f1.thrust_n-ve*flow)<1e-9 && std::abs(f1.weight_n-2500.0*drop_gravity_estimate_mps2())<1.0);
+                    const auto tested=grav.save_json();
+                    assert(grav.load_json(tested) && grav.save_json()==tested);
+                    {
+                        auto refill=deserialize_save_game(tested);
+                        refill.probes[0].probe.material_inventory_kg[propellant_lot]=prop0;  // test gas never refunded
+                        assert(!grav.load_json(serialize_save_game(refill)) && grav.save_json()==tested);
+                        auto forged=deserialize_save_game(tested);
+                        for (auto& r:forged.probes[0].specimen_provenance) if (r.thrust_test) r.thrust_test->measurement+=50;
+                        assert(!grav.load_json(serialize_save_game(forged)) && grav.save_json()==tested);
+                    }
+                    grav.release_campaign_crusher();
+                    assert(grav.seat_campaign_crusher("lot-second"));
+                    if (f1.blocker==FlightBlocker::ThrustBelowWeight) {
+                        assert(grav.thruster_blocker("lot-second",2).starts_with("Measured thrust"));
+                        assert(!grav.run_research_question("lot-second","install_thruster").accepted);
+                        std::printf("THRUSTER_NATIVE_PASS thrust_n=%.0f below weight; install refused\n",f1.thrust_n);
+                    } else {
+                        assert(f1.blocker==FlightBlocker::InstallThruster && !grav.thruster_installed());
+                        // This bench save is not the opening campaign: the mount is refused.
+                        assert(grav.thruster_blocker("lot-second",2)=="Opening thruster mount unavailable");
+                        assert(!grav.run_research_question("lot-second","install_thruster").accepted);
+                        // Test-only opening energy checkpoint, as for the collector/drive journeys:
+                        // all evidence above was physically earned; only the opening bus is selected.
+                        auto opening_cp=deserialize_save_game(tested);
+                        auto& op=opening_cp.probes[0].probe;
+                        op.awakening_fragment_v1=true; op.energy_generation_w=0;
+                        op.energy_capacity_j=120000; op.stored_energy_j=24000; op.power_allocated_propulsion_w=0;
+                        SimCore mount;
+                        assert(mount.load_json(serialize_save_game(opening_cp)));
+                        assert(mount.seat_campaign_crusher("lot-second"));
+                        const auto mwhy=mount.thruster_blocker("lot-second",2);
+                        if (!mwhy.empty()) std::fprintf(stderr,"install blocker: %s\n",mwhy.c_str());
+                        assert(mwhy.empty());
+                        assert(mount.run_research_question("lot-second","install_thruster").accepted);
+                        for (int i=0;i<200 && mount.tray_job();++i) assert(mount.advance_ticks(50000000));
+                        auto& grav=mount;
+                        assert(grav.thruster_installed() && grav.inventory_kg(campaign_thruster_lot("lot-second"))==0.0);
+                        const auto f2=grav.flight_readiness();
+                        // 3.6 g of gas left cannot hop a 2.5 t wreck: state that, never fly.
+                        assert(f2.blocker==FlightBlocker::NotEnoughPropellant && f2.reference_hop_kg>2.0 && f2.range_m<0.001);
+                        const auto installed=grav.save_json();
+                        assert(grav.load_json(installed) && grav.save_json()==installed && grav.thruster_installed());
+                        auto twice=deserialize_save_game(installed);
+                        for (auto& r:twice.probes[0].specimen_provenance) if (r.lot_id=="lot-drop") r.thruster_install=r.gas_capture;
+                        assert(!grav.load_json(serialize_save_game(twice)) && grav.save_json()==installed);
+                        std::printf("THRUSTER_NATIVE_PASS thrust_n=%.0f ve=%.0f installed; hop needs %.2f kg, tank %.1f g\n",
+                            f2.thrust_n,f2.exhaust_speed_mps,f2.reference_hop_kg,1000*f2.propellant_kg);
+                    }
+                }
             }
             // In-game sources: specimen 08 ~9 %, outcrop A ~5 % (bulk feedstock), survey specimen dry.
             assert(outgas_measured_fraction_v1("awakening-specimen-08")>=0.09 && outgas_measured_fraction_v1("crash-outcrop-a:portion-01")>=0.05);

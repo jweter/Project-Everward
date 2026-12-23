@@ -7,6 +7,7 @@
 #include "everward/simulation/lens_component.hpp"
 #include "everward/simulation/local_gravity.hpp"
 #include "everward/simulation/propellant_source.hpp"
+#include "everward/simulation/cold_gas_thruster.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
@@ -213,6 +214,10 @@ struct SpecimenProvenance {
     std::array<std::optional<FractionElectricalEvidence>,2> coupon_electrical{};
     std::vector<TrayStage> solar_stages;
     std::optional<TrayStage> drive_test, drive_install;
+    // Flight Recovery Mk I slice 4C: nozzle and valve machined from this lot's
+    // QC-passed part (measurement = part kg), its fixture fire test
+    // (measurement = thrust N) and installation (measurement 0).
+    std::optional<TrayStage> thruster_form, thrust_test, thruster_install;
     // Optical Lens Mk I stages on this lot's cast blank (lens_v1). Absent on older saves.
     std::vector<TrayStage> lens_stages;
     // Colour Filter Wheel Mk I stages on the same cast blank (filter_v1). Absent on older saves.
@@ -1357,8 +1362,9 @@ namespace detail {
             }
             if (r.electrical_tick) e.set("electrical_tick",detail::int64_to_json(*r.electrical_tick));
             if (r.electrical_resistance_ohm) e.set("electrical_resistance_ohm",JsonValue(*r.electrical_resistance_ohm));
-            for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,4>{{
+            for (const auto& [key,stage]:std::array<std::pair<const char*,const std::optional<TrayStage>*>,7>{{
                 {"drive_test_v1",&r.drive_test},{"drive_install_v1",&r.drive_install},
+                {"thruster_form_v1",&r.thruster_form},{"thrust_test_v1",&r.thrust_test},{"thruster_install_v1",&r.thruster_install},
                 {"metrology_install_v1",&r.metrology_install},{"metrology_measure_v1",&r.metrology_measure}}}) {
                 if (!*stage) continue;
                 const auto& m=**stage;
@@ -2009,8 +2015,10 @@ namespace detail {
                     (r.link_stages.size()<2 && kg(campaign_link_lot(r.lot_id))!=0.0))
                     throw std::runtime_error("invalid electrical component mass ledger");
             }
-            for (auto [key,dst,work]:std::array<std::tuple<const char*,std::optional<TrayStage>*,double>,4>{{
+            for (auto [key,dst,work]:std::array<std::tuple<const char*,std::optional<TrayStage>*,double>,7>{{
                 {"drive_test_v1",&r.drive_test,drive_test_j},{"drive_install_v1",&r.drive_install,drive_install_j},
+                {"thruster_form_v1",&r.thruster_form,thruster_form_j},{"thrust_test_v1",&r.thrust_test,thrust_test_j},
+                {"thruster_install_v1",&r.thruster_install,thruster_install_j},
                 {"metrology_install_v1",&r.metrology_install,metrology_install_j},
                 {"metrology_measure_v1",&r.metrology_measure,metrology_measure_j}}}) {
                 if (const auto* v=e.find(key)) {
@@ -2177,6 +2185,19 @@ namespace detail {
             if (r.drive_install && (!r.drive_test || r.drive_test->measurement<125 ||
                 r.drive_install->start_tick<r.drive_test->end_tick || r.drive_install->measurement!=0))
                 throw std::runtime_error("invalid drive installation");
+            if (r.thruster_form && (r.link_stages.size()!=3 || !r.refinement_evidence ||
+                link_kind(r.link_stages[0].measurement)==0 ||
+                !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
+                r.refinement_evidence->balance.retained_kg()+1e-12<thruster_input_kg() ||
+                r.thruster_form->start_tick<r.link_stages[2].end_tick ||
+                r.thruster_form->measurement!=thruster_part_kg()))
+                throw std::runtime_error("invalid thruster fabrication");
+            if (r.thrust_test && (!r.thruster_form || r.thrust_test->start_tick<r.thruster_form->end_tick ||
+                std::abs(r.thrust_test->measurement-thrust_test_impulse_ns_v1(r.source_body_id)/thrust_test_duration_s_v1(r.source_body_id))>1e-9))
+                throw std::runtime_error("invalid thrust qualification");
+            if (r.thruster_install && (!r.thrust_test || r.thruster_install->start_tick<r.thrust_test->end_tick ||
+                r.thruster_install->measurement!=0.0))
+                throw std::runtime_error("invalid thruster installation");
             if (r.metrology_install && (r.link_stages.size()!=3 ||
                 link_kind(r.link_stages[0].measurement)!=1 ||
                 !link_qc_pass(r.link_stages[0].measurement,r.link_stages[2].measurement) ||
@@ -2507,6 +2528,7 @@ namespace detail {
         if (r.vibration_install_tick) {if (consumed) throw std::runtime_error("vibration sensor precursor reused"); consumed=true;}
         if (r.fragment_screen_install_tick) {if (consumed) throw std::runtime_error("fragment screen precursor reused"); consumed=true;}
         if (r.drive_install) {if (consumed) throw std::runtime_error("drive precursor reused"); consumed=true;}
+        if (r.thruster_form) {if (consumed) throw std::runtime_error("thruster precursor reused"); consumed=true;}
         if (r.solar_stages.size()>=2) {
             if (consumed) throw std::runtime_error("collector precursor reused");
             consumed=true;
@@ -2575,6 +2597,7 @@ namespace detail {
     {
         double captured=0.0;
         for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
+        for (const auto& r : data.specimen_provenance) if (r.thrust_test) captured-=thrust_test_gas_kg;
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
             if (lot!=propellant_lot || !std::isfinite(mass) || mass<0.0 || mass>captured+1e-12)
@@ -2615,6 +2638,24 @@ namespace detail {
             if (r.refinement_evidence && (campaign_refined_lot(r.lot_id) == lot || campaign_residue_lot(r.lot_id) == lot)) known = true;
         if (!known) throw std::runtime_error("refinement inventory without provenance");
     }
+    {
+        std::size_t installed_thrusters=0;
+        const auto kg=[&](const std::string& lot){const auto it=data.probe.material_inventory_kg.find(lot);return it==data.probe.material_inventory_kg.end()?0.0:it->second;};
+        for (const auto& r:data.specimen_provenance) {
+            if (r.thruster_install && (++installed_thrusters>1 || !data.probe.awakening_fragment_v1))
+                throw std::runtime_error("duplicate or unavailable thruster mount");
+            const double part=r.thruster_form && !r.thruster_install?thruster_part_kg():0.0;
+            const double scrap=r.thruster_form?r.refinement_evidence->balance.retained_kg()-thruster_part_kg():0.0;
+            if (std::abs(kg(campaign_thruster_lot(r.lot_id))-part)>1e-12 || std::abs(kg(campaign_thruster_scrap_lot(r.lot_id))-scrap)>1e-12)
+                throw std::runtime_error("thruster mass ledger");
+        }
+        for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
+            if (!thruster_reserved(lot)) continue;
+            if (!std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+                return r.thruster_form && (campaign_thruster_lot(r.lot_id)==lot || campaign_thruster_scrap_lot(r.lot_id)==lot);
+            })) throw std::runtime_error("orphan thruster inventory");
+        }
+    }
     std::size_t installed_trays=0;
     for (const auto& r:data.specimen_provenance) if (r.tray_stages.size()==4) ++installed_trays;
     if (installed_trays>1) throw std::runtime_error("duplicate tray installation");
@@ -2633,9 +2674,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || thruster_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || thruster_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -2739,6 +2780,8 @@ namespace detail {
             if (r.drop_test_tick && *r.drop_test_tick>save.simulation_tick) throw std::runtime_error("future drop test");
             if (r.outgas_test_tick && *r.outgas_test_tick>save.simulation_tick) throw std::runtime_error("future outgassing test");
             if (r.gas_capture && r.gas_capture->end_tick>save.simulation_tick) throw std::runtime_error("future gas capture");
+            for (const auto* t:{&r.thruster_form,&r.thrust_test,&r.thruster_install})
+                if (*t && (*t)->end_tick>save.simulation_tick) throw std::runtime_error("future thruster evidence");
             if (r.vibration_install_tick && *r.vibration_install_tick>save.simulation_tick) throw std::runtime_error("future vibration sensor installation");
             if (r.tap_test_tick && *r.tap_test_tick>save.simulation_tick) throw std::runtime_error("future tap test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
