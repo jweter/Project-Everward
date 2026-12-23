@@ -192,6 +192,7 @@ public:
                 finish_specimen_withdrawal();
                 advance_phase_cycle(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_tray_job(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
+                advance_bulk_degas(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_outcrop_cut();
                 advance_worker_bots();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
@@ -1102,7 +1103,7 @@ public:
         const auto& d = it->second;
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1192,7 +1193,7 @@ public:
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (fitted_drill_bit().empty()) return "Grind a drill bit from a hard lot first";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1285,7 +1286,7 @@ public:
                                                const std::string& site = "cache site") const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -2047,6 +2048,11 @@ private:
     std::optional<WorkerBotSaveData> pending_bot_;   // route of the bot being assembled
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
+    // Flight Recovery Mk I slice 5A: drilled rock baked for propellant.
+    struct BulkDegasJob { std::string outcrop; std::int64_t start_tick{}; double input_j{}; double target_j{}; };
+    std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
+    std::vector<BulkDegasBatch> bulk_batches_;
+    std::string last_bulk_degas_result_;
     struct OutcropCut {
         OutcropJobKind kind{OutcropJobKind::Cut};
         std::string outcrop;      // outcrop id, or the lot for a Bit job
@@ -2761,7 +2767,7 @@ public:
     }
 
     [[nodiscard]] bool can_seat_campaign_crusher(const std::string& lot) const {
-        if (research_bench_ || specimen_research_preview_ || holding_specimen() ||
+        if (research_bench_ || specimen_research_preview_ || holding_specimen() || bulk_degas_ ||
             !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
@@ -2820,7 +2826,7 @@ public:
     [[nodiscard]] std::string ground_trial_blocker() const {
         const auto& s=runtime_.snapshot();
         if (!awakening_energy_active() || drive_force()<125 || research_bench_ || specimen_research_preview_) return "Earn and install ground drive";
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for(auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if(rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
@@ -2886,6 +2892,69 @@ public:
         const double g=gravity_measured()?drop_gravity_estimate_mps2():crash_site_gravity_mps2;
         return thrust_test_result_v1(r.source_body_id,runtime_.snapshot().mass_kg,g);
     }
+    // Flight Recovery Mk I slice 5A: bake drilled rock from probe storage in
+    // the sealed fixture. Yield is the outcrop's measured gas fraction.
+    [[nodiscard]] std::optional<double> outcrop_measured_gas_fraction(const std::string& outcrop) const {
+        for (const auto& [lot,r]:specimen_receipts_)
+            if (r.outgas_test_tick && material_source_key(r.source_body_id)==outcrop) return outgas_measured_fraction_v1(outcrop);
+        return std::nullopt;
+    }
+    [[nodiscard]] std::string bulk_degas_blocker(const std::string& outcrop) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (bulk_degas_) return "The fixture is already baking rock";
+        const auto d=deposits_.find(outcrop);
+        if (d==deposits_.end() || d->second.deposit.material_id!="outcrop:"+outcrop) return "Not a registered outcrop";
+        const auto f=outcrop_measured_gas_fraction(outcrop);
+        if (!f) return "Outgas-test a sample cut from this outcrop first";
+        if (*f<propellant_min_fraction) {
+            char b[120]; std::snprintf(b,sizeof(b),"This outcrop's rock is too dry (%.1f%% gas; baking needs at least %.0f%%)",100**f,100*propellant_min_fraction);
+            return b;
+        }
+        if (inventory_kg(bulk_key(outcrop))+1e-12<bulk_degas_batch_kg) {
+            char b[140]; std::snprintf(b,sizeof(b),"Need %.2f kg of this outcrop's drilled rock in probe storage; it holds %.2f kg (drill, or take rock from the cache)",
+                bulk_degas_batch_kg,inventory_kg(bulk_key(outcrop)));
+            return b;
+        }
+        if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() || ground_trial_active() || outcrop_cut_)
+            return "Fixture unavailable: finish or release the current work";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        // Refuse a bake the battery cannot finish on its own: an interrupted
+        // bake loses its energy, so do not start one that would brown out.
+        if (s.stored_energy_j<bulk_degas_reserve_j(outcrop)) {
+            char b[140]; std::snprintf(b,sizeof(b),"Charge to %.0f kJ first: %.1f kJ of heat plus CPU and sensor load over %.0f s",
+                bulk_degas_reserve_j(outcrop)/1000,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)/1000,bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg));
+            return b;
+        }
+        return {};
+    }
+    // Battery needed to finish one batch with no generation at current allocations.
+    [[nodiscard]] double bulk_degas_reserve_j(const std::string& outcrop) const {
+        const auto& s=runtime_.snapshot();
+        double load=0.0;
+        for (const double w:power_allocations()) load+=w;
+        (void)s;
+        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)+load*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg);
+    }
+    bool start_bulk_degas(const std::string& outcrop) {
+        if (!bulk_degas_blocker(outcrop).empty()) return false;
+        bulk_degas_=BulkDegasJob{outcrop,runtime_.tick(),0.0,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)};
+        last_bulk_degas_result_.clear();
+        return true;
+    }
+    // Stops the bake; energy already spent is not refunded and the rock is unchanged.
+    bool stop_bulk_degas() {
+        if (!bulk_degas_) return false;
+        bulk_degas_.reset();
+        last_bulk_degas_result_="Bake stopped: the rock was not degassed; energy already used is lost.";
+        return true;
+    }
+    [[nodiscard]] const std::optional<BulkDegasJob>& bulk_degas_job() const { return bulk_degas_; }
+    [[nodiscard]] const std::vector<BulkDegasBatch>& bulk_degas_batches() const { return bulk_batches_; }
+    [[nodiscard]] const std::string& last_bulk_degas_result() const { return last_bulk_degas_result_; }
+
     [[nodiscard]] std::string thruster_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
         if (phase_cycle_ || tray_job_ || ground_trial_active()) return "Fixture unavailable";
@@ -3871,9 +3940,9 @@ public:
                 q.state=reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked;
                 q.explanation=reason.empty()?"Classify complete fragment lot into modeled fine/coarse fractions; 50 J.":reason;
             }
-            if (phase_cycle_ || tray_job_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
+            if (phase_cycle_ || tray_job_ || bulk_degas_) for (auto& q : questions) if (q.state == ResearchQuestionState::Ready) {
                 q.state = ResearchQuestionState::Blocked;
-                q.explanation = "Phase cycle active; wait for cooldown";
+                q.explanation = bulk_degas_ ? "Fixture is baking drilled rock; wait or stop the bake" : "Phase cycle active; wait for cooldown";
             }
             return questions;
         } else if (lot != "MAT-0001" && lot != "MAT-0002") return {};
@@ -3881,7 +3950,7 @@ public:
     }
     [[nodiscard]] PrimitiveTestResult run_research_question(const std::string& lot,const std::string& id) {
         try {
-            if (phase_cycle_ || tray_job_) return {false,"Fixture process active",std::nullopt};
+            if (phase_cycle_ || tray_job_ || bulk_degas_) return {false,"Fixture process active",std::nullopt};
             if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<4;++i) if (id==tray_question[i]) {
                 const auto reason=tray_blocker(lot,i);
                 if (!reason.empty()) return {false,reason,std::nullopt};
@@ -4191,6 +4260,7 @@ public:
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
+        if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
         if (!campaign_crusher_lot_.empty()) return {};
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
@@ -4345,6 +4415,7 @@ private:
         for (const auto& [id, tick] : fabricators_)  // mine slice 8
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
+        data.bulk_degas_batches = bulk_batches_;
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
         save.probes.push_back(data);
         return serialize_save_game(save);
@@ -4357,6 +4428,7 @@ public:
     bool load_json(const std::string& json) {
         if (ground_trial_ticks_>0) return false;
         if (outcrop_cut_) return false;
+        if (bulk_degas_) return false;
         if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
@@ -4453,6 +4525,9 @@ private:
             stations_ = std::move(new_stations);
             fabricators_ = std::move(new_fabricators);
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
+            bulk_batches_ = data.bulk_degas_batches;
+            bulk_degas_.reset();
+            last_bulk_degas_result_.clear();
             bots_.clear();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
             pending_bot_.reset();
@@ -4912,6 +4987,32 @@ private:
     // Not saved: saving is refused while any ground trial is active.
     std::optional<double> ground_trial_target_x_;
     static constexpr double kGroundTargetStopM=0.005;
+    void advance_bulk_degas(double seconds) {
+        if (!bulk_degas_) return;
+        auto& job=*bulk_degas_;
+        const auto& s=runtime_.snapshot();
+        const auto stop=[&](const char* why){ bulk_degas_.reset(); last_bulk_degas_result_=std::string("Bake stopped: ")+why+"; the rock was not degassed and energy already used is lost."; };
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return stop("CPU or sensor power dropped");
+        if (inventory_kg(bulk_key(job.outcrop))+1e-12<bulk_degas_batch_kg) return stop("the rock left probe storage");
+        const double remaining=job.target_j-job.input_j;
+        const double work=std::min(bulk_degas_power_w*seconds,remaining);
+        if (s.stored_energy_j<work) return stop("the battery ran out");
+        runtime_.consume_stored_energy_j(work);
+        job.input_j=work==remaining?job.target_j:job.input_j+work;
+        if (job.input_j<job.target_j) return;
+        const double gas=bulk_degas_gas_kg_v1(job.outcrop,bulk_degas_batch_kg);
+        auto staged=runtime_;
+        staged.consume_stored_material_kg(bulk_key(job.outcrop),bulk_degas_batch_kg);
+        staged.add_stored_material_kg(gas,propellant_lot);
+        staged.add_stored_material_kg(bulk_degas_batch_kg-gas,degassed_rock_lot(job.outcrop));
+        runtime_=std::move(staged);
+        bulk_batches_.push_back({job.outcrop,bulk_degas_batch_kg,gas,job.target_j,job.start_tick,runtime_.tick()});
+        char b[160]; std::snprintf(b,sizeof(b),"Baked %.2f kg of rock: %.1f g of gas went to the propellant tank (now %.1f g).",
+            bulk_degas_batch_kg,1000*gas,1000*inventory_kg(propellant_lot));
+        last_bulk_degas_result_=b;
+        bulk_degas_.reset();
+    }
     void advance_tray_job(double seconds) {
         if (!tray_job_) return;
         const auto& s=runtime_.snapshot();

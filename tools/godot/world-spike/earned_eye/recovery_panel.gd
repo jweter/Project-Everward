@@ -109,6 +109,11 @@ var cache_build_button: Button
 var cache_store_button: Button
 var cache_take_button: Button
 var cache_status: Label
+## Flight Recovery Mk I slice 5A: bake drilled rock for propellant.
+var bake_button: Button
+var bake_stop_button: Button
+var keep_baking: CheckBox
+var bake_status: Label
 const CACHE_JOBS := ["build","store","take"]
 ## Mine slice 4: research station controls (same arm route, station pose).
 var station_build_button: Button
@@ -251,6 +256,23 @@ func mount(eye: Node) -> void:
 	cache_take_button.pressed.connect(start_cache_job.bind("take"))
 	cache_take_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(cache_take_button)
+	commands=section("Propellant: bake drilled rock")
+	bake_button=Button.new()
+	bake_button.text="Bake drilled rock for gas"
+	bake_button.tooltip_text="Heats 0.25 kg of drilled rock from probe storage to 373 K in the sealed fixture; its gas goes to the propellant tank."
+	bake_button.pressed.connect(start_bake)
+	bake_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bake_button)
+	bake_stop_button=Button.new()
+	bake_stop_button.text="Stop bake"
+	bake_stop_button.tooltip_text="Stops the bake; the rock is unchanged and energy already used is lost."
+	bake_stop_button.pressed.connect(stop_bake)
+	bake_stop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(bake_stop_button)
+	keep_baking=CheckBox.new()
+	keep_baking.text="Keep baking"
+	keep_baking.tooltip_text="Start the next batch when one finishes, whenever rock is in storage and the battery can cover a whole batch."
+	commands.add_child(keep_baking)
 	commands=section("Research station")
 	station_build_button=Button.new()
 	station_build_button.text="Build research station"
@@ -353,6 +375,9 @@ func mount(eye: Node) -> void:
 	cache_status=Label.new()
 	cache_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Storage cache",cache_status)
+	bake_status=Label.new()
+	bake_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note("Propellant: bake drilled rock",bake_status)
 	station_status=Label.new()
 	station_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Research station",station_status)
@@ -1754,8 +1779,84 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 		fab_status.text+="
 %s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="fabricator" else "Fabricating",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
+## Outcrops whose drilled rock the fixture might bake, in site order.
+const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c"]
+
+## The first outcrop the native gate would bake now, else the one with most
+## rock in storage (for its reason), else outcrop A.
+func bake_target() -> Dictionary:
+	var best: Dictionary={}
+	for id in BAKE_OUTCROPS:
+		var b: Dictionary=host.sim.get_bulk_degas(id)
+		if bool(b.get("baking",false)) or String(b.get("blocker","x")).is_empty():
+			return b
+		if best.is_empty() or float(b.get("rock_in_storage_kg",0.0))>float(best.get("rock_in_storage_kg",0.0)):
+			best=b
+	return best
+
+func start_bake() -> void:
+	var b:=bake_target()
+	var refusal:=String(b.get("blocker",""))
+	if not refusal.is_empty() or not host.sim.start_bulk_degas(String(b.get("outcrop",""))):
+		message="Bake refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
+	else:
+		message="Baking %.2f kg of %s: %.1f kJ over at least %.0f simulated s." % [float(b["batch_kg"]),rock_label(String(b["outcrop"])),float(b["batch_energy_j"])/1000.0,float(b["batch_seconds"])]
+	refresh()
+
+func stop_bake() -> void:
+	if host.sim.stop_bulk_degas():
+		keep_baking.button_pressed=false
+		message=String(host.sim.get_bulk_degas(String(bake_target().get("outcrop",""))).get("last_result",""))
+	refresh()
+
+func refresh_bake() -> void:
+	if bake_button==null:
+		return
+	if not ready_native() or not host.sim.has_method("get_bulk_degas"):
+		bake_status.text=""
+		bake_button.visible=false
+		bake_stop_button.visible=false
+		keep_baking.visible=false
+		return
+	var b:=bake_target()
+	var baking:=bool(b.get("baking",false))
+	var refusal:=String(b.get("blocker",""))
+	var result:=String(b.get("last_result",""))
+	# Keep baking: the next batch starts only when the native gate allows it now.
+	if keep_baking.button_pressed and not baking and refusal.is_empty() and result.begins_with("Baked"):
+		if host.sim.start_bulk_degas(String(b["outcrop"])):
+			message=result+" Next batch started."
+			b=bake_target()
+			baking=true
+			refusal=""
+	bake_button.visible=true
+	bake_stop_button.visible=baking
+	keep_baking.visible=true
+	bake_button.disabled=baking or not refusal.is_empty()
+	bake_button.tooltip_text=refusal if not refusal.is_empty() else "Heats 0.25 kg of drilled rock in the sealed fixture; the gas goes to the propellant tank."
+	bake_button.text="Bake %.2f kg of rock (%.1f kJ, %.0f s)" % [float(b.get("batch_kg",0.25)),float(b.get("batch_energy_j",0.0))/1000.0,float(b.get("batch_seconds",0.0))] if bool(b.get("measured",false)) else "Bake drilled rock for gas"
+	var text:=""
+	if bool(b.get("measured",false)):
+		text="PROPELLANT: %s is %.1f%% gas; %.2f kg of it in probe storage. Each %.2f kg batch gives %.1f g of gas. Tank: %.1f g." % [rock_label(String(b["outcrop"])),100.0*float(b["gas_fraction"]),float(b["rock_in_storage_kg"]),float(b["batch_kg"]),1000.0*float(b["batch_gas_kg"]),1000.0*float(b["propellant_kg"])]
+		if int(b.get("batches",0))>0:
+			text+=" Baked so far: %d batch%s, %.2f kg of rock, %.1f g of gas." % [int(b["batches"]),"" if int(b["batches"])==1 else "es",float(b["baked_kg"]),1000.0*float(b["gas_made_kg"])]
+	else:
+		text="PROPELLANT: drilled rock can be baked for gas once a sample cut from its outcrop has been outgas-tested in Research."
+	if host.sim.has_method("get_flight_readiness"):
+		var f: Dictionary=host.sim.get_flight_readiness()
+		if bool(f.get("thruster_installed",false)):
+			text+="\nA %.0f m hop needs about %.2f kg of gas." % [float(f.get("reference_hop_m",1.0)),float(f.get("reference_hop_kg",0.0))]
+	if baking:
+		text+="\nBaking: %.0f%% done. Stop bake forfeits the energy used; the rock is kept." % (100.0*float(b.get("progress",0.0)))
+	elif not refusal.is_empty():
+		text+="\nBake unavailable: "+refusal
+	if not result.is_empty():
+		text+="\n"+result
+	bake_status.text=text
+
 func refresh_outcrop() -> void:
 	refresh_cache()
+	refresh_bake()
 	refresh_station()
 	refresh_fab()
 	refresh_bot()

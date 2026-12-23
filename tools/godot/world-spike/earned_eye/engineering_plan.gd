@@ -190,6 +190,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		for qid in ["form_thruster","test_thruster","install_thruster"]:
 			steps.append(thruster_step(s, qid, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s))
 	return steps
 
@@ -270,6 +271,25 @@ static func thruster_step(s: Dictionary, qid: String, may_lead: bool) -> Diction
 	var ready: bool = candidate["q"]["state"] == "ready"
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":qid})
+
+## Flight Recovery Mk I slice 5A: bake drilled outcrop rock from probe
+## storage for propellant. Done once a batch is banked; the hop step states
+## how far the tank still is from a hop.
+static func bake_step(s: Dictionary, may_lead: bool) -> Dictionary:
+	var title := "Bake drilled rock for propellant"
+	var b: Dictionary = s.get("bulk_degas", {})
+	var purpose := "Heats 0.25 kg batches of drilled outcrop rock in the sealed fixture; the gas fills the propellant tank."
+	if b.get("baking", false):
+		var progress := "Baking: %.0f%% done." % (100.0 * float(b.get("progress", 0.0)))
+		return step(title, "Recovery", NEXT, progress, {"module":"Recovery"}) if may_lead else step(title, "Recovery", TODO, progress)
+	if int(b.get("batches", 0)) > 0:
+		return step(title, "Recovery", DONE, "%d batch%s baked, %.1f g of gas made. Bake more to fill the tank." % [int(b["batches"]), "" if int(b["batches"]) == 1 else "es", 1000.0 * float(b.get("gas_made_kg", 0.0))])
+	if not b.get("measured", false) or not b.get("worthwhile", false) or not may_lead:
+		return step(title, "Recovery", TODO, purpose)
+	var refusal := String(b.get("blocker", ""))
+	if refusal.is_empty():
+		return step(title, "Recovery", NEXT, purpose, {"module":"Recovery"})
+	return step(title, "Recovery", BLOCKED, "Blocked: " + refusal + "\n" + purpose, {"module":"Recovery"})
 
 ## Hop guidance and landing are slice 5; show the measured gap instead.
 static func hop_step(s: Dictionary) -> Dictionary:

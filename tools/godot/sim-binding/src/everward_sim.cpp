@@ -29,6 +29,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
     ClassDB::bind_method(D_METHOD("get_local_gravity"),&EverwardSim::get_local_gravity);
     ClassDB::bind_method(D_METHOD("get_flight_readiness"),&EverwardSim::get_flight_readiness);
+    ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
+    ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
+    ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
+    ClassDB::bind_method(D_METHOD("stop_bulk_degas"),&EverwardSim::stop_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_colour_filters"),&EverwardSim::get_colour_filters);
     ClassDB::bind_method(D_METHOD("poll_opening_cue", "recovery_blocked", "target", "interface_gain", "alert_gain"),
                          &EverwardSim::poll_opening_cue);
@@ -1600,5 +1604,41 @@ Array EverwardSim::input_catalog() const {
     }
     return out;
 }
+
+// Flight Recovery Mk I slice 5A: baking drilled rock for propellant.
+Dictionary EverwardSim::get_bulk_degas(const String& outcrop) const {
+    namespace sim=everward::simulation;
+    const auto id=to_std(outcrop);
+    Dictionary d;
+    const auto f=core_.outcrop_measured_gas_fraction(id);
+    d["outcrop"]=outcrop;
+    d["measured"]=f.has_value();
+    d["gas_fraction"]=f.value_or(0.0);
+    d["worthwhile"]=f && *f>=sim::propellant_min_fraction;
+    d["batch_kg"]=sim::bulk_degas_batch_kg;
+    d["batch_gas_kg"]=f?sim::bulk_degas_gas_kg_v1(id,sim::bulk_degas_batch_kg):0.0;
+    d["batch_energy_j"]=sim::bulk_degas_energy_j_v1(id,sim::bulk_degas_batch_kg);
+    d["batch_seconds"]=sim::bulk_degas_seconds_v1(id,sim::bulk_degas_batch_kg);
+    d["reserve_j"]=core_.bulk_degas_reserve_j(id);
+    d["rock_in_storage_kg"]=core_.inventory_kg("bulk:"+id);
+    d["degassed_kg"]=core_.inventory_kg(sim::degassed_rock_lot(id));
+    int batches=0; double baked=0.0, gas=0.0;
+    for (const auto& b:core_.bulk_degas_batches()) if (b.outcrop_id==id) { ++batches; baked+=b.rock_kg; gas+=b.gas_kg; }
+    d["batches"]=batches;
+    d["baked_kg"]=baked;
+    d["gas_made_kg"]=gas;
+    d["propellant_kg"]=core_.inventory_kg(sim::propellant_lot);
+    const auto& job=core_.bulk_degas_job();
+    d["baking"]=job.has_value() && job->outcrop==id;
+    d["progress"]=job && job->target_j>0?job->input_j/job->target_j:0.0;
+    d["last_result"]=String::utf8(core_.last_bulk_degas_result().c_str());
+    d["blocker"]=String::utf8(core_.bulk_degas_blocker(id).c_str());
+    return d;
+}
+String EverwardSim::get_bulk_degas_blocker(const String& outcrop) const {
+    return String::utf8(core_.bulk_degas_blocker(to_std(outcrop)).c_str());
+}
+bool EverwardSim::start_bulk_degas(const String& outcrop) { return core_.start_bulk_degas(to_std(outcrop)); }
+bool EverwardSim::stop_bulk_degas() { return core_.stop_bulk_degas(); }
 
 }  // namespace godot
