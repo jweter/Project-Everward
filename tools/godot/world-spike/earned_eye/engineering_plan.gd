@@ -310,6 +310,10 @@ static func bake_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var title := "Bake drilled rock for propellant"
 	var b: Dictionary = s.get("bulk_degas", {})
 	var purpose := "Heats 0.25 kg batches of drilled outcrop rock in the sealed fixture; the gas fills the propellant tank."
+	var run: Dictionary = s.get("propellant_run", {})
+	if run.get("active", false):
+		var note := "Propellant run: tank %.3f of %.3f kg after %d batch%s. Fast-forward it in Recovery." % [float(run.get("tank_kg", 0.0)), float(run.get("target_kg", 0.0)), int(run.get("batches", 0)), "" if int(run.get("batches", 0)) == 1 else "es"]
+		return step(title, "Recovery", NEXT, note, {"module":"Recovery"}) if may_lead else step(title, "Recovery", TODO, note)
 	if b.get("baking", false):
 		var progress := "Baking: %.0f%% done." % (100.0 * float(b.get("progress", 0.0)))
 		return step(title, "Recovery", NEXT, progress, {"module":"Recovery"}) if may_lead else step(title, "Recovery", TODO, progress)
@@ -336,6 +340,8 @@ static func hop_step(s: Dictionary, may_lead: bool = false) -> Dictionary:
 	var note := "A %.1f m hop needs about %.2f kg of gas; the tank holds %.1f g." % [float(f.get("reference_hop_m",1.0)), float(f.get("reference_hop_kg",0.0)), 1000.0*float(f.get("propellant_kg",0.0))]
 	if float(f.get("min_hop_kg", 0.0)) > 0.0:
 		note += " The shortest %.2f m hop needs %.2f kg." % [float(f.get("min_hop_m",0.10)), float(f["min_hop_kg"])]
+	if not f.get("can_fly", false):
+		note += " A propellant run in Recovery drills, bakes and recharges until the tank holds enough."
 	if f.get("can_fly", false) and may_lead:
 		return step(title, "Power", NEXT, "Ready to hop up to %.2f m. Stow both arms, pick a distance and hop. %s" % [float(f.get("range_m",0.0)), note], {"module":"Power"})
 	return step(title, "Power", TODO, note)

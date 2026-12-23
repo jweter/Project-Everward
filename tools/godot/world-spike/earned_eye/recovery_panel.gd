@@ -114,6 +114,12 @@ var bake_button: Button
 var bake_stop_button: Button
 var keep_baking: CheckBox
 var bake_status: Label
+## Slice 5D: unattended propellant run (drill, bake, hibernate and recharge).
+var run_short_button: Button
+var run_long_button: Button
+var run_stop_button: Button
+var run_wait_button: Button
+const RUN_WAIT_CHUNKS := 144   # 10-minute native chunks: at most 24 simulated h per press
 ## Flight Recovery Mk I slice 5C: strip dead structure to a flight core.
 var strip_buttons: Dictionary={}
 var strip_stop_button: Button
@@ -273,6 +279,26 @@ func mount(eye: Node) -> void:
 	bake_stop_button.pressed.connect(stop_bake)
 	bake_stop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bake_stop_button)
+	run_short_button=Button.new()
+	run_short_button.pressed.connect(start_run.bind(false))
+	run_short_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(run_short_button)
+	run_long_button=Button.new()
+	run_long_button.pressed.connect(start_run.bind(true))
+	run_long_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(run_long_button)
+	run_wait_button=Button.new()
+	run_wait_button.text="Fast-forward the run (up to 24 simulated h)"
+	run_wait_button.tooltip_text="Advances native time in 10-minute steps until the run ends or 24 simulated hours pass."
+	run_wait_button.pressed.connect(wait_for_run)
+	run_wait_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(run_wait_button)
+	run_stop_button=Button.new()
+	run_stop_button.text="Stop propellant run"
+	run_stop_button.tooltip_text="Ends the run; a batch already baking finishes, and power it isolated is restored."
+	run_stop_button.pressed.connect(stop_run)
+	run_stop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(run_stop_button)
 	keep_baking=CheckBox.new()
 	keep_baking.text="Keep baking"
 	keep_baking.tooltip_text="Start the next batch when one finishes, whenever rock is in storage and the battery can cover a whole batch."
@@ -1825,10 +1851,59 @@ func start_bake() -> void:
 	refresh()
 
 func stop_bake() -> void:
+	if host.sim.has_method("stop_propellant_run"):
+		host.sim.stop_propellant_run()
 	if host.sim.stop_bulk_degas():
 		keep_baking.button_pressed=false
 		message=String(host.sim.get_bulk_degas(String(bake_target().get("outcrop",""))).get("last_result",""))
 	refresh()
+
+## Slice 5D: gas targets come from native flight readiness; the core gates the run.
+func run_target_kg(long: bool) -> float:
+	var tank:=float(host.sim.get_propellant_run().get("tank_kg",0.0))
+	var f: Dictionary=host.sim.get_flight_readiness() if host.sim.has_method("get_flight_readiness") else {}
+	var hop:=float(f.get("reference_hop_kg" if long else "min_hop_kg",0.0))
+	if bool(f.get("thruster_installed",false)) and hop>0.0:
+		return hop
+	return tank+(0.5 if long else 0.1)
+
+func run_target_label(long: bool) -> String:
+	var f: Dictionary=host.sim.get_flight_readiness() if host.sim.has_method("get_flight_readiness") else {}
+	if bool(f.get("thruster_installed",false)) and float(f.get("reference_hop_kg" if long else "min_hop_kg",0.0))>0.0:
+		return "a %.2f m hop" % float(f.get("reference_hop_m" if long else "min_hop_m",1.0))
+	return "+%.0f g" % (500.0 if long else 100.0)
+
+func start_run(long: bool) -> void:
+	var outcrop:=String(bake_target().get("outcrop",""))
+	var target:=run_target_kg(long)
+	var refusal:=String(host.sim.get_propellant_run_blocker(outcrop,target))
+	if not refusal.is_empty() or not host.sim.start_propellant_run(outcrop,target):
+		message="Propellant run refused: "+(refusal if not refusal.is_empty() else "start rejected")+"."
+	else:
+		message="Propellant run started: bank %.2f kg of gas from %s. The probe drills, bakes and hibernates to recharge by itself; fast-forward to let it work." % [target,rock_label(outcrop)]
+	refresh()
+
+func stop_run() -> void:
+	if host.sim.stop_propellant_run():
+		message=String(host.sim.get_propellant_run().get("last_result",""))
+	refresh()
+
+func wait_for_run() -> void:
+	if not bool(host.sim.get_propellant_run().get("active",false)):
+		message="No propellant run is active."
+	else:
+		var tick_before: int=host.sim.get_tick()
+		for i in range(RUN_WAIT_CHUNKS):
+			if not bool(host.sim.get_propellant_run().get("active",false)) or not host.sim.advance_ticks(600000000):
+				break
+		var hours: float=float(host.sim.get_tick()-tick_before)/3600000000.0
+		var r: Dictionary=host.sim.get_propellant_run()
+		if bool(r.get("active",false)):
+			message="Fast-forwarded %.1f simulated h. Run: %d batch%s, tank %.3f kg of %.3f kg." % [hours,int(r["batches"]),"" if int(r["batches"])==1 else "es",float(r["tank_kg"]),float(r["target_kg"])]
+		else:
+			message="Fast-forwarded %.1f simulated h. %s" % [hours,String(r.get("last_result",""))]
+	host._refresh()
+	host.terminal.refresh()
 
 func refresh_bake() -> void:
 	if bake_button==null:
@@ -1838,6 +1913,8 @@ func refresh_bake() -> void:
 		bake_button.visible=false
 		bake_stop_button.visible=false
 		keep_baking.visible=false
+		for b in [run_short_button,run_long_button,run_stop_button,run_wait_button]:
+			b.visible=false
 		return
 	var b:=bake_target()
 	var baking:=bool(b.get("baking",false))
@@ -1873,6 +1950,24 @@ func refresh_bake() -> void:
 		text+="\nBake unavailable: "+refusal
 	if not result.is_empty():
 		text+="\n"+result
+	if host.sim.has_method("get_propellant_run"):
+		var r: Dictionary=host.sim.get_propellant_run()
+		var running:=bool(r.get("active",false))
+		var outcrop:=String(b.get("outcrop",""))
+		for long in [false,true]:
+			var btn: Button=run_long_button if long else run_short_button
+			var why:=String(host.sim.get_propellant_run_blocker(outcrop,run_target_kg(long)))
+			btn.visible=bool(b.get("measured",false)) and not running
+			btn.disabled=not why.is_empty()
+			btn.text="Propellant run: bank gas for %s (%.2f kg)" % [run_target_label(long),run_target_kg(long)]
+			btn.tooltip_text=why if not why.is_empty() else "Drills (with an arm and tool at the face), bakes and hibernates to recharge until the tank holds this much."
+		run_stop_button.visible=running
+		run_wait_button.visible=running
+		if running:
+			var phase: String="hibernating to %.0f kJ" % (float(r["charge_target_j"])/1000.0) if bool(r["charging"]) else "working"
+			text+="\nPROPELLANT RUN: %s; tank %.3f of %.3f kg; %d batch%s, %d drill pass%s, %.1f simulated h so far." % [phase,float(r["tank_kg"]),float(r["target_kg"]),int(r["batches"]),"" if int(r["batches"])==1 else "es",int(r["passes"]),"" if int(r["passes"])==1 else "es",float(r["elapsed_s"])/3600.0]
+		elif not String(r.get("last_result","")).is_empty():
+			text+="\n"+String(r["last_result"])
 	bake_status.text=text
 
 ## Slice 5C: the native core gates every cut; this only shows its answer.

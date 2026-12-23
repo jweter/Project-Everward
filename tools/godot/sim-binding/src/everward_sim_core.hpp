@@ -23,6 +23,7 @@
 #include "everward/simulation/save_data.hpp"
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <cctype>
 #include <cmath>
@@ -197,6 +198,7 @@ public:
                 advance_bulk_degas(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_strip(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_outcrop_cut();
+                advance_propellant_run();
                 advance_worker_bots();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
@@ -2057,6 +2059,15 @@ private:
     std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
     std::vector<BulkDegasBatch> bulk_batches_;
     struct StripJob { std::string section; std::int64_t start_tick{}; double input_j{}; };
+    // Flight Recovery Mk I slice 5D: an unattended propellant run. Session-only;
+    // every step goes through the same native gates as the player's commands.
+    struct PropellantRun {
+        std::string outcrop; double target_kg{}; int drill_arm{-1};
+        bool charging{}; std::array<double,4> load{}; std::int64_t start_tick{};
+        int batches{}, passes{}, charges{}; double start_kg{};
+    };
+    std::optional<PropellantRun> run_;
+    std::string last_run_result_;
     std::optional<StripJob> strip_;                     // session-only, like a bake
     std::vector<StripRecord> strips_;
     std::string last_strip_result_;
@@ -3027,6 +3038,79 @@ public:
     [[nodiscard]] const std::vector<StripRecord>& strip_records() const { return strips_; }
     [[nodiscard]] const std::string& last_strip_result() const { return last_strip_result_; }
     [[nodiscard]] double probe_mass_kg() const { return runtime_.snapshot().mass_kg; }
+    // ---- Flight Recovery Mk I slice 5D: propellant run
+    // Repeats drill pass -> bake -> hibernate and recharge until the tank holds
+    // target_kg. Only what the player could do by hand, through the same gates:
+    // the run isolates CPU, sensor and thermal load to charge, restores exactly
+    // the loads it found, and stops with the native reason on any refusal.
+    [[nodiscard]] double run_load_w(const std::array<double,4>& l) const { return l[0]+l[1]+l[2]+l[3]; }
+    [[nodiscard]] std::array<double,4> current_loads() const {
+        const auto v=power_allocations(); return {v[0],v[1],v[2],v[3]};
+    }
+    [[nodiscard]] double run_bake_reserve_j(const std::string& outcrop, double load_w) const {
+        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)+load_w*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg);
+    }
+    [[nodiscard]] double run_drill_reserve_j(double load_w) const {
+        return drill_pass_j(fitted_drill_bit())+load_w*double(drill_pass_ticks(fitted_drill_bit()))/SimulationClock::TicksPerSecond;
+    }
+    // Gas the run could still make from stored rock plus what is left in the outcrop.
+    [[nodiscard]] double run_gas_available_kg(const std::string& outcrop, bool drilling) const {
+        double rock=inventory_kg(bulk_key(outcrop));
+        if (drilling) if (const auto d=deposits_.find(outcrop); d!=deposits_.end()) rock+=d->second.deposit.remaining_kg;
+        return bulk_degas_gas_kg_v1(outcrop,std::floor(rock/bulk_degas_batch_kg+1e-9)*bulk_degas_batch_kg);
+    }
+    // The arm that may drill for the run: one already at the face with the processing tool.
+    [[nodiscard]] int run_drill_arm(const std::string& outcrop) const {
+        for (int arm:{0,1}) {
+            const auto why=drill_blocker(arm,outcrop);
+            if (why.empty() || why.ends_with("J of stored energy required")) return arm;
+        }
+        return -1;
+    }
+    [[nodiscard]] std::string propellant_run_blocker(const std::string& outcrop, double target_kg) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (run_) return "A propellant run is already active";
+        if (bulk_degas_) return "Finish or stop the current bake first";
+        if (outcrop_cut_) return "Finish the current cut or drill pass first";
+        if (!std::isfinite(target_kg) || target_kg<=0) return "Choose how much gas to bank";
+        const double tank=inventory_kg(propellant_lot);
+        if (target_kg<=tank+1e-9) return "The tank already holds that much gas";
+        // Every bake gate except charge: the run charges by itself.
+        const auto why=bulk_degas_blocker(outcrop);
+        const bool rockless=why.starts_with("Need ");
+        if (!why.empty() && !why.starts_with("Charge to ") && !rockless) return why;
+        const int arm=run_drill_arm(outcrop);
+        if (rockless && arm<0) return why+"; or put an arm with its processing tool at the outcrop face to drill as it goes";
+        if (tank+run_gas_available_kg(outcrop,arm>=0)+1e-9<target_kg) {
+            char b[200]; std::snprintf(b,sizeof(b),"Only %.2f kg more gas is reachable (%s); the tank holds %.2f kg",
+                run_gas_available_kg(outcrop,arm>=0),arm>=0?"stored and undrilled rock":"stored rock; put an arm at the face to drill",tank);
+            return b;
+        }
+        if (run_drill_reserve_j(run_load_w(current_loads()))>runtime_.snapshot().energy_capacity_j ||
+            run_bake_reserve_j(outcrop,run_load_w(current_loads()))>runtime_.snapshot().energy_capacity_j)
+            return "A batch needs more than a full battery at the current load";
+        return {};
+    }
+    bool start_propellant_run(const std::string& outcrop, double target_kg) {
+        if (!propellant_run_blocker(outcrop,target_kg).empty()) return false;
+        run_=PropellantRun{outcrop,target_kg,run_drill_arm(outcrop),false,current_loads(),runtime_.tick(),0,0,0,inventory_kg(propellant_lot)};
+        last_run_result_.clear();
+        return true;
+    }
+    // Ends the run. A batch already baking or a drill pass already cut keeps going;
+    // loads the run isolated are restored.
+    bool stop_propellant_run() {
+        if (!run_) return false;
+        finish_run("Propellant run stopped by command.");
+        return true;
+    }
+    [[nodiscard]] const std::optional<PropellantRun>& propellant_run() const { return run_; }
+    [[nodiscard]] const std::string& last_propellant_run_result() const { return last_run_result_; }
+    [[nodiscard]] double run_charge_target_j() const {
+        if (!run_) return 0.0;
+        const double w=run_load_w(run_->load);
+        return inventory_kg(bulk_key(run_->outcrop))+1e-12>=bulk_degas_batch_kg ? run_bake_reserve_j(run_->outcrop,w) : run_drill_reserve_j(w);
+    }
     // Flight Recovery Mk I slice 5B: a guided hop on the drive axis, flown by
     // the native core from the installed thruster's measured thrust. The
     // whole hop's gas and the guidance energy are prepaid; nothing is refunded.
@@ -4712,6 +4796,8 @@ private:
             strips_ = data.flight_core_strips;
             strip_.reset();
             last_strip_result_.clear();
+            run_.reset();  // a propellant run is session-only
+            last_run_result_.clear();
             last_bulk_degas_result_.clear();
             hops_ = data.hop_flights;
             hop_.reset();
@@ -5175,6 +5261,50 @@ private:
     // Not saved: saving is refused while any ground trial is active.
     std::optional<double> ground_trial_target_x_;
     static constexpr double kGroundTargetStopM=0.005;
+    void finish_run(const std::string& why) {
+        if (!run_) return;
+        auto r=*run_;
+        run_.reset();
+        bool restored=true;
+        if (r.charging) for (int i=0;i<4;++i) restored=allocate_power(i,r.load[i]) && restored;
+        const double hours=double(runtime_.tick()-r.start_tick)/SimulationClock::TicksPerSecond/3600.0;
+        char b[360]; std::snprintf(b,sizeof(b),"%s %d batch%s baked, %d drill pass%s, %d recharge%s; +%.3f kg of gas in %.1f simulated h. Tank: %.3f kg.%s",
+            why.c_str(),r.batches,r.batches==1?"":"es",r.passes,r.passes==1?"":"es",r.charges,r.charges==1?"":"s",
+            inventory_kg(propellant_lot)-r.start_kg,hours,inventory_kg(propellant_lot),restored?"":" Restore power in Power.");
+        last_run_result_=b;
+    }
+    void advance_propellant_run() {
+        if (!run_ || bulk_degas_ || outcrop_cut_) return;
+        auto& r=*run_;
+        if (inventory_kg(propellant_lot)+1e-9>=r.target_kg) return finish_run("Propellant run complete.");
+        const auto& s=runtime_.snapshot();
+        if (r.charging) {
+            if (run_load_w(current_loads())>0) return finish_run("Propellant run stopped: power was changed by hand.");
+            if (s.stored_energy_j<run_charge_target_j()) return;
+            for (int i=0;i<4;++i) if (!allocate_power(i,r.load[i])) return finish_run("Propellant run stopped: the runtime refused to restore power.");
+            r.charging=false;
+            return;  // let one step pass with loads restored, like the player
+        }
+        const bool have_rock=inventory_kg(bulk_key(r.outcrop))+1e-12>=bulk_degas_batch_kg;
+        const double load=run_load_w(current_loads());
+        const double need=have_rock?run_bake_reserve_j(r.outcrop,load):run_drill_reserve_j(load);
+        const auto why=have_rock?bulk_degas_blocker(r.outcrop):(r.drill_arm<0?std::string("Out of drilled rock in probe storage"):drill_blocker(r.drill_arm,r.outcrop));
+        if (why.empty() && s.stored_energy_j>=need) {
+            if (have_rock ? start_bulk_degas(r.outcrop) : start_drill_pass(r.drill_arm,r.outcrop)) {
+                (have_rock?r.batches:r.passes)+=1;
+                return;
+            }
+            return finish_run("Propellant run stopped: the start was refused.");
+        }
+        const bool energy=why.empty() || why.starts_with("Charge to ") || why.ends_with("J of stored energy required");
+        if (!energy) return finish_run("Propellant run stopped: "+why+".");
+        if (need>s.energy_capacity_j) return finish_run("Propellant run stopped: a batch needs more than a full battery.");
+        // Hibernate: isolate every powered circuit until the reserve covers the next step.
+        r.load=current_loads();
+        for (int i=0;i<4;++i) if (!allocate_power(i,0.0)) return finish_run("Propellant run stopped: load isolation was refused.");
+        r.charging=true;
+        r.charges+=1;
+    }
     void advance_strip(double seconds) {
         if (!strip_) return;
         auto& job=*strip_;
