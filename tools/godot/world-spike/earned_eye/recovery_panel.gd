@@ -1018,7 +1018,19 @@ func advance_route() -> void:
 
 # ------------------------------------------------------------------ mine slice 1: crash-site outcrop
 func outcrop_info() -> Dictionary:
-	return host.sim.get_outcrop(CrashSite.OUTCROP["id"]) if ready_native() else {}
+	return host.sim.get_outcrop(work_outcrop()["id"]) if ready_native() else {}
+
+## Flight slice 5E: landed at outcrop D (the hop destination), the port arm
+## works D instead of A. Native gates still decide at the face.
+const NO_CUT_AT_DEST := "No cut route at outcrop D: the gripper cannot reach a loose sample there. Drill it for bulk rock instead."
+func at_destination() -> bool:
+	if not ready_native() or host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty():
+		return false
+	var pos: PackedFloat64Array=host.sim.get_position()
+	return absf(pos[0]-float(CrashSite.DEST["hop_x"]))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005
+
+func work_outcrop() -> Dictionary:
+	return CrashSite.DEST if at_destination() else CrashSite.OUTCROP
 
 ## Why a cut cannot be requested from here. The native blocker still decides
 ## at the face; this only covers what is knowable before the arm moves.
@@ -1038,10 +1050,13 @@ func outcrop_blocker() -> String:
 		return "Pick up the loose cut sample first."
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
-	if absf(pos[0])>0.025 or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
-		return "Return to the crash site (X=0.000 m) and stop; the outcrop is only in reach there."
+	var at_d:=at_destination()
+	if (absf(pos[0])>0.025 and not at_d) or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
+		return "Return to the crash site (X=0.000 m) and stop; the outcrop is only in reach there." if host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty() else "Stop at the crash site (X=0.000 m, outcrop A) or land at outcrop D (X=%.3f m); an outcrop is only in reach there." % float(CrashSite.DEST["hop_x"])
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
 		return "Finish or release the fixture first."
+	if at_d:
+		return NO_CUT_AT_DEST
 	if host.sim.get_stored_energy_j()<float(info.get("cut_energy_j",600.0))+1.0:
 		return "Needs %.0f J stored; recharge first." % float(info.get("cut_energy_j",600.0))
 	return ""
@@ -1085,7 +1100,7 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else CrashSite.OUTCROP["cut_angles"]
+		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles"))
 		var site: String="fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
@@ -1138,7 +1153,7 @@ func advance_cut(arm: Dictionary) -> bool:
 			return true
 		if cut_job=="drill":
 			# Keep drilling: the next pass starts only if the native gate allows it now.
-			if keep_drilling.button_pressed and result.begins_with("Drill pass complete") and host.sim.get_drill_blocker(0,CrashSite.OUTCROP["id"]).is_empty():
+			if keep_drilling.button_pressed and result.begins_with("Drill pass complete") and host.sim.get_drill_blocker(0,work_outcrop()["id"]).is_empty():
 				begin_drill_pass()
 				message=result+" Next pass started."
 				return true
@@ -1165,7 +1180,7 @@ func drill_request_blocker() -> String:
 	var refusal:=outcrop_blocker()
 	if refusal=="The outcrop is exhausted." and float(outcrop_info().get("remaining_kg",0.0))>1e-9:
 		refusal=""
-	if refusal=="Pick up the loose cut sample first.":
+	if refusal=="Pick up the loose cut sample first." or refusal==NO_CUT_AT_DEST:
 		refusal=""
 	if not refusal.is_empty() and not refusal.begins_with("Needs "):
 		return refusal
@@ -1188,8 +1203,9 @@ func start_outcrop_drill() -> void:
 	refresh()
 
 func begin_drill_pass() -> bool:
-	var refusal: String=host.sim.get_drill_blocker(0,CrashSite.OUTCROP["id"])
-	if not refusal.is_empty() or not host.sim.start_drill_pass(0,CrashSite.OUTCROP["id"]):
+	var outcrop_id: String=work_outcrop()["id"]
+	var refusal: String=host.sim.get_drill_blocker(0,outcrop_id)
+	if not refusal.is_empty() or not host.sim.start_drill_pass(0,outcrop_id):
 		block("Native drill refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
 		resume_state="cut_deploy"
 		return false
@@ -1591,6 +1607,8 @@ static func rock_label(rock: String) -> String:
 		return "outcrop B rock"
 	if rock==CrashSite.SCOUT["next_site"]["id"]:
 		return "outcrop C rock"
+	if rock==CrashSite.DEST["id"]:
+		return "outcrop D rock"
 	return rock+" rock"
 
 func portion_rocks() -> Array:
@@ -1827,7 +1845,7 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 %s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="fabricator" else "Fabricating",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
 ## Outcrops whose drilled rock the fixture might bake, in site order.
-const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c"]
+const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d"]
 
 ## The first outcrop the native gate would bake now, else the one with most
 ## rock in storage (for its reason), else outcrop A.
@@ -1921,7 +1939,7 @@ func refresh_bake() -> void:
 	var refusal:=String(b.get("blocker",""))
 	var result:=String(b.get("last_result",""))
 	# Keep baking: the next batch starts only when the native gate allows it now.
-	if keep_baking.button_pressed and not baking and refusal.is_empty() and result.begins_with("Baked"):
+	if keep_baking.button_pressed and not baking and refusal.is_empty() and (result.begins_with("Baked") or result.begins_with("Assay bake")):
 		if host.sim.start_bulk_degas(String(b["outcrop"])):
 			message=result+" Next batch started."
 			b=bake_target()
@@ -1932,14 +1950,14 @@ func refresh_bake() -> void:
 	keep_baking.visible=true
 	bake_button.disabled=baking or not refusal.is_empty()
 	bake_button.tooltip_text=refusal if not refusal.is_empty() else "Heats 0.25 kg of drilled rock in the sealed fixture; the gas goes to the propellant tank."
-	bake_button.text="Bake %.2f kg of rock (%.1f kJ, %.0f s)" % [float(b.get("batch_kg",0.25)),float(b.get("batch_energy_j",0.0))/1000.0,float(b.get("batch_seconds",0.0))] if bool(b.get("measured",false)) else "Bake drilled rock for gas"
+	bake_button.text="Bake %.2f kg of rock (%.1f kJ, %.0f s)" % [float(b.get("batch_kg",0.25)),float(b.get("batch_energy_j",0.0))/1000.0,float(b.get("batch_seconds",0.0))] if bool(b.get("measured",false)) else "Assay bake: bake drilled rock to measure its gas"
 	var text:=""
 	if bool(b.get("measured",false)):
 		text="PROPELLANT: %s is %.1f%% gas; %.2f kg of it in probe storage. Each %.2f kg batch gives %.1f g of gas. Tank: %.1f g." % [rock_label(String(b["outcrop"])),100.0*float(b["gas_fraction"]),float(b["rock_in_storage_kg"]),float(b["batch_kg"]),1000.0*float(b["batch_gas_kg"]),1000.0*float(b["propellant_kg"])]
 		if int(b.get("batches",0))>0:
 			text+=" Baked so far: %d batch%s, %.2f kg of rock, %.1f g of gas." % [int(b["batches"]),"" if int(b["batches"])==1 else "es",float(b["baked_kg"]),1000.0*float(b["gas_made_kg"])]
 	else:
-		text="PROPELLANT: drilled rock can be baked for gas once a sample cut from its outcrop has been outgas-tested in Research."
+		text="PROPELLANT: %s's gas is unmeasured. Outgas-test a sample cut from its outcrop in Research, or bake one batch of drilled rock: that assay bake weighs the rock before and after and measures it." % rock_label(String(b.get("outcrop","")))
 	if host.sim.has_method("get_flight_readiness"):
 		var f: Dictionary=host.sim.get_flight_readiness()
 		if bool(f.get("thruster_installed",false)):
@@ -2061,7 +2079,7 @@ func refresh_outcrop() -> void:
 	if info.is_empty() or not optical_online():
 		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
 		return
-	var text:="OUTCROP: %.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
+	var text:=("OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
 	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
 	if String(job.get("kind",""))=="bit":

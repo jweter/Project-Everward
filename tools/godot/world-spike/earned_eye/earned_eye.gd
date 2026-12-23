@@ -107,7 +107,7 @@ func _ready() -> void:
 		return
 	ready_for_boot = _build_world()
 	if ready_for_boot and integrated_awakening and not research_demo:
-		ready_for_boot = terminal.recovery.seed_world() and crash_site.seed_native(sim) and CrashSite.seed_outcrop(sim)
+		ready_for_boot = terminal.recovery.seed_world() and crash_site.seed_native(sim) and CrashSite.seed_outcrop(sim) and CrashSite.seed_destination(sim)
 		if not ready_for_boot:
 			last_command = "Native opening specimen registration refused."
 		else:
@@ -639,9 +639,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]):
+		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"]]):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"]]:
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"]]:
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -683,6 +683,26 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
+	# Flight slice 5E: outcrop D and the aft ridge are optional (older saves),
+	# but when present they are exactly the authored spheres; D is never cut.
+	for extra in [CrashSite.DEST,CrashSite.RIDGE]:
+		if not bodies.has(extra["id"]):
+			if extra==CrashSite.DEST and not probe.get_outcrop(extra["id"]).is_empty():
+				return false
+			continue
+		var extra_center: PackedFloat64Array=probe.get_body_center(extra["id"])
+		if extra_center.size()!=3 or not checkpoint_scalar_matches(bodies[extra["id"]].get("radius_m"),float(extra["radius"])):
+			return false
+		for axis in range(3):
+			if not is_equal_approx(extra_center[axis],float(extra["native"][axis])):
+				return false
+		if extra==CrashSite.DEST:
+			var outcrop_d: Dictionary=probe.get_outcrop(extra["id"])
+			if outcrop_d.is_empty() or int(outcrop_d.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_d["remaining_kg"])+float(outcrop_d["extracted_kg"]),float(extra["remaining_kg"])):
+				return false
+		elif not probe.get_outcrop(extra["id"]).is_empty():
+			return false
+		expected_bodies[extra["id"]]=true
 	for rock in CrashSite.ROCKS:
 		var center: PackedFloat64Array=probe.get_body_center(rock["id"])
 		if center.size()!=3 or not bodies.has(rock["id"]):
@@ -732,7 +752,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		sim=candidate
 	var restored_exactly: bool=sim.save_json()==native
 	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
-	if not CrashSite.seed_outcrop(sim):
+	if not CrashSite.seed_outcrop(sim) or not CrashSite.seed_destination(sim):
 		return false
 	if interface_cues != null:
 		interface_cues.stop()

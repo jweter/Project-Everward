@@ -1007,6 +1007,26 @@ public:
         return true;
     }
 
+    // Flight Recovery Mk I slice 5E: a fixed rubble ridge. It is an ordinary
+    // static sphere, so the ground drive stops on contact and the hop's arc is
+    // swept against it like any other body. Registered once, in the opening,
+    // only where it touches neither the wreck nor another body.
+    bool add_opening_ridge(const std::string& id, double x, double y, double z, double radius) {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_ || probe_motion_active()) return false;
+        if (id.empty() || id.find(':') != std::string::npos || find_body(id) || deposits_.count(id)) return false;
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(radius) || radius <= 0.0) return false;
+        const Vector3d c{x, y, z};
+        for (const auto& h : hull_samples()) {
+            const auto d = contact_subtract(h.center, c);
+            if (std::sqrt(contact_dot(d, d)) < h.radius + radius) return false;
+        }
+        for (const auto& b : runtime_.static_bodies()) {
+            const auto d = contact_subtract(b.center_m, c);
+            if (std::sqrt(contact_dot(d, d)) < b.radius_m + radius) return false;
+        }
+        return add_sphere_body(id, x, y, z, radius);
+    }
+
     // Grow a slice-1 outcrop (authored at 1.2 kg) to the bulk size. Only
     // ever grows, never while a job runs, and keeps everything already cut.
     bool grow_opening_outcrop(const std::string& id, double total_kg) {
@@ -2927,6 +2947,8 @@ public:
     [[nodiscard]] std::optional<double> outcrop_measured_gas_fraction(const std::string& outcrop) const {
         for (const auto& [lot,r]:specimen_receipts_)
             if (r.outgas_test_tick && material_source_key(r.source_body_id)==outcrop) return outgas_measured_fraction_v1(outcrop);
+        // Slice 5E: a baked batch weighs its rock before and after, so it measures the fraction too.
+        for (const auto& b:bulk_batches_) if (b.outcrop_id==outcrop) return outgas_measured_fraction_v1(outcrop);
         return std::nullopt;
     }
     [[nodiscard]] std::string bulk_degas_blocker(const std::string& outcrop) const {
@@ -2936,9 +2958,9 @@ public:
         if (hop_) return "Probe is in flight";
         const auto d=deposits_.find(outcrop);
         if (d==deposits_.end() || d->second.deposit.material_id!="outcrop:"+outcrop) return "Not a registered outcrop";
+        // Unmeasured rock may be baked once: that assay bake measures its gas (slice 5E).
         const auto f=outcrop_measured_gas_fraction(outcrop);
-        if (!f) return "Outgas-test a sample cut from this outcrop first";
-        if (*f<propellant_min_fraction) {
+        if (f && *f<propellant_min_fraction) {
             char b[120]; std::snprintf(b,sizeof(b),"This outcrop's rock is too dry (%.1f%% gas; baking needs at least %.0f%%)",100**f,100*propellant_min_fraction);
             return b;
         }
@@ -3079,6 +3101,8 @@ public:
         const auto why=bulk_degas_blocker(outcrop);
         const bool rockless=why.starts_with("Need ");
         if (!why.empty() && !why.starts_with("Charge to ") && !rockless) return why;
+        // A run never assays: it would hide the measurement inside an unattended loop.
+        if (!outcrop_measured_gas_fraction(outcrop)) return "Bake one batch by hand first: it measures this outcrop's gas";
         const int arm=run_drill_arm(outcrop);
         if (rockless && arm<0) return why+"; or put an arm with its processing tool at the outcrop face to drill as it goes";
         if (tank+run_gas_available_kg(outcrop,arm>=0)+1e-9<target_kg) {
@@ -5345,6 +5369,7 @@ private:
         job.input_j=work==remaining?job.target_j:job.input_j+work;
         if (job.input_j<job.target_j) return;
         const double gas=bulk_degas_gas_kg_v1(job.outcrop,bulk_degas_batch_kg);
+        const bool assay=!outcrop_measured_gas_fraction(job.outcrop);
         auto staged=runtime_;
         staged.consume_stored_material_kg(bulk_key(job.outcrop),bulk_degas_batch_kg);
         staged.add_stored_material_kg(gas,propellant_lot);
@@ -5354,6 +5379,12 @@ private:
         char b[160]; std::snprintf(b,sizeof(b),"Baked %.2f kg of rock: %.1f g of gas went to the propellant tank (now %.1f g).",
             bulk_degas_batch_kg,1000*gas,1000*inventory_kg(propellant_lot));
         last_bulk_degas_result_=b;
+        if (assay) {
+            const double f=outgas_measured_fraction_v1(job.outcrop);
+            char m[200]; std::snprintf(m,sizeof(m),"Assay bake: this outcrop's rock holds %.1f%% gas (%s). ",100*f,
+                f>=propellant_min_fraction?"worth baking":"too dry to bake again");
+            last_bulk_degas_result_=m+last_bulk_degas_result_;
+        }
         bulk_degas_.reset();
     }
     // Before each fixed step: the velocity that lands the probe exactly on the

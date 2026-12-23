@@ -1676,7 +1676,7 @@ namespace detail {
             // load at the outcrop's measured fraction and the capture energy model.
             const double min_ticks = bulk_degas_seconds_v1(b.outcrop_id, bulk_degas_batch_kg) * SimulationClock::TicksPerSecond;
             if (b.rock_kg != bulk_degas_batch_kg || b.gas_kg != bulk_degas_gas_kg_v1(b.outcrop_id, b.rock_kg) ||
-                b.energy_j != bulk_degas_energy_j_v1(b.outcrop_id, b.rock_kg) || !bulk_degas_worthwhile_v1(b.outcrop_id) ||
+                b.energy_j != bulk_degas_energy_j_v1(b.outcrop_id, b.rock_kg) ||
                 b.start_tick < 0 || static_cast<double>(b.end_tick - b.start_tick) + 1.0 < min_ticks ||
                 (!data.bulk_degas_batches.empty() && b.start_tick < data.bulk_degas_batches.back().end_tick))
                 throw std::runtime_error("invalid bulk degassing batch");
@@ -2722,12 +2722,19 @@ namespace detail {
     // Slice 5A: every baked batch names a registered outcrop whose own sample
     // was outgas-tested before baking began, and degassed rock never exceeds
     // what those batches left behind.
-    for (const auto& b : data.bulk_degas_batches) {
+    // Slice 5E: the first batch of an unmeasured outcrop is its assay bake and
+    // may be any fraction; every batch after a measurement must be worth baking.
+    for (std::size_t i=0;i<data.bulk_degas_batches.size();++i) {
+        const auto& b=data.bulk_degas_batches[i];
         const bool outcrop=std::any_of(data.world_deposits.begin(),data.world_deposits.end(),
             [&](const auto& w){return w.body_id==b.outcrop_id && w.material_id=="outcrop:"+b.outcrop_id;});
-        const bool measured=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+        const bool tested=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
             return material_source_key(r.source_body_id)==b.outcrop_id && r.outgas_test_tick && *r.outgas_test_tick<=b.start_tick;});
-        if (!outcrop || !measured) throw std::runtime_error("bulk degassing without a measured outcrop");
+        const bool baked_before=std::any_of(data.bulk_degas_batches.begin(),data.bulk_degas_batches.begin()+static_cast<std::ptrdiff_t>(i),
+            [&](const auto& e){return e.outcrop_id==b.outcrop_id;});
+        if (!outcrop) throw std::runtime_error("bulk degassing without a registered outcrop");
+        if ((tested || baked_before) && !bulk_degas_worthwhile_v1(b.outcrop_id))
+            throw std::runtime_error("bulk degassing a measured dry outcrop");
     }
     // Slice 5B: every hop was flown by the installed thruster after gravity was
     // measured, prepaid exactly the guided-hop gas, and a full hop lasted its plan.

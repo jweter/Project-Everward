@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock), 5B (guided hop) 5C (strip the wreck to a flight core; owner decision 2026-12-23) and 5D (unattended propellant run) implemented and native-tested; 5A–5D have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill. After 5C, the arithmetic says all of outcrop A funds a hop of 0.92–1.29 m for every opening thruster. Nobody has yet played the full route to a real hop.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock), 5B (guided hop) 5C (strip the wreck to a flight core; owner decision 2026-12-23) 5D (unattended propellant run) and 5E (hop destination: outcrop D behind a rubble ridge; owner choice 2026-12-23) implemented and native-tested; 5A–5E have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill. After 5C, the arithmetic says all of outcrop A funds a hop of 0.92–1.29 m for every opening thruster. Nobody has yet played the full route to a real hop.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -48,6 +48,7 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
    - **5B, guided hop (implemented):** native take-off, arc and landing along the drive axis; Power-module hop controls; Engineering plan step. See below.
    - **5C, flight core (implemented):** cut dead structure off the wreck down to 1,500 kg (owner decision 2026-12-23). See below.
    - **5D, propellant run (implemented):** one native work order that drills, bakes and recharges until the tank holds a chosen amount. See below.
+   - **5E, hop destination (implemented):** outcrop D, out of arm and drive reach behind an aft rubble ridge, reached by a 0.80 m hop; the first bake of unmeasured rock is its assay. See below.
    - Later, not built: hops in other directions, landing on uneven ground, real gravity acting on the probe outside a hop.
 
 ## Slice 4C: cold-gas thruster Mk I (implemented)
@@ -241,3 +242,71 @@ Probe storage (500 kg) is not the limit. No balance number changes in this slice
 - The run lives in the session only. Loading a save ends it; a save made while charging stores the zeroed loads, so the player must restore power after loading.
 - Drilling needs an arm and processing tool already at the outcrop face; the run does not move arms.
 - No hop has yet been flown end to end from real run-banked gas at 1,500 kg. Not GODOT_VERIFIED and not human-playtested.
+
+## Slice 5E: hop destination (implemented)
+
+### Why
+
+After 5D the probe could hop but had nowhere worth going. Outcrop A is 5.2% gas, B is 0% and C is 0.3%, and B and C are about 4 m away (more than a full hop). The owner chose "Add a hop destination" and then the "Rubble ridge body" option (card, 2026-12-23; ADR-0016).
+
+### Geometry (native frame, z up; verified in the native core)
+
+- **Outcrop D** `crash-outcrop-d`: centre (−0.55, −2.00, −3.80), radius 0.30 m, 40 kg. Its gas follows the existing per-outcrop hash rule (`outgas_measured_fraction_v1`): 6.3%. No balance number was tuned.
+- **Out of reach from the start pose:** the best tool-tip face gap over the whole joint workspace of both arms is 0.644 m, above the 0.55 m working reach (`MiningSystem::kGeneration1ToolWorkingReachM`).
+- **Rubble ridge** `crash-ridge-aft`: centre (−6.80, 0, −2.79), radius 1.30 m, under the tail hull sphere. It is a plain registered static sphere (`SimCore::add_opening_ridge`). Registration is refused for an empty id, a duplicate, a bad radius, or any overlap with the probe's compound envelope or another body.
+  - The ground drive toward −X stops on it after 0.164 m.
+  - A 0.80 m hop toward −X clears it. The minimum clearance is 1.85 cm, at the start and landing poses, checked at 36 array gimbal angles against every body in the real opening save.
+- **Landed at x = −0.80:** the port arm at (90°, 90°, 20°) puts the tool tip 0.029 m from D's face, so drilling works. The gripper wrist cannot come within 0.906 m of D's surface, beyond the 0.60 m pickup reach, so **there is no cut route at D**: drill only.
+- **Gas for the 0.80 m hop at 1,500 kg** (from `hop_profile_v1`): about 1.64–1.94 kg depending on the thruster's source rock (1.70 kg in the native smoke fixture). Every opening thruster fits within all of outcrop A (2.08 kg). A 0.40 m hop is refused because its landing site is on the ridge.
+
+### Assay bake (rule change)
+
+- Before 5E, baking needed a sample cut from the same outcrop and outgas-tested in Research. D has no cut route, so its rock could never be baked.
+- Now the first bake of an unmeasured outcrop's drilled rock is its **assay**. It weighs the rock before and after, so the gas fraction counts as measured. The result reads "Assay bake: this outcrop's rock holds X% gas (worth baking | too dry to bake again)".
+- After a measurement, a dry outcrop (below the propellant minimum) is refused as before.
+- The unattended propellant run never assays. It refuses with "Bake one batch by hand first: it measures this outcrop's gas".
+- Save loading:
+  - The first batch of an unmeasured outcrop may have any fraction.
+  - A batch after an outgas test or an earlier batch must be worth baking ("bulk degassing a measured dry outcrop").
+  - Gas and energy are still recomputed exactly.
+
+### Godot
+
+- `crash_site.gd`:
+  - `DEST` and `RIDGE` constants, with visuals drawn at the native bodies.
+  - `seed_destination()` for new games and older checkpoints. In an older save whose probe already overlaps the ridge, the core refuses the ridge and the game continues without it.
+- `earned_eye.gd` checkpoint contract: D and the ridge are optional. When present they must be exactly the authored spheres, and D is never cut. D is also an accepted research-station portion key.
+- Recovery panel:
+  - At x ≈ −0.80 the outcrop controls work D: its drill pose, and the status line "OUTCROP D (hop destination, no cut route; drill only)".
+  - A cut at D is refused with the reason. D is in the bake list.
+  - Unmeasured rock shows "Assay bake: bake drilled rock to measure its gas".
+- Power module: "Hop to outcrop D (0.80 m −X)" and "Hop back to the crash site". They are visible when D exists and gated by the native `hop_to_blocker`.
+- Engineering plan: "Hop to outcrop D and drill it" follows "Hop flight". It leads in Power when a 0.80 m hop is fundable, in Recovery once landed, and is done once rock has been drilled from D.
+
+### Evidence
+
+- Native smoke (`specimen_native_smoke.cpp`):
+  - `RIDGE_DRIVE_NATIVE_PASS stopped_after_m=0.1639 pulses=31`: ridge registration refusals, then every pulse the battery allows; the probe never gets past the ridge.
+  - `HOP_DEST_NATIVE_PASS reach_start=0.644 m gap_at_D=0.029 m hop=0.80 m gas=1.70 kg peak=0.131 m partial=refused back=clear`, on the 5C flight core with a test-only tank fill.
+  - `ASSAY_BAKE_NATIVE_PASS fraction=0.052 gas_g=13.0 restored=yes`.
+  - A forged save with a second batch of a measured dry outcrop is refused.
+- `test_outcrop_mining.gd`:
+  - D and the ridge are seeded at their authored places, with scene geometry.
+  - The panel works A at the start.
+  - D is unmeasured, and the hop to D waits for a thruster.
+  - A pre-5E checkpoint validates and gains both bodies on restore; moved bodies are refused.
+  - The assay-bake and run-refusal texts are checked.
+- `engineering_plan_checks.gd`: the step's order, lead and done states.
+- Full local runs on this branch:
+  - native ctest 67/67;
+  - Godot: outcrop mining 417, integrated progression 2845 (includes the plan checks), research 978, engineering 75, player experience 148, opening feedback 67, save games 35, control 29, explore 84, opening startup PASS;
+  - Python 531 OK.
+
+### Caveats
+
+- D is visible from the start rather than found by survey. A real survey-found site would need a new scout or optics step.
+- The hop to D is native-tested only with a test-only tank fill. No real save yet holds enough gas, and the panel's "at D" state is not exercised in Godot because no Godot test can fly the hop.
+- Pressing the drive into the ridge settles the contact about 11 µm deeper per pulse (0.35 mm over a full battery). That is existing contact-step behaviour; passing the ridge would take roughly 900 pulses. It is not fixed here.
+- The assay bake reveals the fraction only after a full batch's energy is spent. Its pre-bake energy quote, which depends on the fraction, is shown as before.
+- Not GODOT_VERIFIED and not human-playtested.
+

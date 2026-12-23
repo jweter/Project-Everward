@@ -167,6 +167,22 @@ static func verify() -> Array[Dictionary]:
 	ready["flight_readiness"]["last_hop_result"] = "Hop complete: 1.00 m forward"
 	var flown := Plan.hop_step(ready, true)
 	results.append({"name":"a flown hop is done and quotes the native result","ok":flown["state"] == Plan.DONE and String(flown["note"]).contains("Hop complete")})
+	# Slice 5E: the hop destination follows the hop; it leads once a 0.8 m hop is fundable.
+	var dest := ready.duplicate(true)
+	dest["flight_readiness"]["hops_flown"] = 0
+	dest["outcrop_d"] = {"remaining_kg":40.0,"extracted_kg":0.0,"cuts":0}
+	dest["probe_x"] = 0.0
+	var dplan := Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)
+	results.append({"name":"outcrop D is the last propulsion step when this world has it","ok":dplan["steps"][-1]["title"] == "Hop to outcrop D and drill it" and dplan["steps"][-2]["title"] == "Hop flight" and Plan.for_item(item(Planner.recommend(ready), "propulsion"), ready)["steps"][-1]["title"] == "Hop flight"})
+	var dlead := Plan.destination_step(dest, true)
+	results.append({"name":"a fundable 0.8 m hop makes outcrop D next in Power","ok":dlead["state"] == Plan.NEXT and dlead.get("module") == "Power" and String(dlead["note"]).contains("ridge") and Plan.destination_step(dest, false)["state"] == Plan.TODO})
+	dest["flight_readiness"]["range_m"] = 0.5
+	results.append({"name":"a hop too short for D does not lead","ok":Plan.destination_step(dest, true)["state"] == Plan.TODO})
+	dest["probe_x"] = -0.8
+	var landed := Plan.destination_step(dest, true)
+	results.append({"name":"landed at D, drilling it is next in Recovery and says there is no cut route","ok":landed["state"] == Plan.NEXT and landed.get("module") == "Recovery" and String(landed["note"]).contains("no cut route")})
+	dest["outcrop_d"]["extracted_kg"] = 1.0
+	results.append({"name":"drilled rock from D completes the step","ok":Plan.destination_step(dest, true)["state"] == Plan.DONE})
 	# Slice 5D: an active propellant run is the bake step's progress; the hop names the run.
 	var running := thr.duplicate(true)
 	running["propellant_run"] = {"active":true,"tank_kg":0.52,"target_kg":1.02,"batches":40}

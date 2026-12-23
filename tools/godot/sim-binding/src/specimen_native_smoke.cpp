@@ -740,6 +740,70 @@ int main() {
                             auto early=deserialize_save_game(core); early.probes[0].flight_core_strips[0].start_tick=0; early.probes[0].flight_core_strips[0].end_tick=std::int64_t(strip_seconds_v1(strip_sections[0])*1e6); assert(refused(early));
                             std::printf("FLIGHT_CORE_NATIVE_PASS mass=%.0f kg thrust_n=%.0f weight_n=%.1f hop_1m %.2f->%.2f kg min_hop %.2f kg tank %.1f g\n",
                                 cut.probe_mass_kg(),f3.thrust_n,f3.weight_n,f2.reference_hop_kg,f3.reference_hop_kg,f3.min_hop_kg,1000*f3.propellant_kg);
+                            // Slice 5E: the hop destination. Outcrop D sits past arm reach behind the aft
+                            // rubble ridge; the flight core hops 0.8 m over it, works D, and hops back.
+                            {
+                                SimCore dst; assert(dst.load_json(charged(core)));
+                                const auto o=dst.position(); const auto att=dst.attitude();
+                                const std::string D="crash-outcrop-d", R="crash-ridge-aft";
+                                assert(dst.add_opening_outcrop(D,o.x-0.55,o.y-2.00,o.z-3.80,0.30,40.0));
+                                assert(dst.add_opening_ridge(R,o.x-6.80,o.y,o.z-2.79,1.30));
+                                assert(outgas_measured_fraction_v1(D)>=propellant_min_fraction && !dst.outcrop_measured_gas_fraction(D));
+                                // Out of reach from the start pose: the closest tool-tip face gap over the whole joint workspace.
+                                double reach=1e9;
+                                for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
+                                    for (double sh=-90; sh<=90; sh+=3) for (double el=0; el<=150; el+=3) for (double wr=-180; wr<=180; wr+=6) {
+                                        const auto t=manipulator_tool_tip_contact_sample(id,1.0,{sh,el,wr});
+                                        const auto w=contact_add(o,rotate_local_contact_offset(t.center_m,att));
+                                        const auto d=contact_subtract(w,Vector3d{o.x-0.55,o.y-2.00,o.z-3.80});
+                                        reach=std::min(reach,std::sqrt(contact_dot(d,d))-0.30-t.radius_m);
+                                    }
+                                assert(reach>MiningSystem::kGeneration1ToolWorkingReachM);
+                                dst.release_campaign_crusher();
+                                for (int arm:{0,1}) if (dst.arm_info(arm).deployment_fraction!=0) {
+                                    if (dst.arm_info(arm).tool_attached) assert(dst.detach_tool(arm));
+                                    assert(dst.toggle_arm(arm));
+                                }
+                                const auto stowed=[&]{ for (int i=0;i<4000 && (dst.arm_info(0).deployment_fraction!=0 || dst.arm_info(1).deployment_fraction!=0);++i) assert(dst.advance_ticks(100000)); };
+                                stowed();
+                                const auto plan=dst.hop_plan(0.8); assert(plan.valid);
+                                assert(dst.hop_blocker(-1,0.8).starts_with("Need "));          // real gas cannot fund it here
+                                dst.test_only_add_propellant_kg(2*plan.gas_kg);
+                                const auto partial=dst.hop_blocker(-1,0.4);
+                                if (partial!="Flight path or landing site blocked by "+R) std::fprintf(stderr,"partial hop: %s\n",partial.c_str());
+                                assert(partial=="Flight path or landing site blocked by "+R && !dst.start_hop(-1,0.4));
+                                const auto fly=[&](int dir){
+                                    const auto w=dst.hop_blocker(dir,0.8);
+                                    if (!w.empty()) std::fprintf(stderr,"dest hop %d: %s\n",dir,w.c_str());
+                                    const auto p0=dst.position();
+                                    assert(w.empty() && dst.start_hop(dir,0.8));
+                                    double top=0.0;
+                                    for (int i=0;i<4000 && dst.hop_job();++i) { assert(dst.advance_ticks(10000)); top=std::max(top,dst.position().z-p0.z); }
+                                    if (dst.hop_flights().back().aborted) std::fprintf(stderr,"%s\n",dst.last_hop_result().c_str());
+                                    assert(!dst.hop_job() && !dst.hop_flights().back().aborted && dst.last_hop_result().starts_with("Hop complete"));
+                                    assert(std::abs(dst.position().x-(p0.x+dir*0.8))<1e-6 && std::abs(dst.position().z-p0.z)<1e-9);
+                                    return top;
+                                };
+                                const double peak=fly(-1);
+                                // Landed: the port arm reaches D's face; only the bit or the battery can stop a drill pass.
+                                assert(dst.toggle_arm(0));
+                                for (int i=0;i<4000 && !dst.arm_info(0).deployed;++i) assert(dst.advance_ticks(100000));
+                                assert(dst.attach_tool(0));
+                                const auto path=dst.plan_arm_path(0,90,90,20); assert(path);
+                                for (const auto& a:*path) { assert(dst.set_joint_targets(0,a.shoulder_degrees,a.elbow_degrees,a.wrist_degrees)); assert(dst.advance_ticks(3000000)); }
+                                const auto gap=dst.outcrop_tool_gap(D,0);
+                                assert(gap && *gap>=-0.02 && *gap<=MiningSystem::kGeneration1ToolWorkingReachM);
+                                const auto dw=dst.drill_blocker(0,D);
+                                if (!(dw.empty() || dw.starts_with("Grind a drill bit") || dw.starts_with("Charge") || dw=="CPU and optics power required"))
+                                    std::fprintf(stderr,"drill at D: %s\n",dw.c_str());
+                                assert(dw.empty() || dw.starts_with("Grind a drill bit") || dw.starts_with("Charge") || dw=="CPU and optics power required");
+                                assert(dst.detach_tool(0) && dst.toggle_arm(0));
+                                stowed();
+                                (void)fly(1);
+                                assert(std::abs(dst.position().x-o.x)<1e-6 && dst.hop_flights().size()==2);
+                                std::printf("HOP_DEST_NATIVE_PASS reach_start=%.3f m gap_at_D=%.3f m hop=0.80 m gas=%.2f kg peak=%.3f m partial=refused back=clear\n",
+                                    reach,*gap,plan.gas_kg,peak);
+                            }
                         }
                         // Slice 5B: the guided hop. Real gas cannot fund it in this save, so the honest
                         // refusal comes first; then a test-only tank fill flies the native path.
@@ -1204,6 +1268,26 @@ int main() {
         forged_drive.probes[0].probe.awakening_drive_force_n=183;
         assert(!drive.load_json(serialize_save_game(forged_drive)) && drive.save_json()==driven);
         std::printf("GROUND_DRIVE_NATIVE_PASS force_n=182 displacement_m=%.5f\n",distance);
+        // Slice 5E: the aft rubble ridge stops the ground drive short of outcrop D.
+        {
+            SimCore ridge; assert(ridge.load_json(drive_installed));
+            const auto o=ridge.position();
+            assert(!ridge.add_opening_ridge("crash-ridge-aft",o.x-6.80,o.y,o.z-1.00,1.30));   // inside the tail
+            assert(!ridge.add_opening_ridge("",o.x-6.80,o.y,o.z-2.79,1.30) && !ridge.add_opening_ridge("crash-ridge-aft",o.x-6.80,o.y,o.z-2.79,0.0));
+            assert(ridge.add_opening_ridge("crash-ridge-aft",o.x-6.80,o.y,o.z-2.79,1.30));
+            assert(!ridge.add_opening_ridge("crash-ridge-aft",o.x-6.80,o.y,o.z-2.79,1.30));     // duplicate
+            double west=o.x; int pulses=0;
+            // Every pulse the battery allows: the first meets the ridge, the rest only
+            // press on it (the contact step settles a few micrometres deeper each time).
+            for (; pulses<400 && ridge.start_ground_trial(-1); ++pulses) {
+                assert(ridge.advance_ticks(5000000) && !ridge.ground_trial_active());
+                west=std::min(west,ridge.position().x);
+            }
+            const double travel=o.x-west;
+            std::fprintf(stderr,"ridge drive travel %.5f after %d pulses (%s)\n",travel,pulses,ridge.ground_trial_blocker().c_str());
+            assert(travel>0.10 && travel<0.17 && pulses>1);
+            std::printf("RIDGE_DRIVE_NATIVE_PASS stopped_after_m=%.4f pulses=%d\n",travel,pulses);
+        }
         SimCore metrology;
         assert(metrology.load_json(link_save));
         assert(!metrology.run_research_question("lot-second","install_metrology").accepted);
@@ -1890,7 +1974,9 @@ int main() {
             assert(bake.load_json(drilled));
             const std::string A="crash-outcrop-a", cut="crash-outcrop-a-cut-01";
             assert(std::abs(bake.inventory_kg("bulk:"+A)-SimCore::kDrillPassKg)<1e-12);
-            assert(bake.bulk_degas_blocker(A)=="Outgas-test a sample cut from this outcrop first" && !bake.start_bulk_degas(A));
+            // Slice 5E: unmeasured rock may be assay-baked (only the battery stops it here); a run may not.
+            assert(bake.bulk_degas_blocker(A).starts_with("Charge to ") && !bake.start_bulk_degas(A));
+            assert(bake.propellant_run_blocker(A,0.01)=="Bake one batch by hand first: it measures this outcrop's gas");
             assert(bake.bulk_degas_blocker("crash-outcrop-z")=="Not a registered outcrop");
             const auto ow=bake.outgas_test_blocker(cut);
             if (!ow.empty()) std::fprintf(stderr,"outgas blocker: %s\n",ow.c_str());
@@ -1938,6 +2024,27 @@ int main() {
             assert(std::abs(bake.inventory_kg(degassed_rock_lot(A))-(bulk_degas_batch_kg-gas))<1e-12);
             assert(bake.bulk_degas_blocker(A).starts_with("Charge to"));  // rock left; battery drained
             const auto baked=bake.save_json();
+            {
+                // Slice 5E assay bake: the same rock baked without an outgas test measures its own gas.
+                SimCore assay; assert(assay.load_json(drilled) && !assay.outcrop_measured_gas_fraction(A));
+                assay.set_solar_star({0,0,1},1e9,0);
+                assert(assay.allocate_power(0,50) && assay.allocate_power(2,25));
+                const double target=assay.bulk_degas_reserve_j(A)+1000.0;
+                assert(assay.allocate_power(0,0));
+                for (int guard=0; assay.stored_energy_j()<target; ++guard) { assert(guard<4000); assert(assay.advance_ticks(10000000)); }
+                assert(assay.allocate_power(0,50) && assay.allocate_power(2,25));
+                const auto w=assay.bulk_degas_blocker(A);
+                if (!w.empty()) std::fprintf(stderr,"assay blocker: %s\n",w.c_str());
+                assert(w.empty() && assay.start_bulk_degas(A));
+                for (int i=0;i<4000 && assay.bulk_degas_job();++i) assert(assay.advance_ticks(10000000));
+                char want[96]; std::snprintf(want,sizeof(want),"Assay bake: this outcrop's rock holds %.1f%% gas (worth baking). ",100*outgas_measured_fraction_v1(A));
+                if (!assay.last_bulk_degas_result().starts_with(want)) std::fprintf(stderr,"assay: %s\n",assay.last_bulk_degas_result().c_str());
+                assert(assay.bulk_degas_batches().size()==1 && assay.last_bulk_degas_result().starts_with(want));
+                assert(assay.outcrop_measured_gas_fraction(A) && *assay.outcrop_measured_gas_fraction(A)==outgas_measured_fraction_v1(A));
+                const auto saved=assay.save_json();
+                SimCore again; assert(!saved.empty() && again.load_json(saved) && again.save_json()==saved && again.outcrop_measured_gas_fraction(A));
+                std::printf("ASSAY_BAKE_NATIVE_PASS fraction=%.3f gas_g=%.1f restored=yes\n",outgas_measured_fraction_v1(A),1000*assay.bulk_degas_batches()[0].gas_kg);
+            }
             assert(!baked.empty() && bake.load_json(baked) && bake.save_json()==baked && bake.bulk_degas_batches().size()==1);
             {
                 auto f=deserialize_save_game(baked);
@@ -1953,8 +2060,30 @@ int main() {
                 f.probes[0].bulk_degas_batches.push_back(f.probes[0].bulk_degas_batches[0]);  // overlapping duplicate
                 assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
                 f=deserialize_save_game(baked);
-                for (auto& r:f.probes[0].specimen_provenance) r.outgas_test_tick.reset();   // never measured
-                assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);
+                for (auto& r:f.probes[0].specimen_provenance) r.outgas_test_tick.reset();   // slice 5E: the bake itself is the assay
+                assert(bake.load_json(serialize_save_game(f)) && bake.outcrop_measured_gas_fraction(A) && bake.load_json(baked) && bake.save_json()==baked);
+                {
+                    // A dry outcrop may be assay-baked once; a second batch after that measurement is refused.
+                    const std::string dry="crash-outcrop-b";
+                    assert(!bulk_degas_worthwhile_v1(dry));
+                    auto g=deserialize_save_game(baked);
+                    auto dep=*std::find_if(g.probes[0].world_deposits.begin(),g.probes[0].world_deposits.end(),[&](const auto& w){return w.body_id==A;});
+                    dep.body_id=dry; dep.material_id="outcrop:"+dry; g.probes[0].world_deposits.push_back(dep);
+                    auto body=*std::find_if(g.probes[0].static_bodies.begin(),g.probes[0].static_bodies.end(),[&](const auto& w){return w.body_id==A;});
+                    body.body_id=dry; body.center_m.x+=20.0; g.probes[0].static_bodies.push_back(body);
+                    auto b2=g.probes[0].bulk_degas_batches[0];
+                    b2.outcrop_id=dry; b2.gas_kg=bulk_degas_gas_kg_v1(dry,b2.rock_kg); b2.energy_j=bulk_degas_energy_j_v1(dry,b2.rock_kg);
+                    const auto span=std::int64_t(bulk_degas_seconds_v1(dry,b2.rock_kg)*SimulationClock::TicksPerSecond)+1;
+                    b2.start_tick=g.probes[0].bulk_degas_batches[0].end_tick; b2.end_tick=b2.start_tick+span;
+                    g.probes[0].bulk_degas_batches.push_back(b2);
+                    auto b3=b2; b3.start_tick=b2.end_tick; b3.end_tick=b3.start_tick+span;
+                    g.probes[0].bulk_degas_batches.push_back(b3);
+                    std::string why;
+                    try { (void)deserialize_save_game(serialize_save_game(g)); } catch (const std::exception& e) { why=e.what(); }
+                    if (why!="bulk degassing a measured dry outcrop") std::fprintf(stderr,"dry forgery: %s\n",why.c_str());
+                    assert(why=="bulk degassing a measured dry outcrop");
+                    assert(!bake.load_json(serialize_save_game(g)) && bake.save_json()==baked);
+                }
                 f=deserialize_save_game(baked);
                 f.probes[0].bulk_degas_batches[0].end_tick=f.probes[0].bulk_degas_batches[0].start_tick+1;  // too fast
                 assert(!bake.load_json(serialize_save_game(f)) && bake.save_json()==baked);

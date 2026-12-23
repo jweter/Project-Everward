@@ -60,6 +60,7 @@ func run() -> void:
 	var info: Dictionary = sim.get_outcrop(id)
 	check(info.get("remaining_kg") == 40.0 and info.get("cuts") == 0 and info.get("loose_chip") == "", "fresh opening registers an untouched 40 kg outcrop")
 	check(not blind.is_empty() and eye.checkpoint_world_matches(sim), "fresh checkpoint includes the outcrop and validates")
+	destination_checks(eye, blind)
 	check(not sim.evaluate_mine(id)["ready"] and not sim.mine_deposit(id)["accepted"] and sim.get_storage_used_kg() == 0.0, "instant G3 mining refuses the outcrop and credits nothing")
 	check(not sim.add_deposit("fake", 1, 1, 1, 0.2, "outcrop:fake", "x", 1.0, 0.1), "the reserved outcrop material prefix cannot be registered as an ordinary deposit")
 	panel.refresh()
@@ -131,7 +132,8 @@ func run() -> void:
 	var native: Dictionary = JSON.parse_string(old_data["native"])
 	var bodies: Array = []
 	for body in native["probes"][0]["static_bodies"]:
-		if body["body_id"] != id:
+		# Slice 5E bodies postdate any pre-outcrop save.
+		if not (String(body["body_id"]) in [id, CrashSite.DEST["id"], CrashSite.RIDGE["id"]]):
 			bodies.append(body)
 	native["probes"][0]["static_bodies"] = bodies
 	native["probes"][0].erase("world_deposits")
@@ -184,6 +186,44 @@ func run() -> void:
 	tray_checks(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
+
+# Flight slice 5E: outcrop D and the aft ridge in the real opening. The hop
+# itself is native-tested only (no real save holds enough gas to fly).
+func destination_checks(eye: Node, blind: String) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var dest: Dictionary = CrashSite.DEST
+	var ridge: Dictionary = CrashSite.RIDGE
+	var d: Dictionary = sim.get_outcrop(dest["id"])
+	var dc: PackedFloat64Array = sim.get_body_center(dest["id"])
+	var rc: PackedFloat64Array = sim.get_body_center(ridge["id"])
+	check(not d.is_empty() and float(d["remaining_kg"]) == 40.0 and int(d["cuts"]) == 0 and dc.size() == 3 and is_equal_approx(dc[0], -0.55) and is_equal_approx(dc[1], -2.0) and is_equal_approx(dc[2], -3.8), "a new game registers outcrop D at its authored place")
+	check(rc.size() == 3 and is_equal_approx(rc[0], -6.8) and is_equal_approx(rc[2], -2.79) and sim.get_outcrop(ridge["id"]).is_empty(), "a new game registers the aft rubble ridge as plain collision")
+	check(eye.crash_site.collision_visuals.has(dest["id"]) and eye.crash_site.collision_visuals.has(ridge["id"]), "outcrop D and the ridge have scene geometry")
+	check(not panel.at_destination() and panel.work_outcrop()["id"] == CrashSite.OUTCROP["id"], "at the crash site the panel works outcrop A")
+	check(not bool(sim.get_bulk_degas(dest["id"]).get("measured", true)), "outcrop D's gas is unknown until tested or baked")
+	check(sim.get_hop_to_blocker(float(dest["hop_x"])) == "Install the thruster first", "the hop to D waits for a thruster: " + sim.get_hop_to_blocker(float(dest["hop_x"])))
+	eye.terminal.refresh_hop_controls()
+	check(not eye.terminal.hop_row.visible or eye.terminal.hop_dest_button.disabled, "the hop-to-D button is never live without a thruster")
+	# A checkpoint saved before slice 5E gains D and the ridge on restore.
+	var old: Dictionary = JSON.parse_string(blind)
+	var native: Dictionary = JSON.parse_string(old["native"])
+	native["probes"][0]["static_bodies"] = native["probes"][0]["static_bodies"].filter(func(b): return not (String(b["body_id"]) in [dest["id"], ridge["id"]]))
+	native["probes"][0]["world_deposits"] = native["probes"][0]["world_deposits"].filter(func(w): return String(w["body_id"]) != dest["id"])
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(probe.load_json(JSON.stringify(native)) and eye.checkpoint_world_matches(probe), "a pre-5E checkpoint without D or the ridge still validates")
+	old["native"] = probe.save_json()
+	var legacy := JSON.stringify(old)
+	check(eye.restore_opening_checkpoint(legacy) and not sim.get_outcrop(dest["id"]).is_empty() and sim.get_body_center(ridge["id"]).size() == 3, "restoring a pre-5E checkpoint seeds D and the ridge")
+	# Forged geometry is refused.
+	for which in [dest["id"], ridge["id"]]:
+		var forged: Dictionary = JSON.parse_string(JSON.parse_string(blind)["native"])
+		for b in forged["probes"][0]["static_bodies"]:
+			if b["body_id"] == which:
+				b["center_m"]["x"] = float(b["center_m"]["x"]) - 0.1
+		probe = ClassDB.instantiate("EverwardSim")
+		check(not probe.load_json(JSON.stringify(forged)) or not eye.checkpoint_world_matches(probe), "a moved " + which + " is rejected")
+	check(eye.restore_opening_checkpoint(blind) and eye.capture_opening_checkpoint() == blind, "the opening is restored exactly after the destination checks")
 
 # Fix_It at one point of the real campaign: the right version, advice that
 # names the next build, honest build costs, and no change to the simulation.
@@ -321,7 +361,9 @@ func bake_checks(eye: Node) -> void:
 	var before: String = eye.capture_opening_checkpoint()
 	check(not before.is_empty(), "checkpoint before baking")
 	panel.refresh()
-	check(panel.bake_button.visible and panel.bake_button.disabled and panel.bake_button.tooltip_text == "Outgas-test a sample cut from this outcrop first" and panel.bake_status.text.contains("outgas-tested"), "baking waits for an outgas test: " + panel.bake_button.tooltip_text)
+	# Slice 5E: unmeasured rock offers an assay bake; an unattended run waits for a measurement.
+	check(panel.bake_button.visible and panel.bake_button.text.begins_with("Assay bake") and panel.bake_status.text.contains("assay bake") and panel.bake_button.tooltip_text != "Outgas-test a sample cut from this outcrop first", "unmeasured rock offers an assay bake: " + panel.bake_button.text + " / " + panel.bake_button.tooltip_text)
+	check(not panel.run_short_button.visible and String(sim.get_propellant_run_blocker(id, 0.01)) == "Bake one batch by hand first: it measures this outcrop's gas", "a propellant run waits for a measurement: " + String(sim.get_propellant_run_blocker(id, 0.01)))
 	check(sim.run_research_question(id + "-cut-01", "outgas_test")["accepted"], "outgas-test the cut outcrop sample")
 	# A whole batch must be covered before it starts; charge through any night.
 	# Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.

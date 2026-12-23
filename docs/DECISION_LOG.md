@@ -256,6 +256,20 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Supersedes / superseded by:** —
 
+## ADR-0016 — First hop destination: outcrop D behind a rubble ridge (2026-12-23)
+
+**Status:** ACCEPTED (owner choice, 2026-12-23)
+
+**Question / context:** After slice 5D the flight core could hop, but nothing worth reaching lay within a hop. Outcrops B and C are about 4 m away and dry or nearly dry ([Flight Recovery Mk I](FLIGHT_RECOVERY_MK1.md)).
+
+**Options:** a new gas-rich outcrop just past arm reach; extend hops in other directions; survey-gated sites. For gating D: a rubble ridge body that stops the drive but which the hop arc clears, or plain distance.
+
+**Decision:** The owner chose "Add a hop destination" and then "Rubble ridge body". Outcrop D (6.3% gas by the existing hash rule, 40 kg) sits 0.8 m aft behind a registered ridge sphere that stops the ground drive; a 0.80 m hop clears it. Because D has no cut route, the first bake of an unmeasured outcrop's drilled rock becomes its assay (agent's design choice, flagged for review). No balance number is retuned.
+
+**Consequences:** Slice 5E adds native ridge registration, the assay-bake rule and save validation, Godot seeding for new and older saves, Recovery and Power controls, and an Engineering plan step. D is visible rather than survey-found. The ridge's clearance from the hop arc is 1.85 cm.
+
+**Supersedes / superseded by:** —
+
 ## ADR template
 
 Copy this section for future decisions:

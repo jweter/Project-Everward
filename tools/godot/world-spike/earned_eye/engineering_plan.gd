@@ -194,6 +194,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(thruster_step(s, "install_thruster", steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		if s.has("outcrop_d"):
+			steps.append(destination_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -345,6 +347,22 @@ static func hop_step(s: Dictionary, may_lead: bool = false) -> Dictionary:
 	if f.get("can_fly", false) and may_lead:
 		return step(title, "Power", NEXT, "Ready to hop up to %.2f m. Stow both arms, pick a distance and hop. %s" % [float(f.get("range_m",0.0)), note], {"module":"Power"})
 	return step(title, "Power", TODO, note)
+
+## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
+## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X
+## lands beside it. Done once rock has been drilled from it.
+static func destination_step(s: Dictionary, may_lead: bool = false) -> Dictionary:
+	var title := "Hop to outcrop D and drill it"
+	var d: Dictionary = s.get("outcrop_d", {})
+	var f: Dictionary = s.get("flight_readiness", {})
+	var purpose := "Outcrop D sits past arm reach behind the aft rubble ridge, which stops the ground drive. A 0.80 m hop toward -X clears the ridge and lands with D's face at the port tool; its gas is unknown until its first bake."
+	if float(d.get("extracted_kg", 0.0)) > 0.0:
+		return step(title, "Recovery", DONE, "%.1f kg drilled from outcrop D. Bake a batch in Recovery to measure its gas." % float(d["extracted_kg"]))
+	if absf(float(s.get("probe_x", 0.0)) + 0.8) <= 0.025:
+		return step(title, "Recovery", NEXT if may_lead else TODO, "Landed at outcrop D. Drill it from Recovery (no cut route: the gripper cannot reach a loose sample there).", {"module":"Recovery"} if may_lead else {})
+	if f.get("can_fly", false) and float(f.get("range_m", 0.0)) >= 0.8 and may_lead:
+		return step(title, "Power", NEXT, "Stow both arms and use Hop to outcrop D in the Power module. " + purpose, {"module":"Power"})
+	return step(title, "Power", TODO, purpose)
 
 ## Where a dependency step goes when its evidence is missing and no lot offers
 ## the experiment. Anything else needs a specimen it can use: Recovery.
