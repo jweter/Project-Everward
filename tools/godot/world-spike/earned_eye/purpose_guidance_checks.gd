@@ -36,4 +36,7 @@ static func verify() -> Array[Dictionary]:
 	var alternate:=Guide.alternative_advice("Solar collector extension","No runnable experiment.",{"title":"Ground mobility"},{"lot":"lot-03","question":"Measure resistance","state":"ready"})
 	var alternate_text:=Guide.describe(alternate,solar,true)
 	results.append({"name":"alternative retains selected goal and identifies optional exact experiment","ok":alternate_text.contains("GOAL: Solar collector extension") and alternate_text.contains("BLOCKED: Solar collector extension") and alternate_text.contains("OPTIONAL ALTERNATIVE: Ground mobility") and alternate_text.contains("NEXT: Research → lot-03 → Measure resistance → Run selected experiment")})
+	var exhausted:=Guide.alternative_advice("Solar collector extension","No uncollected sources detected.",{"title":"Ground mobility"},{"lot":"lot-03","question":"Measure resistance","state":"ready"})
+	var exhausted_text:=Guide.describe(exhausted,solar,true)
+	results.append({"name":"exhausted sources retain goal and offer an existing specimen experiment","ok":exhausted_text.contains("No uncollected sources detected") and exhausted_text.contains("selected goal unchanged") and exhausted_text.contains("NEXT: Research → lot-03")})
 	return results

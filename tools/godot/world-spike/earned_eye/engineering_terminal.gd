@@ -839,7 +839,7 @@ func active_goal_guidance() -> Dictionary:
 					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
 					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
 					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s In Recovery, let José take the wheel to the survey station, or stow arms and use bounded ground trials in Power."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → José, take the wheel"}
-				return {"text":"GOAL: "+title+" — No uncollected sources detected (local or outside this station). Review rejected candidates or choose another goal.","label":"Engineering","module":"Engineering","enabled":true}
+				return alternative_goal_guidance(title, "No uncollected sources detected (local or outside this station).")
 		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
