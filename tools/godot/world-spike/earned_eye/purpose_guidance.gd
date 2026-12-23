@@ -80,3 +80,7 @@ static func setup_control(target: Dictionary, setup: Dictionary) -> String:
 
 static func alternative_advice(title: String, reason: String, alternative: Dictionary, target: Dictionary) -> Dictionary:
 	return {"module":"goal_research","label":"Optional experiment","enabled":true,"text":"","alternative_reason":title+" — "+reason,"alternative_title":alternative["title"],"target":target.duplicate(true)}
+
+# Only live, ready experiments on another project are eligible.
+static func eligible_alternative(project: Dictionary, selected_id: String, target: Dictionary) -> bool:
+	return not String(project.get("id","")).is_empty() and project["id"]!=selected_id and target.get("state")=="ready" and not String(target.get("lot","")).is_empty() and not String(target.get("question_id","")).is_empty()

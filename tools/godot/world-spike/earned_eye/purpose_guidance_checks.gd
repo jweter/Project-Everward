@@ -39,4 +39,12 @@ static func verify() -> Array[Dictionary]:
 	var exhausted:=Guide.alternative_advice("Solar collector extension","No uncollected sources detected.",{"title":"Ground mobility"},{"lot":"lot-03","question":"Measure resistance","state":"ready"})
 	var exhausted_text:=Guide.describe(exhausted,solar,true)
 	results.append({"name":"exhausted sources retain goal and offer an existing specimen experiment","ok":exhausted_text.contains("No uncollected sources detected") and exhausted_text.contains("selected goal unchanged") and exhausted_text.contains("NEXT: Research → lot-03")})
+	var candidate: Dictionary={"id":"propulsion","title":"Ground mobility"}
+	var live: Dictionary={"lot":"lot-03","question_id":"conductivity","state":"ready"}
+	results.append({"name":"alternative eligibility accepts only another ready identified experiment","ok":Guide.eligible_alternative(candidate,"solar",live) and not Guide.eligible_alternative(candidate,"propulsion",live)})
+	for unavailable in ["blocked","investigated","running",""]:
+		var unavailable_target:=live.duplicate()
+		unavailable_target["state"]=unavailable
+		results.append({"name":"alternative rejects unavailable state "+unavailable,"ok":not Guide.eligible_alternative(candidate,"solar",unavailable_target)})
+	results.append({"name":"alternative rejects missing native specimen or question identity","ok":not Guide.eligible_alternative(candidate,"solar",{"state":"ready","question_id":"conductivity"}) and not Guide.eligible_alternative(candidate,"solar",{"state":"ready","lot":"lot-03"})})
 	return results
