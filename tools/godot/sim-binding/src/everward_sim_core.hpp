@@ -195,6 +195,7 @@ public:
                 advance_phase_cycle(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_tray_job(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_bulk_degas(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
+                advance_strip(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_outcrop_cut();
                 advance_worker_bots();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
@@ -1106,7 +1107,7 @@ public:
         const auto& d = it->second;
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1196,7 +1197,7 @@ public:
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (fitted_drill_bit().empty()) return "Grind a drill bit from a hard lot first";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -1289,7 +1290,7 @@ public:
                                                const std::string& site = "cache site") const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (outcrop_cut_) return "A cut, drill or bit job is already running";
-        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty())
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty())
             return "Finish fixture work or movement first";
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
             return "Finish the current acquisition first";
@@ -2055,6 +2056,10 @@ private:
     struct BulkDegasJob { std::string outcrop; std::int64_t start_tick{}; double input_j{}; double target_j{}; };
     std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
     std::vector<BulkDegasBatch> bulk_batches_;
+    struct StripJob { std::string section; std::int64_t start_tick{}; double input_j{}; };
+    std::optional<StripJob> strip_;                     // session-only, like a bake
+    std::vector<StripRecord> strips_;
+    std::string last_strip_result_;
     std::string last_bulk_degas_result_;
     // Flight Recovery Mk I slice 5B: one guided hop at a time on the drive axis.
     struct HopJob {
@@ -2778,7 +2783,7 @@ public:
     }
 
     [[nodiscard]] bool can_seat_campaign_crusher(const std::string& lot) const {
-        if (research_bench_ || specimen_research_preview_ || holding_specimen() || bulk_degas_ ||
+        if (research_bench_ || specimen_research_preview_ || holding_specimen() || bulk_degas_ || strip_ ||
             !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
@@ -2839,7 +2844,7 @@ public:
     [[nodiscard]] std::string ground_trial_blocker() const {
         const auto& s=runtime_.snapshot();
         if (!awakening_energy_active() || drive_force()<125 || research_bench_ || specimen_research_preview_) return "Earn and install ground drive";
-        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+        if (probe_motion_active() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for(auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if(rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
@@ -2916,6 +2921,7 @@ public:
     [[nodiscard]] std::string bulk_degas_blocker(const std::string& outcrop) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (bulk_degas_) return "The fixture is already baking rock";
+        if (strip_) return "Finish cutting the wreck section first";
         if (hop_) return "Probe is in flight";
         const auto d=deposits_.find(outcrop);
         if (d==deposits_.end() || d->second.deposit.material_id!="outcrop:"+outcrop) return "Not a registered outcrop";
@@ -2969,6 +2975,58 @@ public:
     [[nodiscard]] const std::optional<BulkDegasJob>& bulk_degas_job() const { return bulk_degas_; }
     [[nodiscard]] const std::vector<BulkDegasBatch>& bulk_degas_batches() const { return bulk_batches_; }
     [[nodiscard]] const std::string& last_bulk_degas_result() const { return last_bulk_degas_result_; }
+    // Flight Recovery Mk I slice 5C: strip dead structure off the wreck with the
+    // port arm's tool so the cold-gas thruster has less mass to lift.
+    [[nodiscard]] bool section_stripped(const std::string& id) const {
+        return std::any_of(strips_.begin(),strips_.end(),[&](const auto& r){return r.section_id==id;});
+    }
+    [[nodiscard]] double strip_reserve_j(const std::string& id) const {
+        const auto sec=strip_section_v1(id);
+        if (!sec) return 0.0;
+        double load=0.0;
+        for (const double w:power_allocations()) load+=w;
+        return sec->energy_j+load*strip_seconds_v1(*sec);
+    }
+    [[nodiscard]] std::string strip_blocker(const std::string& id) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        const auto sec=strip_section_v1(id);
+        if (!sec) return "Unknown wreck section";
+        if (strip_) return "Already cutting a section";
+        if (hop_) return "Probe is in flight";
+        if (section_stripped(id)) return "Already cut free";
+        if (!gravity_measured()) return "Measure local gravity first: the wreck's weight decides what to cut";
+        if (phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_ || probe_motion_active()) return "Finish active work";
+        const auto& port=rig_.arm(ManipulatorArmId::Port);
+        if (!port.is_deployed || port.is_deploying || port.is_stowing || !port.tool_attached) return "Deploy the port arm with its tool fitted";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and sensors required";
+        if (s.stored_energy_j<strip_reserve_j(id)) {
+            char b[160]; std::snprintf(b,sizeof(b),"Charge to %.0f kJ first: %.0f kJ of cutting plus CPU and sensor load over %.0f s",
+                strip_reserve_j(id)/1000,sec->energy_j/1000,strip_seconds_v1(*sec));
+            return b;
+        }
+        return {};
+    }
+    bool start_strip(const std::string& id) {
+        if (!strip_blocker(id).empty()) return false;
+        strip_=StripJob{id,runtime_.tick(),0.0};
+        last_strip_result_.clear();
+        return true;
+    }
+    // Stops the cut; energy already spent is lost and the section stays attached.
+    bool stop_strip() {
+        if (!strip_) return false;
+        strip_.reset();
+        last_strip_result_="Cut stopped: the section is still attached; energy already used is lost.";
+        return true;
+    }
+    [[nodiscard]] const std::optional<StripJob>& strip_job() const { return strip_; }
+    [[nodiscard]] const std::vector<StripRecord>& strip_records() const { return strips_; }
+    [[nodiscard]] const std::string& last_strip_result() const { return last_strip_result_; }
+    [[nodiscard]] double probe_mass_kg() const { return runtime_.snapshot().mass_kg; }
     // Flight Recovery Mk I slice 5B: a guided hop on the drive axis, flown by
     // the native core from the installed thruster's measured thrust. The
     // whole hop's gas and the guidance energy are prepaid; nothing is refunded.
@@ -3012,6 +3070,7 @@ public:
     [[nodiscard]] std::string hop_blocker(int direction, double distance_m) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (hop_) return "Already in flight";
+        if (strip_) return "Finish cutting the wreck section first";
         if (!installed_thruster()) return "Install the thruster first";
         if (!gravity_measured()) return "Measure local gravity first";
         if (direction!=1 && direction!=-1) return "Choose forward or back";
@@ -3026,7 +3085,7 @@ public:
             char b[160]; std::snprintf(b,sizeof(b),"Need %.2f kg of gas for a %.2f m hop; the tank holds %.3f kg",p.gas_kg,distance_m,inventory_kg(propellant_lot));
             return b;
         }
-        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+        if (ground_trial_active() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if (rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
@@ -3105,7 +3164,7 @@ public:
             if (!r.thrust_test) return "Fire-test the thruster first";
             const auto q=thrust_result(r);
             if (!q || !q->exceeds_hover) {
-                char b[140]; std::snprintf(b,sizeof(b),"Measured thrust %.0f N cannot lift the wreck's %.0f N weight; machine another nozzle",
+                char b[200]; std::snprintf(b,sizeof(b),"Measured thrust %.0f N cannot lift the wreck's %.0f N weight; cut dead structure off the wreck in Recovery or machine another nozzle",
                     q?q->thrust_n:0.0,s.mass_kg*(gravity_measured()?drop_gravity_estimate_mps2():crash_site_gravity_mps2));
                 return b;
             }
@@ -4379,6 +4438,7 @@ public:
         if (hop_) return {};          // a hop in flight is session-only, like a ground trial
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
+        if (strip_) return {};        // a section cut in progress is session-only, like a bake
         if (!campaign_crusher_lot_.empty()) return {};
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return {}; // preview carry/withdrawal is not campaign-persistent
         if (research_bench_ || specimen_research_preview_) return {}; // diagnostic journal is not campaign-persistent
@@ -4534,6 +4594,7 @@ private:
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.bulk_degas_batches = bulk_batches_;
+        data.flight_core_strips = strips_;
         data.hop_flights = hops_;
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
         save.probes.push_back(data);
@@ -4549,6 +4610,7 @@ public:
         if (hop_) return false;
         if (outcrop_cut_) return false;
         if (bulk_degas_) return false;
+        if (strip_) return false;
         if (!campaign_crusher_lot_.empty()) return false;
         if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
         if (research_bench_ || specimen_research_preview_) return false; // diagnostic journal is not a campaign save
@@ -4647,6 +4709,9 @@ private:
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
+            strips_ = data.flight_core_strips;
+            strip_.reset();
+            last_strip_result_.clear();
             last_bulk_degas_result_.clear();
             hops_ = data.hop_flights;
             hop_.reset();
@@ -5110,6 +5175,31 @@ private:
     // Not saved: saving is refused while any ground trial is active.
     std::optional<double> ground_trial_target_x_;
     static constexpr double kGroundTargetStopM=0.005;
+    void advance_strip(double seconds) {
+        if (!strip_) return;
+        auto& job=*strip_;
+        const auto sec=*strip_section_v1(job.section);
+        const auto& s=runtime_.snapshot();
+        const auto stop=[&](const char* why){ strip_.reset(); last_strip_result_=std::string("Cut stopped: ")+why+"; the section is still attached and energy already used is lost."; };
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return stop("CPU or sensor power dropped");
+        const auto& port=rig_.arm(ManipulatorArmId::Port);
+        if (!port.is_deployed || port.is_stowing || !port.tool_attached) return stop("the port arm stowed or lost its tool");
+        const double remaining=sec.energy_j-job.input_j;
+        const double work=std::min(strip_power_w*seconds,remaining);
+        if (s.stored_energy_j<work) return stop("the battery ran out");
+        runtime_.consume_stored_energy_j(work);
+        job.input_j=work==remaining?sec.energy_j:job.input_j+work;
+        if (job.input_j<sec.energy_j) return;
+        auto staged=runtime_;
+        if (!staged.strip_opening_mass_kg(sec.mass_kg)) return stop("the wreck refused the mass change");
+        runtime_=std::move(staged);
+        strips_.push_back({job.section,job.start_tick,runtime_.tick()});
+        char b[200]; std::snprintf(b,sizeof(b),"Cut free: %s (%.0f kg) set down beside the wreck. The wreck now has %.0f kg to lift.",
+            sec.name,sec.mass_kg,runtime_.snapshot().mass_kg);
+        last_strip_result_=b;
+        strip_.reset();
+    }
     void advance_bulk_degas(double seconds) {
         if (!bulk_degas_) return;
         auto& job=*bulk_degas_;

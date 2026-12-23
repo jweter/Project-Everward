@@ -242,6 +242,20 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Current execution authority:** `docs/GODOT_PATH_PLAN.md`, `docs/ENGINE_DIRECTION.md`, `docs/PROJECT_STATUS.md`, and verified source/CI/PR state. The original ADR-0001 rationale remains preserved for historical traceability.
 
+## ADR-0015 — Opening flight mass: strip the wreck to a flight core (2026-12-23)
+
+**Status:** ACCEPTED (owner choice, 2026-12-23)
+
+**Question / context:** Flight Recovery Mk I slice 5B found that a guided hop of the 2.5 t opening wreck costs more gas than all of outcrop A holds (2.08 kg) for most thrusters ([Flight Recovery Mk I](FLIGHT_RECOVERY_MK1.md), 5B finding). Normal play could not make a first hop.
+
+**Options:** strip dead structure to lighten the wreck; retune exhaust speed or valve flow; richer outcrops; a lower climb clearance.
+
+**Decision:** The owner chose "Strip a flight core": a new salvage step cuts dead structure off the wreck down to 1,500 kg. Gas yields, thrust, gravity and the 10 cm clearance are **not** retuned.
+
+**Consequences:** Slice 5C adds three native, save-validated cuts (main-engine bell 420 kg, debris shield 330 kg, main tankage 250 kg) with the port arm's tool at 60 W. At 1,500 kg every thruster the three opening outcrops can yield hops 0.92–1.29 m on all of outcrop A; none can at 2,500 kg. The cut structure is not yet a registered body and the wreck model does not change visually.
+
+**Supersedes / superseded by:** —
+
 ## ADR template
 
 Copy this section for future decisions:

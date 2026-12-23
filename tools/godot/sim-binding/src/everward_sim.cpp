@@ -29,6 +29,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_optical_lens"),&EverwardSim::get_optical_lens);
     ClassDB::bind_method(D_METHOD("get_local_gravity"),&EverwardSim::get_local_gravity);
     ClassDB::bind_method(D_METHOD("get_flight_readiness"),&EverwardSim::get_flight_readiness);
+    ClassDB::bind_method(D_METHOD("get_flight_core"),&EverwardSim::get_flight_core);
+    ClassDB::bind_method(D_METHOD("get_strip_blocker","section_id"),&EverwardSim::get_strip_blocker);
+    ClassDB::bind_method(D_METHOD("start_strip","section_id"),&EverwardSim::start_strip);
+    ClassDB::bind_method(D_METHOD("stop_strip"),&EverwardSim::stop_strip);
     ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
@@ -458,6 +462,35 @@ Dictionary EverwardSim::get_flight_readiness() const {
     d["can_fly"]=f.blocker==everward::simulation::FlightBlocker::Ready;  // the core still checks path, power and work
     return d;
 }
+// Flight Recovery Mk I slice 5C: wreck sections the port arm can cut free.
+Dictionary EverwardSim::get_flight_core() const {
+    namespace sim=everward::simulation;
+    Dictionary d;
+    d["mass_kg"]=core_.probe_mass_kg();
+    d["opening_mass_kg"]=sim::opening_wreck_mass_kg;
+    d["core_mass_kg"]=sim::flight_core_mass_kg();
+    d["power_w"]=sim::strip_power_w;
+    Array sections;
+    for (const auto& s:sim::strip_sections) {
+        Dictionary e;
+        e["id"]=String(s.id); e["name"]=String(s.name); e["mass_kg"]=s.mass_kg; e["energy_j"]=s.energy_j;
+        e["seconds"]=sim::strip_seconds_v1(s); e["stripped"]=core_.section_stripped(s.id);
+        e["blocker"]=String(core_.strip_blocker(s.id).c_str()); e["reserve_j"]=core_.strip_reserve_j(s.id);
+        sections.push_back(e);
+    }
+    d["sections"]=sections;
+    const auto& job=core_.strip_job();
+    d["cutting"]=job?String(job->section.c_str()):String();
+    double progress=0.0;
+    if (job) if (const auto s=sim::strip_section_v1(job->section)) progress=job->input_j/s->energy_j;
+    d["progress"]=progress;
+    d["stripped_count"]=int(core_.strip_records().size());
+    d["last_result"]=String(core_.last_strip_result().c_str());
+    return d;
+}
+String EverwardSim::get_strip_blocker(const String& section_id) const { return String(core_.strip_blocker(section_id.utf8().get_data()).c_str()); }
+bool EverwardSim::start_strip(const String& section_id) { return core_.start_strip(section_id.utf8().get_data()); }
+bool EverwardSim::stop_strip() { return core_.stop_strip(); }
 // Colour Filter Wheel Mk I: installed bands and their measured selectivity.
 Dictionary EverwardSim::get_colour_filters() const {
     Dictionary d;

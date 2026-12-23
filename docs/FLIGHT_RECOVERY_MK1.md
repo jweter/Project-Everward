@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock) and 5B (guided hop) implemented and native-tested; 5A and 5B have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill: normal play still cannot capture enough gas for one (see the 5B finding).** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock), 5B (guided hop) and 5C (strip the wreck to a flight core; owner decision 2026-12-23) implemented and native-tested; 5A, 5B and 5C have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill. After 5C, the arithmetic says all of outcrop A funds a hop of 0.92–1.29 m for every opening thruster. Nobody has yet played the full route to a real hop.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -46,6 +46,7 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
 5. Gravity and propellant in the native thrust path; take-off and landing in the opening; Godot controls and Engineering plan.
    - **5A, bulk degassing (implemented):** bake drilled outcrop rock for kg-scale propellant. See below.
    - **5B, guided hop (implemented):** native take-off, arc and landing along the drive axis; Power-module hop controls; Engineering plan step. See below.
+   - **5C, flight core (implemented):** cut dead structure off the wreck down to 1,500 kg (owner decision 2026-12-23). See below.
    - Later, not built: hops in other directions, landing on uneven ground, real gravity acting on the probe outside a hop.
 
 ## Slice 4C: cold-gas thruster Mk I (implemented)
@@ -154,3 +155,52 @@ Gravity losses and the 10 cm climb make a guided hop much dearer than the ideal 
 | 494 N (0.65 kg/s, 760 m/s) | 1.66 kg | 2.96 kg | 2.28 kg | 0.45 m |
 
 So the 5A finding is sharper: with all of outcrop A, only the strongest thrusters can hop at all. Balance has **not** been retuned. The 5A options still apply (lighter flying mass, higher vₑ, richer outcrops); a lower clearance or a stronger valve are new ones. Thrust-to-weight matters more than vₑ here.
+
+## Slice 5C: strip the wreck to a flight core (implemented)
+
+Owner decision 2026-12-23 (ADR-0015 in the [decision log](DECISION_LOG.md)): answer the 5B finding by lightening the wreck, not by retuning gas, thrust or gravity.
+
+- `flight_core.hpp` (v1 balance proposal): three dead sections the port arm's tool can cut free at 60 W.
+  - Dead main-engine bell and gimbal: 420 kg, 30 kJ, 500 s.
+  - Crushed forward debris shield: 330 kg, 24 kJ, 400 s.
+  - Ruptured main-propellant tankage: 250 kg, 18 kJ, 300 s.
+  - The wreck goes from 2,500 kg to a 1,500 kg flight core. Cuts can be made in any order, and each one already helps.
+- `SimCore::start_strip` / `stop_strip` / `strip_blocker`. The checks run in this order: opening campaign only, known section, not already cutting, not in flight, not already cut free, gravity measured, no other active work, port arm deployed with its tool, probe stationary, CPU and sensors powered, and the battery holding energy + CPU/sensor load × duration.
+  - A cut runs in the native step loop. It stops (energy spent, section still attached) if CPU/sensor power drops, the port arm stows or loses its tool, or the battery runs out.
+  - Bakes, outcrop work, crusher seating, ground trials and hops refuse while a cut runs. Saving is refused mid-cut, like a bake.
+- Mass is changed only by `strip_opening_mass_kg` (opening only). Thrust-to-weight uses today's mass, so stripping also lets a thruster that was too weak to install be mounted. The install refusal now says so.
+- Save `flight_core_v1`: one record per cut (section, start, end). On load:
+  - Each section must be known and appear once, with duration ≥ energy / 60 W.
+  - Records must be in order, after the drop test, not overlapping a hop, and not in the future.
+  - In the opening, `probe.mass_kg` must equal 2,500 kg minus the cut sections. Cuts outside the opening are refused.
+  - Hop records are now validated against the wreck's mass at the time of each hop.
+- Godot: Recovery "Flight core: strip the wreck" section (one button per section, Stop cut, mass and hop-gas status). It is shown once gravity is measured. The Engineering propulsion plan adds "Strip the wreck to a flight core" between the fire test and the install.
+- Binding: `get_flight_core()`, `get_strip_blocker(id)`, `start_strip(id)`, `stop_strip()`.
+
+### What the strip buys (g ≈ 0.120 m/s², 10 cm clearance, all of outcrop A = 2.08 kg)
+
+| Opening thruster (source) | Thrust | 0.10 m hop | 1 m hop | Range on 2.08 kg at 1,500 kg | Range at 2,500 kg |
+|---|---|---|---|---|---|
+| outcrop A (0.53 kg/s, 694 m/s) | 368 N | 0.96 kg | 1.83 kg | 1.29 m | 0 m |
+| outcrop C (0.55 kg/s, 634 m/s) | 349 N | 1.08 kg | 2.03 kg | 1.05 m | 0 m |
+| outcrop B (0.54 kg/s, 604 m/s) | 326 N | 1.17 kg | 2.17 kg | 0.92 m | 0 m |
+
+Across the whole v1 spread (0.40–0.65 kg/s, 600–760 m/s), the range on 2.08 kg at 1,500 kg is 0.65–1.73 m, so the shortest 0.10 m hop is always affordable. The weakest possible thruster (240 N) lifts the flight core (180 N weight) but not the full wreck (301 N).
+
+### Evidence
+
+- `flight_core_tests.cpp` (ctest): the section totals, the ranges above, and that no opening thruster can hop at 2.5 t. Output: `FLIGHT_CORE_UNIT_OK core_kg=1500 outcrop_thruster_range_m=0.92..1.29 hop_1m_373N=3.97->1.90 kg`.
+- `specimen_native_smoke.cpp`, on the installed-thruster opening save:
+  - It checks the refusals (unknown section, port arm without its tool, already cutting, hop during a cut, save during a cut).
+  - An interrupted cut spends energy and leaves the mass and records unchanged.
+  - All three cuts are then made through the real step loop. Generation is off in this test checkpoint, so a **test-only** save edit tops the battery up to 120 kJ between cuts.
+  - The 1,500 kg save round-trips. Five forged saves are refused: mass without cuts, a lost record, a duplicate section, a too-short cut, and a cut before the drop test.
+  - Output: `FLIGHT_CORE_NATIVE_PASS mass=1500 kg thrust_n=373 weight_n=180.4 hop_1m 3.97->1.90 kg min_hop 0.99 kg tank 3.6 g`.
+- `test_outcrop_mining.gd` checks the binding keys and section costs, the refusal before gravity is measured, and that the controls stay hidden. `engineering_plan_checks.gd` checks the strip step (next, blocked, in progress, done, waiting on gravity).
+- Not native-tested: a hop flown at 1,500 kg from real baked gas, and a cut stopped by power loss or by stowing the arm. Not GODOT_VERIFIED and not human-playtested.
+
+### Caveats
+
+- The cut-off structure is removed from the wreck's mass only. It is not a registered body, so it cannot be collected, mined or collided with.
+- The wreck model does not change. The GLB has no engine, shield or tankage nodes, so there is nothing to hide.
+- The section masses and energies are a v1 balance proposal chosen to meet the owner's target, not an engineering estimate.

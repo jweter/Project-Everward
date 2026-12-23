@@ -132,32 +132,32 @@ static func verify() -> Array[Dictionary]:
 	var driven := stocked.duplicate(true)
 	driven["survival_energy"]["drive_force_n"] = 182.0
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
-	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 9 and prop["steps"][-1]["title"] == "Hop flight" and prop["steps"][-1]["state"] == Plan.TODO and prop["steps"][-3]["title"] == "Mount the thruster on the wreck" and prop["steps"][-5]["title"] == "Machine a cold-gas nozzle and valve" and prop["steps"][-8]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-7]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-6]["title"] == "Capture the gas as propellant"})
+	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 10 and prop["steps"][-1]["title"] == "Hop flight" and prop["steps"][-1]["state"] == Plan.TODO and prop["steps"][-3]["title"] == "Mount the thruster on the wreck" and prop["steps"][-4]["title"] == "Strip the wreck to a flight core" and prop["steps"][-6]["title"] == "Machine a cold-gas nozzle and valve" and prop["steps"][-9]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-8]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-7]["title"] == "Capture the gas as propellant"})
 	var dropped := driven.duplicate(true)
 	var drop_specimen := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
 	dropped["campaign_research"] = [drop_specimen]
 	var measured := Plan.for_item(item(Planner.recommend(dropped), "propulsion"), dropped)
-	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-8]["state"] == Plan.DONE and audit(dropped).is_empty()})
+	results.append({"name":"a recorded drop test marks local gravity measured on the propulsion plan","ok":measured["steps"][-9]["state"] == Plan.DONE and audit(dropped).is_empty()})
 	var gassy := driven.duplicate(true)
 	gassy["campaign_research"] = [{"lot":"lot-02","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[{"id":"outgas_test","state":"investigated","explanation":"Released gas equal to 0.1% of its mass at 373 K: too little gas to be worth capturing."}]},{"lot":"lot-08","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("outgas_test","ready")]}]
 	var gas_plan := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
-	results.append({"name":"a dry rock sends the plan to test another for gas","ok":gas_plan["steps"][-7]["state"] == Plan.TODO and String(gas_plan["steps"][-7]["note"]).begins_with("1 tested so far") and audit(gassy).is_empty()})
+	results.append({"name":"a dry rock sends the plan to test another for gas","ok":gas_plan["steps"][-8]["state"] == Plan.TODO and String(gas_plan["steps"][-8]["note"]).begins_with("1 tested so far") and audit(gassy).is_empty()})
 	gassy["campaign_research"][1]["questions"] = [{"id":"outgas_test","state":"investigated","explanation":"Released gas equal to 9.0% of its mass at 373 K: promising propellant feedstock."}]
 	var found := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
-	results.append({"name":"a gas-rich rock marks the propellant source found","ok":found["steps"][-7]["state"] == Plan.DONE})
+	results.append({"name":"a gas-rich rock marks the propellant source found","ok":found["steps"][-8]["state"] == Plan.DONE})
 	gassy["campaign_research"][1]["questions"].append(GoalChecks.question("capture_gas","ready"))
 	var cap := Plan.for_item(item(Planner.recommend(gassy), "propulsion"), gassy)
-	results.append({"name":"after a gas-rich result, capturing it is the next propulsion step when nothing else leads","ok":cap["steps"][-6]["question_id"] == "capture_gas" if cap["steps"][-6].has("question_id") else cap["steps"][-6]["state"] == Plan.TODO})
+	results.append({"name":"after a gas-rich result, capturing it is the next propulsion step when nothing else leads","ok":cap["steps"][-7]["question_id"] == "capture_gas" if cap["steps"][-7].has("question_id") else cap["steps"][-7]["state"] == Plan.TODO})
 	# Slice 4C: a QC-passed part can become the thruster once the gas is banked.
 	var thr := gassy.duplicate(true)
 	thr["campaign_research"][1]["questions"] = [{"id":"outgas_test","state":"investigated","explanation":"Released gas equal to 9.0% of its mass at 373 K: promising propellant feedstock."},GoalChecks.question("capture_gas","investigated")]
 	thr["campaign_research"][0]["questions"] = [GoalChecks.question("drop_test","investigated"),GoalChecks.question("form_thruster","ready")]
 	var tplan := Plan.for_item(item(Planner.recommend(thr), "propulsion"), thr)
-	results.append({"name":"with gas banked, machining the nozzle is a listed propulsion step","ok":tplan["steps"][-5]["title"] == "Machine a cold-gas nozzle and valve" and tplan["steps"][-5]["state"] in [Plan.NEXT, Plan.TODO]})
+	results.append({"name":"with gas banked, machining the nozzle is a listed propulsion step","ok":tplan["steps"][-6]["title"] == "Machine a cold-gas nozzle and valve" and tplan["steps"][-6]["state"] in [Plan.NEXT, Plan.TODO]})
 	thr["campaign_research"][0]["questions"] = [GoalChecks.question("drop_test","investigated"),GoalChecks.question("form_thruster","investigated"),GoalChecks.question("test_thruster","investigated")]
 	thr["flight_readiness"] = {"thruster_installed":true,"reference_hop_m":1.0,"reference_hop_kg":2.6,"propellant_kg":0.0036,"can_fly":false}
 	var hop := Plan.for_item(item(Planner.recommend(thr), "propulsion"), thr)
-	results.append({"name":"installed thruster: route steps done, hop waits on gas and states the propellant gap","ok":hop["steps"][-5]["state"] == Plan.DONE and hop["steps"][-4]["state"] == Plan.DONE and hop["steps"][-3]["state"] == Plan.DONE and hop["steps"][-1]["state"] == Plan.TODO and String(hop["steps"][-1]["note"]).contains("2.60 kg") and String(hop["steps"][-1]["note"]).contains("3.6 g")})
+	results.append({"name":"installed thruster: route steps done, hop waits on gas and states the propellant gap","ok":hop["steps"][-6]["state"] == Plan.DONE and hop["steps"][-5]["state"] == Plan.DONE and hop["steps"][-4]["state"] == Plan.TODO and hop["steps"][-3]["state"] == Plan.DONE and hop["steps"][-1]["state"] == Plan.TODO and String(hop["steps"][-1]["note"]).contains("2.60 kg") and String(hop["steps"][-1]["note"]).contains("3.6 g")})
 	# Slice 5B: the hop leads only when native readiness says it can fly, and is done once flown.
 	var ready := thr.duplicate(true)
 	ready["flight_readiness"] = {"thruster_installed":true,"reference_hop_m":1.0,"reference_hop_kg":3.97,"min_hop_m":0.10,"min_hop_kg":1.2,"propellant_kg":4.0,"range_m":1.01,"can_fly":true,"hops_flown":0}
@@ -167,6 +167,25 @@ static func verify() -> Array[Dictionary]:
 	ready["flight_readiness"]["last_hop_result"] = "Hop complete: 1.00 m forward"
 	var flown := Plan.hop_step(ready, true)
 	results.append({"name":"a flown hop is done and quotes the native result","ok":flown["state"] == Plan.DONE and String(flown["note"]).contains("Hop complete")})
+	# Slice 5C: strip the wreck to a flight core (Recovery), before the install.
+	var strip := thr.duplicate(true)
+	var secs := [{"id":"main-engine","stripped":true,"blocker":"Already cut free"},{"id":"debris-shield","stripped":false,"blocker":""},{"id":"main-tankage","stripped":false,"blocker":""}]
+	strip["flight_core"] = {"mass_kg":2080.0,"core_mass_kg":1500.0,"stripped_count":1,"cutting":"","progress":0.0,"sections":secs}
+	strip["flight_readiness"] = {"gravity_measured":true}
+	var sl := Plan.strip_step(strip, true)
+	results.append({"name":"a measured-gravity wreck with a cut still possible: stripping is next in Recovery","ok":sl["state"] == Plan.NEXT and sl.get("module") == "Recovery" and String(sl["note"]).begins_with("1 of 3 sections cut free; 2080 kg") and Plan.strip_step(strip, false)["state"] == Plan.TODO})
+	strip["flight_core"]["sections"][1]["blocker"] = "Deploy the port arm with its tool fitted"
+	var sb := Plan.strip_step(strip, true)
+	results.append({"name":"a refused cut shows the native reason","ok":sb["state"] == Plan.BLOCKED and String(sb["note"]).begins_with("Blocked: Deploy the port arm")})
+	strip["flight_core"]["cutting"] = "debris-shield"
+	strip["flight_core"]["progress"] = 0.25
+	results.append({"name":"a cut in progress reports native progress","ok":String(Plan.strip_step(strip, true)["note"]).contains("25%")})
+	strip["flight_core"]["mass_kg"] = 1500.0
+	strip["flight_core"]["cutting"] = ""
+	results.append({"name":"a 1500 kg wreck is stripped to its flight core","ok":Plan.strip_step(strip, true)["state"] == Plan.DONE and String(Plan.strip_step(strip, true)["note"]).contains("1500 kg")})
+	strip["flight_readiness"] = {"gravity_measured":false}
+	strip["flight_core"]["mass_kg"] = 2500.0
+	results.append({"name":"before the drop test, stripping waits","ok":Plan.strip_step(strip, true)["state"] == Plan.TODO})
 	# Slice 5A: bake drilled outcrop rock for propellant.
 	results.append({"name":"the propulsion plan lists baking drilled rock right before the hop","ok":hop["steps"][-2]["title"] == "Bake drilled rock for propellant" and hop["steps"][-2]["state"] == Plan.TODO})
 	var bake := thr.duplicate(true)

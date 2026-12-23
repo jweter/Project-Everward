@@ -56,6 +56,10 @@ public:
     Dictionary get_optical_lens() const;
     Dictionary get_local_gravity() const;
     Dictionary get_flight_readiness() const;
+    Dictionary get_flight_core() const;
+    String get_strip_blocker(const String& section_id) const;
+    bool start_strip(const String& section_id);
+    bool stop_strip();
     Dictionary get_bulk_degas(const String& outcrop) const;
     String get_bulk_degas_blocker(const String& outcrop) const;
     bool start_bulk_degas(const String& outcrop);

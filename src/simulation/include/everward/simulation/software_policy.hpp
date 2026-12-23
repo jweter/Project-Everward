@@ -296,6 +296,7 @@ public:
     bool install_awakening_drive(double force) {return core_.install_awakening_drive(force);}
     bool set_opening_ground_velocity(double speed) {return core_.set_opening_ground_velocity(speed);}
     bool set_opening_hop_velocity(Vector3d v) {return core_.set_opening_hop_velocity(v);}
+    bool strip_opening_mass_kg(double kg) {return core_.strip_opening_mass_kg(kg);}
     bool install_awakening_collector(double peak) {return core_.install_awakening_collector(peak);}
     bool configure_awakening_energy() {return core_.configure_awakening_energy();}
     void set_energy_generation_w(double watts) { core_.set_energy_generation_w(watts); }

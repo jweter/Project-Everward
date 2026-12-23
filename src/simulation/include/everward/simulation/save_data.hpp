@@ -10,6 +10,7 @@
 #include "everward/simulation/cold_gas_thruster.hpp"
 #include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/hop_flight.hpp"
+#include "everward/simulation/flight_core.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
@@ -414,6 +415,7 @@ struct ProbeSaveData {
     // record per finished batch. Additive field, written only when non-empty.
     std::vector<BulkDegasBatch> bulk_degas_batches{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
+    std::vector<StripRecord> flight_core_strips{};   // slice 5C
     // Absent on older saves: no recorded acquisition receipts, not invented history.
     std::vector<SpecimenProvenance> specimen_provenance{};
     // Additive Genesis III/7 records. Absent on legacy campaign saves.
@@ -1291,6 +1293,17 @@ namespace detail {
         }
         object.set("hop_flights_v1", std::move(hops));
     }
+    if (!data.flight_core_strips.empty()) {
+        JsonValue cuts = JsonValue::make_array();
+        for (const auto& r : data.flight_core_strips) {
+            JsonValue e = JsonValue::make_object();
+            e.set("section_id", JsonValue(r.section_id));
+            e.set("start_tick", detail::int64_to_json(r.start_tick));
+            e.set("end_tick", detail::int64_to_json(r.end_tick));
+            cuts.push_back(std::move(e));
+        }
+        object.set("flight_core_v1", std::move(cuts));
+    }
     if (!data.worker_bots.empty()) {
         JsonValue bots = JsonValue::make_array();
         for (const auto& b : data.worker_bots) {
@@ -1689,6 +1702,22 @@ namespace detail {
                 (!data.hop_flights.empty() && h.start_tick < data.hop_flights.back().end_tick))
                 throw std::runtime_error("invalid hop flight");
             data.hop_flights.push_back(std::move(h));
+        }
+    }
+    if (const JsonValue* cuts = value.find("flight_core_v1")) {
+        for (const auto& e : cuts->as_array()) {
+            StripRecord r;
+            r.section_id = e.require("section_id").as_string();
+            r.start_tick = detail::int64_from_json(e.require("start_tick"));
+            r.end_tick = detail::int64_from_json(e.require("end_tick"));
+            const auto sec = strip_section_v1(r.section_id);
+            const bool dup = std::any_of(data.flight_core_strips.begin(), data.flight_core_strips.end(),
+                [&](const auto& x){ return x.section_id == r.section_id; });
+            if (!sec || dup || r.start_tick < 0 ||
+                static_cast<double>(r.end_tick - r.start_tick) + 1.0 < strip_seconds_v1(*sec) * SimulationClock::TicksPerSecond ||
+                (!data.flight_core_strips.empty() && r.start_tick < data.flight_core_strips.back().end_tick))
+                throw std::runtime_error("invalid flight core cut");
+            data.flight_core_strips.push_back(std::move(r));
         }
     }
     const bool cache_wall = std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), "cache-wall") != data.opening_upgrades.end();
@@ -2710,11 +2739,30 @@ namespace detail {
             if (r.drop_test_tick) dropped=true;
         }
         if (!mount || !dropped || !data.probe.awakening_fragment_v1) throw std::runtime_error("hop without an installed thruster");
-        const auto q=thrust_test_result_v1(mount->source_body_id,data.probe.mass_kg,drop_gravity_estimate_mps2());
         for (const auto& h : data.hop_flights) {
-            const auto p=q?hop_profile_v1(h.distance_m,q->thrust_n,q->mass_flow_kg_s,data.probe.mass_kg,drop_gravity_estimate_mps2()):HopProfile{};
+            // The wreck's mass when this hop flew: today's plus every section cut after it.
+            double mass=data.probe.mass_kg;
+            for (const auto& c : data.flight_core_strips) if (c.end_tick>h.start_tick) mass+=strip_section_v1(c.section_id)->mass_kg;
+            const auto q=thrust_test_result_v1(mount->source_body_id,mass,drop_gravity_estimate_mps2());
+            const auto p=q?hop_profile_v1(h.distance_m,q->thrust_n,q->mass_flow_kg_s,mass,drop_gravity_estimate_mps2()):HopProfile{};
             if (!p.valid || h.gas_kg!=p.gas_kg || (!h.aborted && static_cast<double>(h.end_tick-h.start_tick)+1.0<p.total_s*SimulationClock::TicksPerSecond))
                 throw std::runtime_error("hop gas or duration does not match its plan");
+        }
+    }
+    // Slice 5C: the opening wreck weighs its original mass less exactly the
+    // sections cut free, each cut after gravity was measured and never mid-hop.
+    if (data.probe.awakening_fragment_v1) {
+        double expected=opening_wreck_mass_kg;
+        for (const auto& c : data.flight_core_strips) expected-=strip_section_v1(c.section_id)->mass_kg;
+        if (data.probe.mass_kg!=expected) throw std::runtime_error("opening wreck mass does not match its cut sections");
+    } else if (!data.flight_core_strips.empty()) throw std::runtime_error("flight core cuts outside the opening");
+    if (!data.flight_core_strips.empty()) {
+        std::optional<std::int64_t> dropped;
+        for (const auto& r : data.specimen_provenance) if (r.drop_test_tick && (!dropped || *r.drop_test_tick<*dropped)) dropped=r.drop_test_tick;
+        for (const auto& c : data.flight_core_strips) {
+            if (!dropped || c.start_tick<*dropped) throw std::runtime_error("flight core cut before gravity was measured");
+            for (const auto& h : data.hop_flights)
+                if (c.start_tick<h.end_tick && h.start_tick<c.end_tick) throw std::runtime_error("flight core cut during a hop");
         }
     }
     for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
@@ -2888,6 +2936,8 @@ namespace detail {
             if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
         for (const auto& h : probe.hop_flights)
             if (h.end_tick > save.simulation_tick) throw std::runtime_error("future hop flight");
+        for (const auto& c : probe.flight_core_strips)
+            if (c.end_tick > save.simulation_tick) throw std::runtime_error("future flight core cut");
         for (const auto& r : probe.specimen_provenance) {
             if (r.delivery_tick > save.simulation_tick ||
                 (r.optical_inspection_tick && *r.optical_inspection_tick > save.simulation_tick))

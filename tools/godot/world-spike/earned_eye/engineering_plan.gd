@@ -188,8 +188,10 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(gravity_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(outgas_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
-		for qid in ["form_thruster","test_thruster","install_thruster"]:
+		for qid in ["form_thruster","test_thruster"]:
 			steps.append(thruster_step(s, qid, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		steps.append(strip_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		steps.append(thruster_step(s, "install_thruster", steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 	return steps
@@ -271,6 +273,35 @@ static func thruster_step(s: Dictionary, qid: String, may_lead: bool) -> Diction
 	var ready: bool = candidate["q"]["state"] == "ready"
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":qid})
+
+## Flight Recovery Mk I slice 5C: cut dead structure off the wreck with the
+## port arm's tool until a 1.5 t flight core is left. Every cut is native-gated;
+## this step only reports the first refusal.
+static func strip_step(s: Dictionary, may_lead: bool) -> Dictionary:
+	var title := "Strip the wreck to a flight core"
+	var c: Dictionary = s.get("flight_core", {})
+	var f: Dictionary = s.get("flight_readiness", {})
+	var purpose := "Cut the dead main engine, crushed debris shield and ruptured tankage free with the port arm's tool (Recovery). Less mass to lift: a weak thruster can lift it and a hop needs far less gas."
+	if c.is_empty():
+		return step(title, "Recovery", TODO, purpose)
+	var mass := float(c.get("mass_kg", 0.0))
+	if mass > 0.0 and mass <= float(c.get("core_mass_kg", 0.0)):
+		return step(title, "Recovery", DONE, "Stripped to a %.0f kg flight core." % mass)
+	var done := int(c.get("stripped_count", 0))
+	var progress := "%d of %d sections cut free; %.0f kg left to lift. " % [done, (c.get("sections", []) as Array).size(), mass]
+	if not String(c.get("cutting", "")).is_empty():
+		var cut := "Cutting: %.0f%% done." % (100.0 * float(c.get("progress", 0.0)))
+		return step(title, "Recovery", NEXT, cut, {"module":"Recovery"}) if may_lead else step(title, "Recovery", TODO, cut)
+	if not f.get("gravity_measured", false) or not may_lead:
+		return step(title, "Recovery", TODO, progress + purpose)
+	for e in c.get("sections", []):
+		if e.get("stripped", false):
+			continue
+		var refusal := String(e.get("blocker", ""))
+		if refusal.is_empty():
+			return step(title, "Recovery", NEXT, progress + purpose, {"module":"Recovery"})
+		return step(title, "Recovery", BLOCKED, "Blocked: " + refusal + "\n" + progress + purpose, {"module":"Recovery"})
+	return step(title, "Recovery", TODO, progress + purpose)
 
 ## Flight Recovery Mk I slice 5A: bake drilled outcrop rock from probe
 ## storage for propellant. Done once a batch is banked; the hop step states

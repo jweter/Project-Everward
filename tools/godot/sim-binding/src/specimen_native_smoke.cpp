@@ -682,6 +682,65 @@ int main() {
                         assert(!grav.load_json(serialize_save_game(twice)) && grav.save_json()==installed);
                         std::printf("THRUSTER_NATIVE_PASS thrust_n=%.0f ve=%.0f installed; hop needs %.2f kg, tank %.1f g\n",
                             f2.thrust_n,f2.exhaust_speed_mps,f2.reference_hop_kg,1000*f2.propellant_kg);
+                        // Slice 5C: strip the wreck to a flight core. Generation is off in this opening
+                        // checkpoint, so between cuts a test-only save edit tops the battery up to 120 kJ.
+                        {
+                            const auto charged=[&](const std::string& json){
+                                auto g=deserialize_save_game(json); g.probes[0].probe.stored_energy_j=120000;
+                                return serialize_save_game(g);
+                            };
+                            SimCore cut;
+                            assert(cut.load_json(charged(installed)) && cut.probe_mass_kg()==opening_wreck_mass_kg);
+                            assert(cut.strip_blocker("hull")=="Unknown wreck section");
+                            cut.release_campaign_crusher();
+                            if (!cut.arm_info(0).deployed) { assert(cut.toggle_arm(0)); for (int i=0;i<4000 && !cut.arm_info(0).deployed;++i) assert(cut.advance_ticks(100000)); }
+                            if (cut.arm_info(0).tool_attached) assert(cut.detach_tool(0));
+                            assert(cut.strip_blocker("main-engine")=="Deploy the port arm with its tool fitted" && !cut.start_strip("main-engine"));
+                            assert(cut.attach_tool(0));
+                            const auto why=cut.strip_blocker("main-engine");
+                            if (!why.empty()) std::fprintf(stderr,"strip blocker: %s\n",why.c_str());
+                            assert(why.empty());
+                            // Interrupted cut: energy is spent, the section stays attached, nothing is recorded.
+                            double e0=cut.stored_energy_j();
+                            assert(cut.start_strip("main-engine") && cut.strip_job());
+                            assert(cut.strip_blocker("debris-shield")=="Already cutting a section" && cut.save_json().empty());
+                            assert(cut.hop_blocker(1,1.0)=="Finish cutting the wreck section first");
+                            assert(cut.advance_ticks(100000000) && cut.strip_job() && cut.stop_strip());
+                            assert(!cut.strip_job() && cut.probe_mass_kg()==opening_wreck_mass_kg && cut.strip_records().empty());
+                            assert(e0-cut.stored_energy_j()>=strip_power_w*100.0-1e-6);
+                            assert(cut.last_strip_result().starts_with("Cut stopped"));
+                            double expect=opening_wreck_mass_kg;
+                            for (const auto& sec:strip_sections) {
+                                assert(cut.load_json(charged(cut.save_json())));
+                                if (!cut.arm_info(0).tool_attached) assert(cut.attach_tool(0));
+                                const auto w=cut.strip_blocker(sec.id);
+                                if (!w.empty()) std::fprintf(stderr,"strip %s: %s\n",sec.id,w.c_str());
+                                e0=cut.stored_energy_j();
+                                assert(w.empty() && cut.start_strip(sec.id));
+                                for (int i=0;i<2000 && cut.strip_job();++i) assert(cut.advance_ticks(1000000));
+                                expect-=sec.mass_kg;
+                                if (cut.probe_mass_kg()!=expect) std::fprintf(stderr,"%s\n",cut.last_strip_result().c_str());
+                                assert(!cut.strip_job() && cut.probe_mass_kg()==expect && cut.section_stripped(sec.id));
+                                assert(cut.last_strip_result().starts_with("Cut free: ") && e0-cut.stored_energy_j()>=sec.energy_j-1e-6);
+                                assert(cut.strip_blocker(sec.id)=="Already cut free");
+                            }
+                            assert(cut.probe_mass_kg()==flight_core_mass_kg() && cut.strip_records().size()==3);
+                            const auto f3=cut.flight_readiness();
+                            assert(std::abs(f3.weight_n-flight_core_mass_kg()*drop_gravity_estimate_mps2())<1.0);
+                            assert(f3.reference_hop_kg<f2.reference_hop_kg && f3.blocker==FlightBlocker::NotEnoughPropellant);
+                            const auto core=cut.save_json();
+                            assert(!core.empty() && core.find("flight_core_v1")!=std::string::npos);
+                            SimCore back; assert(back.load_json(core) && back.save_json()==core && back.probe_mass_kg()==flight_core_mass_kg());
+                            // Forged saves: mass without the cuts, a cut twice, a cut too short, a cut before the drop test.
+                            const auto refused=[&](SaveGameV1 g){ return !back.load_json(serialize_save_game(g)) && back.save_json()==core; };
+                            auto light=deserialize_save_game(installed); light.probes[0].probe.mass_kg=1500; assert(refused(light));
+                            auto lost=deserialize_save_game(core); lost.probes[0].flight_core_strips.pop_back(); assert(refused(lost));
+                            auto dup=deserialize_save_game(core); dup.probes[0].flight_core_strips[2].section_id=dup.probes[0].flight_core_strips[1].section_id; assert(refused(dup));
+                            auto quick=deserialize_save_game(core); quick.probes[0].flight_core_strips[0].end_tick=quick.probes[0].flight_core_strips[0].start_tick+1; assert(refused(quick));
+                            auto early=deserialize_save_game(core); early.probes[0].flight_core_strips[0].start_tick=0; early.probes[0].flight_core_strips[0].end_tick=std::int64_t(strip_seconds_v1(strip_sections[0])*1e6); assert(refused(early));
+                            std::printf("FLIGHT_CORE_NATIVE_PASS mass=%.0f kg thrust_n=%.0f weight_n=%.1f hop_1m %.2f->%.2f kg min_hop %.2f kg tank %.1f g\n",
+                                cut.probe_mass_kg(),f3.thrust_n,f3.weight_n,f2.reference_hop_kg,f3.reference_hop_kg,f3.min_hop_kg,1000*f3.propellant_kg);
+                        }
                         // Slice 5B: the guided hop. Real gas cannot fund it in this save, so the honest
                         // refusal comes first; then a test-only tank fill flies the native path.
                         {
