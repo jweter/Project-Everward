@@ -103,6 +103,8 @@ func run() -> void:
 
 	# Pick it up with the ordinary acquisition route and bank it.
 	check(panel.acquisition_allowed(), "loose sample can be acquired")
+	var dynamic_source: Dictionary=eye.terminal.next_goal_source(panel.SOURCES.size())
+	check(dynamic_source.get("index",-1)==panel.selected and dynamic_source.get("local",false), "goal guidance recognizes live mined source beyond original eleven")
 	panel.action.pressed.emit()
 	check(run_until(eye, func(): return panel.state in ["complete", "blocked"], 240.0) and panel.state == "complete", "gripper route banks the cut sample: " + panel.message)
 	var lot: String = id + "-cut-01"
@@ -427,6 +429,8 @@ func station_checks(eye: Node) -> void:
 	var loose: String = eye.capture_opening_checkpoint()
 	check(not loose.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with a loose portion")
 	check(panel.acquisition_allowed(), "portion can be acquired")
+	var dynamic_portion: Dictionary=eye.terminal.next_goal_source(panel.SOURCES.size())
+	check(dynamic_portion.get("index",-1)==panel.selected and dynamic_portion.get("local",false), "goal guidance recognizes prepared portion beyond original eleven")
 	panel.action.pressed.emit()
 	check(run_until(eye, func(): return panel.state in ["complete", "blocked"], 300.0) and panel.state == "complete", "gripper route banks the portion: " + panel.message)
 	var lot: String = id + "-portion-01"

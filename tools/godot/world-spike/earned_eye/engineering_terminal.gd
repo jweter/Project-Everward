@@ -830,6 +830,8 @@ func active_goal_guidance() -> Dictionary:
 			if route["state"]=="acquire":
 				var excluded: Array=route.get("excluded",[])
 				var source:=next_goal_source()
+				if source.get("unavailable",false):
+					return {"text":"GOAL: "+title+" - Source availability unknown: optical recovery is unavailable. Review power and restore the optical feed before surveying.","label":"Power","module":"Power","enabled":true,"control":"Power - review reserve and optical power"}
 				var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
 				if source.has("index"):
 					if source.get("local",false):
@@ -862,17 +864,18 @@ func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 			return PurposeGuide.alternative_advice(title,reason,alternative,target)
 	return {"text":reason+" No other ready project experiment found.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 
-func next_goal_source() -> Dictionary:
+func next_goal_source(first_index: int = 0) -> Dictionary:
 	if recovery==null or not recovery.optical_online():
-		return {}
+		return {"unavailable":true}
 	var remote: Dictionary={}
 	var recovered: int=0
 	var pos: PackedFloat64Array=host.sim.get_position()
-	for i in recovery.SOURCES.size():
-		if host.sim.get_body_center(recovery.SOURCES[i]["id"]).size()!=3:
+	var available_sources: Array=recovery.sources()
+	for i in range(first_index,available_sources.size()):
+		if host.sim.get_body_center(available_sources[i]["id"]).size()!=3:
 			recovered+=1
 			continue
-		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(recovery.SOURCES[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
+		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(available_sources[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
 		if source["local"]:
 			return source
 		if remote.is_empty() or absf(source["station"]-pos[0])<absf(remote["station"]-pos[0]):
