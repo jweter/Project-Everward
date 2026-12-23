@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing) and 3 (gas capture) implemented; not human-playtested.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) and 4 (cold-gas thruster: machine, fire-test, install; slice 4C) implemented and native-tested; not GODOT_VERIFIED by a human, not human-playtested. Flight is still impossible.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -42,5 +42,25 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
 1. Local gravity for the crash-site body as a native constant, and the drop test that measures it. Gravity does not yet act on the probe (it still rests on the ground drive), so nothing else changes.
 2. Outgassing measurement (thermogravimetry) per source.
 3. Gas capture into propellant stock.
-4. Nozzle, valve and thrust qualification; install.
+4. Nozzle, valve and thrust qualification; install. **Implemented (4C)** — see below.
 5. Gravity and propellant in the native thrust path; take-off and landing in the opening; Godot controls and Engineering plan.
+
+## Slice 4C: cold-gas thruster Mk I (implemented)
+
+Native core (`cold_gas_thruster.hpp`, `save_data.hpp`, `everward_sim_core.hpp`), one physical lot at a time on the zero-load fixture:
+
+| Question | Energy | Needs | Effect |
+|---|---|---|---|
+| `form_thruster` | 5 kJ | an available QC-passed electrical part of ≥ 100 g | consumes the whole part lot; 90 g `campaign-thruster:<lot>`, rest `campaign-thruster-scrap:<lot>` (mass conserved). The part can no longer become a collector, drive or instrument. |
+| `test_thruster` | 100 J | gravity measured; ≥ 5 g in `propellant:gas` | burns 5 g of captured gas; records thrust F = vₑ·ṁ, measured per source (vₑ 600–760 m/s, ṁ 0.40–0.65 kg/s). |
+| `install_thruster` | 400 J | F > m·g at the measured gravity; opening campaign; mount free | consumes the part; one thruster mount. |
+
+`flight_readiness_v1` (bound as `get_flight_readiness()`) reports the single blocker, in order: measure gravity, capture propellant, build, test, thrust below weight, install, not enough propellant, hop control not built. `can_fly` is always false in this slice. Saves reject: test gas refunded, thrust not equal to impulse/duration, install without test, duplicate mounts, thruster mass not matching the ledger, and thruster lots placed in the world.
+
+The Engineering plan's propulsion route now lists the three steps, then a FUTURE "Hop flight" row with the measured propellant gap.
+
+### Finding: propellant budget
+
+A 1 m hop (Δv = 2√(g·d)) for the 2500 kg wreck at g ≈ 0.12 m/s² with vₑ ≈ 666 m/s needs about **2.6 kg** of gas (the native smoke run reports 2.60 kg). Specimen-scale capture yields grams: the smoke journey banks 8.6 g, spends 5 g on the fire test and leaves 3.6 g. **Slice 5 therefore needs bulk degassing** of drilled outcrop rock already in the cache (kg-scale, outcrop A ~5 % volatiles), in addition to hop guidance, landing and Godot controls.
+
+Evidence: `everward_cold_gas_thruster_tests`; `specimen_native_smoke.cpp` prints `THRUSTER_NATIVE_PASS` (the install step uses the same test-only opening energy checkpoint as the collector and drive journeys; all thruster evidence before it is physically earned).
