@@ -1034,6 +1034,7 @@ func mobility_campaign() -> bool:
 	t.show_module("Recovery")
 	r.picker.item_selected.emit(10)
 	check(r.action.disabled and not r.at_source_station(10),"survey target inaccessible from origin")
+	check(r.source_name(10)=="Survey station at X=0.178 m - specimen 11","remote source label identifies station and specimen")
 	var before: String=eye.sim.save_json()
 	r.action.pressed.emit()
 	check(r.state=="idle" and eye.sim.save_json()==before,"unreachable UI request cannot award sample")
