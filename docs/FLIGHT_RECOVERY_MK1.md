@@ -1,6 +1,6 @@
 # Flight Recovery Mk I (design note)
 
-Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock), 5B (guided hop) and 5C (strip the wreck to a flight core; owner decision 2026-12-23) implemented and native-tested; 5A, 5B and 5C have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill. After 5C, the arithmetic says all of outcrop A funds a hop of 0.92–1.29 m for every opening thruster. Nobody has yet played the full route to a real hop.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
+Status: **design; owner chose route B, "Build a new thruster from rock" (card, 2026-12-22). Slices 1 (gravity), 2 (outgassing), 3 (gas capture) 4 (cold-gas thruster: machine, fire-test, install; slice 4C) 5A (bulk degassing of drilled rock), 5B (guided hop) 5C (strip the wreck to a flight core; owner decision 2026-12-23) and 5D (unattended propellant run) implemented and native-tested; 5A–5D have headless Godot checks; not GODOT_VERIFIED by a human, not human-playtested. A full hop is native-tested only with a test-only tank fill. After 5C, the arithmetic says all of outcrop A funds a hop of 0.92–1.29 m for every opening thruster. Nobody has yet played the full route to a real hop.** Follows the owner's 2026-11-28 direction in [Landing and the stranded start](LANDING_AND_STRANDED_START.md): "fix it comes in handy and starts fixing your probe systems enough for basic flight to get to the next mining node." Engineering's propulsion plan currently ends in "Flight propulsion — NOT IN THIS BUILD YET".
 
 All numbers are a versioned **gameplay balance proposal (v1)**.
 
@@ -47,6 +47,7 @@ Owner decision 2026-12-22. Every stage is a measurement or a fabrication with it
    - **5A, bulk degassing (implemented):** bake drilled outcrop rock for kg-scale propellant. See below.
    - **5B, guided hop (implemented):** native take-off, arc and landing along the drive axis; Power-module hop controls; Engineering plan step. See below.
    - **5C, flight core (implemented):** cut dead structure off the wreck down to 1,500 kg (owner decision 2026-12-23). See below.
+   - **5D, propellant run (implemented):** one native work order that drills, bakes and recharges until the tank holds a chosen amount. See below.
    - Later, not built: hops in other directions, landing on uneven ground, real gravity acting on the probe outside a hop.
 
 ## Slice 4C: cold-gas thruster Mk I (implemented)
@@ -204,3 +205,39 @@ Across the whole v1 spread (0.40–0.65 kg/s, 600–760 m/s), the range on 2.08 
 - The cut-off structure is removed from the wreck's mass only. It is not a registered body, so it cannot be collected, mined or collided with.
 - The wreck model does not change. The GLB has no engine, shield or tankage nodes, so there is nothing to hide.
 - The section masses and energies are a v1 balance proposal chosen to meet the owner's target, not an engineering estimate.
+
+## Slice 5D: propellant run (implemented)
+
+### Why
+
+Banking gas for a hop by hand is a grind, not a decision. Measured in the native core during the opening:
+
+- While hibernating, the opening battery gains about 12 W on average across day and night (about 41 kJ per 3,333 s).
+- One 0.25 kg bake costs about 80 kJ (45.5 kJ of heat plus the 75 W load over 455 s), so each batch needs about 1.8 simulated hours of recharge.
+- The shortest hop needs about 1 kg of gas: roughly 80 batches, 40+ drill passes and about 150 simulated hours. By hand that is hundreds of hibernate, wait, wake, bake and drill clicks.
+
+Probe storage (500 kg) is not the limit. No balance number changes in this slice.
+
+### What it does
+
+- **Native work order** (`SimCore::start_propellant_run(outcrop, target_kg)`, `stop_propellant_run`, `propellant_run_blocker`), advanced inside the step loop after the outcrop cut:
+  - Bakes when at least 0.25 kg of rock is stored and the battery holds the bake reserve; otherwise drills a pass with an arm that is already at the face with its processing tool.
+  - When energy is short it saves the four power allocations, sets them to zero (hibernate) and waits until the battery reaches the reserve, then restores them.
+  - It finishes when the tank reaches the target. Any other native refusal stops it with that reason. If the player changes power by hand while it is charging, it stops ("power was changed by hand").
+  - Each bake and drill pass goes through the same native jobs, gates, energy and records as the manual buttons. The run adds no shortcut.
+- **Refusals before starting:** outside the opening; a run, bake, cut or drill already active; no target or a target the tank already meets; any bake gate except charge; no stored rock and no arm at the face; a target beyond the reachable gas ("Only X kg more gas is reachable…"); a batch costing more than a full battery at the current load.
+- **Binding:** `get_propellant_run()`, `get_propellant_run_blocker()`, `start_propellant_run()`, `stop_propellant_run()`.
+- **Recovery panel (bake section):** two run buttons (to the shortest hop or the reference hop for the installed thruster; with no thruster, tank + 100 g and tank + 500 g), "Fast-forward the run (up to 24 simulated h)" in 10-minute chunks, stop, and a "PROPELLANT RUN:" status line. Stopping a bake also stops the run.
+- **Engineering plan:** while a run is active, the bake step reads "Propellant run: tank X of Y kg after N batches…". When the hop step cannot fly yet, it points at the propellant run.
+
+### Evidence
+
+- Native smoke (`specimen_native_smoke.cpp`, constant sun): blockers, the arm-at-face requirement, charging with all loads at zero, a save mid-run, completion, restored loads, a save with real baked gas that loads with no test hook, a hand power change stopping the run, stop restoring loads, and loading ending a run. Output: `PROPELLANT_RUN_NATIVE_PASS batches=4 passes=2 gas_g=52.0 sim_h=7.64 restored=yes save=real`.
+- `test_outcrop_mining.gd`: binding keys, refusals (target met, no target, unreachable target), button visibility, a one-batch run started natively and finished by the panel's fast-forward button, and the gas persisting in a real save. Output: `PROPELLANT_RUN_GODOT tank_kg=0.026 wall_ms≈2600`.
+- `engineering_plan_checks.gd`: the active run leads the bake step, and the hop step points at the run.
+
+### Caveats
+
+- The run lives in the session only. Loading a save ends it; a save made while charging stores the zeroed loads, so the player must restore power after loading.
+- Drilling needs an arm and processing tool already at the outcrop face; the run does not move arms.
+- No hop has yet been flown end to end from real run-banked gas at 1,500 kg. Not GODOT_VERIFIED and not human-playtested.

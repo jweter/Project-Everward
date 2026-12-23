@@ -1965,6 +1965,70 @@ int main() {
             const auto fr=bake.flight_readiness();
             std::printf("BULK_DEGAS_NATIVE_PASS batch_gas_g=%.1f energy_kj=%.1f seconds=%.0f tank_g=%.1f\n",
                 1000*gas,need/1000,double(b.end_tick-b.start_tick)/SimulationClock::TicksPerSecond,1000*fr.propellant_kg);
+            // Slice 5D: the unattended propellant run (drill -> bake -> hibernate and recharge).
+            {
+                const double tank0=bake.inventory_kg(propellant_lot);
+                assert(bake.propellant_run_blocker(A,tank0)=="The tank already holds that much gas");
+                assert(bake.propellant_run_blocker(A,-1)=="Choose how much gas to bank");
+                assert(bake.propellant_run_blocker("crash-outcrop-z",1)=="Not a registered outcrop");
+                for (int arm:{0,1}) if (bake.arm_info(arm).tool_attached) assert(bake.detach_tool(arm));
+                // No arm at the face: only the 0.25 kg in storage counts.
+                const auto why0=bake.propellant_run_blocker(A,tank0+2*gas);
+                if (!why0.starts_with("Only ")) std::fprintf(stderr,"run blocker: %s\n",why0.c_str());
+                assert(why0.starts_with("Only ") && why0.find("put an arm at the face")!=std::string::npos);
+                assert(bake.propellant_run_blocker(A,tank0+gas).empty());
+                assert(bake.attach_tool(0));
+                const auto why=bake.propellant_run_blocker(A,tank0+4*gas);
+                if (!why.empty()) std::fprintf(stderr,"run blocker: %s (drill: %s)\n",why.c_str(),bake.drill_blocker(0,A).c_str());
+                assert(why.empty());
+                const auto loads=bake.power_allocations();
+                const double rock0=bake.outcrop_info(A).drilled_kg;
+                const auto batches0=bake.bulk_degas_batches().size();
+                const auto t0=bake.tick();
+                assert(bake.start_propellant_run(A,tank0+4*gas) && bake.propellant_run());
+                assert(bake.propellant_run_blocker(A,1)=="A propellant run is already active" && !bake.start_propellant_run(A,1));
+                bool saw_charge=false, saved_mid=false;
+                for (int guard=0; bake.propellant_run(); ++guard) {
+                    assert(guard<200000);
+                    assert(bake.advance_ticks(10000000));
+                    if (bake.propellant_run() && bake.propellant_run()->charging) {
+                        saw_charge=true;
+                        for (double w:bake.power_allocations()) assert(w==0.0);
+                        if (!saved_mid) { const auto mid=bake.save_json(); assert(!mid.empty()); saved_mid=true; }
+                    }
+                }
+                const auto& res=bake.last_propellant_run_result();
+                if (!res.starts_with("Propellant run complete.")) std::fprintf(stderr,"%s\n",res.c_str());
+                assert(res.starts_with("Propellant run complete.") && saw_charge && saved_mid);
+                assert(std::abs(bake.inventory_kg(propellant_lot)-(tank0+4*gas))<1e-9);
+                assert(bake.bulk_degas_batches().size()==batches0+4);
+                assert(std::abs(bake.outcrop_info(A).drilled_kg-(rock0+2*SimCore::kDrillPassKg))<1e-9);
+                assert(bake.power_allocations()==loads);
+                const double hours=double(bake.tick()-t0)/SimulationClock::TicksPerSecond/3600.0;
+                // Real gas, real batches: the save loads with no test hook.
+                const auto banked=bake.save_json();
+                SimCore back; assert(!banked.empty() && back.load_json(banked) && back.save_json()==banked);
+                // A hand power change while charging ends the run and keeps the change.
+                const double tank1=bake.inventory_kg(propellant_lot);
+                assert(bake.start_propellant_run(A,tank1+2*gas));
+                for (int guard=0; bake.propellant_run() && !bake.propellant_run()->charging; ++guard) { assert(guard<20000); assert(bake.advance_ticks(10000000)); }
+                assert(bake.propellant_run() && bake.propellant_run()->charging);
+                assert(bake.allocate_power(2,25) && bake.advance_ticks(10000000) && !bake.propellant_run());
+                assert(bake.last_propellant_run_result().starts_with("Propellant run stopped: power was changed by hand."));
+                assert(bake.power_allocations()[2]==25);
+                // Stop while charging restores the loads it isolated; loading a save ends a run.
+                assert(bake.allocate_power(0,loads[0]));
+                if (!bake.propellant_run_blocker(A,bake.inventory_kg(propellant_lot)+gas).empty())
+                    std::fprintf(stderr,"run blocker 2: %s\n",bake.propellant_run_blocker(A,bake.inventory_kg(propellant_lot)+gas).c_str());
+                assert(bake.start_propellant_run(A,bake.inventory_kg(propellant_lot)+gas));
+                for (int guard=0; bake.propellant_run() && !bake.propellant_run()->charging; ++guard) { assert(guard<20000); assert(bake.advance_ticks(10000000)); }
+                if (bake.propellant_run()) {
+                    assert(bake.stop_propellant_run() && !bake.propellant_run() && bake.power_allocations()==loads);
+                    assert(bake.last_propellant_run_result().starts_with("Propellant run stopped by command."));
+                }
+                assert(bake.start_propellant_run(A,bake.inventory_kg(propellant_lot)+gas) && bake.load_json(banked) && !bake.propellant_run());
+                std::printf("PROPELLANT_RUN_NATIVE_PASS batches=4 passes=2 gas_g=%.1f sim_h=%.2f restored=yes save=real\n",4000*gas,hours);
+            }
         }
         // Fix_It repairs never consume the fitted drill bit (Codex review on #665).
         SimCore repair;

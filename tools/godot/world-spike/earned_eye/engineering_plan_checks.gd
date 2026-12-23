@@ -167,6 +167,12 @@ static func verify() -> Array[Dictionary]:
 	ready["flight_readiness"]["last_hop_result"] = "Hop complete: 1.00 m forward"
 	var flown := Plan.hop_step(ready, true)
 	results.append({"name":"a flown hop is done and quotes the native result","ok":flown["state"] == Plan.DONE and String(flown["note"]).contains("Hop complete")})
+	# Slice 5D: an active propellant run is the bake step's progress; the hop names the run.
+	var running := thr.duplicate(true)
+	running["propellant_run"] = {"active":true,"tank_kg":0.52,"target_kg":1.02,"batches":40}
+	var rs := Plan.bake_step(running, true)
+	results.append({"name":"an active propellant run leads in Recovery with its native progress","ok":rs["state"] == Plan.NEXT and rs.get("module") == "Recovery" and String(rs["note"]).contains("0.520 of 1.020 kg") and String(rs["note"]).contains("40 batches") and Plan.bake_step(running, false)["state"] == Plan.TODO})
+	results.append({"name":"a hop short of gas points to the propellant run","ok":String(hop["steps"][-1]["note"]).contains("propellant run in Recovery")})
 	# Slice 5C: strip the wreck to a flight core (Recovery), before the install.
 	var strip := thr.duplicate(true)
 	var secs := [{"id":"main-engine","stripped":true,"blocker":"Already cut free"},{"id":"debris-shield","stripped":false,"blocker":""},{"id":"main-tankage","stripped":false,"blocker":""}]

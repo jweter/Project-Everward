@@ -57,6 +57,10 @@ public:
     Dictionary get_local_gravity() const;
     Dictionary get_flight_readiness() const;
     Dictionary get_flight_core() const;
+    Dictionary get_propellant_run() const;
+    String get_propellant_run_blocker(const String& outcrop, double target_kg) const;
+    bool start_propellant_run(const String& outcrop, double target_kg);
+    bool stop_propellant_run();
     String get_strip_blocker(const String& section_id) const;
     bool start_strip(const String& section_id);
     bool stop_strip();

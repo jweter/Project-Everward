@@ -30,6 +30,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_local_gravity"),&EverwardSim::get_local_gravity);
     ClassDB::bind_method(D_METHOD("get_flight_readiness"),&EverwardSim::get_flight_readiness);
     ClassDB::bind_method(D_METHOD("get_flight_core"),&EverwardSim::get_flight_core);
+    ClassDB::bind_method(D_METHOD("get_propellant_run"),&EverwardSim::get_propellant_run);
+    ClassDB::bind_method(D_METHOD("get_propellant_run_blocker","outcrop","target_kg"),&EverwardSim::get_propellant_run_blocker);
+    ClassDB::bind_method(D_METHOD("start_propellant_run","outcrop","target_kg"),&EverwardSim::start_propellant_run);
+    ClassDB::bind_method(D_METHOD("stop_propellant_run"),&EverwardSim::stop_propellant_run);
     ClassDB::bind_method(D_METHOD("get_strip_blocker","section_id"),&EverwardSim::get_strip_blocker);
     ClassDB::bind_method(D_METHOD("start_strip","section_id"),&EverwardSim::start_strip);
     ClassDB::bind_method(D_METHOD("stop_strip"),&EverwardSim::stop_strip);
@@ -488,6 +492,28 @@ Dictionary EverwardSim::get_flight_core() const {
     d["last_result"]=String(core_.last_strip_result().c_str());
     return d;
 }
+// Flight Recovery Mk I slice 5D: the unattended propellant run.
+Dictionary EverwardSim::get_propellant_run() const {
+    Dictionary d;
+    const auto& r=core_.propellant_run();
+    d["active"]=bool(r);
+    d["tank_kg"]=core_.inventory_kg(everward::simulation::propellant_lot);
+    d["last_result"]=String(core_.last_propellant_run_result().c_str());
+    if (r) {
+        d["outcrop"]=String(r->outcrop.c_str());
+        d["target_kg"]=r->target_kg;
+        d["charging"]=r->charging;
+        d["charge_target_j"]=core_.run_charge_target_j();
+        d["drill_arm"]=r->drill_arm;
+        d["batches"]=r->batches; d["passes"]=r->passes; d["charges"]=r->charges;
+        d["gained_kg"]=core_.inventory_kg(everward::simulation::propellant_lot)-r->start_kg;
+        d["elapsed_s"]=double(core_.tick()-r->start_tick)/everward::simulation::SimulationClock::TicksPerSecond;
+    }
+    return d;
+}
+String EverwardSim::get_propellant_run_blocker(const String& outcrop, double target_kg) const { return String(core_.propellant_run_blocker(outcrop.utf8().get_data(),target_kg).c_str()); }
+bool EverwardSim::start_propellant_run(const String& outcrop, double target_kg) { return core_.start_propellant_run(outcrop.utf8().get_data(),target_kg); }
+bool EverwardSim::stop_propellant_run() { return core_.stop_propellant_run(); }
 String EverwardSim::get_strip_blocker(const String& section_id) const { return String(core_.strip_blocker(section_id.utf8().get_data()).c_str()); }
 bool EverwardSim::start_strip(const String& section_id) { return core_.start_strip(section_id.utf8().get_data()); }
 bool EverwardSim::stop_strip() { return core_.stop_strip(); }
