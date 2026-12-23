@@ -491,7 +491,7 @@ func source_name(i: int) -> String:
 	if source.has("portion"):
 		var rock_id: String=String(source.get("rock",""))
 		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if rock_id==CrashSite.SCOUT["site"]["id"] else " (outcrop C)" if rock_id==CrashSite.SCOUT["next_site"]["id"] else "")
-	return "Survey station specimen" if source.has("station_x") else "Local specimen %02d" % [i + 1]
+	return "Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1]
 
 func acquisition_allowed() -> bool:
 	if not optical_online() or state not in ["idle", "blocked"]:
