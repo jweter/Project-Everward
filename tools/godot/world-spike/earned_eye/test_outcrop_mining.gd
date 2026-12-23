@@ -352,6 +352,23 @@ func bake_checks(eye: Node) -> void:
 	check(not bool(fr["can_fly"]) and int(fr["hops_flown"]) == 0 and is_equal_approx(float(fr["min_hop_m"]), 0.10) and is_equal_approx(float(fr["max_hop_m"]), 3.0), "flight readiness reports hop limits and no flights: " + String(fr["blocker"]))
 	check(sim.get_hop_blocker(1, 1.0) == "Install the thruster first" and sim.get_hop_to_blocker(float(sim.get_position()[0]) + 1.0) == "Install the thruster first", "hop refused without a thruster: " + sim.get_hop_blocker(1, 1.0))
 	check(not sim.start_hop(1, 1.0) and not sim.start_hop_to(float(sim.get_position()[0]) - 1.0) and not bool(sim.get_hop()["in_flight"]) and int(sim.get_hop()["flights"]) == 0, "a refused hop never takes off")
+	# Slice 5C: the flight core is native; cutting waits on measured gravity and the port arm's tool.
+	var fc: Dictionary = sim.get_flight_core()
+	check(is_equal_approx(float(fc["mass_kg"]), 2500.0) and is_equal_approx(float(fc["core_mass_kg"]), 1500.0) and (fc["sections"] as Array).size() == 3 and int(fc["stripped_count"]) == 0 and String(fc["cutting"]).is_empty(), "flight core binding reports the 2.5 t wreck and three sections")
+	var fsum := 0.0
+	for e in fc["sections"]:
+		fsum += float(e["mass_kg"])
+		check(e.has("id") and e.has("name") and e.has("energy_j") and e.has("seconds") and e.has("reserve_j") and not bool(e["stripped"]) and is_equal_approx(float(e["seconds"]), float(e["energy_j"]) / float(fc["power_w"])), "section %s has its cost and status" % String(e.get("id", "")))
+	check(is_equal_approx(fsum, 1000.0), "the three sections weigh 1000 kg")
+	check(sim.get_strip_blocker("hull") == "Unknown wreck section" and not sim.start_strip("hull") and not sim.stop_strip(), "unknown section and idle stop are refused")
+	if not bool(sim.get_flight_readiness()["gravity_measured"]):
+		check(sim.get_strip_blocker("main-engine").begins_with("Measure local gravity first") and not sim.start_strip("main-engine"), "a cut waits on the drop test: " + sim.get_strip_blocker("main-engine"))
+		panel.refresh()
+		check(not panel.strip_buttons["main-engine"].visible and panel.strip_status.text.is_empty(), "the flight core controls stay hidden before gravity is measured")
+	else:
+		check(not sim.get_strip_blocker("main-engine").is_empty() or sim.start_strip("main-engine"), "a cut is native-gated: " + sim.get_strip_blocker("main-engine"))
+		sim.stop_strip()
+	check(is_equal_approx(float(sim.get_flight_core()["mass_kg"]), 2500.0), "no cut changed the wreck's mass")
 	check(eye.restore_opening_checkpoint(before) and int(sim.get_bulk_degas(id)["batches"]) == 0, "restore the campaign before baking")
 	eye.route_optical_power(true)
 	panel.refresh()

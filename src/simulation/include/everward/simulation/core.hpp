@@ -180,6 +180,12 @@ public:
         probe_.velocity_mps={speed,0,0};
         return true;
     }
+    // Flight Recovery Mk I slice 5C: dead structure cut off the opening wreck.
+    bool strip_opening_mass_kg(double kg) {
+        if (!probe_.awakening_fragment_v1 || !std::isfinite(kg) || !(kg>0) || probe_.mass_kg-kg<=0) return false;
+        probe_.mass_kg-=kg;
+        return true;
+    }
     // Flight Recovery Mk I slice 5B: the guided cold-gas hop steers the wreck along
     // its planned arc. Only the opening fragment, powered and below 2 m/s; zero is
     // always accepted so the guidance can stop the probe at touchdown.

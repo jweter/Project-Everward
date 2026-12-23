@@ -591,6 +591,8 @@ func snapshot() -> Dictionary:
 			s["colour_filters"] = host.sim.get_colour_filters()
 		if host.sim.has_method("get_flight_readiness"):
 			s["flight_readiness"] = host.sim.get_flight_readiness()
+		if host.sim.has_method("get_flight_core"):
+			s["flight_core"] = host.sim.get_flight_core()
 		if host.sim.has_method("get_bulk_degas"):
 			s["bulk_degas"] = host.sim.get_bulk_degas("crash-outcrop-a")
 		s["allocations"] = host.sim.get_power_allocations()

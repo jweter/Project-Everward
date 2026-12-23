@@ -114,6 +114,10 @@ var bake_button: Button
 var bake_stop_button: Button
 var keep_baking: CheckBox
 var bake_status: Label
+## Flight Recovery Mk I slice 5C: strip dead structure to a flight core.
+var strip_buttons: Dictionary={}
+var strip_stop_button: Button
+var strip_status: Label
 const CACHE_JOBS := ["build","store","take"]
 ## Mine slice 4: research station controls (same arm route, station pose).
 var station_build_button: Button
@@ -273,6 +277,20 @@ func mount(eye: Node) -> void:
 	keep_baking.text="Keep baking"
 	keep_baking.tooltip_text="Start the next batch when one finishes, whenever rock is in storage and the battery can cover a whole batch."
 	commands.add_child(keep_baking)
+	commands=section("Flight core: strip the wreck")
+	for sec in [["main-engine","Cut off the dead main engine"],["debris-shield","Cut off the crushed debris shield"],["main-tankage","Cut off the ruptured main tankage"]]:
+		var b:=Button.new()
+		b.text=sec[1]
+		b.pressed.connect(start_strip.bind(sec[0]))
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		commands.add_child(b)
+		strip_buttons[sec[0]]=b
+	strip_stop_button=Button.new()
+	strip_stop_button.text="Stop cut"
+	strip_stop_button.tooltip_text="Stops the cut; the section stays attached and energy already used is lost."
+	strip_stop_button.pressed.connect(stop_strip)
+	strip_stop_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(strip_stop_button)
 	commands=section("Research station")
 	station_build_button=Button.new()
 	station_build_button.text="Build research station"
@@ -378,6 +396,9 @@ func mount(eye: Node) -> void:
 	bake_status=Label.new()
 	bake_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Propellant: bake drilled rock",bake_status)
+	strip_status=Label.new()
+	strip_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note("Flight core: strip the wreck",strip_status)
 	station_status=Label.new()
 	station_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Research station",station_status)
@@ -1854,9 +1875,68 @@ func refresh_bake() -> void:
 		text+="\n"+result
 	bake_status.text=text
 
+## Slice 5C: the native core gates every cut; this only shows its answer.
+func start_strip(id: String) -> void:
+	var refusal:=String(host.sim.get_strip_blocker(id))
+	if not refusal.is_empty() or not host.sim.start_strip(id):
+		message="Cut refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
+	else:
+		for e in host.sim.get_flight_core().get("sections",[]):
+			if e["id"]==id:
+				message="Cutting free the %s (%.0f kg): %.0f kJ over at least %.0f simulated s." % [String(e["name"]).to_lower(),float(e["mass_kg"]),float(e["energy_j"])/1000.0,float(e["seconds"])]
+	refresh()
+
+func stop_strip() -> void:
+	if host.sim.stop_strip():
+		message=String(host.sim.get_flight_core().get("last_result",""))
+	refresh()
+
+func refresh_strip() -> void:
+	if strip_stop_button==null:
+		return
+	var shown: bool=ready_native() and host.sim.has_method("get_flight_core")
+	var f: Dictionary=host.sim.get_flight_readiness() if shown else {}
+	shown=shown and bool(f.get("gravity_measured",false))
+	strip_stop_button.visible=false
+	for b in strip_buttons.values():
+		b.visible=shown
+	if not shown:
+		strip_status.text=""
+		return
+	var c: Dictionary=host.sim.get_flight_core()
+	var cutting:=String(c.get("cutting",""))
+	strip_stop_button.visible=not cutting.is_empty()
+	var text:="FLIGHT CORE: the wreck has %.0f kg to lift (%.0f N at %.3f m/s²)." % [float(c["mass_kg"]),float(f.get("weight_n",0.0)),float(f.get("gravity_mps2",0.0))]
+	for e in c.get("sections",[]):
+		var b: Button=strip_buttons.get(String(e["id"]))
+		if b==null:
+			continue
+		var why:=String(e["blocker"])
+		b.disabled=not why.is_empty()
+		if bool(e["stripped"]):
+			b.text="%s: cut free" % String(e["name"])
+			b.tooltip_text="Already cut free; it lies beside the wreck."
+		else:
+			b.text="Cut free %s: -%.0f kg (%.0f kJ, %.0f s)" % [String(e["name"]).to_lower(),float(e["mass_kg"]),float(e["energy_j"])/1000.0,float(e["seconds"])]
+			b.tooltip_text=why if not why.is_empty() else "The port arm's tool cuts at %.0f W. Needs %.0f kJ in the battery including CPU and sensor load." % [float(c["power_w"]),float(e["reserve_j"])/1000.0]
+	if bool(f.get("thruster_installed",false)):
+		if float(f.get("reference_hop_kg",0.0))>0.0:
+			text+=" A %.0f m hop needs about %.2f kg of gas now." % [float(f.get("reference_hop_m",1.0)),float(f["reference_hop_kg"])]
+		else:
+			text+=" The installed thruster cannot hop this mass yet."
+	if float(c["mass_kg"])<=float(c["core_mass_kg"]):
+		text+=" Stripped to the flight core."
+	if not cutting.is_empty():
+		text+="\nCutting: %.0f%% done. Stop cut forfeits the energy used; the section stays attached." % (100.0*float(c.get("progress",0.0)))
+	var result:=String(c.get("last_result",""))
+	if not result.is_empty():
+		text+="\n"+result
+	strip_status.text=text
+
 func refresh_outcrop() -> void:
 	refresh_cache()
 	refresh_bake()
+	refresh_strip()
 	refresh_station()
 	refresh_fab()
 	refresh_bot()
