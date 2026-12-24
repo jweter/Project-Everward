@@ -28,3 +28,16 @@ class TemporalTest(TestCase):
             b.putpixel(xy, 16)
         self.assertEqual(measure(a, b, a)["peak_tile"], {
             "box_xyxy_exclusive": (64, 64, 65, 66), "reversals_ge_16": 2})
+
+    def test_density_is_distinct_from_count(self):
+        a = Image.new("L", (65, 64))
+        b = a.copy()
+        b.paste(16, (0, 0, 8, 8))
+        b.putpixel((64, 0), 16)
+        b.putpixel((64, 1), 16)
+        result = measure(a, b, a)
+        self.assertEqual(result["peak_tile"]["reversals_ge_16"], 64)
+        self.assertEqual(result["peak_density_tile"], {
+            "box_xyxy_exclusive": (64, 0, 65, 64), "pixels": 64,
+            "reversals_ge_16": 2, "fraction": 2 / 64})
+        self.assertIsNone(measure(a, a, a)["peak_density_tile"])
