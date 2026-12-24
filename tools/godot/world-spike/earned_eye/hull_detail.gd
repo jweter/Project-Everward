@@ -36,9 +36,10 @@ func mount(wreck: Node3D) -> void:
 	_roof()
 	_aperture()
 	_tear()
+	_stern()
 	# The same settled dust and soot as the core they are bolted to.
 	for part in get_children():
-		if part is MeshInstance3D and part.name not in [&"Aperture", &"TornPanel"]:
+		if part is MeshInstance3D and part.name not in [&"Aperture", &"TornPanel", &"SternBay"]:
 			(part as MeshInstance3D).material_overlay = HullDust.coat(Transform3D.IDENTITY, 1.0)
 	_tracks()
 
@@ -240,7 +241,7 @@ void fragment() {
 	float t=min(min(side.x,side.y),DEEP/-d.z);
 	vec3 h=at+d*t; float deep=clamp(-h.z/DEEP,0.0,1.0);
 	// Crumpled lining on the back wall.
-	vec2 q=h.xy*17.0; float n=h2(floor(q+0.6*sin(q.yx)));
+	vec2 q=(t>=DEEP/-d.z?h.xy:side.x<side.y?h.zy:h.xz)*17.0; float n=h2(floor(q+0.6*sin(q.yx)));
 	vec3 col=mix(vec3(0.035),vec3(0.13,0.105,0.07),n*n);
 	// Ribs and a run of cable stand in front of it.
 	vec3 r=at+d*(0.10/-d.z);
@@ -329,6 +330,96 @@ func _tear() -> void:
 	var skin := _metal(Color(0.40, 0.39, 0.38), 0.85, 0.4)
 	skin.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add("TornSkin", st.commit(), skin).transform = place
+
+## The stern is where she was serviced: stiffeners, a dogged hatch, an umbilical
+## plate, cable trays, and one bay whose cover never came down with the rest.
+func _stern() -> void:
+	var ribs: Array = []
+	for x in [-0.36, 0.09, 0.52]:
+		ribs.append([Vector3(x, 0.0, Z1 + 0.014), Vector3(0.034, 1.42, 0.030)])
+		ribs.append([Vector3(x, 0.0, Z1 + 0.030), Vector3(0.070, 1.42, 0.008)])
+	for y in [-0.20, 0.36]:
+		ribs.append([Vector3(0.055, y, Z1 + 0.009), Vector3(1.52, 0.026, 0.018)])
+	_boxes("HullSternRibs", ribs, _metal(Color(0.31, 0.315, 0.325), 0.85, 0.42), 0.005)
+	# The hatch, its hinges and the dogs that hold it shut.
+	var plate := Vector3(0.305, 0.08, Z1)
+	_boxes("HullSternHatch", [[plate + Vector3(0, 0, 0.012), Vector3(0.37, 0.48, 0.024)], [plate + Vector3(0, 0, 0.030), Vector3(0.29, 0.40, 0.016)],
+		[Vector3(0.70, 0.08, Z1 + 0.030), Vector3(0.22, 0.42, 0.060)], [Vector3(0.70, 0.56, Z1 + 0.018), Vector3(0.24, 0.26, 0.036)],
+		[Vector3(-0.13, 0.56, Z1 + 0.024), Vector3(0.30, 0.22, 0.048)]], _metal(Color(0.25, 0.255, 0.27), 0.75, 0.46), 0.010)
+	var dogs: Array = []
+	for sx in [-1.0, 1.0]:
+		for y in [-0.17, 0.0, 0.17]:
+			dogs.append([plate + Vector3(sx*0.166, y, 0.034), Vector3(0.052, 0.026, 0.020), Basis(Vector3.BACK, 0.35*sx*(1.0 if y != 0.0 else -1.0))])
+	dogs.append([plate + Vector3(0.0, -0.12, 0.066), Vector3(0.17, 0.020, 0.020)])
+	for sx in [-1.0, 1.0]:
+		dogs.append([plate + Vector3(sx*0.075, -0.12, 0.050), Vector3(0.018, 0.018, 0.034)])
+	# Louvres on the box beside it.
+	for k in range(9):
+		dogs.append([Vector3(0.70, -0.08 + 0.040*k, Z1 + 0.062), Vector3(0.17, 0.007, 0.022), Basis(Vector3.RIGHT, 0.6)])
+	_boxes("HullSternFittings", dogs, _metal(Color(0.50, 0.44, 0.35), 0.85, 0.40), 0.004)
+	var turn := Basis(Vector3.RIGHT, PI*0.5)
+	for port in [Vector3(-0.20, 0.56, 0.050), Vector3(-0.07, 0.56, 0.038)]:
+		var ring := PackedVector2Array([Vector2(0.020, port.z), Vector2(0.026, port.z + 0.030), Vector2(0.040, port.z + 0.034), Vector2(0.052, port.z + 0.028), Vector2(0.054, 0.0)])
+		_lathe("HullUmbilical", ring, turn, _metal(Color(0.42, 0.36, 0.27), 0.85, 0.38))
+		get_child(get_child_count() - 1).position = Vector3(port.x, port.y, Z1)
+	# Two harnesses in clips, one torn loose and hanging.
+	var cable := StandardMaterial3D.new()
+	cable.albedo_color = Color(0.055, 0.053, 0.050)
+	cable.roughness = 0.62
+	var runs: Array = []
+	runs.append([Vector3(-0.13, 0.45, 0.03), Vector3(-0.15, 0.40, 0.045), Vector3(-0.29, 0.33, 0.028), Vector3(-0.31, 0.10, 0.024), Vector3(-0.31, -0.40, 0.024), Vector3(-0.31, -0.70, 0.024)])
+	runs.append([Vector3(-0.09, 0.45, 0.03), Vector3(-0.10, 0.38, 0.050), Vector3(-0.26, 0.29, 0.032), Vector3(-0.275, 0.08, 0.024), Vector3(-0.275, -0.40, 0.024), Vector3(-0.275, -0.70, 0.024)])
+	runs.append([Vector3(-0.55, -0.06, 0.02), Vector3(-0.54, -0.16, 0.07), Vector3(-0.58, -0.36, 0.10), Vector3(-0.55, -0.52, 0.12), Vector3(-0.50, -0.55, 0.15)])
+	runs.append([Vector3(-0.64, -0.04, 0.02), Vector3(-0.65, -0.18, 0.06), Vector3(-0.63, -0.34, 0.07), Vector3(-0.67, -0.42, 0.10)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	for run in runs:
+		_cable(st, run, 0.0125)
+	st.generate_normals()
+	_add("HullSternCables", st.commit(), cable)
+	var clips: Array = []
+	for y in [-0.62, -0.36, -0.08, 0.16]:
+		clips.append([Vector3(-0.293, y, Z1 + 0.022), Vector3(0.080, 0.022, 0.044)])
+	_boxes("HullSternClips", clips, _metal(Color(0.45, 0.45, 0.46), 0.85, 0.4), 0.004)
+	# The open bay.
+	var half := Vector2(0.165, 0.235)
+	var rim := PackedVector2Array([Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)])
+	var at := Vector3(-0.565, 0.075, Z1 + 0.004)
+	_inside("SternBay", rim, Transform3D(Basis.IDENTITY, at), TORN).set_shader_parameter("half_size", half)
+	var lip: Array = []
+	for sx in [-1.0, 1.0]:
+		lip.append([at + Vector3(sx*(half.x + 0.010), 0, 0.008), Vector3(0.024, half.y*2.0 + 0.044, 0.022)])
+		lip.append([at + Vector3(0, sx*(half.y + 0.010), 0.008), Vector3(half.x*2.0 + 0.044, 0.024, 0.022)])
+	_boxes("HullSternBayLip", lip, _metal(Color(0.40, 0.395, 0.385), 0.85, 0.42), 0.003)
+	# What is left of its cover, folded down on the lower edge.
+	_boxes("HullSternBayCover", [[at + Vector3(-0.03, -half.y - 0.065, 0.045), Vector3(0.25, 0.15, 0.008), Basis(Vector3.RIGHT, -0.50)*Basis(Vector3.BACK, 0.05)]], _metal(Color(0.34, 0.335, 0.325), 0.45, 0.68), 0.003)
+
+# A round cable through points given on the stern face (x, y, height off it).
+func _cable(st: SurfaceTool, points: Array, radius: float) -> void:
+	var curve := Curve3D.new()
+	for i in range(points.size()):
+		var q := Vector3(points[i].x, points[i].y, Z1 + points[i].z)
+		var ease: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)])*0.17
+		curve.add_point(q, -ease, ease)
+	var length := curve.get_baked_length()
+	var steps := maxi(6, int(length/0.02))
+	const AROUND := 10
+	var last := PackedVector3Array()
+	for s in range(steps + 1):
+		var here := curve.sample_baked(length*s/steps, true)
+		var along := (curve.sample_baked(minf(length*s/steps + 0.004, length), true) - curve.sample_baked(maxf(length*s/steps - 0.004, 0.0), true)).normalized()
+		var side := along.cross(Vector3.BACK if absf(along.z) < 0.9 else Vector3.RIGHT).normalized()
+		var up := side.cross(along)
+		var ring := PackedVector3Array()
+		for k in range(AROUND):
+			ring.append(here + (side*cos(TAU*k/AROUND) + up*sin(TAU*k/AROUND))*radius)
+		if s > 0:
+			for k in range(AROUND):
+				var n := (k + 1) % AROUND
+				for v in [last[k], ring[n], ring[k], last[k], last[n], ring[n]]:
+					st.add_vertex(v)
+		last = ring
 
 # ---- tracks ----------------------------------------------------------------
 
