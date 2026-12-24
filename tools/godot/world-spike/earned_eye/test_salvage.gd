@@ -6,6 +6,7 @@ extends SceneTree
 ##   ... --script res://earned_eye/test_salvage.gd -- --rift-save=rift.json
 ## Only where the wreck stands and its charge are set by this test.
 const Plan = preload("res://earned_eye/engineering_plan.gd")
+const ProbePlan := preload("res://earned_eye/probe_plan.gd")
 var checks := 0
 var failures := 0
 
@@ -83,6 +84,42 @@ class CutWorld:
 	func get_research_knowledge() -> Array: return sim.get_research_knowledge()
 	func get_station(id: String) -> Dictionary: return sim.get_station(id)
 	func get_tender(arm: int) -> Dictionary: return sim.get_tender(arm)
+
+## The third part: metal for it, the casting, the light it adds and what is drawn.
+func fan_array(eye: Node, hearth: PackedFloat64Array) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var hull: Node3D = eye.hull_detail.hull
+	var shield: Dictionary = sim.get_salvage(0)["hulks"].filter(func(h): return h["section"] == "debris-shield")[0]
+	eye._refresh()
+	check(hull.fan == null and eye.wreck_model.find_child("SolarMesh", true, false).visible, "only the torn strip stands at first")
+	check(Plan.fan_step({"salvage":sim.get_salvage(0)})["state"] == Plan.TODO, "Engineering lists the fan")
+	check(ProbePlan.read(eye)["dorsal"][0] == ProbePlan.PART, "the design shows one strip of it")
+	check(stand(eye, shield["center"][0] - 1.0, shield["center"][1] + 1.8), "stand beside the shield")
+	for n in range(6):
+		press(eye, KEY_F)
+		check(run_until(eye, func(): return panel.state == "idle" and sim.get_salvage(0)["scrap_kg"] > 3.0*n + 2.9, 200.0), "scrap for the fan: "+panel.message)
+	for n in range(4):
+		check(stand(eye, hearth[0] - 3.0, hearth[1] + 1.7), "stand at the furnace")
+		press(eye, KEY_F)
+		check(run_until(eye, func(): return panel.state == "idle", 150.0), "worked the hearth: "+panel.message)
+		var melt: Dictionary = sim.get_salvage(0).get("melt", {})
+		if not melt.is_empty():
+			sim.advance_ticks(int(float(melt["seconds_left"])*1e6) + 2000000)
+	check(is_equal_approx(sim.get_salvage(0)["metal_kg"], 18.0), "18 kg of metal: "+panel.message)
+	eye._refresh()
+	check(panel.basin_prompt() == "F: cast fan array", "the furnace offers it: "+panel.basin_prompt())
+	press(eye, KEY_F)
+	check(run_until(eye, func(): return panel.state == "idle", 240.0), "cast: "+panel.message)
+	eye._refresh()
+	var power: Dictionary = eye.survival_energy()
+	check(is_equal_approx(power["fan_peak_w"], 24.0) and is_equal_approx(power["generation_w"], (50.0 + power["collector_peak_w"] + 24.0)*power["irradiance_w_m2"]/1000.0), "it adds its light: %s" % power["generation_w"])
+	check(hull.fan.visible and hull.opening >= 0.0 and not eye.wreck_model.find_child("SolarMesh", true, false).visible, "it unfolds in place of the strip")
+	hull._process(20.0)
+	check(hull.petals.size() == 14 and absf(hull.petals[13].rotation.x - hull.petals[0].rotation.x) > 3.3, "and stands open")
+	check(ProbePlan.read(eye)["dorsal"][0] == ProbePlan.HAVE and Plan.fan_step({"salvage":sim.get_salvage(0)})["state"] == Plan.DONE, "the design and Engineering tick it off")
+	var text: String = sim.save_json()
+	check(not text.is_empty() and sim.load_json(text) and is_equal_approx(eye.survival_energy()["fan_peak_w"], 24.0), "it survives saving and loading")
 
 func opening_checkpoint_accepts(hulk: Dictionary) -> bool:
 	var fresh: Node = load("res://earned_eye/awakening.tscn").instantiate()
@@ -173,5 +210,6 @@ func run() -> void:
 	check(Plan.salvage_step({"salvage":sim.get_salvage(0), "sun_furnace":sim.get_furnace(0)})["state"] == Plan.DONE, "Engineering ticks it off")
 	var text: String = sim.save_json()
 	check(not text.is_empty() and sim.load_json(text) and is_equal_approx(sim.get_salvage(0)["drive_mps"], 1.1), "it survives saving and loading")
+	fan_array(eye, hearth)
 	print("SALVAGE_TEST checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures > 0 else 0)

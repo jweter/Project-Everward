@@ -13,7 +13,9 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
+const ProbePlan = preload("res://earned_eye/probe_plan.gd")
 var hardware_view: VBoxContainer
+var probe_plan: Control
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
 const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
@@ -552,6 +554,10 @@ func mount(eye: Node) -> void:
 	content.add_child(process_view)
 	process_view.mount()
 	process_view.hide()
+	if host.integrated_awakening:
+		probe_plan = ProbePlan.new()
+		content.add_child(probe_plan)
+		probe_plan.hide()
 	hardware_view = HardwareView.new()
 	hardware_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(hardware_view)
@@ -771,6 +777,8 @@ func show_module(module: String) -> void:
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
 	hardware_view.visible = module == "Hardware"
+	if probe_plan != null:
+		probe_plan.visible = module == "Hardware"
 	if module == "Hardware" and host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	for button in module_tabs.get_children():
@@ -1224,6 +1232,8 @@ func refresh_process_view() -> void:
 		var inspect_hardware := menu.visible and active_module=="Hardware"
 		var online: bool = inspect_hardware and host.ready_for_boot and host.sim != null and not host.sim.is_research_bench() and host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
 		hardware_view.present(inspect_hardware,online)
+		if probe_plan != null and inspect_hardware:
+			probe_plan.present(host)
 	if process_view == null:
 		return
 	var enabled := menu.visible and active_module == "Observe"

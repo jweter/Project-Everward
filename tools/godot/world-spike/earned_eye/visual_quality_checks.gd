@@ -106,6 +106,17 @@ static func verify_detail() -> Array[Dictionary]:
 	for i in range(0, faces.size(), 3):
 		outward = outward and (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).dot(faces[i] + faces[i + 1] + faces[i + 2]) < 0.0
 	results.append({"name":"hull detail stays within a hand of the native hull","ok":inside})
+	# The first battery's own box: x -1.21 to -0.77, y -0.54 to 0.12, z 0 to 0.64.
+	var pack := AABB(Vector3(-1.25, -0.58, -0.04), Vector3(0.66, 0.74, 0.72))
+	var parts := detail.find_children("Battery*", "MeshInstance3D", true, false).filter(func(n): return n.name != &"BatteryHoses")
+	results.append({"name":"the battery stands where the first one did","ok":parts.size() == 3 and parts.all(func(n): return pack.encloses(Transform3D(Basis.IDENTITY, detail.hull.position)*n.mesh.get_aabb()))})
+	# Nothing the eye gains may stand in front of it.
+	detail.hull.fit_eye(3, 3)
+	detail.hull.fit_fan(true)
+	var clear := true
+	for part in detail.hull.eye_parts:
+		clear = clear and part.position.z + part.mesh.get_aabb().position.z > -1.377
+	results.append({"name":"the finished eye never reaches its own viewpoint; the fan has all its petals","ok":clear and detail.hull.petals.size() == 14})
 	results.append({"name":"every detail face points out","ok":outward and faces.size() == 132})
 	results.append({"name":"hull detail adds no collision","ok":not has_physics(hull)})
 	hull.free()

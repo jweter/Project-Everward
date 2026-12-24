@@ -294,7 +294,7 @@ func mount(eye: Node) -> void:
 	melt_button.pressed.connect(work_metal.bind("metal_service"))
 	melt_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(melt_button)
-	for part in ["road-wheels","gas-bottle"]:
+	for part in ["road-wheels","gas-bottle","fan-array"]:
 		var cast:=Button.new()
 		cast.pressed.connect(work_metal.bind("cast_part",part))
 		cast.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1555,7 +1555,7 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 	if melt.is_empty() or not melt["done"]:
 		for id in cast_buttons:
 			var part:=cast_info(id)
-			if part["cast"]:
+			if part["cast"] or String(part["blocker"]).begins_with("Build the furnace tender"):
 				continue
 			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
 				return cast_order(part)
@@ -1638,7 +1638,7 @@ func refresh_salvage() -> void:
 		text+="\n%s: %s, %s." % [String(HULK_NAMES[hulk["section"]]).capitalize(),hulk_tag(hulk),host.direction_text(hulk_offset(hulk)).to_lower()]
 	if not melt.is_empty():
 		text+="\n%.1f kg in the hearth: %s." % [float(melt["kg"]),"melted, ready to pour" if melt["done"] else "%.0f%% melted, about %s to go" % [floorf(100.0*float(melt["melted"])),minutes(float(melt["seconds_left"]))]]
-	text+="\nRoad wheels take the drive from 0.75 to %.1f m/s. The gas bottle lets the furnace tender store 10 kg of gas instead of 4." % float(info["wheels_mps"])
+	text+="\nRoad wheels take the drive from 0.75 to %.1f m/s. The gas bottle lets the furnace tender store 10 kg of gas instead of 4. The fan array unfolds over the hull and adds up to %.0f W." % [float(info["wheels_mps"]),float(info.get("fan_w",0.0))]
 	salvage_status.text=text
 
 # ---- furnace tender (docs/FURNACE_TENDER_MK1.md)

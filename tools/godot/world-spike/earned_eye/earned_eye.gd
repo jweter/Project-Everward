@@ -52,6 +52,7 @@ const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
 var hull_detail: Node3D
+var fan_known := -1      # -1 until a game is running, then whether its fan array is cast
 var crash_ground: Node3D
 const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
 var native_arm: Node3D
@@ -367,6 +368,7 @@ func _build_interface() -> void:
 	layer.add_child(blackout)
 	blackout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	feed = SubViewport.new()
+	feed.use_debanding = true  # night skies are slow, dark ramps
 	feed.name = "OpticalSensorFeed"
 	feed.size = Vector2i(160, 90)
 	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -976,6 +978,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	return true
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
+	fan_known=-1
 	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
 	# a stuck arm or a dead battery must never lock the player out of a save.
 	if not opening_available() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
@@ -1187,7 +1190,12 @@ func _refresh() -> void:
 			kiln_now["melt"]=metal_now.get("melt",{})
 			wreck_salvage.sync(metal_now,sim.get_outcrop_job(),native_arm.tool_tip,sim.get_tick())
 			if hull_detail!=null:
-				hull_detail.fit_wheels(metal_now.get("parts",[]).any(func(p): return p["id"]=="road-wheels" and p["cast"]))
+				var cast_now: Array=metal_now.get("parts",[]).filter(func(p): return p["cast"]).map(func(p): return p["id"])
+				hull_detail.fit_wheels("road-wheels" in cast_now)
+				var fan_now: bool="fan-array" in cast_now
+				# It unfolds in front of you only when it was cast just now, not on loading a save.
+				hull_detail.hull.fit_fan(fan_now,fan_known==0 and fan_now)
+				fan_known=int(fan_now)
 			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 			if sim.has_method("get_tender"):
 				var bot_now: Dictionary=sim.get_tender(0)
@@ -1201,6 +1209,9 @@ func _refresh() -> void:
 				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),CrashSite.crag_colour(String(bot_now.get("rock",""))),sim.get_tick())
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
+	if hull_detail != null and not lens.is_empty() and eye_online:
+		var panes: Dictionary = sim.get_colour_filters() if sim.has_method("get_colour_filters") else {}
+		hull_detail.hull.fit_eye(1 + int(lens.get("mirror", 0)) if lens.get("installed", false) else 0, Array(panes.get("bands", [])).size())
 	var moving := probe_moving()
 	var feed_size := OpticalFeed.feed_size(lens, moving)
 	if feed.size != feed_size:

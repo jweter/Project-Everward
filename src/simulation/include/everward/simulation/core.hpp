@@ -74,6 +74,7 @@ public:
         }
         if (!std::isfinite(snapshot.awakening_drive_force_n) || (snapshot.awakening_drive_force_n!=0 && (!snapshot.awakening_fragment_v1 || snapshot.awakening_drive_force_n<125 || snapshot.awakening_drive_force_n>200))) throw std::invalid_argument("invalid opening drive rating");
         if (!std::isfinite(snapshot.awakening_collector_peak_w) || snapshot.awakening_collector_peak_w<0 || snapshot.awakening_collector_peak_w>kAwakeningCollectorMounts*kAwakeningCollectorMaxPeakW || (!snapshot.awakening_fragment_v1 && snapshot.awakening_collector_peak_w!=0)) throw std::invalid_argument("invalid collector rating");
+        if (snapshot.awakening_fan_peak_w!=0.0 && (snapshot.awakening_fan_peak_w!=kAwakeningFanPeakW || !snapshot.awakening_fragment_v1)) throw std::invalid_argument("invalid fan array rating");
         if (snapshot.awakening_fragment_v1 && (snapshot.energy_generation_w!=0.0 || snapshot.power_allocated_propulsion_w!=0.0 || snapshot.can_thrust || snapshot.energy_capacity_j<kAwakeningBatteryCapacityJ || (snapshot.stored_energy_j==0.0 && (snapshot.power_allocated_sensors_w!=0.0 || snapshot.power_allocated_computation_w!=0.0 || snapshot.power_allocated_thermal_w!=0.0)))) throw std::invalid_argument("invalid opening energy profile");
         if (!std::isfinite(snapshot.temperature_k) || snapshot.temperature_k <= 0.0) {
             throw std::invalid_argument("temperature_k must be finite and positive");
@@ -226,6 +227,11 @@ public:
         if (!probe_.awakening_fragment_v1 || !std::isfinite(peak_w) || peak_w<=0 || peak_w>kAwakeningCollectorMaxPeakW ||
             probe_.awakening_collector_peak_w+peak_w>kAwakeningCollectorMounts*kAwakeningCollectorMaxPeakW) return false;
         probe_.awakening_collector_peak_w+=peak_w;
+        return true;
+    }
+    bool install_awakening_fan() {
+        if (!probe_.awakening_fragment_v1 || probe_.awakening_fan_peak_w!=0.0) return false;
+        probe_.awakening_fan_peak_w=kAwakeningFanPeakW;
         return true;
     }
     bool configure_awakening_energy() {
@@ -947,7 +953,7 @@ private:
         // Solar ADDS to whatever baseline generation a scenario fitted, rather than replacing it: a
         // probe can carry both an RTG and panels, and overwriting the field would silently delete one.
         const double net_rate_w =
-            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick())+probe_.awakening_collector_peak_w*awakening_irradiance_w_m2(clock_.tick())/1000.0:probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
+            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick())+(probe_.awakening_collector_peak_w+probe_.awakening_fan_peak_w)*awakening_irradiance_w_m2(clock_.tick())/1000.0:probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
         if (net_rate_w == 0.0 || seconds <= 0.0) {
             return;
         }

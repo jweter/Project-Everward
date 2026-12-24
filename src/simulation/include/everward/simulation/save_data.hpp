@@ -944,6 +944,7 @@ namespace detail {
     object.set("energy_generation_w", JsonValue(state.energy_generation_w));
     if (state.awakening_fragment_v1) object.set("awakening_fragment_v1",JsonValue(true));
     if (state.awakening_drive_force_n!=0) object.set("awakening_drive_force_n",JsonValue(state.awakening_drive_force_n));
+    if (state.awakening_fan_peak_w!=0) object.set("awakening_fan_peak_w",JsonValue(state.awakening_fan_peak_w));
     if (state.awakening_collector_peak_w!=0) object.set("awakening_collector_peak_w",JsonValue(state.awakening_collector_peak_w));
     object.set("is_energy_depleted", JsonValue(state.is_energy_depleted));
     object.set("temperature_k", JsonValue(state.temperature_k));
@@ -1017,6 +1018,7 @@ namespace detail {
     state.energy_generation_w = value.require("energy_generation_w").as_double();
     if (const auto* v=value.find("awakening_fragment_v1")) state.awakening_fragment_v1=v->as_bool();
     if (const auto* v=value.find("awakening_drive_force_n")) state.awakening_drive_force_n=v->as_double();
+    if (const auto* v=value.find("awakening_fan_peak_w")) state.awakening_fan_peak_w=v->as_double();
     if (const auto* v=value.find("awakening_collector_peak_w")) state.awakening_collector_peak_w=v->as_double();
     state.temperature_k = value.require("temperature_k").as_double();
     state.thermal_capacity_j_per_k = value.require("thermal_capacity_j_per_k").as_double();
@@ -2984,6 +2986,7 @@ namespace detail {
             for (const auto& [other,at]:sv.parts) if (at<=tick) poured-=salvage_part(other)->metal_kg;
             if (tick<built->built_tick || poured < -1e-9) throw std::runtime_error("cast part without its metal");
         }
+        if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
         if (sv.scrap_kg() < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;

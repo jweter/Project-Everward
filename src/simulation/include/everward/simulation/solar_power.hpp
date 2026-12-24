@@ -69,6 +69,8 @@ inline constexpr double kAwakeningBatteryCapacityJ=120000.0;
 // Opening solar array: up to three earned collectors, each rated at most 8 W.
 inline constexpr int kAwakeningCollectorMounts=3;
 inline constexpr double kAwakeningCollectorMaxPeakW=8.0;
+// The dorsal fan, refolded on ribs cast from the wreck: what is left of its cells, rewired.
+inline constexpr double kAwakeningFanPeakW=24.0;
 inline constexpr double kAwakeningInitialChargeJ=24000.0;
 inline constexpr double kAwakeningFragmentAreaM2=0.5;
 inline constexpr double kAwakeningFragmentEfficiency=0.20;

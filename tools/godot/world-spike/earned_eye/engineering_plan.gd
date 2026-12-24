@@ -200,6 +200,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 				steps.append(tender_step(s))
 		if not s.get("salvage", {}).get("hulks", []).is_empty():
 			steps.append(salvage_step(s))
+			steps.append(fan_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
@@ -400,6 +401,16 @@ static func salvage_step(s: Dictionary) -> Dictionary:
 	if not kiln.get("built", false):
 		return step(title, "Recovery", TODO, "Optional. The sections you cut off lie on the basin floor. Build the sun furnace first; it can melt them.")
 	return step(title, "Recovery", TODO, "Optional. Park beside a fallen section and press F to cut scrap, then melt it in the sun furnace, up to %.0f kg at a time. Wheels take %.0f kg; you have %.1f kg of metal and %.1f kg of scrap." % [float(v.get("max_melt_kg", 6.0)), need, float(v.get("metal_kg", 0.0)), float(v.get("scrap_kg", 0.0))])
+
+## The first large part of the design to come back.
+static func fan_step(s: Dictionary) -> Dictionary:
+	var title := "Refit the fan array"
+	var v: Dictionary = s.get("salvage", {})
+	var fans: Array = v.get("parts", []).filter(func(p): return p["id"] == "fan-array")
+	var need := float(fans[0]["metal_kg"]) if not fans.is_empty() else 18.0
+	if not fans.is_empty() and fans[0]["cast"]:
+		return step(title, "Recovery", DONE, "It stands over the hull and adds up to %.0f W in full light." % float(v.get("fan_w", 0.0)))
+	return step(title, "Recovery", TODO, "Optional. Ribs for the whole fan take %.0f kg of the wreck's metal, cast at the sun furnace; you have %.1f kg. It adds up to %.0f W in full light, as much as three good collectors." % [need, float(v.get("metal_kg", 0.0)), float(v.get("fan_w", 24.0))])
 
 ## Seeing farther (BASIN_SURVEY, SCAN_MIRROR_MK1, ROCK_LIGHT_MK1): what the eye
 ## is for once it has a lens, and the two parts that sharpen it.

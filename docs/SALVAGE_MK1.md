@@ -7,9 +7,10 @@ What became of the sections you cut off (roadmap Phase 4: processing, fabricatio
 - Each section cut free slides down the talus and comes to rest on level floor clear of the ramp. The view marks it with the metal it still holds. Old saves get theirs when they load.
 - Park beside one with the port arm's cutter fitted and press **F**: 3 kg of scrap per pass, 1200 J, 60 s. Plates disappear from it as they are taken.
 - At the sun furnace **F** melts the scrap, 1 to 6 kg at a time, and takes out the metal. Six kilograms need about 6.4 MJ of sunlight, which is several light cycles. While there is metal in the hearth it cannot bake rock, and the tender waits.
-- Two parts are cast there, once each:
+- Three parts are cast there, once each:
   - **Road wheels**, 12 kg, 5000 J, 120 s. Top speed on level floor goes from 0.75 to 1.10 m/s.
   - **Gas bottle**, 6 kg, 3000 J, 90 s. It needs the furnace tender, and its jar then holds 10 kg instead of 4, so one visit can cover a return trip over the rift.
+  - **Fan array**, 18 kg, 6000 J, 150 s. It adds up to 24 W ([Probe form Mk I](PROBE_FORM_MK1.md)).
 - When collecting gas leaves the hearth empty and there is scrap on board, the scrap goes next. Recovery → Salvage has the same orders as buttons, and Engineering lists the steps.
 
 ## Model (`salvage.hpp`)

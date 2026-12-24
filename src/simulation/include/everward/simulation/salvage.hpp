@@ -6,6 +6,7 @@
 // sun furnace and cast parts from the metal. Mass is followed all the way:
 // scrap never exceeds what a section holds, metal never exceeds scrap melted.
 #include "everward/simulation/flight_core.hpp"
+#include "everward/simulation/solar_power.hpp"
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/types.hpp"
 #include <algorithm>
@@ -50,13 +51,15 @@ inline std::string salvage_section_of(const std::string& body_id) {
 inline bool salvage_reserved(const std::string& lot) { return lot.starts_with("scrap:") || lot.starts_with("metal:"); }
 
 struct SalvagePart { const char* id; const char* name; double metal_kg; double energy_j; std::int64_t ticks; };
-inline constexpr std::array<SalvagePart, 2> salvage_parts{{
+inline constexpr std::array<SalvagePart, 3> salvage_parts{{
     {"road-wheels", "Road wheels", 12.0, 5000.0, 120000000},
-    {"gas-bottle", "Gas bottle", 6.0, 3000.0, 90000000}}};
+    {"gas-bottle", "Gas bottle", 6.0, 3000.0, 90000000},
+    {"fan-array", "Fan array", 18.0, 6000.0, 150000000}}};
 inline const SalvagePart* salvage_part(std::string_view id) {
     for (const auto& p : salvage_parts) if (id == p.id) return &p;
     return nullptr;
 }
+inline constexpr double fan_array_peak_w = kAwakeningFanPeakW;  // as much again as three full collectors
 inline constexpr double road_wheels_max_mps = 1.1;  // 0.75 on the bare belts
 inline constexpr double gas_bottle_jar_kg = 10.0;   // 4 in the tender's own jar
 
