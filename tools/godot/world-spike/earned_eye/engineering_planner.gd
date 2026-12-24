@@ -516,7 +516,7 @@ static func permanent_recipe_failure(reason: String) -> bool:
 ## Unlike whole_specimen, a record without both masses is not called partly used.
 # The next test on each whole, unheated lot toward proving it survives 750 N:
 # look at it, crush it at 250 N, then try the higher load.
-static func hard_rock_steps(records: Array) -> Array[Dictionary]:
+static func hard_rock_steps(records: Array, purpose: String="Find a specimen hard enough to survive 750 N, so it can become a drill bit.") -> Array[Dictionary]:
 	var out: Array[Dictionary]=[]
 	for record in records:
 		if not bit_sized(record) or record.has("phase_melted") or positive_value(record.get("fracture_at_n")):
@@ -529,11 +529,19 @@ static func hard_rock_steps(records: Array) -> Array[Dictionary]:
 			states[q["id"]]=q["state"]
 		for id in HARD_ORDER:
 			if states.get(id,"") in ["ready","blocked"]:
-				out.append({"lot":record["lot"],"question_id":id,"why":"","purpose":"Find a specimen hard enough to survive 750 N, so it can become a drill bit."})
+				out.append({"lot":record["lot"],"question_id":id,"why":"","purpose":purpose})
 				break
 	# Finish the lot that is furthest along before opening another.
 	out.sort_custom(func(a,b): return HARD_ORDER.find(a["question_id"])>HARD_ORDER.find(b["question_id"]) if a["question_id"]!=b["question_id"] else String(a["lot"])<String(b["lot"]))
 	return out
+
+## Test portions banked from one outcrop's drilled rock.
+static func portions_of(rock: String, records: Array) -> Array:
+	return records.filter(func(r): return String(r.get("lot","")).begins_with(rock+"-portion-"))
+
+## This outcrop's rock broke below 750 N, so no more portions of it can help.
+static func rock_broke(rock: String, records: Array) -> bool:
+	return portions_of(rock,records).any(func(r): return positive_value(r.get("fracture_at_n")))
 
 ## The native grinder needs a whole lot of at least 50 g (kDrillBitMinKg).
 static func bit_sized(record: Dictionary) -> bool:
