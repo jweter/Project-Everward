@@ -63,7 +63,9 @@ void fragment() {
 		float dip=3.0*sin(wp.x*0.043+1.7*sin(wp.z*0.031))+2.2*sin(wp.z*0.057+wp.x*0.019)+1.5*sin(wp.x*0.17+2.1*sin(wp.z*0.13))+1.1*sin(wp.z*0.23+1.9*sin(wp.x*0.19));
 		// Too fine to resolve far off: fade before the beds shimmer.
 		float wide=bed_width;
-		slope*=mix((ledge(high+wide,dip)-ledge(high-wide,dip))/(2.0*wide),1.0,smoothstep(1.2,4.5,wide));
+		float bed_gain=mix((ledge(high+wide,dip)-ledge(high-wide,dip))/(2.0*wide),1.0,smoothstep(1.2,4.5,wide));
+		// Ease out of the basin floor without a hard normal seam.
+		slope*=mix(1.0,bed_gain,smoothstep(9.0,11.0,high));
 	}
 	vec3 n=normalize(mix(normalize(vec3(-slope.x,1.0,-slope.y)),normalize(wn),COLOR.r));
 	vec3 mask=texture(land_mask,uv).rgb;
