@@ -57,10 +57,12 @@ void fragment() {
 	float e=1.0/float(textureSize(land,0).x);
 	vec2 slope=vec2(texture(land,uv+vec2(e,0)).r-texture(land,uv-vec2(e,0)).r,texture(land,uv+vec2(0,e)).r-texture(land,uv-vec2(0,e)).r)*land_span/(2.0*e*land_metres);
 	float high=land_low+texture(land,uv).r*land_span;
+	// Fragment derivatives require uniform control flow across the pixel quad.
+	float bed_width=max(0.35,fwidth(high)*1.5);
 	if (high>9.0) {
 		float dip=3.0*sin(wp.x*0.043+1.7*sin(wp.z*0.031))+2.2*sin(wp.z*0.057+wp.x*0.019)+1.5*sin(wp.x*0.17+2.1*sin(wp.z*0.13))+1.1*sin(wp.z*0.23+1.9*sin(wp.x*0.19));
 		// Too fine to resolve far off: fade before the beds shimmer.
-		float wide=max(0.35,fwidth(high)*1.5);
+		float wide=bed_width;
 		slope*=mix((ledge(high+wide,dip)-ledge(high-wide,dip))/(2.0*wide),1.0,smoothstep(1.2,4.5,wide));
 	}
 	vec3 n=normalize(mix(normalize(vec3(-slope.x,1.0,-slope.y)),normalize(wn),COLOR.r));
