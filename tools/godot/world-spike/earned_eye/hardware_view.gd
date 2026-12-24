@@ -20,6 +20,7 @@ const FULL_CENTER := Vector3(0, 0.17, 0)
 const FOCUS_SIZE := 0.78
 const MIN_ZOOM_FACTOR: float = 0.4
 const MAX_ZOOM_FACTOR: float = 2.5
+signal news_forgotten
 var host: Node
 var feed: SubViewport
 var screen: TextureRect
@@ -191,6 +192,7 @@ func on_picture_input(event: InputEvent) -> void:
 func forget_news() -> void:
 	known = null
 	fresh = ""
+	news_forgotten.emit()
 	represent()
 
 func watch_news(installed: Dictionary) -> void:

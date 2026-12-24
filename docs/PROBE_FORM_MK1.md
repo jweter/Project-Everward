@@ -29,7 +29,13 @@ The rating is saved as `awakening_fan_peak_w` and refused on load unless `salvag
 
 ## Hardware screen
 
-The Hardware screen opens with a side view of the whole probe. Green parts work, amber parts are part way, grey ones are not built. Pointing at a part says what it needs. It reads native state only.
+The Hardware screen opens with a side view of the whole probe. Green parts work, amber parts are part way, grey ones are not built. Any part can be chosen, by clicking the drawing or with the buttons below it, which the keyboard reaches too. The report beside the drawing says what the part does, what you have, and what comes next, with numbers from native receipts. If a casting cannot be started, it gives the native reason. It stays on the chosen part.
+
+A part gained while playing is marked "new" until it is looked at, and its report then shows what was there before. The first look and a restored checkpoint announce nothing.
+
+Colour filters, the hand with its tools, and the ground drive have their own places. The ground drive is not on the sheets: it is what the wreck stands on. The cast gas bottle belongs to the furnace tender, so it is not shown as part of the probe.
+
+It reads native state only. Issue #642 stays open until the owner says the screen reads clearly.
 
 ## Night sky
 
@@ -37,4 +43,4 @@ A generated nebula, denser stars and a few bright ones stand over the basin at n
 
 ## Where it is
 
-`prime_hull.gd` (hull, eye, fan), `prime_arm.gd` (arm parts), `native_arm_visual.gd` (placing them), `probe_plan.gd` (the drawing), `opening_sky.gd` (`nebula`). The hull stays inside the native outline and its collision is unchanged. Tests: `test_player_experience.gd` (arm), `test_salvage.gd` and `specimen_native_smoke.cpp` (`FAN_ARRAY_NATIVE_PASS`).
+`prime_hull.gd` (hull, eye, fan), `prime_arm.gd` (arm parts), `native_arm_visual.gd` (placing them), `probe_plan.gd` (the drawing), `opening_sky.gd` (`nebula`). The hull stays inside the native outline and its collision is unchanged. Tests: `test_player_experience.gd` (arm), `test_probe_plan.gd` (the drawing and its report), `test_salvage.gd` and `specimen_native_smoke.cpp` (`FAN_ARRAY_NATIVE_PASS`).
