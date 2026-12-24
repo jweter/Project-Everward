@@ -768,7 +768,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick())+collector_peak()*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick())+(collector_peak()+fan_peak())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
         return out;
     }
 
@@ -3551,6 +3551,7 @@ public:
         return flight_readiness_v1(gravity_measured(),inventory_kg(propellant_lot),runtime_.snapshot().mass_kg,built,best,installed);
     }
     [[nodiscard]] double collector_peak() const {return runtime_.snapshot().awakening_collector_peak_w;}
+    [[nodiscard]] double fan_peak() const {return runtime_.snapshot().awakening_fan_peak_w;}
     [[nodiscard]] int installed_collector_count() const {
         int n=0;
         for (const auto& [id,r]:specimen_receipts_) if (r.solar_stages.size()==4) ++n;
@@ -4548,6 +4549,10 @@ private:
             runtime_.consume_stored_material_kg(salvage_metal_lot,std::min(p->metal_kg,inventory_kg(salvage_metal_lot)));
             salvage_.parts[c.detail]=runtime_.tick();
             if (c.detail=="road-wheels") std::snprintf(text,sizeof text,"Road wheels cast and fitted. The belts now run at up to %.1f m/s on open ground, from %.2f.",road_wheels_max_mps,kFloorMaxMps);
+            else if (c.detail=="fan-array") {
+                runtime_.install_awakening_fan();
+                std::snprintf(text,sizeof text,"Fan array cast and unfolded. It adds up to %.0f W in full light.",fan_array_peak_w);
+            }
             else std::snprintf(text,sizeof text,"Gas bottle cast and fitted at the furnace. It holds %.0f kg for you, from %.0f.",gas_bottle_jar_kg,furnace_tender_jar_kg);
             last_outcrop_result_=text;
             return;

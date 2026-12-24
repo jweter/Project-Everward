@@ -6,6 +6,7 @@ extends Node3D
 ## hull's front or its underside except the tracks, which stand on the ground
 ## the native drive already rolls on.
 const HullDust = preload("res://earned_eye/hull_dust.gd")
+const PrimeHull = preload("res://earned_eye/prime_hull.gd")
 const X0 := -0.77
 const X1 := 0.875
 const Y0 := -0.77
@@ -18,6 +19,7 @@ const TRACK_RADIUS := 0.098
 const TRACK_PLATES := 46
 const GROUND := -1.0             # ground below the hull's centre
 
+var hull: Node3D
 var tracks: Node3D
 var marks: Node3D       # prints behind the belts, once the eye hangs one here
 var on_dust: Variant    # Callable(Vector3) -> bool: is the hull standing on printable ground
@@ -32,13 +34,15 @@ func mount(wreck: Node3D) -> void:
 	wreck.add_child(self)
 	# Built in scene axes about the hull's centre, whatever way the model was authored.
 	transform = wreck.transform.affine_inverse()
-	_frame()
-	_blanket()
-	_radiator()
-	_roof()
+	for old in ["CoreMesh", "PowerHarnessMesh", "BatteryMesh"]:
+		# Still read for mounting points, no longer drawn.
+		var mesh := wreck.find_child(old, true, false) as Node3D
+		if mesh != null:
+			mesh.visible = false
+	hull = PrimeHull.new()
+	add_child(hull)
+	hull.build()
 	_aperture()
-	_tear()
-	_stern()
 	# The same settled dust and soot as the core they are bolted to.
 	for part in get_children():
 		if part is MeshInstance3D and part.name not in [&"Aperture", &"TornPanel", &"SternBay"]:
@@ -299,7 +303,7 @@ func _aperture() -> void:
 	# A hair in front of the plain lens disc it replaces.
 	_inside("Aperture", rim, Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -1.172)), APERTURE)
 	# A turned bezel over the joint, and the array's bearing housing on the roof.
-	var steel := _metal(Color(0.30, 0.305, 0.315), 0.85, 0.38)
+	var steel := PrimeHull.alloy()
 	_lathe("LensBezel", PackedVector2Array([Vector2(0.512, 1.166), Vector2(0.522, 1.186), Vector2(0.560, 1.190), Vector2(0.585, 1.176), Vector2(0.640, 1.150), Vector2(0.668, 1.110), Vector2(0.672, 0.985)]), Basis(Vector3.RIGHT, -PI*0.5), steel)
 	_lathe("ArrayBearing", PackedVector2Array([Vector2(0.115, 1.150), Vector2(0.150, 1.142), Vector2(0.158, 1.105), Vector2(0.215, 1.075), Vector2(0.262, 1.010), Vector2(0.285, 0.930), Vector2(0.290, 0.850), Vector2(0.330, 0.842), Vector2(0.336, 0.780)]), Basis.IDENTITY, steel)
 

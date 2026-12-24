@@ -263,6 +263,7 @@ struct ProbeStateSnapshot {
     double power_allocated_computation_w{0.0};
     double power_allocated_thermal_w{0.0};
     double awakening_collector_peak_w{0.0};
+    double awakening_fan_peak_w{0.0}; // the refitted fan array, 0 until it is cast
     double awakening_drive_force_n{0.0};
     bool awakening_fragment_v1{false}; // persisted fixed opening energy profile
 };

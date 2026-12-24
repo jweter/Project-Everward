@@ -1557,6 +1557,25 @@ int main() {
                 const double wheels=fastest(f);
                 SimCore d; assert(d.load_json(serialize_save_game(f)) && d.tender_jar_max_kg()==gas_bottle_jar_kg);
                 if (std::abs(bare-0.75)>1e-6 || std::abs(wheels-road_wheels_max_mps)>1e-6) {std::fprintf(stderr,"WHEELS %.3f %.3f\n",bare,wheels); std::abort();}
+                // The fan array adds its own rating beside the collectors', and only once it is cast.
+                {
+                    auto g=f; g.probes[0].salvage.parts={{"fan-array",clock}}; g.probes[0].probe.awakening_fan_peak_w=fan_array_peak_w;
+                    SimCore with,without; assert(with.load_json(serialize_save_game(g)));
+                    g.probes[0].salvage.parts.clear();
+                    bool refused=false; try {(void)deserialize_save_game(serialize_save_game(g));} catch(const std::exception&) {refused=true;}
+                    assert(refused);
+                    g.probes[0].probe.awakening_fan_peak_w=0; assert(without.load_json(serialize_save_game(g)));
+                    g.probes[0].salvage.parts={{"fan-array",clock}};
+                    refused=false; try {(void)deserialize_save_game(serialize_save_game(g));} catch(const std::exception&) {refused=true;}
+                    assert(refused);
+                    while (with.awakening_irradiance()<900) assert(with.advance_ticks(1000000) && without.advance_ticks(1000000));
+                    const double a=with.stored_energy_j(),b=without.stored_energy_j();
+                    assert(with.advance_ticks(1000000) && without.advance_ticks(1000000));
+                    const double gain=(with.stored_energy_j()-a)-(without.stored_energy_j()-b);
+                    if (gain<0.88*fan_array_peak_w || gain>1.001*fan_array_peak_w || with.fan_peak()!=fan_array_peak_w ||
+                        std::abs(with.solar_readout().generation_w-without.solar_readout().generation_w-fan_array_peak_w*with.awakening_irradiance()/1000.0)>1e-9) {std::fprintf(stderr,"FAN %.3f\n",gain); std::abort();}
+                    std::printf("FAN_ARRAY_NATIVE_PASS +%.1f W\n",gain);
+                }
                 std::printf("CAST_PARTS_NATIVE_PASS bare=%.2f wheels=%.2f m/s\n",bare,wheels);
             }
             // The arms work on the level floor; the probe cannot drive until they are stowed.

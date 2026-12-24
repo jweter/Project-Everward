@@ -552,7 +552,7 @@ Dictionary EverwardSim::get_salvage(int arm) const {
     d["scrap_kg"]=core_.inventory_kg(salvage_scrap_lot); d["metal_kg"]=core_.inventory_kg(salvage_metal_lot);
     d["min_melt_kg"]=salvage_min_melt_kg; d["max_melt_kg"]=salvage_max_melt_kg;
     d["service_blocker"]=String::utf8(core_.metal_service_blocker(arm).c_str());
-    d["drive_mps"]=core_.floor_max_mps(); d["wheels_mps"]=road_wheels_max_mps;
+    d["drive_mps"]=core_.floor_max_mps(); d["wheels_mps"]=road_wheels_max_mps; d["fan_w"]=fan_array_peak_w;
     if (const auto* m=sv.melt()) {
         Dictionary in;
         in["kg"]=m->kg; in["melted"]=salvage_melted(*m,core_.tick()); in["done"]=core_.metal_done();
@@ -756,6 +756,7 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["ground_result"]=String(core_.last_ground_result().c_str());
     d["ground_trial_blocker"]=String(core_.ground_trial_blocker().c_str());
     d["collector_peak_w"]=core_.collector_peak();
+    d["fan_peak_w"]=core_.fan_peak();
     d["collector_mounts_used"]=core_.installed_collector_count();
     d["collector_mounts"]=everward::simulation::kAwakeningCollectorMounts;
     d["collector_generation_w"]=core_.collector_peak()*core_.awakening_irradiance()/1000.0;

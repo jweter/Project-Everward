@@ -12,6 +12,7 @@ uniform sampler2D grain_map : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform mat4 to_hull = mat4(1.0);
 uniform float soot = 0.0;
 uniform float fine = 1.0;
+uniform float amount = 1.0;
 varying vec3 p;
 varying vec3 hull;
 varying vec3 n;
@@ -32,14 +33,14 @@ void fragment() {
 	ALBEDO=mix(dust_color.rgb*mix(0.8,1.1,blotch),vec3(0.018,0.016,0.015),burnt*(1.0-0.45*cover));
 	ROUGHNESS=1.0;
 	SPECULAR=0.1;
-	ALPHA=max(cover,burnt*0.88);
+	ALPHA=max(cover*amount,burnt*0.88);
 }
 """
 
 static var _shader: Shader
 
 ## fine: how many times finer the blotches are, for machines smaller than the wreck.
-static func coat(to_hull := Transform3D.IDENTITY, soot := 0.0, fine := 1.0) -> ShaderMaterial:
+static func coat(to_hull := Transform3D.IDENTITY, soot := 0.0, fine := 1.0, amount := 1.0) -> ShaderMaterial:
 	if _shader == null:
 		_shader = Shader.new()
 		_shader.code = CODE
@@ -50,6 +51,7 @@ static func coat(to_hull := Transform3D.IDENTITY, soot := 0.0, fine := 1.0) -> S
 	dust.set_shader_parameter("to_hull", to_hull)
 	dust.set_shader_parameter("soot", soot)
 	dust.set_shader_parameter("fine", fine)
+	dust.set_shader_parameter("amount", amount)
 	return dust
 
 static func apply(wreck: Node) -> int:
