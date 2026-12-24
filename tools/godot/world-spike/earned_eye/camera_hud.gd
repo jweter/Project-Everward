@@ -6,6 +6,7 @@ const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
 var feed_line: Label
 var reserve: HBoxContainer
 var message: Label
+var navigation: Label
 var keys: HFlowContainer
 var shown_keys: Array = []
 
@@ -43,6 +44,11 @@ func _init() -> void:
 	middle.add_theme_constant_override("separation", 18)
 	middle.add_child(message)
 	add_child(middle)
+	navigation = Label.new()
+	navigation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	navigation.add_theme_color_override("font_color", Look.AMBER)
+	navigation.hide()
+	add_child(navigation)
 	keys = HFlowContainer.new()
 	keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	keys.add_theme_constant_override("h_separation", 14)
@@ -58,13 +64,15 @@ func _init() -> void:
 	middle.add_child(feed_line)
 
 ## key_list: [[key, action], ...]
-func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array) -> void:
+func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array, waypoint: String = "") -> void:
 	# The marks in the picture already say where the rocks are.
 	var parts := Array(phase.split(" // ")).filter(func(part): return part != "FORWARD VIEW" and not part.begins_with("CRAG "))
 	var where := func(part): return part.begins_with("HEADING") or part.begins_with("RAMP") or part.begins_with("ON THE RAMP")
 	feed_line.text = "   ".join(parts.filter(where)+parts.filter(func(part): return not where.call(part)))
 	reserve.present(power, target)
 	message.text = feedback
+	navigation.text = waypoint
+	navigation.visible = not waypoint.is_empty()
 	if key_list == shown_keys:
 		return
 	shown_keys = key_list.duplicate(true)
