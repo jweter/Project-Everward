@@ -887,8 +887,19 @@ func request_hop(direction: int) -> void:
 	var d: float=hop_distance.value
 	var why: String=host.sim.get_hop_blocker(direction,d)
 	host.last_command=("Hop accepted: %.2f m %s." % [d,"forward" if direction>0 else "back"]) if host.sim.start_hop(direction,d) else "Hop refused: %s" % why
+	watch_flight()
 	host._refresh()
 	refresh()
+
+## A flight lasts seconds and is the thing to see, so the computer makes way.
+func watch_flight() -> void:
+	if host.eye_online and host.sim.get_hop().get("in_flight",false):
+		menu.hide()
+
+func name_hop_buttons() -> void:
+	var roaming: bool=recovery!=null and recovery.off_spine()
+	hop_forward_button.text="Hop forward" if roaming else "Hop +X"
+	hop_back_button.text="Hop back" if roaming else "Hop -X"
 
 func request_hop_to(target_x: float) -> void:
 	if host.sim==null or active_module!="Power" or not host.sim.has_method("start_hop_to"):
@@ -898,6 +909,7 @@ func request_hop_to(target_x: float) -> void:
 	var why: String=host.sim.get_hop_to_blocker(target_x)
 	var where: String="outcrop D" if target_x!=0.0 else "the crash site"
 	host.last_command=("Hop accepted: to %s (X=%.2f m)." % [where,target_x]) if host.sim.start_hop_to(target_x) else "Hop to %s refused: %s" % [where,why]
+	watch_flight()
 	host._refresh()
 	refresh()
 
@@ -926,9 +938,7 @@ func refresh_hop_controls() -> void:
 	if not hop_row.visible:
 		return
 	var d: float=hop_distance.value
-	var roaming: bool=recovery!=null and recovery.off_spine()
-	hop_forward_button.text="Hop forward" if roaming else "Hop +X"
-	hop_back_button.text="Hop back" if roaming else "Hop -X"
+	name_hop_buttons()
 	var why_fwd: String=host.sim.get_hop_blocker(1,d)
 	var why_back: String=host.sim.get_hop_blocker(-1,d)
 	hop_forward_button.disabled=not why_fwd.is_empty()
@@ -1026,14 +1036,14 @@ func guidance_state() -> Dictionary:
 			return outing
 		var suggested:=suggested_guidance()
 		if not suggested.is_empty():
-			return way_home(suggested,p) if suggested["module"] in ["goal_recovery","Recovery","fix_it_step"] else charge_first(suggested,p)
+			return way_home(suggested,p) if suggested["module"] in ["goal_recovery","Recovery","fix_it_step"] and not suggested.get("on_floor",false) else charge_first(suggested,p)
 	# No Engineering route left: Fix_It's own top advice about the whole machine.
 	if chosen_id.is_empty() and fix_it!=null:
 		var build:=next_build()
 		if not build.is_empty():
 			return way_home(build,p)
 		var advice: Dictionary=fix_it.top()
-		if not advice.is_empty() and advice["module"]=="Recovery" and not String(advice["control"]).is_empty() and String(advice["blocker"]).is_empty():
+		if not advice.is_empty() and advice["module"]=="Recovery" and not String(advice["control"]).is_empty() and String(advice["blocker"]).is_empty() and (p.get("off_spine",false) or not recovery_control(String(advice["control"])).disabled):
 			return way_home(build_step(advice["title"],advice["limit"],advice["control"]),p)
 		if not advice.is_empty():
 			var waiting:=String(advice["blocker"])
@@ -1081,7 +1091,7 @@ func suggested_guidance() -> Dictionary:
 		var upgrade:=next_upgrade()
 		if not upgrade.is_empty():
 			return clear_to_wait(upgrade)
-		for goal in [next_sight(),next_flight()]:
+		for goal in [next_sight(),next_flight(),next_hop()]:
 			if not goal.is_empty():
 				return clear_to_wait(goal)
 	for item in ranked[0]+ranked[1]+ranked[2]:
@@ -1127,11 +1137,15 @@ func next_build() -> Dictionary:
 			if not proof.is_empty():
 				return proof
 			continue
-		# A full cache is only worth a step once something can be done about it.
-		if job["id"]=="cache-full":
+		# A full cache is only worth a step once something can be done about it,
+		# and an outcrop running low once rock is wanted from the next one.
+		if job["id"] in ["cache-full","depletion"]:
 			continue
 		var step:=build_step(job["title"],job["why"],job["control"])
 		var blocker: String=job["blocker"]
+		# Fix_It speaks of the job, not of the moment: the button may still be off.
+		if blocker.is_empty() and not host.survival_energy().get("off_spine",false) and recovery_control(job["control"]).disabled:
+			continue
 		if low_for_arm_job():
 			return charge_for(step["text"])
 		if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
@@ -1253,6 +1267,157 @@ func next_flight() -> Dictionary:
 	if float(f["thrust_n"])<=float(f["weight_n"]):
 		return cut_wreck(goal,f)
 	return thruster_job(goal,records,"install_thruster")
+
+## The first flight. A hop burns gas by the kilogram, far more than the fixture
+## makes from one sample, so the gas comes from rock baked in a sun furnace on
+## the basin floor, and a tender keeps that fed.
+const FIRST_FLIGHT := "First flight"
+## The furnace may not stand in front of the ramp, so it goes straight on past it.
+const FURNACE_SPOT := Vector2(0.0,18.0)
+const FURNACE_LEFT_M := 1.6
+const FURNACE_AHEAD_M := 3.0
+func next_hop() -> Dictionary:
+	if recovery==null or not host.sim.has_method("get_tender"):
+		return {}
+	var f: Dictionary=host.sim.get_flight_readiness()
+	if f.is_empty() or not f["thruster_installed"] or int(f["hops_flown"])>0:
+		return {}
+	var p: Dictionary=host.survival_energy()
+	if float(p.get("drive_force_n",0.0))<=0.0:
+		return {}
+	var step:=hop_step(p) if float(f["propellant_kg"])+1e-6>=float(f["reference_hop_kg"]) else hop_gas(f,p)
+	if not step.is_empty():
+		step["suggested_project"]={"id":"first-flight","title":FIRST_FLIGHT,"why":"Lift the wreck off the ground for the first time since the crash."}
+	return step
+
+func hop_step(p: Dictionary) -> Dictionary:
+	var why:="The tank holds enough gas for a hop of 1 m."
+	name_hop_buttons()
+	if low_for_arm_job():
+		return charge_for(why)
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":why+" Take the sample out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	for button in ["hop_forward_button","hop_back_button"]:
+		var refusal: String=host.sim.get_hop_blocker(1 if button=="hop_forward_button" else -1,hop_distance.value)
+		if refusal.is_empty():
+			return power_step(why+" It lifts the whole wreck and sets it down again.",button)
+		if refusal=="Stow both arms":
+			return power_step(why+" Fold the arms away first.","stow_button")
+	if not is_equal_approx(hop_distance.value,1.0):
+		return {"text":why+" Set the hop distance to 1.00 m.","label":"Power","module":"Power","enabled":true,"control":"Power → Hop (m) → 1.00"}
+	if not p.get("off_spine",false):
+		return look_step(why+" Fly from the open floor, not from the rock.","hold D to turn right to about 90°, then hold W to drive down the ramp")
+	return look_step(why+" Something is in the way here: %s."%host.sim.get_hop_blocker(1,1.0),"hold D to turn right 45°, then hold W to drive 3 m")
+
+func power_step(why: String, button: String) -> Dictionary:
+	return {"text":why,"label":"Show me","module":"power_step","enabled":true,"button":button,"control":"Power → "+String(get(button).text)}
+
+func look_step(why: String, keys: String) -> Dictionary:
+	return {"text":why,"label":"View eye","module":"look","enabled":true,"control":"View eye, "+keys}
+
+# Fill the tank: rock for the building, the furnace, its first load, the tender.
+func hop_gas(f: Dictionary, p: Dictionary) -> Dictionary:
+	var info: Dictionary=recovery.furnace_info()
+	if info.is_empty():
+		return {}
+	var why:="A hop of 1 m takes %.1f kg of gas and the tank holds %.2f kg."%[float(f["reference_hop_kg"]),float(f["propellant_kg"])]
+	var on_board:=float(info["rock_on_board_kg"])
+	if not info["built"]:
+		var short:=rock_to_load(info)
+		if short>0.0 and (not p.get("off_spine",false) or on_board+1e-6<float(info["build_kg"])):
+			return take_rock(why+" Baking rock by the kilogram needs a sun furnace down on the basin floor. Load the rock to build and fill it.",short)
+		return furnace_site_step(info,p,why)
+	var bot: Dictionary=recovery.tender_info()
+	var load: Dictionary=info.get("load",{})
+	var jar:=float(bot.get("jar_kg",0.0))
+	if jar>0.0 and (jar+float(f["propellant_kg"])+1e-6>=float(f["reference_hop_kg"]) or bot.get("jar_full",false)):
+		return furnace_visit(info,p,"The furnace has %.1f kg of gas ready for you."%jar)
+	if not bot.get("built",false):
+		if not load.is_empty() and load["done"]:
+			return furnace_visit(info,p,"The first load is baked.")
+		if load.is_empty():
+			return take_rock(why+" The furnace is empty.",0.5) if String(info["next_rock"]).is_empty() else furnace_visit(info,p,"The furnace is ready for its first load of rock.")
+		var build_kg:=float(bot.get("build_kg",3.0))
+		if on_board+1e-6<build_kg:
+			return take_rock(why+" One load is not enough. A small crawler can keep the furnace fed.",build_kg-on_board)
+		return furnace_visit(info,p,"One load is not enough gas. A small crawler can fetch rock and keep the furnace fed while you do other things.")
+	if bot["working"]:
+		return {"text":why+" The tender is fetching rock and baking it: %.1f kg is ready so far."%jar,"gas_kg":float(f["reference_hop_kg"])-float(f["propellant_kg"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the tender works"}
+	if recovery.tender_button.disabled:
+		return {}
+	var send:=build_step("The tender is ready","Send it to fetch rock for the furnace.","tender_button")
+	send["on_floor"]=true
+	return send
+
+# Kilograms still to take on board before the furnace is worth building. What
+# goes into the hearth goes by kind, so the rock to bake must not be the only
+# rock there is for the walls and the tender.
+func rock_to_load(info: Dictionary) -> float:
+	var walls:=float(info["build_kg"])+3.0
+	var on_board:=float(info["rock_on_board_kg"])
+	var next:=String(info["next_rock"])
+	var to_bake:=float(host.sim.get_outcrop(next).get("bulk_stock_kg",0.0)) if not next.is_empty() else 0.0
+	return minf(maxf(walls-(on_board-to_bake),0.5-to_bake),walls+float(info["max_load_kg"])-on_board)
+
+func take_rock(why: String, short: float) -> Dictionary:
+	if float(recovery.cache_info().get("stored_kg",0.0))>1e-6:
+		if low_for_arm_job():
+			return charge_for(why)
+		return build_step(why.trim_suffix("."),"%.1f kg still to take."%short,"cache_take_button")
+	return gather_rock({"title":why.trim_suffix(".")},recovery.bulk_in_probe_kg()+short)
+
+func furnace_site_step(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
+	if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+		var down:=first_steps_down(p,why+" You have the rock to build a sun furnace.")
+		if not down.is_empty():
+			return down
+	var site:=String(info["site_blocker"])
+	if site.is_empty():
+		return furnace_visit(info,p,"This is good ground for the sun furnace.")
+	var at: PackedFloat64Array=host.sim.get_position()
+	var here:=Vector2(at[0],at[1])
+	if here.distance_to(FURNACE_SPOT)>1.0:
+		return look_step("The sun furnace needs level ground clear of the ramp.",steer_to(FURNACE_SPOT,p))
+	return look_step("The sun furnace does not fit here: %s."%site.to_lower(),"hold D to turn right 30°, then hold W to drive 2 m")
+
+func first_steps_down(p: Dictionary, why: String) -> Dictionary:
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":why+" Take the sample out of the fixture so the arms can fold for driving.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	if p.get("off_spine",false):
+		return look_step("You are on the ramp.","hold W to reach the basin floor")
+	if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
+		return charge_for(why)
+	return look_step(why+" Take it down to the basin floor.","hold D to turn right to about 90°, then hold W to drive down the ramp")
+
+# Arm work at the furnace. The hull stops with it ahead and a little to port.
+func furnace_visit(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
+	var order: Dictionary=recovery.furnace_order(info)
+	if not recovery.furnace_in_reach(info):
+		return look_step(why,steer_to(furnace_stop(info),p) if info["built"] else "hold D to turn right 30°, then hold W to drive 2 m")
+	if low_for_arm_job():
+		return charge_for(why)
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":why+" Take the sample out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	if not String(order["blocker"]).is_empty():
+		return {"text":why+" "+String(order["blocker"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, wait for a moment"}
+	var step:=build_step(why.trim_suffix("."),"The arm does the work from here.","furnace_button")
+	step["on_floor"]=true
+	return step
+
+func furnace_stop(info: Dictionary) -> Vector2:
+	var at: PackedFloat64Array=host.sim.get_position()
+	var here:=Vector2(at[0],at[1])
+	var hearth:=Vector2(info["hearth"][0],info["hearth"][1])
+	var away:=hearth-here
+	# Passing it at arm's length: turn a little further right than straight at it.
+	var ahead:=away.rotated(asin(clampf(FURNACE_LEFT_M/maxf(away.length(),FURNACE_LEFT_M),0.0,1.0))).normalized()
+	return hearth-ahead*FURNACE_AHEAD_M+ahead.rotated(PI/2.0)*FURNACE_LEFT_M
+
+func steer_to(spot: Vector2, p: Dictionary) -> String:
+	var at: PackedFloat64Array=host.sim.get_position()
+	var way:=spot-Vector2(at[0],at[1])
+	var turn:=SurveyNavigation.bearing(way,float(p.get("heading_degrees",0.0)))
+	return ("" if absf(turn)<4.0 else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)])+"hold W to drive %.0f m"%maxf(1.0,way.length())
 
 func thruster_job(goal: Dictionary, records: Array, question: String) -> Dictionary:
 	for record in records:
@@ -1533,6 +1698,8 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"GOAL: "+title+" — "+String(item["why"]),"label":"Hardware","module":"Hardware","enabled":true}
 		# These two go on after their first part: the lens, then the thruster.
 		var onward:=next_sight() if chosen_id=="optics" and host.eye_online else next_flight() if chosen_id=="propulsion" and route.get("state")=="complete" else {}
+		if onward.is_empty() and chosen_id=="propulsion" and route.get("state")=="complete":
+			onward=next_hop()
 		if not onward.is_empty():
 			return clear_to_wait(onward)
 		if not route.is_empty():
@@ -1708,6 +1875,9 @@ func follow_guidance() -> void:
 		"look":
 			if host.set_work_view(false):
 				menu.hide()
+		"power_step":
+			show_module("Power")
+			reveal(get(g["button"]))
 		"release_fixture":
 			show_module("Research")
 			reveal(crusher_release)

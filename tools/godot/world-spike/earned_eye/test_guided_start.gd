@@ -7,7 +7,7 @@ extends SceneTree
 ## With -- --resume the player also saves, starts the game again and loads the
 ## save every few steps. The card must lead on just the same.
 const Scene = preload("res://earned_eye/awakening.tscn")
-const STEP_LIMIT := 580
+const STEP_LIMIT := 680
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
@@ -21,6 +21,8 @@ var failures := 0
 var reached: Array[String] = []
 var lowest_j := INF
 var loads := 0
+## Why time-lapses ended by themselves.
+var stops: Array[String] = []
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -64,12 +66,18 @@ func drive_as_told(said: String) -> void:
 		var wanted:=float(turn.get_string(2))-3.0
 		hold(KEY_D if turn.get_string(1)=="D" else KEY_A,func(): return absf(angle_difference(deg_to_rad(before),deg_to_rad(power("heading_degrees"))))>=deg_to_rad(wanted),90.0)
 	if "hold W" in said:
-		hold(KEY_W,func(): return false,12.0)
+		var way:=RegEx.create_from_string("hold W to drive (?:about )?(\\d+) m").search(said)
+		var from: PackedFloat64Array=eye.sim.get_position()
+		var metres:=float(way.get_string(1)) if way!=null else INF
+		hold(KEY_W,func():
+			var at: PackedFloat64Array=eye.sim.get_position()
+			return Vector2(at[0]-from[0],at[1]-from[1]).length()>=metres-0.3,12.0)
 	if "press T" in said:
 		press(KEY_T,true)
 		for i in 900:
 			eye.step(0.1)
 			if not eye.time_lapse.active:
+				stops.append(eye.last_command)
 				break
 		# Any key gives time back before the menu can open.
 		if eye.time_lapse.active:
@@ -118,6 +126,14 @@ func obey(module: String, said: String) -> String:
 				return pressed
 		"goal_research", "release_fixture":
 			return press_focused()
+		"power_step":
+			var pressed:=press_focused()
+			if not pressed in said:
+				fail("the card says '%s' but the button is '%s'"%[said,pressed])
+			if "Hop" in pressed and t.menu.visible:
+				fail("the flight happens behind the onboard computer")
+			settle(30.0)
+			return pressed
 		"fix_it_step":
 			var pressed:=press_focused()
 			settle(30.0)
@@ -154,7 +170,12 @@ func note_milestones() -> void:
 		"hard bit":Array(r.fab_info().get("upgrades",[])).any(func(u): return String(u).begins_with("hard-faced-bit")),
 		"wider trays":bool(r.fab_info().get("wide_tray",false)),
 		"lens":bool(eye.sim.get_optical_lens().get("installed",false)),
-		"thruster":bool(eye.sim.get_flight_readiness().get("thruster_installed",false))}
+		"sharper eye":bool(r.fab_info().get("scan_mirror",false)),
+		"thruster":bool(eye.sim.get_flight_readiness().get("thruster_installed",false)),
+		"furnace":bool(r.furnace_info().get("built",false)),
+		"tender":bool(r.tender_info().get("built",false)),
+		"tank filled":float(eye.sim.get_flight_readiness().get("propellant_kg",0.0))>1.0,
+		"first flight":int(eye.sim.get_flight_readiness().get("hops_flown",0))>0}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -210,9 +231,10 @@ func run() -> void:
 	var repeats:=0
 	var recent: Array[String]=[]
 	var asked:=false
+	var strayed:=false
 	var steps:=0
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "thruster" in reached:
+	while steps<STEP_LIMIT and not "first flight" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -255,11 +277,22 @@ func run() -> void:
 			asked=true
 			follow_chosen("optics","A better eye")
 			follow_chosen("propulsion","Fly again")
+		if "tender" in reached and not strayed:
+			# The tender works for hours, so a player goes exploring meanwhile.
+			# The card has to bring them back for the gas.
+			strayed=true
+			var from: PackedFloat64Array=eye.sim.get_position()
+			drive_as_told("hold D to turn right 60, then hold W to drive 9 m")
+			var to: PackedFloat64Array=eye.sim.get_position()
+			if Vector2(to[0]-from[0],to[1]-from[1]).length()<4.0 or r.furnace_in_reach(r.furnace_info()):
+				fail("the detour did not leave the furnace behind")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","thruster"]
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
+	if not stops.has("There is enough gas in the jar to fly."):
+		fail("time ran on after there was enough gas: "+", ".join(stops))
 	if resuming and loads<LOADS_WANTED:
 		fail("only %d saves were loaded"%loads)
 	if lowest_j<=1.0:

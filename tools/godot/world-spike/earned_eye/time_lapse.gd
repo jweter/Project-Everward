@@ -22,6 +22,8 @@ var for_light := false
 var rock_kg := 0.0
 ## The outcrop that rock must come from, "" when any will do.
 var rock := ""
+## Kilograms of gas wanted in the tender's jar, 0 when nothing waits for it.
+var gas_kg := 0.0
 ## Waiting for the survey bot, or the mining bot, to come home.
 var scout_out := false
 var bot_returning := false
@@ -68,12 +70,15 @@ func blocker() -> String:
 		return "The battery is too low to watch. Hibernate instead."
 	return ""
 
+## A battery this close to its target is not what the player is waiting for.
+const WORTH_CHARGING := 0.05
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
 		var advice: Dictionary = host.terminal.guidance_state()
 		rock_kg = float(advice.get("rock_kg", 0.0))
 		rock = String(advice.get("rock", ""))
+		gas_kg = float(advice.get("gas_kg", 0.0))
 		scout_out = advice.get("scout_out", false)
 		bot_returning = advice.get("bot_returning", false)
 		bot_unloading = advice.get("bot_unloading", false)
@@ -90,7 +95,7 @@ func start() -> bool:
 	host.sim.allocate_power(0, EYE_W)
 	active = true
 	rate = 1.0
-	below_target = host.sim.get_stored_energy_j() < target_j()
+	below_target = host.sim.get_stored_energy_j() < target_j()-WORTH_CHARGING*host.sim.get_energy_capacity_j()
 	tending = tender_busy()
 	# The tender waits while metal melts, so that is what to watch for.
 	metal = metal_melting()
@@ -131,6 +136,8 @@ func step(delta: float) -> bool:
 		stop("The metal has melted: pour it at the furnace." if metal else "The furnace is done: the gas is ready to collect.")
 	elif tending and not tender_busy():
 		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
+	elif gas_kg > 0.0 and float(host.sim.get_tender(0).get("jar_kg", 0.0)) >= gas_kg:
+		stop("There is enough gas in the jar to fly.")
 	elif for_light and not too_dark():
 		stop("It is light again.")
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:

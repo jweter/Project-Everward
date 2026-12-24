@@ -1373,6 +1373,31 @@ public:
             if (key.starts_with("bulk:") && m > kg + 1e-12) { best = key; kg = m; }
         return best;
     }
+    // Which rock the cache hands over: the one with the most measured gas, which
+    // is what gets carried off to be baked, else the largest stock.
+    [[nodiscard]] std::string cache_take_key(const std::map<std::string, double>& stored) const {
+        std::string best;
+        double score = -1.0;
+        for (const auto& [key, kg] : stored) {
+            const auto f = outcrop_measured_gas_fraction(key.substr(5));
+            const double v = f && *f >= propellant_min_fraction ? 1.0 + *f : kg / 1000.0;
+            if (v > score) { score = v; best = key; }
+        }
+        return best;
+    }
+    // Which rock on board becomes a wall or a wheel: never the gassy one while
+    // there is other rock. Known-dry rock goes first, then unmeasured.
+    [[nodiscard]] std::string building_rock_key() const {
+        std::string best;
+        double score = -1.0;
+        for (const auto& [key, kg] : runtime_.snapshot().material_inventory_kg) {
+            if (!key.starts_with("bulk:") || kg <= 1e-12) continue;
+            const auto f = outcrop_measured_gas_fraction(key.substr(5));
+            const double v = (!f ? 1.0 : *f < propellant_min_fraction ? 2.0 : 0.0) + kg / 1000.0;
+            if (v > score) { score = v; best = key; }
+        }
+        return best;
+    }
     [[nodiscard]] double probe_bulk_kg() const {
         double kg = 0.0;
         for (const auto& [key, m] : runtime_.snapshot().material_inventory_kg) if (key.starts_with("bulk:")) kg += m;
@@ -2641,8 +2666,7 @@ private:
             return;
         }
         if (stored.empty()) { last_outcrop_result_ = "Transfer interrupted: cache empty."; return; }
-        auto best = stored.begin();
-        for (auto s = stored.begin(); s != stored.end(); ++s) if (s->second > best->second) best = s;
+        const auto best = stored.find(cache_take_key(stored));
         const auto& snap = runtime_.snapshot();
         const double kg = std::min({kCacheTransferKg, best->second, snap.storage_capacity_kg - snap.storage_used_kg});
         if (kg <= 1e-9) { last_outcrop_result_ = "Transfer interrupted: probe storage full."; return; }
@@ -4135,7 +4159,7 @@ public:
             }
             runtime_=std::move(staged);
             for (double left=sun_furnace_build_kg; left>1e-9;) {
-                const auto key=probe_bulk_key();
+                const auto key=building_rock_key();
                 const double kg=std::min(left,inventory_kg(key));
                 runtime_.consume_stored_material_kg(key,kg);
                 left-=kg;
@@ -4229,7 +4253,7 @@ public:
         }
         runtime_=std::move(staged);
         for (double left=furnace_tender_build_kg; left>1e-9;) {
-            const auto key=probe_bulk_key();
+            const auto key=building_rock_key();
             const double kg=std::min(left,inventory_kg(key));
             runtime_.consume_stored_material_kg(key,kg);
             left-=kg;

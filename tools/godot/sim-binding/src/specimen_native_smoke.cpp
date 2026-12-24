@@ -2465,6 +2465,19 @@ int main() {
                      for (auto& d:p.world_deposits) if (d.body_id==E) {d.remaining_kg-=add; d.extracted_kg+=add;}
                      p.probe.material_inventory_kg["bulk:"+E]+=add; p.probe.storage_used_kg+=add; p.probe.stored_energy_j=60000;}
                     assert(s.load_json(serialize_save_game(b)));
+                    {
+                        // Building uses up rock with no known gas first, however little there is of it.
+                        const std::string A="crash-outcrop-a";
+                        auto two=deserialize_save_game(s.save_json());
+                        auto& p=two.probes[0];
+                        for (auto& d:p.world_deposits) if (d.body_id==A) {d.remaining_kg-=3.2; d.extracted_kg+=3.2;}
+                        p.probe.material_inventory_kg["bulk:"+A]+=3.2; p.probe.storage_used_kg+=3.2;
+                        SimCore pick; assert(pick.load_json(serialize_save_game(two)));
+                        assert(pick.outcrop_measured_gas_fraction(E) && !pick.outcrop_measured_gas_fraction(A));
+                        const double gassy=pick.inventory_kg("bulk:"+E),plain=pick.inventory_kg("bulk:"+A);
+                        assert(gassy>plain && pick.start_tender_build(0) && pick.advance_ticks(SimCore::kTenderBuildTicks+SimCore::kFixedStepTicks) && pick.tender());
+                        assert(std::abs(pick.inventory_kg("bulk:"+E)-gassy)<1e-9 && std::abs(pick.inventory_kg("bulk:"+A)-(plain-3.0))<1e-9);
+                    }
                     const double rock=s.probe_bulk_kg();
                     {const auto why=s.tender_build_blocker(0); if (!why.empty()) {std::fprintf(stderr,"TENDER %s\n",why.c_str()); std::abort();}}
                     assert(s.start_tender_build(0) && s.outcrop_job_kind()=="furnace_tender" && s.advance_ticks(SimCore::kTenderBuildTicks+SimCore::kFixedStepTicks));
@@ -2552,6 +2565,10 @@ int main() {
             if (!ow.empty()) std::fprintf(stderr,"outgas blocker: %s\n",ow.c_str());
             assert(ow.empty() && bake.run_research_question(cut,"outgas_test").accepted);
             assert(bake.outcrop_measured_gas_fraction(A) && *bake.outcrop_measured_gas_fraction(A)==outgas_measured_fraction_v1(A));
+            // The cache hands over rock known to hold gas first, and otherwise the largest stock.
+            assert(bake.cache_take_key({{"bulk:"+A,9.5},{"bulk:crash-outcrop-b",35.4}})=="bulk:"+A);
+            assert(bake.cache_take_key({{"bulk:crash-outcrop-b",35.4},{"bulk:crash-outcrop-c",40.0}})=="bulk:crash-outcrop-c");
+            assert(bake.cache_take_key({}).empty());
             bake.set_solar_star({0,0,1},1e9,0);
             const auto charge=[&](double j){
                 assert(bake.allocate_power(0,0));
