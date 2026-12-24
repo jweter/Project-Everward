@@ -190,7 +190,7 @@ static func verify_ground() -> Array[Dictionary]:
 	var bodies: Array = hg.rock_bodies.duplicate()
 	for body in [CrashSite.OUTCROP, CrashSite.CACHE, CrashSite.STATION]:
 		bodies.append({"center":CrashSite.point(body["native"]),"radius":float(body["radius"])})
-	var verts: PackedVector3Array = hg.spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if spine_ok else PackedVector3Array()
+	var verts: PackedVector3Array = hg.spine.mesh.get_faces() if spine_ok else PackedVector3Array()
 	for v in verts:
 		if v.y > CrashGround.SPINE_TOP + 0.001:
 			spine_ok = false

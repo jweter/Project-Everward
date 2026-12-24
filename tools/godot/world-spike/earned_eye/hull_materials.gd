@@ -20,11 +20,13 @@ const FAMILIES := {
 	"BatteryBronzeRail":"worn",
 	"PreviewPBR_Wreck_bronze_accent":"worn",
 	"PreviewPBR_Wreck_steel_joint":"worn",
+	"HarnessOxideInsulation":"weave",
+	"HarnessDarkInsulation":"weave",
 }
 ## The port arm belongs to another workstream (native_arm_visual / drill).
 const SKIP_PREFIX := "arm_"
 ## Metres covered by one texture tile.
-const TILE := {"panel":1.7, "weave":0.3, "worn":0.6}
+const TILE := {"panel":1.7, "weave":0.3, "worn":0.6, "machine":0.42}
 
 static var _cache := {}
 
@@ -58,7 +60,7 @@ static func detailed(base: StandardMaterial3D, family: String, size: int) -> Sta
 	m.roughness = clampf(base.roughness/0.85, 0.0, 1.0)
 	m.normal_enabled = true
 	m.normal_texture = maps["normal"]
-	m.normal_scale = 0.8 if family == "panel" else 0.5
+	m.normal_scale = 0.8 if family in ["panel", "machine"] else 0.5
 	m.uv1_triplanar = true
 	m.uv1_triplanar_sharpness = 4.0
 	m.uv1_scale = Vector3.ONE/float(TILE[family])
@@ -91,7 +93,7 @@ static func _build(family: String, size: int) -> Dictionary:
 	var height := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var px := float(size)/1024.0
 	match family:
-		"panel":
+		"panel", "machine":
 			albedo.fill(Color(0.93, 0.93, 0.93))
 			height.fill(Color(0.6, 0.6, 0.6))
 			_panels(albedo, height, Rect2i(0, 0, size, size), rng, 0, maxi(1, roundi(3.0*px)))
@@ -119,7 +121,7 @@ static func _build(family: String, size: int) -> Dictionary:
 	var rough := _noise_image(size, SEED + family.hash() + 1, 0.06 if family != "weave" else 0.15, 4)
 	rough.adjust_bcs(1.25, 0.35, 1.0)
 	var normal := height.duplicate() as Image
-	normal.bump_map_to_normal_map(3.0 if family == "panel" else 1.5)
+	normal.bump_map_to_normal_map(3.0 if family in ["panel", "machine"] else 1.5)
 	return {"albedo":_texture(albedo), "roughness":_texture(rough), "normal":_texture(normal)}
 
 # Recursive panel layout: split into plates, each with a slightly different

@@ -5,6 +5,7 @@ extends Node3D
 ## Presentation only. Nothing here collides, and nothing passes the native
 ## hull's front or its underside except the tracks, which stand on the ground
 ## the native drive already rolls on.
+const HullDust = preload("res://earned_eye/hull_dust.gd")
 const X0 := -0.77
 const X1 := 0.875
 const Y0 := -0.77
@@ -33,6 +34,12 @@ func mount(wreck: Node3D) -> void:
 	_blanket()
 	_radiator()
 	_roof()
+	_aperture()
+	_tear()
+	# The same settled dust and soot as the core they are bolted to.
+	for part in get_children():
+		if part is MeshInstance3D and part.name not in [&"Aperture", &"TornPanel"]:
+			(part as MeshInstance3D).material_overlay = HullDust.coat(Transform3D.IDENTITY, 1.0)
 	_tracks()
 
 static func _metal(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
@@ -180,6 +187,148 @@ func _roof() -> void:
 	rails.append([Vector3(-0.42, Y1 + 0.11, 0.62), Vector3(0.046, 0.16, 0.046)])
 	rails.append([Vector3(-0.47, Y1 + 0.28, 0.67), Vector3(0.022, 0.26, 0.022), Basis(Vector3(1, 0, 1).normalized(), 0.42)])
 	_boxes("HullRoofRails", rails, _metal(Color(0.50, 0.44, 0.35), 0.85, 0.4), 0.005)
+
+# ---- looking into the hull --------------------------------------------------
+
+## Depth without geometry: each pixel follows its line of sight into a recess
+## behind the plate. The recess runs along local -Z; local XY is the opening.
+const INSIDE := """
+shader_type spatial;
+render_mode cull_disabled;
+varying vec3 at;
+varying vec3 eye;
+void vertex() {
+	at=VERTEX;
+	eye=(inverse(MODEL_MATRIX)*INV_VIEW_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz;
+}
+"""
+const APERTURE := """
+void fragment() {
+	vec3 d=normalize(at-eye); d.z=min(d.z,-0.02);
+	// Tube wall: |at.xy + d.xy*t| = R
+	const float R=0.515; const float DEEP=0.46;
+	float a=dot(d.xy,d.xy)+1e-6; float b=dot(at.xy,d.xy); float c=dot(at.xy,at.xy)-R*R;
+	float wall=(-b+sqrt(max(b*b-a*c,0.0)))/a; float back=DEEP/-d.z;
+	vec3 h=at+d*min(wall,back); float deep=clamp(-h.z/DEEP,0.0,1.0);
+	vec3 col;
+	if (wall<back) {
+		// Blackened tube with knife-edge baffles, each lit along its rim.
+		float k=fract(-h.z/0.076);
+		col=mix(vec3(0.030,0.029,0.032),vec3(0.17,0.16,0.155),smoothstep(0.86,0.97,k)*(1.0-smoothstep(0.98,1.0,k)));
+	} else {
+		float r=length(h.xy);
+		float ring=smoothstep(0.012,0.0,abs(r-0.33))+smoothstep(0.012,0.0,abs(r-0.47));
+		col=mix(vec3(0.050,0.056,0.075),vec3(0.012,0.013,0.020),smoothstep(0.0,0.33,r))+ring*vec3(0.13,0.12,0.11);
+	}
+	// The secondary mirror and its three vanes hang part way down.
+	vec3 s=at+d*(0.16/-d.z); float rs=length(s.xy);
+	float vane=1.0;
+	for (int i=0;i<3;i++) { float q=2.0944*float(i)+0.4; vec2 v=vec2(cos(q),sin(q)); if (dot(s.xy,v)>0.0) vane=min(vane,abs(dot(s.xy,vec2(-v.y,v.x)))); }
+	if (rs<R && (rs<0.135 || vane<0.009)) { col=vec3(0.10,0.097,0.093)*(rs<0.135?0.75+0.5*smoothstep(0.10,0.135,rs):0.8); deep=0.35; }
+	ALBEDO=col*mix(1.0,0.35,deep);
+	METALLIC=0.0; ROUGHNESS=0.06; SPECULAR=0.55;
+	AO=mix(0.9,0.25,deep); AO_LIGHT_AFFECT=0.7;
+}
+"""
+const TORN := """
+uniform vec2 half_size;
+float h2(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void fragment() {
+	vec3 d=normalize(at-eye); d.z=min(d.z,-0.02);
+	const float DEEP=0.26;
+	vec2 side=(half_size-at.xy*sign(d.xy))/(abs(d.xy)+1e-5);
+	float t=min(min(side.x,side.y),DEEP/-d.z);
+	vec3 h=at+d*t; float deep=clamp(-h.z/DEEP,0.0,1.0);
+	// Crumpled lining on the back wall.
+	vec2 q=h.xy*17.0; float n=h2(floor(q+0.6*sin(q.yx)));
+	vec3 col=mix(vec3(0.035),vec3(0.13,0.105,0.07),n*n);
+	// Ribs and a run of cable stand in front of it.
+	vec3 r=at+d*(0.10/-d.z);
+	float rib=abs(fract(r.x/0.17+0.25)-0.5)*0.17;
+	if (abs(r.x)<half_size.x && abs(r.y)<half_size.y && rib<0.016) { col=vec3(0.17,0.165,0.16)*(0.6+0.4*smoothstep(0.016,0.006,rib)); deep=0.3; }
+	vec3 w=at+d*(0.06/-d.z);
+	float sag=abs(w.y+0.05-0.045*cos(w.x*9.0));
+	float sag2=abs(w.y-0.06+0.03*sin(w.x*13.0));
+	if (sag<0.010 || sag2<0.007) { col=sag<0.010?vec3(0.20,0.085,0.035):vec3(0.05); deep=0.12; }
+	ALBEDO=col*mix(1.0,0.3,deep);
+	ROUGHNESS=0.65; SPECULAR=0.3;
+	AO=mix(0.85,0.15,deep); AO_LIGHT_AFFECT=0.8;
+}
+"""
+
+func _inside(label: String, outline: PackedVector2Array, place: Transform3D, body: String) -> ShaderMaterial:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.BACK)
+	for i in range(outline.size()):
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		for v in [Vector2.ZERO, b, a]:
+			st.add_vertex(Vector3(v.x, v.y, 0))
+	var shader := Shader.new()
+	shader.code = INSIDE + body
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	_add(label, st.commit(), mat).transform = place
+	return mat
+
+func _aperture() -> void:
+	var rim := PackedVector2Array()
+	for i in range(72):
+		rim.append(Vector2.from_angle(TAU*i/72.0)*0.519)
+	# A hair in front of the plain lens disc it replaces.
+	_inside("Aperture", rim, Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -1.172)), APERTURE)
+	# A turned bezel over the joint, and the array's bearing housing on the roof.
+	var steel := _metal(Color(0.30, 0.305, 0.315), 0.85, 0.38)
+	_lathe("LensBezel", PackedVector2Array([Vector2(0.512, 1.166), Vector2(0.522, 1.186), Vector2(0.560, 1.190), Vector2(0.585, 1.176), Vector2(0.640, 1.150), Vector2(0.668, 1.110), Vector2(0.672, 0.985)]), Basis(Vector3.RIGHT, -PI*0.5), steel)
+	_lathe("ArrayBearing", PackedVector2Array([Vector2(0.115, 1.150), Vector2(0.150, 1.142), Vector2(0.158, 1.105), Vector2(0.215, 1.075), Vector2(0.262, 1.010), Vector2(0.285, 0.930), Vector2(0.290, 0.850), Vector2(0.330, 0.842), Vector2(0.336, 0.780)]), Basis.IDENTITY, steel)
+
+# A turned part: (radius, height) pairs from the top down, round the local Y axis.
+func _lathe(label: String, profile: PackedVector2Array, turn: Basis, mat: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const AROUND := 72
+	for ring in range(profile.size() - 1):
+		st.set_smooth_group(ring)
+		for i in range(AROUND):
+			var a := Basis(Vector3.UP, TAU*i/AROUND)
+			var b := Basis(Vector3.UP, TAU*(i + 1)/AROUND)
+			var hi := Vector3(profile[ring].x, profile[ring].y, 0)
+			var lo := Vector3(profile[ring + 1].x, profile[ring + 1].y, 0)
+			for v in [a*hi, b*lo, a*lo, a*hi, b*hi, b*lo]:
+				st.add_vertex(turn*v)
+	st.generate_normals()
+	_add(label, st.commit(), mat)
+
+## The low port corner took the first blow: the skin is ripped open over the frame.
+func _tear() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x7EA2
+	var half := Vector2(0.33, 0.21)
+	var rim := PackedVector2Array()
+	for i in range(26):
+		var a := TAU*i/26.0
+		rim.append(Vector2(cos(a), sin(a))*half*rng.randf_range(0.66, 1.0))
+	var place := Transform3D(Basis(Vector3.UP, -PI*0.5), Vector3(X0 - 0.006, -0.34, -0.50))
+	_inside("TornPanel", rim, place, TORN).set_shader_parameter("half_size", half)
+	# Skin curled back round the hole.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for i in range(rim.size()):
+		var a := rim[i]
+		var b := rim[(i + 1) % rim.size()]
+		var out := (a + b).normalized()
+		var reach := rng.randf_range(0.02, 0.085)
+		var lift := rng.randf_range(0.008, 0.026)
+		var tip := (a + b)*0.5 + out*reach + out.orthogonal()*rng.randf_range(-0.03, 0.03)
+		var fold := [Vector3(a.x, a.y, 0.001), Vector3(b.x, b.y, 0.001), Vector3(lerpf(b.x, tip.x, 0.6), lerpf(b.y, tip.y, 0.6), lift), Vector3(lerpf(a.x, tip.x, 0.6), lerpf(a.y, tip.y, 0.6), lift), Vector3(tip.x, tip.y, lift*0.55)]
+		for v in [fold[0], fold[2], fold[1], fold[0], fold[3], fold[2], fold[3], fold[4], fold[2]]:
+			st.add_vertex(v)
+	st.generate_normals()
+	var skin := _metal(Color(0.40, 0.39, 0.38), 0.85, 0.4)
+	skin.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_add("TornSkin", st.commit(), skin).transform = place
 
 # ---- tracks ----------------------------------------------------------------
 

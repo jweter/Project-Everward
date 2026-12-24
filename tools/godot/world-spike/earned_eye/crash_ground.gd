@@ -9,6 +9,8 @@ extends Node3D
 ## land itself is the same at every preset.
 
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const HullDetail = preload("res://earned_eye/hull_detail.gd")
+const Grit = preload("res://earned_eye/grit.gd")
 const Surfaces = preload("res://earned_eye/surfaces.gd")
 const GroundMaterial = preload("res://earned_eye/ground_material.gd")
 const Rift = preload("res://earned_eye/rift.gd")
@@ -71,6 +73,8 @@ var terrain: MeshInstance3D
 var level_zones: Array[Vector3] = []
 var spine: MeshInstance3D
 var ramp: MeshInstance3D
+var grit: Node3D
+var ramp_rows: Array[PackedVector3Array] = []
 var scatter: Array[MultiMeshInstance3D] = []
 ## Bounds of everything a stone must keep clear of.
 var work_area := Rect2()
@@ -125,13 +129,13 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 		var c: Vector3 = rock["center"]
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
 	var rubble: Material = site.material(Color(0.36,0.315,0.27), 0.55)
-	var stone: Material = site.material(Color(0.33,0.30,0.28), 0.45)
+	var stone: Material = site.material(Color(0.45,0.385,0.33), 0.75)
 	for rock in rock_bodies:
 		mounds.append(_mound(rock["center"], rock["radius"], rubble))
 	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)
 	add_child(Rift.build(ground_y))
-	middle_land = _land("BasinRim", MIDDLE, 2.0, 8.0, NEAR)
-	far_land = _land("FarRange", FAR, 8.0, 0.0, MIDDLE)
+	middle_land = _land("BasinRim", MIDDLE, 2.0, 4.0, NEAR)
+	far_land = _land("FarRange", FAR, 4.0, 0.0, MIDDLE)
 	# The flat authored slab stays as the floor reference but is no longer drawn.
 	var slab := site.get_node_or_null("BasinFloor") as Node3D
 	if slab != null:
@@ -140,6 +144,10 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	ramp = _ramp(GroundMaterial.shared())
 	_cradle(stone)
 	_scatter(int(preset.get("scatter", 0)), stone)
+	_debris(int(preset.get("scatter", 0)) > 0)
+	grit = Grit.new()
+	add_child(grit)
+	grit.setup(self, stone, preset)
 
 ## 0 on the level work floor and native bodies, 1 on open ground.
 func openness(x: float, z: float) -> float:
@@ -213,6 +221,7 @@ func _ramp(mat: Material) -> MeshInstance3D:
 	for r in range(rows.size() - 1):
 		for i in range(RAMP_COLUMNS - 1):
 			_quad(st, rows[r][i], rows[r][i + 1], rows[r + 1][i + 1], rows[r + 1][i])
+	ramp_rows = rows
 	st.index()
 	st.generate_normals()
 	var node := MeshInstance3D.new()
@@ -221,6 +230,19 @@ func _ramp(mat: Material) -> MeshInstance3D:
 	node.material_override = mat
 	add_child(node)
 	return node
+
+## The lowest drawn ramp surface under a stone, so nothing stands on air.
+func ramp_y(x: float, z: float, reach: float) -> float:
+	var lowest := INF
+	for dx: float in [-reach, 0.0, reach]:
+		var row := ramp_rows[clampi(roundi((x + dx - 0.04)/0.16), 0, ramp_rows.size() - 1)]
+		for dz: float in [-reach, 0.0, reach]:
+			var at := z + dz
+			for i in range(row.size() - 1):
+				if at >= row[i].z and at <= row[i + 1].z:
+					lowest = minf(lowest, lerpf(row[i].y, row[i + 1].y, inverse_lerp(row[i].z, row[i + 1].z, at)))
+					break
+	return floor_y if lowest == INF else lowest
 
 func ground_y(x: float, z: float) -> float:
 	var open := openness(x, z)
@@ -243,6 +265,8 @@ func _sheet(area: Rect2, step: float, outer: float, hole: Rect2) -> ArrayMesh:
 	var w := roundi(area.size.x/step) + 1
 	var d := roundi(area.size.y/step) + 1
 	var close := outer == 2.0
+	# The drive floor's levelling reaches into the next sheet too, or a gap opens.
+	var levelled := outer > 0.0
 	var heights := PackedFloat32Array()
 	heights.resize(w*d)
 	for j in range(d):
@@ -260,7 +284,7 @@ func _sheet(area: Rect2, step: float, outer: float, hole: Rect2) -> ArrayMesh:
 				var to := from + (Vector2(0, outer) if edge_x else Vector2(outer, 0))
 				y = lerpf(ground_y(from.x, from.y), ground_y(to.x, to.y), (along - a)/outer)
 			else:
-				y = ground_y(x, z) if close else floor_y + Surfaces.land_height(x, z)
+				y = ground_y(x, z) if levelled else floor_y + Surfaces.land_height(x, z)
 			heights[j*w + i] = y
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -373,8 +397,7 @@ func _spine(mat: Material) -> MeshInstance3D:
 	var h := SPINE_TOP - floor_y
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Hard edges between fracture faces, like the loose stones.
-	st.set_smooth_group(-1)
+	st.set_smooth_group(0)
 	var rows: Array[PackedVector3Array] = []
 	var z := SPINE_FRONT - FRONT_TAPER
 	while z <= SPINE_BACK + SPINE_TAPER + 0.001:
@@ -436,16 +459,52 @@ func _spine(mat: Material) -> MeshInstance3D:
 		rows.append(row)
 		flank.append(row)
 		z += SPINE_STEP
-	for r in range(rows.size() - 1):
-		for i in range(rows[r].size() - 1):
-			_quad(st, rows[r][i], rows[r + 1][i], rows[r + 1][i + 1], rows[r][i + 1])
-	st.generate_normals()
+	_weathered(st, rows)
 	var node := MeshInstance3D.new()
 	node.name = "WreckSpine"
 	node.mesh = st.commit()
 	node.material_override = mat
 	add_child(node)
 	return node
+
+# The scarp's cross-sections are a third of a metre apart: flat faces that size
+# read as tiles. Cut them finer, wear the edges and chip the beds, always into
+# the rock on the arm side and never upward on the crest.
+const SPINE_FINE := Vector2i(3, 3)
+func _weathered(st: SurfaceTool, rows: Array[PackedVector3Array]) -> void:
+	var chip := FastNoiseLite.new()
+	chip.seed = SEED + 41
+	chip.noise_type = FastNoiseLite.TYPE_CELLULAR
+	chip.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	chip.fractal_type = FastNoiseLite.FRACTAL_NONE
+	chip.frequency = 1.5
+	var wear := FastNoiseLite.new()
+	wear.seed = SEED + 43
+	wear.frequency = 1.1
+	wear.fractal_octaves = 4
+	var columns := rows[0].size()
+	var fine: Array[PackedVector3Array] = []
+	for r in range((rows.size() - 1)*SPINE_FINE.x + 1):
+		var a := mini(r/SPINE_FINE.x, rows.size() - 2)
+		var t := float(r - a*SPINE_FINE.x)/SPINE_FINE.x
+		var row := PackedVector3Array()
+		for c in range((columns - 1)*SPINE_FINE.y + 1):
+			var i := mini(c/SPINE_FINE.y, columns - 2)
+			var u := float(c - i*SPINE_FINE.y)/SPINE_FINE.y
+			var p := rows[a][i].lerp(rows[a][i + 1], u).lerp(rows[a + 1][i].lerp(rows[a + 1][i + 1], u), t)
+			var at := i + u
+			var cut := 0.10*(0.5 + 0.5*wear.get_noise_3d(p.x*1.6, p.y*2.6, p.z*1.6)) + 0.09*(1.0 - smoothstep(0.0, 0.35, 1.0 + chip.get_noise_3d(p.x, p.y*1.9, p.z)))
+			if at < SCARP_LEVELS - 1.0:
+				p.x += cut*smoothstep(0.0, 1.0, at)*(1.0 - smoothstep(SCARP_LEVELS - 3.0, SCARP_LEVELS - 1.0, at))
+			elif at > SCARP_LEVELS + 2.0:
+				p.y -= cut*1.3*smoothstep(SCARP_LEVELS + 2.0, SCARP_LEVELS + 3.0, at)*(1.0 - smoothstep(columns - 2.0, columns - 1.0, at))
+			row.append(p)
+		fine.append(row)
+	for r in range(fine.size() - 1):
+		for c in range(fine[r].size() - 1):
+			_quad(st, fine[r][c], fine[r + 1][c], fine[r + 1][c + 1], fine[r][c + 1])
+	st.index()
+	st.generate_normals()
 
 func _stone_mesh(rng: RandomNumberGenerator) -> Mesh:
 	var sphere := SphereMesh.new()
@@ -622,7 +681,7 @@ func _talus(groups: Dictionary, rng: RandomNumberGenerator) -> void:
 			size = minf(size, 0.42)
 			var spot := Vector3(x, 0, signf(z)*(RAMP_WIDTH + size*1.2 + RAMP_BANK*rise/2.75*f))
 			if _clear_of_work(Vector2(x, spot.z), size):
-				_place(groups, rng, spot, size, floor_y + rise*(1.0 - smoothstep(0.0, 1.0, f)) - size*0.25)
+				_place(groups, rng, spot, size, ramp_y(x, spot.z, size*0.5) - size*0.12)
 				talus.append(Vector3(x, size, spot.z))
 			continue
 		var p := Vector3(x, floor_y, z)
@@ -634,6 +693,76 @@ func _talus(groups: Dictionary, rng: RandomNumberGenerator) -> void:
 			continue
 		_place(groups, rng, p, size, _flank_y(x, z))
 		talus.append(Vector3(x, size, z))
+
+## What the wreck shed as it came in, strewn back along its path and half
+## buried since. Scenery: too thin to drive over or trip on.
+func _debris(wanted: bool) -> void:
+	if not wanted:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED + 91
+	var skin := CrashSite.machined(Color(0.42,0.41,0.40), 0.85, 0.45)
+	skin.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var foil := CrashSite.machined(Color(0.55,0.44,0.28), 0.85, 0.36)
+	foil.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for kind in range(5):
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _shed_piece(rng, kind)
+		var places: Array[Transform3D] = []
+		for i in range(60):
+			# Thick near the wreck's tail, thinning out behind.
+			var back := 3.5 + 34.0*pow(rng.randf(), 1.7)
+			var p := Vector3(rng.randf_range(-0.32, 0.22)*(back + 9.0) - 1.0, floor_y, back)
+			var size := rng.randf_range(0.10, 0.34)*(1.6 if rng.randf() < 0.12 else 1.0)
+			if places.size() >= 13 or not clear_of_bodies(p, size) or ROAM.has_point(Vector2(p.x, p.z)):
+				continue
+			var turn := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.6, 0.6))*Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5))
+			p.y = ground_y(p.x, p.z) + size*0.04
+			places.append(Transform3D(turn.scaled_local(Vector3.ONE*size), p))
+		mm.instance_count = places.size()
+		for i in range(places.size()):
+			mm.set_instance_transform(i, places[i])
+		var node := MultiMeshInstance3D.new()
+		node.name = "ShedPieces"
+		node.multimesh = mm
+		node.material_override = foil if kind == 1 else skin
+		add_child(node)
+
+# One torn plate about a unit across: ragged outline, bent along one line and curled.
+static func _shed_piece(rng: RandomNumberGenerator, kind: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	if kind == 4:
+		# A length of frame with its bracket still on.
+		HullDetail._box(st, Vector3.ZERO, Vector3(1.5, 0.12, 0.12), Basis.IDENTITY, 0.02)
+		HullDetail._box(st, Vector3(0.55, 0.05, 0.18), Vector3(0.34, 0.05, 0.36), Basis(Vector3.RIGHT, 0.5), 0.01)
+		HullDetail._box(st, Vector3(-0.86, 0.10, 0.0), Vector3(0.40, 0.09, 0.10), Basis(Vector3.BACK, -0.7), 0.02)
+		st.generate_normals()
+		return st.commit()
+	var n := 9
+	var crease := rng.randf_range(-0.25, 0.25)
+	var bend := rng.randf_range(0.35, 1.0)
+	var curl := rng.randf_range(0.1, 0.5)
+	var wide := rng.randf_range(0.45, 0.95)
+	var ripple := 0.07 if kind == 1 else 0.015
+	var cut := PackedFloat32Array()
+	for i in range(4*(n + 1)):
+		cut.append(rng.randf_range(0.72, 1.0))
+	var at := func(i: int, j: int) -> Vector3:
+		var u := 2.0*i/n - 1.0
+		var v := 2.0*j/n - 1.0
+		u *= cut[j] if u < 0.0 else cut[n + 1 + j]
+		v *= (cut[2*n + 2 + i] if v < 0.0 else cut[3*n + 3 + i])*wide
+		var over := maxf(u - crease, 0.0)
+		return Vector3(u - over*(1.0 - cos(bend)), over*sin(bend) + curl*v*v + ripple*sin(i*2.9 + j*1.7)*cos(j*3.7), v)
+	for i in range(n):
+		for j in range(n):
+			for q in [at.call(i, j), at.call(i + 1, j), at.call(i + 1, j + 1), at.call(i, j), at.call(i + 1, j + 1), at.call(i, j + 1)]:
+				st.add_vertex(q)
+	st.generate_normals()
+	return st.commit()
 
 func _clear_of_work(flat: Vector2, size: float) -> bool:
 	for k in keep_clear:

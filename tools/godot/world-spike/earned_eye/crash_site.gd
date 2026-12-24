@@ -194,6 +194,9 @@ static func seed_destination(sim: Object) -> bool:
 # One shared rock surface (rock_material.gd). Procedural colour is artistic,
 # not scientific evidence, and never changes collision.
 const Surfaces=preload("res://earned_eye/surfaces.gd")
+const HullMaterials=preload("res://earned_eye/hull_materials.gd")
+const HullDust=preload("res://earned_eye/hull_dust.gd")
+const HullDetail=preload("res://earned_eye/hull_detail.gd")
 const RockMaterial=preload("res://earned_eye/rock_material.gd")
 const RockArch=preload("res://earned_eye/rock_arch.gd")
 func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
@@ -206,14 +209,61 @@ static func machined(color: Color, metallic: float, roughness: float) -> Standar
 	m.albedo_color=color
 	m.metallic=metallic
 	m.roughness=roughness
+	# Plates, seams, fasteners and handling wear, then the basin's dust on top.
+	m=HullMaterials.detailed(m,"machine",256)
+	m.next_pass=_grime()
 	return m
+
+static var _grime_coat: ShaderMaterial
+static func _grime() -> ShaderMaterial:
+	if _grime_coat==null:
+		_grime_coat=HullDust.coat(Transform3D.IDENTITY,0.0,6.0)
+	return _grime_coat
+
+## A box with worn edges: nothing machined has a knife edge for long.
+static func edged_box(size: Vector3) -> ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	HullDetail._box(st,Vector3.ZERO,size,Basis.IDENTITY,minf(0.006,minf(size.x,minf(size.y,size.z))*0.18))
+	st.generate_normals()
+	return st.commit()
+
+## One crawler track: a rounded loop with a cleat every couple of centimetres.
+static func crawler_mesh(size: Vector3) -> ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var r:=size.y*0.5-0.004
+	var flat:=size.z-size.y
+	var length:=2.0*flat+TAU*r
+	var cleats:=roundi(length/0.021)
+	for i in range(cleats):
+		var s:=length*i/cleats
+		var at:=Vector3.ZERO
+		var turn:=0.0
+		if s<flat:
+			at=Vector3(0,-r,s-flat*0.5)
+		elif s<flat+PI*r:
+			turn=(s-flat)/r
+			at=Vector3(0,-r*cos(turn),flat*0.5+r*sin(turn))
+		elif s<2.0*flat+PI*r:
+			turn=PI
+			at=Vector3(0,r,flat*0.5-(s-flat-PI*r))
+		else:
+			turn=PI+(s-2.0*flat-PI*r)/r
+			at=Vector3(0,-r*cos(turn),-flat*0.5+r*sin(turn))
+		var basis:=Basis(Vector3.RIGHT,-turn)
+		HullDetail._box(st,at,Vector3(size.x,0.005,0.019),basis,0.001)
+		HullDetail._box(st,at+basis*Vector3(0,-0.004,0),Vector3(size.x*0.92,0.005,0.005),basis,0.001)
+	HullDetail._box(st,Vector3.ZERO,Vector3(size.x*0.6,size.y*0.62,flat+r),Basis.IDENTITY,0.004)
+	st.generate_normals()
+	return st.commit()
 
 func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
 	var node:=MeshInstance3D.new()
 	node.name=label
-	var shape:=BoxMesh.new()
-	shape.size=dimensions
-	node.mesh=shape
+	node.mesh=edged_box(dimensions)
 	node.material_override=mat
 	parent.add_child(node)
 	node.position=center
@@ -627,26 +677,20 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="BotChassis"
-	var box:=BoxMesh.new()
-	box.size=Vector3(0.16,0.07,0.22)
-	body.mesh=box
+	body.mesh=edged_box(Vector3(0.16,0.07,0.22))
 	body.material_override=hull
 	root.add_child(body)
 	body.position=Vector3(0,0.075,0)
 	for side in [-1.0,1.0]:
 		var t:=MeshInstance3D.new()
 		t.name="BotTrack%s"%("L" if side<0 else "R")
-		var tb:=BoxMesh.new()
-		tb.size=Vector3(0.045,0.06,0.25)
-		t.mesh=tb
+		t.mesh=crawler_mesh(Vector3(0.045,0.06,0.25))
 		t.material_override=track
 		root.add_child(t)
 		t.position=Vector3(side*0.10,0.03,0)
 	var tray:=MeshInstance3D.new()
 	tray.name="BotTray"
-	var tr:=BoxMesh.new()
-	tr.size=Vector3(0.13,0.03,0.10)
-	tray.mesh=tr
+	tray.mesh=edged_box(Vector3(0.13,0.03,0.10))
 	tray.material_override=track
 	root.add_child(tray)
 	tray.position=Vector3(0,0.125,0.04)

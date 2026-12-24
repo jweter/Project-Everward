@@ -526,7 +526,7 @@ func bake_checks(eye: Node) -> void:
 	print("PROPELLANT_RUN_GODOT tank_kg=%.3f wall_ms=%d" % [float(sim.get_propellant_run()["tank_kg"]), wall])
 	# Slice 5B: the hop is native and refuses honestly before a thruster is installed.
 	var fr: Dictionary = sim.get_flight_readiness()
-	check(not bool(fr["can_fly"]) and int(fr["hops_flown"]) == 0 and is_equal_approx(float(fr["min_hop_m"]), 0.10) and is_equal_approx(float(fr["max_hop_m"]), 3.0), "flight readiness reports hop limits and no flights: " + String(fr["blocker"]))
+	check(not bool(fr["can_fly"]) and int(fr["hops_flown"]) == 0 and is_equal_approx(float(fr["min_hop_m"]), 0.10) and is_equal_approx(float(fr["max_hop_m"]), 4.9), "flight readiness reports hop limits and no flights: " + String(fr["blocker"]))
 	check(sim.get_hop_blocker(1, 1.0) == "Install the thruster first" and sim.get_hop_to_blocker(float(sim.get_position()[0]) + 1.0) == "Install the thruster first", "hop refused without a thruster: " + sim.get_hop_blocker(1, 1.0))
 	check(not sim.start_hop(1, 1.0) and not sim.start_hop_to(float(sim.get_position()[0]) - 1.0) and not bool(sim.get_hop()["in_flight"]) and int(sim.get_hop()["flights"]) == 0, "a refused hop never takes off")
 	# Slice 5C: the flight core is native; cutting waits on measured gravity and the port arm's tool.

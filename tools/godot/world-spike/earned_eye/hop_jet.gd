@@ -50,6 +50,10 @@ var jet: MeshInstance3D
 var dust: GPUParticles3D
 var grit: GPUParticles3D
 var push := 0.0        # 0..1, eased valve
+var kick := 0.0        # 1 as the valve slams open or the tracks meet the ground, then dying away
+var clock := 0.0
+var was_burning := false
+var was_flying := false
 var lean := Vector2()  # degrees: how far the hull pitches into the hop, and its speed
 
 func _init() -> void:
@@ -149,13 +153,25 @@ func _emitter(count: int, life: float, speed: Vector2, size: Vector2, spread: fl
 
 ## The pitch the hull shows, in degrees: nose down to go, up to stop.
 func pitch() -> float:
-	return lean.x
+	# The whole hull shudders while the valve is open, hardest as it slams.
+	var shudder := 0.05*push + 0.30*kick
+	return lean.x + shudder*(sin(clock*41.0) + 0.6*sin(clock*67.0 + 1.3))
 
 ## hop: get_hop(); place: the wreck's centre; turn: its heading.
 func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 	var flying := bool(hop.get("in_flight", false))
 	var burning := flying and bool(hop.get("burning", false))
-	push = move_toward(push, 1.0 if burning else 0.0, delta*3.5)
+	push = move_toward(push, 1.0 if burning else 0.0, delta*(7.0 if burning else 3.5))
+	clock = fposmod(clock + delta, 1000.0) if flying or kick > 0.0 else 0.0
+	kick = 0.0 if kick < 0.01 else kick*exp(-2.6*delta)
+	if burning and not was_burning:
+		kick = 1.0
+	if was_flying and not flying and delta > 0.0:
+		# 2.5 tonnes come down on the tracks: the nose dips and comes back.
+		kick = 0.8
+		lean.y -= 5.0
+	was_burning = burning
+	was_flying = flying
 	var want := 0.0
 	if burning:
 		want = float(hop.get("tilt_deg", 0.0))*0.32*(1.0 if bool(hop.get("braking", false)) else -1.0)*float(hop.get("direction", 1))
@@ -164,10 +180,10 @@ func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 	var stepped := clampf(delta, 0.0, 0.1)
 	lean.y += (rate*rate*(want - lean.x) - 2.0*rate*lean.y)*stepped
 	lean.x += lean.y*stepped
-	if not flying and absf(lean.x) < 0.02 and absf(lean.y) < 0.05:
+	if not flying and kick <= 0.0 and absf(lean.x) < 0.02 and absf(lean.y) < 0.05:
 		lean = Vector2.ZERO
 	jet.visible = push > 0.01
-	(jet.material_override as ShaderMaterial).set_shader_parameter("strength", push)
+	(jet.material_override as ShaderMaterial).set_shader_parameter("strength", push*(1.0 + 1.4*kick))
 	transform = Transform3D(turn, place)
 	# The jet reaches the ground only from low down, and there is none over the rift.
 	var above := place.y + 2.75 if place.x > 5.0 else place.y
@@ -177,5 +193,6 @@ func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 		reach = 0.0
 	for cloud in [dust, grit]:
 		cloud.global_position = Vector3(place.x, ground + 0.08, place.z)
-		cloud.amount_ratio = clampf(reach, 0.05, 1.0)
+		cloud.amount_ratio = clampf(reach*(0.55 + 0.45*kick), 0.05, 1.0)
+		cloud.speed_scale = 1.0 + 0.9*kick
 		cloud.emitting = reach > 0.12

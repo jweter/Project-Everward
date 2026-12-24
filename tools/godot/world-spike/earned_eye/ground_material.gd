@@ -12,6 +12,7 @@ uniform sampler2D land_mask : repeat_disable, filter_linear_mipmap;
 uniform vec2 land_center;
 uniform float land_metres;
 uniform float land_span;
+uniform float land_low;
 uniform sampler2D sand_colour : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D sand_normal : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D gravel_colour : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -24,6 +25,12 @@ varying vec3 wn;
 void vertex() {
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=NORMAL;
+}
+// The same beds as Surfaces.ledge.
+float ledge(float h, float dip) {
+	float k=smoothstep(9.0,24.0,h);
+	float f=fract((h+dip)/17.0); float g=fract((h+dip)/6.5);
+	return h+k*((smoothstep(0.5,1.0,f)-f)*0.50*17.0+(smoothstep(0.5,1.0,g)-g)*0.16*6.5);
 }
 struct Layer { vec4 c; vec4 n; };
 // Two turned copies, swapped in patches, so the eye never finds the repeat.
@@ -49,6 +56,13 @@ void fragment() {
 	// Relief finer than the mesh. The mesh itself rules near the wreck.
 	float e=1.0/float(textureSize(land,0).x);
 	vec2 slope=vec2(texture(land,uv+vec2(e,0)).r-texture(land,uv-vec2(e,0)).r,texture(land,uv+vec2(0,e)).r-texture(land,uv-vec2(0,e)).r)*land_span/(2.0*e*land_metres);
+	float high=land_low+texture(land,uv).r*land_span;
+	if (high>9.0) {
+		float dip=3.0*sin(wp.x*0.043+1.7*sin(wp.z*0.031))+2.2*sin(wp.z*0.057+wp.x*0.019)+1.5*sin(wp.x*0.17+2.1*sin(wp.z*0.13))+1.1*sin(wp.z*0.23+1.9*sin(wp.x*0.19));
+		// Too fine to resolve far off: fade before the beds shimmer.
+		float wide=max(0.35,fwidth(high)*1.5);
+		slope*=mix((ledge(high+wide,dip)-ledge(high-wide,dip))/(2.0*wide),1.0,smoothstep(1.2,4.5,wide));
+	}
 	vec3 n=normalize(mix(normalize(vec3(-slope.x,1.0,-slope.y)),normalize(wn),COLOR.r));
 	vec3 mask=texture(land_mask,uv).rgb;
 	float broad=texture(grain_map,wp.xz*0.0061).a; float macro=texture(grain_map,wp.xz*0.031).a; float local=texture(grain_map,wp.xz*0.19).a;
@@ -78,13 +92,17 @@ void fragment() {
 		bare=smoothstep(0.25,0.75,bare+0.5*(cliff.c.a-0.5));
 		c.rgb=mix(c.rgb,cliff.c.rgb*mix(0.72,1.05,broad)*vec3(0.86,0.83,0.84),bare); m=mix(m,cliff.n,bare); g=mix(g,k*1.25,bare);
 	}
+	// Freshly broken rock down in a crack: dark, and darker the less sky it sees.
+	float deep=COLOR.g;
+	c.rgb*=mix(1.0,0.16,smoothstep(0.0,0.75,deep));
 	vec3 shaded=normalize(n+(g-dot(g,n)*n)*mix(1.0,0.75,far));
 	NORMAL=normalize((VIEW_MATRIX*vec4(shaded,0.0)).xyz);
 	ALBEDO=c.rgb;
 	ROUGHNESS=clamp(m.b,0.6,1.0);
 	SPECULAR=0.25;
 	AO=m.a*mix(1.0,smoothstep(0.1,0.95,mask.b),1.0-0.7*COLOR.r);
-	AO_LIGHT_AFFECT=0.2;
+	AO*=1.0-0.92*deep;
+	AO_LIGHT_AFFECT=mix(0.2,0.85,deep);
 }
 """
 
@@ -101,6 +119,7 @@ static func shared() -> ShaderMaterial:
 		_shared.set_shader_parameter("land_center", land["center"])
 		_shared.set_shader_parameter("land_metres", land["size"]*land["cell"])
 		_shared.set_shader_parameter("land_span", land["span"])
+		_shared.set_shader_parameter("land_low", land["low"])
 		for name in ["land_mask", "sand_colour", "sand_normal", "gravel_colour", "gravel_normal", "rock_colour", "rock_normal"]:
 			_shared.set_shader_parameter(name, Surfaces.texture(name))
 		_shared.set_shader_parameter("grain_map", RockMaterial.map("grain"))

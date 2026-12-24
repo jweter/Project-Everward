@@ -623,13 +623,13 @@ func optical_prompt() -> String:
 	if off_spine():
 		return basin_prompt()
 	if state == "complete":
-		return "Specimen recovered. Tab: open computer" + ("   N: next local specimen" if next_index() >= 0 else "")
+		return "Specimen recovered. Tab: open computer" + ("   N: next one" if next_index() >= 0 else "")
 	var name_text := source_name(selected)
 	var center: PackedFloat64Array = host.sim.get_body_center(target())
 	if center.size() != 3:
-		return "Source unavailable. N: next local specimen"
+		return "This rock is used up.   N: next one"
 	if not at_source_station(selected):
-		return name_text + "   Outside this station. N: next local specimen"
+		return name_text + "   Out of reach from here.   N: next one"
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
 		return name_text + "   Finish or release the fixture before acquisition."
 	var arm: Array = host.sim.get_arm_points(0)
@@ -671,7 +671,7 @@ func hop_rift() -> bool:
 func rift_prompt() -> String:
 	var hop: Dictionary=host.sim.get_hop() if ready_native() and host.sim.has_method("get_hop") else {}
 	if hop.get("in_flight",false):
-		return "In flight: %.1f m up, %.0f%% of the way" % [float(hop.get("height_m",0.0)),100.0*float(hop["progress"])]
+		return "In flight: %.1f m up, %.0f%% across" % [float(hop.get("height_m",0.0)),100.0*float(hop["progress"])] if float(hop.get("height_m",0.0))>=0.05 else ("Lifting off" if float(hop["progress"])<0.5 else "Touching down")
 	var d:=rift_hop()
 	if d==0.0:
 		return ""

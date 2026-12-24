@@ -2,15 +2,16 @@ extends RefCounted
 ## Data-driven graphics presets for the opening world (GRAPHICS_SCALABILITY_STANDARD).
 ## Presentation only: no preset changes simulation, collision, information,
 ## objectives or controls. Choose with the user argument --graphics=low|medium|high
-## (default medium). The damaged 160x90 monochrome first eye stays exactly that;
+## (default: high on a
+## separate graphics card, medium otherwise). The damaged 160x90 monochrome first eye stays exactly that;
 ## these settings improve tonal range, contact shading and depth within it, and
 ## the full-colour Hardware reconstruction.
 
 const DEFAULT := "medium"
 const PRESETS := {
-	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
-	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
-	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
+	"low": {"grit":0,"grit_reach":0,"smooth":false,"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
+	"medium": {"grit":170,"grit_reach":3,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
+	"high": {"grit":420,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
@@ -37,6 +38,15 @@ static func bounce_light(sun: DirectionalLight3D) -> DirectionalLight3D:
 	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	light.rotation_degrees = Vector3(35.0, sun.rotation_degrees.y + 180.0, 0.0)
 	return light
+
+## Smooth edges, and shadows whose grain settles over a few frames. The first
+## eyes are too coarse for temporal smoothing, but each of their pixels still
+## gathers light over its whole width.
+static func smooth(view: Viewport, name: String, wide: bool) -> void:
+	var on: bool = PRESETS.get(name, PRESETS[DEFAULT])["smooth"]
+	view.msaa_3d = Viewport.MSAA_4X if on and not wide else Viewport.MSAA_DISABLED
+	view.use_taa = on and wide
+	view.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if on else Viewport.ANISOTROPY_4X
 
 ## Fill light follows the native illumination, down to a bare trace at night.
 ## A sky full of stars, high and to one side: just enough to give the night a shape.
@@ -79,18 +89,23 @@ static func scene_light(f: float) -> float:
 	return 0.35*ambient(f)+1.4*f*sin(PI*0.5*f)+0.6*starlight(f)
 
 static func starlight(light_fraction: float) -> float:
-	return 0.11*(1.0 - smoothstep(0.0, 0.25, light_fraction))
+	return 0.055*(1.0 - smoothstep(0.0, 0.25, light_fraction))
 
 static func ambient(light_fraction: float) -> float:
-	return 0.03 + 0.60*light_fraction
+	return 0.17 + 0.46*light_fraction
 
-static func preset_from_args(args: PackedStringArray) -> String:
+## What to use when the player has not said: the top setting is made for a
+## separate graphics card.
+static func suggested() -> String:
+	return "high" if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else DEFAULT
+
+static func preset_from_args(args: PackedStringArray, fallback: String = DEFAULT) -> String:
 	for arg in args:
 		if arg.begins_with("--graphics="):
 			var name := arg.substr(11).to_lower()
 			if PRESETS.has(name):
 				return name
-	return DEFAULT
+	return fallback
 
 static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Dictionary:
 	var p: Dictionary = PRESETS.get(name, PRESETS[DEFAULT])
@@ -123,7 +138,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	# Light shafts: thin air everywhere, thicker dust low down (dust_air.gd).
 	# It scatters only the shadowed sun, so it goes dark with the native light.
 	env.volumetric_fog_density = 0.0012
-	env.volumetric_fog_anisotropy = 0.62
+	env.volumetric_fog_anisotropy = 0.45
 	env.volumetric_fog_ambient_inject = 0.0
 	env.volumetric_fog_detail_spread = 1.6
 	if int(p["fog_grid"]) > 0:
@@ -142,7 +157,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 		sun.shadow_blur = p["shadow_blur"]
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.2
-		sun.light_volumetric_fog_energy = 2.4
+		sun.light_volumetric_fog_energy = 1.3
 		# Finest shadow texels go to the wreck, arm and arch near the eye.
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_split_1 = 0.10

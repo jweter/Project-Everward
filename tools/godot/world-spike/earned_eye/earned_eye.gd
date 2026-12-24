@@ -188,6 +188,8 @@ func sync_hull() -> void:
 				crash_ground.clear_cradle(driving)
 		hull_detail.follow(Transform3D(turn,offset))
 	camera.global_position=turn*initial_optical_position+offset
+	if crash_ground!=null and crash_ground.grit!=null:
+		crash_ground.grit.follow(camera.global_position)
 	if integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
@@ -496,8 +498,9 @@ func _build_world() -> bool:
 	add_child(sun)
 	time_lapse.setup(self)
 	world_sun = sun
-	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
+	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args(), VisualQuality.suggested())
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	VisualQuality.smooth(feed, graphics_preset, false)
 	if integrated_awakening and not research_demo:
 		opening_sky = OpeningSky.new()
 		opening_sky.mount(world_environment)
@@ -1164,6 +1167,7 @@ func _refresh() -> void:
 	var feed_size := OpticalFeed.feed_size(lens, moving)
 	if feed.size != feed_size:
 		feed.size = feed_size
+		VisualQuality.smooth(feed, graphics_preset, feed_size.x >= 480)
 		# Coarse pictures keep their honest square pixels; a scanned one is smooth.
 		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if feed_size.x < 480 else CanvasItem.TEXTURE_FILTER_LINEAR
 	var full_size := OpticalFeed.feed_size(lens)
@@ -1255,27 +1259,33 @@ func _refresh() -> void:
 	if markers!=null:
 		markers.refresh()
 	if hud!=null:
-		var key_list: Array=[["Tab","onboard computer"]]
+		# What can be done here and now, first; the computer and camera last. Out on the
+		# basin the switches stay in Power (their keys still work): the row is for driving.
+		var key_list: Array=[]
+		var basin: bool=terminal.recovery!=null and terminal.recovery.off_spine()
 		if eye_online:
 			# Specimens and the arm view belong to the crash site, not the open basin.
-			if terminal.recovery==null or not terminal.recovery.off_spine():
+			if not basin:
 				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
-			key_list.append_array([["P","photo mode"],["X","optics off"],["T","time-lapse"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
 			if terminal.recovery!=null and terminal.recovery.rift_ready():
-				key_list.append(["Space","hop the rift"])
+				key_list.push_front(["Space","hop the rift"])
 			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
 			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
 				key_list.append(["F","furnace"])
+			key_list.append_array([["T","time-lapse"],["P","photo mode"]])
+			if not basin:
+				key_list.append(["X","optics off"])
 		else:
 			key_list.append(["O","optics on"])
-		if not power.is_empty():
+		if not power.is_empty() and (not basin or not eye_online):
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
-		if interface_cues!=null:
+		if interface_cues!=null and not basin:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+		key_list.append(["Tab","onboard computer"])
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]

@@ -3,6 +3,8 @@ extends RefCounted
 ## tracks. Native keeps the wreck's centre 1.1 m, half its width, back from
 ## x 47.1 and 49.3, so no lip drawn here ever comes nearer than that.
 ## Presentation only.
+const RockMaterial = preload("res://earned_eye/rock_material.gd")
+const Surfaces = preload("res://earned_eye/surfaces.gd")
 const GroundMaterial = preload("res://earned_eye/ground_material.gd")
 const NEAR_LIP := 47.1
 const FAR_LIP := 49.3
@@ -54,12 +56,19 @@ static func mesh(height: Callable) -> ArrayMesh:
 		var far_side: Array[Vector3] = []
 		for side: float in [-1.0, 1.0]:
 			var bite := 0.32*pow(absf(chip.get_noise_2d(z*0.7, side*40.0))*1.8, 1.5) + 0.07*absf(chip.get_noise_2d(z*4.0, side*70.0))
-			var lip := lerpf(middle, (NEAR_LIP if side < 0.0 else FAR_LIP) + bend_x(z) - side*minf(bite, 0.42), open)
+			# In places the edge has broken and hangs as a shelf below the ground.
+			var slump := smoothstep(0.10, 0.42, bend.get_noise_2d(z*2.6, side*90.0))
+			var rim := lerpf(middle, (NEAR_LIP if side < 0.0 else FAR_LIP) + bend_x(z), open)
+			var lip := lerpf(middle, (NEAR_LIP if side < 0.0 else FAR_LIP) + bend_x(z) - side*minf(bite + 0.52*slump, 0.86), open)
+			var sag := (0.10 + 0.55*slump*(0.7 + 0.6*chip.get_noise_2d(z*0.8, side*55.0)))*open
 			var edge_x := STRIP.position.x if side < 0.0 else STRIP.end.x
 			var edge_y := left_y if side < 0.0 else right_y
 			var pts: Array[Vector3] = [Vector3(edge_x, edge_y, z)]
 			for s: float in [0.2, 0.4, 0.6, 0.75, 0.88, 0.95]:
-				pts.append(Vector3(lerpf(edge_x, lip, s), edge_y - 0.05*s*s*s*s*open + 0.025*chip.get_noise_2d(z*4.0, s*30.0 + side)*sin(s*PI)*open, z))
+				pts.append(Vector3(lerpf(edge_x, rim, s), edge_y - 0.05*s*s*s*s*open + 0.025*chip.get_noise_2d(z*4.0, s*30.0 + side)*sin(s*PI)*open, z))
+			pts.append(Vector3(rim, edge_y - 0.06*open, z))
+			pts.append(Vector3(lerpf(rim, lip, 0.25), edge_y - (0.06*open + sag*0.75), z))
+			pts.append(Vector3(lerpf(rim, lip, 0.75), edge_y - (0.06*open + sag*(0.95 + 0.3*chip.get_noise_2d(z*3.0, side*21.0))), z))
 			var wander := 0.55*bend.get_noise_2d(z, side*3.0)
 			for d: float in LEVELS:
 				# Layers break back in steps; the crack narrows slowly on its way down.
@@ -67,7 +76,7 @@ static func mesh(height: Callable) -> ArrayMesh:
 				var into := 0.03*d + smoothstep(0.0, 1.2, d)*(0.30*ledge + wander*minf(d*0.35, 1.0)) + 0.09*chip.get_noise_3d(z*2.2, d*3.0, side*11.0)*smoothstep(0.0, 0.3, d)
 				var x: float = lip - side*maxf(into, -0.25)*open
 				x = minf(x, middle - 0.02) if side < 0.0 else maxf(x, middle + 0.02)
-				pts.append(Vector3(x, edge_y - 0.06*open - d*open, z))
+				pts.append(Vector3(x, edge_y - 0.06*open - sag - d*open, z))
 			if side < 0.0:
 				for p in pts:
 					row.append(p)
@@ -89,8 +98,10 @@ static func mesh(height: Callable) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
-	for v in verts:
-		st.set_color(Color(1, 0, 0))
+	for k in range(verts.size()):
+		var v := verts[k]
+		var drop: float = maxf(maxf(rows[k/width][0].y, rows[k/width][width - 1].y) - v.y, 0.0)
+		st.set_color(Color(1, smoothstep(0.08, 2.6, drop), 0))
 		st.add_vertex(v)
 	for i in index:
 		st.add_index(i)
@@ -106,4 +117,26 @@ static func build(height: Callable) -> MeshInstance3D:
 	node.name = "Rift"
 	node.mesh = _mesh
 	node.material_override = GroundMaterial.shared()
+	for block in chockstones(height):
+		node.add_child(block)
 	return node
+
+## Blocks that fell in and jammed: they show how deep the crack is.
+static func chockstones(height: Callable) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x5C
+	var rock := RockMaterial.make(Color(0.30, 0.265, 0.235), 0.55)
+	var z := ENDS.x + 12.0
+	while z < ENDS.y - 12.0:
+		z += rng.randf_range(2.6, 7.5)
+		var size := rng.randf_range(0.65, 1.15)
+		var stone := MeshInstance3D.new()
+		stone.name = "Chockstone"
+		stone.mesh = Surfaces.rock(rng.randi() % Surfaces.KINDS, 3)
+		stone.material_override = rock
+		stone.basis = (Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.7, 0.7))).scaled(Vector3(size, size*0.8, size))
+		var x := (NEAR_LIP + FAR_LIP)*0.5 + bend_x(z)
+		stone.position = Vector3(x + rng.randf_range(-0.35, 0.35), float(height.call(STRIP.position.x, z)) - rng.randf_range(1.0, 2.4) - size*0.4, z)
+		out.append(stone)
+	return out

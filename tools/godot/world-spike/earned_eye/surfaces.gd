@@ -48,7 +48,21 @@ static func land_height(x: float, z: float) -> float:
 	var fv := v - floorf(v)
 	var top := lerpf(data.decode_u16(i), data.decode_u16(i + 2), fu)
 	var bottom := lerpf(data.decode_u16(i + size*2), data.decode_u16(i + size*2 + 2), fu)
-	return l["low"] + lerpf(top, bottom, fv)/65535.0*l["span"]
+	return ledge(l["low"] + lerpf(top, bottom, fv)/65535.0*l["span"], x, z)
+
+## Hard beds weather out of the ranges as cliffs with a bench at their foot; soft
+## ones slump. Height in, height out; ground_material.gd does the same per pixel.
+static func ledge(h: float, x: float, z: float) -> float:
+	var k := smoothstep(9.0, 24.0, h)
+	if k <= 0.0:
+		return h
+	# Broken and uneven, or the beds draw zigzags across every gully.
+	var dip := 3.0*sin(x*0.043 + 1.7*sin(z*0.031)) + 2.2*sin(z*0.057 + x*0.019) + 1.5*sin(x*0.17 + 2.1*sin(z*0.13)) + 1.1*sin(z*0.23 + 1.9*sin(x*0.19))
+	var out := h
+	for bed: Vector2 in [Vector2(17.0, 0.50), Vector2(6.5, 0.16)]:
+		var f := fposmod((h + dip)/bed.x, 1.0)
+		out += (smoothstep(0.5, 1.0, f) - f)*bed.y*bed.x*k
+	return out
 
 const KINDS := 8
 ## A fractured rock whose furthest point is at 1 m. detail 0-3: 128 to 8,192

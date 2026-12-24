@@ -75,6 +75,15 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var stacked := {1:0, -1:0}
 	var rows: Array[Rect2] = []
+	# Brackets come first: no label may cover the thing another one points at.
+	var middle := feed_rect().get_center()
+	var looked_at: Dictionary = {}
+	for mark in marks:
+		if mark["side"] == 0:
+			var h := Vector2.ONE*(float(mark["half"]) + 3.0)
+			rows.append(Rect2(mark["at"] - h, h*2.0))
+			if mark["name"] != "FURNACE" and (looked_at.is_empty() or absf(mark["at"].x - middle.x) < absf(looked_at["at"].x - middle.x)):
+				looked_at = mark
 	for mark in marks:
 		var at: Vector2 = mark["at"]
 		var text := "%s  %.0f m" % [mark["name"], mark["metres"]]
@@ -89,7 +98,8 @@ func _draw() -> void:
 					_line(corner, corner - Vector2(sx*arm, 0))
 					_line(corner, corner - Vector2(0, sy*arm))
 			# The label stays in the picture and never lies over another one.
-			var tag: String = mark["tag"]
+			# Only the rock being looked at spells out its reading.
+			var tag: String = mark["tag"] if mark["name"] == "FURNACE" or mark == looked_at else ""
 			var broad := maxf(wide, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x)
 			var line := 18.0
 			var tall := line*(1.0 if tag.is_empty() else 2.0)
