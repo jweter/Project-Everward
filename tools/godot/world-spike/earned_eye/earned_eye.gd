@@ -28,6 +28,7 @@ var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
+var time_lapse := TimeLapse.new()
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -60,6 +61,7 @@ var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
+const TimeLapse = preload("res://earned_eye/time_lapse.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
 var running := true
@@ -450,6 +452,7 @@ func _build_world() -> bool:
 		sun.shadow_enabled=true
 		sun.directional_shadow_max_distance=70.0
 	add_child(sun)
+	time_lapse.setup(self)
 	world_sun = sun
 	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
@@ -556,7 +559,8 @@ func _process(delta: float) -> void:
 func step(delta: float) -> void:
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
-		if not sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0))):
+		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0)))
+		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
@@ -1022,6 +1026,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		released_drive.append(event.keycode)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if time_lapse.active:
+			time_lapse.stop("Back to normal time.")
+			_refresh()
+			return
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
 			if event.keycode == KEY_N:
@@ -1038,6 +1046,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if event.keycode == KEY_B:
 				route.start_survey()
 				set_work_view(false)
+				_refresh()
+				return
+			if event.keycode == KEY_T:
+				route.survey_result=""
+				if time_lapse.start():
+					set_work_view(false)
 				_refresh()
 				return
 			if event.keycode == KEY_F:
@@ -1088,7 +1102,7 @@ func _refresh() -> void:
 		energy = sim.get_stored_energy_j()
 		allocation = sim.get_power_allocations()
 		integrity = sim.get_integrity()
-	eye_online = ready_for_boot and eligible(energy, allocation, integrity)
+	eye_online = ready_for_boot and (eligible(energy, allocation, integrity) or time_lapse.active)
 	image.visible = eye_online
 	sync_specimens()
 	if crash_site!=null:
@@ -1119,11 +1133,16 @@ func _refresh() -> void:
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		if world_sun != null:
 			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
+			if integrated_awakening and not research_demo:
+				world_sun.rotation = VisualQuality.sun_rotation(float(sim.get_tick())/1_000_000.0)
+				world_sun.light_color = VisualQuality.sun_colour(light_fraction)
 		if ground_bounce != null:
 			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
+			ground_bounce.rotation.y = world_sun.rotation.y+PI
 		if night_sky_light != null:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
 		if image != null and image.material is ShaderMaterial:
+			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction) if integrated_awakening and not research_demo else 1.0)
 			image.material.set_shader_parameter("night", 1.0-smoothstep(0.0,0.12,light_fraction) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
@@ -1172,6 +1191,8 @@ func _refresh() -> void:
 				action_feedback="Reading %s through the filters: %.0f%% done. Hold still." % [CrashSite.rock_name(recovery.light_rock["id"]),100.0*recovery.light_progress()]
 			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
 				action_feedback=recovery.survey_result
+	if time_lapse.active:
+		action_feedback = time_lapse.text()
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
@@ -1190,12 +1211,12 @@ func _refresh() -> void:
 			# Specimens and the arm view belong to the crash site, not the open basin.
 			if terminal.recovery==null or not terminal.recovery.off_spine():
 				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
-			key_list.append_array([["P","photo mode"],["X","optics off"]])
+			key_list.append_array([["P","photo mode"],["X","optics off"],["T","time-lapse"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
-			var kiln: Dictionary=terminal.recovery.furnace_info()
+			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
 			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
 				key_list.append(["F","furnace"])
 		else:

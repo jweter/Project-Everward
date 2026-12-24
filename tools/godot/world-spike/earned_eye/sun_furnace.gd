@@ -33,6 +33,7 @@ var ember: StandardMaterial3D
 var frost: Node3D
 var vapour: GPUParticles3D
 var aimed := Vector3.ZERO
+var seen_sun := Vector3.ZERO
 var heat := 0.0
 
 func _ready() -> void:
@@ -283,8 +284,9 @@ func sync(info: Dictionary, job: Dictionary, toward_sun: Vector3, sun: float) ->
 	var share := 1.0 if not building else clampf(1.0 - float(job["remaining_s"])/maxf(float(info["build_seconds"]), 0.001), 0.0, 1.0)
 	for i in range(parts.size()):
 		parts[i].visible = share >= float(i + 1)/(parts.size() + 1)
-	if hub != aimed:
+	if hub != aimed or toward_sun.distance_squared_to(seen_sun) > 0.0001:
 		aimed = hub
+		seen_sun = toward_sun
 		get_node("Stand").position = Vector3(hub.x, 0.0, hub.z)
 		var focus := Vector3(0, 0.17, 0)
 		# A mirror faces halfway between the sun and what it lights.
@@ -301,7 +303,7 @@ func sync(info: Dictionary, job: Dictionary, toward_sun: Vector3, sun: float) ->
 	for i in range(spent.get_child_count()):
 		spent.get_child(i).visible = i < heap
 	beam.visible = heat > 0.02
-	(beam.material_override as ShaderMaterial).set_shader_parameter("strength", heat*0.075)
+	(beam.material_override as ShaderMaterial).set_shader_parameter("strength", heat*0.042)
 	glow.light_energy = heat*(1.3 if not load.is_empty() else 0.7)
 	ember.emission_energy_multiplier = heat*2.2
 	vapour.emitting = baking and heat > 0.1

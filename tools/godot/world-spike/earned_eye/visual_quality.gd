@@ -18,6 +18,7 @@ const HAZE := Color(0.56, 0.535, 0.505)  # matches the lit background, so distan
 
 ## Low warm sunlight against cool sky fill: long shadows and readable relief.
 const SUN_COLOR := Color(1.0, 0.87, 0.73)
+const SUN_LOW := Color(1.0, 0.60, 0.34)
 const SUN_ENERGY := 3.1
 const AMBIENT_COLOR := Color(0.60, 0.68, 0.80)
 
@@ -49,6 +50,33 @@ static func star_light() -> DirectionalLight3D:
 	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	light.rotation_degrees = Vector3(-58.0, 115.0, 0.0)
 	return light
+
+## The sun crosses the sky once per light cycle: highest at noon, where the opening was
+## composed, and on the horizon exactly when the native light runs out. It goes back
+## round below the horizon at night. Direction only; how bright it is stays native.
+const CYCLE_S := 600.0
+const NOON_ELEVATION := 27.0
+const NOON_AZIMUTH := -42.0
+const DAY_SWEEP := 78.0     # degrees from noon to sunset
+
+static func sun_rotation(seconds: float) -> Vector3:
+	var p := fposmod(seconds+CYCLE_S*0.5, CYCLE_S)-CYCLE_S*0.5
+	var quarter := CYCLE_S*0.25
+	var across := p/quarter if absf(p) <= quarter else signf(p)*(2.0-absf(p)/quarter)
+	var up := asin(sin(deg_to_rad(NOON_ELEVATION))*cos(PI*0.5*p/quarter))
+	return Vector3(-up, deg_to_rad(NOON_AZIMUTH+DAY_SWEEP*across), 0.0)
+
+## Low sun shines through more dust.
+static func sun_colour(light_fraction: float) -> Color:
+	return SUN_LOW.lerp(SUN_COLOR, smoothstep(0.0, 0.55, light_fraction))
+
+## How much longer the eye holds an exposure than at noon. Light falls off twice as the
+## sun sinks: less of it, and at a flatter angle.
+static func exposure(light_fraction: float) -> float:
+	return pow(scene_light(1.0)/scene_light(light_fraction), 0.36)*(1.0+0.8*(1.0-smoothstep(0.0, 0.10, light_fraction)))
+
+static func scene_light(f: float) -> float:
+	return 0.35*ambient(f)+1.4*f*sin(PI*0.5*f)+0.6*starlight(f)
 
 static func starlight(light_fraction: float) -> float:
 	return 0.11*(1.0 - smoothstep(0.0, 0.25, light_fraction))
