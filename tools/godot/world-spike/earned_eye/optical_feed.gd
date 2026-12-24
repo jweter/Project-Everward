@@ -10,10 +10,12 @@ const BASELINE := Vector2i(160, 90)
 
 ## Render size for the feed: the measured horizontal resolution at 16:9.
 ## Anything missing, non-finite or below the old optic falls back to 160 x 90.
-static func feed_size(lens: Dictionary) -> Vector2i:
+## The scan mirror (docs/SCAN_MIRROR_MK1.md) raises it; a moving probe has time
+## for only half the mirror's steps.
+static func feed_size(lens: Dictionary, moving: bool = false) -> Vector2i:
 	if not bool(lens.get("installed", false)):
 		return BASELINE
-	var px: Variant = lens.get("resolution_px")
+	var px: Variant = lens.get("moving_px" if moving else "feed_px", lens.get("resolution_px"))
 	if not (px is float or px is int) or not is_finite(float(px)) or float(px) < BASELINE.x:
 		return BASELINE
 	var w := int(round(float(px)))
@@ -25,7 +27,9 @@ const MAX_SELECTIVITY := 0.60
 ## Shader settings from native filter data. mask has 1.0 for each installed
 ## band (red, green, blue); saturation follows the mean measured selectivity.
 ## No filters, unknown data or a moving probe give the monochrome feed.
-static func colour_mode(filters: Dictionary, moving: bool) -> Dictionary:
+## With all three filters, the scan mirror takes the three exposures inside one
+## sweep, so colour holds while moving.
+static func colour_mode(filters: Dictionary, moving: bool, mirror: int = 0) -> Dictionary:
 	var mask := Vector3.ZERO
 	var count := 0
 	var total := 0.0
@@ -40,7 +44,8 @@ static func colour_mode(filters: Dictionary, moving: bool) -> Dictionary:
 			total += clampf(float(s), 0.0, MAX_SELECTIVITY)
 	var saturation := 0.0 if count == 0 else 0.45 + 0.55 * (total / count) / MAX_SELECTIVITY
 	var mode := "mono" if count == 0 else ("two-tone" if count == 1 else ("estimated" if count == 2 else "true"))
-	return {"mask":mask,"bands":count,"saturation":saturation,"mode":mode,"active":count > 0 and not moving,"moving":moving and count > 0}
+	var steady := not moving or (mirror > 0 and count == 3)
+	return {"mask":mask,"bands":count,"saturation":saturation,"mode":mode,"active":count > 0 and steady,"moving":count > 0 and not steady}
 
 static func colour_suffix(colour: Dictionary) -> String:
 	match String(colour.get("mode", "mono")):
@@ -54,9 +59,9 @@ static func colour_suffix(colour: Dictionary) -> String:
 		return "FILTERS %s // MONOCHROME WHILE MOVING" % letters
 	return "FILTERS %s // %s" % [letters, {"two-tone":"TWO-TONE","estimated":"COLOUR (GREEN ESTIMATED)","true":"COLOUR"}[colour["mode"]]]
 
-static func phase_label(lens: Dictionary, colour: Dictionary = {}) -> String:
-	var size := feed_size(lens)
-	var optic := "LENS MK I" if size != BASELINE else "FIRST EYE"
+static func phase_label(lens: Dictionary, colour: Dictionary = {}, moving: bool = false) -> String:
+	var size := feed_size(lens, moving)
+	var optic: String = "FIRST EYE" if size == BASELINE else ["LENS MK I", "SCAN MIRROR", "FINE SCAN"][clampi(int(lens.get("mirror", 0)), 0, 2)]
 	return "%s // %d x %d %s" % [optic, size.x, size.y, colour_suffix(colour) if not colour.is_empty() else "MONOCHROME"]
 
 ## One-time notice when the installed filter count changes; empty otherwise.
@@ -92,7 +97,11 @@ void fragment() {
 }"""
 
 ## One-time notice when the feed changes size; empty when nothing changed.
-static func upgrade_notice(before: Vector2i, after: Vector2i) -> String:
+static func upgrade_notice(before: Vector2i, after: Vector2i, mirror: int = 0) -> String:
 	if before == after or after == BASELINE:
 		return ""
+	if mirror == 1:
+		return "Scan mirror mounted. The eye now builds each picture from a grid of steps: %d x %d (was %d x %d), half that while driving. It can survey much farther." % [after.x, after.y, before.x, before.y]
+	if mirror == 2:
+		return "Fine crystal stage mounted. The eye now resolves %d x %d (was %d x %d), the most this sensor can give." % [after.x, after.y, before.x, before.y]
 	return "Lens Mk I fitted. Optical feed now %d x %d (was %d x %d): finer detail, still monochrome." % [after.x, after.y, before.x, before.y]

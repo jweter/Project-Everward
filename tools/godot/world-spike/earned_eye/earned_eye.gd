@@ -38,6 +38,8 @@ var specimen_markers: Dictionary = {}
 var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
+const RockMarkers=preload("res://earned_eye/rock_markers.gd")
+var markers: Control
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 var crash_ground: Node3D
@@ -163,6 +165,10 @@ func sync_hull() -> void:
 	camera.global_position=turn*initial_optical_position+offset
 	if integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
+		# A survey turns the eye once round to the right, easing in and out.
+		var sweep: float=terminal.recovery.survey_progress() if terminal!=null and terminal.recovery!=null else -1.0
+		if sweep>=0.0:
+			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else 0.55)))
 
 const DRIVE_KEYS := {KEY_W:"forward",KEY_UP:"forward",KEY_S:"back",KEY_DOWN:"back",KEY_A:"left",KEY_LEFT:"left",KEY_D:"right",KEY_RIGHT:"right"}
@@ -296,6 +302,10 @@ func _build_interface() -> void:
 	layer.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	image.hide()
+	if integrated_awakening and not research_demo:
+		markers = RockMarkers.new()
+		layer.add_child(markers)
+		markers.mount(self)
 	var panel := PanelContainer.new()
 	status_panel=panel
 	var style := StyleBoxFlat.new()
@@ -330,13 +340,17 @@ func _build_interface() -> void:
 ## Colour Filter Wheel Mk I: shader settings from the native filters; colour
 ## only while the probe is stationary (one exposure per filter).
 var colour_bands_seen := -1
-func feed_colour(lens: Dictionary) -> Dictionary:
+var feed_full_size := OpticalFeed.BASELINE
+func probe_moving() -> bool:
+	if sim == null or not ready_for_boot:
+		return false
+	var v: PackedFloat64Array = sim.get_velocity()
+	var spin: bool = survival_energy().get("ground_trial_active", false)
+	return spin or (v.size() >= 3 and Vector3(v[0], v[1], v[2]).length() > 1e-6)
+
+func feed_colour(lens: Dictionary, moving: bool) -> Dictionary:
 	var filters: Dictionary = sim.get_colour_filters() if sim != null and ready_for_boot and sim.has_method("get_colour_filters") and bool(lens.get("installed", false)) else {}
-	var moving := false
-	if sim != null and ready_for_boot and not filters.is_empty():
-		var v: PackedFloat64Array = sim.get_velocity()
-		moving = v.size() >= 3 and Vector3(v[0], v[1], v[2]).length() > 1e-6
-	var colour := OpticalFeed.colour_mode(filters, moving)
+	var colour := OpticalFeed.colour_mode(filters, moving, int(lens.get("mirror", 0)))
 	var mat := image.material as ShaderMaterial
 	if mat != null:
 		mat.set_shader_parameter("band_mask", colour["mask"] if colour["active"] else Vector3.ZERO)
@@ -509,6 +523,7 @@ func step(delta: float) -> void:
 	if integrated_awakening and not research_demo and terminal.recovery != null:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
+		terminal.recovery.advance_survey()
 		if terminal.recovery.state!=previous_state:
 			_refresh()
 
@@ -752,9 +767,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]):
+		if not (key in CrashSite.rock_ids()):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]:
+	for portion_rock in CrashSite.rock_ids():
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -796,9 +811,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
-	# Flight slice 5E: outcrops D and E and the aft ridge are optional (older saves),
-	# but when present they are exactly the authored spheres; D and E are never cut.
-	for extra in [CrashSite.DEST,CrashSite.FLOOR,CrashSite.RIDGE]:
+	# Flight slice 5E: outcrops D and E, the aft ridge and the surveyed crags are
+	# optional, but when present they are exactly the authored spheres, never cut.
+	for extra in [CrashSite.DEST,CrashSite.RIDGE]+CrashSite.floor_rocks():
 		if not bodies.has(extra["id"]):
 			if extra!=CrashSite.RIDGE and not probe.get_outcrop(extra["id"]).is_empty():
 				return false
@@ -968,8 +983,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(true)
 				return
 			if drive_key(event.keycode):
+				route.survey_result=""
 				return
 			drive_notice=""
+			if event.keycode == KEY_B:
+				route.start_survey()
+				set_work_view(false)
+				_refresh()
+				return
+			route.survey_result=""
 		if event.keycode == KEY_O:
 			route_optical_power(true)
 		elif event.keycode == KEY_X:
@@ -1014,10 +1036,16 @@ func _refresh() -> void:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
-	var feed_size := OpticalFeed.feed_size(lens)
+	var moving := probe_moving()
+	var feed_size := OpticalFeed.feed_size(lens, moving)
 	if feed.size != feed_size:
-		var notice := OpticalFeed.upgrade_notice(feed.size, feed_size)
 		feed.size = feed_size
+		# Coarse pictures keep their honest square pixels; a scanned one is smooth.
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if feed_size.x < 480 else CanvasItem.TEXTURE_FILTER_LINEAR
+	var full_size := OpticalFeed.feed_size(lens)
+	if full_size != feed_full_size:
+		var notice := OpticalFeed.upgrade_notice(feed_full_size, full_size, int(lens.get("mirror", 0)))
+		feed_full_size = full_size
 		if not notice.is_empty() and eye_online:
 			last_command = notice
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
@@ -1042,16 +1070,17 @@ func _refresh() -> void:
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
-	var colour := feed_colour(lens)
-	var phase := OpticalFeed.phase_label(lens, colour) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	var colour := feed_colour(lens, moving)
+	var phase := OpticalFeed.phase_label(lens, colour, moving) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 		if float(power.get("drive_force_n",0.0))>0.0:
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
 			if power.get("off_spine",false):
 				phase += " // "+ramp_hint()
-				if terminal.recovery!=null and not sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty():
-					phase += " // OUTCROP E "+terminal.recovery.floor_hint()
+				if terminal.recovery!=null and terminal.recovery.on_floor():
+					var rock: Dictionary=terminal.recovery.floor_rock()
+					phase += " // "+CrashSite.rock_name(rock["id"]).to_upper()+" "+terminal.recovery.rock_hint(rock)
 	var action_feedback:=last_command
 	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
 		var recovery=terminal.recovery
@@ -1071,6 +1100,11 @@ func _refresh() -> void:
 				# Native reason for a pulse cut short, otherwise the order itself.
 				var result: String=power.get("ground_result","")
 				action_feedback=result if not power.get("ground_trial_active",false) and not result.is_empty() else drive_notice
+			var turned: float=recovery.survey_progress()
+			if turned>=0.0:
+				action_feedback="Surveying the basin: %.0f%% of the circle done." % (100.0*turned)
+			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
+				action_feedback=recovery.survey_result
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
@@ -1081,12 +1115,14 @@ func _refresh() -> void:
 		elif not power.is_empty() and power.hibernate and power.reserve_j >= power.capacity_j * route.recharge_target_fraction:
 			action_feedback = "Reserve target reached. Open Power to restart the CPU."
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
+	if markers!=null:
+		markers.refresh()
 	if hud!=null:
 		var key_list: Array=[["Tab","onboard computer"]]
 		if eye_online:
 			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
-				key_list.append_array([["W S","drive"],["A D","turn"]])
+				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 		else:
 			key_list.append(["O","optics on"])
 		if not power.is_empty():

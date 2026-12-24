@@ -62,7 +62,7 @@ func sources() -> Array:
 	var station: Dictionary=host.sim.get_station(CrashSite.STATION["id"]) if host.sim.has_method("get_station") else {}
 	# Mine slice 6: portions of every known outcrop.
 	var rocks: Dictionary=station.get("rock_portions",{})
-	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]:
+	for rock in CrashSite.rock_ids():
 		for n in range(1,int(rocks.get(rock,0))+1):
 			var suffix: String="%02d"%n
 			all.append({"id":rock+":portion-"+suffix,"lot":rock+"-portion-"+suffix,
@@ -143,13 +143,15 @@ var scout_send_button: Button
 var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
 var fab_bit_button: Button
 var fab_lead_button: Button
 var fab_tray_button: Button
+## The eye's own upgrades (docs/SCAN_MIRROR_MK1.md): recipe -> button.
+var fab_eye_buttons: Dictionary={}
 var fab_status: Label
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
@@ -251,6 +253,13 @@ func mount(eye: Node) -> void:
 	bit_button.pressed.connect(start_drill_bit)
 	bit_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bit_button)
+	commands=section("Basin survey")
+	survey_button=Button.new()
+	survey_button.pressed.connect(start_survey)
+	survey_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(survey_button)
+	survey_status=Label.new()
+	note("Basin survey",survey_status)
 	commands=section("Storage cache")
 	cache_build_button=Button.new()
 	cache_build_button.text="Build storage cache"
@@ -403,6 +412,13 @@ func mount(eye: Node) -> void:
 	fab_tray_button.pressed.connect(start_fab_job.bind("fabricate","wide-tray"))
 	fab_tray_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(fab_tray_button)
+	for recipe in ["scan-mirror","fine-scan"]:
+		var b:=Button.new()
+		b.text="Fabricate: "+FAB_RECIPES[recipe]
+		b.pressed.connect(start_fab_job.bind("fabricate",recipe))
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		commands.add_child(b)
+		fab_eye_buttons[recipe]=b
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -1061,32 +1077,47 @@ func at_destination() -> bool:
 	return squared_up() and absf(pos[0]-float(CrashSite.DEST["hop_x"]))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005
 
 func work_outcrop() -> Dictionary:
-	return CrashSite.FLOOR if on_floor() else CrashSite.DEST if at_destination() else CrashSite.OUTCROP
+	return floor_rock() if on_floor() else CrashSite.DEST if at_destination() else CrashSite.OUTCROP
 
-## Down on the basin floor the port arm works outcrop E from wherever the wreck
-## stands beside it, so reach is the native pose search, not an authored spot.
-const NO_CUT_ON_FLOOR := "No cut route at outcrop E: drill it for bulk rock instead."
+## Down on the basin floor the port arm works whichever rock the wreck stands
+## beside, so reach is the native pose search, not an authored spot.
+const NO_CUT_ON_FLOOR := "No cut route out here: drill this rock for bulk instead."
 var floor_key: Array=[]
 var floor_reached:=false
 func on_floor() -> bool:
-	return off_spine() and ready_native() and not host.sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty()
+	return off_spine() and ready_native() and not known_floor_rocks().is_empty()
+
+func known_floor_rocks() -> Array:
+	return CrashSite.floor_rocks().filter(func(r): return not host.sim.get_outcrop(r["id"]).is_empty())
+
+func rock_offset(rock: Dictionary) -> Vector2:
+	var pos: PackedFloat64Array=host.sim.get_position()
+	return Vector2(float(rock["native"][0])-pos[0],float(rock["native"][1])-pos[1])
+
+## The nearest known rock on the basin floor (they stand many metres apart).
+func floor_rock() -> Dictionary:
+	var best: Dictionary=CrashSite.FLOOR
+	var gap:=INF
+	for rock in known_floor_rocks():
+		var d:=rock_offset(rock).length()
+		if d<gap:
+			gap=d
+			best=rock
+	return best
 
 func floor_in_reach() -> bool:
-	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false)]
+	var rock:=floor_rock()
+	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),rock["id"]]
 	if key!=floor_key:
 		floor_key=key
-		floor_reached=not host.sim.get_tool_work_pose(0,CrashSite.FLOOR["id"]).is_empty()
+		# The search is only worth its cost beside the rock.
+		floor_reached=rock_offset(rock).length()<8.0 and not host.sim.get_tool_work_pose(0,rock["id"]).is_empty()
 	return floor_reached
 
-func floor_offset() -> Vector2:
-	var pos: PackedFloat64Array=host.sim.get_position()
-	var e: Array=CrashSite.FLOOR["native"]
-	return Vector2(float(e[0])-pos[0],float(e[1])-pos[1])
-
-func floor_hint() -> String:
-	if not host.survival_energy().get("ground_trial_active",false) and floor_in_reach():
+func rock_hint(rock: Dictionary) -> String:
+	if rock["id"]==floor_rock()["id"] and not host.survival_energy().get("ground_trial_active",false) and floor_in_reach():
 		return "IN ARM REACH"
-	return host.direction_text(floor_offset())
+	return host.direction_text(rock_offset(rock))
 
 func floor_blocker() -> String:
 	if not on_floor():
@@ -1096,8 +1127,78 @@ func floor_blocker() -> String:
 	if host.survival_energy().get("ground_trial_active",false):
 		return "Stop the probe first."
 	if not floor_in_reach():
-		return "Outcrop E is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % host.direction_text(floor_offset()).to_lower()
+		var rock:=floor_rock()
+		return "%s is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % [CrashSite.rock_name(rock["id"]).capitalize(),host.direction_text(rock_offset(rock)).to_lower()]
 	return ""
+
+# ------------------------------------------------------------------ basin survey (docs/BASIN_SURVEY.md)
+var survey_button: Button
+var survey_status: Label
+var surveying:=false
+## What the last survey found, shown in the optical view until the next order.
+var survey_result:=""
+
+func survey_info() -> Dictionary:
+	return host.sim.get_basin_survey() if ready_native() and host.sim.has_method("get_basin_survey") else {}
+
+func survey_blocker() -> String:
+	if not optical_online():
+		return "Restore the optical feed first."
+	if state not in ["idle","complete"]:
+		return "Finish the current arm route first."
+	return String(survey_info().get("blocker","No survey instrument."))
+
+func start_survey() -> bool:
+	var refusal:=survey_blocker()
+	survey_result=""
+	if not refusal.is_empty() or not host.sim.start_basin_survey():
+		message="Survey refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
+		survey_result=message
+		refresh()
+		return false
+	surveying=true
+	var info:=survey_info()
+	message="Surveying the basin: the eye turns a full circle in %.0f simulated seconds. This eye can tell rock from ground out to %.0f m." % [float(info["seconds"]),float(info["range_m"])]
+	refresh()
+	return true
+
+## 0 to 1 while the eye turns, else -1.
+func survey_progress() -> float:
+	if not ready_native():
+		return -1.0
+	var job: Dictionary=host.sim.get_outcrop_job()
+	if String(job.get("kind",""))!="survey":
+		return -1.0
+	surveying=true
+	return clampf(1.0-float(job["remaining_s"])/maxf(float(survey_info().get("seconds",24.0)),0.001),0.0,1.0)
+
+func advance_survey() -> void:
+	if surveying and survey_progress()<0.0:
+		surveying=false
+		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
+		survey_result=message
+		refresh()
+
+func refresh_survey() -> void:
+	if survey_button==null:
+		return
+	var info:=survey_info()
+	survey_button.visible=not info.is_empty() and optical_online()
+	if not survey_button.visible:
+		survey_status.text=""
+		return
+	var refusal:=survey_blocker()
+	survey_button.text="Survey the basin (%.0f J, %.0f s)" % [float(info["energy_j"]),float(info["seconds"])]
+	survey_button.disabled=not refusal.is_empty()
+	survey_button.tooltip_text=refusal if not refusal.is_empty() else "Turns the eye through a full circle and picks out rock worth driving to."
+	var text:="BASIN SURVEY: this eye can tell rock from ground out to %.0f m. A sharper eye sees farther." % float(info["range_m"])
+	var progress:=survey_progress()
+	if progress>=0.0:
+		text+="\nTurning the eye: %.0f%% of the circle done." % (100.0*progress)
+	for site in info["found"]:
+		var rock:={"native":Array(site["position"])}
+		text+="\n%s: %s from here. It looks %s." % [CrashSite.rock_name(site["id"]).capitalize(),host.direction_text(rock_offset(rock)).to_lower(),site["appearance"]]
+	survey_status.text=text
 
 ## Why a cut cannot be requested from here. The native blocker still decides
 ## at the face; this only covers what is knowable before the arm moves.
@@ -1688,17 +1789,7 @@ func refresh_bot() -> void:
 
 # ------------------------------------------------------------------ mine slice 6: survey bot
 static func rock_label(rock: String) -> String:
-	if rock==CrashSite.OUTCROP["id"]:
-		return "outcrop A rock"
-	if rock==CrashSite.SCOUT["site"]["id"]:
-		return "outcrop B rock"
-	if rock==CrashSite.SCOUT["next_site"]["id"]:
-		return "outcrop C rock"
-	if rock==CrashSite.DEST["id"]:
-		return "outcrop D rock"
-	if rock==CrashSite.FLOOR["id"]:
-		return "outcrop E rock"
-	return rock+" rock"
+	return CrashSite.rock_name(rock)+" rock"
 
 func portion_rocks() -> Array:
 	var out: Array=[]
@@ -1786,12 +1877,15 @@ func fab_info() -> Dictionary:
 func fab_rock(recipe: String) -> String:
 	var info:=fab_info()
 	var station:=station_info()
-	var needs_insulator:=String(info.get("recipes",{}).get(recipe,{}).get("proof",""))=="insulator"
+	var proof:=String(info.get("recipes",{}).get(recipe,{}).get("proof",""))
+	var needs_insulator:=proof in ["insulator","crystal"]
 	var best:=""
 	var best_kg:=-1.0
 	for rock in info.get("rock_proven_hard",{}):
 		var kg: float=float(station.get("rock_cache_kg",{}).get(rock,0.0))
 		if needs_insulator and not bool(info.get("rock_proven_insulator",{}).get(rock,false)):
+			continue
+		if proof=="crystal" and not bool(info.get("rock_proven_clear",{}).get(rock,false)):
 			continue
 		if bool(info["rock_proven_hard"][rock]) and kg>best_kg:
 			best=rock
@@ -1826,8 +1920,17 @@ func fab_request_blocker(job: String, recipe: String) -> String:
 			return "The charging lead is already insulated."
 		if bot_info().is_empty() and scout_info().is_empty():
 			return "Build a worker bot first."
+	if recipe in fab_eye_buttons:
+		if bool(info.get(recipe.replace("-","_"),false)):
+			return "Already mounted on the eye."
+		if not bool(host.sim.get_optical_lens().get("installed",false)):
+			return "Install Lens Mk I first: the mirror steps its image."
+		if recipe=="fine-scan" and not bool(info.get("scan_mirror",false)):
+			return "Mount the scan mirror first."
 	var rock:=fab_rock(recipe)
 	if rock.is_empty():
+		if String(r.get("proof",""))=="crystal":
+			return "Needs a crystal proven hard, insulating and clear: survey the basin for glassy rock, then crush a banked lot at 750 N, measure its resistance and pass light through a cast blank of it in Research (at least 75%)."
 		if String(r.get("proof",""))=="insulator":
 			return "Needs rock that is hard and insulating: crush a banked lot at 750 N without a fracture, then measure its resistance in Research (at least 10 kohm)."
 		return "Prove a rock hard first: bank a test portion and crush it at 750 N in Research without a fracture."
@@ -1894,7 +1997,9 @@ func refresh_fab() -> void:
 	fab_bit_button.visible=shown and built
 	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
 	fab_tray_button.visible=shown and built and not bool(info.get("wide_tray",false))
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"]]:
+	for recipe in fab_eye_buttons:
+		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
+	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r]):
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
@@ -1927,21 +2032,24 @@ Insulated charging lead (%.1f kg rock, %.0f J, %.0f s): bots charge at %.0f W in
 		var tray: Dictionary=recipes.get("wide-tray",{})
 		line+="
 Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.1f kg (three drill passes) per trip instead of 1.0 kg. %s" % [float(tray.get("rock_kg",0.0)),float(tray.get("energy_j",0.0)),float(tray.get("seconds",0.0)),float(info.get("wide_tray_kg",1.5)),"Done." if bool(info.get("wide_tray",false)) else "Not yet."]
+		var eye_info: Dictionary=host.sim.get_optical_lens()
+		var mirror: Dictionary=recipes.get("scan-mirror",{})
+		line+="\nScan mirror (%.1f kg hard rock, %.0f J, %.0f s): steps the eye's image across its sensor for three times the detail. %s" % [float(mirror.get("rock_kg",0.0)),float(mirror.get("energy_j",0.0)),float(mirror.get("seconds",0.0)),"Mounted." if bool(info.get("scan_mirror",false)) else "Not yet."]
+		if bool(info.get("scan_mirror",false)):
+			var fine: Dictionary=recipes.get("fine-scan",{})
+			line+="\nFine crystal stage (%.1f kg clear crystal, %.0f J, %.0f s): smaller, steadier mirror steps, up to 1920 px across. %s" % [float(fine.get("rock_kg",0.0)),float(fine.get("energy_j",0.0)),float(fine.get("seconds",0.0)),"Mounted; the eye resolves %.0f px."%float(eye_info.get("feed_px",0.0)) if bool(info.get("fine_scan",false)) else "Not yet."]
 		fab_status.text=line
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in FAB_JOBS:
 		fab_status.text+="
 %s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="fabricator" else "Fabricating",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
-## Outcrops whose drilled rock the fixture might bake, in site order.
-const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e"]
-
 ## The first outcrop the native gate would bake now, else the one with most
 ## rock in storage (for its reason), else outcrop A.
 func bake_target() -> Dictionary:
 	var best: Dictionary={}
-	# Rock drilled where the wreck stands goes first: down here that is outcrop E.
-	var order: Array=BAKE_OUTCROPS.duplicate()
+	# Rock drilled where the wreck stands goes first: out here that is the nearest crag.
+	var order: Array=CrashSite.rock_ids()
 	var here: String=work_outcrop()["id"]
 	order.erase(here)
 	order.push_front(here)
@@ -2145,6 +2253,7 @@ func refresh_strip() -> void:
 func refresh_outcrop() -> void:
 	refresh_cache()
 	refresh_bake()
+	refresh_survey()
 	refresh_strip()
 	refresh_station()
 	refresh_fab()
@@ -2175,7 +2284,7 @@ func refresh_outcrop() -> void:
 	if info.is_empty() or not optical_online():
 		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
 		return
-	var text:=("OUTCROP E (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
+	var text:=(CrashSite.rock_name(floor_rock()["id"]).to_upper()+" (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
 	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
 	if String(job.get("kind",""))=="bit":

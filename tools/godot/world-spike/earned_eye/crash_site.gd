@@ -34,6 +34,13 @@ const DEST := {
 const FLOOR := {
 	"id":"crash-outcrop-e","native":[8.0,11.0,-3.80],"radius":0.35,"remaining_kg":40.0,
 }
+## Crags beyond the crash site, unknown until a basin survey resolves them
+## (docs/BASIN_SURVEY.md). Native registers them only then; these copies draw
+## the rock and check saves.
+const CRAGS := [
+	{"id":"crash-crag-g","native":[-9.0,20.5,-3.75],"radius":0.45,"remaining_kg":40.0},
+	{"id":"crash-crag-f","native":[20.0,40.0,-3.70],"radius":0.50,"remaining_kg":40.0},
+]
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;
 ## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
@@ -122,6 +129,21 @@ var shelves: Dictionary={}
 ## The natural arch every shelf grows out of.
 var arch: MeshInstance3D
 var floor_surface_y: float=-3.75
+
+## Rock on the basin floor the wreck drives to: worked from wherever it parks.
+static func floor_rocks() -> Array:
+	return [FLOOR]+CRAGS
+
+## Every rock the drill can work, in the order the game meets them.
+static func rock_ids() -> Array:
+	return [OUTCROP["id"],SCOUT["site"]["id"],SCOUT["next_site"]["id"],DEST["id"]]+floor_rocks().map(func(r): return r["id"])
+
+## "outcrop E", "crag F": the plain name of a registered rock.
+static func rock_name(id: String) -> String:
+	for kind in ["outcrop","crag"]:
+		if id.begins_with("crash-%s-"%kind):
+			return kind+" "+id.right(1).to_upper()
+	return id
 
 static func point(p: Array) -> Vector3:
 	return Vector3(p[1],p[2],-p[0])
@@ -304,7 +326,7 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS+[DEST,RIDGE,FLOOR]:
+	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		var shape:=SphereMesh.new()

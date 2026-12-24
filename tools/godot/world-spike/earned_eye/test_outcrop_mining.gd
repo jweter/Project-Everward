@@ -405,9 +405,58 @@ func floor_checks(eye: Node) -> void:
 	check(step["state"] == Plan.DONE and String(step["note"]).contains("10.6% gas"), "the flight plan quotes it: " + String(step["note"]))
 	var saved: String = eye.capture_opening_checkpoint()
 	check(not saved.is_empty() and eye.restore_opening_checkpoint(saved) and bool(sim.get_bulk_degas(id)["measured"]), "outcrop E's progress is saved")
+	crag_checks(eye, parked)
 	check(eye.restore_opening_checkpoint(home) and eye.route_optical_power(true), "back to the crash site")
 	panel.refresh()
 	check(panel.work_outcrop()["id"] == CrashSite.OUTCROP["id"], "on the spine the panel works outcrop A again")
+
+# Basin survey: a wreck parked far out turns its eye, finds crag G and drills it.
+func crag_checks(eye: Node, parked: Dictionary) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var g: Dictionary = CrashSite.CRAGS[0]
+	check(sim.get_outcrop(g["id"]).is_empty() and sim.get_basin_survey()["found"].is_empty(), "crags are unknown until surveyed")
+	var native: Dictionary = JSON.parse_string(parked["native"])
+	var at := [float(g["native"][0]) - 2.8, float(g["native"][1]) + 1.5, -2.75]
+	for axis in 3:
+		native["probes"][0]["probe"]["position_m"]["xyz"[axis]] = at[axis]
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(probe.load_json(JSON.stringify(native)), "the basin floor is drivable far out")
+	var far := parked.duplicate()
+	far["native"] = probe.save_json()
+	if not check_ok(eye.restore_opening_checkpoint(JSON.stringify(far)), "a checkpoint parked beside a crag restores"):
+		return
+	eye.route_optical_power(true)
+	eye.terminal.menu.hide()
+	eye._refresh()
+	panel.refresh()
+	check(panel.known_floor_rocks().size() == 1 and eye.markers.marks.size() == 1, "only outcrop E is known and marked out here")
+	check(panel.survey_button.visible and not panel.survey_button.disabled, "the survey is offered: " + panel.survey_blocker())
+	var before: float = sim.get_stored_energy_j()
+	var facing: Vector3 = -eye.camera.global_transform.basis.z
+	var key := InputEventKey.new()
+	key.keycode = KEY_B
+	key.pressed = true
+	eye._unhandled_key_input(key)
+	check(panel.survey_progress() == 0.0 and before - sim.get_stored_energy_j() >= 1199.0, "B starts a survey and prepays it: " + panel.message)
+	check(run_until(eye, func(): return panel.survey_progress() >= 0.5 or panel.survey_progress() < 0.0, 30.0) and facing.dot(-eye.camera.global_transform.basis.z) < -0.3, "half way through, the eye looks behind the wreck")
+	check(run_until(eye, func(): return panel.survey_progress() < 0.0, 30.0) and facing.dot(-eye.camera.global_transform.basis.z) > 0.999, "the eye comes back round")
+	eye._refresh()
+	check(panel.survey_result.contains("Crag G") and eye.status.text.contains("Crag G"), "the find is described on screen: " + panel.survey_result)
+	check(panel.floor_rock()["id"] == g["id"] and eye.markers.marks.size() == 2 and eye.crash_site.collision_visuals[g["id"]].visible, "crag G is drawn and marked")
+	check(panel.survey_status.text.contains("Crag G"), "Recovery lists it: " + panel.survey_status.text)
+	check(panel.floor_in_reach() and panel.drill_request_blocker() == "", "crag G can be drilled from here: " + panel.drill_request_blocker())
+	recharge(eye, 20000.0)
+	panel.keep_drilling.button_pressed = false
+	panel.drill_button.pressed.emit()
+	check(run_until(eye, func(): return float(sim.get_outcrop(g["id"])["drilled_kg"]) >= 0.49 or panel.state == "blocked", 300.0) and panel.state != "blocked", "the arm drills crag G: " + panel.message)
+	run_until(eye, func(): return panel.state in ["idle", "complete"], 20.0)
+	check(eye.terminal.snapshot()["bulk_rock"].any(func(r): return r["source"] == g["id"] and r["label"] == "Crag G rock"), "Materials lists crag G rock")
+	var saved: String = eye.capture_opening_checkpoint()
+	check(not saved.is_empty() and eye.restore_opening_checkpoint(saved) and not sim.get_outcrop(g["id"]).is_empty(), "a surveyed crag is saved")
+	var moved: Dictionary = JSON.parse_string(saved)
+	moved["native"] = String(moved["native"]).replace("crash-crag-g", "crash-crag-x")
+	check(not eye.restore_opening_checkpoint(JSON.stringify(moved)), "a save with an unknown crag is refused")
 
 # Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.
 func hibernate_until(eye: Node, joules: float) -> void:
