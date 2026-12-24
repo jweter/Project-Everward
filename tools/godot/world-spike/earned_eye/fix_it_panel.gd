@@ -62,6 +62,10 @@ func top() -> Dictionary:
 	var rows:=Program.evaluate(program.facts(terminal),deferred)
 	return rows[0] if not rows.is_empty() and not rows[0]["deferred"] else {}
 
+## Work Fix_It would do now that has its own Recovery button, best first.
+func builds() -> Array[Dictionary]:
+	return Program.evaluate(program.facts(terminal),deferred).filter(func(item): return item["module"]=="Recovery" and not String(item["control"]).is_empty() and item["severity"] in [Program.LIMITING,Program.NEXT] and not item["deferred"])
+
 func refresh() -> void:
 	state=program.facts(terminal)
 	findings=Program.evaluate(state,deferred)

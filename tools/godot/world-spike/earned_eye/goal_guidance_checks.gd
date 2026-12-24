@@ -2,6 +2,7 @@ extends RefCounted
 ## Deterministic UI advisory tests. These are synthetic read-only observations,
 ## not gameplay saves or evidence that the authored specimens have these traits.
 const Planner=preload("res://earned_eye/engineering_planner.gd")
+const PurposeGuide=preload("res://earned_eye/purpose_guidance.gd")
 const Catalog=preload("res://earned_eye/material_catalog.gd")
 
 static func question(id: String, state: String, reason: String="") -> Dictionary:
@@ -87,6 +88,21 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"achieved/operating project states are green like investigated research","ok":Planner.project_status_color("OPERATING")==Planner.status_color("investigated")})
 	results.append({"name":"actionable-now project states are yellow like ready research","ok":Planner.project_status_color("EXPERIMENT AVAILABLE")==Planner.status_color("ready")})
 	results.append({"name":"blocked/needs-attention project states are red like blocked research","ok":Planner.project_status_color("RESEARCH BLOCKED")==Planner.status_color("blocked") and Planner.project_status_color("CRITICAL")==Planner.status_color("blocked")})
+	# Guided start: the drill bit hunt and the charge-first rule.
+	var small:={"lot":"small","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[question("inspect","ready")]}
+	var fresh:={"lot":"fresh","intact_mass_kg":0.2,"collected_mass_kg":0.2,"questions":[question("inspect","ready")]}
+	var held:={"lot":"held","intact_mass_kg":0.2,"collected_mass_kg":0.2,"no_fracture_at_n":250.0,"questions":[question("inspect","investigated"),question("crush","investigated"),question("higher_load","blocked")]}
+	var broke:={"lot":"broke","intact_mass_kg":0.2,"collected_mass_kg":0.2,"fracture_at_n":250.0,"questions":[question("inspect","ready")]}
+	var hunt:=Planner.hard_rock_steps([small,fresh,broke,held])
+	results.append({"name":"drill bit hunt finishes the furthest lot first and skips small or broken ones","ok":hunt.map(func(step): return step["lot"]+":"+step["question_id"])==["held:higher_load","fresh:inspect"]})
+	var proven:=held.duplicate()
+	proven["no_fracture_at_n"]=750.0
+	results.append({"name":"a lot that survived 750 N ends the hunt","ok":Planner.hard_lot_in([fresh,proven]) and not Planner.hard_lot_in([fresh,held]) and Planner.hard_rock_steps([proven]).is_empty()})
+	var battery:={"reserve_j":30000.0,"capacity_j":120000.0,"critical_reserve_j":12000.0}
+	results.append({"name":"heating of unknown length waits for a charged battery","ok":PurposeGuide.needs_charge({"question_id":"melt"},battery) and not PurposeGuide.needs_charge({"question_id":"inspect"},battery)})
+	results.append({"name":"known work must leave the critical reserve intact","ok":PurposeGuide.needs_charge({"question_id":"x","work_j":18000.0},battery) and not PurposeGuide.needs_charge({"question_id":"x","work_j":17000.0},battery)})
+	results.append({"name":"a nearly full battery never asks for charge","ok":not PurposeGuide.needs_charge({"question_id":"x","work_j":200000.0},{"reserve_j":110000.0,"capacity_j":120000.0,"critical_reserve_j":12000.0})})
+	results.append({"name":"a refusal's first weight is read","ok":PurposeGuide.kilograms("Needs 8.0 kg of rock stored in the cache (1.5 kg now).")==8.0 and PurposeGuide.kilograms("Stop first.")==0.0})
 	# D11: an installed prototype names the specific capability it unlocked.
 	var installed_drive:=Planner.prototype_goal("propulsion",{"survival_energy":{"drive_force_n":182.0}})
 	results.append({"name":"installed ground drive names its actual force and that flight stays locked","ok":installed_drive.get("state")=="complete" and String(installed_drive.get("reason","")).contains("182 N") and String(installed_drive.get("reason","")).contains("flight remains locked")})

@@ -35,7 +35,7 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 			lines.append("BLOCKED: "+String(advice["alternative_reason"]))
 			lines.append("OPTIONAL ALTERNATIVE: "+String(advice["alternative_title"])+" (selected goal unchanged)")
 		var purpose: String=target.get("purpose","")
-		if not purpose.is_empty():
+		if not purpose.is_empty() and not (not project.is_empty() and purpose==need(project)):
 			lines.append("NEED: "+purpose)
 		if target.get("state")=="blocked" and not String(target.get("reason","")).is_empty():
 			lines.append("BLOCKED: "+String(target["reason"]))
@@ -68,10 +68,18 @@ static func setup_control(target: Dictionary, setup: Dictionary) -> String:
 			return "Stage specimen for optical inspection"
 		if setup.get("can_remove_tool",false):
 			return "Remove tool"
+	var heavier: bool=id=="higher_load" and reason.contains("higher verified force")
 	var seat_required: bool=reason.begins_with("seat ") or reason.contains("working port tool and secured sample")
+	seat_required=seat_required or heavier
 	var tool_required: bool=reason.contains("deployed port tool") or seat_required
+	if heavier and setup.get("can_raise",false):
+		return "750 N"
+	if tool_required and setup.get("can_unfold",false):
+		return "Unfold arm"
 	if (seat_required or reason.begins_with("release ")) and setup.get("can_release",false):
 		return "Release"
+	if reason.contains("secured sample") and setup.get("can_load",false):
+		return "250 N"
 	if tool_required and setup.get("can_fit_tool",false):
 		return "Fit tool"
 	if seat_required and setup.get("can_seat",false):
@@ -84,3 +92,24 @@ static func alternative_advice(title: String, reason: String, alternative: Dicti
 # Only live, ready experiments on another project are eligible.
 static func eligible_alternative(project: Dictionary, selected_id: String, target: Dictionary) -> bool:
 	return not String(project.get("id","")).is_empty() and project["id"]!=selected_id and target.get("state")=="ready" and not String(target.get("lot","")).is_empty() and not String(target.get("question_id","")).is_empty()
+
+## The first weight a native refusal names, such as "Needs 8.0 kg of rock".
+static func kilograms(refusal: String) -> float:
+	var found:=RegEx.create_from_string("([0-9.]+) kg").search(refusal)
+	return float(found.get_string(1)) if found!=null else 0.0
+
+## Heating whose total work the probe cannot know in advance.
+const OPEN_ENDED := ["melt","cast_blank","refine"]
+## Share of a full battery that open-ended heating should start with.
+const HEATING_RESERVE := 0.6
+
+# True when the native reserve cannot carry the target's work and stay above
+# the critical level. Advice only: the native gate still decides.
+static func needs_charge(target: Dictionary, power: Dictionary) -> bool:
+	var reserve: float=power.get("reserve_j",0.0)
+	var capacity: float=power.get("capacity_j",0.0)
+	if capacity<=0.0 or reserve>=0.9*capacity:
+		return false
+	if target.get("question_id","") in OPEN_ENDED:
+		return reserve<HEATING_RESERVE*capacity
+	return target.has("work_j") and reserve-float(target["work_j"])<=float(power.get("critical_reserve_j",0.0))

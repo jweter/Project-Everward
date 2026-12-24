@@ -15,6 +15,8 @@ var below_target := false
 var baking := false
 var tending := false
 var metal := false
+## Waiting for daylight because the next step (docs/BASIN_SURVEY.md) needs it.
+var for_light := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -74,8 +76,14 @@ func start() -> bool:
 	metal = metal_melting()
 	tending = tending and not metal
 	baking = furnace_baking() and not tending
+	for_light = too_dark() and not host.terminal.first_outing(host.survival_energy()).is_empty()
 	host.last_command = ""
 	return true
+
+## The native survey refuses to look round below this light (kSurveyMinIrradiance).
+const SURVEY_LIGHT := 150.0
+func too_dark() -> bool:
+	return float(host.survival_energy().get("irradiance_w_m2", 0.0)) < SURVEY_LIGHT
 
 func restore() -> void:
 	for circuit in range(loads.size()):
@@ -98,6 +106,8 @@ func step(delta: float) -> bool:
 		stop("The metal has melted: pour it at the furnace." if metal else "The furnace is done: the gas is ready to collect.")
 	elif tending and not tender_busy():
 		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
+	elif for_light and not too_dark():
+		stop("It is light again.")
 	elif energy <= RESERVE_J:
 		stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 	elif below_target and energy >= target_j():

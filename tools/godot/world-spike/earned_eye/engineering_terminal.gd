@@ -5,6 +5,7 @@ const Unlock = preload("res://earned_eye/unlock_notices.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
+const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
@@ -975,6 +976,8 @@ func guidance_state() -> Dictionary:
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
 	if p["hibernate"]:
+		if arm_working() or not host.sim.get_campaign_crusher_lot().is_empty() and host.sim.get_phase_cycle().is_empty():
+			return {"text":"The probe cannot recharge while the arm is still busy. Switch the computer back on to finish that first.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
 		if recovery!=null and not recovery.recharge_blocker().is_empty() and p["reserve_j"]<p["capacity_j"]:
 			return {"text":"Circuits isolated. "+recovery.recharge_blocker(),"label":"Recovery","module":"Recovery","enabled":true}
 		if recovery!=null and recovery.can_wait_to_target():
@@ -984,6 +987,14 @@ func guidance_state() -> Dictionary:
 		var advice := "Review loads in Power before starting more work."
 		if p["net_w"] < 0:
 			advice = "Power is draining. Review loads before hibernating. Active work may stop."
+			if arm_working():
+				if not host.eye_online:
+					return {"text":"Power is low and the arm has stopped halfway through its job, because it needs the eye.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
+				return {"text":"Power is low. Let the arm finish this job, then hibernate to recharge.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
+			if host.sim.get_phase_cycle().is_empty():
+				if not host.sim.get_campaign_crusher_lot().is_empty():
+					return {"text":"Power is low. Take the sample out of the fixture, so the probe can hibernate and recharge.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+				return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
 		return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and turn off unused loads"}
 	if host.sim.get_power_allocations()[2]<25.0:
 		return {"text":"Computation is isolated. Restore the computer before using the eye.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
@@ -999,20 +1010,185 @@ func guidance_state() -> Dictionary:
 		return {"text":"Experiment in progress. Observe the work and wait for its measured result.","label":"Observe","module":"Observe","enabled":true,"control":"Observe → current process"}
 	var goal:=active_goal_guidance()
 	if not goal.is_empty():
-		return goal
+		return charge_first(goal,p)
 	# A suggestion offers a real experiment, without selecting a project
 	# or silently committing scarce material on the player's behalf.
 	if chosen_id.is_empty():
-		for item in entries:
-			var target:=live_project_target(item)
-			if not target.is_empty():
-				return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":item}
+		var outing:=first_outing(p)
+		if not outing.is_empty():
+			return outing
+		var suggested:=suggested_guidance()
+		if not suggested.is_empty():
+			return way_home(suggested,p) if suggested["module"] in ["goal_recovery","Recovery","fix_it_step"] else charge_first(suggested,p)
 	# No Engineering route left: Fix_It's own top advice about the whole machine.
 	if chosen_id.is_empty() and fix_it!=null:
+		var build:=next_build()
+		if not build.is_empty():
+			return way_home(build,p)
 		var advice: Dictionary=fix_it.top()
 		if not advice.is_empty():
 			return {"text":"FIX_IT: %s. %s"%[advice["title"],advice["limit"]],"label":"Fix_It","module":"Fix_It","enabled":true,"control":"Fix_It → read the advice → Show me where"}
 	return {"text":"No actionable project route found. Review acquired samples and their native requirements, or choose a goal in Engineering.","label":"Research","module":"Research","enabled":true,"control":"Research → choose specimen → choose investigation"}
+
+# The ground drive opens the basin, so the card says how to get down there
+# and what to do first. It stops once a survey has found new rock.
+func first_outing(p: Dictionary) -> Dictionary:
+	if float(p.get("drive_force_n",0.0))<=0.0 or recovery==null or not recovery.survey_info().get("found",[]).is_empty():
+		return {}
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":"The ground drive works. Take the sample out of the fixture so the arms can fold for driving.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	if recovery.surveying:
+		return {"text":"The eye is turning a full circle to look for rock.","label":"View eye","module":"look","enabled":true,"control":"View eye (button here)"}
+	if not p.get("off_spine",false):
+		if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
+			return {"text":"The ground drive works. Charge the battery before you set out: a trip into the basin and back uses about half of it.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+		return {"text":"The ground drive works, and the open basin lies below. The ramp starts to the right of where you crashed.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold D to turn right to about 90°, then hold W to drive down the ramp"}
+	if not p.get("on_level_ground",true):
+		return {"text":"You are on the ramp.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to reach the basin floor"}
+	if String(recovery.survey_blocker()).begins_with("Too dark"):
+		return {"text":"It is too dark to survey.","label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is light"}
+	if recovery.survey_result.contains("nothing new"):
+		return {"text":"No new rock near enough for this eye to pick out.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to drive about %.0f m farther out, then press B to survey again"%float(recovery.survey_info()["range_m"])}
+	return {"text":"You are on the basin floor. Look round for rock you have not seen yet.","label":"View eye","module":"look","enabled":true,"control":"View eye, press B to survey the basin"}
+
+# The project the player can move forward now: an experiment that can still
+# run, or fresh material when no recovered lot can carry the project. A first
+# collector and the ground drive lead, since they open the rest of the game.
+func suggested_guidance() -> Dictionary:
+	var ranked: Array[Array]=[[],[],[]]
+	for item in entries:
+		var route: Dictionary=item.get("prototype",{})
+		ranked[2 if route.is_empty() else 1 if route.has("array") else 0].append(item)
+	# Once the first parts are in, the drill bit opens everything that is built
+	# from rock: test for hard material first, then follow Fix_It's build list.
+	if ranked[0].all(func(item): return item["prototype"]["state"]=="complete"):
+		var hard:=hard_rock_guidance()
+		if not hard.is_empty():
+			return hard
+		var build:=next_build()
+		if not build.is_empty():
+			return build
+	for item in ranked[0]+ranked[1]+ranked[2]:
+		if item["state"]=="INSTRUMENT REQUIRED":
+			continue
+		var target:=live_project_target(item)
+		if not target.is_empty():
+			if target["state"]=="blocked" and Planner.lot_spent(target["reason"]):
+				continue
+			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":item}
+		if item.get("prototype",{}).get("state")=="acquire" and next_goal_source().has("index"):
+			var fetch:=acquire_guidance(item["title"],item["prototype"])
+			fetch["suggested_project"]=item
+			return fetch
+	return {}
+
+# A drill bit needs a specimen that survives 750 N. Test the lots in hand,
+# then fetch another; nothing to add once a lot qualifies or a bit is fitted.
+func hard_rock_guidance() -> Dictionary:
+	if recovery==null or not host.sim.has_method("get_fitted_drill_bit") or not host.sim.get_fitted_drill_bit().is_empty() or not recovery.bot_info().is_empty():
+		return {}
+	var goal: Dictionary={"id":"drill-bit","title":"Drill bit","why":"Drill rock by the kilogram for everything you build from here on."}
+	if Planner.hard_lot_in(latest_snapshot.get("campaign_research",[])):
+		return {"text":"One of your specimens survived 750 N, so it can become a drill bit.","label":"Show me","module":"fix_it_step","enabled":true,"suggested_project":goal,"control":"Recovery → "+recovery.bit_button.text,"advice":{"id":"bit","module":"Recovery","control":"bit_button"}}
+	for step in Planner.hard_rock_steps(latest_snapshot.get("campaign_research",[])):
+		var target:=live_project_target(step)
+		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
+			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
+	if next_goal_source().has("index"):
+		var fetch:=acquire_guidance("Drill bit",{})
+		fetch["suggested_project"]=goal
+		return fetch
+	return {}
+
+# Fix_It already ranks what to build next and knows the button that does it.
+# When something is in the way, its own refusal says which job clears it.
+func next_build() -> Dictionary:
+	if fix_it==null or recovery==null:
+		return {}
+	var p: Dictionary=host.survival_energy()
+	for job in fix_it.builds():
+		var step:=build_step(job["title"],job["why"],job["control"])
+		var blocker: String=job["blocker"]
+		if float(p["reserve_j"])<ARM_JOB_RESERVE*float(p["capacity_j"]):
+			return {"text":step["text"]+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+		if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
+			return step
+		if blocker.begins_with("Return to the crash site"):
+			return {"text":step["text"],"label":"Recovery","module":"Recovery","enabled":true,"place":0,"control":"Recovery → José, take the wheel"}
+		if blocker.contains("rock stored in the cache") or blocker.contains("drilled rock in storage"):
+			return gather_rock(job,PurposeGuide.kilograms(blocker))
+	return {}
+
+## Share of a full battery an arm job should start with: enough for the job,
+## the circuits it needs and a margin above the critical reserve.
+const ARM_JOB_RESERVE := 0.25
+
+func build_step(title: String, why: String, control: String) -> Dictionary:
+	return {"text":"%s. %s"%[title,why],"label":"Show me","module":"fix_it_step","enabled":true,"control":"Recovery → "+String(recovery.get(control).text),"advice":{"id":control,"module":"Recovery","control":control}}
+
+# Rock for a building is drilled into the probe, then stored in the cache.
+func gather_rock(job: Dictionary, needed: float) -> Dictionary:
+	var stored: float=float(recovery.cache_info().get("stored_kg",0.0))
+	var short: float=needed-stored-recovery.bulk_in_probe_kg()
+	var why: String="It needs %.1f kg of rock in the cache."%needed
+	if short<=1e-6 and recovery.cache_request_blocker("store").is_empty():
+		return build_step(job["title"],why,"cache_store_button")
+	# Once there is a mining bot it holds the drill bit, so it fetches the rock.
+	var bot: Dictionary=recovery.bot_info()
+	if not bot.is_empty():
+		if not bot.get("working",false):
+			return build_step(job["title"],why+" The mining bot can fetch it.","bot_work_button")
+		return {"text":"%s. %s %.1f kg is there, and the mining bot is fetching more."%[job["title"],why,stored],"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the bot works"}
+	var refusal: String=recovery.drill_request_blocker()
+	return build_step(job["title"],why+" %.1f kg still to drill."%maxf(short,0.0),"drill_button") if refusal.is_empty() else {}
+
+# Crash-site work needs the probe back where it woke. The way up is one ramp:
+# line up with its foot, climb it, and José parks the probe.
+const RAMP_FOOT := Vector2(0.0,14.0)
+func way_home(g: Dictionary, p: Dictionary) -> Dictionary:
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		var clear: Dictionary={"text":"The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+		if g.has("suggested_project"):
+			clear["suggested_project"]=g["suggested_project"]
+		return clear
+	if float(p.get("drive_force_n",0.0))<=0.0:
+		return g
+	var at: PackedFloat64Array=host.sim.get_position()
+	var here:=Vector2(at[0],at[1])
+	var advice: Dictionary={"label":"View eye","module":"look","enabled":true,"text":"The next job is back at the crash site, up on the rock."}
+	if g.has("suggested_project"):
+		advice["suggested_project"]=g["suggested_project"]
+	if p.get("off_spine",false):
+		var to_foot:=RAMP_FOOT-here
+		var climbing: bool=here.y<=RAMP_FOOT.y+1.0 and absf(here.x)<0.9
+		var turn:=SurveyNavigation.bearing(Vector2(0.0,-1.0) if climbing else to_foot,float(p.get("heading_degrees",0.0)))
+		var steer:="" if absf(turn)<4.0 else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)]
+		advice["control"]="View eye, "+steer+("hold W to climb the ramp to the wreck" if climbing else "hold W to drive %.0f m to the foot of the ramp"%to_foot.length())
+		return advice
+	if (absf(at[1])>0.005 or absf(float(p.get("heading_degrees",0.0)))>0.05) and not recovery.jose_button.disabled:
+		advice["module"]="Recovery"
+		advice["place"]=0
+		advice["label"]="Recovery"
+		advice["control"]="Recovery → José, take the wheel"
+		return advice
+	return g
+
+func arm_working() -> bool:
+	return recovery!=null and recovery.state not in ["idle","complete","blocked"]
+
+# Work the reserve cannot carry is lost half done, so charging comes first.
+# Seated lots block the recharge, so the fixture is released before that.
+func charge_first(g: Dictionary, p: Dictionary) -> Dictionary:
+	var target: Dictionary=g.get("target",{})
+	if target.is_empty() or not PurposeGuide.needs_charge(target,p):
+		return g
+	var why: String="The battery is too low for the next experiment (%s). Charge it first, or the work is lost half done."%String(target["question"])
+	var advice: Dictionary={"text":why,"label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		advice={"text":why,"label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	if g.has("suggested_project"):
+		advice["suggested_project"]=g["suggested_project"]
+	return advice
 
 # Planner targets include several record shapes. Resolve the exact current
 # native question before displaying a button or naming it in the guide.
@@ -1025,6 +1201,8 @@ func live_project_target(item: Dictionary) -> Dictionary:
 			target["question"]=q["question"]
 			target["state"]=q["state"]
 			target["reason"]=q["explanation"]
+			if q.has("work_j"):
+				target["work_j"]=q["work_j"]
 			target["purpose"]=String(target.get("purpose",Planner.PURPOSES.get(q["id"],item["why"])))
 			return target
 	return {}
@@ -1048,20 +1226,7 @@ func active_goal_guidance() -> Dictionary:
 			if route["state"]=="complete":
 				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true,"control":"Power → review installed capability"}
 			if route["state"]=="acquire":
-				var excluded: Array=route.get("excluded",[])
-				var source:=next_goal_source()
-				if source.get("unavailable",false):
-					return {"text":"GOAL: "+title+" - Source availability unknown: optical recovery is unavailable. Review power and restore the optical feed before surveying.","label":"Power","module":"Power","enabled":true,"control":"Power - review reserve and optical power"}
-				var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
-				if source.has("index"):
-					if source.get("local",false):
-						return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"],"control":"Recovery → "+String(source["name"])+" → Acquire local specimen"}
-					if host.survival_energy().get("drive_force_n",0.0)<=0.0:
-						return {"text":"GOAL: "+title+" — Remaining source is outside this station. Ground mobility is needed first.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → Propulsion and ground mobility → review requirements"}
-					var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
-					var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
-					return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s In Recovery, let José take the wheel to the survey station, or stow arms and use bounded ground trials in Power."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → José, take the wheel"}
-				return alternative_goal_guidance(title, "No uncollected sources detected (local or outside this station).")
+				return acquire_guidance(title,route)
 		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
@@ -1074,6 +1239,22 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
 		return alternative_goal_guidance(title, "No runnable experiment for this project yet.")
 	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
+
+func acquire_guidance(title: String, route: Dictionary) -> Dictionary:
+	var excluded: Array=route.get("excluded",[])
+	var source:=next_goal_source()
+	if source.get("unavailable",false):
+		return {"text":"GOAL: "+title+" - Source availability unknown: optical recovery is unavailable. Review power and restore the optical feed before surveying.","label":"Power","module":"Power","enabled":true,"control":"Power - review reserve and optical power"}
+	var note: String=" See Engineering for rejected candidates." if not excluded.is_empty() else ""
+	if source.has("index"):
+		if source.get("local",false):
+			return {"text":"GOAL: "+title+" — Recover "+String(source["name"])+" for further screening."+note,"label":"Find specimen","module":"goal_recovery","enabled":true,"index":source["index"],"control":"Recovery → "+String(source["name"])+" → Acquire local specimen"}
+		if host.survival_energy().get("drive_force_n",0.0)<=0.0:
+			return {"text":"GOAL: "+title+" — Remaining source is outside this station. Ground mobility is needed first.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → Propulsion and ground mobility → review requirements"}
+		var direction: String="+X (forward)" if source["station"]>source["position"] else "-X (back)"
+		var recovered_note: String=(" %d specimen(s) already recovered and unavailable."%source["recovered_count"]) if source.get("recovered_count",0)>0 else ""
+		return {"text":"GOAL: "+title+" — Uncollected source at the survey station, X=%.3f m. Current X=%.3f m; travel %s.%s In Recovery, let José take the wheel to the survey station, or stow arms and use bounded ground trials in Power."%[source["station"],source["position"],direction,recovered_note]+note,"label":"Recovery","module":"Recovery","enabled":true,"place":1 if source["station"]>0.1 else 0,"control":"Recovery → José, take the wheel"}
+	return alternative_goal_guidance(title, "No uncollected sources detected (local or outside this station).")
 
 func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 	for alternative in entries:
@@ -1128,7 +1309,7 @@ func focus_research_target(target: Dictionary) -> bool:
 					"Optics OFF (turn on)":
 						if not research_circuit_buttons[0].disabled:
 							focus=research_circuit_buttons[0]
-					"Fit tool", "Remove tool":
+					"Unfold arm", "Fit tool", "Remove tool":
 						if not research_tool_button.disabled:
 							focus=research_tool_button
 					"Stage specimen for optical inspection":
@@ -1140,8 +1321,13 @@ func focus_research_target(target: Dictionary) -> bool:
 					"Seat / test contacts":
 						if not crusher_seat.disabled:
 							focus=crusher_seat
-			focus.grab_focus()
-			module_scroll.ensure_control_visible(focus)
+					"250 N":
+						if not crusher_low.disabled:
+							focus=crusher_low
+					"750 N":
+						if not crusher_high.disabled:
+							focus=crusher_high
+			reveal(focus)
 			return true
 	return false
 
@@ -1159,12 +1345,15 @@ func research_setup_step(target: Dictionary) -> String:
 	var idle: bool=host.sim.get_phase_cycle().is_empty()
 	var tool_available: bool=recovery!=null and recovery.delivered() and recovery.optical_online() and recovery.state in ["idle","complete"] and idle and fixture.is_empty() and arm.get("deployed",false) and not arm.get("deploying",false) and not arm.get("stowing",false)
 	var setup: Dictionary={
+		"can_unfold":arm_folded(),
 		"thermal_off":not p.is_empty() and not p.get("depleted",true) and allocations[3]<=0,
 		"optics_off":not p.is_empty() and not p.get("depleted",true) and allocations[0]<=0,
 		"can_stage":host.sim.can_stage_campaign_optics(lot),
 		"can_fit_tool":tool_available and not arm.get("tool_attached",false),
 		"can_remove_tool":tool_available and arm.get("tool_attached",false),
 		"can_seat":fixture.is_empty() and host.sim.can_seat_campaign_crusher(lot),
+		"can_load":idle and fixture==lot and host.sim.get_campaign_crusher_load_n()<=0,
+		"can_raise":idle and fixture==lot and host.sim.get_campaign_crusher_load_n()<750.0,
 		"can_release":idle and not fixture.is_empty() and (fixture!=lot or host.sim.get_campaign_crusher_load_n()>0 or String(target.get("reason","")).to_lower().begins_with("release "))
 	}
 	return PurposeGuide.setup_control(target,setup)
@@ -1202,10 +1391,18 @@ func follow_guidance() -> void:
 				menu.hide()
 		"goal_research":
 			focus_research_target(g["target"])
+		"fix_it_step":
+			open_fix_it_advice(g["advice"])
+		"look":
+			if host.set_work_view(false):
+				menu.hide()
+		"release_fixture":
+			show_module("Research")
+			reveal(crusher_release)
 		"goal_recovery":
 			show_module("Recovery")
 			recovery.select_source(g["index"])
-			recovery.action.grab_focus()
+			reveal(recovery.action)
 		"Research":
 			if active_module != "Research" and recovery != null and recovery.delivered():
 				recovery.inspect_delivery()
@@ -1213,6 +1410,15 @@ func follow_guidance() -> void:
 				show_module("Research")
 		_:
 			show_module(g["module"])
+			if g.has("place"):
+				recovery.select_jose_place(g["place"])
+				reveal(recovery.jose_button)
+			elif g["module"]=="Power":
+				reveal(sleep_button if "Hibernate" in String(g.get("control","")) else cpu_button)
+			elif g["module"]=="Recovery" and "Recharge" in String(g.get("control","")):
+				reveal(recovery.recharge_target_button)
+			elif g["module"]=="Recovery" and "Acquire" in String(g.get("control","")):
+				reveal(recovery.action)
 	refresh_guidance()
 
 func refresh_module() -> void:
@@ -1268,6 +1474,16 @@ func refresh_process_view() -> void:
 				break
 	process_view.present(true,online,phase,cell)
 
+## Focus the control a step names and bring it to the middle of the panel.
+## The module just opened, so its rows only get their final places on the next
+## frame.
+func reveal(control: Control) -> void:
+	if not (control is Button and control.disabled):
+		control.grab_focus()
+	await get_tree().process_frame
+	if is_instance_valid(control) and control.is_visible_in_tree() and module_scroll.is_ancestor_of(control):
+		module_scroll.scroll_vertical+=int(control.get_global_rect().get_center().y-module_scroll.get_global_rect().get_center().y)
+
 ## Navigation only: opens the screen for one piece of advice and focuses its
 ## control. The optical feed is the one direct action, as on the guide button.
 func open_fix_it_advice(item: Dictionary) -> void:
@@ -1297,9 +1513,7 @@ func open_fix_it_advice(item: Dictionary) -> void:
 				above.folded=false
 			above=above.get_parent()
 	if control is Control and control.is_visible_in_tree():
-		if not (control is Button and control.disabled):
-			control.grab_focus()
-		module_scroll.ensure_control_visible.call_deferred(control)
+		reveal(control)
 
 ## Surveyed crags with a tint, as the survey words it ("pale, tinted green").
 static func tinted_glass(found: Array) -> Array:
@@ -1333,7 +1547,7 @@ func refresh_research_controls() -> void:
 		button.add_theme_color_override("font_color",Look.ICE if energized else Look.AMBER)
 	var arm: Dictionary=host.sim.get_arm_state(0)
 	var attached: bool=arm.get("tool_attached",false)
-	research_tool_button.text="Remove tool" if attached else "Fit tool"
+	research_tool_button.text="Unfold arm" if arm_folded() else "Remove tool" if attached else "Fit tool"
 	research_tool_button.disabled=recovery==null or not recovery.delivered() or not recovery.optical_online() or recovery.state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty()
 	research_tool_button.tooltip_text="Release the fixture, finish physical intake/active work, and power optics before changing the tool."
 	research_work_bar.max_value=power["capacity_j"]
@@ -1346,8 +1560,17 @@ func toggle_research_circuit(circuit: int) -> void:
 	var accepted: bool=host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
 	research_power_feedback.text="Circuit updated." if accepted else host.last_command
 
+# Driving folds the arms. The fixture needs the port arm back out.
+func arm_folded() -> bool:
+	var arm: Dictionary=host.sim.get_arm_state(0)
+	return not arm.get("deployed",false) and not arm.get("deploying",false) and not arm.get("stowing",false)
+
 func toggle_research_tool() -> void:
 	if active_module!="Research" or research_tool_button.disabled:
+		return
+	if arm_folded():
+		research_power_feedback.text="Unfolding the port arm." if host.sim.toggle_arm(0) else "The port arm cannot unfold here: stop on level ground first."
+		refresh()
 		return
 	recovery.fit_tool()
 	research_power_feedback.text=recovery.message

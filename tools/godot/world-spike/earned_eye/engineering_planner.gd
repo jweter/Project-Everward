@@ -514,6 +514,40 @@ static func permanent_recipe_failure(reason: String) -> bool:
 
 ## Some of the collected specimen is gone (cut, used in a cell, processed).
 ## Unlike whole_specimen, a record without both masses is not called partly used.
+# The next test on each whole, unheated lot toward proving it survives 750 N:
+# look at it, crush it at 250 N, then try the higher load.
+static func hard_rock_steps(records: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary]=[]
+	for record in records:
+		if not bit_sized(record) or record.has("phase_melted") or positive_value(record.get("fracture_at_n")):
+			continue
+		var held: Variant=record.get("no_fracture_at_n")
+		if positive_value(held) and float(held)>=750.0:
+			continue
+		var states: Dictionary={}
+		for q in record.get("questions",[]):
+			states[q["id"]]=q["state"]
+		for id in HARD_ORDER:
+			if states.get(id,"") in ["ready","blocked"]:
+				out.append({"lot":record["lot"],"question_id":id,"why":"","purpose":"Find a specimen hard enough to survive 750 N, so it can become a drill bit."})
+				break
+	# Finish the lot that is furthest along before opening another.
+	out.sort_custom(func(a,b): return HARD_ORDER.find(a["question_id"])>HARD_ORDER.find(b["question_id"]) if a["question_id"]!=b["question_id"] else String(a["lot"])<String(b["lot"]))
+	return out
+
+## The native grinder needs a whole lot of at least 50 g (kDrillBitMinKg).
+static func bit_sized(record: Dictionary) -> bool:
+	return whole_specimen(record) and float(record.get("intact_mass_kg",0.0))>=0.05-1e-9
+
+static func hard_lot_in(records: Array) -> bool:
+	return records.any(func(r): return bit_sized(r) and positive_value(r.get("no_fracture_at_n")) and float(r["no_fracture_at_n"])>=750.0)
+
+const HARD_ORDER := ["inspect","crush","higher_load"]
+
+# This lot can never run the experiment, whatever the player sets up.
+static func lot_spent(reason: String) -> bool:
+	return permanent_recipe_failure(reason) or reason.begins_with("Untreated specimen required")
+
 static func partly_used(record: Dictionary) -> bool:
 	return known_number(record.get("collected_mass_kg")) and known_number(record.get("intact_mass_kg")) and not whole_specimen(record)
 
