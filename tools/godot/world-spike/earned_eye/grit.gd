@@ -25,6 +25,8 @@ func setup(crash_ground: Node3D, material: Material, preset: Dictionary) -> void
 	patches.frequency = 0.23
 
 ## Builds the nearest missing tile, one a frame, and hands back those left behind.
+## After a jump (a loaded save, the first look) it lays the whole field at once,
+## about 0.4 s on the high setting, so stones never sprout in front of the eye.
 func follow(eye: Vector3) -> void:
 	if per_tile <= 0:
 		return
@@ -36,6 +38,7 @@ func follow(eye: Vector3) -> void:
 				node.hide()
 				spare.append(node)
 			tiles.erase(key)
+	var jumped := not tiles.has(here)
 	for ring in range(reach + 1):
 		for dx in range(-ring, ring + 1):
 			for dz in range(-ring, ring + 1):
@@ -44,7 +47,8 @@ func follow(eye: Vector3) -> void:
 				var key := here + Vector2i(dx, dz)
 				if not tiles.has(key):
 					tiles[key] = _lay(key)
-					return
+					if not jumped:
+						return
 
 static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Callable, height: Callable) -> Array[Transform3D]:
 	var rng := RandomNumberGenerator.new()

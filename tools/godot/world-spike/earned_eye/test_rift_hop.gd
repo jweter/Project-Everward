@@ -58,6 +58,13 @@ func run() -> void:
 	for i in range(300):
 		eye.step(0.05)
 	eye._refresh()
+	# Pebbles are all there on the first look after a load, never sprouting later.
+	var grit = eye.crash_ground.grit
+	if grit.per_tile > 0:
+		check(grit.tiles.size() >= int(pow(grit.reach*2 + 1, 2)), "the whole pebble field is laid after a load: %d tiles" % grit.tiles.size())
+		grit.follow(eye.camera.global_position + Vector3(60, 0, 0))
+		check(grit.tiles.size() == int(pow(grit.reach*2 + 1, 2)), "a jump lays a new field at once: %d tiles" % grit.tiles.size())
+		grit.follow(eye.camera.global_position)
 	# The drawn rift and the native one are the same crack.
 	var here: Vector3 = at(eye)
 	var side := 0
