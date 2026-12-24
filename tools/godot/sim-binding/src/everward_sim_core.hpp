@@ -2198,6 +2198,7 @@ private:
     struct HopJob {
         HopProfile profile; int direction{}; Vector3d start{}; std::int64_t start_tick{};
         double t{}; bool falling{}; double fall_vz{}; std::string abort_body;
+        Vector3d aim{1,0,0}; double heading_deg{};
     };
     std::optional<HopJob> hop_;                         // session-only, like a ground trial
     std::vector<HopFlight> hops_;
@@ -3340,12 +3341,16 @@ public:
     }
     // The first registered body the hull would touch along the planned arc, if any.
     [[nodiscard]] std::string hop_path_obstacle(int direction, const HopProfile& p) const {
-        const auto& s=runtime_.snapshot();
+        // Out on the floor the hull is the short fragment that is left, as it is for driving.
+        auto staged=runtime_;
+        staged.set_opening_fragment_envelope(off_spine());
+        const auto& s=staged.snapshot();
+        const auto aim=hop_aim();
         constexpr int samples=96;
         Vector3d prev=s.position_m;
         for (int i=1; i<=samples; ++i) {
             const auto pt=hop_point_v1(p,p.total_s*double(i)/samples);
-            const Vector3d next{s.position_m.x+direction*pt.s,s.position_m.y,s.position_m.z+pt.z};
+            const Vector3d next{s.position_m.x+direction*pt.s*aim.x,s.position_m.y+direction*pt.s*aim.y,s.position_m.z+pt.z};
             const Vector3d seg{next.x-prev.x,next.y-prev.y,next.z-prev.z};
             for (const auto& body:runtime_.static_bodies()) {
                 const auto hit=sweep_compound_probe_against_body(prev,next,s.attitude_degrees,s.compound_collision_envelope,body);
@@ -3357,6 +3362,32 @@ public:
             prev=next;
         }
         return {};
+    }
+    // Along the drive line on the spine; wherever the hull points on the basin floor.
+    [[nodiscard]] Vector3d hop_aim() const {return off_spine() ? ground_heading() : Vector3d{1,0,0};}
+    [[nodiscard]] Vector3d hop_landing(int direction, double distance_m) const {
+        const auto p=position(),a=hop_aim();
+        return {p.x+direction*distance_m*a.x,p.y+direction*distance_m*a.y,p.z};
+    }
+    // The rift crosses the whole basin: nothing drives over it.
+    [[nodiscard]] static double rift_bend(double x) {return 0.8*std::sin(0.23*x)+0.6*std::sin(0.091*x+1.3);}
+    [[nodiscard]] static bool beyond_rift(double x,double y) {return y>=kFarFloorM+rift_bend(x);}
+    [[nodiscard]] static bool over_rift(double x,double y) {return y>kBasinRightM+rift_bend(x) && !beyond_rift(x,y);}
+    [[nodiscard]] bool rift_crossed() const {
+        return std::any_of(hops_.begin(),hops_.end(),[](const HopFlight& h) {
+            return !h.aborted && beyond_rift(h.land_x(),h.land_y()+1e-6) != beyond_rift(h.from_x,h.from_y+1e-6);});
+    }
+    // Shortest hop along the hull that lands on the other side; 0 when it points nowhere near.
+    [[nodiscard]] double rift_hop_m() const {
+        if (!off_spine()) return 0;
+        const auto p=position(),a=ground_heading();
+        const bool far=beyond_rift(p.x,p.y);
+        for (int dir:{1,-1})
+            for (double d=0.05;d<=12.0;d+=0.01) {
+                const double x=p.x+dir*d*a.x,y=p.y+dir*d*a.y;
+                if (!over_rift(x,y) && beyond_rift(x,y)!=far && ground_level(x,y)) return dir*d;
+            }
+        return 0;
     }
     [[nodiscard]] std::string hop_blocker(int direction, double distance_m) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
@@ -3380,9 +3411,20 @@ public:
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if (rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
-        if (!squared_up()) return "Square up to the drive line first; the thruster guidance only flies along it";
         const auto& s=runtime_.snapshot();
-        if (std::abs(s.position_m.y)>kDriveLineToleranceM) return "Return to the drive line first (Recovery: José)";
+        if (off_spine()) {
+            if (!on_level_ground()) return "Stand on level ground first";
+            const auto land=hop_landing(direction,distance_m);
+            const auto level=ground_level(land.x,land.y);
+            if (!level && over_rift(land.x,land.y)) {
+                char b[160]; std::snprintf(b,sizeof(b),"That lands in the rift. Clearing it from here takes %.2f m",std::abs(rift_hop_m()));
+                return rift_hop_m()*direction>0 ? std::string(b) : "That lands in the rift";
+            }
+            if (!level || std::abs(*level-kFloorZ)>kDriveLineToleranceM) return "No level ground to land on there";
+        } else {
+            if (!squared_up()) return "Square up to the drive line first; the thruster guidance only flies along it";
+            if (std::abs(s.position_m.y)>kDriveLineToleranceM) return "Return to the drive line first (Recovery: José)";
+        }
         if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
         if (!s.propulsion_operational || !s.computation_operational || !s.sensors_operational || s.is_overheated ||
             s.power_allocated_computation_w<25 || s.power_allocated_sensors_w<50) return "Powered CPU and sensors required";
@@ -3400,7 +3442,8 @@ public:
         staged.consume_stored_material_kg(propellant_lot,p.gas_kg);
         staged.consume_stored_energy_j(hop_guidance_j);
         runtime_=std::move(staged);
-        hop_=HopJob{p,direction,position(),runtime_.tick()};
+        hop_=HopJob{p,direction,position(),runtime_.tick(),0.0,false,0.0,{},hop_aim(),off_spine()?heading_degrees():0.0};
+        runtime_.set_opening_fragment_envelope(off_spine());
         last_hop_result_.clear();
         return true;
     }
@@ -3832,7 +3875,10 @@ public:
             {"crash-crag-f",{20.0,40.0,-3.70},0.50,40.0},
             {"crash-crag-h",{16.0,16.0,-3.75},0.50,40.0},
             {"crash-crag-j",{6.0,27.0,-3.75},0.42,40.0},
-            {"crash-crag-k",{-12.0,37.0,-3.75},0.48,40.0}};
+            {"crash-crag-k",{-12.0,37.0,-3.75},0.48,40.0},
+            // Beyond the rift.
+            {"crash-crag-m",{3.0,58.0,-3.75},0.52,40.0},
+            {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0}};
         return sites;
     }
     [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}
@@ -5219,6 +5265,10 @@ private:
             // failed closed in deserialize_save_game().
             std::vector<GeneratedRegionRecord> new_regions = loaded.generated_regions;
             const ProbeSaveData& data = loaded.probes.at(0);
+            // Nothing but a hop reaches the far side of the rift.
+            if (data.probe.awakening_fragment_v1 && beyond_rift(data.probe.position_m.x, data.probe.position_m.y + kDriveLineToleranceM) &&
+                std::none_of(data.hop_flights.begin(), data.hop_flights.end(), [](const HopFlight& h) {
+                    return !h.aborted && beyond_rift(h.land_x(), h.land_y()+1e-6); })) return false;
             DamageAwareProbeRuntime new_runtime(restore_probe_runtime(data, loaded.simulation_tick));
             ManipulatorRig new_rig = restore_manipulator_rig(data, collision_guard());
             if (!new_rig.arm(ManipulatorArmId::Port).grasped_target_body_id.empty() ||
@@ -5809,6 +5859,9 @@ private:
     static constexpr double kRampFootM=11.2,kRampBlendM=1.0;
     static constexpr double kTalusFootM=6.4,kRampBankM=5.2;  // floor starts beyond these
     static constexpr double kBasinAftM=-16.0,kBasinForeM=28.0,kBasinRightM=46.0;
+    // The rift: lips at y 47.1 and 49.3, both wandering by rift_bend. The wreck is 2.2 m wide, so its centre stops 1.1 m short
+    // of either. The floor goes on beyond it (crash_ground.gd draws the same edges).
+    static constexpr double kFarFloorM=50.4,kFarFloorRightM=68.0,kFarFloorAftM=-12.0,kFarFloorForeM=26.0;
     static constexpr double kRollingResistance=0.1;
     static constexpr double kDriveEfficiency=0.5;
     static constexpr double kCrestMaxMps=0.15,kFloorMaxMps=0.75;
@@ -5832,7 +5885,8 @@ private:
             if (up<kRampBlendM) return kFloorZ+g*up*up/(2*kRampBlendM);
             return -g*(d-kRampBlendM/2);
         }
-        if (x<kBasinAftM || x>kBasinForeM || y>kBasinRightM || y<kTalusFootM) return std::nullopt;
+        if (beyond_rift(x,y) && y<=kFarFloorRightM && x>=kFarFloorAftM && x<=kFarFloorForeM) return kFloorZ;
+        if (x<kBasinAftM || x>kBasinForeM || y>kBasinRightM+rift_bend(x) || y<kTalusFootM) return std::nullopt;
         if (y<kRampFootM && std::abs(x)<kRampBankM) return std::nullopt;
         return kFloorZ;
     }
@@ -5843,6 +5897,8 @@ private:
         const auto p=position();
         if (on_ramp(p.x,p.y)) return "At the edge of the ramp. Steer back to its middle.";
         if (p.y<kRampFootM+0.1) return "Loose talus ahead: too steep to climb. The ramp starts farther out, level with the crash point.";
+        if (off_spine() && p.x>kBasinAftM+0.1 && p.x<kBasinForeM-0.1 && (std::abs(p.y-rift_bend(p.x)-kBasinRightM)<0.1 || std::abs(p.y-rift_bend(p.x)-kFarFloorM)<0.1))
+            return "The rift: too wide to drive over. A thruster hop could clear it.";
         return "The ground breaks up here: no safe way on. Turn back toward the basin.";
     }
     // Acceleration the drive can give along the hull in this direction. The short crest
@@ -6091,7 +6147,7 @@ private:
         if (!h.falling) {
             const double t1=std::min(h.t+dt,h.profile.total_s);
             const auto pt=hop_point_v1(h.profile,t1);
-            v={(h.start.x+h.direction*pt.s-at.x)/dt,(h.start.y-at.y)/dt,(h.start.z+pt.z-at.z)/dt};
+            v={(h.start.x+h.direction*pt.s*h.aim.x-at.x)/dt,(h.start.y+h.direction*pt.s*h.aim.y-at.y)/dt,(h.start.z+pt.z-at.z)/dt};
         } else {
             const double vz=h.fall_vz-h.profile.gravity_mps2*dt;
             v={0.0,0.0,at.z+vz*dt<=h.start.z?(h.start.z-at.z)/dt:vz};
@@ -6110,7 +6166,9 @@ private:
         h.t+=dt;
         const auto finish=[&](bool aborted,double landing_speed,const std::string& text){
             runtime_.set_opening_hop_velocity({0,0,0});
-            hops_.push_back({h.start_tick,runtime_.tick(),h.direction,h.start.x,h.profile.distance_m,h.profile.gas_kg,aborted,landing_speed});
+            hops_.push_back({h.start_tick,runtime_.tick(),h.direction,h.start.x,h.profile.distance_m,h.profile.gas_kg,aborted,landing_speed,
+                h.heading_deg!=0||h.start.z<-kDriveLineToleranceM?h.start.y:0.0,h.heading_deg});
+            runtime_.set_opening_fragment_envelope(false);
             last_hop_result_=text;
             hop_.reset();
         };
@@ -6129,7 +6187,7 @@ private:
             if (position().z<=h.start.z+1e-12) {
                 const double speed=std::abs(velocity().z);
                 char b[200]; std::snprintf(b,sizeof(b),"Hop aborted: struck %s and fell to the floor at %.2f m/s, %.2f m from the start. The gas was spent.",
-                    h.abort_body.c_str(),speed,std::abs(position().x-h.start.x));
+                    h.abort_body.c_str(),speed,std::hypot(position().x-h.start.x,position().y-h.start.y));
                 return finish(true,speed,b);
             }
             h.fall_vz=velocity().z;

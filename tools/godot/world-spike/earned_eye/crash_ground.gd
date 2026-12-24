@@ -11,6 +11,7 @@ extends Node3D
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const Surfaces = preload("res://earned_eye/surfaces.gd")
 const GroundMaterial = preload("res://earned_eye/ground_material.gd")
+const Rift = preload("res://earned_eye/rift.gd")
 const SEED := 0x45E7
 ## Scatter keeps this far (m, horizontal) from specimens, shelves and the outcrop.
 const CLEARANCE := 0.45
@@ -51,6 +52,7 @@ const RAMP_WIDTH := 2.5     # half-width of the packed rock
 const RAMP_COLUMNS := 57
 const RAMP_BANK := 3.6      # how far the loose sides run out at full height
 const ROAM := Rect2(5.2, -30.0, 43.0, 48.0)  # scene x, z
+const ROAM_FAR := Rect2(49.2, -28.0, 20.0, 42.0)  # the floor beyond the rift
 
 var floor_y := -3.75
 # Three crest points (lip, ledge, far edge) for each cross-section of the spine.
@@ -126,7 +128,8 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	var stone: Material = site.material(Color(0.33,0.30,0.28), 0.45)
 	for rock in rock_bodies:
 		mounds.append(_mound(rock["center"], rock["radius"], rubble))
-	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rect2())
+	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)
+	add_child(Rift.build(ground_y))
 	middle_land = _land("BasinRim", MIDDLE, 2.0, 8.0, NEAR)
 	far_land = _land("FarRange", FAR, 8.0, 0.0, MIDDLE)
 	# The flat authored slab stays as the floor reference but is no longer drawn.
@@ -148,9 +151,11 @@ func openness(x: float, z: float) -> float:
 	var dz := maxf(maxf(SPINE_FRONT - FRONT_TAPER - z, z - SPINE_BACK - SPINE_TAPER), 0.0)
 	open = minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(dx, dz).length()))
 	# Level wherever the wreck can drive.
-	var rx := maxf(maxf(ROAM.position.x - x, x - ROAM.end.x), 0.0)
-	var rz := maxf(maxf(ROAM.position.y - z, z - ROAM.end.y), 0.0)
-	return minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(rx, rz).length()))
+	for floor_area in [ROAM, ROAM_FAR]:
+		var rx := maxf(maxf(floor_area.position.x - x, x - floor_area.end.x), 0.0)
+		var rz := maxf(maxf(floor_area.position.y - z, z - floor_area.end.y), 0.0)
+		open = minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(rx, rz).length()))
+	return open
 
 ## Drop of the ramp's surface below the crest at scene x.
 static func ramp_drop(x: float) -> float:
@@ -467,10 +472,10 @@ func _stone_mesh(rng: RandomNumberGenerator) -> Mesh:
 	return st.commit()
 
 func clear_of_bodies(p: Vector3, size: float) -> bool:
-	if in_spine_footprint(p, size) or on_ramp_footprint(p, size):
+	if in_spine_footprint(p, size) or on_ramp_footprint(p, size) or Rift.over(p.x, p.z, size*0.5):
 		return false
 	# Nothing the wreck would have to climb stands on ground it can drive on.
-	if size > 0.14 and ROAM.has_point(Vector2(p.x, p.z)):
+	if size > 0.14 and (ROAM.has_point(Vector2(p.x, p.z)) or ROAM_FAR.has_point(Vector2(p.x, p.z))):
 		return false
 	var flat := Vector2(p.x, p.z)
 	if not work_area.grow(size).has_point(flat):

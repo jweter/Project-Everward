@@ -81,7 +81,7 @@ func run() -> void:
 	check(run_until(eye, func(): return sim.get_furnace(0).has("load") and panel.state == "idle", 120.0), "loaded: "+panel.message)
 	eye._refresh()
 	var load: Dictionary = sim.get_furnace(0)["load"]
-	check(is_equal_approx(float(load["rock_kg"]), 3.0) and not load["done"] and eye.sun_furnace.charge.visible, "3 kg in the hearth")
+	check(is_equal_approx(float(load["rock_kg"]), 4.0) and not load["done"] and eye.sun_furnace.charge.visible, "all 4 kg on board goes in the hearth")
 	check(panel.furnace_status.text.contains("% baked") and panel.furnace_order(sim.get_furnace(0))["blocker"].begins_with("Still baking"), "the panel reports progress: "+panel.furnace_status.text)
 	eye.markers.refresh()
 	check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).begins_with("baking")), "its mark says how far it is")
@@ -108,7 +108,7 @@ func run() -> void:
 	check(eye.route_optical_power(true), "optics back on")
 	eye.terminal.menu.hide()
 	eye._refresh()
-	check(panel.basin_prompt() == "F: collect the gas and reload", "the view says what to do: "+panel.basin_prompt())
+	check(panel.basin_prompt() == "F: collect the gas", "the view says what to do: "+panel.basin_prompt())
 	var before: float = float(sim.get_furnace(0)["gas_made_kg"])
 	press(eye, KEY_F)
 	check(run_until(eye, func(): return int(sim.get_furnace(0)["loads_done"]) == 1 and panel.state == "idle", 120.0), "collected: "+panel.message)

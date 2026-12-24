@@ -341,7 +341,7 @@ func mount(eye: Node) -> void:
 		hop_label.text="Hop (m)"
 		hop_distance=SpinBox.new()
 		hop_distance.min_value=0.10
-		hop_distance.max_value=3.00
+		hop_distance.max_value=4.90
 		hop_distance.step=0.05
 		hop_distance.value=1.00
 		hop_distance.value_changed.connect(func(_v): refresh_hop_controls())
@@ -642,6 +642,7 @@ func snapshot() -> Dictionary:
 			s["outcrop_e"] = floor_rock
 			s["outcrop_e_gas"] = host.sim.get_bulk_degas(CrashSite.FLOOR["id"])
 			s["sun_furnace"] = host.sim.get_furnace(0)
+			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
 			var basin: Dictionary = host.sim.get_basin_survey()
 			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
 				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
@@ -900,6 +901,9 @@ func refresh_hop_controls() -> void:
 	if not hop_row.visible:
 		return
 	var d: float=hop_distance.value
+	var roaming: bool=recovery!=null and recovery.off_spine()
+	hop_forward_button.text="Hop forward" if roaming else "Hop +X"
+	hop_back_button.text="Hop back" if roaming else "Hop -X"
 	var why_fwd: String=host.sim.get_hop_blocker(1,d)
 	var why_back: String=host.sim.get_hop_blocker(-1,d)
 	hop_forward_button.disabled=not why_fwd.is_empty()

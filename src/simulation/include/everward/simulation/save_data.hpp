@@ -1319,6 +1319,11 @@ namespace detail {
             e.set("gas_kg", JsonValue(h.gas_kg));
             e.set("aborted", JsonValue(h.aborted));
             e.set("landing_speed_mps", JsonValue(h.landing_speed_mps));
+            // Additive: absent means a hop along the drive line, as before.
+            if (h.from_y != 0 || h.heading_deg != 0) {
+                e.set("from_y", JsonValue(h.from_y));
+                e.set("heading_deg", JsonValue(h.heading_deg));
+            }
             hops.push_back(std::move(e));
         }
         object.set("hop_flights_v1", std::move(hops));
@@ -1753,6 +1758,10 @@ namespace detail {
             h.gas_kg = e.require("gas_kg").as_double();
             h.aborted = e.require("aborted").as_bool();
             h.landing_speed_mps = e.require("landing_speed_mps").as_double();
+            if (const JsonValue* y = e.find("from_y")) h.from_y = y->as_double();
+            if (const JsonValue* a = e.find("heading_deg")) h.heading_deg = a->as_double();
+            if (!std::isfinite(h.from_y) || !std::isfinite(h.heading_deg) || std::abs(h.heading_deg) > 360.0)
+                throw std::runtime_error("invalid hop heading");
             if (h.direction == 0 || !std::isfinite(h.from_x) || !std::isfinite(h.distance_m) ||
                 h.distance_m < hop_min_m - 1e-12 || h.distance_m > hop_max_m + 1e-12 || !std::isfinite(h.gas_kg) || !(h.gas_kg > 0) ||
                 !std::isfinite(h.landing_speed_mps) || h.landing_speed_mps < 0 || (!h.aborted && h.landing_speed_mps != 0) ||

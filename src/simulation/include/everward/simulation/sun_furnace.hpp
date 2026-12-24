@@ -22,7 +22,7 @@ inline constexpr const char* kSunFurnaceDishId = "basin-furnace-dish";
 inline constexpr double sun_furnace_dish_m2 = 4.0;
 inline constexpr double sun_furnace_capture = 0.6;      // mirror, aim and heat losses
 inline constexpr double sun_furnace_build_kg = 8.0;
-inline constexpr double sun_furnace_max_load_kg = 3.0;
+inline constexpr double sun_furnace_max_load_kg = 9.0;
 inline constexpr double sun_furnace_min_load_kg = 0.5;  // one drill pass
 
 struct SunFurnaceLoad {

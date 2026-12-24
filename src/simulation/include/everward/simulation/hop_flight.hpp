@@ -15,12 +15,13 @@
 // of a percent of the wreck), which slightly overstates the gas needed.
 // Distance d = a_x t_b^2 (1 + 2 a_z / g); gas = 2 mdot t_b.
 #include <cmath>
+#include <numbers>
 #include <cstdint>
 #include <string>
 
 namespace everward::simulation {
 inline constexpr double hop_min_m = 0.10;
-inline constexpr double hop_max_m = 3.0;
+inline constexpr double hop_max_m = 4.9;           // far enough to cross the basin rift
 inline constexpr double hop_guidance_j = 300.0;   // valve actuation and guidance, prepaid
 inline constexpr int hop_tilt_steps = 4096;
 
@@ -112,5 +113,10 @@ struct HopFlight {
     double gas_kg{};               // prepaid for the whole hop; never refunded
     bool aborted{};                // cut short by contact; fell straight down
     double landing_speed_mps{};    // vertical speed at touchdown (0 for a guided landing)
+    // Hops out on the basin floor go wherever the hull points. Both stay 0 on the drive line.
+    double from_y{};
+    double heading_deg{};
+    [[nodiscard]] double land_x() const { return from_x + direction*distance_m*std::cos(heading_deg*std::numbers::pi/180.0); }
+    [[nodiscard]] double land_y() const { return from_y + direction*distance_m*std::sin(heading_deg*std::numbers::pi/180.0); }
 };
 }  // namespace everward::simulation

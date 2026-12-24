@@ -43,6 +43,9 @@ const CRAGS := [
 	{"id":"crash-crag-h","native":[16.0,16.0,-3.75],"radius":0.50,"remaining_kg":40.0},
 	{"id":"crash-crag-j","native":[6.0,27.0,-3.75],"radius":0.42,"remaining_kg":40.0},
 	{"id":"crash-crag-k","native":[-12.0,37.0,-3.75],"radius":0.48,"remaining_kg":40.0},
+	# Beyond the rift: only a hop gets there (docs/RIFT_HOP_MK1.md).
+	{"id":"crash-crag-m","native":[3.0,58.0,-3.75],"radius":0.52,"remaining_kg":40.0},
+	{"id":"crash-crag-p","native":[18.0,62.0,-3.75],"radius":0.46,"remaining_kg":40.0},
 ]
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;

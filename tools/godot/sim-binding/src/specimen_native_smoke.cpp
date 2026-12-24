@@ -1,5 +1,6 @@
 #define EVERWARD_SIM_TEST_HOOKS
 #include "../src/everward_sim_core.hpp"
+#include <fstream>
 #include <cassert>
 #include <cstdio>
 using namespace everward::binding;
@@ -803,6 +804,59 @@ int main() {
                                 assert(std::abs(dst.position().x-o.x)<1e-6 && dst.hop_flights().size()==2);
                                 std::printf("HOP_DEST_NATIVE_PASS reach_start=%.3f m gap_at_D=%.3f m hop=0.80 m gas=%.2f kg peak=%.3f m partial=refused back=clear\n",
                                     reach,*gap,plan.gas_kg,peak);
+                                // The rift: a hop out on the floor, wherever the hull points.
+                                {
+                                    // Eight full furnace loads of the basin's two gassiest rocks pay for it.
+                                    SimCore basin; assert(basin.load_json(charged(core)));
+                                    assert(basin.add_opening_outcrop("crash-crag-f",20.0,40.0,-3.70,0.50,40.0) &&
+                                        basin.add_opening_outcrop("crash-crag-g",-9.0,20.5,-3.75,0.45,40.0) &&
+                                        basin.add_opening_outcrop("crash-crag-p",18.0,62.0,-3.75,0.46,40.0));
+                                    auto far=deserialize_save_game(basin.save_json());
+                                    auto& fr=far.probes[0];
+                                    auto& fp=fr.probe;
+                                    std::int64_t clock=far.simulation_tick+1000000;
+                                    fr.opening_structures.push_back({kSunFurnaceId,"furnace",clock,0.0,{}});
+                                    fr.static_bodies.push_back({kSunFurnaceId,{17.0,36.5,-3.50},SimCore::kFurnaceHearthM,std::string("furnace:")+kSunFurnaceId,0.0});
+                                    fr.static_bodies.push_back({kSunFurnaceDishId,{17.0,34.6,-2.40},SimCore::kFurnaceDishM,"furnace-dish",0.0});
+                                    double gas=0.0;
+                                    for (int i=0;i<8;++i) {
+                                        SunFurnaceLoad l{i<4?"crash-crag-f":"crash-crag-p",9.0,clock,-1};
+                                        clock+=static_cast<std::int64_t>((sun_furnace_seconds_left(l,clock)+10.0)*1e6); l.taken_tick=clock;
+                                        gas+=sun_furnace_gas_kg(l); fr.furnace_loads.push_back(l);
+                                    }
+                                    far.simulation_tick=clock;
+                                    for (auto& d:fr.world_deposits) {
+                                        const double kg=d.body_id=="crash-crag-g"?8.0:d.body_id=="crash-crag-f"||d.body_id=="crash-crag-p"?36.0:0.0;
+                                        d.remaining_kg-=kg; d.extracted_kg+=kg;
+                                    }
+                                    fp.material_inventory_kg[propellant_lot]+=gas; fp.storage_used_kg+=gas;
+                                    fp.stored_energy_j=100000;
+                                    fp.position_m={3.0,45.7+SimCore::rift_bend(3.0),-2.75}; fp.attitude_degrees={96.0,0,0};
+                                    SimCore rift; assert(rift.load_json(serialize_save_game(far)));
+                                    assert(rift.allocate_power(0,50.0) && rift.allocate_power(2,25.0) && rift.advance_ticks(100000));
+                                    rift.release_campaign_crusher();
+                                    for (int i=0;i<4000 && (rift.arm_info(0).stowing || rift.arm_info(1).stowing || rift.arm_info(0).deploying);++i) assert(rift.advance_ticks(100000));
+                                    for (int arm:{0,1}) if (rift.arm_info(arm).tool_attached) assert(rift.detach_tool(arm));
+                                    for (int arm:{0,1}) if (rift.arm_info(arm).deployment_fraction!=0) assert(rift.toggle_arm(arm));
+                                    for (int i=0;i<4000 && (rift.arm_info(0).deployment_fraction!=0 || rift.arm_info(1).deployment_fraction!=0);++i) assert(rift.advance_ticks(100000));
+                                    const double need=rift.rift_hop_m(); assert(need>4.5 && need<4.8);
+                                    assert(rift.hop_blocker(1,3.0).starts_with("That lands in the rift. Clearing it from here takes 4."));
+                                    assert(rift.hop_blocker(-1,4.0).empty() && rift.hop_blocker(1,5.0).starts_with("Hop distance"));
+                                    const auto why=rift.hop_blocker(1,4.8); if (!why.empty()) {std::fprintf(stderr,"RIFT %s\n",why.c_str()); std::abort();}
+                                    const double tank=rift.inventory_kg(propellant_lot);
+                                    assert(rift.start_hop(1,4.8)); double top=-9;
+                                    for (int i=0;i<4000 && rift.hop_job();++i) {assert(rift.advance_ticks(10000)); top=std::max(top,rift.position().z);}
+                                    const auto at=rift.position();
+                                    if (rift.hop_flights().back().aborted) {std::fprintf(stderr,"RIFT %s\n",rift.last_hop_result().c_str()); std::abort();}
+                                    assert(rift.rift_crossed() && SimCore::beyond_rift(at.x,at.y) && std::abs(at.z+2.75)<1e-9 && std::abs(at.x-(3.0+4.8*std::cos(96.0*std::numbers::pi/180)))<1e-6);
+                                    const auto landed=rift.save_json(); SimCore again; assert(again.load_json(landed) && again.save_json()==landed);
+                                    // A save that claims to be over there without the hop is refused.
+                                    auto forged=deserialize_save_game(landed);
+                                    std::erase_if(forged.probes[0].hop_flights,[](const auto& h){return h.from_y!=0;});
+                                    assert(!again.load_json(serialize_save_game(forged)));
+                                    if (const char* out=std::getenv("EVERWARD_RIFT_SAVE")) {std::ofstream(out)<<serialize_save_game(far);}
+                                    std::printf("RIFT_NATIVE_PASS hop=4.80 m gas=%.2f kg peak=%.2f m %s\n",tank-rift.inventory_kg(propellant_lot),top+2.75,rift.last_hop_result().c_str());
+                                }
                             }
                         }
                         // Slice 5B: the guided hop. Real gas cannot fund it in this save, so the honest
@@ -1358,6 +1412,16 @@ int main() {
             // Dead-man: with no further commands it stops by itself, and saving works again.
             assert(roam.set_ground_drive(1,0) && roam.save_json().empty() && !roam.toggle_arm(0));
             assert(roam.advance_ticks(2000000) && !roam.ground_trial_active() && !roam.save_json().empty());
+            {
+                // The drive stops short of the rift, says what it is, and can back away.
+                SimCore n; auto f=deserialize_save_game(drive_installed); auto& p=f.probes[0].probe;
+                p.position_m={3.0,45.0+SimCore::rift_bend(3.0),-2.75}; p.attitude_degrees={90.0,0,0}; p.stored_energy_j=100000;
+                assert(n.load_json(serialize_save_game(f)));
+                n.allocate_power(0,50.0); n.allocate_power(2,25.0); n.advance_ticks(100000);
+                for (int i=0;i<200 && n.position().y<46.0+SimCore::rift_bend(3.0) && n.set_ground_drive(1,0);++i) n.advance_ticks(100000);
+                assert(n.position().y>45.9+SimCore::rift_bend(3.0) && n.position().y<=46.0+SimCore::rift_bend(3.0)+1e-9 && n.last_ground_result().starts_with("The rift"));
+                assert(n.set_ground_drive(-1,0) && n.advance_ticks(500000) && n.rift_hop_m()>4.4 && n.rift_hop_m()<4.6);
+            }
             // Off the ramp's width there is still no footing at the spine's edge.
             SimCore edge; assert(edge.load_json(drive_installed));
             for (int i=0;i<200;++i) if (edge.set_ground_drive(1,0)) assert(edge.advance_ticks(100000));
@@ -2194,7 +2258,7 @@ int main() {
                 assert(s.start_furnace_build(0) && s.outcrop_job_kind()=="furnace" && s.advance_ticks(SimCore::kFurnaceBuildTicks+SimCore::kFixedStepTicks));
                 assert(s.furnace_built() && std::abs(s.probe_bulk_kg()-(bulk-8.0))<1e-9 && s.furnace_site_blocker().starts_with("The wreck had foil"));
                 assert(s.furnace_next_rock()==E && s.start_furnace_service(0) && s.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
-                const auto* in=s.furnace_load(); assert(in && in->outcrop_id==E && in->rock_kg<=3.0);
+                const auto* in=s.furnace_load(); assert(in && in->outcrop_id==E && in->rock_kg<=sun_furnace_max_load_kg);
                 const double kg=in->rock_kg,wait=sun_furnace_seconds_left(*in,s.tick());
                 assert(s.furnace_service_blocker(0).starts_with("Still baking"));
                 const auto kept=s.save_json(); SimCore copy; assert(copy.load_json(kept) && copy.save_json()==kept);
@@ -3132,6 +3196,7 @@ int main() {
             assert(survey().find("Crag F")!=std::string::npos && site.outcrop_info(F).exists);
             // The arm reaches both crags from beside them.
             for (const auto& s:SimCore::basin_sites()) {
+                if (SimCore::beyond_rift(s.center.x,s.center.y)) continue;   // no save stands there without a hop
                 stand(s.center.x-3.0,s.center.y+1.7,-2.75);
                 assert(site.tool_work_pose(0,s.id));
             }

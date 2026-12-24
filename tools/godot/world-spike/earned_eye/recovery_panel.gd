@@ -639,7 +639,48 @@ func optical_prompt() -> String:
 	return name_text + "   N: next   G: acquire"
 
 ## What to do next out on the basin floor, in one line.
+## The rift (docs/RIFT_HOP_MK1.md). The hop that clears it from here, in metres
+## and signed along the hull; 0 when the wreck is not at the edge facing it.
+func rift_hop() -> float:
+	if not ready_native() or not host.sim.has_method("get_hop"):
+		return 0.0
+	var d: float=host.sim.get_hop().get("rift_hop_m",0.0)
+	if is_zero_approx(d) or absf(d)>4.9:
+		return 0.0
+	return signf(d)*minf(ceilf(absf(d)*20.0+0.5)/20.0,4.9)
+
+func rift_ready() -> bool:
+	var d:=rift_hop()
+	return d!=0.0 and String(host.sim.get_hop_blocker(int(signf(d)),absf(d))).is_empty()
+
+func hop_rift() -> bool:
+	var d:=rift_hop()
+	if d==0.0:
+		return false
+	var why: String=host.sim.get_hop_blocker(int(signf(d)),absf(d))
+	jose_cancel("You took the wheel back.")
+	if why.is_empty() and host.sim.start_hop(int(signf(d)),absf(d)):
+		host.last_command=""
+		host.set_work_view(false)
+		return true
+	host.last_command="Cannot hop: "+why+"."
+	return false
+
+func rift_prompt() -> String:
+	var hop: Dictionary=host.sim.get_hop() if ready_native() and host.sim.has_method("get_hop") else {}
+	if hop.get("in_flight",false):
+		return "In flight: %.1f m up, %.0f%% of the way" % [float(hop.get("height_m",0.0)),100.0*float(hop["progress"])]
+	var d:=rift_hop()
+	if d==0.0:
+		return ""
+	var why: String=host.sim.get_hop_blocker(int(signf(d)),absf(d))
+	var gas: float=host.sim.get_hop_plan(absf(d)).get("gas_kg",0.0)
+	return "Space: hop the rift. %.2f m on %.1f kg of gas" % [absf(d),gas] if why.is_empty() else "The rift. "+why
+
 func basin_prompt() -> String:
+	var rift:=rift_prompt()
+	if not rift.is_empty():
+		return rift
 	var kiln:=furnace_info()
 	if not kiln.is_empty():
 		var order:=furnace_order(kiln)

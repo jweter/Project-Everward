@@ -6,7 +6,7 @@ The first piece of industry the player places for themselves (roadmap Phase 4: p
 
 - On the basin floor, with 8 kg of any drilled rock on board, press **F** or use Recovery → Sun furnace. The port arm builds a stone hearth under 4 m² of the wreck's own foil: 4000 J, 120 s.
 - The player picks the spot. There is foil for one, so it belongs near rock with gas in it. It is refused on the spine, on the ramp, near the ramp's foot, on uneven ground and against rock.
-- **F** beside it does whatever is due: loads up to 3 kg, or collects the gas and reloads. Each visit costs 300 J and 20 s.
+- **F** beside it does whatever is due: loads up to 9 kg, or collects the gas and reloads. Each visit costs 300 J and 20 s.
 - It bakes by itself in daylight while the wreck drives, surveys or sleeps. Its mark in the feed shows how far it is.
 - The first load of an unmeasured rock measures its gas. Rock known to be dry is refused.
 

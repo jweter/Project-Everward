@@ -29,6 +29,8 @@ var photo_mode: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
+var hop_jet: HopJet
+var frame_delta := 0.0
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -62,6 +64,7 @@ const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 const TimeLapse = preload("res://earned_eye/time_lapse.gd")
+const HopJet = preload("res://earned_eye/hop_jet.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
 var running := true
@@ -170,6 +173,11 @@ func sync_hull() -> void:
 	var native_position: PackedFloat64Array=sim.get_position()
 	var offset:=Vector3(native_position[1],native_position[2],-native_position[0])
 	var turn:=hull_turn()
+	if hop_jet!=null and sim.has_method("get_hop"):
+		hop_jet.sync(sim.get_hop(),frame_delta,offset,turn)
+		frame_delta=0.0
+		# The hull leans into a hop and back to stop; native keeps it level.
+		turn=turn*Basis(Vector3.RIGHT,deg_to_rad(hop_jet.pitch()))
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
 	if hull_detail!=null:
 		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
@@ -468,6 +476,8 @@ func _build_world() -> bool:
 		hull_detail.mount(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
+		hop_jet=HopJet.new()
+		add_child(hop_jet)
 		native_arm=NativeArmVisual.new()
 		native_arm.name="NativePortManipulator"
 		add_child(native_arm)
@@ -557,6 +567,7 @@ func _process(delta: float) -> void:
 		step(delta)
 
 func step(delta: float) -> void:
+	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
 		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0)))
@@ -1048,6 +1059,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(false)
 				_refresh()
 				return
+			if event.keycode == KEY_SPACE:
+				route.hop_rift()
+				_refresh()
+				return
 			if event.keycode == KEY_T:
 				route.survey_result=""
 				if time_lapse.start():
@@ -1216,6 +1231,8 @@ func _refresh() -> void:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
+			if terminal.recovery!=null and terminal.recovery.rift_ready():
+				key_list.append(["Space","hop the rift"])
 			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
 			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
 				key_list.append(["F","furnace"])

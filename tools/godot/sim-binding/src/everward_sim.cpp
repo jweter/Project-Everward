@@ -1458,7 +1458,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k"};
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p"};
     Dictionary proven, clear;
     for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
     d["rock_proven_clear"] = clear;
@@ -1850,6 +1850,15 @@ Dictionary EverwardSim::get_hop() const {
     d["distance_m"]=h?h->profile.distance_m:0.0;
     d["direction"]=h?h->direction:0;
     d["falling"]=h?h->falling:false;
+    // Valve open while it climbs away and again while it brakes.
+    d["burning"]=h && !h->falling && (h->t<h->profile.boost_s || h->t>h->profile.total_s-h->profile.boost_s);
+    d["braking"]=h && h->t>h->profile.total_s*0.5;
+    d["tilt_deg"]=h?h->profile.tilt_rad*180.0/3.14159265358979323846:0.0;
+    d["height_m"]=h?core_.position().z-h->start.z:0.0;
+    // Straight-ahead distance that clears the rift from here, 0 if none does.
+    d["rift_hop_m"]=core_.rift_hop_m();
+    d["rift_crossed"]=core_.rift_crossed();
+    d["beyond_rift"]=core_.off_spine() && core_.beyond_rift(core_.position().x,core_.position().y);
     d["flights"]=int(core_.hop_flights().size());
     d["last_result"]=String(core_.last_hop_result().c_str());
     return d;

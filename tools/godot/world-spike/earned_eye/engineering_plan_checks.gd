@@ -193,7 +193,7 @@ static func verify() -> Array[Dictionary]:
 	dest["outcrop_e_gas"] = {"measured":true,"gas_fraction":0.106}
 	results.append({"name":"drilled outcrop E is done and quotes its gas","ok":Plan.floor_step(dest)["state"] == Plan.DONE and String(Plan.floor_step(dest)["note"]).contains("10.6%")})
 	# Sun furnace: offered after outcrop E, never leads, and reports its load.
-	dest["sun_furnace"] = {"built":false,"build_kg":8.0,"max_load_kg":3.0}
+	dest["sun_furnace"] = {"built":false,"build_kg":8.0,"max_load_kg":9.0}
 	var kiln_titles: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"].map(func(x): return x["title"])
 	results.append({"name":"the sun furnace is offered right after outcrop E and never leads","ok":kiln_titles.find("Build a sun furnace on the basin floor") == floor_at + 1 and Plan.furnace_step(dest)["state"] == Plan.TODO and String(Plan.furnace_step(dest)["note"]).contains("8 kg")})
 	dest["sun_furnace"] = {"built":true,"gas_made_kg":0.318,"load":{"baked":0.4,"done":false}}

@@ -200,6 +200,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
 			steps.append(destination_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		if s.has("rift"):
+			steps.append(rift_step(s))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -381,7 +383,7 @@ static func eye_steps(s: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var found := int(eye.get("crags", 0))
 	out.append(step("Survey the basin for rock", "Optical view • B", DONE if found > 0 else TODO,
-		"%d of 5 crags found. This eye reaches %.0f m." % [found, float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
+		"%d of 7 crags found. This eye reaches %.0f m." % [found, float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
 	var mirror := int(eye.get("mirror", 0))
 	out.append(step("Fit a scan mirror", "Recovery • Fabricator", DONE if mirror >= 1 else TODO,
 		"" if mirror >= 1 else "Three times the lens's detail, from 1 kg of rock that survived the 750 N crush. Needs the fabricator."))
@@ -391,6 +393,15 @@ static func eye_steps(s: Dictionary) -> Array[Dictionary]:
 	out.append(step("Read a rock's light", "Optical view • R", DONE if read > 0 else TODO,
 		"%d rock%s read from a distance." % [read, "" if read == 1 else "s"] if read > 0 else "With one colour filter mounted, press R to estimate a rock's gas and clarity before you drive to it."))
 	return out
+
+## The rift (docs/RIFT_HOP_MK1.md): the first place only a hop can reach.
+## Optional, so it never leads.
+static func rift_step(s: Dictionary) -> Dictionary:
+	var title := "Hop the rift"
+	var r: Dictionary = s.get("rift", {})
+	if r.get("crossed", false):
+		return step(title, "Optical view • Space", DONE, "You have stood on the far side.")
+	return step(title, "Optical view • Space", TODO, "A crack crosses the whole basin floor about 48 m to the right of the crash point, too wide for the tracks. Drive up to it square on; a hop of about 4.5 m clears it on roughly 4 kg of gas, and the way back costs the same. Crags M and P stand beyond it, both worth baking.")
 
 ## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
 ## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X
