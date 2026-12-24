@@ -52,7 +52,7 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 	var out: Array[Transform3D] = []
 	for i in range(count):
 		var p := Vector3((key.x + rng.randf())*TILE, 0, (key.y + rng.randf())*TILE)
-		var size := minf(0.010*pow(1.0 - rng.randf()*0.995, -0.42), 0.075)
+		var size := minf(0.019*pow(1.0 - rng.randf()*0.995, -0.46), 0.12)
 		var turn := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf()*TAU)
 		var squash := rng.randf_range(0.55, 0.9)
 		var sunk := rng.randf_range(0.05, 0.45)

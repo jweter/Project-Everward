@@ -17,6 +17,21 @@ float noise(vec3 p) {
 	float b=mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y);
 	return mix(a,b,f.z);
 }
+// One star at most in each cell of a grid laid over the cube round the eye.
+vec3 stars(vec3 d, float cells, float size, float share, float rarity) {
+	vec3 a=abs(d); vec2 p; float side;
+	if (a.x>=a.y && a.x>=a.z) { p=d.yz/a.x; side=d.x>0.0?1.0:2.0; }
+	else if (a.y>=a.z) { p=d.xz/a.y; side=d.y>0.0?3.0:4.0; }
+	else { p=d.xy/a.z; side=d.z>0.0?5.0:6.0; }
+	vec2 cell=floor(p*cells);
+	vec3 key=vec3(cell,side*7.0+cells);
+	if (hash(key+0.7)>share) return vec3(0.0);
+	vec2 at=(cell+0.15+0.7*vec2(hash(key+3.1),hash(key+5.3)))/cells;
+	float r=length(p-at)/size;
+	float glow=0.012+pow(hash(key+8.9),rarity);
+	float warm=hash(key+12.7);
+	return mix(vec3(1.0,0.80,0.62),vec3(0.74,0.85,1.0),smoothstep(0.1,0.5,warm))*exp(-r*r)*glow*0.55;
+}
 void sky() {
 	float up=max(EYEDIR.y,0.0);
 	// Dust brightens the low sky well above the far range before it deepens.
@@ -32,11 +47,17 @@ void sky() {
 	// Thin high dust, stretched along the horizon.
 	float veil=noise(EYEDIR*vec3(3.0,16.0,3.0)+2.0)*0.6+noise(EYEDIR*vec3(7.0,38.0,7.0))*0.4;
 	c+=haze*0.34*smoothstep(0.48,0.86,veil)*smoothstep(0.03,0.16,up)*(1.0-smoothstep(0.35,0.8,up));
-	vec3 cell=floor(EYEDIR*150.0);
-	float h=hash(cell);
-	float point=1.0-smoothstep(0.08,0.42,length(fract(EYEDIR*150.0)-0.5));
 	float night=1.0-smoothstep(0.05,0.55,daylight);
-	c+=vec3(0.80,0.88,1.0)*step(0.9965,h)*point*night*smoothstep(0.04,0.30,up)*(0.25+1.1*hash(cell+3.0));
+	if (night>0.0) {
+		// Many faint, few bright, thicker along one dusty band. Low ones drown in haze.
+		vec3 pole=normalize(vec3(0.42,0.55,-0.72));
+		float off=dot(EYEDIR,pole);
+		float cloud=noise(EYEDIR*5.0+9.0)*0.55+noise(EYEDIR*13.0)*0.30+noise(EYEDIR*31.0)*0.15;
+		float band=exp(-off*off*22.0)*smoothstep(0.28,0.72,cloud);
+		float clear=night*smoothstep(0.03,0.34,up);
+		vec3 field=stars(EYEDIR,30.0,0.00105,0.55,16.0)+stars(EYEDIR.yzx,105.0,0.00075,0.10+0.55*band,7.0)*0.10;
+		c+=clear*(field+vec3(0.72,0.78,1.0)*band*0.0022);
+	}
 	COLOR=c;
 }
 """

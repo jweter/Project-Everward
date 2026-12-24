@@ -106,7 +106,7 @@ void fragment() {
 	l = max(l + night * 0.07 * (speck(dot_at + floor(TIME * 8.0) * 17.0) - 0.5), 0.0001);
 	float s = clamp((l - mix(0.045, 0.004, night)) / 0.80, 0.0, 1.0);
 	// After dark the shadows are held open instead of deepened.
-	s = mix(mix(s, s * s * (3.0 - 2.0 * s), 0.62), pow(s, 0.80), night);
+	s = mix(mix(s, s * s * (3.0 - 2.0 * s), 0.62), pow(s, 0.92), night);
 	vec2 q = UV - 0.5;
 	s *= 1.0 - 0.55 * smoothstep(0.10, 0.52, dot(q, q));
 	COLOR = vec4(mix(p, p * s / l, grade), 1.0);

@@ -10,8 +10,8 @@ extends RefCounted
 const DEFAULT := "medium"
 const PRESETS := {
 	"low": {"grit":0,"grit_reach":0,"smooth":false,"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
-	"medium": {"grit":170,"grit_reach":3,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
-	"high": {"grit":420,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
+	"medium": {"grit":230,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
+	"high": {"grit":420,"grit_reach":6,"smooth":true,"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.

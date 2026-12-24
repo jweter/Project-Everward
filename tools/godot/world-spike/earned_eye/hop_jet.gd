@@ -144,7 +144,7 @@ func _emitter(count: int, life: float, speed: Vector2, size: Vector2, spread: fl
 		how.scale_curve = grow_texture
 		var fade := Gradient.new()
 		fade.offsets = PackedFloat32Array([0.0, 0.12, 0.5, 1.0])
-		fade.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.42), Color(1, 1, 1, 0.20), Color(1, 1, 1, 0.0)])
+		fade.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.78), Color(1, 1, 1, 0.36), Color(1, 1, 1, 0.0)])
 		var fade_texture := GradientTexture1D.new()
 		fade_texture.gradient = fade
 		how.color_ramp = fade_texture
@@ -193,6 +193,6 @@ func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 		reach = 0.0
 	for cloud in [dust, grit]:
 		cloud.global_position = Vector3(place.x, ground + 0.08, place.z)
-		cloud.amount_ratio = clampf(reach*(0.55 + 0.45*kick), 0.05, 1.0)
+		cloud.amount_ratio = clampf(reach*(0.75 + 0.25*kick), 0.05, 1.0)
 		cloud.speed_scale = 1.0 + 0.9*kick
 		cloud.emitting = reach > 0.12

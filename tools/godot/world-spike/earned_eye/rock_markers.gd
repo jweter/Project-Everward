@@ -109,7 +109,15 @@ func _draw() -> void:
 			if not tag.is_empty():
 				_text(font, box.position + Vector2(0, 13.0 + line), tag)
 		else:
+			# Three a side at most, the nearest: more is a list, and Recovery has that.
+			if marks.filter(func(m): return m["side"] == side and m["metres"] < mark["metres"]).size() >= 3:
+				continue
 			at.y += 34.0*stacked[side]
+			var plate := Rect2(at.x - wide - 14.0 if side > 0 else at.x - 2.0, at.y - 10.0, wide + 18.0, 20.0)
+			while rows.any(func(r): return r.intersects(plate)):
+				at.y += 34.0
+				plate.position.y += 34.0
+				stacked[side] += 1
 			stacked[side] += 1
 			var tip := at + Vector2(side*10.0, 0)
 			_line(tip, tip + Vector2(-side*9.0, -8.0))
