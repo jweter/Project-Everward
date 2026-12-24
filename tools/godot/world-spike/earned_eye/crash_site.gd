@@ -40,6 +40,9 @@ const FLOOR := {
 const CRAGS := [
 	{"id":"crash-crag-g","native":[-9.0,20.5,-3.75],"radius":0.45,"remaining_kg":40.0},
 	{"id":"crash-crag-f","native":[20.0,40.0,-3.70],"radius":0.50,"remaining_kg":40.0},
+	{"id":"crash-crag-h","native":[16.0,16.0,-3.75],"radius":0.50,"remaining_kg":40.0},
+	{"id":"crash-crag-j","native":[6.0,27.0,-3.75],"radius":0.42,"remaining_kg":40.0},
+	{"id":"crash-crag-k","native":[-12.0,37.0,-3.75],"radius":0.48,"remaining_kg":40.0},
 ]
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;

@@ -38,7 +38,7 @@ func place(rock: Dictionary, metres: float) -> Dictionary:
 	var camera: Camera3D = host.camera
 	var local := camera.global_transform.affine_inverse()*at
 	var area := feed_rect()
-	var mark := {"name":String(rock["id"]).right(1).to_upper(), "metres":metres, "side":0}
+	var mark := {"name":String(rock["id"]).right(1).to_upper(), "metres":metres, "side":0, "tag":host.terminal.recovery.light_tag(rock["id"])}
 	var spot := camera.unproject_position(at)/Vector2(host.feed.size) if local.z < -0.1 else Vector2(-1, -1)
 	if local.z < -0.1 and spot.x > 0.03 and spot.x < 0.97 and spot.y > 0.03 and spot.y < 0.97:
 		var edge := camera.unproject_position(at + camera.global_transform.basis.x*float(rock["radius"]))/Vector2(host.feed.size)
@@ -66,6 +66,8 @@ func _draw() -> void:
 					_line(corner, corner - Vector2(sx*arm, 0))
 					_line(corner, corner - Vector2(0, sy*arm))
 			_text(font, at + Vector2(-wide*0.5, -h - 9.0), text)
+			if not String(mark["tag"]).is_empty():
+				_text(font, at + Vector2(-font.get_string_size(mark["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x*0.5, h + 20.0), mark["tag"])
 		else:
 			at.y += 34.0*stacked[side]
 			stacked[side] += 1

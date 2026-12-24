@@ -3126,6 +3126,7 @@ int main() {
                     assert(site.advance_ticks(6*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks) && site.outcrop_job_kind().empty());
                     return *site.rock_reading(rock);
                 };
+                assert(site.rock_reading_blocker(A).starts_with("The rock spine hides it"));
                 for (const auto& rock:{H,J,F}) {
                     const auto r=read(rock);
                     std::printf("ROCK_LIGHT %s px=%d gas=%.3f+-%.3f clear=%.2f+-%.2f :: %s\n",rock.c_str(),r.pixels,r.gas,r.gas_error,r.clear,r.clear_error,rock_light_words(r).c_str());

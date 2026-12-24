@@ -443,8 +443,9 @@ func crag_checks(eye: Node, parked: Dictionary) -> void:
 	check(run_until(eye, func(): return panel.survey_progress() < 0.0, 30.0) and facing.dot(-eye.camera.global_transform.basis.z) > 0.999, "the eye comes back round")
 	eye._refresh()
 	check(panel.survey_result.contains("Crag G") and eye.status.text.contains("Crag G"), "the find is described on screen: " + panel.survey_result)
-	check(panel.floor_rock()["id"] == g["id"] and eye.markers.marks.size() == 2 and eye.crash_site.collision_visuals[g["id"]].visible, "crag G is drawn and marked")
-	check(panel.survey_status.text.contains("Crag G"), "Recovery lists it: " + panel.survey_status.text)
+	check(panel.floor_rock()["id"] == g["id"] and eye.markers.marks.size() == 1 + sim.get_basin_survey()["found"].size() and eye.crash_site.collision_visuals[g["id"]].visible, "crag G is drawn and marked")
+	check(panel.survey_status.text.contains("Crag G") and panel.survey_status.text.contains("It looks pale"), "Recovery lists it: " + panel.survey_status.text)
+	check(panel.light_button.visible and panel.light_button.disabled and panel.light_blocker().contains("colour filter"), "reading its light needs a filter: " + panel.light_blocker())
 	check(panel.floor_in_reach() and panel.drill_request_blocker() == "", "crag G can be drilled from here: " + panel.drill_request_blocker())
 	recharge(eye, 20000.0)
 	panel.keep_drilling.button_pressed = false

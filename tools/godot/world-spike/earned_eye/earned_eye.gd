@@ -181,6 +181,24 @@ func sync_hull() -> void:
 		if sweep>=0.0:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else 0.55)))
+		hold_on_rock()
+
+## While a rock's light is read, the eye turns to it, closes in, holds, and lets go.
+func hold_on_rock() -> void:
+	var wide:=100.0 if work_view else 82.0
+	var read: float=terminal.recovery.light_progress() if terminal!=null and terminal.recovery!=null else -1.0
+	if read<0.0:
+		camera.fov=wide
+		return
+	var held:=smoothstep(0.0,0.22,read)*(1.0-smoothstep(0.86,1.0,read))
+	var native: Array=terminal.recovery.light_rock["native"]
+	var to:=CrashSite.point(native)-camera.global_position
+	var radius:=0.5
+	var aim:=Basis.looking_at(to)
+	camera.global_basis=Basis(camera.global_basis.get_rotation_quaternion().slerp(aim.get_rotation_quaternion(),held))
+	# Close enough that the rock fills a third of the picture.
+	var close:=clampf(rad_to_deg(2.0*atan(radius/to.length()))*3.2,3.0,wide)
+	camera.fov=exp(lerpf(log(wide),log(close),held))
 
 const DRIVE_KEYS := {KEY_W:"forward",KEY_UP:"forward",KEY_S:"back",KEY_DOWN:"back",KEY_A:"left",KEY_LEFT:"left",KEY_D:"right",KEY_RIGHT:"right"}
 ## Drive keys held now, and those let go since the last step (a tap still moves one step).
@@ -1005,6 +1023,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(false)
 				_refresh()
 				return
+			if event.keycode == KEY_R:
+				route.read_light()
+				set_work_view(false)
+				_refresh()
+				return
 			route.survey_result=""
 		if event.keycode == KEY_O:
 			route_optical_power(true)
@@ -1117,6 +1140,8 @@ func _refresh() -> void:
 			var turned: float=recovery.survey_progress()
 			if turned>=0.0:
 				action_feedback="Surveying the basin: %.0f%% of the circle done." % (100.0*turned)
+			elif recovery.light_progress()>=0.0:
+				action_feedback="Reading %s through the filters: %.0f%% done. Hold still." % [CrashSite.rock_name(recovery.light_rock["id"]),100.0*recovery.light_progress()]
 			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
 				action_feedback=recovery.survey_result
 	if interface_cues!=null:
@@ -1137,6 +1162,8 @@ func _refresh() -> void:
 			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
+			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
+				key_list.append(["R","read rock"])
 		else:
 			key_list.append(["O","optics on"])
 		if not power.is_empty():

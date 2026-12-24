@@ -3880,6 +3880,17 @@ public:
         const auto p=position();
         return static_cast<int>(rock_light_pixels(eye_feed_px(false),body->radius_m,std::hypot(body->center_m.x-p.x,body->center_m.y-p.y,body->center_m.z-p.z)));
     }
+    // From the basin floor the spine the wreck crashed on (crest 1 m below the
+    // crash point, native x -9 to 12.5) hides everything on its far side. Loose
+    // rocks never hide each other: the eye stands higher than all of them.
+    [[nodiscard]] bool behind_spine(const std::string& rock) const {
+        const auto body=find_body(rock);
+        const auto p=position();
+        if (!body || (p.y>0.0)==(body->center_m.y>0.0)) return false;
+        const double f=p.y/(p.y-body->center_m.y);
+        const double x=p.x+f*(body->center_m.x-p.x), z=p.z+f*(body->center_m.z+body->radius_m-p.z);
+        return x>-9.0 && x<12.5 && z<-1.0;
+    }
     [[nodiscard]] double rock_reading_j() const {return rock_light_setup_j+rock_light_band_j*mounted_filter_count();}
     [[nodiscard]] double rock_reading_seconds() const {return rock_light_band_seconds*mounted_filter_count();}
     [[nodiscard]] std::string rock_reading_blocker(const std::string& rock) const {
@@ -3892,6 +3903,7 @@ public:
         if (probe_motion_active()) return "Stop the probe first";
         if (!survey_powered()) return "CPU and optics power required";
         if (awakening_irradiance()<kSurveyMinIrradiance) return "Too dark to read: wait for daylight";
+        if (behind_spine(rock)) return "The rock spine hides it from here: read it from the other side";
         const int px=rock_pixels(rock);
         if (px<rock_light_min_px) return "Only "+std::to_string(px)+" pixels across from here: get closer or sharpen the eye";
         const auto* had=rock_reading(rock);

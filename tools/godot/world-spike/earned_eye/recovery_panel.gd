@@ -258,6 +258,10 @@ func mount(eye: Node) -> void:
 	survey_button.pressed.connect(start_survey)
 	survey_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(survey_button)
+	light_button=Button.new()
+	light_button.pressed.connect(read_light)
+	light_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(light_button)
 	survey_status=Label.new()
 	note("Basin survey",survey_status)
 	commands=section("Storage cache")
@@ -1172,7 +1176,90 @@ func survey_progress() -> float:
 	surveying=true
 	return clampf(1.0-float(job["remaining_s"])/maxf(float(survey_info().get("seconds",24.0)),0.001),0.0,1.0)
 
+# ---- reading a rock's light (docs/ROCK_LIGHT_MK1.md)
+var light_button: Button
+## The rock whose light is being read, while the eye holds on it.
+var light_rock: Dictionary={}
+
+func rock_light(id: String) -> Dictionary:
+	return host.sim.get_rock_light(id) if ready_native() and host.sim.has_method("get_rock_light") else {}
+
+## Every rock the probe knows, wherever it stands.
+func readable_rocks() -> Array:
+	if not ready_native():
+		return []
+	return CrashSite.rock_ids().filter(func(id): return not host.sim.get_outcrop(id).is_empty() and host.sim.get_body_center(id).size()==3).map(func(id): return {"id":id,"native":Array(host.sim.get_body_center(id))})
+
+## The rock nearest to where the hull faces, taking one that can be read now first.
+func light_target() -> Dictionary:
+	var best: Dictionary={}
+	var least:=INF
+	for rock in readable_rocks():
+		var offset:=rock_offset(rock)
+		var turn:=absf(wrapf(rad_to_deg(atan2(offset.y,offset.x))-heading(),-180.0,180.0))
+		if not String(rock_light(rock["id"]).get("blocker","")).is_empty():
+			turn+=1000.0
+		if turn<least:
+			least=turn
+			best=rock
+	return best
+
+func light_blocker() -> String:
+	if not optical_online():
+		return "Restore the optical feed first."
+	if state not in ["idle","complete"]:
+		return "Finish the current arm route first."
+	var rock:=light_target()
+	return "No rock known yet: survey the basin first." if rock.is_empty() else String(rock_light(rock["id"]).get("blocker","No reading instrument."))
+
+func read_light() -> bool:
+	var refusal:=light_blocker()
+	var rock:=light_target()
+	survey_result=""
+	if not refusal.is_empty() or not host.sim.start_rock_reading(rock["id"]):
+		message="Reading refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
+		survey_result=message
+		refresh()
+		return false
+	light_rock=rock
+	message="Reading %s through each filter: hold still for %.0f simulated seconds." % [CrashSite.rock_name(rock["id"]),float(rock_light(rock["id"])["seconds"])]
+	refresh()
+	return true
+
+## 0 to 1 while the filters step over a rock, else -1.
+func light_progress() -> float:
+	if light_rock.is_empty() or not ready_native():
+		return -1.0
+	var job: Dictionary=host.sim.get_outcrop_job()
+	if String(job.get("kind",""))!="reading":
+		return -1.0
+	return clampf(1.0-float(job["remaining_s"])/maxf(float(rock_light(light_rock["id"]).get("seconds",6.0)),0.001),0.0,1.0)
+
+## Short form for the mark over a rock in the feed.
+func light_tag(id: String) -> String:
+	var reading: Dictionary=rock_light(id).get("reading",{})
+	return "" if reading.is_empty() else "gas %.0f%% ±%.0f  clear %.0f%% ±%.0f" % [100.0*float(reading["gas"]),ceilf(100.0*float(reading["gas_error"])),100.0*float(reading["clear"]),100.0*float(reading["clear_error"])]
+
+func refresh_light() -> void:
+	light_button.visible=survey_button.visible and not readable_rocks().is_empty()
+	if not light_button.visible:
+		return
+	var refusal:=light_blocker()
+	var rock:=light_target()
+	var info:=rock_light(rock["id"])
+	light_button.text="Read %s's light (%.0f J, %.0f s)" % [CrashSite.rock_name(rock["id"]),float(info["energy_j"]),float(info["seconds"])] if refusal.is_empty() else "Read a rock's light"
+	light_button.disabled=not refusal.is_empty()
+	light_button.tooltip_text=refusal if not refusal.is_empty() else "Looks at the rock through every mounted filter and estimates its frozen gas and clarity. Strength and conduction never show in light: those take a sample."
+
 func advance_survey() -> void:
+	if not light_rock.is_empty() and light_progress()<0.0:
+		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
+		survey_result=CrashSite.rock_name(light_rock["id"]).capitalize()+". "+message
+		light_rock={}
+		refresh()
+		return
+	if not light_rock.is_empty():
+		return
 	if surveying and survey_progress()<0.0:
 		surveying=false
 		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
@@ -1184,6 +1271,7 @@ func refresh_survey() -> void:
 		return
 	var info:=survey_info()
 	survey_button.visible=not info.is_empty() and optical_online()
+	refresh_light()
 	if not survey_button.visible:
 		survey_status.text=""
 		return
@@ -1198,6 +1286,10 @@ func refresh_survey() -> void:
 	for site in info["found"]:
 		var rock:={"native":Array(site["position"])}
 		text+="\n%s: %s from here. It looks %s." % [CrashSite.rock_name(site["id"]).capitalize(),host.direction_text(rock_offset(rock)).to_lower(),site["appearance"]]
+	for rock in readable_rocks():
+		var reading: Dictionary=rock_light(rock["id"]).get("reading",{})
+		if not reading.is_empty():
+			text+="\n%s by its light: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. Looks like %s." % [CrashSite.rock_name(rock["id"]).capitalize(),100.0*float(reading["gas"]),100.0*float(reading["gas_error"]),100.0*float(reading["clear"]),100.0*float(reading["clear_error"]),reading["words"]]
 	survey_status.text=text
 
 ## Why a cut cannot be requested from here. The native blocker still decides
@@ -1930,7 +2022,7 @@ func fab_request_blocker(job: String, recipe: String) -> String:
 	var rock:=fab_rock(recipe)
 	if rock.is_empty():
 		if String(r.get("proof",""))=="crystal":
-			return "Needs a crystal proven hard, insulating and clear: survey the basin for glassy rock, then crush a banked lot at 750 N, measure its resistance and pass light through a cast blank of it in Research (at least 75%)."
+			return "Needs a crystal proven hard, insulating and clear: survey the basin and read its pale rocks by their light, then crush a banked lot at 750 N, measure its resistance and pass light through a cast blank of it in Research (at least 75%)."
 		if String(r.get("proof",""))=="insulator":
 			return "Needs rock that is hard and insulating: crush a banked lot at 750 N without a fracture, then measure its resistance in Research (at least 10 kohm)."
 		return "Prove a rock hard first: bank a test portion and crush it at 750 N in Research without a fracture."

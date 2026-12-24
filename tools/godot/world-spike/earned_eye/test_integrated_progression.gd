@@ -462,7 +462,41 @@ func filter_route(lot: String) -> bool:
 	var plan:=optics_plan()
 	check(String(plan["steps"][-1]["title"])=="Find coloured glass for the next filter" and String(plan["steps"][-2]["title"]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
 	var s: String=eye.sim.save_json()
-	return check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip")
+	if not check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip"):
+		return false
+	read_rock_light()
+	return check(eye.sim.load_json(s) and eye.route_optical_power(true),"back to the bench after reading a rock")
+
+# With one filter mounted, R turns the eye to outcrop A and estimates its gas.
+func read_rock_light() -> void:
+	var id: String=r.CrashSite.OUTCROP["id"]
+	var guard:=0
+	while float(eye.survival_energy()["irradiance_w_m2"])<200.0 and guard<4000 and eye.sim.advance_ticks(10000000):
+		guard+=1
+	check(eye.route_optical_power(true),"optics on for the reading")
+	t.menu.hide()
+	eye._refresh()
+	r.refresh()
+	check(r.light_target().get("id","")==id and r.light_blocker().is_empty() and r.light_button.visible and not r.light_button.disabled,"outcrop A can be read: "+r.light_blocker())
+	var before: float=eye.sim.get_stored_energy_j()
+	var wide: float=eye.camera.fov
+	var key:=InputEventKey.new()
+	key.keycode=KEY_R
+	key.pressed=true
+	eye._unhandled_key_input(key)
+	check(r.light_progress()==0.0 and absf(before-eye.sim.get_stored_energy_j()-350.0)<1.0,"R prepays one exposure per filter: "+r.message)
+	check(eye.sim.save_json().is_empty(),"no save in the middle of a reading")
+	for i in range(12):
+		eye.step(0.25)
+	var to: Vector3=(r.CrashSite.point(r.light_rock["native"])-eye.camera.global_position).normalized() if not r.light_rock.is_empty() else Vector3.ZERO
+	check(eye.camera.fov<wide*0.6 and to.dot(-eye.camera.global_basis.z)>0.999,"the eye closes in on the rock while it reads: fov %.1f"%eye.camera.fov)
+	for i in range(16):
+		eye.step(0.25)
+	var reading: Dictionary=eye.sim.get_rock_light(id).get("reading",{})
+	check(r.light_progress()<0.0 and is_equal_approx(eye.camera.fov,wide) and int(reading.get("bands",0))==1,"one colour read and the view comes back: "+str(reading))
+	check(absf(float(reading.get("gas",0.0))-0.052)<=float(reading.get("gas_error",0.0))+0.0005,"the true 5.2% lies inside the stated error")
+	check(r.survey_result.begins_with("Outcrop A. Light read in 1 colour") and eye.status.text.contains("Outcrop A"),"the result is on screen: "+r.survey_result)
+	check(r.survey_status.text.contains("Outcrop A by its light") and String(eye.sim.get_rock_light(id)["blocker"]).contains("no sharper") and r.light_target().get("id","")!=id,"Recovery keeps it, the same look again is refused, and the next rock is offered: "+r.survey_status.text)
 func optics_plan() -> Dictionary:
 	var s: Dictionary=t.snapshot()
 	for e in Planner.recommend(s):
@@ -910,7 +944,7 @@ func run() -> void:
 	check(not r.plot.online and r.plot.points.is_empty(),"blind reconstruction withheld")
 	check(not eye.installed_hardware.parts["drive"].visible,"opening has no unearned drive")
 	var site: Node3D=eye.crash_site
-	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==10 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrops D and E, two crags, and the aft ridge")
+	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==13 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrops D and E, five crags, and the aft ridge")
 	verify_native_obstacle_contact(site)
 	for rock in site.ROCKS:
 		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]
