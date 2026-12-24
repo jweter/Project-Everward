@@ -118,8 +118,14 @@ static func _build(family: String, size: int) -> Dictionary:
 				albedo.fill_rect(r, Color(1.05, 1.05, 1.05).clamp())
 				height.fill_rect(r, Color(0.46, 0.46, 0.46))
 	# Bead-blast grain and handling grime in the roughness channel.
-	var rough := _noise_image(size, SEED + family.hash() + 1, 0.06 if family != "weave" else 0.15, 4)
-	rough.adjust_bcs(1.25, 0.35, 1.0)
+	var rough: Image
+	if family in ["panel", "machine"]:
+		# Broad handled patches with finer wear inside them. One size of blotch alone reads as speckle in the sun.
+		rough = _noise_image(size, SEED + family.hash() + 1, 0.008*1024.0/size, 6)
+		rough.adjust_bcs(1.25, 0.24, 1.0)
+	else:
+		rough = _noise_image(size, SEED + family.hash() + 1, 0.06 if family != "weave" else 0.15, 4)
+		rough.adjust_bcs(1.25, 0.35, 1.0)
 	var normal := height.duplicate() as Image
 	normal.bump_map_to_normal_map(3.0 if family in ["panel", "machine"] else 1.5)
 	return {"albedo":_texture(albedo), "roughness":_texture(rough), "normal":_texture(normal)}
