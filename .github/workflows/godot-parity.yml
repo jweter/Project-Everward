@@ -157,6 +157,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high

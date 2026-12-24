@@ -23,3 +23,13 @@ Lets the player find new rock from the basin floor with the eye they have, and m
 ## Track prints
 
 The wreck's belts and the furnace tender's leave prints in the dust (`track_marks.gd`): about 80 m for the wreck, then the oldest are taken up. They are drawn as decals on the land alone, change nothing in the simulation and are not saved, so a loaded game starts with only the tender's road.
+
+## Manual survey waypoint
+
+Select a discovered floor deposit under Recovery → Basin survey → Navigation waypoint. The optical HUD keeps the target's live native horizontal distance and relative bearing in amber, independently of current work/drive feedback. The target bracket is highlighted and has first claim on a bounded edge-marker slot; on a cramped screen the HUD is the readable fallback. Outcrop E joins the picker only on the basin floor (unless already selected). An actual native arm-reach result supersedes centre-bearing guidance. Clear with **No waypoint**. It is a bearing, not a path finder or drive command: crossing the rift still requires the existing native hop admission and sufficient gas. Exhausted deposits are identified instead of recommended for mining. Loss of optics hides guidance; a survey never changes the selected destination.
+
+The optional `basin_waypoint` in the existing opening-scene checkpoint stores the native ID only; loading checks it against the candidate simulation's registered floor deposits before replacing live state. Older checkpoints default to no waypoint. No native save, energy, discovery, movement, harvest, or upgrade rule is changed.
+
+Design references (principles only, no copied interface or assets): Outer Wilds' record of observed knowledge, Subnautica's scanner-to-log feedback, and Astroneer's mission/compass navigation. Everward's existing survey, native checkpoint, and earned-eye HUD/markers remain authoritative. See [Outer Wilds designer interview](https://metacast.app/podcast/the-fourth-curtain/Jp5ZMlzw/outer-wilds-alex-beachum-s-cool-weird-emotional-prototypes/IUSRYd2N), [Subnautica H2.o update](https://unknownworlds.com/en/news/h2-o-update-released), and [Astroneer compass update](https://blog.astroneer.space/p/the-mission-compass-and-power-update-patch-notes/).
+
+Regression: `test_survey_navigation.gd` exercises the UI and native-view contract with a read-only fixture; `test_outcrop_mining.gd` exercises the actual native discovery, picker, HUD/marker, checkpoint and refusal. Human visual acceptance and real GPU timing are separate.

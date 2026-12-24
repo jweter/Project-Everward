@@ -689,9 +689,12 @@ func capture_opening_checkpoint() -> String:
 	var native: String=sim.save_json()
 	if native.is_empty():
 		return ""
+	var waypoint: String=terminal.recovery.navigation.selected_id if terminal.recovery.navigation != null else ""
+	if not terminal.recovery.accepts_navigation(sim,waypoint):
+		waypoint=""
 	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected if terminal.recovery.selected<terminal.recovery.SOURCES.size() else 0,"reserve_target":terminal.recovery.recharge_target_picker.selected,
-		"active_project":terminal.chosen_id})
+		"active_project":terminal.chosen_id,"basin_waypoint":waypoint})
 
 static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
 	if not (value is float or value is int):
@@ -987,6 +990,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if not data is Dictionary or data.get("version")!=1 or data.get("scene")!="genesis-opening-v1" or not data.get("native") is String:
 		return false
 	var active_project: Variant=data.get("active_project","")
+	var waypoint: Variant=data.get("basin_waypoint","")
+	if not waypoint is String or waypoint.length()>128:
+		return false
 	if not active_project is String or active_project.length()>128:
 		return false
 	var source: Variant=data.get("selected_source")
@@ -998,6 +1004,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	var native: String=data["native"]
 	var candidate: Object=ClassDB.instantiate("EverwardSim")
 	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+		return false
+	if not terminal.recovery.accepts_navigation(candidate,waypoint):
 		return false
 	if not sim.load_json(native):
 		# The live simulation refuses while a job is running. The candidate has
@@ -1012,6 +1020,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		interface_cues.stop()
 	var panel=terminal.recovery
 	panel.selected=int(source)
+	if panel.navigation != null:
+		panel.navigation.selected_id=waypoint
 	panel.state="idle"
 	panel.route.clear()
 	panel.index=0
@@ -1344,5 +1354,6 @@ func _refresh() -> void:
 			key_list=[["Any key","stop"]]
 		elif sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
-		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list)
+		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")

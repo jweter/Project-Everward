@@ -45,6 +45,8 @@ var jose_status: Label
 var jose_picker: OptionButton
 var jose_button: Button
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
+var navigation: VBoxContainer
 ## Authored specimens followed by every outcrop sample the native simulation
 ## has cut so far (loose or already banked). Cut samples are never invented
 ## here: each entry is read back from native deposit and receipt state.
@@ -266,6 +268,9 @@ func mount(eye: Node) -> void:
 	commands.add_child(light_button)
 	survey_status=Label.new()
 	note("Basin survey",survey_status)
+	navigation=SurveyNavigation.new()
+	navigation.picker.item_selected.connect(func(_index): refresh_navigation())
+	(sections["Basin survey"].get_child(0) as VBoxContainer).add_child(navigation)
 	commands=section("Sun furnace")
 	furnace_button=Button.new()
 	furnace_button.pressed.connect(work_furnace)
@@ -545,6 +550,9 @@ func refresh_sections() -> void:
 	for group in sections.values():
 		var used:=false
 		for part in group.get_child(0).get_children():
+			if part == navigation:
+				used=used or part.visible
+				continue
 			if part is Label:
 				used=used or (part.visible and not part.text.is_empty())
 			else:
@@ -1767,6 +1775,29 @@ func advance_survey() -> void:
 		survey_result=message
 		refresh()
 
+static func navigation_ids() -> Array:
+	return CrashSite.floor_rocks().map(func(rock): return rock["id"])
+
+func accepts_navigation(candidate: Object,id: String) -> bool:
+	return id.is_empty() or not SurveyNavigation.registered(candidate,navigation_ids(),id).is_empty()
+
+func navigation_hint() -> String:
+	if navigation == null or not optical_online():
+		return ""
+	var target:=SurveyNavigation.registered(host.sim,navigation_ids(),navigation.selected_id)
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var power: Dictionary=host.survival_energy()
+	var in_reach: bool=not target.is_empty() and on_floor() and bool(power.get("on_level_ground",false)) and not power.get("ground_trial_active",false) and floor_rock()["id"]==target["id"] and floor_in_reach()
+	return SurveyNavigation.hint(target,Vector2(pos[0],pos[1]),heading(),off_spine(),bool(power.get("on_level_ground",false)),in_reach)
+
+func refresh_navigation() -> void:
+	if navigation == null:
+		return
+	var sim: Object=host.sim if ready_native() else null
+	var pos: PackedFloat64Array=sim.get_position() if sim != null else PackedFloat64Array([0,0,0])
+	var power: Dictionary=host.survival_energy() if sim != null else {}
+	navigation.present(sim,navigation_ids(),optical_online(),Vector2(pos[0],pos[1]),heading() if sim != null else 0.0,bool(power.get("off_spine",false)),bool(power.get("on_level_ground",false)))
+
 func refresh_survey() -> void:
 	if survey_button==null:
 		return
@@ -1775,6 +1806,7 @@ func refresh_survey() -> void:
 	refresh_light()
 	refresh_furnace()
 	refresh_salvage()
+	refresh_navigation()
 	if not survey_button.visible:
 		survey_status.text=""
 		return
