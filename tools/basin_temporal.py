@@ -18,18 +18,27 @@ def measure(a, b, c):
     low = ImageChops.subtract(ImageChops.darker(a, c), b)
     excursions = ImageChops.add(high, low)
     histogram = excursions.histogram()
-    # Locate the densest fixed tile by count, including partial edge tiles.
+    # Locate the highest-count fixed tile by count, including partial edge tiles.
     hotspot = None
+    density = None
+    best_rate = 0.0
     best = 0
     for y in range(0, a.height, 64):
         for x in range(0, a.width, 64):
             box = (x, y, min(x + 64, a.width), min(y + 64, a.height))
             count = sum(excursions.crop(box).histogram()[16:])
+            area = (box[2] - x) * (box[3] - y)
+            rate = count / area
+            if rate > best_rate:
+                best_rate = rate
+                density = {"box_xyxy_exclusive": box, "pixels": area,
+                           "reversals_ge_16": count, "fraction": rate}
             if count > best:
                 best = count
                 hotspot = {"box_xyxy_exclusive": box, "reversals_ge_16": count}
     return {
         "peak_tile": hotspot,
+        "peak_density_tile": density,
         "pixels": sum(histogram),
         "reversals_ge_16": sum(histogram[16:]),
         "mean_abs_luma_delta": [
