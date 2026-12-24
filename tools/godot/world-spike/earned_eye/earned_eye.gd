@@ -68,6 +68,7 @@ var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 const TimeLapse = preload("res://earned_eye/time_lapse.gd")
 const HopJet = preload("res://earned_eye/hop_jet.gd")
+const TrackMarks = preload("res://earned_eye/track_marks.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
 var running := true
@@ -515,6 +516,11 @@ func _build_world() -> bool:
 		add_child(ground_bounce)
 		HullDust.apply(wreck_model)
 		hull_detail=HullDetail.new()
+		hull_detail.marks=TrackMarks.new()
+		hull_detail.marks.setup(Array(HullDetail.TRACK_X,TYPE_FLOAT,"",null),0.25,HullDetail._loop_length()/HullDetail.TRACK_PLATES,240)
+		# The crest is bare rock, and nothing prints in flight.
+		hull_detail.on_dust=func(at: Vector3) -> bool: return at.y<-0.05 and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false))
+		add_child(hull_detail.marks)
 		hull_detail.mount(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
@@ -535,6 +541,8 @@ func _build_world() -> bool:
 		furnace_tender=FurnaceTender.new()
 		add_child(furnace_tender)
 		crash_ground=CrashGround.new()
+		hull_detail.marks.press=crash_ground.press
+		hull_detail.marks.release=crash_ground.release
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
 		crash_ground.build(crash_site,terminal.recovery.SOURCES,preset_settings)

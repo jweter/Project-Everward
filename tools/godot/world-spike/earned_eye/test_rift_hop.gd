@@ -113,6 +113,7 @@ func run() -> void:
 		last_gaze = gaze(eye)
 		dusty = dusty or (eye.hop_jet.dust.emitting and eye.hop_jet.jet.visible)
 	check(spent < 30.0, "it lands")
+	check(eye.hull_detail.marks.laid.is_empty(), "and prints nothing on the way over")
 	check(peak > 0.5 and peak < 1.2, "over the crack, not over the moon: %.2f m" % peak)
 	check(step_max < 0.03, "the flight never jumps: %.4f m in a frame" % step_max)
 	check(lean > 2.0 and lean_step < 0.4, "the hull leans smoothly: %.1f degrees, %.3f at most in a frame" % [lean, lean_step])

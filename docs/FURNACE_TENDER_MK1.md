@@ -18,6 +18,7 @@ A worker bot for the basin floor (roadmap Phase 4: worker bots, task control). A
 - It waits for the wreck, for the arm at the hearth, and for anything standing in its way.
 - The furnace stays the bottleneck. Three kilograms of outcrop E take two to three light cycles to bake, so the jar gains roughly 0.3 kg in that time.
 - It carries a chisel of hull steel, so it does not use up a hard drill bit. Values are game balance.
+- Loose stones on its road are nosed aside, and its belts print the dust. Both are drawn only. While it is out on a round the view marks it as TENDER and says what it is doing.
 
 ## Save
 

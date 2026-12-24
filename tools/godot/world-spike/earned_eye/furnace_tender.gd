@@ -8,6 +8,9 @@ const HullDetail := preload("res://earned_eye/hull_detail.gd")
 const HullDust := preload("res://earned_eye/hull_dust.gd")
 const FLOOR_Y := -3.75
 const TRACK_X := 0.142
+const TrackMarks = preload("res://earned_eye/track_marks.gd")
+var marks: Node3D
+var home := Vector3()
 const HALF := 0.150          # half the straight run of a belt
 const WHEEL := 0.046
 const PLATES := 26
@@ -32,6 +35,9 @@ var stone: ShaderMaterial
 
 func _ready() -> void:
 	name = "FurnaceTender"
+	marks = TrackMarks.new()
+	marks.setup([-TRACK_X, TRACK_X] as Array[float], 0.078, _loop()/PLATES, 230)
+	add_child(marks)
 	bot = Node3D.new()
 	bot.name = "Crawler"
 	add_child(bot)
@@ -377,7 +383,8 @@ func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFl
 		aim = _facing(h - at, heading) if state == "serving" else _facing(out, heading)
 	elif step.length() > 0.0005:
 		aim = _facing(step, heading)
-	if not placed or step.length() > 1.5:
+	var skipped := not placed or step.length() > 1.5
+	if skipped:
 		heading = aim
 		placed = true
 	else:
@@ -390,6 +397,19 @@ func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFl
 			_turn_belts()
 	stone.set_shader_parameter("base_color", tint)
 	bot.position = at
+	if building:
+		marks.follow(Transform3D(), false)
+	else:
+		if skipped:
+			# It drove on unseen, or this is another save: draw the road it uses.
+			if not home.is_equal_approx(dock):
+				marks.clear()
+			home = dock
+			marks.follow(Transform3D(), false)
+			if state != "docked" or float(info.get("jar_kg", 0.0)) > 0.0:
+				var way: PackedFloat64Array = info["route"]
+				marks.wear(PackedVector2Array([Vector2(way[1], -way[0]), Vector2(way[3], -way[2]), Vector2(way[5], -way[4])]), FLOOR_Y)
+		marks.follow(Transform3D(Basis(Vector3.UP, heading), at), true)
 	bot.rotation = Vector3(0, heading, 0)
 	var loaded := int(ceilf(stones.get_child_count()*float(info.get("cargo_kg", 0.0))/float(info["cargo_max_kg"]) - 0.001))
 	for i in range(stones.get_child_count()):

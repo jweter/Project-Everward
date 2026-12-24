@@ -184,7 +184,7 @@ func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 	if not flying and kick <= 0.0 and absf(lean.x) < 0.02 and absf(lean.y) < 0.05:
 		lean = Vector2.ZERO
 	# The eye watches the crack pass underneath, then lifts to the landing.
-	var down := 1.0 if flying and float(hop.get("progress", 0.0)) < 0.46 else 0.0
+	var down := 1.0 if flying and float(hop.get("progress", 0.0)) < 0.42 else 0.0
 	look.y += (1.9*(down - look.x) - 2.76*look.y)*stepped
 	look.x += look.y*stepped
 	if not flying and absf(look.x) < 0.002 and absf(look.y) < 0.005:

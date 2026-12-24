@@ -19,6 +19,8 @@ const TRACK_PLATES := 46
 const GROUND := -1.0             # ground below the hull's centre
 
 var tracks: Node3D
+var marks: Node3D       # prints behind the belts, once the eye hangs one here
+var on_dust: Variant    # Callable(Vector3) -> bool: is the hull standing on printable ground
 var plates: Array[MultiMesh] = []
 var wheels: Array[Node3D] = []
 var rolled := [0.0, 0.0]
@@ -529,5 +531,7 @@ func follow(place: Transform3D) -> void:
 				moved = true
 		if moved:
 			_turn_tracks()
+	if marks != null and on_dust != null:
+		marks.follow(place*Transform3D(Basis.IDENTITY, Vector3(0, GROUND, 0)), tracks.visible and bool(on_dust.call(place.origin)))
 	last_place = place
 	placed_once = true

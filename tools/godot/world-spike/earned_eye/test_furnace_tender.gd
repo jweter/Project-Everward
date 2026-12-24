@@ -132,6 +132,25 @@ func run() -> void:
 	var native: PackedFloat64Array = eye.sim.get_tender(0)["position"]
 	check(eye.furnace_tender.bot.position.distance_to(Vector3(native[1], -3.75, -native[0])) < 0.001, "it is drawn where native has it")
 	check(eye.furnace_tender.rolled[0] != rolled_before, "its tracks turn as it drives")
+	var road: int = eye.furnace_tender.marks.laid.size()
+	check(road > 8 and road <= 230, "its belts print the dust: %d pieces" % road)
+	var prints = eye.hull_detail.marks
+	prints.clear()
+	var from := Transform3D(Basis(), Vector3(30, -3.75, -30))
+	for i in range(41):
+		prints.follow(from.translated(Vector3(0, 0, -0.1*i)), true)
+	var once: int = prints.laid.size()
+	for i in range(41):
+		prints.follow(from.translated(Vector3(0, 0, -4.0 + 0.1*i)), true)
+	check(once == 12 and prints.laid.size() <= once + 4, "4 m of driving prints both belts, and backing over it does not print twice: %d, %d" % [once, prints.laid.size()])
+	var under_belt := 0
+	for list in eye.crash_ground.stones:
+		for stone: Transform3D in list:
+			if stone.origin.z < -30.0 and stone.origin.z > -33.9 and absf(stone.origin.x - 29.5) < 0.12 and stone.origin.y > -3.75 and stone.basis.x.length() < 0.3:
+				under_belt += 1
+	check(under_belt == 0 and not eye.crash_ground.pressed.is_empty() and not eye.crash_ground._sunk.is_empty(), "loose stones under a belt are pressed in: %d" % eye.crash_ground._sunk.size())
+	prints.follow(from.translated(Vector3(9, 0, 0)), true)
+	check(prints.laid.is_empty() and eye.crash_ground.pressed.is_empty(), "another place starts on clean dust")
 	check(placed(eye, 14.0, 22.0, 30.0, 0.0), "back beside the furnace")
 	eye._refresh()
 	var way: PackedFloat64Array = eye.sim.get_tender(0)["route"]

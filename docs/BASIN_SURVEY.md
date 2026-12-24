@@ -19,3 +19,7 @@ Lets the player find new rock from the basin floor with the eye they have, and m
 ## Tests
 
 `specimen_native_smoke.cpp` (range by eye, saves, arm reach at every site) and `test_outcrop_mining.gd` (B key, the sweep, markers, drilling crag G).
+
+## Track prints
+
+The wreck's belts and the furnace tender's leave prints in the dust (`track_marks.gd`): about 80 m for the wreck, then the oldest are taken up. They are drawn as decals on the land alone, change nothing in the simulation and are not saved, so a loaded game starts with only the tender's road.

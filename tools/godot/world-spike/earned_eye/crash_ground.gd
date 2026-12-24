@@ -11,6 +11,7 @@ extends Node3D
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const HullDetail = preload("res://earned_eye/hull_detail.gd")
 const Grit = preload("res://earned_eye/grit.gd")
+const TrackMarks = preload("res://earned_eye/track_marks.gd")
 const Surfaces = preload("res://earned_eye/surfaces.gd")
 const GroundMaterial = preload("res://earned_eye/ground_material.gd")
 const Rift = preload("res://earned_eye/rift.gd")
@@ -227,6 +228,7 @@ func _ramp(mat: Material) -> MeshInstance3D:
 	st.generate_normals()
 	var node := MeshInstance3D.new()
 	node.name = "WreckRamp"
+	node.layers |= TrackMarks.LAND_LAYER
 	node.mesh = st.commit()
 	node.material_override = mat
 	add_child(node)
@@ -255,6 +257,7 @@ static var _sheets := {}
 func _land(label: String, area: Rect2, step: float, outer: float, hole: Rect2) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = label
+	node.layers |= TrackMarks.LAND_LAYER
 	add_child(node)
 	node.material_override = GroundMaterial.shared()
 	if not _sheets.has(label):
@@ -844,6 +847,54 @@ func clear_lane(path: PackedVector2Array, half: float) -> void:
 			if moved != at:
 				_lane.append([n, i, stone])
 				_lay(n, i, Transform3D(stone.basis, Vector3(moved.x, stone.origin.y, moved.y)))
+
+## A belt runs from one point to the other: loose stones under it are pressed
+## into the dust, up to the size a track rides over.
+const PRESS_CELL := 0.12
+const PRESS_MAX := 0.30
+var pressed := {}               # ground cells a belt has covered, for the pebbles
+var _sunk: Array = []
+var _near := {}
+func press(from: Vector3, to: Vector3, half: float) -> void:
+	if _near.is_empty():
+		for n in range(stones.size()):
+			for i in range(stones[n].size()):
+				var at: Vector3 = stones[n][i].origin
+				_near.get_or_add(Vector2i(floori(at.x/2.0), floori(at.z/2.0)), []).append([n, i])
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	var side := (b - a).normalized().orthogonal()
+	var along := ceili(a.distance_to(b)/(PRESS_CELL*0.5))
+	var across := ceili(half*2.0/(PRESS_CELL*0.5))
+	for u in range(along + 1):
+		for w in range(across + 1):
+			var p := a.lerp(b, float(u)/along) + side*lerpf(-half, half, float(w)/across)
+			pressed[Vector2i(floori(p.x/PRESS_CELL), floori(p.y/PRESS_CELL))] = true
+	var middle := (a + b)*0.5
+	var home := Vector2i(floori(middle.x/2.0), floori(middle.y/2.0))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for which in _near.get(home + Vector2i(dx, dz), []):
+				var stone: Transform3D = stones[which[0]][which[1]]
+				var size := stone.basis.x.length()
+				var at := Vector2(stone.origin.x, stone.origin.z)
+				if size > PRESS_MAX or at.distance_to(Geometry2D.get_closest_point_to_segment(at, a, b)) > half + size*0.6:
+					continue
+				var bed := ground_y(at.x, at.y) - size*0.85
+				if stone.origin.y > bed:
+					_sunk.append([which[0], which[1], stone])
+					_lay(which[0], which[1], Transform3D(stone.basis, Vector3(at.x, bed, at.y)))
+	if grit != null:
+		grit.press(a, b, half)
+
+func release() -> void:
+	for put in _sunk:
+		_lay(put[0], put[1], put[2])
+	_sunk.clear()
+	if not pressed.is_empty():
+		pressed.clear()
+		if grit != null:
+			grit.relay()
 
 func _lay(n: int, i: int, at: Transform3D) -> void:
 	stones[n][i] = at

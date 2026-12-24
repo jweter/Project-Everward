@@ -12,6 +12,7 @@ var stone: Material
 var reach := 0
 var per_tile := 0
 var tiles := {}
+var lists := {}       # the stones of each tile laid out
 var spare: Array[MultiMeshInstance3D] = []
 var patches := FastNoiseLite.new()
 
@@ -38,6 +39,7 @@ func follow(eye: Vector3) -> void:
 				node.hide()
 				spare.append(node)
 			tiles.erase(key)
+			lists.erase(key)
 	var jumped := not tiles.has(here)
 	for ring in range(reach + 1):
 		for dx in range(-ring, ring + 1):
@@ -57,6 +59,7 @@ func relay() -> void:
 			node.hide()
 			spare.append(node)
 	tiles.clear()
+	lists.clear()
 
 static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Callable, height: Callable) -> Array[Transform3D]:
 	var rng := RandomNumberGenerator.new()
@@ -75,12 +78,25 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 	return out
 
 func clear(p: Vector3, size: float) -> bool:
-	return ground.clear_of_bodies(p, size) and (size < 0.025 or ground.off_lane(p, size))
+	return ground.clear_of_bodies(p, size) and not ground.pressed.has(Vector2i(floori(p.x/ground.PRESS_CELL), floori(p.z/ground.PRESS_CELL))) and (size < 0.025 or ground.off_lane(p, size))
+
+## Pebbles under a belt go into the dust where they lie.
+func press(a: Vector2, b: Vector2, half: float) -> void:
+	for key: Vector2i in tiles:
+		var node: MultiMeshInstance3D = tiles[key]
+		if node == null or not Rect2(Vector2(key)*TILE, Vector2.ONE*TILE).grow(half + 0.8).has_point((a + b)*0.5):
+			continue
+		var list: Array[Transform3D] = lists[key]
+		for i in range(list.size()):
+			var at := Vector2(list[i].origin.x, list[i].origin.z)
+			if at.distance_to(Geometry2D.get_closest_point_to_segment(at, a, b)) < half:
+				node.multimesh.set_instance_transform(i, Transform3D(list[i].basis, list[i].origin - node.position - Vector3(0, list[i].basis.x.length()*1.6, 0)))
 
 func _lay(key: Vector2i) -> MultiMeshInstance3D:
 	var list := layout(key, per_tile, patches, clear, ground.ground_y)
 	if list.is_empty():
 		return null
+	lists[key] = list
 	var node: MultiMeshInstance3D = spare.pop_back() if not spare.is_empty() else null
 	if node == null:
 		node = MultiMeshInstance3D.new()

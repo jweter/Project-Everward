@@ -17,7 +17,7 @@ A crack crosses the whole basin floor about 48 m to the right of the crash point
 
 ## Presentation
 
-The jet, the dust it drives along the ground, the grit and the lean of the hull are drawn from the native hop state and change nothing. There is no dust over the crack.
+The jet, the dust it drives along the ground, the grit and the lean of the hull are drawn from the native hop state and change nothing. The eye turns down to watch the crack pass underneath and lifts to the landing. There is no dust over the crack.
 
 ## Save
 
