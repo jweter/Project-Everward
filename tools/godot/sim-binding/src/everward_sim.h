@@ -144,6 +144,10 @@ public:
     bool start_rock_reading(const String& rock);
     Dictionary get_furnace(int arm) const;
     bool start_furnace_build(int arm);
+    Dictionary get_salvage(int arm) const;
+    bool start_salvage(int arm,const String& section_id);
+    bool start_metal_service(int arm);
+    bool start_cast(int arm,const String& part_id);
     bool start_furnace_service(int arm);
     Dictionary get_tender(int arm) const;
     Array get_tender_rocks() const;

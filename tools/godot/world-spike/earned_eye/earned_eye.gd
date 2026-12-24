@@ -47,6 +47,7 @@ const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
 const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
 const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
+const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
@@ -61,6 +62,7 @@ var drive_notice := ""
 var world_sun: DirectionalLight3D
 var sun_furnace: Node3D
 var furnace_tender: Node3D
+var wreck_salvage: Node3D
 var tender_way:=PackedFloat64Array()
 var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
@@ -533,6 +535,8 @@ func _build_world() -> bool:
 		add_child(sun_furnace)
 		furnace_tender=FurnaceTender.new()
 		add_child(furnace_tender)
+		wreck_salvage=WreckSalvage.new()
+		add_child(wreck_salvage)
 		crash_ground=CrashGround.new()
 		hull_detail.marks.press=crash_ground.press
 		hull_detail.marks.release=crash_ground.release
@@ -823,6 +827,12 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if not bodies.has("basin-tender"):
 			return false
 		expected_bodies["basin-tender"]=true
+	# Sections cut off the wreck lie where native put them, and only native-checked ones load.
+	if probe.has_method("get_salvage"):
+		for hulk in probe.get_salvage(0).get("hulks",[]):
+			if not bodies.has(hulk["body"]):
+				return false
+			expected_bodies[hulk["body"]]=true
 	var fab: Dictionary=probe.get_fabricator(CrashSite.FAB["id"]) if probe.has_method("get_fabricator") else {}
 	if not bool(fab.get("exists",false)):
 		if bodies.has(CrashSite.FAB["id"]):
@@ -1173,6 +1183,11 @@ func _refresh() -> void:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
 		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
 			var kiln_now: Dictionary=sim.get_furnace(0)
+			var metal_now: Dictionary=sim.get_salvage(0) if sim.has_method("get_salvage") else {}
+			kiln_now["melt"]=metal_now.get("melt",{})
+			wreck_salvage.sync(metal_now,sim.get_outcrop_job(),native_arm.tool_tip,sim.get_tick())
+			if hull_detail!=null:
+				hull_detail.fit_wheels(metal_now.get("parts",[]).any(func(p): return p["id"]=="road-wheels" and p["cast"]))
 			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 			if sim.has_method("get_tender"):
 				var bot_now: Dictionary=sim.get_tender(0)
@@ -1301,6 +1316,8 @@ func _refresh() -> void:
 			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
 			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
 				key_list.append(["F","furnace"])
+			elif terminal.recovery!=null and not terminal.recovery.hulk_in_reach().is_empty():
+				key_list.append(["F","cut it up"])
 			key_list.append_array([["T","time-lapse"],["P","photo mode"]])
 			if not basin:
 				key_list.append(["X","optics off"])

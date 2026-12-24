@@ -59,9 +59,8 @@ inline bool sun_furnace_gas_on_board(const SunFurnaceLoad& l) {
 inline double sun_furnace_baked(const SunFurnaceLoad& l, std::int64_t tick) {
     return std::clamp(sun_furnace_heat_j(l.load_tick, tick) / sun_furnace_need_j(l), 0.0, 1.0);
 }
-// Seconds until it is done, nights included.
-inline double sun_furnace_seconds_left(const SunFurnaceLoad& l, std::int64_t tick) {
-    double left = sun_furnace_need_j(l) - sun_furnace_heat_j(l.load_tick, tick);
+// Seconds from this tick until the dish has gathered this much heat, nights included.
+inline double sun_furnace_seconds_for(double left, std::int64_t tick) {
     if (left <= 0.0) return 0.0;
     std::int64_t lo = tick, hi = tick;
     do hi += kAwakeningLightPeriodTicks; while (sun_furnace_heat_j(tick, hi) < left);
@@ -70,6 +69,9 @@ inline double sun_furnace_seconds_left(const SunFurnaceLoad& l, std::int64_t tic
         (sun_furnace_heat_j(tick, mid) < left ? lo : hi) = mid;
     }
     return static_cast<double>(hi - tick) / 1000000.0;
+}
+inline double sun_furnace_seconds_left(const SunFurnaceLoad& l, std::int64_t tick) {
+    return sun_furnace_seconds_for(sun_furnace_need_j(l) - sun_furnace_heat_j(l.load_tick, tick), tick);
 }
 inline bool sun_furnace_load_valid(const SunFurnaceLoad& l) {
     return !l.outcrop_id.empty() && std::isfinite(l.rock_kg) && l.rock_kg >= sun_furnace_min_load_kg - 1e-9 &&

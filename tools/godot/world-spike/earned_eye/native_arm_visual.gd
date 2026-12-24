@@ -206,6 +206,8 @@ func build_drill_head() -> void:
 
 ## Shows the drill head on the tool while a native bit is fitted; spin angle
 ## comes from simulation time so a paused simulation holds still.
+var tool_tip:=Vector3.ZERO
+
 func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
 	drill_job=""
 	var direction:=(tip-wrist)
@@ -224,10 +226,11 @@ func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
 	joints[3].hide()
 	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
 	drill_job=String(job.get("kind",""))
-	var rate:=DRILL_REV_PER_S if drill_job=="drill" else CUT_REV_PER_S if drill_job=="cut" else 0.0
+	var rate:=DRILL_REV_PER_S if drill_job=="drill" else CUT_REV_PER_S if drill_job in ["cut","salvage"] else 0.0
 	var seconds:=float(sim.get_tick())/1000000.0
 	drill_spin.rotation=Vector3(0,fmod(seconds*rate,1.0)*TAU,0)
 	drill_dust.global_position=tip
+	tool_tip=tip
 	drill_dust.emitting=drill_job in ["drill","cut"]
 
 func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:

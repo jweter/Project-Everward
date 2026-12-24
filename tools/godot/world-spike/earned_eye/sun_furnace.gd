@@ -26,6 +26,9 @@ void fragment() {
 var parts: Array[Node3D] = []     # in the order the arm puts them up
 var dish: Node3D
 var charge: Node3D
+var crucible: Node3D
+var pool: MeshInstance3D
+var scrap: Array[Node3D] = []
 var spent: Node3D
 var beam: MeshInstance3D
 var glow: OmniLight3D
@@ -98,6 +101,7 @@ func _hearth(stone: Material, dark: Material) -> void:
 		var a := i*2.4
 		var r := 0.055*sqrt(float(i))
 		_rock(charge, i*5 + 2, Vector3(cos(a)*r, 0.13 - r*0.18 + 0.012*sin(i*3.3), sin(a)*r), Vector3.ONE*(0.062 + 0.012*sin(i*1.9)), i*1.3, ember)
+	_crucible(stone, dark)
 	# Baked rock is tipped out beside the hearth and the heap grows.
 	spent = Node3D.new()
 	spent.name = "SpentRock"
@@ -201,6 +205,55 @@ func _dish(strut: Material) -> void:
 	hub.rotation_degrees = Vector3(90, 0, 0)
 	hub.position = Vector3(0, 0, -0.03)
 	dish.add_child(hub)
+
+# A clay-lined pan for metal: torn plate stands in it until it runs.
+func _crucible(stone: Material, dark: Material) -> void:
+	crucible = Node3D.new()
+	crucible.name = "Crucible"
+	add_child(crucible)
+	var pan := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.150
+	ring.outer_radius = 0.200
+	ring.rings = 40
+	ring.ring_segments = 12
+	pan.mesh = ring
+	pan.position.y = 0.195
+	pan.scale.y = 1.9
+	pan.material_override = stone
+	crucible.add_child(pan)
+	pool = MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.165
+	disc.bottom_radius = 0.10
+	disc.height = 0.04
+	disc.radial_segments = 40
+	pool.mesh = disc
+	var run := StandardMaterial3D.new()
+	run.albedo_color = Color(0.62, 0.58, 0.54)
+	run.metallic = 0.7
+	run.roughness = 0.22
+	run.emission_enabled = true
+	run.emission = Color(1.0, 0.30, 0.07)
+	pool.material_override = run
+	crucible.add_child(pool)
+	var plate := HullDetail._metal(Color(0.42, 0.41, 0.40), 0.75, 0.5)
+	for i in range(9):
+		var a := i*2.4
+		var piece := MeshInstance3D.new()
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)
+		HullDetail._box(st, Vector3.ZERO, Vector3(0.10 + 0.03*sin(i*2.1), 0.006, 0.07 + 0.02*cos(i*1.7)), Basis.IDENTITY, 0.002)
+		HullDetail._box(st, Vector3(0.035, 0.012, 0), Vector3(0.006, 0.022, 0.066), Basis.IDENTITY, 0.002)
+		st.generate_normals()
+		piece.mesh = st.commit()
+		piece.material_override = plate if i % 3 else dark
+		var r := 0.030*sqrt(float(i))
+		piece.transform = Transform3D(Basis.from_euler(Vector3(0.9*sin(i*3.1), a, 0.8*cos(i*2.3))), Vector3(cos(a)*r, 0.235 + 0.012*(i % 4), sin(a)*r))
+		piece.set_meta("rest", piece.position.y)
+		crucible.add_child(piece)
+		scrap.push_front(piece)
 
 func _light() -> void:
 	beam = MeshInstance3D.new()
@@ -319,13 +372,25 @@ func sync(info: Dictionary, job: Dictionary, toward_sun: Vector3, sun: float) ->
 	var baking := not load.is_empty() and not bool(load.get("done", false))
 	heat = sun if share >= 1.0 else 0.0
 	charge.visible = not load.is_empty()
+	var melt: Dictionary = info.get("melt", {})
+	crucible.visible = not melt.is_empty()
+	if crucible.visible:
+		var run := float(melt["melted"])
+		for i in range(scrap.size()):
+			# Pieces slump into the pool one after another.
+			var gone := clampf(run*1.25*scrap.size() - i, 0.0, 1.0)
+			scrap[i].visible = gone < 1.0
+			scrap[i].position.y = scrap[i].get_meta("rest") - 0.05*gone
+		pool.visible = run > 0.02
+		pool.position.y = lerpf(0.165, 0.200, run)
+		(pool.material_override as StandardMaterial3D).emission_energy_multiplier = lerpf(0.12, 1.0, maxf(heat, 0.25 if bool(melt["done"]) else 0.0))*0.75
 	spent.visible = share >= 1.0
 	var heap := mini(int(ceil(float(info.get("rock_baked_kg", 0.0))*3.0)), spent.get_child_count())
 	for i in range(spent.get_child_count()):
 		spent.get_child(i).visible = i < heap
 	beam.visible = heat > 0.02
 	(beam.material_override as ShaderMaterial).set_shader_parameter("strength", heat*0.042)
-	glow.light_energy = heat*(1.3 if not load.is_empty() else 0.7)
+	glow.light_energy = heat*(1.3 if not load.is_empty() else 0.45 if not melt.is_empty() else 0.7)
 	ember.emission_energy_multiplier = heat*2.2
 	vapour.emitting = baking and heat > 0.1
 	vapour.visible = vapour.emitting

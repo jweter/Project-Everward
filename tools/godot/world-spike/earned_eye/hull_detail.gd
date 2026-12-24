@@ -141,22 +141,34 @@ func _blanket() -> void:
 	noise.fractal_octaves = 3
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	var columns := 150
-	var rows := 56
+	# Soft normals over an uneven net: crinkles, not square facets.
+	st.set_smooth_group(0)
+	var columns := 240
+	var rows := 90
 	var at := func(i: int, j: int) -> Vector3:
-		var z := lerpf(Z0 + 0.07, Z1 - 0.07, float(i)/columns)
-		var y := lerpf(Y0 + 0.07, -0.08, float(j)/rows)
+		var inner := 0.38 if i > 0 and i < columns and j > 0 and j < rows else 0.0
+		var z := lerpf(Z0 + 0.07, Z1 - 0.07, (i + inner*sin(i*12.9898 + j*78.233))/columns)
+		var y := lerpf(Y0 + 0.07, -0.08, (j + inner*sin(i*39.346 + j*11.135))/rows)
 		var quilt := pow(absf(sin(z*PI/0.31))*absf(sin((y - Y0)*PI/0.31)), 0.4)
-		var edge := minf(minf(i, columns - i), minf(j, rows - j))/5.0
-		return Vector3(X1 + 0.004 + minf(edge, 1.0)*(0.012 + 0.030*quilt*(0.45 + 0.75*noise.get_noise_2d(z, y))), y, z)
+		var edge := minf(minf(i, columns - i), minf(j, rows - j))/8.0
+		return Vector3(X1 + 0.004 + minf(edge, 1.0)*(0.012 + 0.030*quilt*(0.45 + 0.75*noise.get_noise_2d(z, y)) + 0.0045*noise.get_noise_2d(z*4.1 + 7.0, y*4.1)), y, z)
+	var net: Array = []
+	for j in range(rows + 1):
+		for i in range(columns + 1):
+			net.append(at.call(i, j))
 	for i in range(columns):
 		for j in range(rows):
-			var torn := Vector2(float(i)/columns - 1.0, float(j)/rows - 1.0).length() + 0.10*noise.get_noise_2d(i*0.03, j*0.07 + 4.0) < 0.27
-			if torn:
-				continue
-			for v in [at.call(i, j), at.call(i + 1, j + 1), at.call(i, j + 1), at.call(i, j), at.call(i + 1, j), at.call(i + 1, j + 1)]:
-				st.add_vertex(v)
+			var a: Vector3 = net[j*(columns + 1) + i]
+			var b: Vector3 = net[j*(columns + 1) + i + 1]
+			var c: Vector3 = net[(j + 1)*(columns + 1) + i + 1]
+			var d: Vector3 = net[(j + 1)*(columns + 1) + i]
+			for tri in [[a, c, d], [a, b, c]]:
+				var mid: Vector3 = (tri[0] + tri[1] + tri[2])/3.0
+				var gone := Vector2((mid.z - Z0 - 0.07)/(Z1 - Z0 - 0.14) - 1.0, (mid.y - Y0 - 0.07)/(-0.15 - Y0) - 1.0)
+				if gone.length() + 0.10*noise.get_noise_2d(mid.z*1.9, mid.y*3.1 + 4.0) < 0.27:
+					continue
+				for v in tri:
+					st.add_vertex(v)
 	st.generate_normals()
 	var foil := _metal(Color(0.60, 0.50, 0.36), 0.80, 0.34)
 	foil.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -429,6 +441,21 @@ func _cable(st: SurfaceTool, points: Array, radius: float) -> void:
 		last = ring
 
 # ---- tracks ----------------------------------------------------------------
+
+## Road wheels cast from the wreck's own metal: bright discs in place of the dark ones.
+func fit_wheels(cast: bool) -> void:
+	if wheels.is_empty() or wheels[0].get_child(1).get_meta("cast", false) == cast:
+		return
+	var alloy := _metal(Color(0.56, 0.54, 0.51), 0.8, 0.44)
+	var dark := _metal(Color(0.10, 0.10, 0.105), 0.6, 0.6)
+	for axle in wheels:
+		for i in range(2):
+			var node := axle.get_child(i) as MeshInstance3D
+			if not node.has_meta("first"):
+				node.set_meta("first", node.material_override)
+			node.material_override = (dark if i == 1 else alloy) if cast else node.get_meta("first")
+			node.scale = Vector3.ONE*(1.12 if cast and i == 1 else 1.0)
+			node.set_meta("cast", cast)
 
 func _tracks() -> void:
 	tracks = Node3D.new()

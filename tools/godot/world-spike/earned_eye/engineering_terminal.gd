@@ -644,6 +644,8 @@ func snapshot() -> Dictionary:
 			s["sun_furnace"] = host.sim.get_furnace(0)
 			if host.sim.has_method("get_tender"):
 				s["furnace_tender"] = host.sim.get_tender(0)
+			if host.sim.has_method("get_salvage"):
+				s["salvage"] = host.sim.get_salvage(0)
 			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
 			var basin: Dictionary = host.sim.get_basin_survey()
 			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),

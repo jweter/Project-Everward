@@ -14,6 +14,7 @@ var loads: PackedFloat64Array
 var below_target := false
 var baking := false
 var tending := false
+var metal := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -21,8 +22,13 @@ func setup(owner: Node) -> void:
 func furnace_baking() -> bool:
 	if not host.sim.has_method("get_furnace"):
 		return false
+	if metal_melting():
+		return true
 	var load_now: Dictionary = host.sim.get_furnace(0).get("load", {})
 	return not load_now.is_empty() and not bool(load_now.get("done", false))
+
+func metal_melting() -> bool:
+	return host.sim.has_method("get_salvage") and not bool(host.sim.get_salvage(0).get("melt", {"done":true})["done"])
 
 ## The tender reloads by itself, so there is nothing to stop for until it cannot go on.
 func tender_busy() -> bool:
@@ -64,6 +70,9 @@ func start() -> bool:
 	rate = 1.0
 	below_target = host.sim.get_stored_energy_j() < target_j()
 	tending = tender_busy()
+	# The tender waits while metal melts, so that is what to watch for.
+	metal = metal_melting()
+	tending = tending and not metal
 	baking = furnace_baking() and not tending
 	host.last_command = ""
 	return true
@@ -86,7 +95,7 @@ func step(delta: float) -> bool:
 		return false
 	var energy: float = host.sim.get_stored_energy_j()
 	if baking and not furnace_baking():
-		stop("The furnace is done: the gas is ready to collect.")
+		stop("The metal has melted: pour it at the furnace." if metal else "The furnace is done: the gas is ready to collect.")
 	elif tending and not tender_busy():
 		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
 	elif energy <= RESERVE_J:
@@ -96,4 +105,4 @@ func step(delta: float) -> bool:
 	return true
 
 func text() -> String:
-	return "%.0f times faster%s" % [rate, ", tender at work" if tending else ", furnace baking" if baking else ""]
+	return "%.0f times faster%s" % [rate, ", tender at work" if tending else ", metal melting" if metal else ", furnace baking" if baking else ""]

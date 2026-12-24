@@ -11,6 +11,7 @@
 #include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/furnace_tender.hpp"
+#include "everward/simulation/salvage.hpp"
 #include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/flight_core.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
@@ -422,6 +423,8 @@ struct ProbeSaveData {
     // Loads baked in the sun furnace, in order. Additive, written only when non-empty.
     std::vector<SunFurnaceLoad> furnace_loads{};
     std::optional<FurnaceTender> furnace_tender{};
+    // Scrap cut from the wreck's fallen sections, and what became of it. Additive, written only when used.
+    Salvage salvage{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
     std::vector<StripRecord> flight_core_strips{};   // slice 5C
     // Absent on older saves: no recorded acquisition receipts, not invented history.
@@ -1308,6 +1311,22 @@ namespace detail {
         e.set("status", JsonValue(t.status));
         object.set("furnace_tender_v1", std::move(e));
     }
+    if (!data.salvage.empty()) {
+        JsonValue e = JsonValue::make_object(), taken = JsonValue::make_object(), melts = JsonValue::make_array(), parts = JsonValue::make_object();
+        for (const auto& [id, kg] : data.salvage.taken_kg) taken.set(id, JsonValue(kg));
+        for (const auto& m : data.salvage.melts) {
+            JsonValue x = JsonValue::make_object();
+            x.set("kg", JsonValue(m.kg));
+            x.set("load_tick", detail::int64_to_json(m.load_tick));
+            if (m.taken_tick >= 0) x.set("taken_tick", detail::int64_to_json(m.taken_tick));
+            melts.push_back(std::move(x));
+        }
+        for (const auto& [id, tick] : data.salvage.parts) parts.set(id, detail::int64_to_json(tick));
+        e.set("taken_kg", std::move(taken));
+        e.set("melts", std::move(melts));
+        e.set("parts", std::move(parts));
+        object.set("salvage_v1", std::move(e));
+    }
     if (!data.opening_upgrades.empty()) {
         JsonValue upgrades = JsonValue::make_array();
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
@@ -1767,6 +1786,29 @@ namespace detail {
         if (!furnace_tender_valid(t)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
     }
+    if (const JsonValue* e = value.find("salvage_v1")) {
+        for (const auto& [id, kg] : e->require("taken_kg").as_object()) {
+            const double amount = kg.as_double();
+            if (!std::isfinite(amount) || amount <= 0.0 || amount > salvage_section_kg(id) + 1e-9) throw std::runtime_error("invalid salvage");
+            data.salvage.taken_kg[id] = amount;
+        }
+        for (const auto& x : e->require("melts").as_array()) {
+            SalvageMelt m{x.require("kg").as_double(), detail::int64_from_json(x.require("load_tick")), -1};
+            if (const JsonValue* taken = x.find("taken_tick")) {
+                m.taken_tick = detail::int64_from_json(*taken);
+                if (m.taken_tick < 0) throw std::runtime_error("invalid salvage melt");
+            }
+            if (!salvage_melt_valid(m) || (!data.salvage.melts.empty() &&
+                (data.salvage.melts.back().taken_tick < 0 || m.load_tick < data.salvage.melts.back().taken_tick)))
+                throw std::runtime_error("invalid salvage melt");
+            data.salvage.melts.push_back(m);
+        }
+        for (const auto& [id, tick] : e->require("parts").as_object()) {
+            const auto at = detail::int64_from_json(tick);
+            if (!salvage_part(id) || at < 0) throw std::runtime_error("invalid salvage part");
+            data.salvage.parts[id] = at;
+        }
+    }
     if (const JsonValue* batches = value.find("bulk_degas_v1")) {
         for (const auto& e : batches->as_array()) {
             BulkDegasBatch b;
@@ -2076,7 +2118,7 @@ namespace detail {
                         throw std::runtime_error("phase evidence after fracture");
                 r.phase_evidence = phase;
             }
-            if (r.lot_id.starts_with("campaign-cast:") || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id) || lens_reserved(r.lot_id) || propellant_reserved(r.lot_id) || filter_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
+            if (r.lot_id.starts_with("campaign-cast:") || salvage_reserved(r.lot_id) || battery_reserved(r.lot_id) || refinement_reserved(r.lot_id) || tray_reserved(r.lot_id) || link_reserved(r.lot_id) || solar_reserved(r.lot_id) || fragment_screen_reserved(r.lot_id) || lens_reserved(r.lot_id) || propellant_reserved(r.lot_id) || filter_reserved(r.lot_id)) throw std::runtime_error("reserved cast identity");
             if (const auto* v = e.find("cast_v1")) {
                 const auto plan = campaign_phase_plan(r.source_body_id,r.collected_mass_kg);
                 PhaseEvidence c{detail::int64_from_json(v->require("start_tick")),
@@ -2897,7 +2939,7 @@ namespace detail {
         }
         for (const auto& l:data.furnace_loads) if (l.by_tender && (!data.furnace_tender || l.taken_tick<data.furnace_tender->built_tick))
             throw std::runtime_error("gas taken by a tender that was not built");
-        if (furnace_jar_kg(data.furnace_loads)>furnace_tender_jar_kg+1e-9) throw std::runtime_error("furnace jar over its size");
+        if (furnace_jar_kg(data.furnace_loads)>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
     }
     // Furnace loads need a furnace built first and rock its outcrop really gave
     // up; after a measurement only rock worth baking goes in.
@@ -2913,6 +2955,40 @@ namespace detail {
             if (built==data.opening_structures.end() || l.load_tick<built->built_tick || from==data.world_deposits.end() ||
                 baked_kg(l.outcrop_id)>from->extracted_kg+1e-9 || (known && !bulk_degas_worthwhile_v1(l.outcrop_id)))
                 throw std::runtime_error("furnace load without its furnace or rock");
+        }
+    }
+    // A fallen section lies where a cut section can come to rest, and scrap, metal
+    // and cast parts never exceed what was cut, melted and poured before them.
+    {
+        const auto& sv=data.salvage;
+        const auto cut=[&](const std::string& id){return std::any_of(data.flight_core_strips.begin(),data.flight_core_strips.end(),[&](const auto& c){return c.section_id==id;});};
+        for (const auto& b:data.static_bodies) {
+            if (!b.body_id.starts_with("wreck-") && !b.material_id.starts_with("wreck:")) continue;
+            const auto id=salvage_section_of(b.body_id);
+            if (id.empty() || !cut(id) || b.material_id!=salvage_material_id(id) || b.radius_m!=salvage_hulk_radius_m || b.sample_mass_kg!=0.0 ||
+                b.center_m.z!=salvage_hulk_z_m || std::none_of(salvage_rests.begin(),salvage_rests.end(),[&](const auto& r){return r.x==b.center_m.x && r.y==b.center_m.y;}))
+                throw std::runtime_error("fallen section out of place");
+        }
+        for (const auto& [id,kg]:sv.taken_kg) if (!cut(id)) throw std::runtime_error("scrap from a section still on the wreck");
+        const auto built=std::find_if(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="furnace";});
+        if ((!sv.melts.empty() || !sv.parts.empty()) && built==data.opening_structures.end()) throw std::runtime_error("metal without a furnace");
+        for (const auto& m:sv.melts) {
+            if (m.load_tick<built->built_tick) throw std::runtime_error("metal without a furnace");
+            // One thing in the hearth at a time.
+            for (const auto& l:data.furnace_loads)
+                if ((m.taken_tick<0 || l.load_tick<m.taken_tick) && (l.taken_tick<0 || m.load_tick<l.taken_tick)) throw std::runtime_error("metal and rock in the hearth together");
+        }
+        for (const auto& [id,tick]:sv.parts) {
+            double poured=0.0;
+            for (const auto& m:sv.melts) if (m.taken_tick>=0 && m.taken_tick<=tick) poured+=m.kg;
+            for (const auto& [other,at]:sv.parts) if (at<=tick) poured-=salvage_part(other)->metal_kg;
+            if (tick<built->built_tick || poured < -1e-9) throw std::runtime_error("cast part without its metal");
+        }
+        if (sv.scrap_kg() < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
+        for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
+            if (!salvage_reserved(lot) || mass==0.0) continue;
+            const double most=lot==salvage_scrap_lot ? sv.scrap_kg() : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
+            if (!std::isfinite(mass) || mass<0.0 || mass>most+1e-9) throw std::runtime_error("scrap or metal nobody cut");
         }
     }
     // Slice 5B: every hop was flown by the installed thruster after gravity was
@@ -3027,9 +3103,9 @@ namespace detail {
         if (!known) throw std::runtime_error("orphan electrical component inventory");
     }
     for (const auto& b : data.static_bodies)
-        if (b.material_id.starts_with("campaign-cast:") || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || thruster_reserved(b.material_id) || degassed_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
+        if (b.material_id.starts_with("campaign-cast:") || salvage_reserved(b.material_id) || refinement_reserved(b.material_id) || tray_reserved(b.material_id) || link_reserved(b.material_id) || battery_reserved(b.material_id) || solar_reserved(b.material_id) || fragment_screen_reserved(b.material_id) || lens_reserved(b.material_id) || propellant_reserved(b.material_id) || thruster_reserved(b.material_id) || degassed_reserved(b.material_id) || filter_reserved(b.material_id)) throw std::runtime_error("cast identity in world");
     for (const auto& d : data.world_deposits)
-        if (d.material_id.starts_with("campaign-cast:") || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || thruster_reserved(d.material_id) || degassed_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
+        if (d.material_id.starts_with("campaign-cast:") || salvage_reserved(d.material_id) || refinement_reserved(d.material_id) || tray_reserved(d.material_id) || link_reserved(d.material_id) || battery_reserved(d.material_id) || solar_reserved(d.material_id) || fragment_screen_reserved(d.material_id) || lens_reserved(d.material_id) || propellant_reserved(d.material_id) || thruster_reserved(d.material_id) || degassed_reserved(d.material_id) || filter_reserved(d.material_id)) throw std::runtime_error("cast identity in deposit");
     data.port_manipulator_arm =
         detail::manipulator_arm_state_from_json(value.require("port_manipulator_arm"));
     data.starboard_manipulator_arm =
@@ -3123,6 +3199,9 @@ namespace detail {
         for (const auto& l : probe.furnace_loads)
             if (l.load_tick > save.simulation_tick || l.taken_tick > save.simulation_tick || l.collected_tick > save.simulation_tick) throw std::runtime_error("future furnace load");
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
+        for (const auto& m : probe.salvage.melts)
+            if (m.load_tick > save.simulation_tick || m.taken_tick > save.simulation_tick) throw std::runtime_error("future metal");
+        for (const auto& [id, tick] : probe.salvage.parts) if (tick > save.simulation_tick) throw std::runtime_error("future cast part");
         for (const auto& h : probe.hop_flights)
             if (h.end_tick > save.simulation_tick) throw std::runtime_error("future hop flight");
         for (const auto& c : probe.flight_core_strips)

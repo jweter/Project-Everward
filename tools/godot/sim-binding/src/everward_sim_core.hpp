@@ -133,6 +133,7 @@ public:
         fabricators_.clear();
         furnace_built_.reset();
         furnace_loads_.clear();
+        salvage_={};
         tender_.reset();
         readings_.clear();
         upgrades_.clear();
@@ -1175,7 +1176,7 @@ public:
     [[nodiscard]] std::optional<double> outcrop_tool_gap(const std::string& id, int arm) const {
         const auto it = deposits_.find(id);
         if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id) && !fabricators_.contains(id) &&
-            !(furnace_built_ && id == kSunFurnaceId))
+            !(furnace_built_ && id == kSunFurnaceId) && salvage_section_of(id).empty())
             return std::nullopt;
         const auto body = find_body(id);
         if (!body) return std::nullopt;
@@ -2129,6 +2130,9 @@ public:
             case OutcropJobKind::FurnaceBuild: return "furnace";
             case OutcropJobKind::FurnaceService: return "furnace_service";
             case OutcropJobKind::TenderBuild: return "furnace_tender";
+            case OutcropJobKind::Salvage: return "salvage";
+            case OutcropJobKind::MetalService: return "metal_service";
+            case OutcropJobKind::CastPart: return "cast_part";
         }
         return {};
     }
@@ -2161,6 +2165,10 @@ public:
             "Survey stopped; spent energy is not refunded and nothing was recorded." :
             k == OutcropJobKind::Reading ?
             "Reading stopped; spent energy is not refunded and nothing was recorded." :
+            k == OutcropJobKind::Salvage ?
+            "Cutting stopped; spent energy is not refunded and no scrap came away." :
+            k == OutcropJobKind::MetalService || k == OutcropJobKind::CastPart ?
+            "Furnace work stopped; spent energy is not refunded and no metal moved." :
             "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
@@ -2168,7 +2176,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading, FurnaceBuild, FurnaceService, TenderBuild };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading, FurnaceBuild, FurnaceService, TenderBuild, Salvage, MetalService, CastPart };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -2694,6 +2702,7 @@ private:
             station_job;
         const bool furnace_job = c.kind == OutcropJobKind::FurnaceBuild || c.kind == OutcropJobKind::FurnaceService ||
             c.kind == OutcropJobKind::TenderBuild;
+        const bool metal_job = c.kind == OutcropJobKind::Salvage || c.kind == OutcropJobKind::MetalService || c.kind == OutcropJobKind::CastPart;
         const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::FabBuild ||
                 c.kind == OutcropJobKind::FurnaceBuild ?
             tool_gap_to(c.arm == ManipulatorArmId::Starboard ? 1 : 0, c.pickup, c.radius) :
@@ -2709,7 +2718,10 @@ private:
             s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
             !s.is_energy_depleted;
         if (!steady || !powered || !exclusive) {
-            last_outcrop_result_ = furnace_job ? std::string(c.kind == OutcropJobKind::FurnaceBuild ? "Furnace building interrupted: " :
+            last_outcrop_result_ = metal_job ? std::string(c.kind == OutcropJobKind::Salvage ? "Cutting interrupted: " : "Furnace work interrupted: ") +
+                    (!steady ? "the tool left its work" : !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
+                    ". Spent energy is not refunded and no metal moved." :
+                furnace_job ? std::string(c.kind == OutcropJobKind::FurnaceBuild ? "Furnace building interrupted: " :
                     c.kind == OutcropJobKind::TenderBuild ? "Tender assembly interrupted: " : "Furnace work interrupted: ") +
                     (!steady ? "the tool left the furnace" : !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
                     ". Spent energy is not refunded and no rock or gas moved." :
@@ -2733,6 +2745,11 @@ private:
         }
         c.ticks_left -= kFixedStepTicks;
         if (c.ticks_left > 0) return;
+        if (metal_job) {
+            finish_metal_job(c);
+            outcrop_cut_.reset();
+            return;
+        }
         if (furnace_job) {
             finish_furnace_job(c);
             outcrop_cut_.reset();
@@ -4082,6 +4099,7 @@ public:
     [[nodiscard]] std::string furnace_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
+        if (salvage_.melt() && furnace_jar_kg(furnace_loads_)<=0.0) return "Metal is in the hearth: take it out first";
         if (furnace_load() && !furnace_done() && furnace_jar_kg(furnace_loads_)<=0.0) {
             char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick())));
             return b;
@@ -4136,7 +4154,7 @@ public:
             for (auto& l:furnace_loads_) if (l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
             std::snprintf(text,sizeof text,"Collected %.2f kg of gas from the tender's jar (tank %.2f kg).",jar,inventory_kg(propellant_lot));
             said=text;
-            if (furnace_load() && !furnace_done()) {last_outcrop_result_=said; return;}
+            if (salvage_.melt() || (furnace_load() && !furnace_done())) {last_outcrop_result_=said; return;}
         }
         if (furnace_done()) {
             auto& l=furnace_loads_.back();
@@ -4154,6 +4172,8 @@ public:
                 said+=text;
             }
         }
+        // Scrap on board was brought for this hearth: it goes in next, not more rock.
+        if (!said.empty() && inventory_kg(salvage_scrap_lot)+1e-9>=salvage_min_melt_kg) {last_outcrop_result_=said+" The hearth is free for the scrap."; return;}
         // Emptying the hearth can show that the waiting rock is dry.
         const auto known=rock.empty() ? std::optional<double>() : outcrop_measured_gas_fraction(rock);
         if (!rock.empty() && !(known && *known<propellant_min_fraction)) {
@@ -4334,7 +4354,8 @@ public:
             const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
             const bool take=furnace_done(), put=(take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
             const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
-            if (full>furnace_tender_jar_kg+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
+            if (salvage_.melt() && t.cargo_kg+1e-9>=sun_furnace_min_load_kg) {t.status="Next load ready. Metal is melting in the hearth."; return;}
+            if (full>tender_jar_max_kg()+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
             if (take || put) {
                 if (arm_here) {t.status="Waiting for the arm to finish at the hearth."; return;}
                 if (t.battery_j<furnace_tender_service_j) {t.status="Charging in the sun."; return;}
@@ -4402,7 +4423,7 @@ public:
             auto& l=furnace_loads_.back();
             l.taken_tick=runtime_.tick(); l.by_tender=true;
         }
-        if (furnace_load() || t.cargo_kg+1e-9<sun_furnace_min_load_kg) return;
+        if (furnace_load() || salvage_.melt() || t.cargo_kg+1e-9<sun_furnace_min_load_kg) return;
         const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
         if (f && *f<propellant_min_fraction) return;
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
@@ -4411,6 +4432,146 @@ public:
     std::optional<FurnaceTender> tender_{};
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
+    // ---- Salvage Mk I (docs/SALVAGE_MK1.md): the sections cut off the wreck lie on the
+    // basin floor. Cut one up, melt the scrap in the sun furnace, cast parts beside it.
+    static constexpr std::int64_t kSalvagePassTicks=60*SimulationClock::TicksPerSecond;
+    [[nodiscard]] const Salvage& salvage() const {return salvage_;}
+    [[nodiscard]] double tender_jar_max_kg() const {return salvage_.jar_max_kg(furnace_tender_jar_kg);}
+    [[nodiscard]] double floor_max_mps() const {return salvage_.parts.contains("road-wheels") ? road_wheels_max_mps : kFloorMaxMps;}
+    [[nodiscard]] std::string salvage_blocker(int arm,const std::string& section) const {
+        if (salvage_section_kg(section)<=0.0) return "Unknown wreck section";
+        if (!section_stripped(section)) return "Cut it off the wreck first";
+        const auto body=find_body(salvage_body_id(section));
+        if (!body) return "It has not come to rest yet";
+        if (salvage_.left_kg(section)<=1e-9) return "Nothing left in it that this furnace can melt";
+        const double kg=std::min(salvage_pass_kg,salvage_.left_kg(section));
+        const auto& s=runtime_.snapshot();
+        if (s.storage_used_kg+kg>s.storage_capacity_kg+1e-9) return "Probe storage is full";
+        return tool_job_blocker(arm,body->center_m,body->radius_m,salvage_pass_j,"wreckage");
+    }
+    bool start_salvage(int arm,const std::string& section) {
+        return salvage_blocker(arm,section).empty() && begin_metal_job(OutcropJobKind::Salvage,salvage_body_id(section),arm,salvage_pass_j,kSalvagePassTicks,section);
+    }
+    [[nodiscard]] bool metal_done() const {const auto* m=salvage_.melt(); return m && salvage_melted(*m,runtime_.tick())>=1.0;}
+    // One visit pours what has melted and puts in the next scrap, whichever there is.
+    [[nodiscard]] std::string metal_service_blocker(int arm) const {
+        if (!furnace_built_) return "Build the furnace first";
+        if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
+        if (furnace_load()) return "Rock is in the hearth: take it out first";
+        if (const auto* m=salvage_.melt(); m && !metal_done()) {
+            char b[120]; std::snprintf(b,sizeof b,"Still melting: %.0f%% done",std::floor(100*salvage_melted(*m,runtime_.tick())));
+            return b;
+        }
+        if (!salvage_.melt() && inventory_kg(salvage_scrap_lot)+1e-9<salvage_min_melt_kg) return "Bring at least 1 kg of scrap from the wreck's fallen sections";
+        return at_furnace(arm,kFurnaceServiceJ);
+    }
+    bool start_metal_service(int arm) {
+        return metal_service_blocker(arm).empty() && begin_metal_job(OutcropJobKind::MetalService,kSunFurnaceId,arm,kFurnaceServiceJ,kFurnaceServiceTicks,"");
+    }
+    [[nodiscard]] std::string cast_blocker(int arm,const std::string& id) const {
+        const auto* p=salvage_part(id);
+        if (!p) return "Unknown part";
+        if (salvage_.parts.contains(id)) return "Already cast and fitted";
+        if (!furnace_built_) return "Build the furnace first";
+        if (id=="gas-bottle" && !tender_) return "Build the furnace tender first: the bottle is for its gas";
+        if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
+        if (inventory_kg(salvage_metal_lot)+1e-9<p->metal_kg) {
+            char b[120]; std::snprintf(b,sizeof b,"%.0f kg of metal required; %.1f kg on board",p->metal_kg,inventory_kg(salvage_metal_lot));
+            return b;
+        }
+        return at_furnace(arm,p->energy_j);
+    }
+    bool start_cast(int arm,const std::string& id) {
+        if (!cast_blocker(arm,id).empty()) return false;
+        const auto* p=salvage_part(id);
+        return begin_metal_job(OutcropJobKind::CastPart,kSunFurnaceId,arm,p->energy_j,p->ticks,id);
+    }
+private:
+    Salvage salvage_{};
+    [[nodiscard]] std::string at_furnace(int arm,double energy_j) const {
+        const auto body=find_body(kSunFurnaceId);
+        return body ? tool_job_blocker(arm,body->center_m,body->radius_m,energy_j,"furnace") : "Build the furnace first";
+    }
+    bool begin_metal_job(OutcropJobKind kind,const std::string& body,int arm,double energy_j,std::int64_t ticks,const std::string& detail) {
+        try {
+            runtime_.consume_stored_energy_j(energy_j);  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{kind,body,*arm_id(arm),rig_.arm(*arm_id(arm)).angles,{},ticks,detail};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    // Puts every cut section that is not on the ground yet at the first resting place clear of
+    // everything there: right after a cut, and when a save from before salvage is loaded.
+    void settle_sections() {
+        for (std::size_t i=0;i<strip_sections.size();++i) {
+            const std::string id=strip_sections[i].id;
+            if (!section_stripped(id) || find_body(salvage_body_id(id))) continue;
+            for (std::size_t k=0;k<salvage_rests.size();++k) {
+                const auto& at=salvage_rests[(i+k)%salvage_rests.size()];
+                if (!rest_clear(at)) continue;
+                auto staged=runtime_;
+                try {
+                    staged.add_static_sphere_body({salvage_body_id(id),{at.x,at.y,salvage_hulk_z_m},salvage_hulk_radius_m,salvage_material_id(id),0.0});
+                } catch (const std::exception&) {continue;}
+                runtime_=std::move(staged);
+                break;
+            }
+        }
+    }
+    [[nodiscard]] bool rest_clear(const SalvageRest& at) const {
+        const auto p=position();
+        if (std::hypot(p.x-at.x,p.y-at.y)<salvage_hulk_radius_m+3.0) return false;
+        for (const auto& b:runtime_.static_bodies())
+            if (std::hypot(b.center_m.x-at.x,b.center_m.y-at.y)<b.radius_m+salvage_hulk_radius_m+0.6) return false;
+        if (!tender_) return true;
+        const auto off=[&](const Vector3d& a,const Vector3d& b) {
+            const double dx=b.x-a.x,dy=b.y-a.y,ll=dx*dx+dy*dy;
+            const double u=ll<=0.0 ? 0.0 : std::clamp(((at.x-a.x)*dx+(at.y-a.y)*dy)/ll,0.0,1.0);
+            return std::hypot(at.x-a.x-u*dx,at.y-a.y-u*dy);
+        };
+        return std::min(off(tender_->dock_m,tender_->via_m),off(tender_->via_m,tender_->stop_m))>=salvage_hulk_radius_m+furnace_tender_radius_m+0.3;
+    }
+    void finish_metal_job(const OutcropCut& c) {
+        char text[320];
+        const auto& s=runtime_.snapshot();
+        if (c.kind==OutcropJobKind::Salvage) {
+            const double kg=std::min(salvage_pass_kg,salvage_.left_kg(c.detail));
+            if (kg<=1e-9 || s.storage_used_kg+kg>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Cutting interrupted: probe storage is full."; return;}
+            runtime_.add_stored_material_kg(kg,salvage_scrap_lot);
+            salvage_.taken_kg[c.detail]+=kg;
+            std::snprintf(text,sizeof text,"Cut %.1f kg of scrap (%.1f kg on board). About %.0f kg is left in it.",kg,inventory_kg(salvage_scrap_lot),salvage_.left_kg(c.detail));
+            last_outcrop_result_=text;
+            return;
+        }
+        if (c.kind==OutcropJobKind::CastPart) {
+            const auto* p=salvage_part(c.detail);
+            if (!p || inventory_kg(salvage_metal_lot)+1e-9<p->metal_kg) {last_outcrop_result_="Casting interrupted: the metal is no longer on board."; return;}
+            runtime_.consume_stored_material_kg(salvage_metal_lot,std::min(p->metal_kg,inventory_kg(salvage_metal_lot)));
+            salvage_.parts[c.detail]=runtime_.tick();
+            if (c.detail=="road-wheels") std::snprintf(text,sizeof text,"Road wheels cast and fitted. The belts now run at up to %.1f m/s on open ground, from %.2f.",road_wheels_max_mps,kFloorMaxMps);
+            else std::snprintf(text,sizeof text,"Gas bottle cast and fitted at the furnace. It holds %.0f kg for you, from %.0f.",gas_bottle_jar_kg,furnace_tender_jar_kg);
+            last_outcrop_result_=text;
+            return;
+        }
+        std::string said;
+        if (metal_done()) {
+            auto& m=salvage_.melts.back();
+            if (s.storage_used_kg+m.kg>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the metal."; return;}
+            runtime_.add_stored_material_kg(m.kg,salvage_metal_lot);
+            m.taken_tick=runtime_.tick();
+            std::snprintf(text,sizeof text,"Poured %.1f kg of metal into ingots (%.1f kg on board).",m.kg,inventory_kg(salvage_metal_lot));
+            said=text;
+        }
+        if (!salvage_.melt() && !furnace_load() && inventory_kg(salvage_scrap_lot)+1e-9>=salvage_min_melt_kg) {
+            const double kg=std::min(salvage_max_melt_kg,inventory_kg(salvage_scrap_lot));
+            runtime_.consume_stored_material_kg(salvage_scrap_lot,kg);
+            salvage_.melts.push_back({kg,runtime_.tick(),-1});
+            std::snprintf(text,sizeof text,"%sLoaded %.1f kg of scrap. It needs about %.0f min to melt, nights included.",said.empty()?"":" ",kg,
+                std::ceil(salvage_melt_seconds_left(salvage_.melts.back(),runtime_.tick())/60.0));
+            said+=text;
+        }
+        last_outcrop_result_=said;
+    }
+public:
     [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
         if (phase_cycle_ || tray_job_) return "Fixture process active";
@@ -5492,6 +5653,7 @@ private:
         if (furnace_built_) data.opening_structures.push_back({kSunFurnaceId, "furnace", *furnace_built_, 0.0, {}});
         data.furnace_loads = furnace_loads_;
         data.furnace_tender = tender_;
+        data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
@@ -5619,10 +5781,12 @@ private:
             furnace_built_ = new_furnace;
             furnace_loads_ = data.furnace_loads;
             tender_ = data.furnace_tender;
+            salvage_ = data.salvage;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
             strips_ = data.flight_core_strips;
             strip_.reset();
+            settle_sections();
             last_strip_result_.clear();
             run_.reset();  // a propellant run is session-only
             last_run_result_.clear();
@@ -6216,7 +6380,7 @@ private:
             used+=drive_force()*kTurnLeverM*std::abs(delta)*std::numbers::pi/180.0/kDriveEfficiency;
         } else ground_turn_rate_=0;
         if (ground_trial_direction_!=0) {
-            const double cap=position().y<=kFootingRightM ? kCrestMaxMps : kFloorMaxMps;
+            const double cap=position().y<=kFootingRightM ? kCrestMaxMps : floor_max_mps();
             const double along=std::max(0.0,ground_speed()*ground_trial_direction_);
             const double speed=ground_trial_direction_*std::min(cap,along+ground_accel(ground_trial_direction_)*dt);
             if (!roll(speed,dt)) return;
@@ -6256,7 +6420,7 @@ private:
     [[nodiscard]] Vector3d ground_heading() const {return rotate_local_contact_offset({1,0,0},attitude());}
     [[nodiscard]] double ground_speed() const {
         // Rounding on a turned heading can read a hair over the drive's limit.
-        return std::clamp(contact_dot(velocity(),ground_heading()),-kFloorMaxMps,kFloorMaxMps);
+        return std::clamp(contact_dot(velocity(),ground_heading()),-floor_max_mps(),floor_max_mps());
     }
     // Signed distance along the heading to a point on the drive line.
     [[nodiscard]] double ground_offset_to(double target_x) const {
@@ -6363,7 +6527,8 @@ private:
         if (!staged.strip_opening_mass_kg(sec.mass_kg)) return stop("the wreck refused the mass change");
         runtime_=std::move(staged);
         strips_.push_back({job.section,job.start_tick,runtime_.tick()});
-        char b[200]; std::snprintf(b,sizeof(b),"Cut free: %s (%.0f kg) set down beside the wreck. The wreck now has %.0f kg to lift.",
+        settle_sections();
+        char b[200]; std::snprintf(b,sizeof(b),"Cut free: %s (%.0f kg). It slid down to the basin floor. The wreck now has %.0f kg to lift.",
             sec.name,sec.mass_kg,runtime_.snapshot().mass_kg);
         last_strip_result_=b;
         strip_.reset();
