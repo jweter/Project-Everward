@@ -43,12 +43,14 @@ func present() -> void:
 		return 0 if key.begins_with("NEXT") else 1 if key.begins_with("BLOCKED") else 2
 	for wanted in 3:
 		for line: String in lines:
-			if rank.call(line) != wanted:
+			if line.strip_edges().is_empty() or rank.call(line) != wanted:
 				continue
 			var label := Label.new()
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			label.text = line
-			if wanted == 2 and lines.size() > 1:
+			if wanted == 0:
+				label.add_theme_color_override("font_color", Look.AMBER)
+			elif wanted == 2 and lines.size() > 1:
 				label.theme_type_variation = "MutedLabel"
 			elif wanted == 1:
 				label.add_theme_color_override("font_color", Look.RED)
