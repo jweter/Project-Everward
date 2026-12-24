@@ -610,6 +610,8 @@ func acquisition_allowed() -> bool:
 func optical_prompt() -> String:
 	if not optical_online():
 		return ""
+	if off_spine():
+		return basin_prompt()
 	if state == "complete":
 		return "Specimen recovered. Tab: open computer" + ("   N: next local specimen" if next_index() >= 0 else "")
 	var name_text := source_name(selected)
@@ -625,6 +627,17 @@ func optical_prompt() -> String:
 		var gap: float = host.native_point(arm[2]).distance_to(host.native_point(center))
 		name_text += "   Wrist to center %.2f m" % gap
 	return name_text + "   N: next   G: acquire"
+
+## What to do next out on the basin floor, in one line.
+func basin_prompt() -> String:
+	var known:=known_floor_rocks()
+	if known.is_empty():
+		return "Open ground. B: survey the basin for rock"
+	var rock:=floor_rock()
+	var name_text: String=CrashSite.rock_name(rock["id"]).capitalize()+"  "+rock_hint(rock).to_lower()
+	if floor_in_reach():
+		return name_text+"   Tab: drill it from Recovery"
+	return name_text+("   R: read %s's light" % CrashSite.rock_name(light_target()["id"]) if light_blocker().is_empty() else "   W A S D: drive")
 
 func inspect_delivery() -> void:
 	if not delivered() or not host.sim.get_research_samples().has(lot()):

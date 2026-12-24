@@ -6,17 +6,19 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const EDGE := 26.0
 var host: Node
 var marks: Array[Dictionary] = []
+## Height of the instrument strip over the foot of the picture.
+var floor_line := 0.0
 
 func mount(eye: Node) -> void:
 	host = eye
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-## The part of the screen the 16:9 feed fills.
+## The 16:9 feed as drawn: it covers the window, so it may run past two edges.
 func feed_rect() -> Rect2:
 	var view: Control = host.image
 	var shape := Vector2(host.feed.size)
-	var fit := minf(view.size.x/shape.x, view.size.y/shape.y)
+	var fit := maxf(view.size.x/shape.x, view.size.y/shape.y)
 	return Rect2(view.position + (view.size - shape*fit)*0.5, shape*fit)
 
 func refresh() -> void:
@@ -34,7 +36,8 @@ func refresh() -> void:
 	queue_redraw()
 
 func place(rock: Dictionary, metres: float) -> Dictionary:
-	var at := CrashSite.point(rock["native"])
+	# These rocks stand half buried, so aim at the half that shows.
+	var at := CrashSite.point(rock["native"]) + Vector3.UP*float(rock["radius"])*0.4
 	var camera: Camera3D = host.camera
 	var local := camera.global_transform.affine_inverse()*at
 	var area := feed_rect()
@@ -43,15 +46,29 @@ func place(rock: Dictionary, metres: float) -> Dictionary:
 	if local.z < -0.1 and spot.x > 0.03 and spot.x < 0.97 and spot.y > 0.03 and spot.y < 0.97:
 		var edge := camera.unproject_position(at + camera.global_transform.basis.x*float(rock["radius"]))/Vector2(host.feed.size)
 		mark["at"] = area.position + spot*area.size
-		mark["half"] = clampf((edge.x - spot.x)*area.size.x*1.25, 9.0, 220.0)
+		mark["half"] = clampf((edge.x - spot.x)*area.size.x*1.1, 9.0, 260.0)
 	else:
 		mark["side"] = 1 if local.x > 0.0 else -1
-		mark["at"] = Vector2(area.end.x - EDGE if local.x > 0.0 else area.position.x + EDGE, area.position.y + area.size.y*0.42)
+		mark["at"] = Vector2(area.end.x - EDGE if local.x > 0.0 else area.position.x + EDGE, area.position.y + area.size.y*0.40)
 	return mark
+
+# Far rocks first, and a label that would cover another moves up a line.
+func _clear_row(rows: Array[Rect2], box: Rect2) -> Rect2:
+	for tries in range(8):
+		var hit := false
+		for r in rows:
+			if r.intersects(box):
+				box.position.y = r.position.y - box.size.y - 1.0
+				hit = true
+		if not hit:
+			break
+	rows.append(box)
+	return box
 
 func _draw() -> void:
 	var font := get_theme_default_font()
 	var stacked := {1:0, -1:0}
+	var rows: Array[Rect2] = []
 	for mark in marks:
 		var at: Vector2 = mark["at"]
 		var text := "%s  %.0f m" % [mark["name"], mark["metres"]]
@@ -65,9 +82,16 @@ func _draw() -> void:
 					var corner := at + Vector2(sx, sy)*h
 					_line(corner, corner - Vector2(sx*arm, 0))
 					_line(corner, corner - Vector2(0, sy*arm))
-			_text(font, at + Vector2(-wide*0.5, -h - 9.0), text)
-			if not String(mark["tag"]).is_empty():
-				_text(font, at + Vector2(-font.get_string_size(mark["tag"], HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x*0.5, h + 20.0), mark["tag"])
+			# The label stays in the picture and never lies over another one.
+			var tag: String = mark["tag"]
+			var broad := maxf(wide, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x)
+			var line := 18.0
+			var tall := line*(1.0 if tag.is_empty() else 2.0)
+			var box := _clear_row(rows, Rect2(at.x - broad*0.5, maxf(at.y - h - tall - 5.0, 6.0), broad, tall))
+			box.position.x = clampf(box.position.x, 12.0, maxf(size.x - broad - 12.0, 12.0))
+			_text(font, box.position + Vector2((broad - wide)*0.5, 13.0), text)
+			if not tag.is_empty():
+				_text(font, box.position + Vector2(0, 13.0 + line), tag)
 		else:
 			at.y += 34.0*stacked[side]
 			stacked[side] += 1
@@ -82,5 +106,8 @@ func _line(a: Vector2, b: Vector2) -> void:
 	draw_line(a, b, Look.ICE, 1.6, true)
 
 func _text(font: Font, at: Vector2, text: String) -> void:
+	# A dark plate keeps the words readable over pale dust.
+	var extent := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL)
+	draw_rect(Rect2(at.x - 5.0, at.y - 13.0, extent.x + 10.0, 18.0), Color(Look.BASALT, 0.62))
 	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL, 5, Color(0, 0, 0, 0.7))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL, Look.ICE)

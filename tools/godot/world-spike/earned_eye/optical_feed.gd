@@ -81,6 +81,8 @@ static func colour_notice(before_bands: int, colour: Dictionary) -> String:
 const SHADER := """shader_type canvas_item;
 uniform vec3 band_mask = vec3(0.0);
 uniform float saturation = 0.0;
+// Tone of the finished picture: deeper shadows, a held sky, a little lens falloff.
+uniform float grade = 0.0;
 void fragment() {
 	vec3 c = texture(TEXTURE, UV).rgb;
 	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -93,7 +95,13 @@ void fragment() {
 		float est = clamp((y - known) / max(dot(w, missing), 0.0001), 0.0, 1.0);
 		out_c = mix(out_c, vec3(est), missing);
 	}
-	COLOR = vec4(mix(vec3(y), out_c, saturation), 1.0);
+	vec3 p = mix(vec3(y), out_c, saturation);
+	float l = max(dot(p, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+	float s = clamp((l - 0.045) / 0.80, 0.0, 1.0);
+	s = mix(s, s * s * (3.0 - 2.0 * s), 0.62);
+	vec2 q = UV - 0.5;
+	s *= 1.0 - 0.55 * smoothstep(0.10, 0.52, dot(q, q));
+	COLOR = vec4(mix(p, p * s / l, grade), 1.0);
 }"""
 
 ## One-time notice when the feed changes size; empty when nothing changed.

@@ -9,6 +9,25 @@ var message: Label
 var keys: HFlowContainer
 var shown_keys: Array = []
 
+## Dark glass that fades up into the picture instead of a slab across it.
+static func scrim() -> StyleBoxTexture:
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.34, 1.0])
+	fade.colors = PackedColorArray([Color(Look.BASALT, 0.0), Color(Look.BASALT, 0.66), Color(Look.BASALT, 0.90)])
+	var strip := GradientTexture2D.new()
+	strip.gradient = fade
+	strip.fill_from = Vector2(0, 0)
+	strip.fill_to = Vector2(0, 1)
+	strip.width = 8
+	strip.height = 128
+	var box := StyleBoxTexture.new()
+	box.texture = strip
+	box.content_margin_left = 24
+	box.content_margin_right = 24
+	box.content_margin_top = 34
+	box.content_margin_bottom = 12
+	return box
+
 func _init() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)

@@ -139,8 +139,9 @@ func _verify_opening_startup() -> void:
 # Presentation-only framing of the existing optical head. It never moves the
 # camera origin, changes sensor power, reads new native data, or runs the clock.
 func _reserve_hud_space() -> void:
-	if status_panel!=null and image!=null:
-		image.offset_bottom=-status_panel.size.y
+	# The picture fills the window; the instrument strip lies over its foot.
+	if status_panel!=null and markers!=null:
+		markers.floor_line=status_panel.size.y
 
 func set_work_view(enabled: bool) -> bool:
 	if not integrated_awakening or research_demo or not eye_online or camera==null:
@@ -176,11 +177,13 @@ func sync_hull() -> void:
 	camera.global_position=turn*initial_optical_position+offset
 	if integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
+		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
+		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
 		# A survey turns the eye once round to the right, easing in and out.
 		var sweep: float=terminal.recovery.survey_progress() if terminal!=null and terminal.recovery!=null else -1.0
 		if sweep>=0.0:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
-		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else 0.55)))
+		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
 
 ## While a rock's light is read, the eye turns to it, closes in, holds, and lets go.
@@ -327,6 +330,7 @@ func _build_interface() -> void:
 	shader.code = OpticalFeed.SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	mat.set_shader_parameter("grade", 1.0 if integrated_awakening and not research_demo else 0.0)
 	image.material = mat
 	layer.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -350,7 +354,7 @@ func _build_interface() -> void:
 	if integrated_awakening and not research_demo:
 		panel.offset_top=-96
 		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
-		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		panel.resized.connect(_reserve_hud_space)
 		_reserve_hud_space()
 	status = Label.new()
@@ -362,7 +366,7 @@ func _build_interface() -> void:
 		# The label keeps the complete plain text; the HUD lays it out.
 		status.hide()
 		panel.theme = InterfaceTheme.theme()
-		panel.add_theme_stylebox_override("panel", InterfaceTheme.box(InterfaceTheme.BASALT, 16, 8, 0))
+		panel.add_theme_stylebox_override("panel", CameraHud.scrim())
 		hud = CameraHud.new()
 		panel.add_child(hud)
 
@@ -1159,7 +1163,10 @@ func _refresh() -> void:
 	if hud!=null:
 		var key_list: Array=[["Tab","onboard computer"]]
 		if eye_online:
-			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
+			# Specimens and the arm view belong to the crash site, not the open basin.
+			if terminal.recovery==null or not terminal.recovery.off_spine():
+				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
+			key_list.append_array([["P","photo mode"],["X","optics off"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:

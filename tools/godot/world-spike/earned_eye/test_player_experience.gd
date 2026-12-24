@@ -207,8 +207,8 @@ func run() -> void:
 		await settle()
 		var image_rect: Rect2=eye.image.get_global_rect()
 		var hud_rect: Rect2=eye.status_panel.get_global_rect()
-		check(not image_rect.intersects(hud_rect) and Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(hud_rect),"optical image and HUD separated "+str(dimensions))
-	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_CENTERED,"monochrome feed aspect preserved")
+		check(image_rect.is_equal_approx(Rect2(Vector2.ZERO,Vector2(dimensions))) and image_rect.encloses(hud_rect) and hud_rect.size.y<dimensions.y*0.30,"picture fills the window and the HUD stays along its foot "+str(dimensions)+str(hud_rect))
+	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_COVERED,"monochrome feed aspect preserved")
 	# Photo mode: read-only, pauses the clock, swallows game keys, restores the HUD.
 	var was_running: bool=eye.running
 	var before_photo: String=eye.sim.save_json()
