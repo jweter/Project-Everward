@@ -93,6 +93,7 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 		var steps := maxi(1, ceili(a.distance_to(b)/0.2))
 		for k in range(steps + 1):
 			clear_zones.append({"center":a.lerp(b, float(k)/float(steps)),"radius":float(CrashSite.BOT["radius"]) + 0.2})
+	clear_zones.append({"center":CrashSite.point(CrashSite.FLOOR["native"]),"radius":float(CrashSite.FLOOR["radius"])*1.5})
 	rock_bodies.clear()
 	for rock in CrashSite.ROCKS:
 		rock_bodies.append({"center":CrashSite.point(rock["native"]),"radius":float(rock["radius"])})

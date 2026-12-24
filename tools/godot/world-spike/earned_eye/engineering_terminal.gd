@@ -637,6 +637,11 @@ func snapshot() -> Dictionary:
 		var dest: Dictionary = host.sim.get_outcrop(CrashSite.DEST["id"])
 		if not dest.is_empty():
 			s["outcrop_d"] = dest
+		var floor_rock: Dictionary = host.sim.get_outcrop(CrashSite.FLOOR["id"])
+		if not floor_rock.is_empty():
+			s["outcrop_e"] = floor_rock
+			s["outcrop_e_gas"] = host.sim.get_bulk_degas(CrashSite.FLOOR["id"])
+		if not dest.is_empty():
 			s["probe_x"] = float(host.sim.get_position()[0])
 		s["allocations"] = host.sim.get_power_allocations()
 		if host.sim.has_method("get_storage_used_kg"):

@@ -1674,8 +1674,8 @@ namespace detail {
             b.end_tick = detail::int64_from_json(e.require("end_tick"));
             // Exact, recomputed values only: a batch is the fixture's drill-pass
             // load at the outcrop's measured fraction and the capture energy model.
-            const double min_ticks = bulk_degas_seconds_v1(b.outcrop_id, bulk_degas_batch_kg) * SimulationClock::TicksPerSecond;
-            if (b.rock_kg != bulk_degas_batch_kg || b.gas_kg != bulk_degas_gas_kg_v1(b.outcrop_id, b.rock_kg) ||
+            const double min_ticks = bulk_degas_seconds_v1(b.outcrop_id, bulk_degas_batch_kg_v1(b.outcrop_id)) * SimulationClock::TicksPerSecond;
+            if (b.rock_kg != bulk_degas_batch_kg_v1(b.outcrop_id) || b.gas_kg != bulk_degas_gas_kg_v1(b.outcrop_id, b.rock_kg) ||
                 b.energy_j != bulk_degas_energy_j_v1(b.outcrop_id, b.rock_kg) ||
                 b.start_tick < 0 || static_cast<double>(b.end_tick - b.start_tick) + 1.0 < min_ticks ||
                 (!data.bulk_degas_batches.empty() && b.start_tick < data.bulk_degas_batches.back().end_tick))

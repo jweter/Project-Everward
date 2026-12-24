@@ -138,6 +138,7 @@ public:
     Dictionary get_arm_state(int64_t arm) const;
     Array get_arm_points(int64_t arm) const;
     Dictionary plan_staging(int64_t arm, const String& target_id) const;
+    Dictionary get_tool_work_pose(int arm, const String& body_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);
     Dictionary evaluate_mine(const String& target_id) const;

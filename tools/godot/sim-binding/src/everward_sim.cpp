@@ -123,6 +123,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
     ClassDB::bind_method(D_METHOD("get_drill_blocker", "arm", "id"), &EverwardSim::get_drill_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
+    ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
     ClassDB::bind_method(D_METHOD("get_cache_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_cache_build_blocker);
@@ -554,6 +555,7 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["ground_turn_active"]=core_.ground_turn_active();
     d["ground_drive_held"]=core_.ground_drive_held();
     d["off_spine"]=core_.off_spine();
+    d["on_level_ground"]=core_.on_level_ground();
     d["ground_slope"]=core_.ground_slope();
     d["heading_degrees"]=core_.heading_degrees();
     d["ground_result"]=String(core_.last_ground_result().c_str());
@@ -1170,6 +1172,12 @@ Dictionary EverwardSim::plan_arm_path(int64_t arm, double shoulder, double elbow
     d["waypoints"] = waypoints;
     return d;
 }
+Dictionary EverwardSim::get_tool_work_pose(int arm, const String& body_id) const {
+    Dictionary d;
+    const auto pose = core_.tool_work_pose(arm, to_std(body_id));
+    if (pose) d["angles"] = angles3(*pose);
+    return d;
+}
 Dictionary EverwardSim::arm_toggle_plan(int arm) const {
     const auto p = core_.arm_toggle_plan(arm);
     Dictionary d;
@@ -1702,10 +1710,10 @@ Dictionary EverwardSim::get_bulk_degas(const String& outcrop) const {
     d["measured"]=f.has_value();
     d["gas_fraction"]=f.value_or(0.0);
     d["worthwhile"]=f && *f>=sim::propellant_min_fraction;
-    d["batch_kg"]=sim::bulk_degas_batch_kg;
-    d["batch_gas_kg"]=f?sim::bulk_degas_gas_kg_v1(id,sim::bulk_degas_batch_kg):0.0;
-    d["batch_energy_j"]=sim::bulk_degas_energy_j_v1(id,sim::bulk_degas_batch_kg);
-    d["batch_seconds"]=sim::bulk_degas_seconds_v1(id,sim::bulk_degas_batch_kg);
+    d["batch_kg"]=sim::bulk_degas_batch_kg_v1(id);
+    d["batch_gas_kg"]=f?sim::bulk_degas_gas_kg_v1(id,sim::bulk_degas_batch_kg_v1(id)):0.0;
+    d["batch_energy_j"]=sim::bulk_degas_energy_j_v1(id,sim::bulk_degas_batch_kg_v1(id));
+    d["batch_seconds"]=sim::bulk_degas_seconds_v1(id,sim::bulk_degas_batch_kg_v1(id));
     d["reserve_j"]=core_.bulk_degas_reserve_j(id);
     d["rock_in_storage_kg"]=core_.inventory_kg("bulk:"+id);
     d["degassed_kg"]=core_.inventory_kg(sim::degassed_rock_lot(id));

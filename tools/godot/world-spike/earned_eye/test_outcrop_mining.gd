@@ -133,7 +133,7 @@ func run() -> void:
 	var bodies: Array = []
 	for body in native["probes"][0]["static_bodies"]:
 		# Slice 5E bodies postdate any pre-outcrop save.
-		if not (String(body["body_id"]) in [id, CrashSite.DEST["id"], CrashSite.RIDGE["id"]]):
+		if not (String(body["body_id"]) in [id, CrashSite.DEST["id"], CrashSite.FLOOR["id"], CrashSite.RIDGE["id"]]):
 			bodies.append(body)
 	native["probes"][0]["static_bodies"] = bodies
 	native["probes"][0].erase("world_deposits")
@@ -167,6 +167,7 @@ func run() -> void:
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
 	drill_checks(eye, banked_checkpoint)
+	floor_checks(eye)
 	bake_checks(eye)
 	fix_it_stage(eye, 3, "cache", "bit and first rock")
 	cache_checks(eye)
@@ -193,6 +194,7 @@ func destination_checks(eye: Node, blind: String) -> void:
 	var sim = eye.sim
 	var panel = eye.terminal.recovery
 	var dest: Dictionary = CrashSite.DEST
+	var basin: Dictionary = CrashSite.FLOOR
 	var ridge: Dictionary = CrashSite.RIDGE
 	var d: Dictionary = sim.get_outcrop(dest["id"])
 	var dc: PackedFloat64Array = sim.get_body_center(dest["id"])
@@ -205,18 +207,20 @@ func destination_checks(eye: Node, blind: String) -> void:
 	check(sim.get_hop_to_blocker(float(dest["hop_x"])) == "Install the thruster first", "the hop to D waits for a thruster: " + sim.get_hop_to_blocker(float(dest["hop_x"])))
 	eye.terminal.refresh_hop_controls()
 	check(not eye.terminal.hop_row.visible or eye.terminal.hop_dest_button.disabled, "the hop-to-D button is never live without a thruster")
-	# A checkpoint saved before slice 5E gains D and the ridge on restore.
+	var e: Dictionary = sim.get_outcrop(basin["id"])
+	check(not e.is_empty() and float(e["remaining_kg"]) == 40.0 and eye.crash_site.collision_visuals.has(basin["id"]), "a new game registers outcrop E on the basin floor")
+	# A checkpoint saved before outcrops D and E and the ridge gains them on restore.
 	var old: Dictionary = JSON.parse_string(blind)
 	var native: Dictionary = JSON.parse_string(old["native"])
-	native["probes"][0]["static_bodies"] = native["probes"][0]["static_bodies"].filter(func(b): return not (String(b["body_id"]) in [dest["id"], ridge["id"]]))
-	native["probes"][0]["world_deposits"] = native["probes"][0]["world_deposits"].filter(func(w): return String(w["body_id"]) != dest["id"])
+	native["probes"][0]["static_bodies"] = native["probes"][0]["static_bodies"].filter(func(b): return not (String(b["body_id"]) in [dest["id"], basin["id"], ridge["id"]]))
+	native["probes"][0]["world_deposits"] = native["probes"][0]["world_deposits"].filter(func(w): return not (String(w["body_id"]) in [dest["id"], basin["id"]]))
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(probe.load_json(JSON.stringify(native)) and eye.checkpoint_world_matches(probe), "a pre-5E checkpoint without D or the ridge still validates")
 	old["native"] = probe.save_json()
 	var legacy := JSON.stringify(old)
-	check(eye.restore_opening_checkpoint(legacy) and not sim.get_outcrop(dest["id"]).is_empty() and sim.get_body_center(ridge["id"]).size() == 3, "restoring a pre-5E checkpoint seeds D and the ridge")
+	check(eye.restore_opening_checkpoint(legacy) and not sim.get_outcrop(dest["id"]).is_empty() and not sim.get_outcrop(basin["id"]).is_empty() and sim.get_body_center(ridge["id"]).size() == 3, "restoring a pre-5E checkpoint seeds D and the ridge")
 	# Forged geometry is refused.
-	for which in [dest["id"], ridge["id"]]:
+	for which in [dest["id"], basin["id"], ridge["id"]]:
 		var forged: Dictionary = JSON.parse_string(JSON.parse_string(blind)["native"])
 		for b in forged["probes"][0]["static_bodies"]:
 			if b["body_id"] == which:
@@ -352,6 +356,76 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	check(not drilled.is_empty(), "checkpoint after drilling")
 	check(eye.restore_opening_checkpoint(drilled) and sim.get_fitted_drill_bit() == hard_lot and is_equal_approx(sim.get_outcrop(id)["bulk_stock_kg"], 1.0), "bit and bulk rock persist")
 
+# Outcrop E: park beside it on the basin floor, drill it with the panel's own
+# button and bake the rock there. The drive itself is covered by
+# test_integrated_progression; here a saved position stands in for it.
+func floor_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	var id: String = CrashSite.FLOOR["id"]
+	var home: String = eye.capture_opening_checkpoint()
+	check(not home.is_empty(), "checkpoint before the basin floor")
+	# The wreck only drives with both arms folded, so fold them as a player would.
+	for arm in 2:
+		if sim.get_arm_state(arm)["deployed"]:
+			if sim.get_arm_state(arm)["tool_attached"]:
+				sim.detach_tool(arm)
+			check(sim.toggle_arm(arm), "arm %d folds" % arm)
+	check(run_until(eye, func(): return not sim.get_arm_state(0)["deployed"] and not sim.get_arm_state(1)["deployed"], 90.0), "arms fold for the drive")
+	recharge(eye, 20000.0)
+	var parked: Dictionary = JSON.parse_string(eye.capture_opening_checkpoint())
+	var native: Dictionary = JSON.parse_string(parked["native"])
+	var at := [5.2, 12.5, -2.75]
+	for axis in 3:
+		native["probes"][0]["probe"]["position_m"]["xyz"[axis]] = at[axis]
+	var probe = ClassDB.instantiate("EverwardSim")
+	check(probe.load_json(JSON.stringify(native)), "the native save accepts a wreck on the basin floor")
+	parked["native"] = probe.save_json()
+	if not check_ok(eye.restore_opening_checkpoint(JSON.stringify(parked)), "a checkpoint parked on the basin floor restores"):
+		return
+	eye.route_optical_power(true)
+	panel.refresh()
+	check(panel.work_outcrop()["id"] == id and panel.floor_in_reach() and panel.outcrop_blocker() == panel.NO_CUT_ON_FLOOR, "down here the panel works outcrop E: " + panel.outcrop_blocker())
+	check(panel.drill_request_blocker() == "" and not panel.drill_button.disabled and panel.outcrop_status.text.contains("OUTCROP E"), "drilling E is offered: " + panel.drill_request_blocker())
+	panel.keep_drilling.button_pressed = false
+	panel.drill_button.pressed.emit()
+	check(run_until(eye, func(): return float(sim.get_outcrop(id)["drilled_kg"]) >= 0.49 or panel.state == "blocked", 300.0) and panel.state != "blocked", "the arm finds its own way to E and drills it: " + panel.message)
+	run_until(eye, func(): return panel.state in ["idle", "complete"], 20.0)
+	check(is_equal_approx(float(sim.get_outcrop(id)["bulk_stock_kg"]), 0.5), "0.5 kg of outcrop E is in storage")
+	hibernate_until(eye, 95000.0)
+	panel.refresh()
+	check(String(sim.get_bulk_degas(id)["blocker"]).is_empty(), "E's rock can be baked down here: " + String(sim.get_bulk_degas(id)["blocker"]))
+	check(panel.bake_target()["outcrop"] == id, "the panel offers E's rock first down here")
+	panel.bake_button.pressed.emit()
+	check(bool(sim.get_bulk_degas(id)["baking"]) and run_until(eye, func(): return not bool(sim.get_bulk_degas(id)["baking"]), 600.0), "an assay bake of E runs")
+	var gas: Dictionary = sim.get_bulk_degas(id)
+	check(bool(gas["measured"]) and float(gas["gas_fraction"]) > 0.10, "the bake measures E's gas: %.3f" % float(gas["gas_fraction"]))
+	const Plan = preload("res://earned_eye/engineering_plan.gd")
+	var step: Dictionary = Plan.floor_step(eye.terminal.snapshot())
+	check(step["state"] == Plan.DONE and String(step["note"]).contains("10.6% gas"), "the flight plan quotes it: " + String(step["note"]))
+	var saved: String = eye.capture_opening_checkpoint()
+	check(not saved.is_empty() and eye.restore_opening_checkpoint(saved) and bool(sim.get_bulk_degas(id)["measured"]), "outcrop E's progress is saved")
+	check(eye.restore_opening_checkpoint(home) and eye.route_optical_power(true), "back to the crash site")
+	panel.refresh()
+	check(panel.work_outcrop()["id"] == CrashSite.OUTCROP["id"], "on the spine the panel works outcrop A again")
+
+# Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.
+func hibernate_until(eye: Node, joules: float) -> void:
+	var sim = eye.sim
+	var allocations = sim.get_power_allocations()
+	eye.route_optical_power(false)
+	sim.allocate_power(0, 0.0)
+	var guard := 0
+	while sim.get_stored_energy_j() < joules and guard < 4000 and sim.advance_ticks(10000000):
+		guard += 1
+	for i in allocations.size():
+		sim.allocate_power(i, float(allocations[i]))
+	eye.route_optical_power(true)
+
+func check_ok(ok: bool, label: String) -> bool:
+	check(ok, label)
+	return ok
+
 # Flight Recovery Mk I slice 5A: bake drilled rock for propellant from the
 # Recovery panel, then put the campaign back exactly as it was.
 func bake_checks(eye: Node) -> void:
@@ -366,16 +440,7 @@ func bake_checks(eye: Node) -> void:
 	check(not panel.run_short_button.visible and String(sim.get_propellant_run_blocker(id, 0.01)) == "Bake one batch by hand first: it measures this outcrop's gas", "a propellant run waits for a measurement: " + String(sim.get_propellant_run_blocker(id, 0.01)))
 	check(sim.run_research_question(id + "-cut-01", "outgas_test")["accepted"], "outgas-test the cut outcrop sample")
 	# A whole batch must be covered before it starts; charge through any night.
-	# Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.
-	var allocations = sim.get_power_allocations()
-	eye.route_optical_power(false)
-	sim.allocate_power(0, 0.0)
-	var guard := 0
-	while sim.get_stored_energy_j() < 95000.0 and guard < 4000 and sim.advance_ticks(10000000):
-		guard += 1
-	for i in allocations.size():
-		sim.allocate_power(i, float(allocations[i]))
-	eye.route_optical_power(true)
+	hibernate_until(eye, 95000.0)
 	panel.refresh()
 	var b: Dictionary = sim.get_bulk_degas(id)
 	check(String(b["blocker"]).is_empty() and not panel.bake_button.disabled, "bake offered once charged: %s (%.1f of %.1f kJ)" % [String(b["blocker"]), sim.get_stored_energy_j() / 1000.0, sim.get_energy_capacity_j() / 1000.0])

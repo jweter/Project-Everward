@@ -648,13 +648,22 @@ func verify_ramp() -> bool:
 	check(eye.status.text.contains("RAMP 1 m"),"the feed points back to the ramp: "+eye.status.text)
 	var saved: String=eye.sim.save_json()
 	check(not saved.is_empty() and eye.sim.load_json(saved) and eye.sim.get_position()==floor_at,"the basin floor is saved")
-	check(not eye.sim.toggle_arm(0) and r.outcrop_blocker()==r.OFF_SPINE and not r.at_source_station(10),"arm work waits for the top of the ramp")
+	check(not r.at_source_station(10) and r.drill_request_blocker().contains("out of arm reach") and eye.status.text.contains("OUTCROP E 8 m"),"outcrop E is pointed out but too far: %s / %s"%[r.drill_request_blocker(),eye.status.text])
 	t.show_module("Recovery")
 	r.refresh()
 	check(r.jose_button.disabled and r.jose_status.text.contains("ramp"),"José says he cannot take over down here: "+r.jose_status.text)
 	hold(KEY_A,20.0,func(): return eye.sim.get_attitude()[0]<=1.0)
-	check(hold(KEY_W,30.0,func(): return eye.sim.get_position()[0]>=floor_at[0]+3.0),"drives across the floor")
-	check(hold(KEY_S,40.0,func(): return eye.sim.get_position()[0]<=floor_at[0]),"backs up to where it turned")
+	check(hold(KEY_W,60.0,func(): return eye.sim.get_position()[0]>=5.0),"drives across the floor")
+	eye.step(0.25)
+	check(r.floor_in_reach() and eye.status.text.contains("OUTCROP E IN ARM REACH") and not r.drill_request_blocker().contains("reach"),"parked beside outcrop E at %s: %s / %s"%[eye.sim.get_position(),r.drill_request_blocker(),eye.status.text])
+	check(eye.sim.toggle_arm(0),"the port arm deploys on the level floor")
+	for i in range(40):
+		eye.step(0.25)
+	check(not eye.sim.start_ground_trial(-1),"the wreck stays put while the arm is out")
+	check(eye.sim.toggle_arm(0),"and stows again")
+	for i in range(40):
+		eye.step(0.25)
+	check(hold(KEY_S,60.0,func(): return eye.sim.get_position()[0]<=floor_at[0]),"backs up to where it turned")
 	hold(KEY_D,30.0,func(): return eye.sim.get_attitude()[0]>=89.0)
 	if not check(hold(KEY_S,120.0,func(): return eye.sim.get_position()[1]<=0.1),"backs up the ramp to the spine: %s %s"%[eye.sim.get_position(),eye.status.text]):
 		return false
@@ -901,7 +910,7 @@ func run() -> void:
 	check(not r.plot.online and r.plot.points.is_empty(),"blind reconstruction withheld")
 	check(not eye.installed_hardware.parts["drive"].visible,"opening has no unearned drive")
 	var site: Node3D=eye.crash_site
-	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==7 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrop D and the aft ridge")
+	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==8 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrops D and E, and the aft ridge")
 	verify_native_obstacle_contact(site)
 	for rock in site.ROCKS:
 		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]

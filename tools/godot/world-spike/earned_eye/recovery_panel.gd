@@ -60,9 +60,9 @@ func sources() -> Array:
 			"mass":float(outcrop.get("chip_kg",0.1)),"outcrop_cut":cut})
 	# Mine slice 4: test portions prepared at the research station.
 	var station: Dictionary=host.sim.get_station(CrashSite.STATION["id"]) if host.sim.has_method("get_station") else {}
-	# Mine slice 6: portions of every known outcrop (A, and B once surveyed).
+	# Mine slice 6: portions of every known outcrop.
 	var rocks: Dictionary=station.get("rock_portions",{})
-	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"]]:
+	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]:
 		for n in range(1,int(rocks.get(rock,0))+1):
 			var suffix: String="%02d"%n
 			all.append({"id":rock+":portion-"+suffix,"lot":rock+"-portion-"+suffix,
@@ -271,7 +271,7 @@ func mount(eye: Node) -> void:
 	commands=section("Propellant: bake drilled rock")
 	bake_button=Button.new()
 	bake_button.text="Bake drilled rock for gas"
-	bake_button.tooltip_text="Heats 0.25 kg of drilled rock from probe storage to 373 K in the sealed fixture; its gas goes to the propellant tank."
+	bake_button.tooltip_text="Heats a batch of drilled rock from probe storage to 373 K in the sealed fixture; its gas goes to the propellant tank."
 	bake_button.pressed.connect(start_bake)
 	bake_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(bake_button)
@@ -525,7 +525,7 @@ func heading() -> float:
 func squared_up() -> bool:
 	return absf(heading())<=Jose.SQUARE_DEG
 
-const OFF_SPINE := "The probe is off the rock spine. Drive back up the ramp first: every arm work point here is reached from the top."
+const OFF_SPINE := "The probe is off the rock spine. Drive back up the ramp first: this arm job is reached from the top."
 
 func off_spine() -> bool:
 	return bool(host.survival_energy().get("off_spine",false))
@@ -1061,7 +1061,43 @@ func at_destination() -> bool:
 	return squared_up() and absf(pos[0]-float(CrashSite.DEST["hop_x"]))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005
 
 func work_outcrop() -> Dictionary:
-	return CrashSite.DEST if at_destination() else CrashSite.OUTCROP
+	return CrashSite.FLOOR if on_floor() else CrashSite.DEST if at_destination() else CrashSite.OUTCROP
+
+## Down on the basin floor the port arm works outcrop E from wherever the wreck
+## stands beside it, so reach is the native pose search, not an authored spot.
+const NO_CUT_ON_FLOOR := "No cut route at outcrop E: drill it for bulk rock instead."
+var floor_key: Array=[]
+var floor_reached:=false
+func on_floor() -> bool:
+	return off_spine() and ready_native() and not host.sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty()
+
+func floor_in_reach() -> bool:
+	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false)]
+	if key!=floor_key:
+		floor_key=key
+		floor_reached=not host.sim.get_tool_work_pose(0,CrashSite.FLOOR["id"]).is_empty()
+	return floor_reached
+
+func floor_offset() -> Vector2:
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var e: Array=CrashSite.FLOOR["native"]
+	return Vector2(float(e[0])-pos[0],float(e[1])-pos[1])
+
+func floor_hint() -> String:
+	if not host.survival_energy().get("ground_trial_active",false) and floor_in_reach():
+		return "IN ARM REACH"
+	return host.direction_text(floor_offset())
+
+func floor_blocker() -> String:
+	if not on_floor():
+		return OFF_SPINE
+	if not host.survival_energy().get("on_level_ground",false):
+		return "Drive off the ramp onto the level floor first."
+	if host.survival_energy().get("ground_trial_active",false):
+		return "Stop the probe first."
+	if not floor_in_reach():
+		return "Outcrop E is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % host.direction_text(floor_offset()).to_lower()
+	return ""
 
 ## Why a cut cannot be requested from here. The native blocker still decides
 ## at the face; this only covers what is knowable before the arm moves.
@@ -1082,14 +1118,19 @@ func outcrop_blocker() -> String:
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
 	var at_d:=at_destination()
-	if off_spine():
-		return OFF_SPINE
-	if not squared_up():
+	var on_basin:=off_spine()
+	if on_basin:
+		var why:=floor_blocker()
+		if not why.is_empty():
+			return why
+	elif not squared_up():
 		return SQUARE_UP_FIRST % absf(heading())
-	if (absf(pos[0])>0.025 and not at_d) or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
+	elif (absf(pos[0])>0.025 and not at_d) or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
 		return "Return to the crash site (X=0.000 m) and stop; the outcrop is only in reach there." if host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty() else "Stop at the crash site (X=0.000 m, outcrop A) or land at outcrop D (X=%.3f m); an outcrop is only in reach there." % float(CrashSite.DEST["hop_x"])
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
 		return "Finish or release the fixture first."
+	if on_basin:
+		return NO_CUT_ON_FLOOR
 	if at_d:
 		return NO_CUT_AT_DEST
 	if host.sim.get_stored_energy_j()<float(info.get("cut_energy_j",600.0))+1.0:
@@ -1135,7 +1176,14 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles"))
+		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles",[]))
+		if angles.is_empty():
+			# The basin floor has no authored pose: the native arm finds one from here.
+			angles=Array(host.sim.get_tool_work_pose(0,work_outcrop()["id"]).get("angles",PackedFloat64Array()))
+			if angles.is_empty():
+				block("The arm cannot reach the outcrop face from here. Stow it, move the probe and try again.")
+				resume_state="cut_deploy"
+				return true
 		var site: String="fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
@@ -1215,7 +1263,7 @@ func drill_request_blocker() -> String:
 	var refusal:=outcrop_blocker()
 	if refusal=="The outcrop is exhausted." and float(outcrop_info().get("remaining_kg",0.0))>1e-9:
 		refusal=""
-	if refusal=="Pick up the loose cut sample first." or refusal==NO_CUT_AT_DEST:
+	if refusal=="Pick up the loose cut sample first." or refusal in [NO_CUT_AT_DEST,NO_CUT_ON_FLOOR]:
 		refusal=""
 	if not refusal.is_empty() and not refusal.begins_with("Needs "):
 		return refusal
@@ -1648,6 +1696,8 @@ static func rock_label(rock: String) -> String:
 		return "outcrop C rock"
 	if rock==CrashSite.DEST["id"]:
 		return "outcrop D rock"
+	if rock==CrashSite.FLOOR["id"]:
+		return "outcrop E rock"
 	return rock+" rock"
 
 func portion_rocks() -> Array:
@@ -1884,15 +1934,22 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 %s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="fabricator" else "Fabricating",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
 
 ## Outcrops whose drilled rock the fixture might bake, in site order.
-const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d"]
+const BAKE_OUTCROPS := ["crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e"]
 
 ## The first outcrop the native gate would bake now, else the one with most
 ## rock in storage (for its reason), else outcrop A.
 func bake_target() -> Dictionary:
 	var best: Dictionary={}
-	for id in BAKE_OUTCROPS:
+	# Rock drilled where the wreck stands goes first: down here that is outcrop E.
+	var order: Array=BAKE_OUTCROPS.duplicate()
+	var here: String=work_outcrop()["id"]
+	order.erase(here)
+	order.push_front(here)
+	for id in order:
 		var b: Dictionary=host.sim.get_bulk_degas(id)
 		if bool(b.get("baking",false)) or String(b.get("blocker","x")).is_empty():
+			return b
+		if id==here and here!=CrashSite.OUTCROP["id"] and float(b.get("rock_in_storage_kg",0.0))+1e-9>=float(b.get("batch_kg",0.25)):
 			return b
 		if best.is_empty() or float(b.get("rock_in_storage_kg",0.0))>float(best.get("rock_in_storage_kg",0.0)):
 			best=b
@@ -1904,7 +1961,7 @@ func start_bake() -> void:
 	if not refusal.is_empty() or not host.sim.start_bulk_degas(String(b.get("outcrop",""))):
 		message="Bake refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
 	else:
-		message="Baking %.2f kg of %s: %.1f kJ over at least %.0f simulated s." % [float(b["batch_kg"]),rock_label(String(b["outcrop"])),float(b["batch_energy_j"])/1000.0,float(b["batch_seconds"])]
+		message="Baking %s kg of %s: %.1f kJ over at least %.0f simulated s." % [String.num(float(b["batch_kg"]),3),rock_label(String(b["outcrop"])),float(b["batch_energy_j"])/1000.0,float(b["batch_seconds"])]
 	refresh()
 
 func stop_bake() -> void:
@@ -1988,11 +2045,11 @@ func refresh_bake() -> void:
 	bake_stop_button.visible=baking
 	keep_baking.visible=true
 	bake_button.disabled=baking or not refusal.is_empty()
-	bake_button.tooltip_text=refusal if not refusal.is_empty() else "Heats 0.25 kg of drilled rock in the sealed fixture; the gas goes to the propellant tank."
-	bake_button.text="Bake %.2f kg of rock (%.1f kJ, %.0f s)" % [float(b.get("batch_kg",0.25)),float(b.get("batch_energy_j",0.0))/1000.0,float(b.get("batch_seconds",0.0))] if bool(b.get("measured",false)) else "Assay bake: bake drilled rock to measure its gas"
+	bake_button.tooltip_text=refusal if not refusal.is_empty() else "Heats %s kg of drilled rock in the sealed fixture; the gas goes to the propellant tank." % String.num(float(b.get("batch_kg",0.25)),3)
+	bake_button.text="Bake %s kg of rock (%.1f kJ, %.0f s)" % [String.num(float(b.get("batch_kg",0.25)),3),float(b.get("batch_energy_j",0.0))/1000.0,float(b.get("batch_seconds",0.0))] if bool(b.get("measured",false)) else "Assay bake: bake drilled rock to measure its gas"
 	var text:=""
 	if bool(b.get("measured",false)):
-		text="PROPELLANT: %s is %.1f%% gas; %.2f kg of it in probe storage. Each %.2f kg batch gives %.1f g of gas. Tank: %.1f g." % [rock_label(String(b["outcrop"])),100.0*float(b["gas_fraction"]),float(b["rock_in_storage_kg"]),float(b["batch_kg"]),1000.0*float(b["batch_gas_kg"]),1000.0*float(b["propellant_kg"])]
+		text="PROPELLANT: %s is %.1f%% gas; %.2f kg of it in probe storage. Each %s kg batch gives %.1f g of gas. Tank: %.1f g." % [rock_label(String(b["outcrop"])),100.0*float(b["gas_fraction"]),float(b["rock_in_storage_kg"]),String.num(float(b["batch_kg"]),3),1000.0*float(b["batch_gas_kg"]),1000.0*float(b["propellant_kg"])]
 		if int(b.get("batches",0))>0:
 			text+=" Baked so far: %d batch%s, %.2f kg of rock, %.1f g of gas." % [int(b["batches"]),"" if int(b["batches"])==1 else "es",float(b["baked_kg"]),1000.0*float(b["gas_made_kg"])]
 	else:
@@ -2118,7 +2175,7 @@ func refresh_outcrop() -> void:
 	if info.is_empty() or not optical_online():
 		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
 		return
-	var text:=("OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
+	var text:=("OUTCROP E (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
 	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
 	if String(job.get("kind",""))=="bit":
