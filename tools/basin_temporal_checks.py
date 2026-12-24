@@ -19,3 +19,12 @@ class TemporalTest(TestCase):
         frame = Image.new("L", (1, 1))
         with self.assertRaises(ValueError):
             measure(frame, frame, Image.new("L", (2, 1)))
+
+    def test_partial_tile_and_still_frame(self):
+        a = Image.new("L", (65, 66))
+        self.assertIsNone(measure(a, a, a)["peak_tile"])
+        b = a.copy()
+        for xy in [(0, 0), (64, 64), (64, 65)]:
+            b.putpixel(xy, 16)
+        self.assertEqual(measure(a, b, a)["peak_tile"], {
+            "box_xyxy_exclusive": (64, 64, 65, 66), "reversals_ge_16": 2})

@@ -16,8 +16,20 @@ def measure(a, b, c):
     # Count middle-frame luma excursions outside the endpoint envelope.
     high = ImageChops.subtract(b, ImageChops.lighter(a, c))
     low = ImageChops.subtract(ImageChops.darker(a, c), b)
-    histogram = ImageChops.add(high, low).histogram()
+    excursions = ImageChops.add(high, low)
+    histogram = excursions.histogram()
+    # Locate the densest fixed tile by count, including partial edge tiles.
+    hotspot = None
+    best = 0
+    for y in range(0, a.height, 64):
+        for x in range(0, a.width, 64):
+            box = (x, y, min(x + 64, a.width), min(y + 64, a.height))
+            count = sum(excursions.crop(box).histogram()[16:])
+            if count > best:
+                best = count
+                hotspot = {"box_xyxy_exclusive": box, "reversals_ge_16": count}
     return {
+        "peak_tile": hotspot,
         "pixels": sum(histogram),
         "reversals_ge_16": sum(histogram[16:]),
         "mean_abs_luma_delta": [
