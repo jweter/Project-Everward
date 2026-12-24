@@ -7,8 +7,6 @@ const EDGE := 26.0
 const MACHINES := ["FURNACE", "TENDER"]
 var host: Node
 var marks: Array[Dictionary] = []
-## Height of the instrument strip over the foot of the picture.
-var floor_line := 0.0
 
 func mount(eye: Node) -> void:
 	host = eye
@@ -121,7 +119,7 @@ func _draw() -> void:
 				wide = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x
 				broad = wide
 				box = _clear_row(rows, Rect2(at.x - broad*0.5, at.y + h + 5.0, broad, line), 1.0)
-				if box.end.y > size.y - floor_line - 6.0:
+				if box.end.y > host.status_panel.get_global_rect().position.y - 6.0:
 					rows.pop_back()
 					box = _clear_row(rows, Rect2(at.x - broad*0.5, maxf(at.y - h - line - 5.0, 6.0), broad, line))
 			else:

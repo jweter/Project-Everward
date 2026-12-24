@@ -150,11 +150,6 @@ func _verify_opening_startup() -> void:
 
 # Presentation-only framing of the existing optical head. It never moves the
 # camera origin, changes sensor power, reads new native data, or runs the clock.
-func _reserve_hud_space() -> void:
-	# The picture fills the window; the instrument strip lies over its foot.
-	if status_panel!=null and markers!=null:
-		markers.floor_line=status_panel.size.y
-
 func set_work_view(enabled: bool) -> bool:
 	if not integrated_awakening or research_demo or not eye_online or camera==null:
 		return false
@@ -410,8 +405,6 @@ func _build_interface() -> void:
 		panel.offset_top=-96
 		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
 		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		panel.resized.connect(_reserve_hud_space)
-		_reserve_hud_space()
 	status = Label.new()
 	status.add_theme_color_override("font_color", Color(0.67, 0.90, 0.78))
 	status.add_theme_font_size_override("font_size", 16 if integrated_awakening and not research_demo else 18)
