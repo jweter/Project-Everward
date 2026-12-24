@@ -1302,7 +1302,7 @@ func refresh_survey() -> void:
 	for rock in readable_rocks():
 		var reading: Dictionary=rock_light(rock["id"]).get("reading",{})
 		if not reading.is_empty():
-			text+="\n%s by its light: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. Looks like %s." % [CrashSite.rock_name(rock["id"]).capitalize(),100.0*float(reading["gas"]),100.0*float(reading["gas_error"]),100.0*float(reading["clear"]),100.0*float(reading["clear_error"]),reading["words"]]
+			text+="\n%s by its light: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. In short: %s." % [CrashSite.rock_name(rock["id"]).capitalize(),100.0*float(reading["gas"]),100.0*float(reading["gas_error"]),100.0*float(reading["clear"]),100.0*float(reading["clear_error"]),reading["words"]]
 	survey_status.text=text
 
 ## Why a cut cannot be requested from here. The native blocker still decides

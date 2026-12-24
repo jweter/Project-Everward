@@ -3930,7 +3930,7 @@ public:
         const auto it=std::find_if(readings_.begin(),readings_.end(),[&](const auto& o){return o.rock==rock;});
         if (it==readings_.end()) readings_.push_back(r); else *it=r;
         char text[260];
-        std::snprintf(text,sizeof text,"Light read in %d colour%s, %d pixels across: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. Looks like %s.",
+        std::snprintf(text,sizeof text,"Light read in %d colour%s, %d pixels across: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. In short: %s.",
             r.bands,r.bands==1?"":"s",r.pixels,100*r.gas,100*r.gas_error,100*r.clear,100*r.clear_error,rock_light_words(r).c_str());
         last_outcrop_result_=text;
     }
