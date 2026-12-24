@@ -16,6 +16,7 @@ func _init() -> void:
 	add_child(title)
 	picker = OptionButton.new()
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.tooltip_text = "Select a known rock for navigation and optical reading; clear the waypoint to use the nearest readable rock."
 	picker.item_selected.connect(select_index)
 	add_child(picker)
 	detail = Label.new()
@@ -115,4 +116,4 @@ func present(sim: Object, allowed: Array, online: bool, position: Vector2, headi
 	picker.select(ids.find(selected_id))
 	detail.text = hint(registered(sim, allowed, selected_id), position, heading_deg, off_spine, level)
 	if detail.text.is_empty():
-		detail.text = "Select a known rock to keep its bearing visible while you drive. This does not steer or start work."
+		detail.text = "Choose a known rock to keep its bearing visible and target its optical reading. Clear the waypoint to use facing-based selection. This does not steer or start work."
