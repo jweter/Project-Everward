@@ -19,6 +19,12 @@ inline constexpr double lens_min_transmission = 0.50;
 // effective horizontal pixel count of the existing 160-pixel detector feed.
 inline constexpr int lens_baseline_px = 160;
 inline constexpr int lens_min_px = 240;
+// Scan mirror (docs/SCAN_MIRROR_MK1.md): shifts the image by fractions of a
+// detector pixel between exposures and stitches them, as real imagers do.
+inline constexpr int scan_mirror_steps = 3;
+inline constexpr int scan_fine_steps = 7;
+inline constexpr double scan_max_px = 1920.0;
+inline constexpr double scan_crystal_min_transmission = 0.75;
 inline constexpr std::array<double,4> lens_work_j{50,600,100,100};
 inline constexpr std::array<const char*,4> lens_question{"qualify_lens","form_lens","inspect_lens","install_lens"};
 inline constexpr std::array<const char*,4> lens_operation{

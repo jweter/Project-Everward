@@ -758,7 +758,7 @@ public:
         sync_array_envelope();
     }
 
-    static constexpr double kOpeningGroundMaxMps = 0.5;
+    static constexpr double kOpeningGroundMaxMps=0.8;
 
 private:
     bool opening_fragment_envelope_{false};

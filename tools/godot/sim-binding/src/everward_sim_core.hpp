@@ -1893,6 +1893,11 @@ public:
         // Mine slice 13: hard rock plates widen the miners' cargo trays, so
         // a trip carries three drill passes (1.5 kg) instead of two.
         {"wide-tray", 1.5, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
+        // A steering mirror for the eye (docs/SCAN_MIRROR_MK1.md): hard rock
+        // plates for its frame, then a stage cut from clear, hard, insulating
+        // crystal that can place the image finely enough to fill in detail.
+        {"scan-mirror", 1.0, 3500.0, 120 * SimulationClock::TicksPerSecond, "hard"},
+        {"fine-scan", 1.0, 5000.0, 150 * SimulationClock::TicksPerSecond, "crystal"},
     };
     static constexpr double kWideTrayKg = kWorkerBotWideTrayKg;
     static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
@@ -1905,7 +1910,15 @@ public:
                 *r.electrical_resistance_ohm >= kInsulatorOhm) return true;
         return false;
     }
+    // A cast blank of a banked lot from this outcrop measured as optically clear.
+    [[nodiscard]] bool rock_proven_clear(const std::string& outcrop) const {
+        for (const auto& [lot, r] : specimen_receipts_)
+            if (material_source_key(r.source_body_id) == outcrop && !r.lens_stages.empty() &&
+                r.lens_stages[0].measurement >= scan_crystal_min_transmission) return true;
+        return false;
+    }
     [[nodiscard]] bool rock_proven(const std::string& outcrop, const std::string& proof) const {
+        if (proof == "crystal") return rock_proven_hard(outcrop) && rock_proven_insulator(outcrop) && rock_proven_clear(outcrop);
         return proof == "insulator" ? rock_proven_hard(outcrop) && rock_proven_insulator(outcrop) : rock_proven_hard(outcrop);
     }
     [[nodiscard]] static const Recipe* recipe(const std::string& id) {
@@ -1985,6 +1998,18 @@ public:
             return "Prove the rock hard first: a banked lot of it must survive the 750 N crush";
         if (std::string(r->proof) == "insulator" && !rock_proven_insulator(rock))
             return "Prove the rock insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
+        if (std::string(r->proof) == "crystal" && !rock_proven_insulator(rock))
+            return "Prove the crystal insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
+        if (std::string(r->proof) == "crystal" && !rock_proven_clear(rock))
+            return "Prove the crystal clear first: a cast blank of it must pass at least 75% of light";
+        if (what == "scan-mirror") {
+            if (upgrades_.contains("scan-mirror")) return "The scan mirror is already mounted";
+            if (!installed_lens()) return "Install Lens Mk I first: the mirror steps its image";
+        }
+        if (what == "fine-scan") {
+            if (upgrades_.contains("fine-scan")) return "The fine stage is already mounted";
+            if (!upgrades_.contains("scan-mirror")) return "Mount the scan mirror first";
+        }
         if (what == "wide-tray") {
             if (upgrades_.contains("wide-tray")) return "The cargo trays are already widened";
             bool miner = false;
@@ -2088,6 +2113,7 @@ public:
             case OutcropJobKind::BotBuild: return "bot";
             case OutcropJobKind::FabBuild: return "fabricator";
             case OutcropJobKind::Fabricate: return "fabricate";
+            case OutcropJobKind::Survey: return "survey";
         }
         return {};
     }
@@ -2116,6 +2142,8 @@ public:
             "Fabricator building stopped; spent energy is not refunded and no rock was used." :
             k == OutcropJobKind::Fabricate ?
             "Fabrication stopped; spent energy is not refunded and no rock was used." :
+            k == OutcropJobKind::Survey ?
+            "Survey stopped; spent energy is not refunded and nothing was recorded." :
             "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
@@ -2123,7 +2151,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -2421,7 +2449,9 @@ private:
             upgrades_.insert(upgrade);
             // "crash-outcrop-b" reads as "outcrop B" in the result line.
             std::string label = rock;
-            if (label.starts_with("crash-outcrop-") && label.size() == 15)
+            if (label.starts_with("crash-crag-") && label.size() == 12)
+                label = std::string("crag ") + static_cast<char>(std::toupper(static_cast<unsigned char>(label.back())));
+            else if (label.starts_with("crash-outcrop-") && label.size() == 15)
                 label = std::string("outcrop ") + static_cast<char>(std::toupper(static_cast<unsigned char>(label.back())));
             char text[200];
             if (what == "hard-faced-bit")
@@ -2431,6 +2461,9 @@ private:
             else if (what == "wide-tray")
                 std::snprintf(text, sizeof text, "Cargo trays widened with %.1f kg of %s rock plates: each mining bot now carries %.1f kg (three drill passes) per trip.",
                               r->rock_kg, label.c_str(), kWorkerBotWideTrayKg);
+            else if (what == "scan-mirror" || what == "fine-scan")
+                std::snprintf(text, sizeof text, "%s mounted, made with %.1f kg of %s rock: standing still, the eye now resolves %.0f pixels across.",
+                              what == "scan-mirror" ? "Scan mirror" : "Fine stage", r->rock_kg, label.c_str(), eye_feed_px(false));
             else if (what == "insulated-lead")
                 std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
                               r->rock_kg, label.c_str(), kInsulatedChargeW);
@@ -2598,6 +2631,20 @@ private:
         if (!outcrop_cut_) return;
         auto& c = *outcrop_cut_;
         const auto& s = runtime_.snapshot();
+        if (c.kind == OutcropJobKind::Survey) {
+            if (!survey_powered() || probe_motion_active()) {
+                last_outcrop_result_ = std::string("Survey interrupted: ") +
+                    (probe_motion_active() ? "the probe moved" : "CPU or optics power was lost") +
+                    ". Spent energy is not refunded and nothing was recorded.";
+                outcrop_cut_.reset();
+                return;
+            }
+            c.ticks_left -= kFixedStepTicks;
+            if (c.ticks_left > 0) return;
+            finish_basin_survey();
+            outcrop_cut_.reset();
+            return;
+        }
         if (c.kind == OutcropJobKind::Bit) {
             const auto r = specimen_receipts_.find(c.outcrop);
             const bool powered = s.computation_operational && s.power_allocated_computation_w >= 25 &&
@@ -3734,6 +3781,83 @@ public:
     [[nodiscard]] double optical_resolution_px() const {
         const auto* r=installed_lens();
         return r ? r->lens_stages[2].measurement : static_cast<double>(lens_baseline_px);
+    }
+    // What the eye resolves across the field with its steering mirror: the lens's
+    // own detail times the image steps it can stitch, up to the display's 1920.
+    // A moving hull only holds still long enough for half of them.
+    [[nodiscard]] double eye_feed_px(bool moving) const {
+        const double lens=optical_resolution_px();
+        const int steps=!installed_lens() ? 1 : upgrades_.contains("fine-scan") ? scan_fine_steps : upgrades_.contains("scan-mirror") ? scan_mirror_steps : 1;
+        const double full=std::min(scan_max_px,lens*steps);
+        return moving ? std::max(lens,full/2) : full;
+    }
+
+    // ---- Basin survey (docs/BASIN_SURVEY.md): stand level, turn the eye through a
+    // full circle and pick out rock worth driving to. How far it can tell a rock from
+    // the ground follows from what the eye resolves, so a better eye finds more.
+    // Finding locates and describes; only samples identify.
+    struct BasinSite { const char* id; Vector3d center; double radius_m; double kg; };
+    static constexpr double kSiteSurveyJ=1200.0;
+    static constexpr std::int64_t kSiteSurveyTicks=24*SimulationClock::TicksPerSecond;
+    static constexpr double kSurveyMetresPerPx=0.05;
+    static constexpr double kSurveyMinIrradiance=150.0;
+    [[nodiscard]] static const std::vector<BasinSite>& basin_sites() {
+        static const std::vector<BasinSite> sites{
+            {"crash-crag-g",{-9.0,20.5,-3.75},0.45,40.0},
+            {"crash-crag-f",{20.0,40.0,-3.70},0.50,40.0}};
+        return sites;
+    }
+    [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}
+    [[nodiscard]] bool survey_powered() const {
+        const auto& s=runtime_.snapshot();
+        return s.computation_operational && s.power_allocated_computation_w>=25 && s.sensors_operational &&
+            s.power_allocated_sensors_w>=50 && !s.is_overheated && !s.is_energy_depleted;
+    }
+    [[nodiscard]] std::string basin_survey_blocker() const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (hop_) return "Probe is in flight";
+        if (outcrop_cut_) return "Finish the current rock job first";
+        if (phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen()) return "Finish fixture work first";
+        if (probe_motion_active()) return "Stop the probe first";
+        if (!on_level_ground()) return "Stand on level ground first";
+        if (!survey_powered()) return "CPU and optics power required";
+        if (awakening_irradiance()<kSurveyMinIrradiance) return "Too dark to survey: wait for daylight";
+        if (runtime_.snapshot().stored_energy_j<kSiteSurveyJ+1e-9) return "1200 J of stored energy required";
+        return {};
+    }
+    bool start_basin_survey() {
+        if (!basin_survey_blocker().empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kSiteSurveyJ);  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{OutcropJobKind::Survey,"basin",ManipulatorArmId::Port,{},{},kSiteSurveyTicks,""};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    // What light alone tells from a distance: gloss, frost, and a tint once filters are mounted.
+    [[nodiscard]] std::string site_appearance(const std::string& id) const {
+        std::string look=lens_transmission_v1(id)>=scan_crystal_min_transmission ? "glassy, light shows through its edges" :
+            volatile_fraction_v1(id)>=0.05 ? "dull, with bright frost in its cracks" : "dull and dry";
+        bool filters=false;
+        for (const auto& [lot,r]:specimen_receipts_) filters=filters || r.filter_stages.size()==filter_work_j.size();
+        if (filters && filter_band_v1(id)<filter_band_count && filter_selectivity_v1(id)>=filter_min_selectivity)
+            look+=std::string(", tinted ")+filter_band_name[static_cast<std::size_t>(filter_band_v1(id))];
+        return look;
+    }
+    void finish_basin_survey() {
+        std::string found;
+        const auto p=position();
+        for (const auto& site:basin_sites()) {
+            if (deposits_.contains(site.id) || std::hypot(site.center.x-p.x,site.center.y-p.y)>survey_range_m()) continue;
+            if (!add_opening_outcrop(site.id,site.center.x,site.center.y,site.center.z,site.radius_m,site.kg)) continue;
+            char text[200];
+            std::snprintf(text,sizeof text,"%sCrag %c, %.0f m away: %s.",found.empty()?"":" ",
+                static_cast<char>(std::toupper(static_cast<unsigned char>(site.id[11]))),
+                std::hypot(site.center.x-p.x,site.center.y-p.y),site_appearance(site.id).c_str());
+            found+=text;
+        }
+        char range[160];
+        std::snprintf(range,sizeof range,"Survey complete: nothing new within %.0f m, as far as this eye can tell rock from ground.",survey_range_m());
+        last_outcrop_result_=found.empty() ? std::string(range) : "Survey complete. "+found;
     }
     [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
@@ -5431,10 +5555,10 @@ private:
     static constexpr double kRampHalfWidthM=1.2;            // for the centre; the rock is wider
     static constexpr double kRampFootM=11.2,kRampBlendM=1.0;
     static constexpr double kTalusFootM=6.4,kRampBankM=5.2;  // floor starts beyond these
-    static constexpr double kBasinAftM=-10.0,kBasinForeM=16.0,kBasinRightM=18.0;
+    static constexpr double kBasinAftM=-16.0,kBasinForeM=28.0,kBasinRightM=46.0;
     static constexpr double kRollingResistance=0.1;
     static constexpr double kDriveEfficiency=0.5;
-    static constexpr double kCrestMaxMps=0.15,kFloorMaxMps=0.5;
+    static constexpr double kCrestMaxMps=0.15,kFloorMaxMps=0.75;
     static constexpr double kHoldTurnMaxDegS=12.0;
     static constexpr std::int64_t kGroundHoldTicks=500000;
     bool ground_free_=false;                     // held drive; session-only

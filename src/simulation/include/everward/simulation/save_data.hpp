@@ -1657,7 +1657,7 @@ namespace detail {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "wide-tray" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -2535,6 +2535,20 @@ namespace detail {
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
             if (u=="wide-tray") continue;  // checked above
+            if (u=="scan-mirror") {
+                if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
+                    throw std::runtime_error("scan mirror without an installed lens");
+                continue;
+            }
+            if (u=="fine-scan") {
+                const bool crystal=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+                    const auto src=material_source_key(r.source_body_id);
+                    return hard_src.contains(src) && insulating_src.contains(src) && !r.lens_stages.empty() &&
+                        r.lens_stages[0].measurement>=scan_crystal_min_transmission;});
+                if (!crystal || std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"scan-mirror")==data.opening_upgrades.end())
+                    throw std::runtime_error("fine stage without a scan mirror or proven crystal");
+                continue;
+            }
             if (u=="insulated-lead") {
                 if (!insulating || data.worker_bots.empty()) throw std::runtime_error("insulated lead without hard insulating rock or a bot");
                 continue;

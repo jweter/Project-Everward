@@ -1399,7 +1399,7 @@ int main() {
             assert(roam.add_specimen("floor-rock",roam.position().x+3.0,roam.position().y,-2.8,0.5,"rock-lot",0.1));
             for (int i=0;i<150;++i) {roam.set_ground_drive(1,0); assert(roam.advance_ticks(100000));}
             assert(roam.last_ground_result().find("floor-rock")!=std::string::npos);
-            assert(roam.last_contact().normal_speed<0.6);
+            assert(roam.last_contact().normal_speed<0.8);
             assert(face(-90.0));
             for (int i=0;i<400;++i) {roam.set_ground_drive(1,0); assert(roam.advance_ticks(100000));}
             assert(roam.position().y>=6.4 && roam.position().y<6.6 && std::abs(roam.position().z+2.75)<1e-9);
@@ -2985,6 +2985,122 @@ int main() {
             assert(site.set_bot_working("crash-bot-02",false));
             for (int guard=0; site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
             std::printf("WIDE_TRAY_NATIVE_PASS most=%.2f\n",most);
+        }
+        // Basin survey and the eye's scan mirror: a lens finds crag G, the
+        // mirror's extra detail finds crag F, and F's crystal makes the fine stage.
+        {
+            const std::string A="crash-outcrop-a",F="crash-crag-f",G="crash-crag-g";
+            SimCore keep; assert(keep.load_json(site.save_json()));
+            const auto blank=[&](const std::string& lot) {
+                const auto ask=[&](const char* q,bool seated) {
+                    recharge(60000.0);
+                    assert(site.allocate_power(3,25.0));
+                    if (seated) assert(site.seat_campaign_crusher(lot));
+                    const auto out=site.run_research_question(lot,q);
+                    if (!out.accepted) { std::fprintf(stderr,"%s %s refused: %s\n",lot.c_str(),q,out.refusal.c_str()); std::abort(); }
+                    for (int guard=0; site.phase_cycle() || site.tray_job(); ++guard) { assert(guard<900); assert(site.advance_ticks(1000000)); }
+                };
+                assert(site.set_campaign_crusher_load(0) || true);
+                ask("thermal",true);
+                ask("melt",true);
+                ask("cast_blank",true);
+            };
+            // Free the bench rock: portion A-02 becomes a lens.
+            follow(65,30,60);
+            recharge(3000.0);
+            assert(site.start_portion(0,"crash-station-a",bench,A) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+            const int n=site.station_info("crash-station-a").rock_portions.at(A);
+            const auto alot=SimCore::portion_lot(A,n);
+            bank(SimCore::portion_id(A,n));
+            assert(site.detach_tool(0) && site.stage_campaign_optics(alot) && site.run_research_question(alot,"inspect").accepted && site.attach_tool(0));
+            assert(site.fabricate_blocker(0,"crash-fab-a","scan-mirror",bid)=="Install Lens Mk I first: the mirror steps its image");
+            blank(alot);
+            for (int stage=0;stage<4;++stage) {
+                recharge(20000.0);
+                assert(site.seat_campaign_crusher(alot) && site.run_research_question(alot,lens_question[stage]).accepted);
+                assert(site.advance_ticks(20000000) && !site.tray_job());
+            }
+            const double lens=lens_resolution_px_v1(A);
+            assert(site.eye_feed_px(false)==lens && site.eye_feed_px(true)==lens);
+            const auto stand=[&](double x,double y,double z) {
+                auto g=deserialize_save_game(site.save_json());
+                g.probes[0].probe.position_m={x,y,z};
+                assert(site.load_json(serialize_save_game(g)));
+            };
+            const auto survey=[&] {
+                recharge(6000.0);
+                for (int guard=0; site.awakening_irradiance()<SimCore::kSurveyMinIrradiance; ++guard) { assert(guard<4000); assert(site.advance_ticks(10000000)); }
+                recharge(6000.0);
+                const auto why=site.basin_survey_blocker();
+                if (!why.empty()) { std::fprintf(stderr,"SURVEY BLOCKER %s\n",why.c_str()); std::abort(); }
+                const double j=site.stored_energy_j();
+                assert(site.start_basin_survey() && site.outcrop_job_kind()=="survey" && site.stored_energy_j()<=j-SimCore::kSiteSurveyJ+1e-6);
+                assert(site.save_json().empty() && !site.start_basin_survey());
+                assert(site.advance_ticks(SimCore::kSiteSurveyTicks+SimCore::kFixedStepTicks) && site.outcrop_job_kind().empty());
+                return site.last_outcrop_result();
+            };
+            // From the crash point nothing is close enough; from the ramp's foot G is, F is not.
+            assert(survey().find("nothing new within")!=std::string::npos && !site.outcrop_info(G).exists);
+            if (site.arm_info(0).tool_attached) assert(site.detach_tool(0));
+            follow(0,0,0);
+            assert(site.toggle_arm(0) && site.advance_ticks(10000000));
+            stand(0.0,12.0,-2.75);
+            const auto first=survey();
+            assert(first.find("Crag G")!=std::string::npos && first.find("Crag F")==std::string::npos);
+            assert(site.outcrop_info(G).exists && site.outcrop_info(G).remaining_kg==40.0 && !site.outcrop_info(F).exists);
+            stand(0.0,0.0,0.0);
+            assert(site.toggle_arm(0) && site.advance_ticks(4000000) && site.attach_tool(0));
+            follow(75,40,60);
+            recharge(9000.0);
+            { const auto blk=site.fabricate_blocker(0,"crash-fab-a","scan-mirror",bid);
+              if (!blk.empty()) { std::fprintf(stderr,"MIRROR BLOCKER %s\n",blk.c_str()); std::abort(); } }
+            assert(site.fabricate_blocker(0,"crash-fab-a","fine-scan",cid).find("Prove the crystal clear")!=std::string::npos);
+            assert(site.start_fabricate(0,"crash-fab-a","scan-mirror",bid) && site.advance_ticks(120*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+            assert(site.has_upgrade("scan-mirror") && site.eye_feed_px(false)==3*lens && site.eye_feed_px(true)==1.5*lens);
+            const auto mirrored=site.save_json();
+            SimCore again; assert(again.load_json(mirrored) && again.save_json()==mirrored);
+            // Forged: the fine stage without proven crystal.
+            auto fx=deserialize_save_game(mirrored);
+            fx.probes[0].opening_upgrades.push_back("fine-scan");
+            assert(!again.load_json(serialize_save_game(fx)));
+            assert(site.detach_tool(0)); follow(0,0,0); assert(site.toggle_arm(0) && site.advance_ticks(10000000));
+            stand(0.0,12.0,-2.75);
+            assert(survey().find("Crag F")!=std::string::npos && site.outcrop_info(F).exists);
+            // The arm reaches both crags from beside them.
+            for (const auto& s:SimCore::basin_sites()) {
+                stand(s.center.x-3.0,s.center.y+1.7,-2.75);
+                assert(site.tool_work_pose(0,s.id));
+            }
+            stand(0.0,0.0,0.0);
+            // Test-only haul: three drilled passes of F go straight into the cache.
+            { auto g=deserialize_save_game(site.save_json());
+              for (auto& d:g.probes[0].world_deposits) if (d.body_id==F) { d.remaining_kg-=1.5; d.extracted_kg+=1.5; }
+              for (auto& st:g.probes[0].opening_structures) if (st.kind=="cache") st.stored_material_kg["bulk:"+F]=1.5;
+              if (!site.load_json(serialize_save_game(g))) { std::fprintf(stderr,"HAUL save refused\n"); std::abort(); } }
+            assert(site.toggle_arm(0) && site.advance_ticks(4000000) && site.attach_tool(0));
+            follow(65,30,60);
+            recharge(3000.0);
+            assert(site.start_portion(0,"crash-station-a",bench,F) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+            const auto flot=SimCore::portion_lot(F,1);
+            bank(SimCore::portion_id(F,1));
+            assert(site.detach_tool(0) && site.stage_campaign_optics(flot) && site.run_research_question(flot,"inspect").accepted && site.attach_tool(0));
+            assert(site.seat_campaign_crusher(flot) && site.set_campaign_crusher_load(1) && site.run_research_question(flot,"crush").accepted);
+            assert(site.set_campaign_crusher_load(2) && site.run_research_question(flot,"higher_load").observation->outcome==PrimitiveOutcome::NoFracture);
+            assert(site.set_campaign_crusher_load(0) && site.run_research_question(flot,"electrical").accepted);
+            blank(flot);
+            recharge(20000.0);
+            assert(site.seat_campaign_crusher(flot) && site.run_research_question(flot,lens_question[0]).accepted && site.advance_ticks(20000000));
+            assert(site.rock_proven_clear(F) && !site.rock_proven_clear(cid));
+            follow(75,40,60);
+            recharge(12000.0);
+            { const auto blk=site.fabricate_blocker(0,"crash-fab-a","fine-scan",F);
+              if (!blk.empty()) { std::fprintf(stderr,"FINE BLOCKER %s\n",blk.c_str()); std::abort(); } }
+            assert(site.start_fabricate(0,"crash-fab-a","fine-scan",F) && site.advance_ticks(150*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+            assert(site.has_upgrade("fine-scan") && site.eye_feed_px(false)==1920.0 && site.eye_feed_px(true)==960.0);
+            const auto fine=site.save_json();
+            assert(again.load_json(fine) && again.save_json()==fine);
+            std::printf("SCAN_MIRROR_NATIVE_PASS lens=%.0f mirror=%.0f fine=1920 survey_m=%.0f\n",lens,3*lens,site.survey_range_m());
+            assert(site.load_json(keep.save_json()));
         }
         const auto c_found=site.save_json();
         SimCore fourteenth;

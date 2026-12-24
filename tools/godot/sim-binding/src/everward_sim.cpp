@@ -123,6 +123,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
     ClassDB::bind_method(D_METHOD("get_drill_blocker", "arm", "id"), &EverwardSim::get_drill_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
+    ClassDB::bind_method(D_METHOD("get_basin_survey"), &EverwardSim::get_basin_survey);
+    ClassDB::bind_method(D_METHOD("start_basin_survey"), &EverwardSim::start_basin_survey);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -425,12 +427,36 @@ Dictionary EverwardSim::poll_opening_cue(bool recovery_blocked, double target, d
 }
 
 // Optical Lens Mk I: the measured resolution of the installed lens, if any.
+Dictionary EverwardSim::get_basin_survey() const {
+    using everward::binding::SimCore;
+    Dictionary d;
+    d["blocker"]=String::utf8(core_.basin_survey_blocker().c_str());
+    d["range_m"]=core_.survey_range_m();
+    d["energy_j"]=SimCore::kSiteSurveyJ;
+    d["seconds"]=static_cast<double>(SimCore::kSiteSurveyTicks)/everward::simulation::SimulationClock::TicksPerSecond;
+    Array found;
+    for (const auto& site:SimCore::basin_sites()) {
+        if (!core_.outcrop_info(site.id).exists) continue;
+        Dictionary f;
+        f["id"]=String::utf8(site.id);
+        f["position"]=PackedFloat64Array{site.center.x,site.center.y,site.center.z};
+        f["radius"]=site.radius_m;
+        f["appearance"]=String::utf8(core_.site_appearance(site.id).c_str());
+        found.push_back(f);
+    }
+    d["found"]=found;
+    return d;
+}
+bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;
     const auto* r=core_.installed_lens();
     d["installed"]=r!=nullptr;
     d["resolution_px"]=core_.optical_resolution_px();
     d["baseline_px"]=everward::simulation::lens_baseline_px;
+    d["feed_px"]=core_.eye_feed_px(false);
+    d["moving_px"]=core_.eye_feed_px(true);
+    d["mirror"]=core_.has_upgrade("fine-scan")?2:core_.has_upgrade("scan-mirror")?1:0;
     d["lot"]=r?String(r->lot_id.c_str()):String();
     d["transmission"]=r?r->lens_stages[0].measurement:0.0;
     return d;
@@ -1359,18 +1385,23 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    Dictionary proven;
-    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g"};
+    Dictionary proven, clear;
+    for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
+    d["rock_proven_clear"] = clear;
+    for (const auto& rock : kRocks)
         proven[String::utf8(rock.c_str())] = core_.rock_proven_hard(rock);
     d["rock_proven_hard"] = proven;
     Dictionary insulating;
-    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
+    for (const auto& rock : kRocks)
         insulating[String::utf8(rock.c_str())] = core_.rock_proven_insulator(rock);
     d["rock_proven_insulator"] = insulating;
     d["insulated_lead"] = core_.has_upgrade("insulated-lead");
     d["insulated_charge_w"] = SimCore::kInsulatedChargeW;
     d["wide_tray"] = core_.has_upgrade("wide-tray");
     d["wide_tray_kg"] = SimCore::kWideTrayKg;
+    d["scan_mirror"] = core_.has_upgrade("scan-mirror");
+    d["fine_scan"] = core_.has_upgrade("fine-scan");
     return d;
 }
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
