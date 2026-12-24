@@ -234,7 +234,7 @@ func _crucible(stone: Material, dark: Material) -> void:
 	run.metallic = 0.7
 	run.roughness = 0.22
 	run.emission_enabled = true
-	run.emission = Color(1.0, 0.42, 0.14)
+	run.emission = Color(1.0, 0.30, 0.07)
 	pool.material_override = run
 	crucible.add_child(pool)
 	var plate := HullDetail._metal(Color(0.42, 0.41, 0.40), 0.75, 0.5)
@@ -383,14 +383,14 @@ func sync(info: Dictionary, job: Dictionary, toward_sun: Vector3, sun: float) ->
 			scrap[i].position.y = scrap[i].get_meta("rest") - 0.05*gone
 		pool.visible = run > 0.02
 		pool.position.y = lerpf(0.165, 0.200, run)
-		(pool.material_override as StandardMaterial3D).emission_energy_multiplier = lerpf(0.12, 1.0, maxf(heat, 0.25 if bool(melt["done"]) else 0.0))*2.4
+		(pool.material_override as StandardMaterial3D).emission_energy_multiplier = lerpf(0.12, 1.0, maxf(heat, 0.25 if bool(melt["done"]) else 0.0))*0.75
 	spent.visible = share >= 1.0
 	var heap := mini(int(ceil(float(info.get("rock_baked_kg", 0.0))*3.0)), spent.get_child_count())
 	for i in range(spent.get_child_count()):
 		spent.get_child(i).visible = i < heap
 	beam.visible = heat > 0.02
 	(beam.material_override as ShaderMaterial).set_shader_parameter("strength", heat*0.042)
-	glow.light_energy = heat*(1.3 if not load.is_empty() or not melt.is_empty() else 0.7)
+	glow.light_energy = heat*(1.3 if not load.is_empty() else 0.45 if not melt.is_empty() else 0.7)
 	ember.emission_energy_multiplier = heat*2.2
 	vapour.emitting = baking and heat > 0.1
 	vapour.visible = vapour.emitting

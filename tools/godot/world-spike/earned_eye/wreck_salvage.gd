@@ -17,15 +17,18 @@ var bare: StandardMaterial3D
 var dark: StandardMaterial3D
 var heat: StandardMaterial3D
 var foil: StandardMaterial3D
+var soot: StandardMaterial3D
 
 func _ready() -> void:
 	name = "WreckSalvage"
-	skin = _worked(HullDetail._metal(Color(0.40, 0.395, 0.385), 0.55, 0.62), "machine")
+	skin = _worked(HullDetail._metal(Color(0.60, 0.575, 0.535), 0.30, 0.58), "worn")
 	bare = _worked(HullDetail._metal(Color(0.52, 0.51, 0.50), 0.85, 0.46), "worn")
 	dark = _worked(HullDetail._metal(Color(0.13, 0.13, 0.135), 0.6, 0.62), "worn")
 	# A nozzle that has run hot is straw, then blue, then grey toward the lip.
 	heat = _worked(HullDetail._metal(Color(0.30, 0.255, 0.225), 0.75, 0.50), "worn")
 	foil = HullDetail._metal(Color(0.70, 0.54, 0.30), 0.95, 0.42)
+	soot = HullDetail._metal(Color(0.012, 0.011, 0.010), 0.0, 1.0)
+	soot.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_engine()
 	_shield()
 	_tank()
@@ -50,7 +53,7 @@ func _put(parent: Node3D, mesh: Mesh, mat: Material, dusty := true) -> MeshInsta
 	node.mesh = mesh
 	node.material_override = mat
 	if dusty:
-		node.material_overlay = HullDust.coat(Transform3D.IDENTITY, 0.0)
+		node.material_overlay = HullDust.coat(Transform3D.IDENTITY, 0.0, 2.0)
 	parent.add_child(node)
 	return node
 
@@ -94,7 +97,7 @@ func _pipe(parent: Node3D, points: Array, radius: float, mat: Material, sides :=
 	return _put(parent, st.commit(), mat)
 
 ## A piece of thin sheet over (u, v) in 0..1, `shape` giving its middle surface.
-func _sheet(parent: Node3D, shape: Callable, columns: int, rows: int, thick: float, mat: Material) -> MeshInstance3D:
+func _sheet(parent: Node3D, shape: Callable, columns: int, rows: int, thick: float, mat: Material, creased := false) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spots: Array = []
@@ -113,9 +116,13 @@ func _sheet(parent: Node3D, shape: Callable, columns: int, rows: int, thick: flo
 		st.add_vertex(spots[k] + out[k]*thick*0.5*side)
 	for j in range(rows):
 		for i in range(columns):
-			for side in [1.0, -1.0]:
-				for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
-					corner.call(i + c[0], j + c[1], side)
+			for tri in [[[0, 0], [1, 0], [1, 1]], [[0, 0], [1, 1], [0, 1]]]:
+				# Creased metal is flat between its folds.
+				var at: Array = tri.map(func(c): return spots[(j + c[1])*(columns + 1) + i + c[0]])
+				var face: Vector3 = (at[1] - at[0]).cross(at[2] - at[0]).normalized()
+				for side in [1.0, -1.0]:
+					for c in tri:
+						corner.call(i + c[0], j + c[1], side, face*side if creased else null)
 	# The cut edge: a line of bare metal round the sheet.
 	var edges: Array = []
 	for i in range(columns):
@@ -204,17 +211,52 @@ func _lathe(parent: Node3D, profile: Array, mat: Material) -> MeshInstance3D:
 				st.add_vertex(Vector3(cos(v[1])*v[0].x, sin(v[1])*v[0].x, v[0].y))
 	return _put(parent, st.commit(), mat)
 
+# A hole a pebble made: soot-dark inside, its rim turned up in torn, bright petals.
+func _puncture(plate: Node3D, at: Vector2, fold: Callable, size: float) -> void:
+	var here := Vector3(at.x, at.y, float(fold.call(at.x, at.y)) + 0.055 + 0.0035)
+	var out := Vector3(-(float(fold.call(at.x + 0.01, at.y)) - float(fold.call(at.x - 0.01, at.y)))/0.02,
+		-(float(fold.call(at.x, at.y + 0.01)) - float(fold.call(at.x, at.y - 0.01)))/0.02, 1.0).normalized()
+	var side := out.cross(Vector3.UP).normalized()
+	var up := side.cross(out)
+	var hole := SurfaceTool.new()
+	var rim := SurfaceTool.new()
+	for st in [hole, rim]:
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const N := 11
+	for k in range(N):
+		var a := TAU*k/N
+		var b := TAU*(k + 1)/N
+		var ra := size*(1.0 + 0.22*sin(k*2.7))
+		var rb := size*(1.0 + 0.22*sin(((k + 1) % N)*2.7))
+		var pa := here + (side*cos(a) + up*sin(a))*ra
+		var pb := here + (side*cos(b) + up*sin(b))*rb
+		for v in [here, pa, pb]:
+			hole.set_normal(out)
+			hole.add_vertex(v)
+		var m := (a + b)*0.5
+		var tip := here + (side*cos(m) + up*sin(m))*size*1.75 + out*size*(0.5 + 0.4*sin(k*4.1))
+		var face := (pb - pa).cross(tip - pa).normalized()
+		for v in [pa, pb, tip]:
+			rim.set_normal(face if face.dot(out) > 0.0 else -face)
+			rim.add_vertex(v)
+	_put(plate, hole.commit(), soot, false)
+	_put(plate, rim.commit(), bare, false)
+
 # The forward debris shield: a stack of thin bumpers on standoffs, crushed and holed.
 func _shield() -> void:
 	var h := _hulk("debris-shield")
 	var body := Node3D.new()
-	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(-52), deg_to_rad(-28), deg_to_rad(7))), Vector3(0, 0.34, 0))
+	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(-61), deg_to_rad(-28), deg_to_rad(7))), Vector3(0, 0.27, 0))
 	h["root"].add_child(body)
 	var crush := _noise(0x5E1D, 0.75)
 	var fold := func(x: float, y: float) -> float:
 		# The nose hit low and to one side; the sheets buckled round it.
 		var d := Vector2(x + 0.18, y + 0.20).length()
-		return -0.20*exp(-d*d*7.0) + 0.05*sin(d*13.0)*exp(-d*2.6) + 0.085*crush.get_noise_2d(x*2.0, y*2.0)
+		# Metal buckles along lines: straight slopes meeting at creases, never a drape.
+		var dent := -0.24*maxf(0.0, 1.0 - d*1.9)
+		var ridge := 0.05*(1.0 - absf(fposmod(x*1.15 + y*0.62 + 0.21, 0.62)/0.31 - 1.0))
+		var cross := 0.035*(1.0 - absf(fposmod(y*1.4 - x*0.38, 0.74)/0.37 - 1.0))
+		return dent + ridge + cross + 0.014*crush.get_noise_2d(x*2.0, y*2.0)
 	const COLUMNS := 5
 	const ROWS := 4
 	const WIDE := 1.38
@@ -235,8 +277,10 @@ func _shield() -> void:
 					var y := y0 + (0.008 + v*0.984)*HIGH/ROWS
 					var z: float = fold.call(x, y)*(1.0 if layer == 0 else 0.62) + lift
 					# Free corners lift where the fasteners let go.
-					return Vector3(x, y, z + curl*pow(u, 3.0)*pow(v, 2.0)*2.4), 9, 9, 0.004, skin if layer == 0 else bare)
+					return Vector3(x, y, z + curl*maxf(0.0, u + v - 1.35)*4.5), 14, 14, 0.004, skin if layer == 0 else bare)
 				h["bites"].append(plate)
+				if layer == 0 and (r*COLUMNS + c)*7 % 5 < 3:
+					_puncture(plate, Vector2(x0 + WIDE/COLUMNS*(0.3 + 0.4*absf(sin(c*2.1 + r))), y0 + HIGH/ROWS*(0.3 + 0.4*absf(cos(r*1.7 + c)))), fold, 0.012 + 0.010*absf(sin(c*5.0 + r*3.0)))
 	# Hat-section ribs behind, bent with the crush, and the standoffs between the layers.
 	for r in range(ROWS + 1):
 		var y := -HIGH*0.5 + HIGH*r/ROWS
@@ -261,10 +305,10 @@ func _shield() -> void:
 func _tank() -> void:
 	var h := _hulk("main-tankage")
 	var body := Node3D.new()
-	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(4), deg_to_rad(68), deg_to_rad(-6))), Vector3(0, 0.30, 0))
+	body.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(1), deg_to_rad(68), deg_to_rad(34))), Vector3(0, 0.335, 0))
 	h["root"].add_child(body)
-	const RADIUS := 0.40
-	const HALF := 0.44
+	const RADIUS := 0.38
+	const HALF := 0.54
 	const STAVES := 16
 	var dent := _noise(0x7A4C, 1.1)
 	var skin_at := func(a: float, z: float) -> Vector3:
@@ -272,7 +316,11 @@ func _tank() -> void:
 		if absf(z) > HALF:
 			var k := clampf((absf(z) - HALF)/0.27, 0.0, 1.0)
 			r = RADIUS*sqrt(maxf(0.0, 1.0 - k*k))
-		r *= 1.0 + 0.035*dent.get_noise_3d(cos(a)*1.6, sin(a)*1.6, z*2.2)
+		r *= 1.0 + 0.030*dent.get_noise_3d(cos(a)*1.6, sin(a)*1.6, z*2.2)
+		# Two flats where it hit rock on the way down.
+		for hit in [[0.35, -0.22, 0.13], [2.75, 0.30, 0.10]]:
+			var off := Vector2(wrapf(a - float(hit[0]), -PI, PI)*RADIUS, z - float(hit[1])).length()
+			r -= float(hit[2])*maxf(0.0, 1.0 - off*3.1)
 		return Vector3(cos(a)*r, sin(a)*r, z)
 	for i in range(STAVES):
 		var a0 := TAU*i/STAVES
@@ -284,14 +332,25 @@ func _tank() -> void:
 			var z := lerpf(-HALF - 0.262, HALF + 0.262, v)
 			var p: Vector3 = skin_at.call(a, z)
 			if burst:
-				var gape := exp(-pow(z*2.6 + 0.2, 2.0))*(u if i == 3 else 1.0 - u)
-				var side := Vector3(cos(a0 if i == 3 else a1), sin(a0 if i == 3 else a1), 0)
-				p += Vector3(p.x, p.y, 0).normalized()*0.30*gape*gape + side*0.10*gape
-				p.z += 0.03*gape*sin(z*21.0)
-			return p, 6, 44, 0.006, skin if i % 5 != 2 else bare)
+				# Each side tore free along a ragged line and rolled back on its hinge.
+				var gape := smoothstep(0.42, 0.22, absf(z + 0.04))
+				var tooth := 1.0 - 0.55*absf(fposmod(z*4.3 + (0.35 if i == 3 else 0.8), 1.0)*2.0 - 1.0)*gape
+				var hinge: float = a0 if i == 3 else a1
+				var s: float = (u if i == 3 else 1.0 - u)*(a1 - a0)*RADIUS*tooth*(1.0 + 0.45*gape)
+				var n := Vector3(cos(hinge), sin(hinge), 0)
+				var t := Vector3(-n.y, n.x, 0)*(1.0 if i == 3 else -1.0)
+				var turn: float = gape*(0.75 + 0.35*sin(z*11.0 + i) + s*(7.0 + 3.0*sin(z*17.0 + i*2.0)))
+				var from: Vector3 = skin_at.call(hinge, z)
+				p = p.lerp(from + (t*cos(turn) + n*sin(turn))*s, gape)
+			return p, 8 if burst else 6, 56, 0.006, skin, burst)
 		h["bites"].append(stave)
 	# Frames and the slosh baffle inside, seen through the split.
-	for z in [-0.44, -0.15, 0.15, 0.44]:
+	for z in [-0.54, 0.54]:   # the weld lands where the domes join
+		var bead: Array = []
+		for k in range(33):
+			bead.append(skin_at.call(TAU*k/32.0, z)*Vector3(1.012, 1.012, 1.0))
+		_pipe(body, bead, 0.010, bare, 6)
+	for z in [-0.52, -0.18, 0.18, 0.52]:
 		var hoop: Array = []
 		for k in range(33):
 			var p: Vector3 = skin_at.call(TAU*k/32.0, z)
@@ -299,15 +358,15 @@ func _tank() -> void:
 		_pipe(body, hoop, 0.012, dark, 6)
 	_lathe(body, [[0.10, 0.018], [0.375, 0.018], [0.375, 0.006], [0.10, 0.006]], dark)
 	# Straps, one snapped, and the outlet with its torn line.
-	for z in [-0.30, 0.31]:
+	for z in [-0.40, 0.45]:
 		var strap: Array = []
 		for k in range(27 if z > 0.0 else 19):
 			var a := TAU*(k + 9)/32.0
 			var p: Vector3 = skin_at.call(a, z)
 			strap.append(p*Vector3(1.03, 1.03, 1.0) + (Vector3(0.02, 0.03, 0.0)*pow(maxf(0.0, (k - 15)/3.0), 2.0) if z < 0.0 else Vector3.ZERO))
 		h["bites"].append(_pipe(body, strap, 0.012, foil, 6))
-	_lathe(body, [[0.075, 0.79], [0.075, 0.74], [0.115, 0.735], [0.115, 0.70], [0.10, 0.66]], bare)
-	_pipe(body, [Vector3(0, 0, 0.76), Vector3(0.02, 0.03, 0.86), Vector3(0.10, 0.08, 0.93), Vector3(0.21, 0.07, 0.95)], 0.034, bare)
+	_lathe(body, [[0.075, 0.87], [0.075, 0.82], [0.115, 0.815], [0.115, 0.78], [0.10, 0.74]], bare)
+	_pipe(body, [Vector3(0, 0, 0.84), Vector3(0.02, 0.03, 0.94), Vector3(0.10, 0.08, 1.01), Vector3(0.21, 0.07, 1.03)], 0.034, bare)
 
 func _sparks() -> void:
 	sparks = GPUParticles3D.new()
