@@ -247,8 +247,12 @@ func ramp_hint() -> String:
 	var to_foot:=Vector2(-p[0],CrashGround.RAMP_FOOT+0.6-p[1])
 	if p[1]<CrashGround.RAMP_FOOT and absf(p[0])<=CrashGround.RAMP_HALF:
 		return "ON THE RAMP"
-	var bearing:=wrapf(rad_to_deg(atan2(to_foot.y,to_foot.x))-float(survival_energy().get("heading_degrees",0.0)),-180.0,180.0)
-	return "RAMP %.0f m, %s" % [to_foot.length(),"AHEAD" if absf(bearing)<10.0 else "%.0f° %s"%[absf(bearing),"RIGHT" if bearing>0.0 else "LEFT"]]
+	return "RAMP "+direction_text(to_foot)
+
+## Distance and direction from the hull to a native x, y offset.
+func direction_text(offset: Vector2) -> String:
+	var bearing:=wrapf(rad_to_deg(atan2(offset.y,offset.x))-float(survival_energy().get("heading_degrees",0.0)),-180.0,180.0)
+	return "%.0f m, %s" % [offset.length(),"AHEAD" if absf(bearing)<10.0 else "%.0f° %s"%[absf(bearing),"RIGHT" if bearing>0.0 else "LEFT"]]
 
 func _mount_terminal() -> void:
 	terminal = EngineeringTerminal.new()
@@ -748,9 +752,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"]]):
+		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"]]:
+	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]:
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -792,11 +796,11 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
-	# Flight slice 5E: outcrop D and the aft ridge are optional (older saves),
-	# but when present they are exactly the authored spheres; D is never cut.
-	for extra in [CrashSite.DEST,CrashSite.RIDGE]:
+	# Flight slice 5E: outcrops D and E and the aft ridge are optional (older saves),
+	# but when present they are exactly the authored spheres; D and E are never cut.
+	for extra in [CrashSite.DEST,CrashSite.FLOOR,CrashSite.RIDGE]:
 		if not bodies.has(extra["id"]):
-			if extra==CrashSite.DEST and not probe.get_outcrop(extra["id"]).is_empty():
+			if extra!=CrashSite.RIDGE and not probe.get_outcrop(extra["id"]).is_empty():
 				return false
 			continue
 		var extra_center: PackedFloat64Array=probe.get_body_center(extra["id"])
@@ -805,7 +809,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		for axis in range(3):
 			if not is_equal_approx(extra_center[axis],float(extra["native"][axis])):
 				return false
-		if extra==CrashSite.DEST:
+		if extra!=CrashSite.RIDGE:
 			var outcrop_d: Dictionary=probe.get_outcrop(extra["id"])
 			if outcrop_d.is_empty() or int(outcrop_d.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_d["remaining_kg"])+float(outcrop_d["extracted_kg"]),float(extra["remaining_kg"])):
 				return false
@@ -1046,6 +1050,8 @@ func _refresh() -> void:
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
 			if power.get("off_spine",false):
 				phase += " // "+ramp_hint()
+				if terminal.recovery!=null and not sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty():
+					phase += " // OUTCROP E "+terminal.recovery.floor_hint()
 	var action_feedback:=last_command
 	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
 		var recovery=terminal.recovery

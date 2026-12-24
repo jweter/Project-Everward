@@ -628,8 +628,8 @@ public:
 
     bool toggle_arm(int arm) {
         if (probe_motion_active()) return false;
-        // The arms' work points are all at the wreck's height on the spine.
-        if (runtime_.snapshot().awakening_fragment_v1 && off_spine()) return false;
+        // On the ramp the wreck leans: the arms stay stowed until it stands level.
+        if (runtime_.snapshot().awakening_fragment_v1 && !on_level_ground()) return false;
         if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
@@ -877,6 +877,52 @@ public:
         } catch (const std::exception&) {
             return std::nullopt;
         }
+    }
+
+    // A pose that puts the tool tip at this body's face from wherever the wreck stands, for sites
+    // without an authored one. Nothing if the arm cannot reach it, or (once deployed) has no clear
+    // path. Deterministic: a fixed joint grid, least joint travel first.
+    [[nodiscard]] std::optional<ManipulatorArmAngles> tool_work_pose(int arm, const std::string& body_id) const {
+        const auto id = arm_id(arm);
+        const auto body = find_body(body_id);
+        if (!id || !body || !awakening_energy_active() || !on_level_ground() || probe_motion_active() ||
+            !released_specimen_.empty() || !acquisition_target_.empty() || !rig_.arm(*id).grasped_target_body_id.empty())
+            return std::nullopt;
+        const auto& snap = runtime_.snapshot();
+        const auto world = [&](Vector3d p) {
+            return contact_add(snap.position_m, rotate_local_contact_offset(p, snap.attitude_degrees));
+        };
+        const auto distance = [&](Vector3d p) {
+            const auto d = contact_subtract(p, body->center_m);
+            return std::sqrt(contact_dot(d, d)) - body->radius_m;
+        };
+        constexpr double kReachM = ManipulatorArmLayoutMeters::kElbowOffsetFromShoulderM +
+            ManipulatorArmLayoutMeters::kWristOffsetFromElbowM + ManipulatorToolLayoutMeters::kTipOffsetFromWristM;
+        if (distance(world(ManipulatorArmLayoutMeters::shoulder_pivot_local_m(*id))) > kReachM + 0.3) return std::nullopt;
+        const auto& state = rig_.arm(*id);
+        const auto guard = collision_guard();
+        std::vector<std::pair<double, ManipulatorArmAngles>> found;
+        for (double s = -90; s <= 90; s += 5)
+            for (double e = 0; e <= 150; e += 5)
+                for (double w = -180; w <= 180; w += 5) {
+                    const ManipulatorArmAngles a{s, e, w};
+                    const auto tip = manipulator_tool_tip_contact_sample(*id, 1.0, a);
+                    const double gap = distance(world(tip.center_m)) - tip.radius_m;
+                    if (gap < 0.005 || gap > 0.09 || !tip_above_ground(a, *id) || !guard(*id, 1.0, a)) continue;
+                    found.push_back({std::abs(s - state.angles.shoulder_degrees) + std::abs(e - state.angles.elbow_degrees) +
+                                     std::abs(w - state.angles.wrist_degrees), a});
+                }
+        std::stable_sort(found.begin(), found.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
+        if (found.empty()) return std::nullopt;
+        if (!state.is_deployed) return found.front().second;
+        constexpr std::size_t kTries = 12;
+        // Spread the tries over the whole list, not twelve neighbours of the first.
+        const std::size_t step = std::max<std::size_t>(1, found.size() / kTries);
+        for (std::size_t i = 0; i < found.size(); i += step) {
+            const auto& a = found[i].second;
+            if (plan_arm_path(arm, a.shoulder_degrees, a.elbow_degrees, a.wrist_degrees)) return a;
+        }
+        return std::nullopt;
     }
 
     // Mines a world deposit from the probe's real pose with whichever ready arm is closest. MiningSystem judges
@@ -2946,6 +2992,10 @@ public:
     [[nodiscard]] bool ground_drive_held() const {return ground_free_;}
     // Below the crest, on the ramp or the basin floor.
     [[nodiscard]] bool off_spine() const {return position().z<-kDriveLineToleranceM;}
+    // Standing level: on the crest or the basin floor, not on the ramp.
+    [[nodiscard]] bool on_level_ground() const {
+        return !off_spine() || std::abs(position().z-kFloorZ)<=kDriveLineToleranceM;
+    }
     // Rise of the ground per metre toward +Y under the probe, for the hull's lean.
     [[nodiscard]] double ground_slope() const {return ramp_slope(position().x,position().y);}
     [[nodiscard]] bool ground_turn_active() const {return ground_trial_active() && ground_turn_;}
@@ -3025,9 +3075,9 @@ public:
             char b[120]; std::snprintf(b,sizeof(b),"This outcrop's rock is too dry (%.1f%% gas; baking needs at least %.0f%%)",100**f,100*propellant_min_fraction);
             return b;
         }
-        if (inventory_kg(bulk_key(outcrop))+1e-12<bulk_degas_batch_kg) {
-            char b[140]; std::snprintf(b,sizeof(b),"Need %.2f kg of this outcrop's drilled rock in probe storage; it holds %.2f kg (drill, or take rock from the cache)",
-                bulk_degas_batch_kg,inventory_kg(bulk_key(outcrop)));
+        if (inventory_kg(bulk_key(outcrop))+1e-12<bulk_degas_batch_kg_v1(outcrop)) {
+            char b[140]; std::snprintf(b,sizeof(b),"Need %.4g kg of this outcrop's drilled rock in probe storage; it holds %.2f kg (drill, or take rock from the cache)",
+                bulk_degas_batch_kg_v1(outcrop),inventory_kg(bulk_key(outcrop)));
             return b;
         }
         if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty() || holding_specimen() || probe_motion_active() || outcrop_cut_)
@@ -3040,7 +3090,7 @@ public:
         // bake loses its energy, so do not start one that would brown out.
         if (s.stored_energy_j<bulk_degas_reserve_j(outcrop)) {
             char b[140]; std::snprintf(b,sizeof(b),"Charge to %.0f kJ first: %.1f kJ of heat plus CPU and sensor load over %.0f s",
-                bulk_degas_reserve_j(outcrop)/1000,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)/1000,bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg));
+                bulk_degas_reserve_j(outcrop)/1000,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg_v1(outcrop))/1000,bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg_v1(outcrop)));
             return b;
         }
         return {};
@@ -3051,11 +3101,11 @@ public:
         double load=0.0;
         for (const double w:power_allocations()) load+=w;
         (void)s;
-        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)+load*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg);
+        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg_v1(outcrop))+load*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg_v1(outcrop));
     }
     bool start_bulk_degas(const std::string& outcrop) {
         if (!bulk_degas_blocker(outcrop).empty()) return false;
-        bulk_degas_=BulkDegasJob{outcrop,runtime_.tick(),0.0,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)};
+        bulk_degas_=BulkDegasJob{outcrop,runtime_.tick(),0.0,bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg_v1(outcrop))};
         last_bulk_degas_result_.clear();
         return true;
     }
@@ -3131,7 +3181,7 @@ public:
         const auto v=power_allocations(); return {v[0],v[1],v[2],v[3]};
     }
     [[nodiscard]] double run_bake_reserve_j(const std::string& outcrop, double load_w) const {
-        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg)+load_w*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg);
+        return bulk_degas_energy_j_v1(outcrop,bulk_degas_batch_kg_v1(outcrop))+load_w*bulk_degas_seconds_v1(outcrop,bulk_degas_batch_kg_v1(outcrop));
     }
     [[nodiscard]] double run_drill_reserve_j(double load_w) const {
         return drill_pass_j(fitted_drill_bit())+load_w*double(drill_pass_ticks(fitted_drill_bit()))/SimulationClock::TicksPerSecond;
@@ -3140,7 +3190,7 @@ public:
     [[nodiscard]] double run_gas_available_kg(const std::string& outcrop, bool drilling) const {
         double rock=inventory_kg(bulk_key(outcrop));
         if (drilling) if (const auto d=deposits_.find(outcrop); d!=deposits_.end()) rock+=d->second.deposit.remaining_kg;
-        return bulk_degas_gas_kg_v1(outcrop,std::floor(rock/bulk_degas_batch_kg+1e-9)*bulk_degas_batch_kg);
+        return bulk_degas_gas_kg_v1(outcrop,std::floor(rock/bulk_degas_batch_kg_v1(outcrop)+1e-9)*bulk_degas_batch_kg_v1(outcrop));
     }
     // The arm that may drill for the run: one already at the face with the processing tool.
     [[nodiscard]] int run_drill_arm(const std::string& outcrop) const {
@@ -3194,7 +3244,7 @@ public:
     [[nodiscard]] double run_charge_target_j() const {
         if (!run_) return 0.0;
         const double w=run_load_w(run_->load);
-        return inventory_kg(bulk_key(run_->outcrop))+1e-12>=bulk_degas_batch_kg ? run_bake_reserve_j(run_->outcrop,w) : run_drill_reserve_j(w);
+        return inventory_kg(bulk_key(run_->outcrop))+1e-12>=bulk_degas_batch_kg_v1(run_->outcrop) ? run_bake_reserve_j(run_->outcrop,w) : run_drill_reserve_j(w);
     }
     // Flight Recovery Mk I slice 5B: a guided hop on the drive axis, flown by
     // the native core from the installed thruster's measured thrust. The
@@ -5128,6 +5178,13 @@ private:
             const auto& snap = runtime_.snapshot();
             if (manipulator_pose_intersects_hull(id,fraction,a,ProbeCompoundCollisionEnvelope{}))
                 return false;
+            // On the basin floor the ground itself is in the arm's reach.
+            if (snap.awakening_fragment_v1 && off_spine()) {
+                const auto links=manipulator_arm_contact_samples(id,fraction,a);
+                if (links.elbow.center_m.z-links.elbow.radius_m<-kHullClearanceM ||
+                    links.wrist.center_m.z-links.wrist.radius_m<-kHullClearanceM ||
+                    (rig_.arm(id).tool_attached && !tip_above_ground(a,id,fraction))) return false;
+            }
             if (!acquisition_target_.empty() && id==acquisition_arm_) {
                 const auto target=find_body(acquisition_target_);
                 const auto& state=rig_.arm(id);
@@ -5178,6 +5235,11 @@ private:
             }
             return true;
         };
+    }
+
+    static constexpr double kHullClearanceM=1.0;   // the wreck's underside below its centre
+    [[nodiscard]] bool tip_above_ground(ManipulatorArmAngles a,ManipulatorArmId id,double fraction=1.0) const {
+        return !off_spine() || manipulator_tool_tip_contact_sample(id,fraction,a).center_m.z>-kHullClearanceM+0.05;
     }
 
     [[nodiscard]] static std::optional<PowerSubsystem> power_subsystem(int s) {
@@ -5564,7 +5626,7 @@ private:
             r.charging=false;
             return;  // let one step pass with loads restored, like the player
         }
-        const bool have_rock=inventory_kg(bulk_key(r.outcrop))+1e-12>=bulk_degas_batch_kg;
+        const bool have_rock=inventory_kg(bulk_key(r.outcrop))+1e-12>=bulk_degas_batch_kg_v1(r.outcrop);
         const double load=run_load_w(current_loads());
         const double need=have_rock?run_bake_reserve_j(r.outcrop,load):run_drill_reserve_j(load);
         const auto why=have_rock?bulk_degas_blocker(r.outcrop):(r.drill_arm<0?std::string("Out of drilled rock in probe storage"):drill_blocker(r.drill_arm,r.outcrop));
@@ -5616,23 +5678,23 @@ private:
         const auto stop=[&](const char* why){ bulk_degas_.reset(); last_bulk_degas_result_=std::string("Bake stopped: ")+why+"; the rock was not degassed and energy already used is lost."; };
         if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
             return stop("CPU or sensor power dropped");
-        if (inventory_kg(bulk_key(job.outcrop))+1e-12<bulk_degas_batch_kg) return stop("the rock left probe storage");
+        if (inventory_kg(bulk_key(job.outcrop))+1e-12<bulk_degas_batch_kg_v1(job.outcrop)) return stop("the rock left probe storage");
         const double remaining=job.target_j-job.input_j;
         const double work=std::min(bulk_degas_power_w*seconds,remaining);
         if (s.stored_energy_j<work) return stop("the battery ran out");
         runtime_.consume_stored_energy_j(work);
         job.input_j=work==remaining?job.target_j:job.input_j+work;
         if (job.input_j<job.target_j) return;
-        const double gas=bulk_degas_gas_kg_v1(job.outcrop,bulk_degas_batch_kg);
+        const double gas=bulk_degas_gas_kg_v1(job.outcrop,bulk_degas_batch_kg_v1(job.outcrop));
         const bool assay=!outcrop_measured_gas_fraction(job.outcrop);
         auto staged=runtime_;
-        staged.consume_stored_material_kg(bulk_key(job.outcrop),bulk_degas_batch_kg);
+        staged.consume_stored_material_kg(bulk_key(job.outcrop),bulk_degas_batch_kg_v1(job.outcrop));
         staged.add_stored_material_kg(gas,propellant_lot);
-        staged.add_stored_material_kg(bulk_degas_batch_kg-gas,degassed_rock_lot(job.outcrop));
+        staged.add_stored_material_kg(bulk_degas_batch_kg_v1(job.outcrop)-gas,degassed_rock_lot(job.outcrop));
         runtime_=std::move(staged);
-        bulk_batches_.push_back({job.outcrop,bulk_degas_batch_kg,gas,job.target_j,job.start_tick,runtime_.tick()});
-        char b[160]; std::snprintf(b,sizeof(b),"Baked %.2f kg of rock: %.1f g of gas went to the propellant tank (now %.1f g).",
-            bulk_degas_batch_kg,1000*gas,1000*inventory_kg(propellant_lot));
+        bulk_batches_.push_back({job.outcrop,bulk_degas_batch_kg_v1(job.outcrop),gas,job.target_j,job.start_tick,runtime_.tick()});
+        char b[160]; std::snprintf(b,sizeof(b),"Baked %.4g kg of rock: %.1f g of gas went to the propellant tank (now %.1f g).",
+            bulk_degas_batch_kg_v1(job.outcrop),1000*gas,1000*inventory_kg(propellant_lot));
         last_bulk_degas_result_=b;
         if (assay) {
             const double f=outgas_measured_fraction_v1(job.outcrop);

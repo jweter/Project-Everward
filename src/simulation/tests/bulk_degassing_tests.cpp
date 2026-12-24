@@ -21,6 +21,13 @@ int main() {
     const double all_a = bulk_degas_gas_kg_v1(a, 40.0);
     assert(all_a < hop_propellant_kg_v1(1.0, 2500.0, 666.0, 0.12));
     assert(bulk_degas_energy_j_v1(a, bulk_degas_batch_kg) + 75.0 * bulk_degas_seconds_v1(a, bulk_degas_batch_kg) < 120000.0);
+    // Every opening outcrop's batch, heat plus running load, fits the 120 kJ battery.
+    for (const std::string id : {"a", "d", "e"}) {
+        const std::string o = "crash-outcrop-" + id;
+        const double kg = bulk_degas_batch_kg_v1(o);
+        assert(kg == (id == "e" ? bulk_degas_batch_kg / 2 : bulk_degas_batch_kg));
+        assert(bulk_degas_energy_j_v1(o, kg) + 75.0 * bulk_degas_seconds_v1(o, kg) < 120000.0);
+    }
     std::printf("BULK_DEGAS_UNIT_OK batch_gas_g=%.1f batch_kj=%.1f all_A_kg=%.2f\n",
         1000 * gas, bulk_degas_energy_j_v1(a, bulk_degas_batch_kg) / 1000, all_a);
 }

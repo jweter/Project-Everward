@@ -183,6 +183,15 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"landed at D, drilling it is next in Recovery and says there is no cut route","ok":landed["state"] == Plan.NEXT and landed.get("module") == "Recovery" and String(landed["note"]).contains("no cut route")})
 	dest["outcrop_d"]["extracted_kg"] = 1.0
 	results.append({"name":"drilled rock from D completes the step","ok":Plan.destination_step(dest, true)["state"] == Plan.DONE})
+	# Outcrop E: optional, before the bake, never leads; quotes its measured gas.
+	dest["outcrop_e"] = {"remaining_kg":40.0,"extracted_kg":0.0}
+	dest["outcrop_e_gas"] = {"measured":false}
+	var floor_titles: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"].map(func(x): return x["title"])
+	var floor_at := floor_titles.find("Drive to outcrop E and drill it")
+	results.append({"name":"outcrop E is offered before the bake and never leads","ok":floor_at >= 0 and floor_titles.find("Bake drilled rock for propellant") == floor_at + 1 and Plan.floor_step(dest)["state"] == Plan.TODO})
+	dest["outcrop_e"]["extracted_kg"] = 0.5
+	dest["outcrop_e_gas"] = {"measured":true,"gas_fraction":0.106}
+	results.append({"name":"drilled outcrop E is done and quotes its gas","ok":Plan.floor_step(dest)["state"] == Plan.DONE and String(Plan.floor_step(dest)["note"]).contains("10.6%")})
 	# Slice 5D: an active propellant run is the bake step's progress; the hop names the run.
 	var running := thr.duplicate(true)
 	running["propellant_run"] = {"active":true,"tank_kg":0.52,"target_kg":1.02,"batches":40}

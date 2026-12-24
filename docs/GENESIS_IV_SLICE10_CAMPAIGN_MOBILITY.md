@@ -29,6 +29,15 @@ Owner decision: the whole wreck drives down to the floor.
 - **Hold to drive:** `set_ground_drive(throttle, steer)` runs for half a second unless repeated, so letting go, opening the computer or a stalled screen stops the probe. The limit is 0.15 m/s on the crest and 0.5 m/s beyond it, with weight and rolling drag on the ramp. Driving and steering use energy as the probe moves (drive force times distance at 50% efficiency) and stop at the last 400 J. The Power buttons keep their prepaid 400 J pulses.
 - **Hull:** turns and any drive off the line sweep the 2.2 m fragment that is left. Driving square along the line still sweeps the original hull envelope, so its authored contacts are unchanged.
 - **On screen:** the hull and first eye lean with the ramp. Off the spine, the view shows the distance and direction to the ramp.
-- **Limits:** the arms stay stowed below the crest, and José cannot take over there. Arm work at floor height is the next slice. The arm side of the spine is not reachable.
+- **Limits:** the arms stay stowed on the ramp, and José cannot take over below the crest. The arm side of the spine is not reachable.
+
+### Outcrop E: arm work wherever the wreck parks (December 24, 2026)
+
+- **The rock:** `crash-outcrop-e`, 40 kg, radius 0.35 m, at native (8.0, 11.0, -3.80). Its gas is unknown until the first bake; the fixture measures 10.6 %, twice outcrop A.
+- **The arm:** the floor has no authored arm poses. `get_tool_work_pose(arm, body)` searches a fixed 5° joint grid from the wreck's real position and heading for a pose whose tool tip is 5 to 90 mm from the rock, clear of every body and of the ground. Once the arm is out it also needs a collision-free path. The search is deterministic, and the smoke run times it at about 10 ms.
+- **Where to park:** outcrop E 2 to 4 m ahead and 1 to 2 m to the hull's left. The optical view gives distance and direction, then IN ARM REACH.
+- **What works there:** drilling, baking and saving. There is no cut route; test portions are made at the research station from cached rock.
+- **Baking:** a full 0.25 kg batch of rock this rich needs about 152 kJ with loads, more than the 120 kJ battery. Rock whose full batch takes over 65 kJ of heat is baked in 0.125 kg batches. Outcrops A and D are unchanged, so older saves still load.
+- **Evidence:** `FLOOR_ARM_NATIVE_PASS` in `specimen_native_smoke.cpp` (six parking places, refusals, save), `floor_checks` in `test_outcrop_mining.gd` (drill and assay bake through the panel) and `verify_ramp` in `test_integrated_progression.gd` (drive there and home). Not human-playtested.
 
 Evidence: `RAMP_NATIVE_PASS` in `specimen_native_smoke.cpp` and `verify_ramp` in `test_integrated_progression.gd`.

@@ -192,6 +192,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 			steps.append(thruster_step(s, qid, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(strip_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(thruster_step(s, "install_thruster", steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		if s.has("outcrop_e"):
+			steps.append(floor_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
@@ -311,7 +313,7 @@ static func strip_step(s: Dictionary, may_lead: bool) -> Dictionary:
 static func bake_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var title := "Bake drilled rock for propellant"
 	var b: Dictionary = s.get("bulk_degas", {})
-	var purpose := "Heats 0.25 kg batches of drilled outcrop rock in the sealed fixture; the gas fills the propellant tank."
+	var purpose := "Heats small batches of drilled outcrop rock in the sealed fixture; the gas fills the propellant tank."
 	var run: Dictionary = s.get("propellant_run", {})
 	if run.get("active", false):
 		var note := "Propellant run: tank %.3f of %.3f kg after %d batch%s. Fast-forward it in Recovery." % [float(run.get("tank_kg", 0.0)), float(run.get("target_kg", 0.0)), int(run.get("batches", 0)), "" if int(run.get("batches", 0)) == 1 else "es"]
@@ -347,6 +349,17 @@ static func hop_step(s: Dictionary, may_lead: bool = false) -> Dictionary:
 	if f.get("can_fly", false) and may_lead:
 		return step(title, "Power", NEXT, "Ready to hop up to %.2f m. Stow both arms, pick a distance and hop. %s" % [float(f.get("range_m",0.0)), note], {"module":"Power"})
 	return step(title, "Power", TODO, note)
+
+## Outcrop E on the basin floor: driven to, drilled from wherever the wreck
+## parks. Optional extra gas, so it never leads.
+static func floor_step(s: Dictionary) -> Dictionary:
+	var title := "Drive to outcrop E and drill it"
+	var e: Dictionary = s.get("outcrop_e", {})
+	var gas: Dictionary = s.get("outcrop_e_gas", {})
+	if float(e.get("extracted_kg", 0.0)) > 0.0:
+		var found := "It holds %.1f%% gas." % (100.0*float(gas.get("gas_fraction", 0.0))) if gas.get("measured", false) else "Bake a batch in Recovery to measure its gas; the fixture works down there too."
+		return step(title, "Recovery", DONE, "%.1f kg drilled from outcrop E. %s" % [float(e["extracted_kg"]), found])
+	return step(title, "Recovery", TODO, "Optional second rock for propellant. Take a fitted drill bit down the ramp (90° right at the crash point); the optical view points to outcrop E. Stop with it 2 to 4 m ahead and 1 to 2 m to the left, then drill from Recovery.")
 
 ## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
 ## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X

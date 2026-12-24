@@ -28,6 +28,12 @@ const DEST := {
 	"id":"crash-outcrop-d","native":[-0.55,-2.00,-3.80],"radius":0.30,"remaining_kg":40.0,
 	"angles":[90.0,90.0,20.0],"hop_x":-0.8,
 }
+## Outcrop E stands on the open basin floor, off the foot of the ramp. The wreck
+## drives to it; the port arm's pose is worked out natively for wherever it
+## parks (get_tool_work_pose). Its gas is unknown until its first bake.
+const FLOOR := {
+	"id":"crash-outcrop-e","native":[8.0,11.0,-3.80],"radius":0.35,"remaining_kg":40.0,
+}
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;
 ## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
@@ -149,6 +155,9 @@ static func seed_destination(sim: Object) -> bool:
 	if sim.get_outcrop(DEST["id"]).is_empty():
 		var d: Array=DEST["native"]
 		sim.add_opening_outcrop(DEST["id"],d[0],d[1],d[2],DEST["radius"],DEST["remaining_kg"])
+	if sim.get_outcrop(FLOOR["id"]).is_empty():
+		var e: Array=FLOOR["native"]
+		sim.add_opening_outcrop(FLOOR["id"],e[0],e[1],e[2],FLOOR["radius"],FLOOR["remaining_kg"])
 	if sim.get_body_center(RIDGE["id"]).size()!=3:
 		var r: Array=RIDGE["native"]
 		sim.add_opening_ridge(RIDGE["id"],r[0],r[1],r[2],RIDGE["radius"])
@@ -295,7 +304,7 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS+[DEST,RIDGE]:
+	for rock in ROCKS+[DEST,RIDGE,FLOOR]:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		var shape:=SphereMesh.new()

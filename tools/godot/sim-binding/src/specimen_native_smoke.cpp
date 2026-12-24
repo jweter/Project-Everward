@@ -1379,10 +1379,12 @@ int main() {
             }
             assert(roam.set_ground_drive(0,0));
             assert(std::abs(roam.position().z+2.75)<1e-9 && steepest>0.28 && steepest<0.30);
-            // The floor is a place: it saves, loads, and the arms stay stowed there.
+            // The floor is a place: it saves and loads.
             const auto floor=roam.save_json();
             assert(!floor.empty() && roam.load_json(floor) && roam.save_json()==floor);
-            assert(!roam.toggle_arm(0) && !roam.toggle_arm(1));
+            // The arms work on the level floor; the probe cannot drive until they are stowed.
+            assert(roam.toggle_arm(1) && roam.advance_ticks(4000000) && !roam.set_ground_drive(1,0));
+            assert(roam.toggle_arm(1) && roam.advance_ticks(4000000));
             // Roam: a turn, a straight, and the 400 J pulses work here too.
             assert(face(0.0));
             const auto r0=roam.position(); const auto rj=roam.stored_energy_j();
@@ -2116,6 +2118,63 @@ int main() {
         forged.probes[0].probe.material_inventory_kg.erase("crash-outcrop-a-cut-01");
         assert(!fourth.load_json(serialize_save_game(forged)));
         assert(fourth.save_json()==drilled);
+        {
+            // Outcrop E on the basin floor: the port arm finds its own pose wherever the wreck parks.
+            const std::string E="crash-outcrop-e";
+            const Vector3d rock{8.0,11.0,-3.80};
+            SimCore up; assert(up.load_json(drilled));
+            if (up.arm_info(0).tool_attached) assert(up.detach_tool(0));
+            assert(up.toggle_arm(0) && up.advance_ticks(10000000));
+            assert(up.add_opening_outcrop(E,rock.x,rock.y,rock.z,0.35,40.0));
+            assert(!up.tool_work_pose(0,E));   // out of reach from the spine
+            const auto parked=[&](double x,double y,double z,double yaw) {
+                auto g=deserialize_save_game(up.save_json());
+                g.probes[0].probe.position_m={x,y,z};
+                g.probes[0].probe.attitude_degrees={yaw,0,0};
+                g.probes[0].probe.stored_energy_j=100000;
+                SimCore s; assert(s.load_json(serialize_save_game(g)));
+                return s.save_json();
+            };
+            const auto ground_clear=[](const SimCore& s) {
+                for (const auto& p:s.arm_points(0)) if (p.z<-3.75) return false;
+                return true;
+            };
+            // Side by side, turned, near, far along the hull.
+            // {metres ahead of the hull's centre, metres to its left, heading}
+            const double beside[][3]={{3.0,1.6,0.0},{2.0,1.5,0.0},{4.2,1.4,12.0},{3.0,2.0,90.0},{2.6,1.3,180.0},{3.6,1.8,-60.0}};
+            int worked=0;
+            for (const auto& b:beside) {
+                const double h=b[2]*std::numbers::pi/180.0;
+                const double a[3]={rock.x-b[0]*std::cos(h)-b[1]*std::sin(h),rock.y-b[0]*std::sin(h)+b[1]*std::cos(h),b[2]};
+                SimCore s; assert(s.load_json(parked(a[0],a[1],-2.75,a[2])));
+                assert(s.toggle_arm(0) && s.advance_ticks(4000000) && s.attach_tool(0));
+                const auto pose=s.tool_work_pose(0,E);
+                if (!pose) {std::fprintf(stderr,"no pose at %.1f %.1f %.0f\n",a[0],a[1],a[2]); assert(false);}
+                const auto path=s.plan_arm_path(0,pose->shoulder_degrees,pose->elbow_degrees,pose->wrist_degrees);
+                assert(path);
+                for (const auto& w:*path) {
+                    assert(s.set_joint_targets(0,w.shoulder_degrees,w.elbow_degrees,w.wrist_degrees));
+                    for (int i=0;i<40;++i) assert(s.advance_ticks(100000) && ground_clear(s));
+                }
+                const auto gap=s.outcrop_tool_gap(E,0);
+                assert(gap && *gap>=0.0 && *gap<0.10 && s.drill_blocker(0,E).empty());
+                assert(s.start_drill_pass(0,E) && s.advance_ticks(SimCore::kDrillPassTicks+SimCore::kFixedStepTicks));
+                assert(std::abs(s.inventory_kg("bulk:"+E)-SimCore::kDrillPassKg)<1e-9);
+                const auto kept=s.save_json(); assert(!kept.empty() && s.load_json(kept) && s.save_json()==kept);
+                ++worked;
+            }
+            // Too far away, the wrong side, and on the slope of the ramp.
+            SimCore off; assert(off.load_json(parked(8.0,15.5,-2.75,0.0)) && !off.tool_work_pose(0,E));
+            assert(off.load_json(parked(5.0,9.4,-2.75,0.0)) && !off.tool_work_pose(0,E));
+            const double mid=-(2.75/9.4)*(6.0-0.80-0.5);
+            assert(off.load_json(parked(0.0,6.0,mid,90.0)) && !off.toggle_arm(0) && !off.tool_work_pose(0,E));
+            // The floor stops the arm: straight down is refused by the same guard the planner uses.
+            assert(off.load_json(parked(7.0,12.8,-2.75,0.0)) && off.toggle_arm(0) && off.advance_ticks(4000000));
+            assert(!off.plan_arm_path(0,90,0,0));
+            // Its gas makes it worth the trip.
+            assert(outgas_measured_fraction_v1(E)>1.5*outgas_measured_fraction_v1("crash-outcrop-a"));
+            std::printf("FLOOR_ARM_NATIVE_PASS parked=%d gas=%.3f\n",worked,outgas_measured_fraction_v1(E));
+        }
         {
             // Flight Recovery Mk I slice 5A: bake drilled outcrop rock for propellant.
             SimCore bake;
