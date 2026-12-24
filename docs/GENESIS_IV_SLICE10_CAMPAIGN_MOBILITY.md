@@ -14,11 +14,21 @@ Owner request: the probe needs to turn, not only move forward and back.
 - **Aimed turn:** `start_ground_turn_to(heading)` turns the short way and stops exactly on the heading.
 - **Heading:** 0° is the drive line (+X); positive is right (+Y). It is the native yaw, already part of the save. Drive pulses now follow the heading.
 - **Contact:** a turn stops before the hull swings into a registered body.
-- **Footing:** the wreck stands on a narrow rock spine, so its centre stays between 0.25 m left and 0.80 m right of the drive line. A pulse stops at that edge; the next one that way is refused before it is paid for.
+- **Footing:** the wreck stands on a narrow rock spine, so its centre stays between 0.25 m left and 0.80 m right of the drive line, except down the ramp (below). A pulse stops at that edge; the next one that way is refused before it is paid for.
 - **Square work:** the arm's authored routes need the probe on the drive line within 0.05°. The panel says so, and hops are refused until the probe is square and on the line.
-- **Controls:** Power has Turn left, Turn right and Square up. In the optical view W/S (or up/down) drive and A/D (or left/right) turn. The view shows the heading and says why an order was refused.
+- **Controls:** Power has Turn left, Turn right and Square up. In the optical view, hold W/S (or up/down) to drive and A/D (or left/right) to turn. The view shows the heading and says why an order was refused.
 - **José:** from any reachable heading or offset, José turns toward the stop, drives there and squares up.
 
 Evidence: `GROUND_TURN_NATIVE_PASS` in `specimen_native_smoke.cpp`, José checks in `jose_ground_checks.gd`, and `verify_turning` in `test_integrated_progression.gd`.
 
-Not included: driving out across the open basin. That needs terrain contact the simulation does not have yet.
+## The ramp and the basin floor (December 24, 2026)
+
+Owner decision: the whole wreck drives down to the floor.
+
+- **Ground:** `ground_level(x, y)` in `everward_sim_core.hpp` gives the wreck's height wherever it has footing: the spine crest at z 0, one ramp down the right flank (centre within 1.2 m of X=0, from Y=0.80 to 11.2 m, at most 29% grade), and a level floor at z -2.75 between X=-10 and 16 m, out to Y=18 m. Every drive step follows it. A step onto anything else is refused with a reason. `crash_ground.gd` draws the same ground.
+- **Hold to drive:** `set_ground_drive(throttle, steer)` runs for half a second unless repeated, so letting go, opening the computer or a stalled screen stops the probe. The limit is 0.15 m/s on the crest and 0.5 m/s beyond it, with weight and rolling drag on the ramp. Driving and steering use energy as the probe moves (drive force times distance at 50% efficiency) and stop at the last 400 J. The Power buttons keep their prepaid 400 J pulses.
+- **Hull:** turns and any drive off the line sweep the 2.2 m fragment that is left. Driving square along the line still sweeps the original hull envelope, so its authored contacts are unchanged.
+- **On screen:** the hull and first eye lean with the ramp. Off the spine, the view shows the distance and direction to the ramp.
+- **Limits:** the arms stay stowed below the crest, and José cannot take over there. Arm work at floor height is the next slice. The arm side of the spine is not reachable.
+
+Evidence: `RAMP_NATIVE_PASS` in `specimen_native_smoke.cpp` and `verify_ramp` in `test_integrated_progression.gd`.

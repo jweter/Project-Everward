@@ -78,6 +78,7 @@ public:
     Dictionary poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain);
     bool start_ground_trial(int direction);
     bool start_ground_trial_to(double target_x);
+    bool set_ground_drive(int throttle, int steer);
     bool start_ground_turn(int direction);
     bool start_ground_turn_to(double heading_degrees);
     bool stop_ground_trial();

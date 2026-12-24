@@ -151,6 +151,7 @@ static func verify_ground() -> Array[Dictionary]:
 	var sight := verts.size() > 0
 	# Pass 3: the arch, terrain and hull cradle must keep the same lines open.
 	var added: Array = [medium[0].arch, hg.terrain]
+	added.append(hg.ramp)
 	added.append_array(hg.find_children("HullCradle*", "MeshInstance3D", true, false))
 	var open_view := added.size() > 2
 	var work: Array[Vector3] = targets.slice(0, targets.size() - hg.rock_bodies.size())

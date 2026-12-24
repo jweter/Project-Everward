@@ -148,8 +148,11 @@ func set_work_view(enabled: bool) -> bool:
 ## The hull's native heading as a scene rotation. Native yaw turns +X (scene -Z)
 ## toward +Y (scene +X), which is a negative turn about the scene's up axis.
 func hull_turn() -> Basis:
-	var heading: float=float(survival_energy().get("heading_degrees",0.0))
-	return Basis(Vector3.UP,-deg_to_rad(heading))
+	var power:=survival_energy()
+	var turn:=Basis(Vector3.UP,-deg_to_rad(float(power.get("heading_degrees",0.0))))
+	# On the ramp the hull leans with the ground (native rise per metre toward +Y, scene +x).
+	var slope: float=float(power.get("ground_slope",0.0))
+	return turn if slope==0.0 else Basis(Quaternion(Vector3.UP,Vector3(-slope,1.0,0.0).normalized()))*turn
 
 # The eye is bolted to the hull: it moves and turns with the native probe.
 func sync_hull() -> void:
@@ -162,22 +165,90 @@ func sync_hull() -> void:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else 0.55)))
 
-## W/S drive and A/D turn from the optical feed: the same prepaid native pulses
-## as the Power buttons. True when the key belongs to the drive.
+const DRIVE_KEYS := {KEY_W:"forward",KEY_UP:"forward",KEY_S:"back",KEY_DOWN:"back",KEY_A:"left",KEY_LEFT:"left",KEY_D:"right",KEY_RIGHT:"right"}
+## Drive keys held now, and those let go since the last step (a tap still moves one step).
+var held_drive: Dictionary = {}
+var released_drive: Array = []
+## Set when the ground stopped a held drive: the same keys do not push again.
+var drive_spent := false
+
+## Hold W/S to drive and A/D to turn from the optical feed. True when the key belongs to the drive.
 func drive_key(keycode: Key) -> bool:
-	if not keycode in [KEY_W,KEY_UP,KEY_S,KEY_DOWN,KEY_A,KEY_LEFT,KEY_D,KEY_RIGHT]:
+	if not keycode in DRIVE_KEYS:
 		return false
 	if float(survival_energy().get("drive_force_n",0.0))<=0.0:
 		drive_notice="No way to move yet: install the ground drive (Engineering → Propulsion and ground mobility)."
 		last_command=drive_notice
 		_refresh()
-	elif keycode in [KEY_W,KEY_UP]:
-		terminal.drive_pulse(1)
-	elif keycode in [KEY_S,KEY_DOWN]:
-		terminal.drive_pulse(-1)
-	else:
-		terminal.turn_pulse(1 if keycode in [KEY_D,KEY_RIGHT] else -1)
+	elif terminal.take_wheel():
+		held_drive[keycode]=true
+		released_drive.erase(keycode)
+		drive_spent=false
+		var order:=held_order()
+		terminal.report_pulse(sim.set_ground_drive(order.x,order.y),order_text(order))
 	return true
+
+## Throttle and steer from the held keys; opposite keys cancel out.
+func held_order() -> Vector2i:
+	var on:=held_drive.keys().map(func(k): return DRIVE_KEYS[k])
+	return Vector2i(int("forward" in on)-int("back" in on),int("right" in on)-int("left" in on))
+
+static func order_text(order: Vector2i) -> String:
+	var words: Array[String]=[]
+	if order.x!=0:
+		words.append("Driving %s"%("forward" if order.x>0 else "back"))
+	if order.y!=0:
+		words.append("turning %s"%("right" if order.y>0 else "left"))
+	var text:=", ".join(words)
+	return text.left(1).to_upper()+text.substr(1)+"." if not text.is_empty() else "Stopped."
+
+func release_drive() -> void:
+	held_drive.clear()
+	released_drive.clear()
+	drive_spent=false
+	if sim!=null and sim.has_method("set_ground_drive"):
+		sim.set_ground_drive(0,0)
+
+## Repeats the held order to the native drive, which stops by itself if this stops.
+func hold_drive() -> void:
+	if held_drive.is_empty():
+		return
+	if terminal.menu.visible or not eye_online:
+		release_drive()
+	elif not drive_spent and not sim.set_ground_drive(held_order().x,held_order().y):
+		drive_spent=true
+
+func settle_drive() -> void:
+	if held_drive.is_empty():
+		return
+	if held_order()!=Vector2i.ZERO and not survival_energy().get("ground_drive_held",false):
+		drive_spent=true
+	if released_drive.is_empty():
+		return
+	for k in released_drive:
+		held_drive.erase(k)
+	released_drive.clear()
+	var order:=held_order()
+	if order==Vector2i.ZERO:
+		# Keep the native reason on screen if the ground ended the drive.
+		if not drive_spent:
+			drive_notice="Stopped."
+		sim.set_ground_drive(0,0)
+	elif not drive_spent:
+		drive_notice=order_text(order)
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not held_drive.is_empty():
+		release_drive()
+
+## Off the spine, the way back: distance and direction to the foot of the ramp.
+func ramp_hint() -> String:
+	var p: PackedFloat64Array=sim.get_position()
+	var to_foot:=Vector2(-p[0],CrashGround.RAMP_FOOT+0.6-p[1])
+	if p[1]<CrashGround.RAMP_FOOT and absf(p[0])<=CrashGround.RAMP_HALF:
+		return "ON THE RAMP"
+	var bearing:=wrapf(rad_to_deg(atan2(to_foot.y,to_foot.x))-float(survival_energy().get("heading_degrees",0.0)),-180.0,180.0)
+	return "RAMP %.0f m, %s" % [to_foot.length(),"AHEAD" if absf(bearing)<10.0 else "%.0f° %s"%[absf(bearing),"RIGHT" if bearing>0.0 else "LEFT"]]
 
 func _mount_terminal() -> void:
 	terminal = EngineeringTerminal.new()
@@ -423,9 +494,11 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
+		hold_drive()
 		if not sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0))):
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
+		settle_drive()
 	_refresh()
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
@@ -877,6 +950,9 @@ func hibernate() -> bool:
 	return ok
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.pressed and event.keycode in held_drive:
+		released_drive.append(event.keycode)
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
@@ -968,6 +1044,8 @@ func _refresh() -> void:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 		if float(power.get("drive_force_n",0.0))>0.0:
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
+			if power.get("off_spine",false):
+				phase += " // "+ramp_hint()
 	var action_feedback:=last_command
 	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
 		var recovery=terminal.recovery

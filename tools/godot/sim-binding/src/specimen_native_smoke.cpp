@@ -1306,24 +1306,115 @@ int main() {
             int pulses=0;
             while (turn.start_ground_turn_to(90.0)) {assert(turn.advance_ticks(7000000)); assert(++pulses<20);}
             assert(std::abs(turn.heading_degrees()-90.0)<0.05);
-            // Driving off the side of the spine stops at its edge, and the next pulse is refused unpaid.
-            for (int i=0;i<20 && turn.start_ground_trial(1);++i) assert(turn.advance_ticks(5000000));
-            assert(turn.position().y>0.7 && turn.position().y<=0.80 && turn.last_ground_result().find("edge")!=std::string::npos);
+            // Driving off the arm side of the spine stops at its edge, and the next pulse is refused unpaid.
+            for (int i=0;i<20 && turn.start_ground_trial(-1);++i) assert(turn.advance_ticks(5000000));
+            assert(turn.position().y<-0.2 && turn.position().y>=-0.25 && turn.last_ground_result().find("edge")!=std::string::npos);
             const auto unpaid=turn.stored_energy_j();
-            assert(!turn.start_ground_trial(1) && turn.stored_energy_j()==unpaid);
+            assert(!turn.start_ground_trial(-1) && turn.stored_energy_j()==unpaid);
             // José's aimed pulses bring it back to the drive line, then square.
             for (int i=0;i<20 && turn.start_ground_trial_to(turn.position().x);++i) assert(turn.advance_ticks(5000000));
             assert(std::abs(turn.position().y)<=0.0050001);
             while (turn.start_ground_turn_to(0.0)) {assert(turn.advance_ticks(7000000)); assert(++pulses<40);}
             assert(turn.squared_up());
             std::printf("GROUND_TURN_NATIVE_PASS pulse_deg=%.3f pulses=%d\n",pulse,pulses);
-            // The hull cannot swing through a registered body.
+            // The hull cannot swing through a registered body. Turning uses what is left of the
+            // wreck (a 2.2 m fragment), not the canonical 15.8 m hull.
             SimCore wall; assert(wall.load_json(drive_installed));
-            assert(wall.add_specimen("turn-wall",o.x+6.55,o.y+1.95,o.z,0.40,"wall-lot",0.1));
+            assert(wall.add_specimen("turn-far",o.x+6.55,o.y+1.95,o.z,0.40,"far-lot",0.1));
+            assert(wall.add_specimen("turn-wall",o.x+0.09+0.77*1.415,o.y-0.20+0.638*1.415,o.z+0.2,0.40,"wall-lot",0.1));
             const auto stopped_j=wall.stored_energy_j();
             assert(wall.start_ground_turn(1) && wall.advance_ticks(7000000) && !wall.ground_turn_active());
-            assert(wall.heading_degrees()<2.5 && wall.last_ground_result().find("turn-wall")!=std::string::npos);
+            assert(wall.heading_degrees()<5.0 && wall.last_ground_result().find("turn-wall")!=std::string::npos);
             assert(wall.stored_energy_j()<stopped_j && !wall.start_ground_turn(1) && wall.start_ground_turn(-1));
+        }
+        // The ramp: hold to drive down the talus to the basin floor, roam, and climb back.
+        {
+            SimCore roam; assert(roam.load_json(drive_installed));
+            const double dt=0.1;
+            // Drives with the controls held until done() or the time runs out.
+            const auto hold=[&](int throttle,int steer,double seconds,auto done) {
+                for (double t=0; t<seconds && !done(); t+=dt) {
+                    if (!roam.set_ground_drive(throttle,steer)) return false;
+                    assert(roam.advance_ticks(100000));
+                }
+                const bool ok=done();
+                roam.set_ground_drive(0,0);
+                return ok;
+            };
+            const auto face=[&](double h) {
+                for (int i=0;i<4000;++i) {
+                    const double off=std::remainder(h-roam.heading_degrees(),360.0);
+                    if (std::abs(off)<1.0) {roam.set_ground_drive(0,0); return true;}
+                    if (!roam.set_ground_drive(0,off>0?1:-1) || !roam.advance_ticks(33334)) return false;
+                }
+                return false;
+            };
+            assert(!roam.set_ground_drive(2,0) && !roam.set_ground_drive(0,-2));
+            // Hold and let go: it moves, uses energy with distance, and stops at once.
+            const auto e0=roam.stored_energy_j();
+            assert(hold(1,0,1.0,[&]{return false;})==false && !roam.ground_trial_active() && roam.velocity().x==0);
+            const double crept=roam.position().x;
+            assert(crept>0.01 && roam.stored_energy_j()<e0 && e0-roam.stored_energy_j()<400 && roam.position().z==0);
+            // Dead-man: with no further commands it stops by itself, and saving works again.
+            assert(roam.set_ground_drive(1,0) && roam.save_json().empty() && !roam.toggle_arm(0));
+            assert(roam.advance_ticks(2000000) && !roam.ground_trial_active() && !roam.save_json().empty());
+            // Off the ramp's width there is still no footing at the spine's edge.
+            SimCore edge; assert(edge.load_json(drive_installed));
+            for (int i=0;i<200;++i) if (edge.set_ground_drive(1,0)) assert(edge.advance_ticks(100000));
+            assert(edge.position().x>1.3 && edge.set_ground_drive(0,0));
+            while (edge.start_ground_turn_to(90.0)) assert(edge.advance_ticks(7000000));
+            for (int i=0;i<200;++i) if (edge.set_ground_drive(1,0)) assert(edge.advance_ticks(100000));
+            edge.set_ground_drive(0,0);
+            assert(edge.position().y<=0.80 && edge.position().z==0 && edge.last_ground_result().find("ramp")!=std::string::npos);
+            // Down the ramp: the height follows the ground at every step.
+            assert(face(90.0) && std::abs(roam.position().x)<1.0);
+            double last=roam.position().z,steepest=0;
+            while (roam.position().y<11.5) {
+                const double y=roam.position().y;
+                assert(roam.set_ground_drive(1,0) && roam.advance_ticks(100000));
+                const auto p=roam.position();
+                assert(p.z<=last+1e-12 && p.y>y);
+                steepest=std::max(steepest,(last-p.z)/(p.y-y));
+                last=p.z;
+            }
+            assert(roam.set_ground_drive(0,0));
+            assert(std::abs(roam.position().z+2.75)<1e-9 && steepest>0.28 && steepest<0.30);
+            // The floor is a place: it saves, loads, and the arms stay stowed there.
+            const auto floor=roam.save_json();
+            assert(!floor.empty() && roam.load_json(floor) && roam.save_json()==floor);
+            assert(!roam.toggle_arm(0) && !roam.toggle_arm(1));
+            // Roam: a turn, a straight, and the 400 J pulses work here too.
+            assert(face(0.0));
+            const auto r0=roam.position(); const auto rj=roam.stored_energy_j();
+            assert(hold(1,0,60,[&]{return roam.position().x>r0.x+5.0;}));
+            assert(rj-roam.stored_energy_j()>1000 && rj-roam.stored_energy_j()<4000 && std::abs(roam.position().z+2.75)<1e-9);
+            assert(roam.start_ground_trial(-1) && roam.advance_ticks(5000000) && !roam.ground_trial_active());
+            // Steering while driving bends the path.
+            const double h0=roam.heading_degrees();
+            assert(hold(1,1,4,[&]{return false;})==false && roam.heading_degrees()>h0+10);
+            // A rock on the floor stops it; the talus beside the ramp is refused.
+            assert(face(0.0));
+            assert(roam.add_specimen("floor-rock",roam.position().x+3.0,roam.position().y,-2.8,0.5,"rock-lot",0.1));
+            for (int i=0;i<150;++i) {roam.set_ground_drive(1,0); assert(roam.advance_ticks(100000));}
+            assert(roam.last_ground_result().find("floor-rock")!=std::string::npos);
+            assert(roam.last_contact().normal_speed<0.6);
+            assert(face(-90.0));
+            for (int i=0;i<400;++i) {roam.set_ground_drive(1,0); assert(roam.advance_ticks(100000));}
+            assert(roam.position().y>=6.4 && roam.position().y<6.6 && std::abs(roam.position().z+2.75)<1e-9);
+            // A recharge at the edge of the talus, then: back out, line up on the foot of the ramp, climb, return to the drive line and square up.
+            roam.set_ground_drive(0,0);
+            auto charged=deserialize_save_game(roam.save_json());
+            charged.probes[0].probe.stored_energy_j=100000;
+            assert(roam.load_json(serialize_save_game(charged)));
+            assert(hold(-1,0,60,[&]{return roam.position().y>12.0;}) && face(180.0));
+            assert(hold(1,0,120,[&]{return roam.position().x<0.1;}) && face(-90.0));
+            assert(hold(1,0,240,[&]{return roam.position().y<0.02;}));
+            assert(std::abs(roam.position().z)<1e-9);
+            for (int i=0;i<20 && roam.start_ground_trial_to(roam.position().x);++i) assert(roam.advance_ticks(5000000));
+            while (roam.start_ground_turn_to(0.0)) assert(roam.advance_ticks(7000000));
+            assert(roam.squared_up() && std::abs(roam.position().y)<=0.0050001);
+            assert(roam.toggle_arm(1));
+            std::printf("RAMP_NATIVE_PASS steepest=%.3f\n",steepest);
         }
         // Slice 5E: the aft rubble ridge stops the ground drive short of outcrop D.
         {

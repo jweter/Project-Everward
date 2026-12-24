@@ -524,6 +524,22 @@ func press(code: Key) -> void:
 	event.keycode=code
 	event.pressed=true
 	eye._unhandled_key_input(event)
+func release(code: Key) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=false
+	eye._unhandled_key_input(event)
+# Holds a drive key until done() or the time runs out, then lets go.
+func hold(code: Key, seconds: float, done: Callable=func(): return false) -> bool:
+	press(code)
+	for i in range(int(seconds/0.1)):
+		if done.call():
+			break
+		eye.step(0.1)
+	var reached: bool=done.call()
+	release(code)
+	eye.step(0.1)
+	return reached
 func scene_forward(node: Node3D) -> Vector2:
 	var f: Vector3=-node.global_basis.z
 	return Vector2(f.x,f.z).normalized()
@@ -573,19 +589,21 @@ func verify_turning() -> bool:
 	t.menu.hide()
 	press(KEY_D)
 	check(eye.status.text.contains("Turning right."),"the optical view answers the key: "+eye.status.text)
-	pulse_done()
+	hold(KEY_D,3.0)
+	check(not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.status.text.contains("Stopped."),"letting go stops the turn: "+eye.status.text)
 	var steeper: float=eye.sim.get_attitude()[0]
 	check(steeper>heading+5.0,"D turns right")
-	press(KEY_W)
-	pulse_done()
+	hold(KEY_W,3.0)
 	var moved: PackedFloat64Array=eye.sim.get_position()
 	check(moved[1]-origin[1]>0.03 and moved[0]>origin[0] and moved[2]==origin[2],"W drives along the heading, not the old line")
-	press(KEY_A)
-	pulse_done()
+	hold(KEY_A,3.0)
 	check(eye.sim.get_attitude()[0]<steeper-5.0,"A turns left")
 	press(KEY_S)
-	check(eye.sim.get_awakening_energy()["ground_trial_active"],"S backs up")
-	pulse_done()
+	check(eye.sim.get_awakening_energy()["ground_drive_held"],"S backs up")
+	# Opening the computer lets go of the controls.
+	t.menu.show()
+	eye.step(0.1)
+	check(eye.held_drive.is_empty() and not eye.sim.get_awakening_energy()["ground_trial_active"],"opening the computer stops a held drive")
 	# José finds the way back from off the line and leaves the arm usable.
 	t.show_module("Recovery")
 	r.refresh()
@@ -600,7 +618,56 @@ func verify_turning() -> bool:
 	check(eye.sim.toggle_arm(0),"port arm redeploys after the turn home")
 	for i in range(40):
 		eye.step(0.25)
+	if not verify_ramp():
+		return false
+	back=eye.sim.get_position()
 	return check(not r.jose_engaged and r.at_source_station(10) and r.squared_up() and absf(back[0]-0.178)<=Jose.ARRIVAL_M,"José returns a turned probe to the station, square: x=%.4f y=%.4f heading=%.4f %s"%[back[0],back[1],eye.sim.get_attitude()[0],r.jose_message])
+# Down the ramp to the basin floor by the held keys, a drive there, and home again.
+func verify_ramp() -> bool:
+	if not recharge():
+		return false
+	t.show_module("Power")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	t.menu.hide()
+	var turned:=hold(KEY_D,30.0,func(): return eye.sim.get_attitude()[0]>=89.0)
+	if not check(turned and absf(eye.sim.get_attitude()[0]-90.0)<3.0,"hold D to face the ramp: %.2f"%eye.sim.get_attitude()[0]):
+		return false
+	hold(KEY_W,60.0,func(): return eye.sim.get_position()[1]>=6.0)
+	var mid: PackedFloat64Array=eye.sim.get_position()
+	var ground: Node3D=eye.crash_ground
+	check(mid[2]<-0.8 and mid[2]>-2.0 and eye.status.text.contains("ON THE RAMP"),"part way down the ramp at %s: %s"%[mid,eye.status.text])
+	check(absf(mid[2]-1.0-(ground.SPINE_TOP-ground.ramp_drop(mid[1])))<0.001,"the drawn ramp and the native ground agree")
+	var lean: float=rad_to_deg(eye.hull_turn().y.angle_to(Vector3.UP))
+	check(lean>15.0 and lean<18.0 and eye.hull_turn().y.x>0.0,"hull leans down the slope: %.2f"%lean)
+	if not check(hold(KEY_W,60.0,func(): return eye.sim.get_position()[1]>=12.5),"drives off the foot of the ramp"):
+		return false
+	var floor_at: PackedFloat64Array=eye.sim.get_position()
+	check(absf(floor_at[2]+2.75)<0.000001 and eye.hull_turn().y.is_equal_approx(Vector3.UP),"level on the basin floor: %s"%floor_at)
+	check(eye.status.text.contains("RAMP 1 m"),"the feed points back to the ramp: "+eye.status.text)
+	var saved: String=eye.sim.save_json()
+	check(not saved.is_empty() and eye.sim.load_json(saved) and eye.sim.get_position()==floor_at,"the basin floor is saved")
+	check(not eye.sim.toggle_arm(0) and r.outcrop_blocker()==r.OFF_SPINE and not r.at_source_station(10),"arm work waits for the top of the ramp")
+	t.show_module("Recovery")
+	r.refresh()
+	check(r.jose_button.disabled and r.jose_status.text.contains("ramp"),"José says he cannot take over down here: "+r.jose_status.text)
+	hold(KEY_A,20.0,func(): return eye.sim.get_attitude()[0]<=1.0)
+	check(hold(KEY_W,30.0,func(): return eye.sim.get_position()[0]>=floor_at[0]+3.0),"drives across the floor")
+	check(hold(KEY_S,40.0,func(): return eye.sim.get_position()[0]<=floor_at[0]),"backs up to where it turned")
+	hold(KEY_D,30.0,func(): return eye.sim.get_attitude()[0]>=89.0)
+	if not check(hold(KEY_S,120.0,func(): return eye.sim.get_position()[1]<=0.1),"backs up the ramp to the spine: %s %s"%[eye.sim.get_position(),eye.status.text]):
+		return false
+	check(absf(eye.sim.get_position()[2])<0.000001,"back at the height of the arm's work points")
+	t.show_module("Recovery")
+	r.refresh()
+	r.jose_picker.item_selected.emit(1)
+	r.jose_button.pressed.emit()
+	jose_drive(1600)
+	check(eye.sim.toggle_arm(0),"port arm redeploys after the climb")
+	for i in range(40):
+		eye.step(0.25)
+	return check(r.squared_up() and r.at_source_station(10),"home from the basin: %s %.3f %s"%[eye.sim.get_position(),eye.sim.get_attitude()[0],r.jose_message])
 func verify_native_obstacle_contact(site: Node3D) -> void:
 	# Isolated legacy diagnostic: not an opening-flight unlock.
 	var diagnostic: Object=ClassDB.instantiate("EverwardSim")

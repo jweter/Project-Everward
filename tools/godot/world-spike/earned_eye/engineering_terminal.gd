@@ -1989,7 +1989,7 @@ func module_text(module: String, s: Dictionary) -> String:
 					lines.append("Heading: %s" % heading_text(float(p.get("heading_degrees",0.0))))
 					if not String(p.get("ground_result","")).is_empty():
 						lines.append(String(p["ground_result"]))
-				lines.append("Local ground traction only. 400 J per pulse: drive up to 4 s, or turn on the spot up to 15°. In the optical view: W/S drive, A/D turn.")
+				lines.append("Local ground traction only. Buttons: 400 J per pulse, drive up to 4 s or turn on the spot up to 15°. In the optical view, hold W/S to drive and A/D to turn; energy is used as you move. The ramp to the basin floor starts at the crash point: face 90° right and drive.")
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [
