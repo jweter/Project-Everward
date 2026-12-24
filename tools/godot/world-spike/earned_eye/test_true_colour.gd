@@ -58,6 +58,26 @@ func run() -> void:
 			var most := "red" if c.r > c.g and c.r > c.b else "green" if c.g > c.b else "blue"
 			check(most == drawn, "%s leans %s" % [site["id"], drawn])
 	check(tinted == 5, "five crags carry coloured glass: %d" % tinted)
+	# This fixture contains real, persisted readings for F, H and J. The native
+	# smoke test proves H's gas interval falls below the propellant threshold
+	# and F's above it, so these two observations must not be marked ambiguous.
+	var panel = eye.terminal.recovery
+	eye.terminal.show_module("Recovery")
+	eye.terminal.menu.show()
+	panel.refresh()
+	var h_index: int = panel.navigation.ids.find("crash-crag-h")
+	check(h_index > 0, "the earlier surveyed and optically measured crag is selectable")
+	if h_index > 0:
+		var before: String = eye.sim.save_json()
+		panel.navigation.picker.select(h_index)
+		panel.navigation.picker.item_selected.emit(h_index)
+		var native: Dictionary = eye.sim.get_rock_light("crash-crag-h").get("reading", {})
+		check(not native.is_empty(), "the three-filter checkpoint retains the earlier real H measurement")
+		if not native.is_empty():
+			var gas := "Estimated frozen gas: %.1f%% ± %.1f percentage points." % [100.0 * float(native["gas"]), 100.0 * float(native["gas_error"])]
+			check(panel.navigation_report.text.contains(gas) and panel.navigation_report.text.contains("Crag F: other site's estimated gas interval is higher"), "observed H report uses the exact native measurement and compares the disjoint F interval")
+		check(panel.light_target().get("id", "") == "crash-crag-h" and not before.is_empty() and eye.sim.save_json() == before, "selecting a measured site sets the optical target without mutating native state")
+		eye.terminal.menu.hide()
 	var s: Dictionary = eye.terminal.snapshot()
 	var steps := Plan.filter_steps(s, true)
 	check(steps.size() == 1 and steps[0]["state"] == Plan.DONE and String(steps[0]["title"]).contains("3 of 3"), "Engineering says the wheel is full")
