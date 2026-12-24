@@ -10,6 +10,9 @@ const CODE := """
 shader_type sky;
 uniform vec3 haze = vec3(0.095,0.112,0.14);
 uniform float daylight = 1.0;
+// Light the dust still scatters round sunset, and where the sun went.
+uniform vec3 afterglow = vec3(0.0);
+uniform vec3 sun = vec3(0.0,1.0,0.0);
 float hash(vec3 p) { return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
 float noise(vec3 p) {
 	vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f);
@@ -44,10 +47,15 @@ void sky() {
 		c+=vec3(1.0,0.60,0.33)*daylight*(0.16*pow(s,5.0)*(1.0-0.55*up)+0.30*pow(s,48.0));
 		c+=vec3(1.0,0.88,0.70)*daylight*5.0*smoothstep(0.99955,0.99978,s);
 	}
+	// The band above a sun that has just set, warm at its foot and cool on top.
+	float toward=0.5+0.5*dot(normalize(vec3(EYEDIR.x,0.001,EYEDIR.z)),normalize(vec3(sun.x,0.001,sun.z)));
+	c+=afterglow*exp(-up*mix(9.0,3.6,toward))*(0.30+0.70*toward*toward);
+	c+=dot(afterglow,vec3(0.33))*vec3(0.30,0.36,0.52)*exp(-up*1.3);
 	// Thin high dust, stretched along the horizon.
 	float veil=noise(EYEDIR*vec3(3.0,16.0,3.0)+2.0)*0.6+noise(EYEDIR*vec3(7.0,38.0,7.0))*0.4;
 	c+=haze*0.34*smoothstep(0.48,0.86,veil)*smoothstep(0.03,0.16,up)*(1.0-smoothstep(0.35,0.8,up));
-	float night=1.0-smoothstep(0.05,0.55,daylight);
+	float night=1.0-smoothstep(0.02,0.32,daylight);
+	night*=1.0-0.6*smoothstep(0.0,0.03,afterglow.r)*exp(-up*2.5);
 	if (night>0.0) {
 		// Many faint, few bright, thicker along one dusty band. Low ones drown in haze.
 		vec3 pole=normalize(vec3(0.42,0.55,-0.72));
@@ -56,6 +64,8 @@ void sky() {
 		float band=exp(-off*off*22.0)*smoothstep(0.28,0.72,cloud);
 		float clear=night*smoothstep(0.03,0.34,up);
 		vec3 field=stars(EYEDIR,30.0,0.00105,0.55,16.0)+stars(EYEDIR.yzx,105.0,0.00075,0.10+0.55*band,7.0)*0.10;
+		// Air that glows faintly all night, so the range still has an outline.
+		c+=night*vec3(0.0085,0.0105,0.0160)*exp(-up*2.4);
 		c+=clear*(field+vec3(0.72,0.78,1.0)*band*0.0022);
 	}
 	COLOR=c;
@@ -84,10 +94,13 @@ func mount(env: Environment) -> void:
 	env.volumetric_fog_sky_affect = 0.6
 
 ## Called on every sync; the sky is only redrawn when light really changed.
-func sync(haze: Color, light_fraction: float) -> void:
-	if material == null or absf(light_fraction - shown) < 0.004:
+func sync(haze: Color, light_fraction: float, sun: Vector3 = Vector3.UP, afterglow: Color = Color.BLACK) -> void:
+	var now := light_fraction + afterglow.r*20.0
+	if material == null or absf(now - shown) < 0.004:
 		return
-	shown = light_fraction
+	shown = now
+	material.set_shader_parameter("sun", sun)
+	material.set_shader_parameter("afterglow", Vector3(afterglow.r, afterglow.g, afterglow.b))
 	var linear := haze.srgb_to_linear()
 	material.set_shader_parameter("haze", Vector3(linear.r, linear.g, linear.b))
 	material.set_shader_parameter("daylight", light_fraction)

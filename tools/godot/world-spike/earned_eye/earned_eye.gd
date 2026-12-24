@@ -1194,16 +1194,18 @@ func _refresh() -> void:
 			ground_bounce.rotation.y = world_sun.rotation.y+PI
 		if night_sky_light != null:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
+		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
 		if image != null and image.material is ShaderMaterial:
-			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction) if integrated_awakening and not research_demo else 1.0)
-			image.material.set_shader_parameter("night", 1.0-smoothstep(0.0,0.12,light_fraction) if integrated_awakening and not research_demo else 0.0)
+			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction, sun_at.y) if integrated_awakening and not research_demo else 1.0)
+			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
-			VisualQuality.apply_light(world_environment, light_fraction)
+			var glow := VisualQuality.afterglow(sun_at.y) if integrated_awakening and not research_demo else Color.BLACK
+			VisualQuality.apply_light(world_environment, light_fraction, glow)
 			if integrated_awakening and not research_demo:
 				# Presentation only: no world is identified and no sensor data added.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(VisualQuality.HAZE,light_fraction)
-				opening_sky.sync(world_environment.background_color,light_fraction)
+				opening_sky.sync(world_environment.background_color,light_fraction,sun_at,glow)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)

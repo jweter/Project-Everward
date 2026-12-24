@@ -13,6 +13,6 @@ Waiting is part of living on sunlight: a furnace load takes most of an hour and 
 
 The sun crosses the sky once per native light cycle. It is highest at tick 0, where the opening was composed, and meets the horizon exactly when the native irradiance reaches zero. Direction and colour are presentation only; brightness, solar power and furnace heat still come from the native light.
 
-The eye lengthens its exposure as the light goes, and after dark the picture turns grainy. Starlight gives the night just enough shape to drive by.
+The eye lengthens its exposure as the light goes, and after dark the picture turns grainy. Starlight gives the night just enough shape to drive by. High dust holds an afterglow for a while after the sun has set, and the night sky keeps a faint glow, so the range never loses its outline.
 
 Evidence: `test_time_lapse.gd`. How it feels at 60 times on a real display has not been checked by a person.

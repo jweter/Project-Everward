@@ -19,7 +19,7 @@ const HAZE := Color(0.56, 0.535, 0.505)  # matches the lit background, so distan
 
 ## Low warm sunlight against cool sky fill: long shadows and readable relief.
 const SUN_COLOR := Color(1.0, 0.87, 0.73)
-const SUN_LOW := Color(1.0, 0.60, 0.34)
+const SUN_LOW := Color(1.0, 0.65, 0.42)
 const SUN_ENERGY := 3.1
 const AMBIENT_COLOR := Color(0.60, 0.68, 0.80)
 
@@ -80,10 +80,22 @@ static func sun_rotation(seconds: float) -> Vector3:
 static func sun_colour(light_fraction: float) -> Color:
 	return SUN_LOW.lerp(SUN_COLOR, smoothstep(0.0, 0.55, light_fraction))
 
+## Light the high dust still catches round sunset and sunrise, in linear units:
+## strongest as the sun touches the horizon, gone well after it has set.
+const AFTERGLOW := Color(0.064, 0.031, 0.019)
+static func afterglow(sun_height: float) -> Color:
+	var k := smoothstep(-0.20, -0.005, sun_height)*(1.0 - smoothstep(0.01, 0.26, sun_height))
+	return Color(AFTERGLOW.r*k, AFTERGLOW.g*k, AFTERGLOW.b*k)
+
 ## How much longer the eye holds an exposure than at noon. Light falls off twice as the
 ## sun sinks: less of it, and at a flatter angle.
-static func exposure(light_fraction: float) -> float:
-	return pow(scene_light(1.0)/scene_light(light_fraction), 0.36)*(1.0+0.8*(1.0-smoothstep(0.0, 0.10, light_fraction)))
+## The last step up waits for real night, so the ground never brightens at sunset.
+static func exposure(light_fraction: float, sun_height: float = 1.0) -> float:
+	return pow(scene_light(1.0)/scene_light(light_fraction), 0.36)*(1.0+0.65*nightfall(sun_height))
+
+## 0 while the sun is up, 1 once the afterglow has gone.
+static func nightfall(sun_height: float) -> float:
+	return smoothstep(0.0, 0.18, -sun_height)
 
 static func scene_light(f: float) -> float:
 	return 0.35*ambient(f)+1.4*f*sin(PI*0.5*f)+0.6*starlight(f)
@@ -168,8 +180,11 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	return p
 
 ## Called with the native illumination fraction on every sync.
-static func apply_light(env: Environment, light_fraction: float) -> void:
+static func apply_light(env: Environment, light_fraction: float, glow: Color = Color.BLACK) -> void:
 	var f := clampf(light_fraction, 0.0, 1.0)
-	env.fog_light_color = Color(0.012, 0.015, 0.018).lerp(HAZE, f)
-	env.fog_light_energy = f
+	# Far rock keeps the colour of the air in front of it while the sky still glows.
+	var air := Color(0.012, 0.015, 0.018).lerp(HAZE, f).srgb_to_linear()*f + Color(0.33, 0.27, 0.31)*(glow.r + glow.g + glow.b)*0.55
+	air.a = 1.0
+	env.fog_light_color = air.linear_to_srgb()
+	env.fog_light_energy = 1.0
 	env.volumetric_fog_emission_energy = 0.0
