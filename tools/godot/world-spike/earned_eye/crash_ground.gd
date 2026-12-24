@@ -132,7 +132,9 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
 	var rubble: Material = site.material(Color(0.36,0.315,0.27), 0.55)
 	var stone: Material = site.material(Color(0.45,0.385,0.33), 0.75)
-	(stone as ShaderMaterial).set_shader_parameter("loose", 1.0)
+	# Loose stones: broken faces, and less dust than the bedrock keeps.
+	for look in [["loose", 1.0], ["facet", 0.4], ["dust", 0.42]]:
+		(stone as ShaderMaterial).set_shader_parameter(look[0], look[1])
 	for rock in rock_bodies:
 		mounds.append(_mound(rock["center"], rock["radius"], rubble))
 	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)

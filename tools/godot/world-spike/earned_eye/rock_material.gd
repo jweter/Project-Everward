@@ -73,6 +73,10 @@ void fragment() {
 	vec4 m=nx*w.x+ny*w.y+nz*w.z;
 	vec2 gx=nx.rg*2.0-1.0; vec2 gy=ny.rg*2.0-1.0; vec2 gz=nz.rg*2.0-1.0;
 	vec3 g=vec3(0.0,-gx.y,gx.x)*w.x+vec3(gy.x,0.0,gy.y)*w.y+vec3(gz.x,-gz.y,0.0)*w.z;
+	vec4 soil=texture(grain_map,wp.xz*0.9); float macro=texture(grain_map,wp.xz*0.043).a;
+	float up=smoothstep(0.42,0.92,n.y+0.55*(0.5-c.a)+0.25*(soil.a-0.5));
+	float cover=clamp(up*dust*(0.72+0.6*macro),0.0,1.0);
+	g*=mix(1.15,0.25,cover);
 	// Pits and grains that only a near eye can tell.
 	float near=1.0-smoothstep(1.2,4.5,length(VERTEX));
 	float pit=0.5;
@@ -81,13 +85,9 @@ void fragment() {
 		vec4 px=texture(grain_map,vec2(f.z,-f.y)); vec4 py=texture(grain_map,f.xz+0.37); vec4 pz=texture(grain_map,vec2(f.x+0.61,-f.y));
 		pit=mix(0.5,px.a*w.x+py.a*w.y+pz.a*w.z,near);
 		vec2 ax=px.rg*2.0-1.0; vec2 ay=py.rg*2.0-1.0; vec2 az=pz.rg*2.0-1.0;
-		g+=near*0.55*(vec3(0.0,-ax.y,ax.x)*w.x+vec3(ay.x,0.0,ay.y)*w.y+vec3(az.x,-az.y,0.0)*w.z);
+		g+=near*mix(0.75,0.45,cover)*(vec3(0.0,-ax.y,ax.x)*w.x+vec3(ay.x,0.0,ay.y)*w.y+vec3(az.x,-az.y,0.0)*w.z);
 	}
 	g=lie*g;
-	vec4 soil=texture(grain_map,wp.xz*0.9); float macro=texture(grain_map,wp.xz*0.043).a;
-	float up=smoothstep(0.42,0.92,n.y+0.55*(0.5-c.a)+0.25*(soil.a-0.5));
-	float cover=clamp(up*dust*(0.72+0.6*macro),0.0,1.0);
-	g*=mix(1.15,0.25,cover);
 	vec3 shaded=normalize(n+(g-dot(g,n)*n));
 	NORMAL=normalize((VIEW_MATRIX*vec4(shaded,0.0)).xyz);
 	// Greyer than the dust it sheds, with the beds' own colour showing through.

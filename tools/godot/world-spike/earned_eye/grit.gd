@@ -11,6 +11,7 @@ var ground: Node3D
 var stone: Material
 var reach := 0
 var per_tile := 0
+var detail := 0
 var tiles := {}
 var lists := {}       # the stones of each tile laid out
 var spare: Array[MultiMeshInstance3D] = []
@@ -22,6 +23,7 @@ func setup(crash_ground: Node3D, material: Material, preset: Dictionary) -> void
 	stone = material
 	reach = int(preset.get("grit_reach", 0))
 	per_tile = int(preset.get("grit", 0))
+	detail = 1 if per_tile >= 400 else 0
 	patches.seed = SEED
 	patches.frequency = 0.23
 
@@ -70,7 +72,7 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 		var size := minf(0.019*pow(1.0 - rng.randf()*0.995, -0.46), 0.12)
 		var turn := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf()*TAU)
 		# Flat side down, whichever way it tumbled.
-		var squash := rng.randf_range(0.42, 0.78)
+		var squash := rng.randf_range(0.52, 0.85)
 		var sunk := rng.randf_range(0.05, 0.45)
 		if rng.randf() > 0.18 + 0.82*smoothstep(-0.25, 0.35, noise.get_noise_2d(p.x, p.z)) or not clear.call(p, size):
 			continue
@@ -110,7 +112,7 @@ func _lay(key: Vector2i) -> MultiMeshInstance3D:
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(node)
 	node.multimesh.instance_count = 0
-	node.multimesh.mesh = Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), 0)
+	node.multimesh.mesh = Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), detail)
 	node.multimesh.instance_count = list.size()
 	var middle := Vector3((key.x + 0.5)*TILE, float(ground.floor_y), (key.y + 0.5)*TILE)
 	node.position = middle
