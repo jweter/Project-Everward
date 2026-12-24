@@ -33,3 +33,11 @@ The optional `basin_waypoint` in the existing opening-scene checkpoint stores th
 Design references (principles only, no copied interface or assets): Outer Wilds' record of observed knowledge, Subnautica's scanner-to-log feedback, and Astroneer's mission/compass navigation. Everward's existing survey, native checkpoint, and earned-eye HUD/markers remain authoritative. See [Outer Wilds designer interview](https://metacast.app/podcast/the-fourth-curtain/Jp5ZMlzw/outer-wilds-alex-beachum-s-cool-weird-emotional-prototypes/IUSRYd2N), [Subnautica H2.o update](https://unknownworlds.com/en/news/h2-o-update-released), and [Astroneer compass update](https://blog.astroneer.space/p/the-mission-compass-and-power-update-patch-notes/).
 
 Regression: `test_survey_navigation.gd` exercises the UI and native-view contract with a read-only fixture; `test_outcrop_mining.gd` exercises the actual native discovery, picker, HUD/marker, checkpoint and refusal. Human visual acceptance and real GPU timing are separate.
+
+## Scientific field record (follow-on draft)
+
+Select a registered floor waypoint to inspect only observed appearance, any optical estimate with its absolute uncertainty in percentage points, and any measured physical gas fraction. Compare optical gas intervals with other registered measured sites: overlapping intervals do not establish a relative order. A gas measurement is a physical assay record, not an optical estimate; the current native record cannot distinguish the exact physical assay method. Unknown or invalid fields are not inferred. This is not a composition, hardness or conductivity result.
+
+With an explicit waypoint, Read light targets that site; it must meet existing native instrument, position and energy gates. It never silently reads another deposit. Clear the waypoint to resume nearest-facing targeting. Power loss hides the view but retains the selection. No new state, resource or scientific measurements are introduced by this record.
+
+Regression: `test_survey_evidence.gd` checks registered sites, missing/invalid records, separated and overlapping intervals, assay/optical distinction and explicit target preference. Native outcrop integration checks cover assay evidence, target selection, refusal and power restoration.

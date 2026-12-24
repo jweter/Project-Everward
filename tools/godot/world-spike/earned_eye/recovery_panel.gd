@@ -46,6 +46,8 @@ var jose_picker: OptionButton
 var jose_button: Button
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
+const SurveyEvidence = preload("res://earned_eye/survey_evidence.gd")
+var navigation_report: Label
 var navigation: VBoxContainer
 ## Authored specimens followed by every outcrop sample the native simulation
 ## has cut so far (loose or already banked). Cut samples are never invented
@@ -269,8 +271,17 @@ func mount(eye: Node) -> void:
 	survey_status=Label.new()
 	note("Basin survey",survey_status)
 	navigation=SurveyNavigation.new()
-	navigation.picker.item_selected.connect(func(_index): refresh_navigation())
-	(sections["Basin survey"].get_child(0) as VBoxContainer).add_child(navigation)
+	navigation.picker.item_selected.connect(func(_index):
+		refresh_navigation()
+		refresh_light())
+	var survey_stack: VBoxContainer=sections["Basin survey"].get_child(0)
+	survey_stack.add_child(navigation)
+	survey_stack.move_child(navigation,survey_status.get_index())
+	navigation_report=Label.new()
+	navigation_report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	navigation_report.hide()
+	survey_stack.add_child(navigation_report)
+	survey_stack.move_child(navigation_report,navigation.get_index()+1)
 	commands=section("Sun furnace")
 	furnace_button=Button.new()
 	furnace_button.pressed.connect(work_furnace)
@@ -1307,9 +1318,12 @@ func readable_rocks() -> Array:
 
 ## The rock nearest to where the hull faces, taking one that can be read now first.
 func light_target() -> Dictionary:
+	var known:=readable_rocks()
+	if navigation!=null and not navigation.selected_id.is_empty():
+		return SurveyEvidence.preferred_light_target(known,navigation.selected_id)
 	var best: Dictionary={}
 	var least:=INF
-	for rock in readable_rocks():
+	for rock in known:
 		var offset:=rock_offset(rock)
 		var turn:=absf(wrapf(rad_to_deg(atan2(offset.y,offset.x))-heading(),-180.0,180.0))
 		if not String(rock_light(rock["id"]).get("blocker","")).is_empty():
@@ -1325,7 +1339,9 @@ func light_blocker() -> String:
 	if state not in ["idle","complete"]:
 		return "Finish the current arm route first."
 	var rock:=light_target()
-	return "No rock known yet: survey the basin first." if rock.is_empty() else String(rock_light(rock["id"]).get("blocker","No reading instrument."))
+	if rock.is_empty():
+		return "Selected waypoint is unavailable. Clear or choose another in Recovery." if navigation!=null and not navigation.selected_id.is_empty() else "No rock known yet: survey the basin first."
+	return String(rock_light(rock["id"]).get("blocker","No reading instrument."))
 
 func read_light() -> bool:
 	var refusal:=light_blocker()
@@ -1361,8 +1377,13 @@ func refresh_light() -> void:
 		return
 	var refusal:=light_blocker()
 	var rock:=light_target()
+	if rock.is_empty():
+		light_button.text="Select a registered optical target"
+		light_button.disabled=true
+		light_button.tooltip_text=refusal
+		return
 	var info:=rock_light(rock["id"])
-	light_button.text="Read %s's light (%.0f J, %.0f s)" % [CrashSite.rock_name(rock["id"]),float(info["energy_j"]),float(info["seconds"])] if refusal.is_empty() else "Read a rock's light"
+	light_button.text="Read %s's light (%.0f J, %.0f s)" % [CrashSite.rock_name(rock["id"]),float(info["energy_j"]),float(info["seconds"])] if refusal.is_empty() else "Read %s's light (blocked)" % CrashSite.rock_name(rock["id"])
 	light_button.disabled=not refusal.is_empty()
 	light_button.tooltip_text=refusal if not refusal.is_empty() else "Looks at the rock through every mounted filter and estimates its frozen gas and clarity. Strength and conduction never show in light: those take a sample."
 
@@ -1797,16 +1818,19 @@ func refresh_navigation() -> void:
 	var pos: PackedFloat64Array=sim.get_position() if sim != null else PackedFloat64Array([0,0,0])
 	var power: Dictionary=host.survival_energy() if sim != null else {}
 	navigation.present(sim,navigation_ids(),optical_online(),Vector2(pos[0],pos[1]),heading() if sim != null else 0.0,bool(power.get("off_spine",false)),bool(power.get("on_level_ground",false)))
+	if navigation_report != null:
+		navigation_report.text=SurveyEvidence.report(sim,navigation.ids,navigation.selected_id) if navigation.visible else ""
+		navigation_report.visible=not navigation_report.text.is_empty()
 
 func refresh_survey() -> void:
 	if survey_button==null:
 		return
 	var info:=survey_info()
 	survey_button.visible=not info.is_empty() and optical_online()
+	refresh_navigation()
 	refresh_light()
 	refresh_furnace()
 	refresh_salvage()
-	refresh_navigation()
 	if not survey_button.visible:
 		survey_status.text=""
 		return
