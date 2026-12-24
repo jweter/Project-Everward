@@ -1688,7 +1688,8 @@ func refresh_tender() -> void:
 	var info:=tender_info() if furnace_button.visible else {}
 	var built:=bool(info.get("built",false))
 	tender_button.visible=built
-	tender_rock_button.visible=false
+	var rocks: Array=host.sim.get_tender_rocks() if built and not bool(info["working"]) else []
+	tender_rock_button.visible=rocks.size()>1
 	if info.is_empty():
 		tender_status.text=""
 		return
@@ -1696,12 +1697,10 @@ func refresh_tender() -> void:
 		tender_status.text="FURNACE TENDER: a small crawler that does the fetching. It chisels rock from one crag, loads the hearth and stores up to %.0f kg of gas for you to collect, all from its own solar panel. Once the furnace is baking, bring %.0f kg of drilled rock and press F: %.0f J and %.0f simulated s." % [float(info["jar_max_kg"]),float(info["build_kg"]),float(info["build_energy_j"]),float(info["build_seconds"])]
 		return
 	var working:=bool(info["working"])
-	var rocks: Array=host.sim.get_tender_rocks() if not working else []
 	var rock:=tender_target(info,rocks) if not working else String(info["rock"])
 	tender_button.text="Call the tender home" if working else "Send the tender to %s" % CrashSite.rock_name(rock) if not rock.is_empty() else "No crag for the tender"
 	tender_button.disabled=not working and rock.is_empty()
 	tender_button.tooltip_text="" if not tender_button.disabled else "It needs a surveyed crag within %.0f m of the furnace, on this side of the rift, over open ground." % float(info["range_m"])
-	tender_rock_button.visible=rocks.size()>1
 	tender_rock_button.text="Choose another crag (%d in range)" % rocks.size()
 	var text:="FURNACE TENDER: %s" % info["status"]
 	text+="\nBattery %.1f of %.0f kJ, carrying %.1f of %.0f kg." % [float(info["battery_j"])/1000.0,float(info["battery_max_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_max_kg"])]
@@ -2392,19 +2391,19 @@ const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop
 func refresh_bot() -> void:
 	if bot_build_button==null:
 		return
-	bot_target_button.visible=false
 	var info:=bot_info()
 	var refusal:=station_request_blocker("bot")
 	bot_build_button.disabled=not refusal.is_empty() or state=="blocked"
 	bot_build_button.tooltip_text=refusal
 	bot_build_button.visible=info.is_empty() and not station_info().is_empty() and optical_online()
 	bot_work_button.visible=not info.is_empty() and optical_online()
+	# Never hide a button only to show it again: that drops its focus.
+	var other:=bot_other_target() if not info.is_empty() else []
+	bot_target_button.visible=not other.is_empty() and optical_online()
 	if info.is_empty():
 		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and 120 simulated s." if bot_build_button.visible else ""
 		return
 	bot_work_button.text="Stop mining bot" if bool(info.get("working",false)) else "Start mining bot"
-	var other:=bot_other_target()
-	bot_target_button.visible=not other.is_empty() and optical_online()
 	if bot_target_button.visible:
 		var target_refusal: String=host.sim.get_bot_target_blocker(CrashSite.BOT["id"],other[0],other[1])
 		bot_target_button.text="Mining bot: work %s" % rock_label(other[0]).trim_suffix(" rock")
@@ -2845,10 +2844,10 @@ func refresh_strip() -> void:
 	var shown: bool=ready_native() and host.sim.has_method("get_flight_core")
 	var f: Dictionary=host.sim.get_flight_readiness() if shown else {}
 	shown=shown and bool(f.get("gravity_measured",false))
-	strip_stop_button.visible=false
 	for b in strip_buttons.values():
 		b.visible=shown
 	if not shown:
+		strip_stop_button.visible=false
 		strip_status.text=""
 		return
 	var c: Dictionary=host.sim.get_flight_core()

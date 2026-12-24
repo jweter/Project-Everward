@@ -231,6 +231,8 @@ func run() -> void:
 			break
 		t.guidance_button.pressed.emit()
 		for frame in 3:
+			# The screens refresh once a second, so sooner or later just now.
+			t.refresh()
 			await process_frame
 		if not on_screen(module):
 			fail("step %d opens %s with its button out of view: %s"%[steps,module,said])
