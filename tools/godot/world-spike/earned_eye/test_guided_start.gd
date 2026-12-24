@@ -3,15 +3,21 @@ extends SceneTree
 ## do only what the card names. The card alone must lead from the blind start
 ## to a working mining bot, never repeat itself without progress and never run
 ## the battery flat. No step here may use knowledge the card does not give.
+##
+## With -- --resume the player also saves, starts the game again and loads the
+## save every few steps. The card must lead on just the same.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const STEP_LIMIT := 420
 const REPEATS := 6
+const SAVE_EVERY := 5
+const LOADS_WANTED := 20
 var eye: Node
 var t: CanvasLayer
 var r: VBoxContainer
 var failures := 0
 var reached: Array[String] = []
 var lowest_j := INF
+var loads := 0
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -132,6 +138,29 @@ func note_milestones() -> void:
 			reached.append(name)
 			print("GUIDED ",name," at ",int(eye.sim.get_tick()/1000000)," s")
 
+## Save, start the game again and load, as a player does between evenings. The
+## game refuses to save in the middle of a job; that round is simply skipped.
+func resume(step: int) -> bool:
+	var saved: String=eye.capture_opening_checkpoint()
+	if saved.is_empty():
+		return true
+	var next: Node=Scene.instantiate()
+	next.running=false
+	root.add_child(next)
+	await process_frame
+	await process_frame
+	if not next.restore_opening_checkpoint(saved):
+		next.queue_free()
+		fail("step %d cannot load its own save"%step)
+		return false
+	eye.queue_free()
+	eye=next
+	t=eye.terminal
+	r=t.recovery
+	await process_frame
+	loads+=1
+	return true
+
 func fail(what: String) -> void:
 	failures+=1
 	printerr("GUIDED_START_FAIL ",what)
@@ -148,6 +177,7 @@ func run() -> void:
 	var last:=""
 	var repeats:=0
 	var steps:=0
+	var resuming:="--resume" in OS.get_cmdline_user_args()
 	while steps<STEP_LIMIT and not "bot at work" in reached:
 		steps+=1
 		if not t.menu.visible:
@@ -175,12 +205,16 @@ func run() -> void:
 		if repeats>=REPEATS:
 			fail("step %d is stuck, did '%s': %s"%[steps,did,said])
 			break
+		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
+			break
 	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
+	if resuming and loads<LOADS_WANTED:
+		fail("only %d saves were loaded"%loads)
 	if lowest_j<=1.0:
 		fail("following the card ran the battery flat")
-	print("GUIDED_START_","PASS" if failures==0 else "FAIL"," steps=",steps," lowest_kj=%.1f"%(lowest_j/1000.0))
+	print("GUIDED_START_","PASS" if failures==0 else "FAIL"," steps=",steps," loads=",loads," lowest_kj=%.1f"%(lowest_j/1000.0))
 	eye.queue_free()
 	await process_frame
 	quit(0 if failures==0 else 1)

@@ -29,6 +29,10 @@ the card repeats itself six times, leads to a disabled or hidden button, says
 nothing, runs the battery flat, or takes more than 420 steps. It runs in the
 parity workflow.
 
+With `-- --resume` it also saves, starts the game again and loads that save
+every five steps. The card must lead on to the same end. A staged specimen is
+not part of a save, so the card asks for it to be staged again.
+
 ## Limits
 
 - The guided path ends once the mining bot is working. The card still suggests
