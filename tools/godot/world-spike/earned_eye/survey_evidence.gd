@@ -79,6 +79,8 @@ static func report(sim: Object, allowed: Array, selected: String) -> String:
 			lines.append("Optical record partial or invalid; only valid fields shown.")
 		if o.has("gas"):
 			lines.append("Estimated frozen gas: %.1f%% ± %.1f percentage points." %[100.0*float(o["gas"]),100.0*float(o["gas_error"])])
+			var bounds:=interval(o,"gas")
+			lines.append("Optical gas range: %.1f%% to %.1f%%." % [100.0*bounds.x,100.0*bounds.y])
 		if o.has("clear"):
 			lines.append("Estimated apparent clarity: %.1f%% ± %.1f percentage points." %[100.0*float(o["clear"]),100.0*float(o["clear_error"])])
 		if o.has("gas") and sim.has_method("get_rock_light"):
