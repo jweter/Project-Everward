@@ -2328,7 +2328,10 @@ namespace detail {
                     std::abs(s.energy_j-energy)>1e-6 || s.measurement!=gas ||
                     double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond+0.02<energy/capture_power_w ||
                     (!r.crush_trials.empty() && r.crush_trials.back().tick>s.start_tick) ||
-                    (r.phase_evidence && r.phase_evidence->start_tick<s.end_tick) ||
+                    // Rock that was heated and stayed solid still holds its gas, so only a
+                    // melt, or heating during the capture itself, rules the capture out.
+                    (r.phase_evidence && r.phase_evidence->start_tick<s.end_tick &&
+                        (r.phase_evidence->melted || r.phase_evidence->end_tick>s.start_tick)) ||
                     raw_kg>r.collected_mass_kg-gas+1e-12)
                     throw std::runtime_error("invalid gas capture");
                 r.gas_capture=s;

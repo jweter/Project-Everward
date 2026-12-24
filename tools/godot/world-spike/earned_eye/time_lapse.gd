@@ -2,6 +2,7 @@ extends RefCounted
 ## Watching time pass (docs/TIME_LAPSE_MK1.md). The probe idles and the eye
 ## opens for a frame now and then, so a day goes by in seconds. The simulation
 ## still runs every one of its own steps; only the wait is shorter.
+const CrashSite = preload("res://earned_eye/crash_site.gd")
 const RATE := 60.0
 const RAMP := 1.2          # seconds to reach full speed
 const EYE_W := 3.0         # 50 W optics, open about one second in seventeen
@@ -58,6 +59,11 @@ func blocker() -> String:
 		return "Stop the probe first."
 	if not host.sim.get_outcrop_job().is_empty():
 		return "Finish the current job first."
+	# Letting time go puts the probe to sleep, and that would ruin either one.
+	if host.sim.get_flight_core().get("cutting", "") != "":
+		return "Wait for the arm to finish its cut."
+	if CrashSite.rock_ids().any(func(rock): return host.sim.get_bulk_degas(rock).get("baking", false)):
+		return "Wait for the rock to finish baking."
 	if host.sim.get_stored_energy_j() <= 2.0*RESERVE_J:
 		return "The battery is too low to watch. Hibernate instead."
 	return ""

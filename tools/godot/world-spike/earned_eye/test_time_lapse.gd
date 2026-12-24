@@ -10,6 +10,31 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		printerr("TIME_LAPSE_FAIL ", label)
 
+## A bake or a cut would be lost if the probe went to sleep in the middle of it.
+class BusySim:
+	var bake := false
+	var cut := ""
+	func get_outcrop_job() -> Dictionary: return {}
+	func get_flight_core() -> Dictionary: return {"cutting":cut}
+	func get_bulk_degas(rock: String) -> Dictionary: return {"baking":bake and rock == "crash-outcrop-b"}
+	func get_stored_energy_j() -> float: return 100000.0
+class BusyHost extends Node:
+	var eye_online := true
+	var sim := BusySim.new()
+	func probe_moving() -> bool: return false
+
+func busy_checks() -> void:
+	var host := BusyHost.new()
+	var lapse: Object = load("res://earned_eye/time_lapse.gd").new()
+	lapse.setup(host)
+	check(lapse.blocker().is_empty(), "an idle probe may let time go")
+	host.sim.bake = true
+	check(lapse.blocker().contains("baking"), "not while rock is baking")
+	host.sim.bake = false
+	host.sim.cut = "main-engine"
+	check(lapse.blocker().contains("cut"), "not while the arm is cutting")
+	host.free()
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -20,6 +45,7 @@ func press(eye: Node, key: Key) -> void:
 	eye._unhandled_key_input(event)
 
 func run() -> void:
+	busy_checks()
 	var noon := VisualQuality.sun_rotation(0.0)
 	check(noon.is_equal_approx(Vector3(deg_to_rad(-27.0), deg_to_rad(-42.0), 0.0)), "noon keeps the sun where the opening was composed")
 	check(absf(VisualQuality.sun_rotation(150.0).x) < 0.001 and absf(VisualQuality.sun_rotation(450.0).x) < 0.001, "the sun meets the horizon as the native light ends and begins")

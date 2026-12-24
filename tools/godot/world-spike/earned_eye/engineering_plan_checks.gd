@@ -133,6 +133,18 @@ static func verify() -> Array[Dictionary]:
 	driven["survival_energy"]["drive_force_n"] = 182.0
 	var prop := Plan.for_item(item(Planner.recommend(driven), "propulsion"), driven)
 	results.append({"name":"installed drive marks route done and points to a ground trial in Power","ok":prop["next"].get("module") == "Power" and prop["done"] == prop["total"] - 10 and prop["steps"][-1]["title"] == "Hop flight" and prop["steps"][-1]["state"] == Plan.TODO and prop["steps"][-3]["title"] == "Mount the thruster on the wreck" and prop["steps"][-4]["title"] == "Strip the wreck to a flight core" and prop["steps"][-6]["title"] == "Machine a cold-gas nozzle and valve" and prop["steps"][-9]["title"] == "Measure local gravity (timed drop)" and prop["steps"][-8]["title"] == "Find rock that gives off gas when heated" and prop["steps"][-7]["title"] == "Capture the gas as propellant"})
+	var toured := driven.duplicate(true)
+	toured["has_driven"] = true
+	var melted := GoalChecks.refined("lot-02")
+	melted["questions"].append({"id":"drop_test","state":"blocked","explanation":"Melted specimens are no longer whole"})
+	melted["questions"].append({"id":"outgas_test","state":"blocked","explanation":"Melting already drove off its volatiles"})
+	var sound := {"lot":"lot-08","provenance":"physical intake receipt","intact_mass_kg":0.1,"collected_mass_kg":0.1,"questions":[GoalChecks.question("inspect","ready"),GoalChecks.question("drop_test","ready"),GoalChecks.question("outgas_test","ready")]}
+	toured["campaign_research"] = [melted, sound]
+	var tour := Plan.for_item(item(Planner.recommend(toured), "propulsion"), toured)
+	results.append({"name":"once the probe has driven, the gravity drop leads, on a sample that can still be dropped","ok":tour["next"].get("question_id") == "drop_test" and tour["next"].get("lot") == "lot-08"})
+	sound["questions"] = [GoalChecks.question("inspect","ready"),GoalChecks.question("drop_test","investigated"),{"id":"outgas_test","state":"investigated","explanation":"5.2% gas: promising propellant"},{"id":"capture_gas","state":"blocked","explanation":"Seat the specimen at the fixture"}]
+	var capture := Plan.capture_step(toured, true)
+	results.append({"name":"a sample is looked at before its gas is captured","ok":capture.get("question_id") == "inspect" and capture.get("lot") == "lot-08"})
 	var dropped := driven.duplicate(true)
 	var drop_specimen := {"lot":"lot-01","provenance":"physical intake receipt","intact_mass_kg":0.05,"collected_mass_kg":0.05,"questions":[GoalChecks.question("drop_test","investigated")]}
 	dropped["campaign_research"] = [drop_specimen]
@@ -309,6 +321,9 @@ static func verify() -> Array[Dictionary]:
 	dead_s["campaign_research"] = [dead, whole]
 	var lens_plan := Plan.for_item(item(Planner.recommend(dead_s), "optics"), dead_s)
 	results.append({"name":"a blank that failed transmission is skipped for another lot","ok":lens_plan["next"].get("lot") == "lot-06"})
+	dead["questions"] = dead["questions"].filter(func(q): return not q["id"] in ["cast_blank", "qualify_lens"])
+	dead["phase_melted"] = false
+	results.append({"name":"rock that would not melt is never a lens candidate","ok":Plan.lens_dead(dead) and Plan.lens_lot(dead_s).get("lot") == "lot-06"})
 	# Arm and vibration sensor never pretend an unimplemented recipe is reachable.
 	var arm := Plan.for_item(item(Planner.recommend(stocked), "arm"), stocked)
 	results.append({"name":"manipulator plan credits the recovered specimen and marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})

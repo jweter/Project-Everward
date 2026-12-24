@@ -8,6 +8,7 @@ const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
+const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
@@ -26,6 +27,7 @@ var blackout: ColorRect
 var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
+var bug_report: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -355,6 +357,10 @@ func _mount_terminal() -> void:
 		photo_mode = PhotoMode.new()
 		add_child(photo_mode)
 		photo_mode.mount(self)
+		# Last, so F6 reaches it before anything else that listens for keys.
+		bug_report = BugReport.new()
+		add_child(bug_report)
+		bug_report.mount(self)
 
 func _sync_hud_visibility() -> void:
 	status_panel.visible=not terminal.menu.visible
@@ -1348,7 +1354,7 @@ func _refresh() -> void:
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
 		if interface_cues!=null and not basin:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
-		key_list.append(["Tab","onboard computer"])
+		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"]])
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]
@@ -1356,4 +1362,4 @@ func _refresh() -> void:
 			key_list=[["Tab","onboard computer"]]
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

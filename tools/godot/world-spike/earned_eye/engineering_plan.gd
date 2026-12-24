@@ -184,7 +184,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(step("Check the added solar generation", "Power", NEXT if complete else TODO, "Output scales with current light; none in darkness.", {"module":"Power"} if complete else {}))
 		steps.append(step("Larger rated solar arrays", "—", FUTURE, "Up to three earned collectors share the opening bus; rated arrays beyond that have no recipe yet."))
 	else:
-		steps.append(step("Run a bounded ground trial", "Power", NEXT if complete else TODO, "Stow both arms first; 400 J per pulse to drive (about 4 s) or turn (up to 15°); use the brake to stop.", {"module":"Power"} if complete else {}))
+		var driven := bool(s.get("has_driven", false))
+		steps.append(step("Run a bounded ground trial", "Power", (DONE if driven else NEXT) if complete else TODO, "" if driven else "Stow both arms first; 400 J per pulse to drive (about 4 s) or turn (up to 15°); use the brake to stop.", {"module":"Power"} if complete and not driven else {}))
 		steps.append(gravity_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(outgas_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
@@ -218,7 +219,7 @@ static func gravity_step(s: Dictionary, may_lead: bool) -> Dictionary:
 		var q := question_of(r, "drop_test")
 		if q.get("state") == "investigated":
 			return step(title, "Research • " + String(r["lot"]), DONE)
-		if q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+		if q.get("state") in ["ready","blocked"] and not Planner.lot_spent(String(q.get("explanation",""))) and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
 			candidate = {"lot":r["lot"],"q":q}
 	var purpose := String(Planner.PURPOSES["drop_test"])
 	if candidate.is_empty() or not may_lead:
@@ -238,7 +239,7 @@ static func outgas_step(s: Dictionary, may_lead: bool) -> Dictionary:
 			tested += 1
 			if String(q.get("explanation","")).contains("promising propellant"):
 				return step(title, "Research • " + String(r["lot"]), DONE)
-		elif q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+		elif q.get("state") in ["ready","blocked"] and not Planner.lot_spent(String(q.get("explanation",""))) and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
 			candidate = {"lot":r["lot"],"q":q}
 	var purpose := String(Planner.PURPOSES["outgas_test"])
 	if tested > 0:
@@ -249,6 +250,17 @@ static func outgas_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":"outgas_test"})
 
+## The experiment that moves this lot on toward warming it or capturing its gas,
+## or "" when it cannot. The fixture only takes a sample that has been looked
+## at, and its refusal does not say so.
+static func gas_question(record: Dictionary, id: String) -> String:
+	var q := question_of(record, id)
+	if not q.get("state") in ["ready","blocked"] or (q["state"] == "blocked" and (Planner.lot_spent(String(q.get("explanation",""))) or String(q.get("explanation","")).begins_with("Run the outgassing"))):
+		return ""
+	if id == "capture_gas" and question_of(record, "inspect").get("state") in ["ready","blocked"]:
+		return "inspect"
+	return id
+
 ## Flight Recovery Mk I slice 3: bank a gas-rich specimen's volatiles as propellant.
 static func capture_step(s: Dictionary, may_lead: bool) -> Dictionary:
 	var title := String(STEP_TITLES["capture_gas"])
@@ -257,14 +269,22 @@ static func capture_step(s: Dictionary, may_lead: bool) -> Dictionary:
 		var q := question_of(r, "capture_gas")
 		if q.get("state") == "investigated":
 			return step(title, "Research • " + String(r["lot"]), DONE)
-		if q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+		if q.get("state") in ["ready","blocked"] and not Planner.lot_spent(String(q.get("explanation",""))) and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
 			candidate = {"lot":r["lot"],"q":q}
 	var purpose := String(Planner.PURPOSES["capture_gas"])
 	if candidate.is_empty() or not may_lead:
 		return step(title, "Research", TODO, purpose)
+	if gas_question(record_for(s, String(candidate["lot"])), "capture_gas") == "inspect":
+		var look := question_of(record_for(s, String(candidate["lot"])), "inspect")
+		return step(title, "Research • " + String(candidate["lot"]), NEXT if look["state"] == "ready" else BLOCKED, "Look at the sample first; the fixture only takes one that has been inspected.\n" + purpose, {"lot":candidate["lot"],"question_id":"inspect"})
 	var ready: bool = candidate["q"]["state"] == "ready"
 	var note := purpose if ready else "Blocked: " + String(candidate["q"].get("explanation","")) + "\n" + purpose
 	return step(title, "Research • " + String(candidate["lot"]), NEXT if ready else BLOCKED, note, {"lot":candidate["lot"],"question_id":"capture_gas"})
+
+static func thruster_ready(record: Dictionary, qid: String) -> bool:
+	# Blocked only by the fixture, power or energy: the lot itself is right.
+	var why := String(question_of(record, qid).get("explanation", ""))
+	return why.begins_with("Seat the lot") or why.begins_with("Powered CPU") or why.begins_with("Insufficient stored") or why.begins_with("Fixture unavailable")
 
 ## Flight Recovery Mk I slice 4C: machine, fire-test and install a cold-gas
 ## thruster from a QC-passed part. One installed thruster is enough.
@@ -278,7 +298,7 @@ static func thruster_step(s: Dictionary, qid: String, may_lead: bool) -> Diction
 		var q := question_of(r, qid)
 		if q.get("state") == "investigated":
 			return step(title, "Research • " + String(r["lot"]), DONE)
-		if q.get("state") in ["ready","blocked"] and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
+		if q.get("state") in ["ready","blocked"] and not Planner.lot_spent(String(q.get("explanation",""))) and (candidate.is_empty() or (candidate["q"].get("state") != "ready" and q["state"] == "ready")):
 			candidate = {"lot":r["lot"],"q":q}
 	var purpose := String(Planner.PURPOSES[qid])
 	if candidate.is_empty() or not may_lead:
@@ -498,7 +518,7 @@ static func dependency_plan(dependency: Dictionary, s: Dictionary) -> Array[Dict
 
 ## A lot whose glass failed transmission or whose lens failed QC cannot make a lens.
 static func lens_dead(record: Dictionary) -> bool:
-	return String(question_of(record, "qualify_lens").get("explanation","")).contains("not suitable") \
+	return record.get("phase_melted", true) == false or String(question_of(record, "qualify_lens").get("explanation","")).contains("not suitable") \
 		or String(question_of(record, "inspect_lens").get("explanation","")).contains("QC failed")
 
 ## The lot furthest along the lens route; ties prefer one whose next step can run now.
