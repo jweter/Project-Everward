@@ -132,6 +132,7 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
 	var rubble: Material = site.material(Color(0.36,0.315,0.27), 0.55)
 	var stone: Material = site.material(Color(0.45,0.385,0.33), 0.75)
+	(stone as ShaderMaterial).set_shader_parameter("loose", 1.0)
 	for rock in rock_bodies:
 		mounds.append(_mound(rock["center"], rock["radius"], rubble))
 	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)
@@ -903,10 +904,10 @@ func _lay(n: int, i: int, at: Transform3D) -> void:
 func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: float, height: float = INF) -> void:
 	var detail := 0 if size < 0.07 else 1 if size < 0.20 else 2 if size < 0.55 else 3
 	var tile := 12.0 if detail < 2 else 30.0
-	# Settled the way loose rock lies: any turn, a small lean, sunk into the dust.
+	# Settled the way loose rock lies: any turn, a small lean, flat side down, sunk into the dust.
 	var basis := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.35, 0.35))*Basis(Vector3.FORWARD, rng.randf()*TAU)
-	basis = basis.scaled(Vector3(size, size*rng.randf_range(0.62, 0.95), size))
-	p.y = (ground_y(p.x, p.z) if height == INF else height) + size*rng.randf_range(0.02, 0.32)
+	basis = basis.scaled(Vector3(size, size*rng.randf_range(0.46, 0.76), size))
+	p.y = (ground_y(p.x, p.z) if height == INF else height) + size*rng.randf_range(-0.06, 0.20)
 	var key := Vector4i(rng.randi() % Surfaces.KINDS, detail, floori(p.x/tile), floori(p.z/tile))
 	if not groups.has(key):
 		groups[key] = []

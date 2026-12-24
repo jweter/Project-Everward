@@ -69,12 +69,13 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 		var p := Vector3((key.x + rng.randf())*TILE, 0, (key.y + rng.randf())*TILE)
 		var size := minf(0.019*pow(1.0 - rng.randf()*0.995, -0.46), 0.12)
 		var turn := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf()*TAU)
-		var squash := rng.randf_range(0.55, 0.9)
+		# Flat side down, whichever way it tumbled.
+		var squash := rng.randf_range(0.42, 0.78)
 		var sunk := rng.randf_range(0.05, 0.45)
 		if rng.randf() > 0.18 + 0.82*smoothstep(-0.25, 0.35, noise.get_noise_2d(p.x, p.z)) or not clear.call(p, size):
 			continue
-		p.y = float(height.call(p.x, p.z)) + size*sunk
-		out.append(Transform3D(turn.scaled_local(Vector3(size, size*squash, size)), p))
+		p.y = float(height.call(p.x, p.z)) + size*squash*(sunk - 0.12)
+		out.append(Transform3D(turn.scaled(Vector3(size, size*squash, size)), p))
 	return out
 
 func clear(p: Vector3, size: float) -> bool:

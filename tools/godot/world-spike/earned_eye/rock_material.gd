@@ -19,11 +19,16 @@ uniform float carve_scale = 1.0;
 uniform float facet = 0.0;
 // Rock texture repeats per metre: small stones show finer grain.
 uniform float grain = 0.25;
+// 1 = a stone that has rolled: its beds lie as it fell, not level with the land.
+uniform float loose = 0.0;
 uniform sampler2D rock_colour : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_normal : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain_map : repeat_enable, filter_linear_mipmap_anisotropic;
 varying vec3 wp;
 varying vec3 wn;
+varying vec3 rp;
+varying vec3 rn;
+varying mat3 lie;
 
 float hash3(vec3 p) { return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
 float noise3(vec3 p) {
@@ -42,6 +47,13 @@ void vertex() {
 	}
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 	wn=normalize(mat3(MODEL_MATRIX)*(NORMAL/vec3(dot(MODEL_MATRIX[0],MODEL_MATRIX[0]),dot(MODEL_MATRIX[1],MODEL_MATRIX[1]),dot(MODEL_MATRIX[2],MODEL_MATRIX[2]))));
+	rp=wp; rn=wn; lie=mat3(1.0);
+	if (loose>0.5) {
+		vec3 span=vec3(length(MODEL_MATRIX[0].xyz),length(MODEL_MATRIX[1].xyz),length(MODEL_MATRIX[2].xyz));
+		lie=mat3(MODEL_MATRIX[0].xyz/span.x,MODEL_MATRIX[1].xyz/span.y,MODEL_MATRIX[2].xyz/span.z);
+		rp=VERTEX*span+fract(MODEL_MATRIX[3].xyz*7.31)*4.0;
+		rn=wn*lie;
+	}
 }
 void fragment() {
 	vec3 n=normalize(wn);
@@ -50,8 +62,8 @@ void fragment() {
 		f*=sign(dot(f,VIEW)+1e-5);
 		n=normalize(mix(n,(INV_VIEW_MATRIX*vec4(f,0.0)).xyz,facet));
 	}
-	vec3 w=pow(abs(n),vec3(5.0)); w/=(w.x+w.y+w.z);
-	vec3 q=wp*grain;
+	vec3 w=pow(abs(loose>0.5?normalize(rn):n),vec3(5.0)); w/=(w.x+w.y+w.z);
+	vec3 q=rp*grain;
 	vec2 ux=vec2(q.z,-q.y); vec2 uy=q.xz+0.37; vec2 uz=vec2(q.x+0.61,-q.y);
 	vec4 cx=texture(rock_colour,ux); vec4 cy=texture(rock_colour,uy); vec4 cz=texture(rock_colour,uz);
 	vec4 nx=texture(rock_normal,ux); vec4 ny=texture(rock_normal,uy); vec4 nz=texture(rock_normal,uz);
@@ -61,6 +73,17 @@ void fragment() {
 	vec4 m=nx*w.x+ny*w.y+nz*w.z;
 	vec2 gx=nx.rg*2.0-1.0; vec2 gy=ny.rg*2.0-1.0; vec2 gz=nz.rg*2.0-1.0;
 	vec3 g=vec3(0.0,-gx.y,gx.x)*w.x+vec3(gy.x,0.0,gy.y)*w.y+vec3(gz.x,-gz.y,0.0)*w.z;
+	// Pits and grains that only a near eye can tell.
+	float near=1.0-smoothstep(1.2,4.5,length(VERTEX));
+	float pit=0.5;
+	if (near>0.0) {
+		vec3 f=rp*3.4;
+		vec4 px=texture(grain_map,vec2(f.z,-f.y)); vec4 py=texture(grain_map,f.xz+0.37); vec4 pz=texture(grain_map,vec2(f.x+0.61,-f.y));
+		pit=mix(0.5,px.a*w.x+py.a*w.y+pz.a*w.z,near);
+		vec2 ax=px.rg*2.0-1.0; vec2 ay=py.rg*2.0-1.0; vec2 az=pz.rg*2.0-1.0;
+		g+=near*0.55*(vec3(0.0,-ax.y,ax.x)*w.x+vec3(ay.x,0.0,ay.y)*w.y+vec3(az.x,-az.y,0.0)*w.z);
+	}
+	g=lie*g;
 	vec4 soil=texture(grain_map,wp.xz*0.9); float macro=texture(grain_map,wp.xz*0.043).a;
 	float up=smoothstep(0.42,0.92,n.y+0.55*(0.5-c.a)+0.25*(soil.a-0.5));
 	float cover=clamp(up*dust*(0.72+0.6*macro),0.0,1.0);
@@ -69,7 +92,7 @@ void fragment() {
 	NORMAL=normalize((VIEW_MATRIX*vec4(shaded,0.0)).xyz);
 	// Greyer than the dust it sheds, with the beds' own colour showing through.
 	vec3 tint=c.rgb/vec3(0.185,0.135,0.098);
-	vec3 rock=mix(vec3(dot(tint,vec3(0.33))),tint,0.75)*base_color.rgb*(0.82+0.36*macro);
+	vec3 rock=mix(vec3(dot(tint,vec3(0.33))),tint,0.75)*base_color.rgb*(0.82+0.36*macro)*(0.62+0.76*pit);
 	vec3 settled=dust_color.rgb*mix(0.72,1.08,macro)*(0.84+0.32*soil.a);
 	ALBEDO=mix(rock,settled,cover);
 	ROUGHNESS=mix(m.b,1.0,cover);
