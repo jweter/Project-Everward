@@ -7,7 +7,7 @@ extends SceneTree
 ## With -- --resume the player also saves, starts the game again and loads the
 ## save every few steps. The card must lead on just the same.
 const Scene = preload("res://earned_eye/awakening.tscn")
-const STEP_LIMIT := 680
+const STEP_LIMIT := 1000
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
@@ -63,7 +63,9 @@ func drive_as_told(said: String) -> void:
 	var turn:=RegEx.create_from_string("hold ([AD]) to turn (?:right|left) (?:to about )?(\\d+)").search(said)
 	if turn!=null:
 		var before:=power("heading_degrees")
-		var wanted:=float(turn.get_string(2))-3.0
+		# Nobody stops a turn to the degree.
+		var wanted:=float(turn.get_string(2))
+		wanted-=minf(3.0,0.2*wanted)
 		hold(KEY_D if turn.get_string(1)=="D" else KEY_A,func(): return absf(angle_difference(deg_to_rad(before),deg_to_rad(power("heading_degrees"))))>=deg_to_rad(wanted),90.0)
 	if "hold W" in said:
 		var way:=RegEx.create_from_string("hold W to drive (?:about )?(\\d+) m").search(said)
@@ -87,6 +89,14 @@ func drive_as_told(said: String) -> void:
 	if "press B" in said:
 		press(KEY_B,true)
 		settle(30.0)
+	if "press Space" in said:
+		# The first press may only fold the arms.
+		var gas: float=eye.sim.get_flight_readiness()["propellant_kg"]
+		for i in 2:
+			if not eye.sim.get_hop()["in_flight"] and eye.sim.get_flight_readiness()["propellant_kg"]==gas:
+				press(KEY_SPACE,true)
+				settle(15.0)
+		settle(15.0)
 
 ## The buttons the card names, by the words it uses for them.
 func obey(module: String, said: String) -> String:
@@ -124,7 +134,7 @@ func obey(module: String, said: String) -> String:
 				var pressed: String=r.action.text
 				r.action.pressed.emit()
 				return pressed
-		"goal_research", "release_fixture":
+		"goal_research", "release_fixture", "arm_step":
 			return press_focused()
 		"power_step":
 			var pressed:=press_focused()
@@ -175,7 +185,13 @@ func note_milestones() -> void:
 		"furnace":bool(r.furnace_info().get("built",false)),
 		"tender":bool(r.tender_info().get("built",false)),
 		"tank filled":float(eye.sim.get_flight_readiness().get("propellant_kg",0.0))>1.0,
-		"first flight":int(eye.sim.get_flight_readiness().get("hops_flown",0))>0}
+		"first flight":int(eye.sim.get_flight_readiness().get("hops_flown",0))>0,
+		"second bit":not r.bot_info().is_empty() and not eye.sim.get_fitted_drill_bit().is_empty(),
+		"far rock":r.survey_info().get("found",[]).size()>3,
+		"fine eye":bool(r.fab_info().get("fine_scan",false)),
+		"first filter":not Array(eye.sim.get_colour_filters().get("bands",[])).is_empty(),
+		"across the rift":bool(eye.sim.get_hop()["rift_crossed"]),
+		"true colour":Array(eye.sim.get_colour_filters().get("bands",[])).size()==3}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -234,7 +250,7 @@ func run() -> void:
 	var strayed:=false
 	var steps:=0
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "first flight" in reached:
+	while steps<STEP_LIMIT and not "true colour" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -288,7 +304,7 @@ func run() -> void:
 				fail("the detour did not leave the furnace behind")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight"]
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
 	if not stops.has("There is enough gas in the jar to fly."):

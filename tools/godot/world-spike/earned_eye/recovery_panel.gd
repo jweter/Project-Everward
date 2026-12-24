@@ -586,6 +586,11 @@ func seed_world() -> bool:
 			return false
 	return true
 
+## The fixture tool can change hands once any specimen has been taken in; it
+## does not matter which rock the picker happens to be on.
+func tool_change_allowed() -> bool:
+	return ready_native() and optical_online() and state in ["idle","complete"] and host.sim.get_phase_cycle().is_empty() and host.sim.get_campaign_crusher_lot().is_empty() and host.sim.get_research_knowledge().any(func(r): return r.get("provenance")=="physical intake receipt")
+
 func delivered() -> bool:
 	if not ready_native():
 		return false
@@ -697,6 +702,14 @@ func rift_hop() -> float:
 		return 0.0
 	return signf(d)*minf(ceilf(absf(d)*20.0+0.5)/20.0,4.9)
 
+## A tank that only reaches the far side is worth a second thought.
+var one_way_ok := false
+func one_way() -> bool:
+	return not bool(host.sim.get_hop().get("beyond_rift",false)) and float(host.sim.get_flight_readiness()["propellant_kg"])+1e-6<2.0*return_hop_kg()
+
+func return_hop_kg() -> float:
+	return float(host.sim.get_hop_plan(4.9).get("gas_kg",0.0))
+
 func rift_ready() -> bool:
 	var d:=rift_hop()
 	return d!=0.0 and String(host.sim.get_hop_blocker(int(signf(d)),absf(d))).is_empty()
@@ -709,7 +722,12 @@ func hop_rift() -> bool:
 	jose_cancel("You took the wheel back.")
 	if host.fold_arms("hop"):
 		return false
+	if why.is_empty() and one_way() and not one_way_ok:
+		one_way_ok=true
+		host.last_command="This tank gets you over the rift but not back. Press Space again to go anyway."
+		return false
 	if why.is_empty() and host.sim.start_hop(int(signf(d)),absf(d)):
+		one_way_ok=false
 		host.last_command=""
 		host.set_work_view(false)
 		return true
@@ -722,10 +740,11 @@ func rift_prompt() -> String:
 		return "In flight: %.1f m up, %.0f%% across" % [float(hop.get("height_m",0.0)),100.0*float(hop["progress"])] if float(hop.get("height_m",0.0))>=0.05 else ("Lifting off" if float(hop["progress"])<0.5 else "Touching down")
 	var d:=rift_hop()
 	if d==0.0:
+		one_way_ok=false
 		return ""
 	var why: String=host.sim.get_hop_blocker(int(signf(d)),absf(d))
 	var gas: float=host.sim.get_hop_plan(absf(d)).get("gas_kg",0.0)
-	return "Space: hop the rift. %.2f m on %.1f kg of gas" % [absf(d),gas] if why.is_empty() else "The rift. "+why
+	return "Space: hop the rift. %.2f m on %.1f kg of gas%s" % [absf(d),gas,", too little left to come back" if one_way() else ""] if why.is_empty() else "The rift. "+why
 
 func basin_prompt() -> String:
 	var rift:=rift_prompt()
@@ -899,7 +918,7 @@ func refresh() -> void:
 	pause_button.disabled = not valid or done or state in ["idle","blocked"]
 	var attached: bool=valid and host.sim.get_arm_state(0).get("tool_attached",false)
 	tool_button.text="Remove processing tool" if attached else "Fit processing tool (native fixture)"
-	tool_button.disabled = not valid or not done or not online or state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty()
+	tool_button.disabled = not tool_change_allowed()
 	research_button.disabled = not done
 	var location := "Local specimen registered. Select a specimen to recover." if online else "Local target telemetry withheld: optical feed offline."
 	if online and not done and host.sim.get_body_center(target()).is_empty():
@@ -954,7 +973,7 @@ func toggle_pause() -> void:
 	refresh()
 
 func fit_tool() -> void:
-	if delivered() and optical_online():
+	if tool_change_allowed():
 		if host.sim.get_arm_state(0).get("tool_attached",false):
 			message="Tool removed." if host.sim.detach_tool(0) else "Native tool removal refused."
 		else:
@@ -2082,8 +2101,11 @@ func start_drill_bit() -> void:
 func cache_info() -> Dictionary:
 	return host.sim.get_cache(CrashSite.CACHE["id"]) if ready_native() and host.sim.has_method("get_cache") else {}
 
+## Rock from any outcrop or crag counts: the cache and its walls take them all.
 func bulk_in_probe_kg() -> float:
-	return float(outcrop_info().get("bulk_stock_kg",0.0))
+	if not ready_native():
+		return 0.0
+	return CrashSite.rock_ids().reduce(func(sum,id): return sum+float(host.sim.get_outcrop(id).get("bulk_stock_kg",0.0)),0.0)
 
 ## What is knowable before the arm moves; the native gate decides at the cache.
 func cache_request_blocker(job: String) -> String:
@@ -2190,7 +2212,7 @@ func station_info() -> Dictionary:
 ## What is knowable before the arm moves; the native gate decides at the station.
 func station_request_blocker(job: String) -> String:
 	var shared:=cache_request_blocker("take")
-	if shared in ["Restore the optical feed first.","No registered outcrop in this world.","Finish the current arm route first.","A cut, drill or bit job is already running.","Finish or release the fixture first."] or shared.begins_with("Return to the crash site"):
+	if shared in ["Restore the optical feed first.","No registered outcrop in this world.","Finish the current arm route first.","A cut, drill or bit job is already running.","Finish or release the fixture first."] or shared==OFF_SPINE or shared.begins_with("The probe is turned") or shared.begins_with("Return to the crash site"):
 		return shared.replace("the cache site is","the station is")
 	var cache:=cache_info()
 	var info:=station_info()
@@ -2551,6 +2573,14 @@ func fab_request_blocker(job: String, recipe: String) -> String:
 	var shared:=station_request_blocker("portion")
 	if shared in ["Restore the optical feed first.","No registered outcrop in this world.","Finish the current arm route first.","A cut, drill or bit job is already running.","Finish or release the fixture first.","Build the storage cache first.","Build the research station first."] or shared.begins_with("Return to the crash site"):
 		return shared.replace("the station is","the fabricator is")
+	# Being off the spine is quickly put right, so what is missing comes first:
+	# nobody should climb home only to learn that there is no rock for the job.
+	var missing:=fab_job_blocker(job,recipe)
+	if (shared==OFF_SPINE or shared.begins_with("The probe is turned")) and (missing.is_empty() or missing.contains("J stored")):
+		return shared
+	return missing
+
+func fab_job_blocker(job: String, recipe: String) -> String:
 	var info:=fab_info()
 	var cache:=cache_info()
 	if job=="fabricator":
@@ -2740,10 +2770,15 @@ func run_target_kg(long: bool) -> float:
 	var f: Dictionary=host.sim.get_flight_readiness() if host.sim.has_method("get_flight_readiness") else {}
 	var hop:=float(f.get("reference_hop_kg" if long else "min_hop_kg",0.0))
 	if bool(f.get("thruster_installed",false)) and hop>0.0:
-		return hop
+		return return_hop_kg()+0.05 if long and beyond_rift() else hop
 	return tank+(0.5 if long else 0.1)
 
+func beyond_rift() -> bool:
+	return host.sim.has_method("get_hop") and bool(host.sim.get_hop().get("beyond_rift",false))
+
 func run_target_label(long: bool) -> String:
+	if long and beyond_rift():
+		return "the hop back over the rift"
 	var f: Dictionary=host.sim.get_flight_readiness() if host.sim.has_method("get_flight_readiness") else {}
 	if bool(f.get("thruster_installed",false)) and float(f.get("reference_hop_kg" if long else "min_hop_kg",0.0))>0.0:
 		return "a %.2f m hop" % float(f.get("reference_hop_m" if long else "min_hop_m",1.0))

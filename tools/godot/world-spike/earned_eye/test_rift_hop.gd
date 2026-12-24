@@ -83,6 +83,9 @@ func run() -> void:
 	check(panel.basin_prompt().begins_with("Space: hop the rift"), "the screen offers it: "+panel.basin_prompt())
 	var tank: float = eye.sim.get_flight_readiness()["propellant_kg"]
 	var plan: Dictionary = eye.sim.get_hop_plan(absf(d))
+	check(tank < 2.0*float(plan["gas_kg"]) and panel.basin_prompt().contains("too little left to come back"), "the screen says the tank only goes one way: "+panel.basin_prompt())
+	press(eye, KEY_SPACE)
+	check(not eye.sim.get_hop()["in_flight"] and eye.last_command.contains("Press Space again"), "the first Space only warns: "+eye.last_command)
 	press(eye, KEY_SPACE)
 	check(eye.sim.get_hop()["in_flight"], "Space takes off: "+eye.last_command)
 	check(eye.sim.save_json().is_empty(), "no save in mid-air")

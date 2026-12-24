@@ -11,6 +11,7 @@ const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
 const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const ExpeditionGuide = preload("res://earned_eye/expedition_guide.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -22,6 +23,7 @@ const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
 const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
 var fix_it: VBoxContainer
+var expedition:=ExpeditionGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
 var saves: VBoxContainer
 var survival_buttons: HBoxContainer
@@ -992,6 +994,11 @@ func guidance_state() -> Dictionary:
 	var p: Dictionary=host.survival_energy()
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
+	# A propellant run switches the computer off and on by itself to recharge.
+	if recovery!=null and host.sim.has_method("get_propellant_run"):
+		var run: Dictionary=host.sim.get_propellant_run()
+		if run.get("active",false):
+			return build_step("The probe drills, bakes and recharges by itself","The tank holds %.2f of %.2f kg of gas. Let the time pass."%[float(run["tank_kg"]),float(run["target_kg"])],"run_wait_button")
 	if p["hibernate"]:
 		if arm_working() or not host.sim.get_campaign_crusher_lot().is_empty() and host.sim.get_phase_cycle().is_empty():
 			return {"text":"The probe cannot recharge while the arm is still busy. Switch the computer back on to finish that first.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
@@ -1036,7 +1043,7 @@ func guidance_state() -> Dictionary:
 			return outing
 		var suggested:=suggested_guidance()
 		if not suggested.is_empty():
-			return way_home(suggested,p) if suggested["module"] in ["goal_recovery","Recovery","fix_it_step"] and not suggested.get("on_floor",false) else charge_first(suggested,p)
+			return way_home(suggested,p) if suggested["module"] in ["goal_recovery","Recovery","fix_it_step","arm_step"] and not suggested.get("on_floor",false) else charge_first(suggested,p)
 	# No Engineering route left: Fix_It's own top advice about the whole machine.
 	if chosen_id.is_empty() and fix_it!=null:
 		var build:=next_build()
@@ -1091,7 +1098,7 @@ func suggested_guidance() -> Dictionary:
 		var upgrade:=next_upgrade()
 		if not upgrade.is_empty():
 			return clear_to_wait(upgrade)
-		for goal in [next_sight(),next_flight(),next_hop()]:
+		for goal in [next_sight(),next_flight(),next_hop(),expedition.next()]:
 			if not goal.is_empty():
 				return clear_to_wait(goal)
 	for item in ranked[0]+ranked[1]+ranked[2]:
@@ -1191,7 +1198,7 @@ func take_portion(title: String, rocks: Array, why: String) -> Dictionary:
 		return go_to_crash_site(title+".")
 	if refusal=="Finish or release the fixture first.":
 		return {"text":title+". The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
-	if not refusal.is_empty():
+	if not refusal.is_empty() and refusal!=recovery.OFF_SPINE and not refusal.begins_with("The probe is turned"):
 		return {}
 	# The bench takes from the largest stock unless a rock is chosen.
 	var pick: String=recovery.portion_rock
@@ -1317,10 +1324,13 @@ func look_step(why: String, keys: String) -> Dictionary:
 
 # Fill the tank: rock for the building, the furnace, its first load, the tender.
 func hop_gas(f: Dictionary, p: Dictionary) -> Dictionary:
+	var wanted:=float(f["reference_hop_kg"])
+	return gas_step(f,p,wanted,"A hop of 1 m takes %.1f kg of gas and the tank holds %.2f kg."%[wanted,float(f["propellant_kg"])])
+
+func gas_step(f: Dictionary, p: Dictionary, wanted: float, why: String) -> Dictionary:
 	var info: Dictionary=recovery.furnace_info()
 	if info.is_empty():
 		return {}
-	var why:="A hop of 1 m takes %.1f kg of gas and the tank holds %.2f kg."%[float(f["reference_hop_kg"]),float(f["propellant_kg"])]
 	var on_board:=float(info["rock_on_board_kg"])
 	if not info["built"]:
 		var short:=rock_to_load(info)
@@ -1330,7 +1340,7 @@ func hop_gas(f: Dictionary, p: Dictionary) -> Dictionary:
 	var bot: Dictionary=recovery.tender_info()
 	var load: Dictionary=info.get("load",{})
 	var jar:=float(bot.get("jar_kg",0.0))
-	if jar>0.0 and (jar+float(f["propellant_kg"])+1e-6>=float(f["reference_hop_kg"]) or bot.get("jar_full",false)):
+	if jar>0.0 and (jar+float(f["propellant_kg"])+1e-6>=wanted or bot.get("jar_full",false)):
 		return furnace_visit(info,p,"The furnace has %.1f kg of gas ready for you."%jar)
 	if not bot.get("built",false):
 		if not load.is_empty() and load["done"]:
@@ -1342,7 +1352,7 @@ func hop_gas(f: Dictionary, p: Dictionary) -> Dictionary:
 			return take_rock(why+" One load is not enough. A small crawler can keep the furnace fed.",build_kg-on_board)
 		return furnace_visit(info,p,"One load is not enough gas. A small crawler can fetch rock and keep the furnace fed while you do other things.")
 	if bot["working"]:
-		return {"text":why+" The tender is fetching rock and baking it: %.1f kg is ready so far."%jar,"gas_kg":float(f["reference_hop_kg"])-float(f["propellant_kg"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the tender works"}
+		return {"text":why+" The tender is fetching rock and baking it: %.1f kg is ready so far."%jar,"gas_kg":wanted-float(f["propellant_kg"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the tender works"}
 	if recovery.tender_button.disabled:
 		return {}
 	var send:=build_step("The tender is ready","Send it to fetch rock for the furnace.","tender_button")
@@ -1405,13 +1415,15 @@ func furnace_visit(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
 	return step
 
 func furnace_stop(info: Dictionary) -> Vector2:
+	return arm_stop(Vector2(info["hearth"][0],info["hearth"][1]))
+
+# Where the wreck parks to work something on the floor with the port arm.
+func arm_stop(thing: Vector2) -> Vector2:
 	var at: PackedFloat64Array=host.sim.get_position()
-	var here:=Vector2(at[0],at[1])
-	var hearth:=Vector2(info["hearth"][0],info["hearth"][1])
-	var away:=hearth-here
+	var away:=thing-Vector2(at[0],at[1])
 	# Passing it at arm's length: turn a little further right than straight at it.
 	var ahead:=away.rotated(asin(clampf(FURNACE_LEFT_M/maxf(away.length(),FURNACE_LEFT_M),0.0,1.0))).normalized()
-	return hearth-ahead*FURNACE_AHEAD_M+ahead.rotated(PI/2.0)*FURNACE_LEFT_M
+	return thing-ahead*FURNACE_AHEAD_M+ahead.rotated(PI/2.0)*FURNACE_LEFT_M
 
 func steer_to(spot: Vector2, p: Dictionary) -> String:
 	var at: PackedFloat64Array=host.sim.get_position()
@@ -1480,9 +1492,10 @@ func gas_for_test(goal: Dictionary) -> Dictionary:
 	return fetch_specimen(goal,0.0)
 
 # Every dead section cut off is weight the thruster no longer has to lift.
-func cut_wreck(goal: Dictionary, f: Dictionary) -> Dictionary:
+func cut_wreck(goal: Dictionary, f: Dictionary, why: String="") -> Dictionary:
 	var core: Dictionary=host.sim.get_flight_core()
-	var why:="The thruster pushes with %.0f N and the wreck weighs %.0f N."%[float(f["thrust_n"]),float(f["weight_n"])]
+	if why.is_empty():
+		why="The thruster pushes with %.0f N and the wreck weighs %.0f N."%[float(f["thrust_n"]),float(f["weight_n"])]
 	if not String(core.get("cutting","")).is_empty():
 		return {"text":"%s. %s The arm is cutting dead weight off."%[goal["title"],why],"label":"View eye","module":"look","enabled":true,"control":"View eye, wait for the cut to finish (%.0f%% done)"%(100.0*float(core.get("progress",0.0)))}
 	for section in core.get("sections",[]):
@@ -1492,7 +1505,10 @@ func cut_wreck(goal: Dictionary, f: Dictionary) -> Dictionary:
 		if refusal.begins_with("Charge to "):
 			return charge_for(why)
 		if refusal=="Deploy the port arm with its tool fitted":
-			return build_step(goal["title"],why+" The arm can cut dead weight off with its tool fitted.","tool_button")
+			var arm: Dictionary=host.sim.get_arm_state(0)
+			if arm.get("deploying",false) or arm.get("stowing",false):
+				return {"text":"%s. %s The arm that cuts it is unfolding."%[goal["title"],why],"label":"View eye","module":"look","enabled":true,"control":"View eye, wait for the arm"}
+			return {"text":"%s. %s The arm can cut dead weight off once it is unfolded with its tool fitted."%[goal["title"],why],"label":"Show me","module":"arm_step","enabled":true,"control":"Research → "+("Unfold arm" if arm_folded() else "Fit tool")}
 		return build_step(goal["title"],why+" Cut dead weight off.","strip_buttons:"+String(section["id"]))
 	return {}
 
@@ -1512,7 +1528,9 @@ func next_upgrade() -> Dictionary:
 		var needed:=float(recovery.fab_info().get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
 		# The rock comes first: the mining bot that fetches it may have to be
 		# parked for the upgrade itself.
-		if not rock.is_empty() and rock_in_cache(rock)+1e-6<needed:
+		if rock.is_empty():
+			continue
+		if rock_in_cache(rock)+1e-6<needed:
 			var step:=fetch_rock(job,rock,needed)
 			if not step.is_empty():
 				return step
@@ -1581,6 +1599,13 @@ func low_for_arm_job() -> bool:
 	var p: Dictionary=host.survival_energy()
 	return float(p["reserve_j"])<ARM_JOB_RESERVE*float(p["capacity_j"])
 
+# Driving takes about 0.6 kJ a metre. Set out only when enough is left at the
+# far end to stay clear of the critical reserve.
+const DRIVE_J_PER_M := 750.0
+func low_for_drive(metres: float) -> bool:
+	var p: Dictionary=host.survival_energy()
+	return float(p["reserve_j"])<minf(float(p["critical_reserve_j"])+8000.0+DRIVE_J_PER_M*metres,0.75*float(p["capacity_j"]))
+
 func charge_for(why: String) -> Dictionary:
 	return {"text":why+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
 
@@ -1633,17 +1658,29 @@ func way_home(g: Dictionary, p: Dictionary) -> Dictionary:
 	if g.has("suggested_project"):
 		advice["suggested_project"]=g["suggested_project"]
 	if p.get("off_spine",false):
-		var to_foot:=RAMP_FOOT-here
+		if expedition.beyond(here):
+			var over:=expedition.cross_rift(p,advice["text"])
+			if g.has("suggested_project"):
+				over["suggested_project"]=g["suggested_project"]
+			return over
+		if low_for_drive(here.length()):
+			return charge_for(advice["text"]+" The way there would run the battery low.").merged({"suggested_project":g.get("suggested_project",{})} if g.has("suggested_project") else {})
+		var to_foot:=(expedition.way_round(RAMP_FOOT) if here.y>RAMP_FOOT.y+1.0 or absf(here.x)>=0.9 else RAMP_FOOT)-here
 		var climbing: bool=here.y<=RAMP_FOOT.y+1.0 and absf(here.x)<0.9
-		var turn:=SurveyNavigation.bearing(Vector2(0.0,-1.0) if climbing else to_foot,float(p.get("heading_degrees",0.0)))
-		var steer:="" if absf(turn)<4.0 else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)]
-		advice["control"]="View eye, "+steer+("hold W to climb the ramp to the wreck" if climbing else "hold W to drive %.0f m to the foot of the ramp"%to_foot.length())
+		# The top of the ramp is narrow, so the climb aims at the parking spot.
+		var turn:=SurveyNavigation.bearing(-here if climbing else to_foot,float(p.get("heading_degrees",0.0)))
+		var steer:="" if absf(turn)<(1.5 if climbing else 4.0) else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)]
+		advice["control"]="View eye, "+steer+("hold W to climb the ramp to the wreck" if climbing else "hold W to drive %.0f m"%to_foot.length()+(" to the foot of the ramp" if to_foot.is_equal_approx(RAMP_FOOT-here) else " round what stands in the way"))
 		return advice
 	if (absf(at[1])>0.005 or absf(float(p.get("heading_degrees",0.0)))>0.05) and not recovery.jose_button.disabled:
 		advice["module"]="Recovery"
 		advice["place"]=0
 		advice["label"]="Recovery"
 		advice["control"]="Recovery → José, take the wheel"
+		return advice
+	# Too far aft on the rock, José sees only the rubble ridge.
+	if at[0]<recovery.RIDGE_SPLIT_X and absf(at[1])>0.005:
+		advice["control"]="View eye, "+steer_to(Vector2.ZERO,p)
 		return advice
 	return g
 
@@ -1822,7 +1859,7 @@ func research_setup_step(target: Dictionary) -> String:
 	var arm: Dictionary=host.sim.get_arm_state(0)
 	var fixture: String=host.sim.get_campaign_crusher_lot()
 	var idle: bool=host.sim.get_phase_cycle().is_empty()
-	var tool_available: bool=recovery!=null and recovery.delivered() and recovery.optical_online() and recovery.state in ["idle","complete"] and idle and fixture.is_empty() and arm.get("deployed",false) and not arm.get("deploying",false) and not arm.get("stowing",false)
+	var tool_available: bool=recovery!=null and recovery.tool_change_allowed() and arm.get("deployed",false) and not arm.get("deploying",false) and not arm.get("stowing",false)
 	var setup: Dictionary={
 		"can_unfold":arm_folded(),
 		"thermal_off":not p.is_empty() and not p.get("depleted",true) and allocations[3]<=0,
@@ -1878,6 +1915,9 @@ func follow_guidance() -> void:
 		"power_step":
 			show_module("Power")
 			reveal(get(g["button"]))
+		"arm_step":
+			show_module("Research")
+			reveal(research_tool_button)
 		"release_fixture":
 			show_module("Research")
 			reveal(crusher_release)
@@ -2032,7 +2072,7 @@ func refresh_research_controls() -> void:
 	var arm: Dictionary=host.sim.get_arm_state(0)
 	var attached: bool=arm.get("tool_attached",false)
 	research_tool_button.text="Unfold arm" if arm_folded() else "Remove tool" if attached else "Fit tool"
-	research_tool_button.disabled=recovery==null or not recovery.delivered() or not recovery.optical_online() or recovery.state not in ["idle","complete"] or not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty()
+	research_tool_button.disabled=recovery==null or not recovery.tool_change_allowed()
 	research_tool_button.tooltip_text="Release the fixture, finish physical intake/active work, and power optics before changing the tool."
 	research_work_bar.max_value=power["capacity_j"]
 	research_work_bar.value=power["reserve_j"]
