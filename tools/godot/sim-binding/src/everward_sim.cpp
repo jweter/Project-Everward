@@ -125,6 +125,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
     ClassDB::bind_method(D_METHOD("get_basin_survey"), &EverwardSim::get_basin_survey);
     ClassDB::bind_method(D_METHOD("start_basin_survey"), &EverwardSim::start_basin_survey);
+    ClassDB::bind_method(D_METHOD("get_rock_light", "rock"), &EverwardSim::get_rock_light);
+    ClassDB::bind_method(D_METHOD("start_rock_reading", "rock"), &EverwardSim::start_rock_reading);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -447,6 +449,29 @@ Dictionary EverwardSim::get_basin_survey() const {
     d["found"]=found;
     return d;
 }
+// Reading a rock's light: what it would take from here, and the best reading so far.
+Dictionary EverwardSim::get_rock_light(const String& rock) const {
+    const std::string id=rock.utf8().get_data();
+    Dictionary d;
+    d["blocker"]=String::utf8(core_.rock_reading_blocker(id).c_str());
+    d["pixels"]=core_.rock_pixels(id);
+    d["bands"]=core_.mounted_filter_count();
+    d["energy_j"]=core_.rock_reading_j();
+    d["seconds"]=core_.rock_reading_seconds();
+    if (const auto* r=core_.rock_reading(id)) {
+        using namespace everward::simulation;
+        Dictionary b;
+        b["bands"]=r->bands; b["pixels"]=r->pixels; b["tick"]=r->tick;
+        b["gas"]=r->gas; b["gas_error"]=r->gas_error;
+        b["clear"]=r->clear; b["clear_error"]=r->clear_error;
+        b["gas_verdict"]=rock_light_verdict(r->gas,r->gas_error,propellant_min_fraction);
+        b["clear_verdict"]=rock_light_verdict(r->clear,r->clear_error,scan_crystal_min_transmission);
+        b["words"]=String::utf8(rock_light_words(*r).c_str());
+        d["reading"]=b;
+    }
+    return d;
+}
+bool EverwardSim::start_rock_reading(const String& rock) { return core_.start_rock_reading(rock.utf8().get_data()); }
 bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;
@@ -1385,7 +1410,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g"};
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k"};
     Dictionary proven, clear;
     for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
     d["rock_proven_clear"] = clear;

@@ -2114,6 +2114,7 @@ public:
             case OutcropJobKind::FabBuild: return "fabricator";
             case OutcropJobKind::Fabricate: return "fabricate";
             case OutcropJobKind::Survey: return "survey";
+            case OutcropJobKind::Reading: return "reading";
         }
         return {};
     }
@@ -2144,6 +2145,8 @@ public:
             "Fabrication stopped; spent energy is not refunded and no rock was used." :
             k == OutcropJobKind::Survey ?
             "Survey stopped; spent energy is not refunded and nothing was recorded." :
+            k == OutcropJobKind::Reading ?
+            "Reading stopped; spent energy is not refunded and nothing was recorded." :
             "Bit grinding stopped; spent energy is not refunded and the lot is unchanged.";
         outcrop_cut_.reset();
         return true;
@@ -2151,7 +2154,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -2631,9 +2634,9 @@ private:
         if (!outcrop_cut_) return;
         auto& c = *outcrop_cut_;
         const auto& s = runtime_.snapshot();
-        if (c.kind == OutcropJobKind::Survey) {
+        if (c.kind == OutcropJobKind::Survey || c.kind == OutcropJobKind::Reading) {
             if (!survey_powered() || probe_motion_active()) {
-                last_outcrop_result_ = std::string("Survey interrupted: ") +
+                last_outcrop_result_ = std::string(c.kind == OutcropJobKind::Survey ? "Survey interrupted: " : "Reading interrupted: ") +
                     (probe_motion_active() ? "the probe moved" : "CPU or optics power was lost") +
                     ". Spent energy is not refunded and nothing was recorded.";
                 outcrop_cut_.reset();
@@ -2641,7 +2644,7 @@ private:
             }
             c.ticks_left -= kFixedStepTicks;
             if (c.ticks_left > 0) return;
-            finish_basin_survey();
+            if (c.kind == OutcropJobKind::Survey) finish_basin_survey(); else finish_rock_reading(c.outcrop);
             outcrop_cut_.reset();
             return;
         }
@@ -3804,7 +3807,10 @@ public:
     [[nodiscard]] static const std::vector<BasinSite>& basin_sites() {
         static const std::vector<BasinSite> sites{
             {"crash-crag-g",{-9.0,20.5,-3.75},0.45,40.0},
-            {"crash-crag-f",{20.0,40.0,-3.70},0.50,40.0}};
+            {"crash-crag-f",{20.0,40.0,-3.70},0.50,40.0},
+            {"crash-crag-h",{16.0,16.0,-3.75},0.50,40.0},
+            {"crash-crag-j",{6.0,27.0,-3.75},0.42,40.0},
+            {"crash-crag-k",{-12.0,37.0,-3.75},0.48,40.0}};
         return sites;
     }
     [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}
@@ -3833,10 +3839,11 @@ public:
             return true;
         } catch (const std::exception&) {return false;}
     }
-    // What light alone tells from a distance: gloss, frost, and a tint once filters are mounted.
+    // What one look tells from a distance: how pale it is, and a tint once filters are mounted.
     [[nodiscard]] std::string site_appearance(const std::string& id) const {
-        std::string look=lens_transmission_v1(id)>=scan_crystal_min_transmission ? "glassy, light shows through its edges" :
-            volatile_fraction_v1(id)>=0.05 ? "dull, with bright frost in its cracks" : "dull and dry";
+        // One grey exposure cannot tell frost from clear rock: both are pale. Reading
+        // the rock's light through filters can (start_rock_reading).
+        std::string look=lens_transmission_v1(id)>=scan_crystal_min_transmission || volatile_fraction_v1(id)>=0.05 ? "pale" : "dark";
         bool filters=false;
         for (const auto& [lot,r]:specimen_receipts_) filters=filters || r.filter_stages.size()==filter_work_j.size();
         if (filters && filter_band_v1(id)<filter_band_count && filter_selectivity_v1(id)>=filter_min_selectivity)
@@ -3859,6 +3866,63 @@ public:
         std::snprintf(range,sizeof range,"Survey complete: nothing new within %.0f m, as far as this eye can tell rock from ground.",survey_range_m());
         last_outcrop_result_=found.empty() ? std::string(range) : "Survey complete. "+found;
     }
+    // ---- Reading a rock's light (docs/ROCK_LIGHT_MK1.md): one exposure through each
+    // mounted filter. Says what to expect before the drive; only samples prove it.
+    [[nodiscard]] int mounted_filter_count() const {
+        int n=0;
+        for (const auto* f:installed_filters()) n+=f!=nullptr;
+        return n;
+    }
+    [[nodiscard]] int rock_pixels(const std::string& rock) const {
+        const auto info=outcrop_info(rock);
+        const auto body=find_body(rock);
+        if (!info.exists || !body) return 0;
+        const auto p=position();
+        return static_cast<int>(rock_light_pixels(eye_feed_px(false),body->radius_m,std::hypot(body->center_m.x-p.x,body->center_m.y-p.y,body->center_m.z-p.z)));
+    }
+    [[nodiscard]] double rock_reading_j() const {return rock_light_setup_j+rock_light_band_j*mounted_filter_count();}
+    [[nodiscard]] double rock_reading_seconds() const {return rock_light_band_seconds*mounted_filter_count();}
+    [[nodiscard]] std::string rock_reading_blocker(const std::string& rock) const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (hop_) return "Probe is in flight";
+        if (outcrop_cut_) return "Finish the current rock job first";
+        if (phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen()) return "Finish fixture work first";
+        if (!outcrop_info(rock).exists) return "Find the rock first";
+        if (mounted_filter_count()==0) return "Mount a colour filter first: one grey picture cannot tell frost from clear rock";
+        if (probe_motion_active()) return "Stop the probe first";
+        if (!survey_powered()) return "CPU and optics power required";
+        if (awakening_irradiance()<kSurveyMinIrradiance) return "Too dark to read: wait for daylight";
+        const int px=rock_pixels(rock);
+        if (px<rock_light_min_px) return "Only "+std::to_string(px)+" pixels across from here: get closer or sharpen the eye";
+        const auto* had=rock_reading(rock);
+        if (had && rock_light_spread_v1(mounted_filter_count(),px)>=rock_light_spread_v1(had->bands,had->pixels)-1e-12)
+            return "This would be no sharper than the reading you have: get closer, add a filter or sharpen the eye";
+        if (runtime_.snapshot().stored_energy_j<rock_reading_j()+1e-9) return std::to_string(static_cast<int>(rock_reading_j()))+" J of stored energy required";
+        return {};
+    }
+    bool start_rock_reading(const std::string& rock) {
+        if (!rock_reading_blocker(rock).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(rock_reading_j());  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{OutcropJobKind::Reading,rock,ManipulatorArmId::Port,{},{},
+                static_cast<std::int64_t>(rock_reading_seconds()*SimulationClock::TicksPerSecond),""};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    [[nodiscard]] const RockLightReading* rock_reading(const std::string& rock) const {
+        const auto it=std::find_if(readings_.begin(),readings_.end(),[&](const auto& r){return r.rock==rock;});
+        return it==readings_.end() ? nullptr : &*it;
+    }
+    void finish_rock_reading(const std::string& rock) {
+        const auto r=rock_light_reading_v1(rock,runtime_.tick(),mounted_filter_count(),rock_pixels(rock));
+        const auto it=std::find_if(readings_.begin(),readings_.end(),[&](const auto& o){return o.rock==rock;});
+        if (it==readings_.end()) readings_.push_back(r); else *it=r;
+        char text[260];
+        std::snprintf(text,sizeof text,"Light read in %d colour%s, %d pixels across: gas %.1f%% ± %.1f, clear %.0f%% ± %.0f. Looks like %s.",
+            r.bands,r.bands==1?"":"s",r.pixels,100*r.gas,100*r.gas_error,100*r.clear,100*r.clear_error,rock_light_words(r).c_str());
+        last_outcrop_result_=text;
+    }
+    std::vector<RockLightReading> readings_{};
     [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
         if (phase_cycle_ || tray_job_) return "Fixture process active";
@@ -4938,6 +5002,7 @@ private:
         for (const auto& [id, tick] : fabricators_)  // mine slice 8
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
+        data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
         data.flight_core_strips = strips_;
         data.hop_flights = hops_;
@@ -4998,6 +5063,7 @@ private:
             }
             std::map<std::string, OpeningCache> new_caches;
             for (const auto& b : data.worker_bots) if (b.built_tick > loaded.simulation_tick) return false;
+            for (const auto& r : data.rock_readings) if (r.tick > loaded.simulation_tick) return false;
             std::map<std::string, std::int64_t> new_stations, new_fabricators;
             for (const auto& st : data.opening_structures) {
                 if (st.built_tick > loaded.simulation_tick) return false;
@@ -5052,6 +5118,7 @@ private:
             stations_ = std::move(new_stations);
             fabricators_ = std::move(new_fabricators);
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
+            readings_ = data.rock_readings;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
             strips_ = data.flight_core_strips;

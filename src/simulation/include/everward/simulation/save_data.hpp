@@ -64,6 +64,7 @@
 #include "everward/simulation/objective_cycle.hpp"
 #include "everward/simulation/probe_lineage.hpp"
 #include "everward/simulation/progression_reward.hpp"
+#include "everward/simulation/rock_light.hpp"
 #include "everward/simulation/software_policy.hpp"
 
 #include <cmath>
@@ -411,6 +412,8 @@ struct ProbeSaveData {
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
+    // Best light reading of each rock (rock_light.hpp). Additive, written only when non-empty.
+    std::vector<RockLightReading> rock_readings{};
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
     // record per finished batch. Additive field, written only when non-empty.
     std::vector<BulkDegasBatch> bulk_degas_batches{};
@@ -1258,6 +1261,18 @@ namespace detail {
         }
         object.set("opening_structures", std::move(structures));
     }
+    if (!data.rock_readings.empty()) {
+        JsonValue readings = JsonValue::make_array();
+        for (const auto& r : data.rock_readings) {
+            JsonValue e = JsonValue::make_object();
+            e.set("rock", JsonValue(r.rock));
+            e.set("tick", detail::int64_to_json(r.tick));
+            e.set("bands", JsonValue(static_cast<double>(r.bands)));
+            e.set("pixels", JsonValue(static_cast<double>(r.pixels)));
+            readings.push_back(std::move(e));
+        }
+        object.set("rock_readings", std::move(readings));
+    }
     if (!data.opening_upgrades.empty()) {
         JsonValue upgrades = JsonValue::make_array();
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
@@ -1652,6 +1667,19 @@ namespace detail {
                 throw std::runtime_error("world deposit " + deposit.body_id + " has no saved body");
             }
             data.world_deposits.push_back(std::move(deposit));
+        }
+    }
+    if (const JsonValue* readings = value.find("rock_readings")) {
+        // Only the conditions are stored: the values follow from them, so none can be forged.
+        for (const auto& e : readings->as_array()) {
+            const auto rock = e.require("rock").as_string();
+            const auto tick = detail::int64_from_json(e.require("tick"));
+            const double bands = e.require("bands").as_double(), pixels = e.require("pixels").as_double();
+            if (tick < 0 || !(bands >= 1 && bands <= 3) || bands != std::floor(bands) || !(pixels >= rock_light_min_px && pixels <= scan_max_px) || pixels != std::floor(pixels) ||
+                std::none_of(data.world_deposits.begin(), data.world_deposits.end(), [&](const auto& d) { return d.body_id == rock; }) ||
+                std::any_of(data.rock_readings.begin(), data.rock_readings.end(), [&](const auto& r) { return r.rock == rock; }))
+                throw std::runtime_error("invalid rock reading");
+            data.rock_readings.push_back(rock_light_reading_v1(rock, tick, static_cast<int>(bands), static_cast<int>(pixels)));
         }
     }
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
@@ -2513,6 +2541,8 @@ namespace detail {
     // Mine slice 8: upgrades need a fabricator and a rock proven hard (a
     // banked outcrop lot that survived the 750 N crush); a hard-faced bit is
     // the probe's fitted bit or a miner's bit.
+    const auto mounted_filters=std::count_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.filter_stages.size()==3;});
+    for (const auto& r:data.rock_readings) if (r.bands>mounted_filters) throw std::runtime_error("rock reading in more colours than the filters mounted");
     if (!data.opening_upgrades.empty()) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
         // Outcrops with a banked lot that survived the 750 N crush, and with a

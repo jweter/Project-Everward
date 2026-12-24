@@ -140,6 +140,8 @@ public:
     Dictionary plan_staging(int64_t arm, const String& target_id) const;
     Dictionary get_basin_survey() const;
     bool start_basin_survey();
+    Dictionary get_rock_light(const String& rock) const;
+    bool start_rock_reading(const String& rock);
     Dictionary get_tool_work_pose(int arm, const String& body_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);

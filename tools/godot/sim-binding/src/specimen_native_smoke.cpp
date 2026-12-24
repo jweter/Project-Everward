@@ -3099,6 +3099,67 @@ int main() {
             assert(site.has_upgrade("fine-scan") && site.eye_feed_px(false)==1920.0 && site.eye_feed_px(true)==960.0);
             const auto fine=site.save_json();
             assert(again.load_json(fine) && again.save_json()==fine);
+            // Rock light: F's own glass becomes the first filter, then rocks can be read from afar.
+            {
+                const std::string H="crash-crag-h",J="crash-crag-j";
+                assert(site.rock_reading_blocker("crash-crag-z")=="Find the rock first");
+                assert(site.rock_reading_blocker(F).starts_with("Mount a colour filter first"));
+                for (int stage=0;stage<3;++stage) {
+                    recharge(20000.0);
+                    const bool seated=site.seat_campaign_crusher(flot);
+                    const auto why=std::string(seated?"seated: ":"not seated: ")+site.filter_blocker(flot,stage);
+                    if (!seated || !site.run_research_question(flot,filter_question[stage]).accepted) { std::fprintf(stderr,"FILTER %d %s\n",stage,why.c_str()); std::abort(); }
+                    assert(site.advance_ticks(20000000) && !site.tray_job());
+                }
+                assert(site.mounted_filter_count()==1);
+                assert(site.detach_tool(0)); follow(0,0,0); assert(site.toggle_arm(0) && site.advance_ticks(10000000));
+                stand(0.0,12.0,-2.75);
+                survey();
+                assert(site.outcrop_info(H).exists && site.outcrop_info(J).exists);
+                const auto read=[&](const std::string& rock) {
+                    for (int guard=0; site.awakening_irradiance()<SimCore::kSurveyMinIrradiance; ++guard) { assert(guard<4000); assert(site.advance_ticks(10000000)); }
+                    recharge(3000.0);
+                    const auto why=site.rock_reading_blocker(rock);
+                    if (!why.empty()) { std::fprintf(stderr,"READ BLOCKER %s\n",why.c_str()); std::abort(); }
+                    const double before=site.stored_energy_j();
+                    assert(site.start_rock_reading(rock) && site.outcrop_job_kind()=="reading" && site.stored_energy_j()<=before-349.0 && site.save_json().empty());
+                    assert(site.advance_ticks(6*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks) && site.outcrop_job_kind().empty());
+                    return *site.rock_reading(rock);
+                };
+                for (const auto& rock:{H,J,F}) {
+                    const auto r=read(rock);
+                    std::printf("ROCK_LIGHT %s px=%d gas=%.3f+-%.3f clear=%.2f+-%.2f :: %s\n",rock.c_str(),r.pixels,r.gas,r.gas_error,r.clear,r.clear_error,rock_light_words(r).c_str());
+                    assert(std::abs(r.gas-volatile_fraction_v1(rock))<=r.gas_error+1e-9 && std::abs(r.clear-lens_transmission_v1(rock))<=r.clear_error+1e-9);
+                }
+                // The dry decoy is told apart from the prize without driving to either.
+                assert(rock_light_verdict(site.rock_reading(H)->gas,site.rock_reading(H)->gas_error,propellant_min_fraction)==-1);
+                assert(rock_light_verdict(site.rock_reading(F)->gas,site.rock_reading(F)->gas_error,propellant_min_fraction)==1);
+                // The same look again teaches nothing; a closer one is sharper.
+                assert(site.rock_reading_blocker(F).starts_with("This would be no sharper"));
+                const auto far=*site.rock_reading(F);
+                stand(20.0-3.0,40.0+1.7,-2.75);
+                const auto near=read(F);
+                assert(near.pixels>far.pixels && near.gas_error<far.gas_error);
+                const auto kept=site.save_json();
+                assert(again.load_json(kept) && again.save_json()==kept && *again.rock_reading(F)==near);
+                // Forged: more colours than filters, a reading from the future, an unknown rock.
+                for (int k=0;k<3;++k) {
+                    auto g=deserialize_save_game(kept);
+                    auto& r=g.probes[0].rock_readings[0];
+                    if (k==0) r.bands=2; else if (k==1) r.tick=g.simulation_tick+1; else r.rock="crash-crag-z";
+                    bool loaded=false;
+                    try { loaded=again.load_json(serialize_save_game(g)); } catch (const std::exception&) {}
+                    assert(!loaded);
+                }
+                // Losing the optics spoils it: nothing recorded, energy gone.
+                stand(-9.0,33.0,-2.75);
+                survey();
+                recharge(3000.0);
+                assert(site.start_rock_reading("crash-crag-k") && site.allocate_power(2,0.0));
+                assert(site.advance_ticks(SimCore::kFixedStepTicks*2) && site.outcrop_job_kind().empty());
+                assert(site.last_outcrop_result().starts_with("Reading interrupted") && !site.rock_reading("crash-crag-k"));
+                std::printf("ROCK_LIGHT_NATIVE_PASS\n");
+            }
             std::printf("SCAN_MIRROR_NATIVE_PASS lens=%.0f mirror=%.0f fine=1920 survey_m=%.0f\n",lens,3*lens,site.survey_range_m());
             assert(site.load_json(keep.save_json()));
         }
