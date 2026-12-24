@@ -33,7 +33,7 @@ void fragment() {
 	vec2 q=UV-0.5;
 	// A low sheet, torn by noise at two scales, so no card reads as a round ball.
 	float n=texture(swirl,q*vec2(0.9,0.38)+vec2(turn*0.13,turn*0.07)).r*0.65+texture(swirl,q*vec2(2.6,1.1)+vec2(turn*0.31,turn*0.19)).r*0.35;
-	float a=smoothstep(0.5,0.0,length(q))*smoothstep(0.30,0.72,n);
+	float a=smoothstep(0.5,0.0,length(q))*smoothstep(0.24,0.86,n);
 	float behind=texture(scene_depth,SCREEN_UV).r;
 	vec4 back=INV_PROJECTION_MATRIX*vec4(SCREEN_UV*2.0-1.0,behind,1.0);
 	float room=VERTEX.z-back.z/back.w;
@@ -82,7 +82,7 @@ func _init() -> void:
 	swirl.noise = noise
 	var puff := _shaded(PUFF)
 	puff.set_shader_parameter("swirl", swirl)
-	dust = _emitter(420, 4.2, Vector2(1.6, 3.8), Vector2(1.6, 3.6), 7.0)
+	dust = _emitter(520, 4.6, Vector2(1.6, 3.8), Vector2(2.4, 5.4), 7.0)
 	var card := QuadMesh.new()
 	card.material = puff
 	dust.draw_pass_1 = card
@@ -144,7 +144,7 @@ func _emitter(count: int, life: float, speed: Vector2, size: Vector2, spread: fl
 		how.scale_curve = grow_texture
 		var fade := Gradient.new()
 		fade.offsets = PackedFloat32Array([0.0, 0.12, 0.5, 1.0])
-		fade.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.78), Color(1, 1, 1, 0.36), Color(1, 1, 1, 0.0)])
+		fade.colors = PackedColorArray([Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.52), Color(1, 1, 1, 0.24), Color(1, 1, 1, 0.0)])
 		var fade_texture := GradientTexture1D.new()
 		fade_texture.gradient = fade
 		how.color_ramp = fade_texture

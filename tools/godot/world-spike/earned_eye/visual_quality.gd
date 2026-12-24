@@ -89,9 +89,10 @@ static func afterglow(sun_height: float) -> Color:
 
 ## How much longer the eye holds an exposure than at noon. Light falls off twice as the
 ## sun sinks: less of it, and at a flatter angle.
-## The last step up waits for real night, so the ground never brightens at sunset.
+## The last step up starts as the sun touches the horizon, so the ground settles into
+## the night instead of going black at sunset and coming back.
 static func exposure(light_fraction: float, sun_height: float = 1.0) -> float:
-	return pow(scene_light(1.0)/scene_light(light_fraction), 0.36)*(1.0+0.65*nightfall(sun_height))
+	return pow(scene_light(1.0)/scene_light(light_fraction), 0.36)*(1.0+0.40*smoothstep(-0.07, 0.07, -sun_height))
 
 ## 0 while the sun is up, 1 once the afterglow has gone.
 static func nightfall(sun_height: float) -> float:

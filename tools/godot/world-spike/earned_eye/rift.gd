@@ -14,8 +14,9 @@ const STRIP := Rect2(44.5, -56.0, 7.5, 96.0)
 const ENDS := Vector2(-52.0, 36.0)
 const PINCH := 15.0
 const DEPTH := 13.0
-const STEP := 0.125
-const LEVELS := [0.0, 0.06, 0.18, 0.40, 0.70, 1.05, 1.5, 2.0, 2.6, 3.4, 4.4, 5.8, 7.6, 10.0, 13.0]
+const STEP := 0.0625
+## Close together where the light and the eye still reach.
+const LEVELS := [0.0, 0.06, 0.15, 0.27, 0.40, 0.54, 0.70, 0.86, 1.02, 1.20, 1.40, 1.60, 1.80, 2.05, 2.30, 2.60, 2.95, 3.35, 3.8, 4.4, 5.2, 6.2, 7.6, 10.0, 13.0]
 
 ## The same wander as rift_bend in everward_sim_core.hpp (native x is -z here).
 static func bend_x(z: float) -> float:
@@ -41,6 +42,14 @@ static func mesh(height: Callable) -> ArrayMesh:
 	bed.seed = 0x54
 	bed.frequency = 0.55
 	bed.fractal_octaves = 3
+	var joints := FastNoiseLite.new()    # blocks that have dropped out between joints
+	joints.seed = 0x55
+	joints.noise_type = FastNoiseLite.TYPE_CELLULAR
+	joints.cellular_return_type = FastNoiseLite.RETURN_CELL_VALUE
+	joints.fractal_type = FastNoiseLite.FRACTAL_NONE
+	joints.frequency = 1.0
+	var slumped := func(at: float, side: float) -> float:
+		return smoothstep(0.10, 0.42, bend.get_noise_2d(at*2.6, side*90.0) + 0.16*chip.get_noise_2d(at*3.1, side*33.0))
 	var rows: Array[PackedVector3Array] = []
 	var count := roundi(STRIP.size.y/STEP) + 1
 	for r in range(count):
@@ -57,7 +66,7 @@ static func mesh(height: Callable) -> ArrayMesh:
 		for side: float in [-1.0, 1.0]:
 			var bite := 0.32*pow(absf(chip.get_noise_2d(z*0.7, side*40.0))*1.8, 1.5) + 0.07*absf(chip.get_noise_2d(z*4.0, side*70.0))
 			# In places the edge has broken and hangs as a shelf below the ground.
-			var slump := smoothstep(0.10, 0.42, bend.get_noise_2d(z*2.6, side*90.0))
+			var slump: float = slumped.call(z, side)
 			var rim := lerpf(middle, (NEAR_LIP if side < 0.0 else FAR_LIP) + bend_x(z), open)
 			var lip := lerpf(middle, (NEAR_LIP if side < 0.0 else FAR_LIP) + bend_x(z) - side*minf(bite + 0.52*slump, 0.86), open)
 			var sag := (0.10 + 0.55*slump*(0.7 + 0.6*chip.get_noise_2d(z*0.8, side*55.0)))*open
@@ -67,15 +76,30 @@ static func mesh(height: Callable) -> ArrayMesh:
 			for s: float in [0.2, 0.4, 0.6, 0.75, 0.88, 0.95]:
 				pts.append(Vector3(lerpf(edge_x, rim, s), edge_y - 0.05*s*s*s*s*open + 0.025*chip.get_noise_2d(z*4.0, s*30.0 + side)*sin(s*PI)*open, z))
 			pts.append(Vector3(rim, edge_y - 0.06*open, z))
-			pts.append(Vector3(lerpf(rim, lip, 0.25), edge_y - (0.06*open + sag*0.75), z))
-			pts.append(Vector3(lerpf(rim, lip, 0.75), edge_y - (0.06*open + sag*(0.95 + 0.3*chip.get_noise_2d(z*3.0, side*21.0))), z))
+			# The shelf is rubble and broken steps, each part of it dropped its own way.
+			for s: float in [0.12, 0.25, 0.38, 0.52, 0.66, 0.80, 0.92]:
+				var own := chip.get_noise_3d(z*2.4, s*4.0, side*21.0)
+				var block := joints.get_noise_2d(z*1.5 + own*0.4, s*2.2 + side*9.0)
+				var fallen := smoothstep(0.0, 0.42, s + 0.30*block*slump)*(1.0 + 0.30*own) - 0.16*block*slump
+				pts.append(Vector3(lerpf(rim, lip, s), edge_y - 0.06*open - sag*maxf(fallen, 0.0), z))
 			var wander := 0.55*bend.get_noise_2d(z, side*3.0)
 			for d: float in LEVELS:
 				# Layers break back in steps; the crack narrows slowly on its way down.
 				var ledge := bed.get_noise_2d(z*0.35, d*4.2 + side*19.0)
 				var into := 0.03*d + smoothstep(0.0, 1.2, d)*(0.30*ledge + wander*minf(d*0.35, 1.0)) + 0.09*chip.get_noise_3d(z*2.2, d*3.0, side*11.0)*smoothstep(0.0, 0.3, d)
-				var x: float = lip - side*maxf(into, -0.25)*open
-				x = minf(x, middle - 0.02) if side < 0.0 else maxf(x, middle + 0.02)
+				into += (0.17*(0.5 + 0.5*joints.get_noise_3d(z*1.1 + 0.25*chip.get_noise_2d(z*2.0, d), d*1.7, side*13.0)) + 0.07*chip.get_noise_3d(z*7.0, d*8.0, side*17.0))*smoothstep(0.05, 0.4, d)
+				# The side of a slump is ragged all the way down, not one sheer plane.
+				if d > 0.0:
+					var aside := (1.5*chip.get_noise_2d(d*1.6, side*61.0) + 0.5*joints.get_noise_2d(d*2.1, side*67.0))*smoothstep(0.0, 0.5, d)
+					into += 0.52*(float(slumped.call(z + aside, side)) - slump)
+				# It may lean out over the crack a little, easing to a stop, never cut flat.
+				if into < 0.0:
+					into = -0.25*tanh(-into/0.25)
+				var x: float = lip - side*into*open
+				var room := side*(x - middle)
+				if room < 0.30:
+					room = 0.02 + 0.28*exp((room - 0.30)/0.28)
+				x = middle + side*room
 				pts.append(Vector3(x, edge_y - 0.06*open - sag - d*open, z))
 			if side < 0.0:
 				for p in pts:
@@ -137,6 +161,6 @@ static func chockstones(height: Callable) -> Array[MeshInstance3D]:
 		stone.material_override = rock
 		stone.basis = (Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.7, 0.7))).scaled(Vector3(size, size*0.8, size))
 		var x := (NEAR_LIP + FAR_LIP)*0.5 + bend_x(z)
-		stone.position = Vector3(x + rng.randf_range(-0.35, 0.35), float(height.call(STRIP.position.x, z)) - rng.randf_range(1.0, 2.4) - size*0.4, z)
+		stone.position = Vector3(x + rng.randf_range(-0.35, 0.35), float(height.call(STRIP.position.x, z)) - rng.randf_range(1.6, 2.8) - size*0.6, z)
 		out.append(stone)
 	return out
