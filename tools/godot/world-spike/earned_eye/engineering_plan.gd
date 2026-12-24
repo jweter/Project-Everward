@@ -184,7 +184,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(step("Check the added solar generation", "Power", NEXT if complete else TODO, "Output scales with current light; none in darkness.", {"module":"Power"} if complete else {}))
 		steps.append(step("Larger rated solar arrays", "—", FUTURE, "Up to three earned collectors share the opening bus; rated arrays beyond that have no recipe yet."))
 	else:
-		steps.append(step("Run a bounded ground trial", "Power", NEXT if complete else TODO, "Stow both arms first; about 4 s and 400 J per trial; use the brake to stop.", {"module":"Power"} if complete else {}))
+		steps.append(step("Run a bounded ground trial", "Power", NEXT if complete else TODO, "Stow both arms first; 400 J per pulse to drive (about 4 s) or turn (up to 15°); use the brake to stop.", {"module":"Power"} if complete else {}))
 		steps.append(gravity_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(outgas_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(capture_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))

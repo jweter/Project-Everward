@@ -161,6 +161,14 @@ struct ProbeCompoundCollisionEnvelope {
         }
     }
 
+    // What is left of the opening wreck: a fragment about 2.2 m square and 3.8 m tall
+    // (awakening_wreck_power.glb), as three stacked spheres. Every sample is used, so
+    // no canonical hull or array sphere is left behind.
+    void set_opening_fragment() noexcept {
+        for (std::size_t i=0; i<SampleCount; ++i)
+            samples[i]={{0.09,-0.20,0.20+0.93*static_cast<double>(i%3)},1.00};
+    }
+
     void set_array_gimbal(double gimbal_rad) noexcept { set_array_gimbals(gimbal_rad, gimbal_rad); }
 };
 

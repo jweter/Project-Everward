@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <numbers>
 #include <exception>
 #include <map>
 #include <optional>
@@ -120,6 +121,10 @@ public:
         tray_job_.reset();
         ground_trial_ticks_=0;
         ground_trial_target_x_.reset();
+        ground_turn_=false;
+        ground_free_=false;
+        ground_turn_target_.reset();
+        last_ground_result_.clear();
         outcrop_cut_.reset();
         last_outcrop_result_.clear();
         caches_.clear();
@@ -166,10 +171,13 @@ public:
             accumulator_ticks_ += wall_ticks;
             while (accumulator_ticks_ >= kFixedStepTicks) {
                 const bool trial=ground_trial_ticks_>0;
-                if (trial) {
+                if (trial) use_drive_envelope();
+                if (trial && ground_free_) advance_ground_drive();
+                else if (trial && ground_turn_) advance_ground_turn();
+                else if (trial) {
                     const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
-                    const double next=ground_trial_direction_*std::min(0.05,std::abs(velocity().x)+drive_force()/runtime_.snapshot().mass_kg*dt);
-                    if (!runtime_.set_opening_ground_velocity(next)) stop_ground_trial();
+                    const double next=ground_trial_direction_*std::min(0.05,std::abs(ground_speed())+ground_accel(ground_trial_direction_)*dt);
+                    roll(next,dt);
                 }
                 const auto before_contact=runtime_.snapshot().last_contact_tick;
                 if (hop_) steer_hop();
@@ -179,9 +187,13 @@ public:
                     ground_trial_ticks_-=kFixedStepTicks;
                     // A targeted pulse (José) brakes once it reaches its stop point.
                     const bool arrived=ground_trial_target_x_ &&
-                        (*ground_trial_target_x_-position().x)*ground_trial_direction_<=kGroundTargetStopM;
-                    if (ground_trial_ticks_<=0 || arrived || runtime_.snapshot().last_contact_tick!=before_contact ||
-                        !runtime_.set_opening_ground_velocity(velocity().x)) stop_ground_trial();
+                        ground_offset_to(*ground_trial_target_x_)*ground_trial_direction_<=kGroundTargetStopM;
+                    if (ground_trial_ticks_<=0 || arrived || (!ground_turn_ && runtime_.snapshot().last_contact_tick!=before_contact) ||
+                        !runtime_.set_opening_ground_velocity(ground_speed())) {
+                        const bool hit=ground_free_ && runtime_.snapshot().last_contact_tick!=before_contact;
+                        stop_ground_trial();
+                        if (hit) last_ground_result_="Stopped against "+runtime_.snapshot().last_contact_body_id+". Back up, or turn and go round.";
+                    }
                 }
                 rig_.advance(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 for (auto id : {ManipulatorArmId::Port,ManipulatorArmId::Starboard}) {
@@ -616,6 +628,8 @@ public:
 
     bool toggle_arm(int arm) {
         if (probe_motion_active()) return false;
+        // The arms' work points are all at the wreck's height on the spine.
+        if (runtime_.snapshot().awakening_fragment_v1 && off_spine()) return false;
         if (arm == 0 && !campaign_crusher_lot_.empty()) return false;
         const auto id = arm_id(arm);
         if (!id) return false;
@@ -2886,19 +2900,62 @@ public:
     }
     bool start_ground_trial(int direction) {
         if ((direction!=1 && direction!=-1) || !ground_trial_blocker().empty()) return false;
-        // Prepay the entire trial; interruption never refunds it.
-        if (!runtime_.set_opening_ground_velocity(0)) return false;
-        runtime_.consume_stored_energy_j(ground_trial_j);
-        ground_trial_direction_=direction;
-        ground_trial_ticks_=4*SimulationClock::TicksPerSecond;
+        // Refuse a pulse that has no rock to roll onto before it is paid for.
+        if (footing_edge(direction*0.001)) {last_ground_result_=footing_message(); return false;}
+        return begin_ground_pulse(direction,4);
+    }
+    // Heading in degrees: 0 along the drive line (+X), positive to the right (+Y).
+    [[nodiscard]] double heading_degrees() const {return attitude().yaw;}
+    // On the drive line and facing along it: where the authored arm routes and hops are valid.
+    [[nodiscard]] bool squared_up() const {return std::abs(heading_degrees())<=kSquareToleranceDeg;}
+    [[nodiscard]] const std::string& last_ground_result() const {return last_ground_result_;}
+    // Turn on the spot, right (+1) or left (-1). Same traction hardware, blockers and
+    // prepaid 400 J as a drive pulse: at most 15 degrees or 6 s, whichever comes first.
+    bool start_ground_turn(int direction) {
+        if (direction!=1 && direction!=-1) return false;
+        return begin_ground_turn(direction,kTurnPulseDeg);
+    }
+    // One turn pulse toward a heading, the short way round. A far heading takes several pulses.
+    bool start_ground_turn_to(double heading) {
+        if (!std::isfinite(heading)) return false;
+        const double offset=std::remainder(heading-heading_degrees(),360.0);
+        if (std::abs(offset)<=kSquareToleranceDeg) return false;
+        return begin_ground_turn(offset>0?1:-1,std::min(kTurnPulseDeg,std::abs(offset)));
+    }
+    // Hold to drive: throttle and steer are each -1, 0 or 1, and hold for half a second
+    // unless repeated, so letting go (or a stalled screen) stops the probe. Energy is paid
+    // as it moves, not in advance. (0,0) brakes at once.
+    bool set_ground_drive(int throttle,int steer) {
+        if (throttle<-1 || throttle>1 || steer<-1 || steer>1) return false;
+        if (throttle==0 && steer==0) return ground_free_ ? stop_ground_trial() : true;
+        if (!ground_free_) {
+            if (!ground_trial_blocker().empty()) return false;
+            // The same step is refused again and again while a key is held against an edge: keep its reason.
+            if (throttle!=0 && steer==0 && footing_edge(throttle*0.001)) {last_ground_result_=footing_message(); return false;}
+            if (!runtime_.set_opening_ground_velocity(0)) return false;
+            ground_free_=true;
+            ground_turn_=false;
+            ground_turn_rate_=0;
+            last_ground_result_.clear();
+        }
+        ground_trial_direction_=throttle;
+        ground_steer_=steer;
+        ground_trial_ticks_=kGroundHoldTicks;
         return true;
     }
+    [[nodiscard]] bool ground_drive_held() const {return ground_free_;}
+    // Below the crest, on the ramp or the basin floor.
+    [[nodiscard]] bool off_spine() const {return position().z<-kDriveLineToleranceM;}
+    // Rise of the ground per metre toward +Y under the probe, for the hull's lean.
+    [[nodiscard]] double ground_slope() const {return ramp_slope(position().x,position().y);}
+    [[nodiscard]] bool ground_turn_active() const {return ground_trial_active() && ground_turn_;}
     // Same prepaid, bounded pulse as start_ground_trial, aimed at target_x: the
     // simulation brakes deterministically when the probe reaches it (or the
     // pulse ends first). Same blockers and 400 J cost; no new movement rules.
     bool start_ground_trial_to(double target_x) {
         if (!std::isfinite(target_x)) return false;
-        const double offset=target_x-position().x;
+        // Measured along the heading, so a turned probe stops abreast of the point on the drive line.
+        const double offset=ground_offset_to(target_x);
         if (std::abs(offset)<=kGroundTargetStopM) return false;
         if (!start_ground_trial(offset>0?1:-1)) return false;
         ground_trial_target_x_=target_x;
@@ -2910,6 +2967,10 @@ public:
         if (ground_trial_ticks_<=0 && !awakening_energy_active()) return false;
         ground_trial_ticks_=0;
         ground_trial_target_x_.reset();
+        ground_turn_=false;
+        ground_free_=false;
+        ground_turn_target_.reset();
+        runtime_.set_opening_fragment_envelope(false);
         return runtime_.set_opening_ground_velocity(0);
     }
     [[nodiscard]] std::string drive_blocker(const std::string& lot,bool install) const {
@@ -3197,7 +3258,9 @@ public:
             !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
         for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
             if (rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
+        if (!squared_up()) return "Square up to the drive line first; the thruster guidance only flies along it";
         const auto& s=runtime_.snapshot();
+        if (std::abs(s.position_m.y)>kDriveLineToleranceM) return "Return to the drive line first (Recovery: José)";
         if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
         if (!s.propulsion_operational || !s.computation_operational || !s.sensors_operational || s.is_overheated ||
             s.power_allocated_computation_w<25 || s.power_allocated_sensors_w<50) return "Powered CPU and sensors required";
@@ -5285,6 +5348,198 @@ private:
     // Not saved: saving is refused while any ground trial is active.
     std::optional<double> ground_trial_target_x_;
     static constexpr double kGroundTargetStopM=0.005;
+    // Turning on the spot. What is left of the probe is a fragment about 2.2 m square
+    // (awakening_wreck_power.glb), not the canonical 15.8 m hull: the drive's rated force
+    // acts 0.8 m from its centre against a uniform square's inertia.
+    static constexpr double kTurnPulseDeg=15.0;
+    static constexpr double kTurnMaxRateDegS=5.0;
+    static constexpr double kTurnLeverM=0.8;
+    static constexpr double kFragmentWidthM=2.2;
+    static constexpr double kSquareToleranceDeg=0.05;
+    static constexpr double kDriveLineToleranceM=0.005;
+    // Ground under the wreck's centre, matching crash_ground.gd: a narrow rock spine at z 0,
+    // one ramp down its right flank, and the level basin floor beyond the talus.
+    // Heights are the wreck's own z (its underside is 1.0 m below its centre).
+    static constexpr double kFootingLeftM=-0.25,kFootingRightM=0.80;
+    bool ground_turn_=false;
+    std::optional<double> ground_turn_target_;   // degrees still to turn, unsigned
+    double ground_turn_rate_{};                  // deg/s
+    std::string last_ground_result_;             // session-only
+    static constexpr double kFloorZ=-2.75;
+    static constexpr double kRampHalfWidthM=1.2;            // for the centre; the rock is wider
+    static constexpr double kRampFootM=11.2,kRampBlendM=1.0;
+    static constexpr double kTalusFootM=6.4,kRampBankM=5.2;  // floor starts beyond these
+    static constexpr double kBasinAftM=-10.0,kBasinForeM=16.0,kBasinRightM=18.0;
+    static constexpr double kRollingResistance=0.1;
+    static constexpr double kDriveEfficiency=0.5;
+    static constexpr double kCrestMaxMps=0.15,kFloorMaxMps=0.5;
+    static constexpr double kHoldTurnMaxDegS=12.0;
+    static constexpr std::int64_t kGroundHoldTicks=500000;
+    bool ground_free_=false;                     // held drive; session-only
+    int ground_steer_=0;
+    [[nodiscard]] static double ramp_grade() {return -kFloorZ/(kRampFootM-kFootingRightM-kRampBlendM);}
+    [[nodiscard]] static bool on_ramp(double x,double y) {return y>kFootingRightM && y<kRampFootM && std::abs(x)<=kRampHalfWidthM;}
+    [[nodiscard]] static double ramp_slope(double x,double y) {
+        if (!on_ramp(x,y)) return 0;
+        const double down=y-kFootingRightM,up=kRampFootM-y;
+        return -ramp_grade()*std::min({1.0,down/kRampBlendM,up/kRampBlendM});
+    }
+    // Height of the wreck's centre with its weight on the ground at (x, y); nothing where it has no footing.
+    [[nodiscard]] static std::optional<double> ground_level(double x,double y) {
+        if (y<=kFootingRightM) return y>=kFootingLeftM ? std::optional<double>(0.0) : std::nullopt;
+        if (on_ramp(x,y)) {
+            const double g=ramp_grade(),d=y-kFootingRightM,up=kRampFootM-y;
+            if (d<kRampBlendM) return -g*d*d/(2*kRampBlendM);
+            if (up<kRampBlendM) return kFloorZ+g*up*up/(2*kRampBlendM);
+            return -g*(d-kRampBlendM/2);
+        }
+        if (x<kBasinAftM || x>kBasinForeM || y>kBasinRightM || y<kTalusFootM) return std::nullopt;
+        if (y<kRampFootM && std::abs(x)<kRampBankM) return std::nullopt;
+        return kFloorZ;
+    }
+    [[nodiscard]] std::string footing_message() const {
+        if (!off_spine()) return std::abs(position().x)<=kRampHalfWidthM && ground_heading().y*ground_trial_direction_>0 ?
+            "At the edge of the rock spine: no footing that way." :
+            "At the edge of the rock spine: no footing that way. The ramp down is on the right side, at the crash point.";
+        const auto p=position();
+        if (on_ramp(p.x,p.y)) return "At the edge of the ramp. Steer back to its middle.";
+        if (p.y<kRampFootM+0.1) return "Loose talus ahead: too steep to climb. The ramp starts farther out, level with the crash point.";
+        return "The ground breaks up here: no safe way on. Turn back toward the basin.";
+    }
+    // Acceleration the drive can give along the hull in this direction. The short crest
+    // pulses keep their original level-ground figure; slopes add weight and rolling drag.
+    [[nodiscard]] double ground_accel(int direction) const {
+        const auto p=position();
+        const double full=drive_force()/runtime_.snapshot().mass_kg;
+        if (p.y<=kFootingRightM) return full;
+        const double grade=ramp_slope(p.x,p.y)*ground_heading().y*direction;
+        const double level=std::sqrt(1+grade*grade);
+        return std::max(0.0,full-crash_site_gravity_mps2*(grade+kRollingResistance)/level);
+    }
+    // The canonical hull is only swept along the drive line, where its contacts were authored.
+    void use_drive_envelope() {
+        const bool turning=ground_turn_ || (ground_free_ && ground_steer_!=0);
+        runtime_.set_opening_fragment_envelope(turning || !squared_up() || std::abs(position().y)>kDriveLineToleranceM);
+    }
+    // Moves along the hull for one step with the wreck kept on the ground.
+    bool roll(double speed,double dt) {
+        const auto h=ground_heading(),p=position();
+        const auto z=ground_level(p.x+speed*h.x*dt,p.y+speed*h.y*dt);
+        if (!z || footing_edge(speed*dt)) {
+            const auto why=footing_message();
+            stop_ground_trial();
+            last_ground_result_=why;
+            return false;
+        }
+        if (!runtime_.set_opening_ground_velocity(speed,(*z-p.z)/dt)) {stop_ground_trial(); return false;}
+        return true;
+    }
+    void advance_ground_drive() {
+        const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        if (runtime_.snapshot().stored_energy_j<=ground_trial_j) {
+            stop_ground_trial();
+            last_ground_result_="Stopped: the battery is at its last 400 J. Recharge first.";
+            return;
+        }
+        double used=0;
+        if (ground_steer_!=0) {
+            const double accel=turn_accel_deg_s2();
+            ground_turn_rate_=std::clamp(ground_turn_rate_+ground_steer_*accel*dt,-kHoldTurnMaxDegS,kHoldTurnMaxDegS);
+            if (ground_turn_rate_*ground_steer_<0) ground_turn_rate_=ground_steer_*accel*dt;
+            const double delta=ground_turn_rate_*dt;
+            const double speed=ground_speed();
+            if (const auto hit=turn_obstacle(delta); !hit.empty()) {
+                stop_ground_trial();
+                last_ground_result_="Turn stopped: the hull would swing into "+hit+".";
+                return;
+            }
+            if (!runtime_.turn_opening_ground(delta) || !runtime_.set_opening_ground_velocity(speed)) {stop_ground_trial(); return;}
+            used+=drive_force()*kTurnLeverM*std::abs(delta)*std::numbers::pi/180.0/kDriveEfficiency;
+        } else ground_turn_rate_=0;
+        if (ground_trial_direction_!=0) {
+            const double cap=position().y<=kFootingRightM ? kCrestMaxMps : kFloorMaxMps;
+            const double along=std::max(0.0,ground_speed()*ground_trial_direction_);
+            const double speed=ground_trial_direction_*std::min(cap,along+ground_accel(ground_trial_direction_)*dt);
+            if (!roll(speed,dt)) return;
+            used+=drive_force()*std::abs(speed)*dt/kDriveEfficiency;
+        } else if (!runtime_.set_opening_ground_velocity(0)) {stop_ground_trial(); return;}
+        runtime_.consume_stored_energy_j(used);
+    }
+    [[nodiscard]] double turn_accel_deg_s2() const {
+        const double inertia=runtime_.snapshot().mass_kg*kFragmentWidthM*kFragmentWidthM/6.0;
+        return drive_force()*kTurnLeverM/inertia*180.0/std::numbers::pi;
+    }
+    bool begin_ground_pulse(int direction,int seconds) {
+        // Prepay the entire pulse; interruption never refunds it.
+        if (!runtime_.set_opening_ground_velocity(0)) return false;
+        runtime_.consume_stored_energy_j(ground_trial_j);
+        ground_trial_direction_=direction;
+        ground_trial_ticks_=seconds*SimulationClock::TicksPerSecond;
+        ground_turn_=false;
+        last_ground_result_.clear();
+        return true;
+    }
+    bool begin_ground_turn(int direction,double degrees) {
+        if (!ground_trial_blocker().empty()) return false;
+        runtime_.set_opening_fragment_envelope(true);
+        const auto hit=turn_obstacle(direction*0.1);
+        runtime_.set_opening_fragment_envelope(false);
+        if (!hit.empty()) {
+            last_ground_result_="Cannot turn that way: the hull would swing into "+hit+".";
+            return false;
+        }
+        if (!begin_ground_pulse(direction,6)) return false;
+        ground_turn_=true;
+        ground_turn_target_=degrees;
+        ground_turn_rate_=0;
+        return true;
+    }
+    [[nodiscard]] Vector3d ground_heading() const {return rotate_local_contact_offset({1,0,0},attitude());}
+    [[nodiscard]] double ground_speed() const {
+        // Rounding on a turned heading can read a hair over the drive's limit.
+        return std::clamp(contact_dot(velocity(),ground_heading()),-kFloorMaxMps,kFloorMaxMps);
+    }
+    // Signed distance along the heading to a point on the drive line.
+    [[nodiscard]] double ground_offset_to(double target_x) const {
+        const auto h=ground_heading();
+        return (target_x-position().x)*h.x-position().y*h.y;
+    }
+    // Would this step carry the centre onto ground that cannot hold it?
+    [[nodiscard]] bool footing_edge(double step_m) const {
+        const auto p=position(),h=ground_heading();
+        return !ground_level(p.x+step_m*h.x,p.y+step_m*h.y) && ground_level(p.x,p.y);
+    }
+    // The body the hull would swing into with this change of heading, if any. Touching
+    // but moving away is allowed, so a turn can always free a resting contact.
+    [[nodiscard]] std::string turn_obstacle(double delta) const {
+        const auto& s=runtime_.snapshot();
+        auto next=s.attitude_degrees;
+        next.yaw+=delta;
+        for (const auto& body:runtime_.static_bodies())
+            for (const auto& sample:s.compound_collision_envelope.samples) {
+                const auto gap=[&](const EulerAttitudeDegrees& a) {
+                    const auto d=contact_subtract(contact_add(s.position_m,rotate_local_contact_offset(sample.local_center_m,a)),body.center_m);
+                    return std::sqrt(contact_dot(d,d))-body.radius_m-sample.radius_m;
+                };
+                const double after=gap(next);
+                if (after<=0 && after<gap(s.attitude_degrees)) return body.body_id;
+            }
+        return {};
+    }
+    void advance_ground_turn() {
+        const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        ground_turn_rate_=std::min(kTurnMaxRateDegS,ground_turn_rate_+turn_accel_deg_s2()*dt);
+        const double step=std::min(*ground_turn_target_,ground_turn_rate_*dt);
+        const double delta=ground_trial_direction_*step;
+        if (const auto hit=turn_obstacle(delta); !hit.empty()) {
+            stop_ground_trial();
+            last_ground_result_="Turn stopped: the hull would swing into "+hit+".";
+            return;
+        }
+        if (!runtime_.turn_opening_ground(delta)) {stop_ground_trial(); return;}
+        *ground_turn_target_-=step;
+        if (*ground_turn_target_<=0) stop_ground_trial();
+    }
     void finish_run(const std::string& why) {
         if (!run_) return;
         auto r=*run_;

@@ -29,12 +29,14 @@ const Jose = preload("res://earned_eye/jose_ground.gd")
 const JOSE_PLACES := [
 	{"name":"Crash site (specimens 01–10)","x":0.0},
 	{"name":"Survey station (specimen 11)","x":0.178},
+	{"name":"Outcrop D landing (beyond the ridge)","x":-0.8},
 ]
 var jose_engaged := false
 var jose_place := 1
 var jose_pulses := 0
-var jose_pulse_start_x := 0.0
+var jose_pulse_start := Vector3.ZERO  # x, y, heading
 var jose_last_progress := 1.0
+var jose_last_turn := 0.0
 var jose_was_driving := false
 ## José stowed the arms for the drive and owes the port arm back on arrival.
 var jose_stowed := false
@@ -517,12 +519,25 @@ func delivered() -> bool:
 # Authored survey stations use the actual native position; no resource is
 # spawned by movement. The existing grasp distance and collision checks still
 # decide whether a physical intake is possible.
+func heading() -> float:
+	return float(host.survival_energy().get("heading_degrees",0.0))
+
+func squared_up() -> bool:
+	return absf(heading())<=Jose.SQUARE_DEG
+
+const OFF_SPINE := "The probe is off the rock spine. Drive back up the ramp first: every arm work point here is reached from the top."
+
+func off_spine() -> bool:
+	return bool(host.survival_energy().get("off_spine",false))
+
+const SQUARE_UP_FIRST := "The probe is turned %.1f° off the drive line, so the arm cannot line up. Square up in Power, or let José drive you to a known place."
+
 func at_source_station(i: int) -> bool:
 	if not ready_native() or i<0 or i>=sources().size():
 		return false
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
-	return absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
+	return squared_up() and absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
 
 func select_source(i: int) -> void:
 	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=sources().size():
@@ -749,7 +764,7 @@ func refresh() -> void:
 	elif online and not done and not at_source_station(selected):
 		var pos: PackedFloat64Array=host.sim.get_position()
 		var station_x: float=float(sources()[selected].get("station_x",0.0))
-		location="%s is outside this station. Its survey station is at X=%.3f m; you are at X=%.3f m (%.3f m %s). Choose it below and let José take the wheel, or drive with the Power mobility controls and stop there." % [source_name(selected),station_x,pos[0],absf(station_x-pos[0]),"+X" if station_x>pos[0] else "-X"]
+		location=OFF_SPINE if off_spine() else SQUARE_UP_FIRST % absf(heading()) if not squared_up() else "%s is outside this station. Its survey station is at X=%.3f m; you are at X=%.3f m (%.3f m %s). Choose it below and let José take the wheel, or drive with the Power mobility controls and stop there." % [source_name(selected),station_x,pos[0],absf(station_x-pos[0]),"+X" if station_x>pos[0] else "-X"]
 
 	if done:
 		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot. Revisiting it shows the stored receipt; it is not a second intake."
@@ -841,6 +856,11 @@ func select_jose_place(i: int) -> void:
 func jose_available() -> bool:
 	return ready_native() and float(host.survival_energy().get("drive_force_n",0.0))>0.0
 
+## The aft rubble ridge stops the ground drive, so a stop on its far side needs a hop.
+func ridge_between(x: float, dest_x: float) -> bool:
+	return host.sim.get_body_center(CrashSite.RIDGE["id"]).size()==3 and (x<RIDGE_SPLIT_X)!=(dest_x<RIDGE_SPLIT_X)
+const RIDGE_SPLIT_X := -0.48
+
 func toggle_jose() -> void:
 	if jose_engaged:
 		jose_cancel("You took the wheel back.")
@@ -850,6 +870,7 @@ func toggle_jose() -> void:
 	jose_engaged=true
 	jose_pulses=0
 	jose_last_progress=1.0
+	jose_last_turn=0.0
 	jose_was_driving=false
 	jose_message=""
 	host.last_command="José has the wheel: "+String(JOSE_PLACES[jose_place]["name"])+"."
@@ -873,15 +894,19 @@ func advance_jose() -> void:
 		jose_cancel("Ground drive unavailable.")
 		return
 	var p: Dictionary=host.survival_energy()
-	var x: float=host.sim.get_position()[0]
+	var pos: PackedFloat64Array=host.sim.get_position()
+	var x: float=pos[0]
+	var y: float=pos[1]
 	var driving: bool=p.get("ground_trial_active",false)
 	if jose_was_driving and not driving:
-		jose_last_progress=absf(x-jose_pulse_start_x)
+		jose_last_progress=Vector2(x-jose_pulse_start.x,y-jose_pulse_start.y).length()
+		jose_last_turn=absf(rad_to_deg(angle_difference(deg_to_rad(jose_pulse_start.z),deg_to_rad(heading()))))
 	jose_was_driving=driving
 	var place: Dictionary=JOSE_PLACES[jose_place]
 	var d: Dictionary=Jose.decide({"x":x,"dest_x":float(place["x"]),"trial_active":driving,
 		"blocker":String(p.get("ground_trial_blocker","")),"energy_j":float(p.get("reserve_j",0.0)),
-		"critical_j":float(p.get("critical_reserve_j",0.0)),"pulses":jose_pulses,"last_progress_m":jose_last_progress})
+		"critical_j":float(p.get("critical_reserve_j",0.0)),"pulses":jose_pulses,"last_progress_m":jose_last_progress,
+		"y":y,"heading":heading(),"last_turn_deg":jose_last_turn})
 	match d["action"]:
 		"wait":
 			return
@@ -910,14 +935,15 @@ func advance_jose() -> void:
 				host.terminal.stow_for_trial(true)
 				jose_stowed=true
 			jose_message=d["reason"]
-		"pulse":
-			jose_pulse_start_x=x
-			if host.sim.start_ground_trial_to(float(place["x"])):
+		"pulse","turn":
+			jose_pulse_start=Vector3(x,y,heading())
+			if host.sim.start_ground_turn_to(d["heading"]) if d["action"]=="turn" else host.sim.start_ground_trial_to(float(place["x"])):
 				jose_pulses+=1
 				jose_was_driving=true
 				jose_message=d["reason"]
 			else:
-				jose_cancel("The simulation refused the drive pulse.")
+				var why: String=host.survival_energy().get("ground_result","")
+				jose_cancel(why if not why.is_empty() else "The simulation refused the drive pulse.")
 				return
 		"stop":
 			jose_cancel(d["reason"])
@@ -929,16 +955,21 @@ func refresh_jose() -> void:
 		return
 	var available:=jose_available()
 	var place: Dictionary=JOSE_PLACES[jose_place]
+	var pos: PackedFloat64Array=host.sim.get_position() if available else PackedFloat64Array([0.0,0.0,0.0])
 	var lines: Array[String]=[Jose.header(jose_engaged,String(place["name"]))]
 	if not available:
 		lines.append("Needs the installed ground drive.")
+	elif not jose_engaged and off_spine():
+		lines.append("José cannot find the way up from here yet. Drive back up the ramp, then he can take over.")
+	elif not jose_engaged and ridge_between(pos[0],float(place["x"])):
+		lines.append("The rubble ridge blocks the ground drive to there. Hop over it (Power).")
 	elif not jose_engaged:
-		lines.append(Jose.preview(host.sim.get_position()[0],float(place["x"])))
+		lines.append(Jose.preview(pos[0],float(place["x"]),pos[1],heading()))
 	if not jose_message.is_empty():
 		lines.append(jose_message)
 	jose_status.text="\n".join(lines)
 	jose_button.text="Take back the wheel" if jose_engaged else "José, take the wheel"
-	jose_button.disabled=not jose_engaged and (not available or absf(host.sim.get_position()[0]-float(place["x"]))<=Jose.ARRIVAL_M)
+	jose_button.disabled=not jose_engaged and (not available or off_spine() or ridge_between(pos[0],float(place["x"])) or Jose.at_place(pos[0],pos[1],heading(),float(place["x"])))
 	jose_picker.disabled=not available
 
 func advance_route() -> void:
@@ -1027,7 +1058,7 @@ func at_destination() -> bool:
 	if not ready_native() or host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty():
 		return false
 	var pos: PackedFloat64Array=host.sim.get_position()
-	return absf(pos[0]-float(CrashSite.DEST["hop_x"]))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005
+	return squared_up() and absf(pos[0]-float(CrashSite.DEST["hop_x"]))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005
 
 func work_outcrop() -> Dictionary:
 	return CrashSite.DEST if at_destination() else CrashSite.OUTCROP
@@ -1051,6 +1082,10 @@ func outcrop_blocker() -> String:
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
 	var at_d:=at_destination()
+	if off_spine():
+		return OFF_SPINE
+	if not squared_up():
+		return SQUARE_UP_FIRST % absf(heading())
 	if (absf(pos[0])>0.025 and not at_d) or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
 		return "Return to the crash site (X=0.000 m) and stop; the outcrop is only in reach there." if host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty() else "Stop at the crash site (X=0.000 m, outcrop A) or land at outcrop D (X=%.3f m); an outcrop is only in reach there." % float(CrashSite.DEST["hop_x"])
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
@@ -1259,6 +1294,10 @@ func cache_request_blocker(job: String) -> String:
 		return "A cut, drill or bit job is already running."
 	var pos: PackedFloat64Array=host.sim.get_position()
 	var vel: PackedFloat64Array=host.sim.get_velocity()
+	if off_spine():
+		return OFF_SPINE
+	if not squared_up():
+		return SQUARE_UP_FIRST % absf(heading())
 	if absf(pos[0])>0.025 or absf(pos[1])>0.005 or absf(pos[2])>0.005 or absf(vel[0])+absf(vel[1])+absf(vel[2])>=0.000001 or host.survival_energy().get("ground_trial_active",false):
 		return "Return to the crash site (X=0.000 m) and stop; the cache site is only in reach there."
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():

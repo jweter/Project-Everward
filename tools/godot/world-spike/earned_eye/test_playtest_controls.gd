@@ -112,6 +112,7 @@ func controls() -> void:
 	t.show_module("Power")
 	t.refresh()
 	check(t.forward_button.disabled and t.reverse_button.disabled, "Power: forward and reverse are unavailable before a drive exists")
+	check(t.turn_left_button.disabled and t.turn_right_button.disabled and t.square_button.disabled, "Power: turning is unavailable before a drive exists")
 	immobile("opening")
 	# N does nothing while blind.
 	await key(KEY_N)
@@ -124,6 +125,14 @@ func controls() -> void:
 	check(allocation(0) == 0.0 and not eye.eye_online, "X disconnects optical power and the image goes dark")
 	await key(KEY_O)
 	check(eye.eye_online, "O restores the eye a second time")
+	# The drive keys explain themselves until a drive is installed.
+	if t.menu.visible:
+		await key(KEY_TAB)
+	for code in [KEY_W, KEY_S, KEY_A, KEY_D]:
+		eye.last_command = ""
+		await key(code)
+		check(eye.status.text.contains("install the ground drive"), "drive keys say what is missing")
+	immobile("drive keys without a drive")
 	# Tab toggles the onboard computer.
 	if t.menu.visible:
 		await key(KEY_TAB)

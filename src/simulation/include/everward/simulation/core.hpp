@@ -171,13 +171,34 @@ public:
         probe_.awakening_drive_force_n=force_n;
         return true;
     }
-    bool set_opening_ground_velocity(double speed) {
+    // climb is the vertical speed that keeps the wreck on sloping ground (caller's terrain).
+    bool set_opening_ground_velocity(double speed,double climb=0) {
         if (!probe_.awakening_fragment_v1 || probe_.awakening_drive_force_n<125 ||
-            !std::isfinite(speed) || std::abs(speed)>0.05) return false;
+            !std::isfinite(speed) || std::abs(speed)>kOpeningGroundMaxMps ||
+            !std::isfinite(climb) || std::abs(climb)>0.5*kOpeningGroundMaxMps) return false;
         if (speed!=0 && (!probe_.propulsion_operational || !probe_.computation_operational ||
             !probe_.sensors_operational || probe_.is_overheated || probe_.stored_energy_j<=0 ||
             probe_.power_allocated_computation_w<25 || probe_.power_allocated_sensors_w<50 || planetary_body_)) return false;
-        probe_.velocity_mps={speed,0,0};
+        // Along the hull's heading (positive yaw turns toward +Y, the probe's right).
+        const double yaw=probe_.attitude_degrees.yaw*kDegreesToRadians;
+        probe_.velocity_mps={speed*std::cos(yaw),speed*std::sin(yaw),climb};
+        return true;
+    }
+    // Driving off the canonical line sweeps what is left of the wreck, not the original
+    // 15.8 m hull. Set by the ground drive for the length of a drive only.
+    void set_opening_fragment_envelope(bool on) {
+        opening_fragment_envelope_=on && probe_.awakening_fragment_v1;
+        probe_.compound_collision_envelope=ProbeCompoundCollisionEnvelope{};
+        sync_array_envelope();
+    }
+    // One step of a ground-traction turn on the spot. Yaw only, at most 5 deg per call,
+    // under the same power and hardware gates as the drive. Contact is the caller's.
+    bool turn_opening_ground(double delta_degrees) {
+        if (!std::isfinite(delta_degrees) || std::abs(delta_degrees)>5.0 || !set_opening_ground_velocity(0)) return false;
+        if (delta_degrees!=0 && (!probe_.propulsion_operational || !probe_.computation_operational ||
+            !probe_.sensors_operational || probe_.is_overheated || probe_.stored_energy_j<=0 ||
+            probe_.power_allocated_computation_w<25 || probe_.power_allocated_sensors_w<50 || planetary_body_)) return false;
+        probe_.attitude_degrees.yaw=normalize_degrees(probe_.attitude_degrees.yaw+delta_degrees);
         return true;
     }
     // Flight Recovery Mk I slice 5C: dead structure cut off the opening wreck.
@@ -712,6 +733,10 @@ public:
         // The collision samples follow the arrays. An envelope that described a fixed pose would guard
         // empty space the moment the panels turned, and let the arrays themselves clip through whatever
         // was beside the probe.
+        if (opening_fragment_envelope_) {
+            probe_.compound_collision_envelope.set_opening_fragment();
+            return;
+        }
         probe_.compound_collision_envelope.set_array_gimbals(
             solar_dorsal_.gimbal_rad, solar_ventral_.gimbal_rad);
     }
@@ -733,7 +758,10 @@ public:
         sync_array_envelope();
     }
 
+    static constexpr double kOpeningGroundMaxMps = 0.5;
+
 private:
+    bool opening_fragment_envelope_{false};
     static constexpr double kDegreesToRadians =
         3.141592653589793238462643383279502884 / 180.0;
 

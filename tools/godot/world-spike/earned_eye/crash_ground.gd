@@ -44,6 +44,15 @@ const HULL_UNDERSIDE := -0.77
 const SPINE_STEP := 0.22
 const SCARP_LEVELS := 14
 const RIDGE_RINGS := 8
+## The ramp down the talus and the level floor beyond it. The native drive holds
+## the wreck's height on exactly this ground (everward_sim_core.hpp, ground_level).
+const RAMP_TOP := 0.80
+const RAMP_FOOT := 11.2
+const RAMP_BLEND := 1.0
+const RAMP_HALF := 1.2      # for the hull's centre
+const RAMP_WIDTH := 2.5     # half-width of the packed rock
+const RAMP_BANK := 1.5      # how far the loose sides run out at full height
+const ROAM := Rect2(5.2, -17.4, 14.2, 28.8)  # scene x, z
 
 var floor_y := -3.75
 # Three crest points (lip, ledge, far edge) for each cross-section of the spine.
@@ -58,6 +67,7 @@ var terrain: MeshInstance3D
 var swell: FastNoiseLite
 var level_zones: Array[Vector3] = []
 var spine: MeshInstance3D
+var ramp: MeshInstance3D
 var scatter: Array[MultiMeshInstance3D] = []
 var placed: PackedVector3Array = PackedVector3Array()
 
@@ -121,6 +131,7 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	far_ridge = _ridge(ridge_mat, FAR_INNER, FAR_OUTER, 17.0, 50)
 	far_ridge.name = "FarRange"
 	spine = _spine(site.material(Color(0.40,0.345,0.295), 0.85))
+	ramp = _ramp(site.material(Color(0.37,0.32,0.275), 0.7))
 	_cradle(stone)
 	_scatter(int(preset.get("scatter", 0)), stone)
 
@@ -132,7 +143,72 @@ func openness(x: float, z: float) -> float:
 	# The spine and its talus also meet the ground at floor level.
 	var dx := maxf(maxf(SPINE_LEFT - 0.6 - x, x - SPINE_RIGHT_BASE - 0.2), 0.0)
 	var dz := maxf(maxf(SPINE_FRONT - FRONT_TAPER - z, z - SPINE_BACK - SPINE_TAPER), 0.0)
-	return minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(dx, dz).length()))
+	open = minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(dx, dz).length()))
+	# Level wherever the wreck can drive.
+	var rx := maxf(maxf(ROAM.position.x - x, x - ROAM.end.x), 0.0)
+	var rz := maxf(maxf(ROAM.position.y - z, z - ROAM.end.y), 0.0)
+	return minf(open, smoothstep(0.0, LEVEL_MARGIN*2.5, Vector2(rx, rz).length()))
+
+## Drop of the ramp's surface below the crest at scene x.
+static func ramp_drop(x: float) -> float:
+	var full := SPINE_TOP + 3.75
+	var grade := full/(RAMP_FOOT - RAMP_TOP - RAMP_BLEND)
+	var d := clampf(x - RAMP_TOP, 0.0, RAMP_FOOT - RAMP_TOP)
+	var up := RAMP_FOOT - RAMP_TOP - d
+	if d < RAMP_BLEND:
+		return grade*d*d/(2.0*RAMP_BLEND)
+	if up < RAMP_BLEND:
+		return full - grade*up*up/(2.0*RAMP_BLEND)
+	return grade*(d - RAMP_BLEND/2.0)
+
+static func on_ramp_footprint(p: Vector3, margin: float) -> bool:
+	return p.x < RAMP_FOOT + margin and p.x > 0.0 and absf(p.z) < RAMP_WIDTH + RAMP_BANK + margin
+
+## Broken rock packed into a slope: a worn track the wreck fits on, loose banks each side.
+func _ramp(mat: Material) -> MeshInstance3D:
+	var noise := FastNoiseLite.new()
+	noise.seed = SEED + 23
+	noise.frequency = 0.55
+	noise.fractal_octaves = 3
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var rows: Array[PackedVector3Array] = []
+	var x := SPINE_RIGHT - 0.05
+	while x < RAMP_FOOT + 0.31:
+		var top := SPINE_TOP - ramp_drop(x)
+		var height := maxf(top - floor_y, 0.0)
+		var row := PackedVector3Array()
+		for i in range(17):
+			var u := float(i)/8.0 - 1.0
+			var side := signf(u)
+			var a := absf(u)
+			var z := 0.0
+			var y := top
+			if a <= 0.63:
+				# The track only ever dips below the native ground line.
+				z = u/0.63*RAMP_WIDTH*0.92
+				y -= 0.035*(0.5 + 0.5*noise.get_noise_2d(x*3.0, z*3.0))
+			else:
+				var f := (a - 0.63)/0.37
+				var out := 1.0 + 0.45*noise.get_noise_2d(x*1.3, side*31.0 + f*2.0)
+				z = side*(RAMP_WIDTH + RAMP_BANK*height/2.75*f*out)
+				y = top - height*f - 0.10*minf(height, 1.0)*(0.5 + 0.5*noise.get_noise_2d(x*4.0, z*4.0))
+			if a >= 0.999 or x > RAMP_FOOT:
+				y = floor_y - 0.03
+			row.append(Vector3(x, maxf(y, floor_y - 0.03), z))
+		rows.append(row)
+		x += 0.24
+	for r in range(rows.size() - 1):
+		for i in range(16):
+			_quad(st, rows[r][i], rows[r + 1][i], rows[r + 1][i + 1], rows[r][i + 1])
+	st.generate_normals()
+	var node := MeshInstance3D.new()
+	node.name = "WreckRamp"
+	node.mesh = st.commit()
+	node.material_override = mat
+	add_child(node)
+	return node
 
 func ground_y(x: float, z: float) -> float:
 	var open := openness(x, z)
@@ -407,7 +483,10 @@ func _stone_mesh(rng: RandomNumberGenerator) -> Mesh:
 	return st.commit()
 
 func clear_of_bodies(p: Vector3, size: float) -> bool:
-	if in_spine_footprint(p, size):
+	if in_spine_footprint(p, size) or on_ramp_footprint(p, size):
+		return false
+	# Nothing the wreck would have to climb stands on ground it can drive on.
+	if size > 0.14 and ROAM.has_point(Vector2(p.x, p.z)):
 		return false
 	var flat := Vector2(p.x, p.z)
 	for k in keep_clear:

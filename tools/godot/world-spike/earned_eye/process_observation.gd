@@ -710,7 +710,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		return
 	cell_rig.hide()
 	specimen_rig.hide()
-	if telemetry.get("operation") in ["tray component","electrical component","metrology","solar collector","ground drive","optical lens"]:
+	if not telemetry.has("temperature_k"):
 		present_tray(telemetry)
 		return
 	# Only public, observed values. No targets, hidden properties or estimated
