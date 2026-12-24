@@ -1734,18 +1734,20 @@ func follow_guidance() -> void:
 	refresh_guidance()
 
 func refresh_module() -> void:
+	# The next step is read off Recovery's buttons, whatever screen is open, so
+	# they are brought up to date first. Otherwise the card is one look behind.
+	if recovery!=null and (menu.visible or active_module=="Recovery"):
+		recovery.refresh()
 	refresh_guidance()
 	refresh_process_view()
 	refresh_survival_buttons()
 	if active_module == "Research":
 		refresh_research()
-	elif active_module == "Recovery" and recovery != null:
-		recovery.refresh()
 	elif active_module == "Fix_It" and fix_it != null:
 		fix_it.refresh()
 	elif active_module == "Saves" and saves != null:
 		saves.refresh()
-	elif active_module != "Engineering" and active_module != "Observe" and active_module != "Hardware":
+	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:
 		data_label.text = module_text(active_module, latest_snapshot)
 		data_view.present(data_label.text)
 

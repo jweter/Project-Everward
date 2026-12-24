@@ -218,6 +218,10 @@ func run() -> void:
 			t.menu.show()
 		t.refresh()
 		var said: String=t.guidance.text
+		t.refresh()
+		if t.guidance.text!=said:
+			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
+			break
 		var module: String=t.guidance_state()["module"]
 		if not "NEXT:" in said and not "NEXT (" in said:
 			fail("step %d gives no next step: %s"%[steps,said])
