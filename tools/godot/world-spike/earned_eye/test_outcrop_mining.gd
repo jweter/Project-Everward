@@ -481,6 +481,7 @@ func crag_checks(eye: Node, parked: Dictionary) -> void:
 	check(eye.hud.navigation.visible and panel.navigation.selected_id == g["id"], "power restoration resumes waypoint guidance")
 	eye.terminal.menu.hide()
 	eye._refresh()
+	panel.refresh()
 	check(panel.light_button.visible and panel.light_button.disabled and panel.light_blocker().contains("colour filter"), "reading its light needs a filter: " + panel.light_blocker())
 	check(panel.floor_in_reach() and panel.drill_request_blocker() == "", "crag G can be drilled from here: " + panel.drill_request_blocker())
 	recharge(eye, 20000.0)
