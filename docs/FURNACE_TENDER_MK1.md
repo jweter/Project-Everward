@@ -7,7 +7,7 @@ A worker bot for the basin floor (roadmap Phase 4: worker bots, task control). A
 - With the furnace baking and 3 kg of drilled rock on board, press **F** beside it or use Recovery → Sun furnace: 3000 J, 90 s.
 - It starts on the crag whose rock is in the hearth. Recovery sends it to another surveyed crag, or calls it home.
 - It drives out, chisels up to 3 kg, comes back, takes out what has baked, loads the hearth and parks. When the next load is ready early it waits.
-- Gas goes into a jar beside the hearth, 4 kg at most. The furnace's mark in the feed says how much is ready, and **F** brings it on board. The jar never fills the tank by itself: somebody has to come back.
+- Gas goes into a jar beside the hearth, 4 kg at most. The furnace's mark in the feed says how much is ready, and **F** brings it on board. The jar never fills the tank by itself: somebody has to come back. [Salvage Mk I](SALVAGE_MK1.md) casts a 10 kg bottle for it.
 - It stops when the jar is full, when its crag is worked out, or when the first load shows that the rock is dry. Time-lapse keeps running while it works and stops when it does.
 
 ## Model (`furnace_tender.hpp`)

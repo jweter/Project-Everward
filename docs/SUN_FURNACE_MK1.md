@@ -15,7 +15,7 @@ The first piece of industry the player places for themselves (roadmap Phase 4: p
 - Heat = 4 m² x 60% x the light curve: 2400 W at noon, nothing at night, 360 kJ per 600 s cycle.
 - Heat needed and gas gained use the same formulas as the sealed fixture (`bulk_degassing.hpp`). Three kilograms of outcrop E take about 26 minutes with nights and give 318 g.
 - For scale: the fixture bakes 0.125 kg of the same rock per batch from the battery.
-- Limits: only daylight counts, one load at a time, and somebody has to come back for it. [Furnace tender Mk I](FURNACE_TENDER_MK1.md) does the reloading, but not the collecting.
+- Limits: only daylight counts, one load at a time, and somebody has to come back for it. [Furnace tender Mk I](FURNACE_TENDER_MK1.md) does the reloading, but not the collecting. [Salvage Mk I](SALVAGE_MK1.md) melts metal in it.
 - Values are game balance. Mirror losses, re-radiation and the cold trap are folded into the 60%.
 
 ## Save

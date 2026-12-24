@@ -156,7 +156,7 @@ static func observe(sim: Object) -> Dictionary:
 	# Mine slices: a drill pass has its own loop; cutting or grinding a bit is forming work.
 	if sim.has_method("get_outcrop_job"):
 		var kind := String(sim.get_outcrop_job().get("kind", ""))
-		if kind == "drill":
+		if kind in ["drill", "salvage"]:
 			o["process"] = "drill"
 		elif kind in ["cut", "bit", "build", "store", "take", "station", "portion"]:
 			o["process"] = "work"

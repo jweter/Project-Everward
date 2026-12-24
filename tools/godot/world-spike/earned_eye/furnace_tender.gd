@@ -20,6 +20,7 @@ const BLOW := 1.25           # seconds between hammer blows
 var parts: Array[Node3D] = []      # in the order the arm puts them together
 var bot: Node3D
 var jar: Node3D
+var bottle: Node3D     # Salvage Mk I: the cast one beside it
 var boom: Node3D
 var stones: Node3D
 var gauge: MeshInstance3D
@@ -290,17 +291,43 @@ func _jar(foil: Material, dark: Material, steel: Material) -> void:
 	jar.name = "GasJar"
 	add_child(jar)
 	parts.push_front(jar)
-	var bottle := MeshInstance3D.new()
+	var flask := MeshInstance3D.new()
 	var shape := CapsuleMesh.new()
 	shape.radius = 0.115
 	shape.height = 0.52
 	shape.radial_segments = 40
-	bottle.mesh = shape
-	bottle.material_override = foil
-	bottle.material_overlay = HullDust.coat(Transform3D.IDENTITY, 1.0)
-	bottle.basis = Basis(Vector3.RIGHT, PI/2.0)
-	bottle.position = Vector3(0, 0.165, 0)
+	flask.mesh = shape
+	flask.material_override = foil
+	flask.material_overlay = HullDust.coat(Transform3D.IDENTITY, 1.0)
+	flask.basis = Basis(Vector3.RIGHT, PI/2.0)
+	flask.position = Vector3(0, 0.165, 0)
+	jar.add_child(flask)
+	bottle = Node3D.new()
+	bottle.name = "CastBottle"
 	jar.add_child(bottle)
+	var ball := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.185
+	sphere.height = 0.37
+	ball.mesh = sphere
+	ball.material_override = HullDetail._metal(Color(0.50, 0.49, 0.47), 0.8, 0.48)
+	ball.material_overlay = HullDust.coat(Transform3D.IDENTITY, 0.0)
+	ball.position = Vector3(0.36, 0.215, 0)
+	bottle.add_child(ball)
+	# The seam where two cast halves meet, a foot ring and the line to the old jar.
+	for hoop_at in [[0.215, 0.180, 0.200], [0.030, 0.105, 0.135]]:
+		var seam := MeshInstance3D.new()
+		var loop := TorusMesh.new()
+		loop.inner_radius = hoop_at[1]
+		loop.outer_radius = hoop_at[2]
+		loop.rings = 40
+		loop.ring_segments = 8
+		seam.mesh = loop
+		seam.material_override = dark
+		seam.position = Vector3(0.36, hoop_at[0], 0)
+		bottle.add_child(seam)
+	_rod(bottle, Vector3(0.36, 0.39, 0), Vector3(0.36, 0.445, 0), 0.024, 0.020, steel)
+	_rod(bottle, Vector3(0.36, 0.430, 0), Vector3(0.02, 0.275, 0), 0.010, 0.010, steel)
 	for z in [-0.12, 0.12]:
 		var hoop := MeshInstance3D.new()
 		var ring := TorusMesh.new()
@@ -369,6 +396,7 @@ func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFl
 	var share := 1.0 if not building else clampf(1.0 - float(job["remaining_s"])/maxf(float(info["build_seconds"]), 0.001), 0.0, 1.0)
 	for i in range(parts.size()):
 		parts[i].visible = share >= float(i + 1)/(parts.size() + 1)
+	bottle.visible = float(info["jar_max_kg"]) > 5.0 and jar.visible
 	var full := clampf(float(info.get("jar_kg", 0.0))/float(info["jar_max_kg"]), 0.0, 1.0)
 	gauge.visible = full > 0.004
 	gauge.scale = Vector3(1, 1, maxf(full, 0.004))

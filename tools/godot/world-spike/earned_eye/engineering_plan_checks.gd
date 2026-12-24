@@ -202,6 +202,17 @@ static func verify() -> Array[Dictionary]:
 	var after: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"]
 	var bot_at: int = after.map(func(x): return x["title"]).find("Build a furnace tender")
 	results.append({"name":"a built furnace offers its tender next, and a built one says what is in the jar","ok":bot_at == floor_at + 2 and after[bot_at]["state"] == Plan.TODO and Plan.tender_step({"furnace_tender":{"built":true,"jar_kg":1.25,"status":""}})["note"].contains("1.25 kg")})
+	# Salvage: offered once a section lies on the floor, waits on the furnace, done when the wheels are on.
+	dest["salvage"] = {"hulks":[], "parts":[]}
+	var metal_title := "Cast road wheels from the wreck"
+	var without: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"].map(func(x): return x["title"])
+	dest["salvage"] = {"hulks":[{"section":"main-engine"}], "scrap_kg":3.0, "metal_kg":6.0, "max_melt_kg":6.0, "drive_mps":1.1, "parts":[{"id":"road-wheels","metal_kg":12.0,"cast":false}]}
+	var with: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"].map(func(x): return x["title"])
+	results.append({"name":"salvage appears once a section has fallen, after the tender","ok":not without.has(metal_title) and with.find(metal_title) == floor_at + 3})
+	results.append({"name":"the salvage step says what is on board and never leads","ok":Plan.salvage_step(dest)["state"] == Plan.TODO and String(Plan.salvage_step(dest)["note"]).contains("6.0 kg of metal and 3.0 kg of scrap")})
+	dest["salvage"]["parts"][0]["cast"] = true
+	results.append({"name":"cast wheels finish the salvage step","ok":Plan.salvage_step(dest)["state"] == Plan.DONE})
+	dest.erase("salvage")
 	var seeing := Plan.eye_steps({"eye":{"range_m":17.0,"crags":2,"total":8,"mirror":1,"read":0}})
 	results.append({"name":"the eye's steps show what is found, fitted and still open","ok":states({"steps":seeing}) == [Plan.DONE, Plan.DONE, Plan.TODO, Plan.TODO] and String(seeing[0]["note"]).contains("2 of 8")})
 	dest["rift"] = {"crossed":false}

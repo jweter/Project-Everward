@@ -144,7 +144,7 @@ var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
-const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender"}
+const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender","salvage":"salvage","metal_service":"metal_service","cast_part":"cast_part"}
 const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
 var fab_recipe := ""
 var fab_build_button: Button
@@ -285,6 +285,24 @@ func mount(eye: Node) -> void:
 	tender_status=Label.new()
 	tender_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Sun furnace",tender_status)
+	commands=section("Salvage")
+	salvage_button=Button.new()
+	salvage_button.pressed.connect(work_salvage)
+	salvage_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(salvage_button)
+	melt_button=Button.new()
+	melt_button.pressed.connect(work_metal.bind("metal_service"))
+	melt_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(melt_button)
+	for part in ["road-wheels","gas-bottle"]:
+		var cast:=Button.new()
+		cast.pressed.connect(work_metal.bind("cast_part",part))
+		cast.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		commands.add_child(cast)
+		cast_buttons[part]=cast
+	salvage_status=Label.new()
+	salvage_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note("Salvage",salvage_status)
 	commands=section("Storage cache")
 	cache_build_button=Button.new()
 	cache_build_button.text="Build storage cache"
@@ -694,6 +712,10 @@ func basin_prompt() -> String:
 	var rift:=rift_prompt()
 	if not rift.is_empty():
 		return rift
+	var wreckage:=hulk_in_reach()
+	if not wreckage.is_empty():
+		var cut:=salvage_order(wreckage)
+		return "F: "+String(cut["text"]).to_lower() if String(cut["blocker"]).is_empty() else String(cut["blocker"])
 	var kiln:=furnace_info()
 	if not kiln.is_empty():
 		var order:=furnace_order(kiln)
@@ -1360,6 +1382,7 @@ func furnace_in_reach(info: Dictionary) -> bool:
 ## The one thing the furnace needs from the arm now, and why it cannot be done yet.
 func furnace_order(info: Dictionary) -> Dictionary:
 	var load: Dictionary=info.get("load",{})
+	var melt: Dictionary=salvage_info().get("melt",{})
 	var order:={"job":"furnace_service" if info["built"] else "furnace_build","text":"Build the sun furnace","blocker":""}
 	if info["built"]:
 		var next:=String(info["next_rock"])
@@ -1372,6 +1395,10 @@ func furnace_order(info: Dictionary) -> Dictionary:
 	elif baking and not bot.is_empty() and not bot["built"] and float(info["rock_on_board_kg"])+1e-9>=float(bot["build_kg"]):
 		order["job"]="furnace_tender"
 		order["text"]="Build a furnace tender"
+	# Metal: cast what there is enough for, pour what has melted, melt what was cut.
+	var metal:=metal_order(info,jar>0.0 or not load.is_empty())
+	if not metal.is_empty() and jar<=0.0 and (load.is_empty() or metal["job"]=="cast_part" and baking):
+		order.merge(metal,true)
 	if not optical_online():
 		order["blocker"]="Restore the optical feed first."
 	elif state not in ["idle","complete","blocked"] or not host.sim.get_outcrop_job().is_empty():
@@ -1386,23 +1413,28 @@ func furnace_order(info: Dictionary) -> Dictionary:
 		order["blocker"]="Needs %.0f kg of drilled rock on board (%.1f kg now)." % [float(info["build_kg"]),float(info["rock_on_board_kg"])]
 	elif bot.get("state","")=="serving":
 		order["blocker"]="The tender is at the hearth. It takes a moment."
-	elif info["built"] and baking and jar<=0.0 and order["job"]!="furnace_tender":
+	elif order["job"]=="metal_service" and not melt.is_empty() and not melt["done"]:
+		order["blocker"]="Still melting: %.0f%% done." % floorf(100.0*float(melt["melted"]))
+	elif info["built"] and baking and jar<=0.0 and order["job"] not in ["furnace_tender","cast_part"]:
 		order["blocker"]="Still baking: %.0f%% done." % floorf(100.0*float(load["baked"]))
-	elif info["built"] and load.is_empty() and jar<=0.0 and String(info["next_rock"]).is_empty():
+	elif order["job"]=="furnace_service" and load.is_empty() and jar<=0.0 and String(info["next_rock"]).is_empty():
 		order["blocker"]="Bring at least 0.5 kg of drilled rock that is not known to be dry."
 	elif not furnace_in_reach(info):
 		order["blocker"]="The furnace is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % host.direction_text(furnace_offset(info)).to_lower() if info["built"] else "The arm cannot reach the spot off the port bow. Turn or move a little."
 	else:
-		var cost:=float(bot["build_energy_j"] if order["job"]=="furnace_tender" else info["service_energy_j"] if info["built"] else info["build_energy_j"])
+		var cost:=float(order["energy_j"] if order.has("energy_j") else bot["build_energy_j"] if order["job"]=="furnace_tender" else info["service_energy_j"] if info["built"] else info["build_energy_j"])
 		if host.sim.get_stored_energy_j()<cost+1.0:
 			order["blocker"]="Needs %.0f J stored; recharge first." % cost
 	return order
 
 func work_furnace() -> bool:
+	var wreckage:=hulk_in_reach()
+	if not wreckage.is_empty():
+		return take_order(salvage_order(wreckage))
 	var info:=furnace_info()
-	if info.is_empty():
-		return false
-	var order:=furnace_order(info)
+	return false if info.is_empty() else take_order(furnace_order(info))
+
+func take_order(order: Dictionary) -> bool:
 	survey_result=""
 	if not String(order["blocker"]).is_empty():
 		message=order["blocker"]
@@ -1411,6 +1443,8 @@ func work_furnace() -> bool:
 		return false
 	paused=false
 	cut_job=order["job"]
+	arm_target=String(order.get("target",FURNACE_ID))
+	cast_part=String(order.get("part",""))
 	state="cut_deploy"
 	message=String(order["text"])+": deploy the port arm, fit the tool and reach over."
 	refresh()
@@ -1429,16 +1463,183 @@ func begin_furnace_job() -> bool:
 			refusal=tender_info().get("build_blocker","")
 			started=refusal.is_empty() and host.sim.start_tender_build(0)
 			message="Building the tender: %.0f simulated seconds. Stay put." % float(tender_info()["build_seconds"])
+		"salvage":
+			var found: Array=salvage_info()["hulks"].filter(func(h): return h["body"]==arm_target)
+			refusal=found[0]["blocker"] if not found.is_empty() else "nothing here to cut"
+			started=refusal.is_empty() and host.sim.start_salvage(0,found[0]["section"])
+			message="Cutting it up: %.0f simulated seconds a pass." % float(salvage_info()["pass_seconds"])
+		"metal_service":
+			refusal=salvage_info()["service_blocker"]
+			started=refusal.is_empty() and host.sim.start_metal_service(0)
+			message="Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
+		"cast_part":
+			var part:=cast_info(cast_part)
+			refusal=part.get("blocker","unknown part")
+			started=refusal.is_empty() and host.sim.start_cast(0,cast_part)
+			message="Casting: %.0f simulated seconds. Stay put." % float(part.get("seconds",0.0))
 		_:
 			refusal=info["service_blocker"]
 			started=refusal.is_empty() and host.sim.start_furnace_service(0)
 			message="Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
 	if not started:
-		block("Native furnace job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		block("Native %s job refused: " % ("salvage" if cut_job=="salvage" else "furnace")+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
 	return true
+
+# ---- salvage (docs/SALVAGE_MK1.md)
+const HULK_NAMES := {"main-engine":"engine bell","debris-shield":"debris shield","main-tankage":"burst tank"}
+var salvage_button: Button
+var melt_button: Button
+var cast_buttons:={}
+var salvage_status: Label
+var arm_target:=FURNACE_ID
+var cast_part:=""
+
+func salvage_info() -> Dictionary:
+	return host.sim.get_salvage(0) if ready_native() and host.sim.has_method("get_salvage") else {}
+
+func hulk_offset(hulk: Dictionary) -> Vector2:
+	var pos: PackedFloat64Array=host.sim.get_position()
+	return Vector2(float(hulk["center"][0])-pos[0],float(hulk["center"][1])-pos[1])
+
+func nearest_hulk() -> Dictionary:
+	var best:={}
+	for hulk in salvage_info().get("hulks",[]):
+		if float(hulk["left_kg"])>0.0 and (best.is_empty() or hulk_offset(hulk).length()<hulk_offset(best).length()):
+			best=hulk
+	return best
+
+var hulk_key: Array=[]
+var hulk_reached:=false
+## The fallen section the arm can work from here, if any.
+func hulk_in_reach() -> Dictionary:
+	if not optical_online() or not off_spine():
+		return {}
+	var hulk:=nearest_hulk()
+	if hulk.is_empty() or hulk_offset(hulk).length()>=8.0 or host.survival_energy().get("ground_trial_active",false):
+		return {}
+	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),hulk["body"]]
+	if key!=hulk_key:
+		hulk_key=key
+		hulk_reached=not host.sim.get_tool_work_pose(0,hulk["body"]).is_empty()
+	return hulk if hulk_reached else {}
+
+func arm_busy() -> String:
+	if state not in ["idle","complete","blocked"] or not host.sim.get_outcrop_job().is_empty():
+		return "Finish the current arm job first."
+	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		return "Finish or release the fixture first."
+	return ""
+
+func salvage_order(hulk: Dictionary) -> Dictionary:
+	var info:=salvage_info()
+	var order:={"job":"salvage","text":"Cut up the %s" % HULK_NAMES[hulk["section"]],"target":hulk["body"],"blocker":arm_busy()}
+	if String(order["blocker"]).is_empty() and host.sim.get_stored_energy_j()<float(info["pass_energy_j"])+1.0:
+		order["blocker"]="Needs %.0f J stored; recharge first." % float(info["pass_energy_j"])
+	return order
+
+func cast_info(id: String) -> Dictionary:
+	for part in salvage_info().get("parts",[]):
+		if part["id"]==id:
+			return part
+	return {}
+
+## What the furnace can do with metal now, or nothing. Wheels come before the bottle.
+func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
+	var metal:=salvage_info()
+	if metal.is_empty() or not info["built"]:
+		return {}
+	var melt: Dictionary=metal.get("melt",{})
+	if melt.is_empty() or not melt["done"]:
+		for id in cast_buttons:
+			var part:=cast_info(id)
+			if part["cast"]:
+				continue
+			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
+				return cast_order(part)
+			break
+	if not melt.is_empty() or (not hearth_taken and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])):
+		var more:=float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
+		return {"job":"metal_service","text":"Melt the scrap" if melt.is_empty() else "Pour the metal and reload" if more else "Pour the metal","energy_j":info["service_energy_j"]}
+	return {}
+
+func cast_order(part: Dictionary) -> Dictionary:
+	return {"job":"cast_part","part":part["id"],"text":"Cast "+String(part["name"]).to_lower(),"energy_j":part["energy_j"]}
+
+## The panel's own buttons: this job and no other.
+func metal_blocker(order: Dictionary, native: String) -> String:
+	var info:=furnace_info()
+	var busy:=arm_busy()
+	if not busy.is_empty():
+		return busy
+	if info.is_empty() or not info["built"]:
+		return "Build the sun furnace first."
+	if host.survival_energy().get("ground_trial_active",false):
+		return "Stop the probe first."
+	# Native also asks for the arm to be there already; the route takes it there.
+	if native.begins_with("Deploy") or native.begins_with("Fit the") or native.begins_with("Move the tool"):
+		native=""
+	if not native.is_empty():
+		return native+"."
+	if not furnace_in_reach(info):
+		return "The furnace is out of arm reach: %s." % host.direction_text(furnace_offset(info)).to_lower()
+	return "" if host.sim.get_stored_energy_j()>=float(order["energy_j"])+1.0 else "Needs %.0f J stored; recharge first." % float(order["energy_j"])
+
+func work_metal(job: String, id: String="") -> bool:
+	var info:=furnace_info()
+	var metal:=salvage_info()
+	if info.is_empty() or metal.is_empty():
+		return false
+	var order: Dictionary=cast_order(cast_info(id)) if job=="cast_part" else {"job":job,"text":melt_button.text,"energy_j":info["service_energy_j"]}
+	order["blocker"]=metal_blocker(order,cast_info(id)["blocker"] if job=="cast_part" else metal["service_blocker"])
+	return take_order(order)
+
+func work_salvage() -> bool:
+	var hulk:=hulk_in_reach()
+	return false if hulk.is_empty() else take_order(salvage_order(hulk))
+
+func hulk_tag(hulk: Dictionary) -> String:
+	return "%.0f kg of metal" % float(hulk["left_kg"]) if float(hulk["left_kg"])>0.0 else "stripped"
+
+func refresh_salvage() -> void:
+	if salvage_button==null:
+		return
+	var info:=salvage_info()
+	var hulks: Array=info.get("hulks",[])
+	var shown: bool=optical_online() and not hulks.is_empty()
+	salvage_button.visible=shown
+	melt_button.visible=shown
+	for id in cast_buttons:
+		cast_buttons[id].visible=shown and not cast_info(id)["cast"]
+	if not shown:
+		salvage_status.text=""
+		return
+	var near:=hulk_in_reach()
+	var next:=nearest_hulk()
+	var order:=salvage_order(near) if not near.is_empty() else {"text":"Cut up the wreckage","blocker":"Nothing left to cut." if next.is_empty() else "The %s is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % [HULK_NAMES[next["section"]],host.direction_text(hulk_offset(next)).to_lower()]}
+	salvage_button.text=order["text"]
+	salvage_button.tooltip_text=order["blocker"]
+	salvage_button.disabled=not String(order["blocker"]).is_empty()
+	var kiln:=furnace_info()
+	var melt: Dictionary=info.get("melt",{})
+	melt_button.text="Melt the scrap" if melt.is_empty() else "Pour the metal"
+	melt_button.tooltip_text=metal_blocker({"energy_j":kiln["service_energy_j"]},info["service_blocker"])
+	melt_button.disabled=not melt_button.tooltip_text.is_empty()
+	for id in cast_buttons:
+		var part:=cast_info(id)
+		cast_buttons[id].text="Cast %s (%.0f kg)" % [String(part["name"]).to_lower(),float(part["metal_kg"])]
+		cast_buttons[id].tooltip_text=metal_blocker(part,part["blocker"])
+		cast_buttons[id].disabled=not cast_buttons[id].tooltip_text.is_empty()
+	var text:="SALVAGE: the sections you cut off the wreck slid down to the basin floor. Cut one up, melt the scrap in the sun furnace, then cast parts there."
+	text+="\nOn board: %.1f kg of scrap, %.1f kg of metal." % [float(info["scrap_kg"]),float(info["metal_kg"])]
+	for hulk in hulks:
+		text+="\n%s: %s, %s." % [String(HULK_NAMES[hulk["section"]]).capitalize(),hulk_tag(hulk),host.direction_text(hulk_offset(hulk)).to_lower()]
+	if not melt.is_empty():
+		text+="\n%.1f kg in the hearth: %s." % [float(melt["kg"]),"melted, ready to pour" if melt["done"] else "%.0f%% melted, about %s to go" % [floorf(100.0*float(melt["melted"])),minutes(float(melt["seconds_left"]))]]
+	text+="\nRoad wheels take the drive from 0.75 to %.1f m/s. The gas bottle lets the furnace tender store 10 kg of gas instead of 4." % float(info["wheels_mps"])
+	salvage_status.text=text
 
 # ---- furnace tender (docs/FURNACE_TENDER_MK1.md)
 var tender_button: Button
@@ -1507,6 +1708,9 @@ static func minutes(seconds: float) -> String:
 ## Short form for its mark in the feed.
 func furnace_tag(info: Dictionary) -> String:
 	var load: Dictionary=info.get("load",{})
+	var melt: Dictionary=salvage_info().get("melt",{})
+	if not melt.is_empty():
+		return "metal ready" if melt["done"] else "melting %.0f%%" % floorf(100.0*float(melt["melted"]))
 	var jar:=float(tender_info().get("jar_kg",0.0))
 	if jar>0.0:
 		return "%.1f kg of gas ready" % jar if jar>=0.95 else "%.0f g of gas ready" % (1000.0*jar)
@@ -1531,7 +1735,9 @@ func refresh_furnace() -> void:
 	else:
 		var load: Dictionary=info.get("load",{})
 		var text:="SUN FURNACE: %s. " % ("in arm reach" if furnace_in_reach(info) else host.direction_text(furnace_offset(info)).to_lower())
-		if load.is_empty():
+		if salvage_info().has("melt"):
+			text+="Metal from the wreck is in the hearth. "
+		elif load.is_empty():
 			text+="Empty. It takes up to %.0f kg of drilled rock at a time." % float(info["max_load_kg"])
 		elif load["done"]:
 			text+="%.1f kg from %s is baked. Collect the gas." % [float(load["rock_kg"]),CrashSite.rock_name(load["outcrop"])]
@@ -1568,6 +1774,7 @@ func refresh_survey() -> void:
 	survey_button.visible=not info.is_empty() and optical_online()
 	refresh_light()
 	refresh_furnace()
+	refresh_salvage()
 	if not survey_button.visible:
 		survey_status.text=""
 		return
@@ -1668,12 +1875,12 @@ func advance_cut(arm: Dictionary) -> bool:
 		var angles: Array=[] if cut_job in FURNACE_JOBS else CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles",[]))
 		if angles.is_empty():
 			# The basin floor has no authored pose: the native arm finds one from here.
-			angles=Array(host.sim.get_tool_work_pose(0,FURNACE_ID if cut_job in FURNACE_JOBS else work_outcrop()["id"]).get("angles",PackedFloat64Array()))
+			angles=Array(host.sim.get_tool_work_pose(0,arm_target if cut_job in FURNACE_JOBS else work_outcrop()["id"]).get("angles",PackedFloat64Array()))
 			if angles.is_empty():
-				block("The arm cannot reach the %s from here. Stow it, move the probe and try again." % ("furnace" if cut_job in FURNACE_JOBS else "outcrop face"))
+				block("The arm cannot reach the %s from here. Stow it, move the probe and try again." % ("wreckage" if cut_job=="salvage" else "furnace" if cut_job in FURNACE_JOBS else "outcrop face"))
 				resume_state="cut_deploy"
 				return true
-		var site: String="furnace site." if cut_job in FURNACE_JOBS else "fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
+		var site: String="wreckage." if cut_job=="salvage" else "furnace site." if cut_job in FURNACE_JOBS else "fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
 			block("Native planner found no clear path to the "+site)

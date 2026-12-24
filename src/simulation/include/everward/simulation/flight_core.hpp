@@ -5,8 +5,8 @@
 //
 // Three dead structural sections can be cut free with the port arm's tool.
 // Each is cut once, in any order; cutting is a metered job on the battery and
-// the removed structure is set down beside the wreck (it is not yet a
-// registered body). Values are a versioned gameplay balance proposal (v1).
+// the removed structure ends up on the basin floor as a body that can be
+// salvaged (salvage.hpp). Values are a versioned gameplay balance proposal (v1).
 #include <array>
 #include <cstdint>
 #include <optional>

@@ -856,6 +856,85 @@ int main() {
                                     assert(!again.load_json(serialize_save_game(forged)));
                                     if (const char* out=std::getenv("EVERWARD_RIFT_SAVE")) {std::ofstream(out)<<serialize_save_game(far);}
                                     std::printf("RIFT_NATIVE_PASS hop=4.80 m gas=%.2f kg peak=%.2f m %s\n",tank-rift.inventory_kg(propellant_lot),top+2.75,rift.last_hop_result().c_str());
+                                    // Salvage: the cut sections of a save from before salvage are on the floor when it loads.
+                                    {
+                                        const auto must=[](const char* what,const std::string& why){if (!why.empty()) {std::fprintf(stderr,"SALVAGE %s: %s\n",what,why.c_str()); std::abort();}};
+                                        const std::string W=salvage_body_id("main-engine");
+                                        far.probes[0].probe.material_inventory_kg.erase("bulk:crash-crag-f");
+                                        SimCore sv; assert(sv.load_json(serialize_save_game(far)));
+                                        for (const auto& sec:strip_sections) {
+                                            const auto at=sv.body_center(salvage_body_id(sec.id)); assert(at);
+                                            assert(at->z==salvage_hulk_z_m && !sv.tool_work_pose(0,salvage_body_id(sec.id)));
+                                        }
+                                        const auto fold=[&]{
+                                            sv.release_campaign_crusher();
+                                            for (int arm:{0,1}) if (sv.arm_info(arm).tool_attached) assert(sv.detach_tool(arm));
+                                            for (int arm:{0,1}) if (sv.arm_info(arm).deployment_fraction!=0 && !sv.arm_info(arm).stowing) assert(sv.toggle_arm(arm));
+                                            for (int i=0;i<4000 && (sv.arm_info(0).deployment_fraction!=0 || sv.arm_info(1).deployment_fraction!=0);++i) assert(sv.advance_ticks(100000));
+                                        };
+                                        const auto stand=[&](double x,double y,const std::string& body){
+                                            fold();
+                                            auto g=deserialize_save_game(sv.save_json());
+                                            auto& q=g.probes[0].probe; q.position_m={x,y,-2.75}; q.attitude_degrees={0,0,0}; q.stored_energy_j=100000; q.is_energy_depleted=false;
+                                            assert(sv.load_json(serialize_save_game(g)));
+                                            assert(sv.allocate_power(0,50.0) && sv.allocate_power(2,25.0) && sv.advance_ticks(100000));
+                                            assert(sv.toggle_arm(0));
+                                            for (int i=0;i<4000 && !sv.arm_info(0).deployed;++i) assert(sv.advance_ticks(100000));
+                                            assert(sv.attach_tool(0));
+                                            const auto pose=sv.tool_work_pose(0,body); if (!pose) must("pose","none for "+body);
+                                            const auto path=sv.plan_arm_path(0,pose->shoulder_degrees,pose->elbow_degrees,pose->wrist_degrees); assert(path);
+                                            for (const auto& j:*path) {assert(sv.set_joint_targets(0,j.shoulder_degrees,j.elbow_degrees,j.wrist_degrees)); assert(sv.advance_ticks(3000000));}
+                                        };
+                                        const auto job=[&](std::int64_t ticks){assert(sv.advance_ticks(ticks+SimCore::kFixedStepTicks) && sv.outcrop_job_kind().empty());};
+                                        const auto o=*sv.body_center(W);
+                                        stand(o.x-1.0,o.y+1.8,W);
+                                        assert(sv.salvage_blocker(0,"hull")=="Unknown wreck section" && sv.metal_service_blocker(0).starts_with("Bring at least"));
+                                        must("cut",sv.salvage_blocker(0,"main-engine"));
+                                        assert(sv.start_salvage(0,"main-engine") && sv.outcrop_job_kind()=="salvage" && sv.save_json().empty());
+                                        assert(sv.cancel_outcrop_cut() && sv.inventory_kg(salvage_scrap_lot)==0.0);
+                                        for (int i=0;i<4;++i) {must("cut",sv.salvage_blocker(0,"main-engine")); assert(sv.start_salvage(0,"main-engine")); job(SimCore::kSalvagePassTicks);}
+                                        assert(sv.inventory_kg(salvage_scrap_lot)==12.0 && sv.salvage().left_kg("main-engine")==93.0);
+                                        stand(14.0,38.2,kSunFurnaceId);
+                                        assert(sv.cast_blocker(0,"road-wheels").starts_with("12 kg of metal required"));
+                                        assert(sv.floor_max_mps()==0.75);
+                                        for (int i=0;i<2;++i) {
+                                            must("load",sv.metal_service_blocker(0));
+                                            assert(sv.start_metal_service(0)); job(SimCore::kFurnaceServiceTicks);
+                                            const auto* m=sv.salvage().melt(); assert(m && m->kg==6.0);
+                                            assert(sv.metal_service_blocker(0).starts_with("Still melting") && sv.furnace_service_blocker(0).starts_with("Metal is in the hearth"));
+                                            const double wait=salvage_melt_seconds_left(*m,sv.tick());
+                                            assert(wait>9000 && wait<11000 && sv.advance_ticks(static_cast<std::int64_t>((wait-2.0)*1e6)) && !sv.metal_done());
+                                            assert(sv.advance_ticks(4000000) && sv.metal_done());
+                                            stand(14.0,38.2,kSunFurnaceId);
+                                        }
+                                        const auto hot=sv.save_json(); assert(!hot.empty());
+                                        must("pour",sv.metal_service_blocker(0)); assert(sv.start_metal_service(0)); job(SimCore::kFurnaceServiceTicks);
+                                        assert(!sv.salvage().melt() && sv.inventory_kg(salvage_metal_lot)==12.0 && sv.inventory_kg(salvage_scrap_lot)==0.0);
+                                        assert(sv.cast_blocker(0,"gas-bottle").starts_with("Build the furnace tender first"));
+                                        const auto metal=sv.save_json();
+                                        must("cast",sv.cast_blocker(0,"road-wheels")); assert(sv.start_cast(0,"road-wheels")); job(salvage_part("road-wheels")->ticks);
+                                        assert(sv.inventory_kg(salvage_metal_lot)==0.0 && sv.floor_max_mps()==road_wheels_max_mps && sv.cast_blocker(0,"road-wheels")=="Already cast and fitted");
+                                        const auto fitted=sv.save_json(); SimCore same; assert(same.load_json(fitted) && same.save_json()==fitted && same.salvage()==sv.salvage());
+                                        // Forged: scrap or metal nobody cut, a melt the light could not have done, a part without
+                                        // metal, a section that was never cut, one that lies elsewhere, rock and metal together, no furnace.
+                                        for (int k=0;k<9;++k) {
+                                            auto g=deserialize_save_game(k==2 ? hot : k<2 ? metal : fitted); auto& q=g.probes[0]; auto& inv=q.probe.material_inventory_kg;
+                                            auto lies=std::find_if(q.static_bodies.begin(),q.static_bodies.end(),[&](const auto& b){return b.body_id==W;});
+                                            if (k==0) {inv[salvage_scrap_lot]+=1; q.probe.storage_used_kg+=1;}
+                                            if (k==1) {inv[salvage_metal_lot]+=1; q.probe.storage_used_kg+=1;}
+                                            if (k==2) q.salvage.melts.back().taken_tick=q.salvage.melts.back().load_tick+60000000;
+                                            if (k==3) q.salvage.parts["gas-bottle"]=g.simulation_tick;
+                                            if (k==4) {lies->body_id="wreck-hull"; lies->material_id="wreck:hull";}
+                                            if (k==5) lies->center_m.x+=0.5;
+                                            if (k==6) q.furnace_loads.push_back({"crash-crag-g",4.0,q.salvage.melts[0].load_tick,-1});
+                                            if (k==7) {q.salvage.melts[0].load_tick=0;}
+                                            if (k==8) q.salvage.taken_kg["main-engine"]=500;
+                                            bool loaded=false;
+                                            try {loaded=same.load_json(serialize_save_game(g));} catch (const std::exception&) {}
+                                            if (loaded) {std::fprintf(stderr,"SALVAGE forged %d loaded\n",k); std::abort();}
+                                        }
+                                        std::printf("SALVAGE_NATIVE_PASS melt=%.2f MJ wheels=%.2f m/s\n",6*salvage_melt_j_per_kg/1e6,sv.floor_max_mps());
+                                    }
                                 }
                             }
                         }
@@ -1446,6 +1525,40 @@ int main() {
             // The floor is a place: it saves and loads.
             const auto floor=roam.save_json();
             assert(!floor.empty() && roam.load_json(floor) && roam.save_json()==floor);
+            // Cast parts at work: the belts run faster on open ground and the tender's jar holds more.
+            {
+                auto f=deserialize_save_game(floor); auto& p=f.probes[0]; auto clock=f.simulation_tick;
+                for (auto& r:p.specimen_provenance) if (r.source_radius_m && r.mechanical_model_version) {r.drop_test_tick=std::max<std::int64_t>(1,r.delivery_tick); break;}
+                for (const auto& sec:strip_sections) {const auto from=clock; clock+=static_cast<std::int64_t>(strip_seconds_v1(sec)*1e6)+1; p.flight_core_strips.push_back({sec.id,from,clock}); p.probe.mass_kg-=sec.mass_kg;}
+                p.opening_structures.push_back({kSunFurnaceId,"furnace",clock,0.0,{}});
+                p.static_bodies.push_back({kSunFurnaceId,{17.0,36.5,-3.50},SimCore::kFurnaceHearthM,std::string("furnace:")+kSunFurnaceId,0.0});
+                p.static_bodies.push_back({kSunFurnaceDishId,{17.0,34.6,-2.40},SimCore::kFurnaceDishM,"furnace-dish",0.0});
+                p.salvage.taken_kg={{"debris-shield",18.0}};
+                for (int i=0;i<3;++i) {
+                    SalvageMelt m{6.0,clock,-1};
+                    clock+=static_cast<std::int64_t>((salvage_melt_seconds_left(m,clock)+5.0)*1e6); m.taken_tick=clock; p.salvage.melts.push_back(m);
+                }
+                f.simulation_tick=clock; p.probe.position_m={0.0,24.0,-2.75}; p.probe.attitude_degrees={0,0,0}; p.probe.stored_energy_j=60000; p.probe.velocity_mps={0,0,0};
+                const auto fastest=[&](const SaveGameV1& g){
+                    SimCore d; if (!d.load_json(serialize_save_game(g))) {std::fprintf(stderr,"WHEELS save refused\n"); (void)deserialize_save_game(serialize_save_game(g)); std::abort();}
+                    for (int arm:{0,1}) if (d.arm_info(arm).tool_attached) assert(d.detach_tool(arm));
+                    for (int arm:{0,1}) if (d.arm_info(arm).deployment_fraction!=0 && !d.arm_info(arm).stowing) assert(d.toggle_arm(arm));
+                    assert(d.allocate_power(0,50.0) && d.allocate_power(2,25.0));
+                    for (int i=0;i<4000 && (d.arm_info(0).deployment_fraction!=0 || d.arm_info(1).deployment_fraction!=0);++i) assert(d.advance_ticks(100000));
+                    double top=0.0;
+                    for (int i=0;i<150;++i) {
+                        if (!d.set_ground_drive(1,0)) {std::fprintf(stderr,"WHEELS %s %s\n",d.ground_trial_blocker().c_str(),d.last_ground_result().c_str()); std::abort();}
+                        assert(d.advance_ticks(100000)); top=std::max(top,std::hypot(d.velocity().x,d.velocity().y));
+                    }
+                    return top;
+                };
+                const double bare=fastest(f);
+                p.salvage.parts={{"road-wheels",clock},{"gas-bottle",clock}};
+                const double wheels=fastest(f);
+                SimCore d; assert(d.load_json(serialize_save_game(f)) && d.tender_jar_max_kg()==gas_bottle_jar_kg);
+                if (std::abs(bare-0.75)>1e-6 || std::abs(wheels-road_wheels_max_mps)>1e-6) {std::fprintf(stderr,"WHEELS %.3f %.3f\n",bare,wheels); std::abort();}
+                std::printf("CAST_PARTS_NATIVE_PASS bare=%.2f wheels=%.2f m/s\n",bare,wheels);
+            }
             // The arms work on the level floor; the probe cannot drive until they are stowed.
             assert(roam.toggle_arm(1) && roam.advance_ticks(4000000) && !roam.set_ground_drive(1,0));
             assert(roam.toggle_arm(1) && roam.advance_ticks(4000000));

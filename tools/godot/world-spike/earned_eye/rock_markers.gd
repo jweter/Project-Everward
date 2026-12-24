@@ -4,7 +4,7 @@ extends Control
 const Look = preload("res://earned_eye/interface_theme.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const EDGE := 26.0
-const MACHINES := ["FURNACE", "TENDER"]
+const MACHINES := ["FURNACE", "TENDER", "ENGINE BELL", "DEBRIS SHIELD", "BURST TANK"]
 var host: Node
 var marks: Array[Dictionary] = []
 
@@ -47,6 +47,14 @@ func refresh() -> void:
 			out["name"] = "TENDER"
 			out["tag"] = {"to_rock":"on its way out", "chiselling":"chiselling", "to_dock":"bringing rock home"}[bot["state"]]
 			marks.append(out)
+	if panel.off_spine():
+		for hulk in panel.salvage_info().get("hulks", []):
+			if float(hulk["left_kg"]) <= 0.0:
+				continue
+			var lies := place({"id":"WRECK", "native":Array(hulk["center"]), "radius":float(hulk["radius"])}, panel.hulk_offset(hulk).length())
+			lies["name"] = String(panel.HULK_NAMES[hulk["section"]]).to_upper()
+			lies["tag"] = panel.hulk_tag(hulk)
+			marks.append(lies)
 	queue_redraw()
 
 func place(rock: Dictionary, metres: float) -> Dictionary:

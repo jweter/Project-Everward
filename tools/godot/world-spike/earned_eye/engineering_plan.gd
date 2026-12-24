@@ -198,6 +198,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 			steps.append(furnace_step(s))
 			if s["sun_furnace"].get("built", false):
 				steps.append(tender_step(s))
+		if not s.get("salvage", {}).get("hulks", []).is_empty():
+			steps.append(salvage_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
@@ -385,6 +387,19 @@ static func tender_step(s: Dictionary) -> Dictionary:
 	if not bot.get("built", false):
 		return step(title, "Recovery", TODO, "Optional. While the furnace bakes, bring %.0f kg of drilled rock and press F. The crawler fetches rock from one crag, reloads the furnace and stores up to %.0f kg of gas while you are away." % [float(bot.get("build_kg", 3.0)), float(bot.get("jar_max_kg", 4.0))])
 	return step(title, "Recovery", DONE, "%.2f kg of gas waits in its jar. %s" % [float(bot.get("jar_kg", 0.0)), String(bot.get("status", ""))])
+
+## Salvage Mk I (docs/SALVAGE_MK1.md): the wreck's own metal, melted by the sun.
+static func salvage_step(s: Dictionary) -> Dictionary:
+	var title := "Cast road wheels from the wreck"
+	var v: Dictionary = s.get("salvage", {})
+	var wheels: Array = v.get("parts", []).filter(func(p): return p["id"] == "road-wheels")
+	var need := float(wheels[0]["metal_kg"]) if not wheels.is_empty() else 12.0
+	if not wheels.is_empty() and wheels[0]["cast"]:
+		return step(title, "Recovery", DONE, "The probe drives at up to %.1f m/s on open ground." % float(v.get("drive_mps", 0.0)))
+	var kiln: Dictionary = s.get("sun_furnace", {})
+	if not kiln.get("built", false):
+		return step(title, "Recovery", TODO, "Optional. The sections you cut off lie on the basin floor. Build the sun furnace first; it can melt them.")
+	return step(title, "Recovery", TODO, "Optional. Park beside a fallen section and press F to cut scrap, then melt it in the sun furnace, up to %.0f kg at a time. Wheels take %.0f kg; you have %.1f kg of metal and %.1f kg of scrap." % [float(v.get("max_melt_kg", 6.0)), need, float(v.get("metal_kg", 0.0)), float(v.get("scrap_kg", 0.0))])
 
 ## Seeing farther (BASIN_SURVEY, SCAN_MIRROR_MK1, ROCK_LIGHT_MK1): what the eye
 ## is for once it has a lens, and the two parts that sharpen it.

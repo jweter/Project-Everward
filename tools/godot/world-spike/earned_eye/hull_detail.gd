@@ -430,6 +430,20 @@ func _cable(st: SurfaceTool, points: Array, radius: float) -> void:
 
 # ---- tracks ----------------------------------------------------------------
 
+## Road wheels cast from the wreck's own metal: bright rims in place of the dark ones.
+func fit_wheels(cast: bool) -> void:
+	if wheels.is_empty() or wheels[0].get_child(1).get_meta("cast", false) == cast:
+		return
+	var alloy := _metal(Color(0.56, 0.54, 0.51), 0.8, 0.44)
+	for axle in wheels:
+		for i in range(2):
+			var node := axle.get_child(i) as MeshInstance3D
+			if not node.has_meta("first"):
+				node.set_meta("first", node.material_override)
+			node.material_override = alloy if cast and i == 1 else node.get_meta("first")
+			node.scale = Vector3.ONE*(1.12 if cast and i == 1 else 1.0)
+			node.set_meta("cast", cast)
+
 func _tracks() -> void:
 	tracks = Node3D.new()
 	tracks.name = "DriveTracks"

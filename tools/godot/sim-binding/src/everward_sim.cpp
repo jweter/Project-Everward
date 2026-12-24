@@ -129,6 +129,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_rock_reading", "rock"), &EverwardSim::start_rock_reading);
     ClassDB::bind_method(D_METHOD("get_furnace", "arm"), &EverwardSim::get_furnace);
     ClassDB::bind_method(D_METHOD("start_furnace_build", "arm"), &EverwardSim::start_furnace_build);
+    ClassDB::bind_method(D_METHOD("get_salvage", "arm"), &EverwardSim::get_salvage);
+    ClassDB::bind_method(D_METHOD("start_salvage", "arm", "section_id"), &EverwardSim::start_salvage);
+    ClassDB::bind_method(D_METHOD("start_metal_service", "arm"), &EverwardSim::start_metal_service);
+    ClassDB::bind_method(D_METHOD("start_cast", "arm", "part_id"), &EverwardSim::start_cast);
     ClassDB::bind_method(D_METHOD("start_furnace_service", "arm"), &EverwardSim::start_furnace_service);
     ClassDB::bind_method(D_METHOD("get_tender", "arm"), &EverwardSim::get_tender);
     ClassDB::bind_method(D_METHOD("get_tender_rocks"), &EverwardSim::get_tender_rocks);
@@ -525,6 +529,50 @@ Dictionary EverwardSim::get_furnace(int arm) const {
 }
 bool EverwardSim::start_furnace_build(int arm) { return core_.start_furnace_build(arm); }
 bool EverwardSim::start_furnace_service(int arm) { return core_.start_furnace_service(arm); }
+// The wreck's fallen sections, the metal made from them and the parts it can become.
+Dictionary EverwardSim::get_salvage(int arm) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.awakening_energy_active()) return d;
+    const auto& sv=core_.salvage();
+    Array hulks;
+    for (const auto& s:strip_sections) {
+        const auto at=core_.body_center(salvage_body_id(s.id));
+        if (!core_.section_stripped(s.id) || !at) continue;
+        Dictionary h;
+        h["section"]=String(s.id); h["name"]=String(s.name); h["body"]=String(salvage_body_id(s.id).c_str());
+        h["center"]=PackedFloat64Array{at->x,at->y,at->z}; h["radius"]=salvage_hulk_radius_m;
+        h["left_kg"]=sv.left_kg(s.id); h["full_kg"]=salvage_section_kg(s.id);
+        h["blocker"]=String::utf8(core_.salvage_blocker(arm,s.id).c_str());
+        hulks.push_back(h);
+    }
+    d["hulks"]=hulks;
+    d["pass_kg"]=salvage_pass_kg; d["pass_energy_j"]=salvage_pass_j;
+    d["pass_seconds"]=double(everward::binding::SimCore::kSalvagePassTicks)/SimulationClock::TicksPerSecond;
+    d["scrap_kg"]=core_.inventory_kg(salvage_scrap_lot); d["metal_kg"]=core_.inventory_kg(salvage_metal_lot);
+    d["min_melt_kg"]=salvage_min_melt_kg; d["max_melt_kg"]=salvage_max_melt_kg;
+    d["service_blocker"]=String::utf8(core_.metal_service_blocker(arm).c_str());
+    d["drive_mps"]=core_.floor_max_mps(); d["wheels_mps"]=road_wheels_max_mps;
+    if (const auto* m=sv.melt()) {
+        Dictionary in;
+        in["kg"]=m->kg; in["melted"]=salvage_melted(*m,core_.tick()); in["done"]=core_.metal_done();
+        in["seconds_left"]=salvage_melt_seconds_left(*m,core_.tick());
+        d["melt"]=in;
+    }
+    Array parts;
+    for (const auto& p:salvage_parts) {
+        Dictionary e;
+        e["id"]=String(p.id); e["name"]=String(p.name); e["metal_kg"]=p.metal_kg; e["energy_j"]=p.energy_j;
+        e["seconds"]=double(p.ticks)/SimulationClock::TicksPerSecond; e["cast"]=sv.parts.contains(p.id);
+        e["blocker"]=String::utf8(core_.cast_blocker(arm,p.id).c_str());
+        parts.push_back(e);
+    }
+    d["parts"]=parts;
+    return d;
+}
+bool EverwardSim::start_salvage(int arm,const String& section_id) { return core_.start_salvage(arm,section_id.utf8().get_data()); }
+bool EverwardSim::start_metal_service(int arm) { return core_.start_metal_service(arm); }
+bool EverwardSim::start_cast(int arm,const String& part_id) { return core_.start_cast(arm,part_id.utf8().get_data()); }
 // The bot that keeps the furnace fed: what it costs, where it is and what it is doing.
 Dictionary EverwardSim::get_tender(int arm) const {
     using namespace everward::simulation;
@@ -540,7 +588,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["battery_max_j"]=furnace_tender_battery_j;
     d["range_m"]=furnace_tender_range_m;
     d["jar_kg"]=core_.tender_jar_kg();
-    d["jar_max_kg"]=furnace_tender_jar_kg;
+    d["jar_max_kg"]=core_.tender_jar_max_kg();
     if (!t) {
         d["build_blocker"]=String::utf8(core_.tender_build_blocker(arm).c_str());
         return d;
@@ -557,7 +605,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["route"]=PackedFloat64Array{t->dock_m.x,t->dock_m.y,t->via_m.x,t->via_m.y,t->stop_m.x,t->stop_m.y};
     d["route_m"]=furnace_tender_route_m(*t);
     const auto* l=core_.furnace_load();
-    d["jar_full"]=l && core_.furnace_done() && core_.tender_jar_kg()+sun_furnace_gas_kg(*l)>furnace_tender_jar_kg+1e-9;
+    d["jar_full"]=l && core_.furnace_done() && core_.tender_jar_kg()+sun_furnace_gas_kg(*l)>core_.tender_jar_max_kg()+1e-9;
     return d;
 }
 Array EverwardSim::get_tender_rocks() const {
