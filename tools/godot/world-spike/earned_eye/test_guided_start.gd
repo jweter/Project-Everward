@@ -191,7 +191,11 @@ func note_milestones() -> void:
 		"fine eye":bool(r.fab_info().get("fine_scan",false)),
 		"first filter":not Array(eye.sim.get_colour_filters().get("bands",[])).is_empty(),
 		"across the rift":bool(eye.sim.get_hop()["rift_crossed"]),
-		"true colour":Array(eye.sim.get_colour_filters().get("bands",[])).size()==3}
+		"true colour":Array(eye.sim.get_colour_filters().get("bands",[])).size()==3,
+		"scrap":not eye.sim.get_salvage(0).is_empty() and eye.sim.get_salvage(0)["scrap_kg"]>0.0,
+		"road wheels":bool(r.cast_info("road-wheels").get("cast",false)),
+		"gas bottle":bool(r.cast_info("gas-bottle").get("cast",false)),
+		"fan array":bool(r.cast_info("fan-array").get("cast",false))}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -250,7 +254,7 @@ func run() -> void:
 	var strayed:=false
 	var steps:=0
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "true colour" in reached:
+	while steps<STEP_LIMIT and not "fan array" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -304,7 +308,11 @@ func run() -> void:
 				fail("the detour did not leave the furnace behind")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour"]
+	if "fan array" in reached:
+		t.refresh()
+		if not "The basin is yours" in t.guidance.text or t.guidance_state()["module"]!="look":
+			fail("the card does not say that the wreck is rebuilt: "+t.guidance.text)
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
 	if not stops.has("There is enough gas in the jar to fly."):

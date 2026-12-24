@@ -297,6 +297,8 @@ func obstacles() -> Array:
 	for rock in CrashSite.floor_rocks():
 		if not t.host.sim.get_outcrop(rock["id"]).is_empty():
 			out.append({"at":Vector2(rock["native"][0],rock["native"][1]),"radius":float(rock["radius"])})
+	for hulk in t.recovery.salvage_info().get("hulks",[]):
+		out.append({"at":Vector2(hulk["center"][0],hulk["center"][1]),"radius":0.6})
 	var kiln: Dictionary=t.recovery.furnace_info()
 	if kiln.get("built",false):
 		out.append({"at":Vector2(kiln["hearth"][0],kiln["hearth"][1]),"radius":0.6})

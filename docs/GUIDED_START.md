@@ -18,6 +18,11 @@ gas for the first hop. After the first flight it leads out into the basin: a
 second drill bit, clear crystal for the eye's fine stage, green and blue glass,
 and over the rift and back for the red glass that completes the colour picture.
 
+Then the wreck itself (`refit_guide.gd`): cut up the sections that lie on the
+basin floor, melt the scrap in the sun furnace, and cast road wheels, the
+tender's gas bottle and the fan array. The last card says that the basin is the
+player's and stops suggesting work.
+
 - Work that would outlast the battery is held back until it is charged.
 - A blocked step names the action that clears it: finish the arm job, release
   the fixture, unfold the arm, drive back, wait for daylight.
@@ -51,6 +56,14 @@ and over the rift and back for the red glass that completes the colour picture.
 - **Space** warns once when the tank only reaches the far side. A player who goes
   anyway is led to gassy rock over there and to a propellant run. That is slow: a
   day of fast-forward gives about 0.2 kg and the hop back takes almost 4 kg.
+- The hearth holds rock or metal, never both. The card calls the tender home
+  before the first melt and sends it out again before the last casting.
+- A melt takes about three minutes at full time-lapse, so the card fetches the
+  scrap for the next parts while the first load melts.
+- On the ramp the card counts the turn from where the hull points now. "Right to
+  about 90°" left a wreck that was not parked square stuck against its edge.
+- After the last filter it waits for daylight, so the first look in full colour
+  is not a night view.
 - A job that lacks rock says so even while the wreck stands down in the basin, so
   the card never sends the player home for something that cannot be done.
 - The card is drawn from the current state of the Recovery buttons. The test
@@ -74,8 +87,10 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends with the full-colour eye. Salvage, road wheels, the fan
-  array and the tender's gas bottle are left to Engineering.
+- The guided path ends with the fan array. A second mining bot, reading rock by
+  its light and the open experiments are left to Engineering.
+- The last melts are mostly waiting: about 12 minutes at full time-lapse, during
+  which the player is free to explore.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.
 - The test presses controls; it does not judge whether a person understands
   the words. That needs a human playtest.
