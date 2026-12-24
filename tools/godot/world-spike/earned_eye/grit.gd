@@ -11,7 +11,8 @@ var ground: Node3D
 var stone: Material
 var reach := 0
 var per_tile := 0
-var detail := 0
+var fine := false     # whether the tiles underfoot get the denser stones
+var stood := Vector2i(1 << 30, 0)
 var tiles := {}
 var lists := {}       # the stones of each tile laid out
 var spare: Array[MultiMeshInstance3D] = []
@@ -23,7 +24,7 @@ func setup(crash_ground: Node3D, material: Material, preset: Dictionary) -> void
 	stone = material
 	reach = int(preset.get("grit_reach", 0))
 	per_tile = int(preset.get("grit", 0))
-	detail = 1 if per_tile >= 400 else 0
+	fine = per_tile >= 400
 	patches.seed = SEED
 	patches.frequency = 0.23
 
@@ -43,6 +44,11 @@ func follow(eye: Vector3) -> void:
 			tiles.erase(key)
 			lists.erase(key)
 	var jumped := not tiles.has(here)
+	if here != stood:
+		stood = here
+		for key: Vector2i in tiles:
+			if tiles[key] != null:
+				tiles[key].multimesh.mesh = _shape(key)
 	for ring in range(reach + 1):
 		for dx in range(-ring, ring + 1):
 			for dz in range(-ring, ring + 1):
@@ -80,6 +86,19 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 		out.append(Transform3D(turn.scaled(Vector3(size, size*squash, size)), p))
 	return out
 
+## Broken faces only show close up, so only the nine nearest tiles pay for them.
+func _shape(key: Vector2i) -> Mesh:
+	var near := fine and maxi(absi(key.x - stood.x), absi(key.y - stood.y)) <= 1
+	return Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), 1 if near else 0)
+
+## Triangles in all the stones laid out now.
+func triangles() -> int:
+	var sum := 0
+	for key: Vector2i in lists:
+		var mesh: Mesh = tiles[key].multimesh.mesh
+		sum += lists[key].size()*mesh.surface_get_array_index_len(0)/3
+	return sum
+
 func clear(p: Vector3, size: float) -> bool:
 	return ground.clear_of_bodies(p, size) and not ground.pressed.has(Vector2i(floori(p.x/ground.PRESS_CELL), floori(p.z/ground.PRESS_CELL))) and (size < 0.025 or ground.off_lane(p, size))
 
@@ -112,7 +131,7 @@ func _lay(key: Vector2i) -> MultiMeshInstance3D:
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(node)
 	node.multimesh.instance_count = 0
-	node.multimesh.mesh = Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), detail)
+	node.multimesh.mesh = _shape(key)
 	node.multimesh.instance_count = list.size()
 	var middle := Vector3((key.x + 0.5)*TILE, float(ground.floor_y), (key.y + 0.5)*TILE)
 	node.position = middle

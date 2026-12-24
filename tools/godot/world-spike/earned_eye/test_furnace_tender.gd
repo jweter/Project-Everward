@@ -168,6 +168,9 @@ func run() -> void:
 			for pebble in Grit.layout(Vector2i(tx, tz), 400, eye.crash_ground.grit.patches, eye.crash_ground.grit.clear, eye.crash_ground.ground_y):
 				under += int(pebble.basis.x.length() > 0.025 and not eye.crash_ground.off_lane(pebble.origin, 0.0))
 	check(under == 0 and not eye.crash_ground.off_lane(Vector3(way[5], 0, -way[4]), 0.0), "nor any pebble laid round the eye: %d" % under)
+	var pebbles: Node3D = eye.crash_ground.grit
+	pebbles.follow(eye.camera.global_position)
+	check(pebbles.triangles() < 8000000, "the pebble field stays affordable: %d triangles" % pebbles.triangles())
 	eye.markers.refresh()
 	check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).contains("ready")), "the furnace's mark says gas is ready")
 	var jar: float = eye.sim.get_tender(0)["jar_kg"]
