@@ -1,0 +1,186 @@
+extends SceneTree
+## A new player who knows nothing: read the NEXT card, press its button, then
+## do only what the card names. The card alone must lead from the blind start
+## to a working mining bot, never repeat itself without progress and never run
+## the battery flat. No step here may use knowledge the card does not give.
+const Scene = preload("res://earned_eye/awakening.tscn")
+const STEP_LIMIT := 420
+const REPEATS := 6
+var eye: Node
+var t: CanvasLayer
+var r: VBoxContainer
+var failures := 0
+var reached: Array[String] = []
+var lowest_j := INF
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func settle(seconds: float) -> void:
+	for i in int(round(seconds*10.0)):
+		eye.step(0.1)
+	lowest_j=minf(lowest_j,float(eye.sim.get_stored_energy_j()))
+
+func power(key: String) -> float:
+	return float(eye.survival_energy()[key])
+
+func hold(code: Key, until: Callable, limit: float) -> void:
+	press(code,true)
+	for i in int(limit*10.0):
+		eye.step(0.1)
+		if until.call():
+			break
+	press(code,false)
+	settle(3.0)
+
+func press(code: Key, down: bool) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=down
+	eye._unhandled_key_input(event)
+
+func press_focused() -> String:
+	var focus: Control=root.gui_get_focus_owner()
+	if not (focus is Button) or focus.disabled:
+		return "nothing to press"
+	var label: String=focus.text
+	focus.pressed.emit()
+	return label
+
+## What the card says to do with the driving keys, in the order it says it.
+func drive_as_told(said: String) -> void:
+	var turn:=RegEx.create_from_string("hold ([AD]) to turn (?:right|left) (?:to about )?(\\d+)").search(said)
+	if turn!=null:
+		var before:=power("heading_degrees")
+		var wanted:=float(turn.get_string(2))-3.0
+		hold(KEY_D if turn.get_string(1)=="D" else KEY_A,func(): return absf(angle_difference(deg_to_rad(before),deg_to_rad(power("heading_degrees"))))>=deg_to_rad(wanted),90.0)
+	if "hold W" in said:
+		hold(KEY_W,func(): return false,12.0)
+	if "press T" in said:
+		press(KEY_T,true)
+		for i in 900:
+			eye.step(0.1)
+			if not eye.time_lapse.active:
+				break
+	if "press B" in said:
+		press(KEY_B,true)
+		settle(30.0)
+
+## The buttons the card names, by the words it uses for them.
+func obey(module: String, said: String) -> String:
+	match module:
+		"eye":
+			return "restored the eye"
+		"view", "Observe":
+			settle(20.0)
+			return "watched"
+		"look":
+			drive_as_told(said)
+			return "used the keys"
+		"Power":
+			if "Hibernate" in said:
+				t.sleep_button.pressed.emit()
+				return "Hibernate"
+			if "CPU ON" in said:
+				t.cpu_button.pressed.emit()
+				return "CPU ON"
+		"Recovery", "goal_recovery":
+			if "Recharge toward" in said and not r.recharge_target_button.disabled:
+				r.recharge_target_button.pressed.emit()
+				return "Recharge"
+			if "José, take the wheel" in said:
+				var pressed:=press_focused()
+				settle(60.0)
+				return pressed
+			if "Acquire local specimen" in said and not r.action.disabled:
+				var pressed: String=r.action.text
+				r.action.pressed.emit()
+				return pressed
+		"goal_research", "release_fixture":
+			return press_focused()
+		"fix_it_step":
+			var pressed:=press_focused()
+			settle(30.0)
+			return pressed
+	settle(20.0)
+	return "nothing to press"
+
+## The button a step leads to must be focused and fully inside the panel.
+func on_screen(module: String) -> bool:
+	if module in ["eye","view","look","Observe"]:
+		return true
+	var focus: Control=root.gui_get_focus_owner()
+	if not (focus is Button) or not focus.is_visible_in_tree():
+		return false
+	return not t.module_scroll.is_ancestor_of(focus) or t.module_scroll.get_global_rect().encloses(focus.get_global_rect())
+
+func note_milestones() -> void:
+	var done: Dictionary={
+		"eye":eye.eye_online,
+		"specimen":eye.sim.get_storage_used_kg()>0.0,
+		"collector":power("collector_peak_w")>0.0,
+		"drive":power("drive_force_n")>0.0,
+		"basin":eye.sim.get_position()[2]<-2.7,
+		"new rock":not r.survey_info().get("found",[]).is_empty(),
+		"drill bit":not eye.sim.get_fitted_drill_bit().is_empty(),
+		"storage cache":not r.cache_info().is_empty(),
+		"research station":not r.station_info().is_empty(),
+		"mining bot":not r.bot_info().is_empty(),
+		"bot at work":bool(r.bot_info().get("working",false))}
+	for name in done:
+		if done[name] and not name in reached:
+			reached.append(name)
+			print("GUIDED ",name," at ",int(eye.sim.get_tick()/1000000)," s")
+
+func fail(what: String) -> void:
+	failures+=1
+	printerr("GUIDED_START_FAIL ",what)
+
+func run() -> void:
+	root.size=Vector2i(1280,720)
+	eye=Scene.instantiate()
+	eye.running=false
+	root.add_child(eye)
+	await process_frame
+	await process_frame
+	t=eye.terminal
+	r=t.recovery
+	var last:=""
+	var repeats:=0
+	var steps:=0
+	while steps<STEP_LIMIT and not "bot at work" in reached:
+		steps+=1
+		if not t.menu.visible:
+			t.menu.show()
+		t.refresh()
+		var said: String=t.guidance.text
+		var module: String=t.guidance_state()["module"]
+		if not "NEXT:" in said and not "NEXT (" in said:
+			fail("step %d gives no next step: %s"%[steps,said])
+			break
+		if t.guidance_button.disabled:
+			fail("step %d has a dead button: %s"%[steps,said])
+			break
+		t.guidance_button.pressed.emit()
+		for frame in 3:
+			await process_frame
+		if not on_screen(module):
+			fail("step %d opens %s with its button out of view: %s"%[steps,module,said])
+			break
+		var did:=obey(module,said)
+		settle(1.0)
+		note_milestones()
+		repeats=repeats+1 if said+did==last else 0
+		last=said+did
+		if repeats>=REPEATS:
+			fail("step %d is stuck, did '%s': %s"%[steps,did,said])
+			break
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work"]
+	if reached!=expected:
+		fail("milestones reached: "+", ".join(reached))
+	if lowest_j<=1.0:
+		fail("following the card ran the battery flat")
+	print("GUIDED_START_","PASS" if failures==0 else "FAIL"," steps=",steps," lowest_kj=%.1f"%(lowest_j/1000.0))
+	eye.queue_free()
+	await process_frame
+	quit(0 if failures==0 else 1)
