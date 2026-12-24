@@ -87,6 +87,17 @@ func run() -> void:
 	var resumed: int = eye.sim.get_tick()
 	eye.step(0.1)
 	check(absi(eye.sim.get_tick()-resumed-100000) < 20000, "time is normal again")
+	# A battery just short of its target is no reason to stop again at once, or
+	# waiting for anything becomes hammering T.
+	var panel: Object = eye.terminal.recovery
+	var fraction: float = panel.recharge_target_fraction
+	panel.recharge_target_fraction = (eye.sim.get_stored_energy_j()+200.0)/eye.sim.get_energy_capacity_j()
+	press(eye, KEY_T)
+	for i in 200:
+		eye.step(0.1)
+	check(eye.time_lapse.active and eye.sim.get_stored_energy_j() > eye.time_lapse.target_j(), "it runs on past a target that was nearly met: "+eye.last_command)
+	press(eye, KEY_W)
+	panel.recharge_target_fraction = fraction
 	# Left alone it always ends by itself: at the battery target or its floor.
 	press(eye, KEY_T)
 	var guard := 0

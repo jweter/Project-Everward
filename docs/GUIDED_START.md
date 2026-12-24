@@ -13,7 +13,8 @@ a survey that finds new rock, the way home, a specimen hard enough for a drill
 bit, the storage cache, the research station and the mining bot at work. Then
 the fabricator, the survey bot, proving a rock hard, and the first three
 fabricator upgrades: cache wall, hard-faced bit and wider bot trays. After
-those, a lens for the eye, and then a thruster strong enough to lift the wreck.
+those, a lens for the eye and a scan mirror behind it, a thruster strong enough to lift the wreck, and the
+gas for the first hop.
 
 - Work that would outlast the battery is held back until it is charged.
 - A blocked step names the action that clears it: finish the arm job, release
@@ -29,8 +30,17 @@ those, a lens for the eye, and then a thruster strong enough to lift the wreck.
 - When an upgrade needs one outcrop's rock, the card sends the mining bot
   there. It lets the bot unload before stopping it, because a bot parked with
   rock on board cannot change outcrop.
+- A first hop of 1 m takes about 3.4 kg of gas. The card says so, loads rock from
+  the cache, drives to the basin floor, builds the sun furnace and its tender
+  there, and waits until the jar holds enough. A player who wanders off is
+  steered back to the furnace when the gas is ready.
+- The cache hands over rock known to hold gas first. Walls, hearth and tender
+  are built from other rock while there is any, so the gassy rock gets baked.
 - Time-lapse stops by itself when what the card was waiting for has happened:
-  enough rock, a bot back or unloaded, or daylight.
+  enough rock, enough gas, a bot back or unloaded, or daylight. A battery within
+  5% of its recharge target no longer ends it early.
+- The card is drawn from the current state of the Recovery buttons. The test
+  fails if looking twice gives two different steps.
 - The card's button opens the right screen, scrolls to the control it names
   and highlights it. It never does the work for the player.
 
@@ -41,7 +51,7 @@ project in Engineering still replaces it.
 
 `test_guided_start.gd` starts a new game and obeys only the card. It fails if
 the card repeats itself six times, goes round in circles, leads to a disabled or hidden button, says
-nothing, runs the battery flat, or takes more than 580 steps. It runs in the
+nothing, runs the battery flat, or takes more than 680 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
@@ -50,8 +60,8 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends when the thruster is mounted. Gathering gas by the
-  kilogram and the first hop have plans, but the card does not lead to them yet.
+- The guided path ends with the first hop. Crossing the rift has a plan, but the
+  card does not lead to it yet.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.
 - The test presses controls; it does not judge whether a person understands
   the words. That needs a human playtest.

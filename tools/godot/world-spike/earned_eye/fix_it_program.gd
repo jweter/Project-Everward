@@ -45,6 +45,8 @@ const RECIPES := {
 	"hard-faced-bit":{"title":"Hard-face the drill bit","limit":"Every drill pass with a plain bit costs 1500 J and 60 s.","gain":"A pass costs 900 J and 36 s: 40% less energy and time.","trade":"The upgrade belongs to that one bit, and the miner must be parked.","control":"fab_bit_button","saves_charge":true},
 	"insulated-lead":{"title":"Insulate the charging lead","limit":"The bots charge slowly from the probe.","gain":"Bots charge at twice the power.","trade":"The probe's reserve falls faster while a bot charges.","control":"fab_lead_button","saves_charge":true},
 	"wide-tray":{"title":"Widen the bot cargo trays","limit":"Each trip brings 1 kg of rock.","gain":"A trip brings 1.5 kg.","trade":"The rock used is gone.","control":"fab_tray_button"},
+	"scan-mirror":{"title":"Give the eye a scan mirror","limit":"The new lens is sharper than the few pixels behind it.","gain":"Every picture has three times the detail across.","trade":"Pictures are only half as sharp while driving.","control":"fab_eye_buttons:scan-mirror"},
+	"fine-scan":{"title":"Give the eye a fine stage","limit":"The scan mirror moves in coarse steps.","gain":"The eye reaches its full sharpness.","trade":"It takes a clear crystal, and pictures soften while driving.","control":"fab_eye_buttons:fine-scan"},
 }
 
 # ------------------------------------------------------------- observation log
@@ -352,7 +354,8 @@ static func upgrade_findings(f: Dictionary, block: Dictionary, out: Array[Dictio
 		out.append(finding("prove-hard",NEXT,"Prove a rock hard","The fabricator has no rock it can trust.","It only works rock that survived the 750 N crush.","Opens every fabricator upgrade.",
 			{"material":"0.1 kg test portion","needs":"Prepare a portion, bank it, then crush it at 750 N in Research.","blocker":block.get("portion",""),"control":"portion_button","alternatives":"Survey for harder rock if this one fractures."}))
 		return
-	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"wide-tray":bool(fab.get("wide_tray",false))}
+	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"wide-tray":bool(fab.get("wide_tray",false)),
+		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false))}
 	for recipe in fab.get("recipes",{}):
 		if bool(done.get(recipe,false)):
 			continue
