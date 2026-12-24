@@ -12,6 +12,8 @@ const FACE := -1.44
 const INNER := RADIUS - 0.13
 const ALONG := 74
 const AROUND := 28
+## Finer rows and columns per authored one.
+const FINE := 4
 const FOOT := 68.0
 const TIP := -83.0
 
@@ -69,23 +71,61 @@ func build(_floor_y: float, mat: Material) -> void:
 			ring = on_circle(along, INNER + width*u)
 			row.append(Vector3(FACE - depth*v, ring.y, ring.x))
 		rows.append(row)
+	rows = _weathered(rows)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Hard edges between fracture faces, like the loose stones.
-	st.set_smooth_group(-1)
-	for i in range(ALONG):
-		for s in range(AROUND):
-			var n := (s + 1) % AROUND
+	var around := rows[0].size()
+	for i in range(rows.size() - 1):
+		for s in range(around):
+			var n := (s + 1) % around
 			for v in [rows[i][s], rows[i + 1][n], rows[i][n], rows[i][s], rows[i + 1][s], rows[i + 1][n]]:
 				st.add_vertex(v)
-	for end in [0, ALONG]:
+	for end in [0, rows.size() - 1]:
 		var mid := Vector3.ZERO
 		for p in rows[end]:
-			mid += p/float(AROUND)
-		for s in range(AROUND):
-			var n := (s + 1) % AROUND
+			mid += p/float(around)
+		for s in range(around):
+			var n := (s + 1) % around
 			for v in ([mid, rows[end][s], rows[end][n]] if end == 0 else [mid, rows[end][n], rows[end][s]]):
 				st.add_vertex(v)
+	st.index()
 	st.generate_normals()
 	mesh = st.commit()
 	material_override = mat
+
+## The authored shape, rounded and then broken again at hand size: spalls and
+## worn beds cut inward only, and nothing comes forward of the shelves.
+func _weathered(rows: Array[PackedVector3Array]) -> Array[PackedVector3Array]:
+	var chip := FastNoiseLite.new()
+	chip.seed = 0x51D3
+	chip.noise_type = FastNoiseLite.TYPE_CELLULAR
+	chip.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	chip.fractal_type = FastNoiseLite.FRACTAL_NONE
+	chip.frequency = 1.3
+	var wear := FastNoiseLite.new()
+	wear.seed = 0x51D5
+	wear.frequency = 1.2
+	wear.fractal_octaves = 4
+	var fine: Array[PackedVector3Array] = []
+	for r in range((rows.size() - 1)*FINE + 1):
+		var a := mini(r/FINE, rows.size() - 2)
+		var t := float(r - a*FINE)/FINE
+		var before: PackedVector3Array = rows[maxi(a - 1, 0)]
+		var after: PackedVector3Array = rows[mini(a + 2, rows.size() - 1)]
+		var ring := PackedVector3Array()
+		var mid := Vector3.ZERO
+		for s in range(AROUND):
+			ring.append(rows[a][s].cubic_interpolate(rows[a + 1][s], before[s], after[s], t))
+			mid += ring[s]/float(AROUND)
+		var row := PackedVector3Array()
+		for c in range(AROUND*FINE):
+			var s := c/FINE
+			var p := ring[s].cubic_interpolate(ring[(s + 1) % AROUND], ring[(s + AROUND - 1) % AROUND], ring[(s + 2) % AROUND], float(c - s*FINE)/FINE)
+			var cut := 0.11*(0.5 + 0.5*wear.get_noise_3d(p.x*1.5, p.y*3.0, p.z*1.5)) + 0.10*(1.0 - smoothstep(0.0, 0.35, 1.0 + chip.get_noise_3d(p.x, p.y*1.9, p.z)))
+			# The face beside the shelves stays close to them.
+			cut *= lerpf(0.35, 1.0, smoothstep(0.02, 0.30, FACE - p.x))
+			p += (mid - p).normalized()*cut
+			p.x = minf(p.x, FACE)
+			row.append(p)
+		fine.append(row)
+	return fine
