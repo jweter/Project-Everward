@@ -14,7 +14,9 @@ bit, the storage cache, the research station and the mining bot at work. Then
 the fabricator, the survey bot, proving a rock hard, and the first three
 fabricator upgrades: cache wall, hard-faced bit and wider bot trays. After
 those, a lens for the eye and a scan mirror behind it, a thruster strong enough to lift the wreck, and the
-gas for the first hop.
+gas for the first hop. After the first flight it leads out into the basin: a
+second drill bit, clear crystal for the eye's fine stage, green and blue glass,
+and over the rift and back for the red glass that completes the colour picture.
 
 - Work that would outlast the battery is held back until it is charged.
 - A blocked step names the action that clears it: finish the arm job, release
@@ -39,6 +41,18 @@ gas for the first hop.
 - Time-lapse stops by itself when what the card was waiting for has happened:
   enough rock, enough gas, a bot back or unloaded, or daylight. A battery within
   5% of its recharge target no longer ends it early.
+- Out in the basin the card names a crag only by what the survey showed: pale, or
+  tinted. Whether the rock is hard, clear or full of gas is never said before a
+  test has shown it, and a rock that fails a test is not fetched again.
+- The way there and back goes round the furnace and the crags. The card charges
+  first when the drive would run the battery low.
+- It will not send the wreck over the rift without gas for both hops. It has the
+  arm cut dead weight off first, because that makes every later hop cheaper.
+- **Space** warns once when the tank only reaches the far side. A player who goes
+  anyway is led to gassy rock over there and to a propellant run. That is slow: a
+  day of fast-forward gives about 0.2 kg and the hop back takes almost 4 kg.
+- A job that lacks rock says so even while the wreck stands down in the basin, so
+  the card never sends the player home for something that cannot be done.
 - The card is drawn from the current state of the Recovery buttons. The test
   fails if looking twice gives two different steps.
 - The card's button opens the right screen, scrolls to the control it names
@@ -51,7 +65,7 @@ project in Engineering still replaces it.
 
 `test_guided_start.gd` starts a new game and obeys only the card. It fails if
 the card repeats itself six times, goes round in circles, leads to a disabled or hidden button, says
-nothing, runs the battery flat, or takes more than 680 steps. It runs in the
+nothing, runs the battery flat, or takes more than 1000 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
@@ -60,8 +74,8 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends with the first hop. Crossing the rift has a plan, but the
-  card does not lead to it yet.
+- The guided path ends with the full-colour eye. Salvage, road wheels, the fan
+  array and the tender's gas bottle are left to Engineering.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.
 - The test presses controls; it does not judge whether a person understands
   the words. That needs a human playtest.
