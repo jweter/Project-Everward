@@ -59,7 +59,8 @@ void fragment() {
 	float high=land_low+texture(land,uv).r*land_span;
 	// Fragment derivatives require uniform control flow across the pixel quad.
 	float bed_width=max(0.35,fwidth(high)*1.5);
-	if (high>9.0) {
+	// Fully filtered beds have unit gain; skip both ledge samples there.
+	if (high>9.0 && bed_width<4.5) {
 		float dip=3.0*sin(wp.x*0.043+1.7*sin(wp.z*0.031))+2.2*sin(wp.z*0.057+wp.x*0.019)+1.5*sin(wp.x*0.17+2.1*sin(wp.z*0.13))+1.1*sin(wp.z*0.23+1.9*sin(wp.x*0.19));
 		// Too fine to resolve far off: fade before the beds shimmer.
 		float wide=bed_width;
