@@ -28,6 +28,7 @@ var rolled := PackedFloat32Array([0.0, 0.0])
 var heading := 0.0
 var placed := false
 var last_tick := 0
+var stone: ShaderMaterial
 
 func _ready() -> void:
 	name = "FurnaceTender"
@@ -195,7 +196,7 @@ func _tray(paint: Material, steel: Material) -> void:
 	stones = Node3D.new()
 	stones.name = "Load"
 	tray.add_child(stones)
-	var stone := RockMaterial.make(Color(0.36, 0.31, 0.265), 0.45)
+	stone = RockMaterial.make(Color(0.36, 0.31, 0.265), 0.45)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x7E4D
 	for i in range(24):
@@ -241,7 +242,7 @@ func _boom(dark: Material, steel: Material) -> void:
 	chips.process_material = toss
 	var chip := BoxMesh.new()
 	chip.size = Vector3(0.006, 0.004, 0.007)
-	chip.material = RockMaterial.make(Color(0.42, 0.36, 0.31), 0.3)
+	chip.material = stone
 	chips.draw_pass_1 = chip
 	chips.position = Vector3(0, -0.050, -0.228)
 	boom.add_child(chips)
@@ -341,8 +342,8 @@ func _pipe(to: Vector3) -> void:
 		_rod(run, last, p, 0.010, 0.010, mat, 8)
 		last = p
 
-## info: get_tender; furnace: get_furnace; rock: native centre of its crag, or empty.
-func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFloat64Array, tick: int) -> void:
+## info: get_tender; furnace: get_furnace; rock: native centre of its crag, or empty; tint: that crag's colour.
+func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFloat64Array, tint: Color, tick: int) -> void:
 	var delta := clampf((tick - last_tick)*1e-6, 0.0, 30.0)
 	last_tick = tick
 	var building := String(job.get("kind", "")) == "furnace_tender"
@@ -387,6 +388,7 @@ func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFl
 			rolled[0] += ahead - turn*TRACK_X
 			rolled[1] += ahead + turn*TRACK_X
 			_turn_belts()
+	stone.set_shader_parameter("base_color", tint)
 	bot.position = at
 	bot.rotation = Vector3(0, heading, 0)
 	var loaded := int(ceilf(stones.get_child_count()*float(info.get("cargo_kg", 0.0))/float(info["cargo_max_kg"]) - 0.001))

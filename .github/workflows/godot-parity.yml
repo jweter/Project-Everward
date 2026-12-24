@@ -159,7 +159,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"

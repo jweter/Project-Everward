@@ -76,6 +76,7 @@ var ramp: MeshInstance3D
 var grit: Node3D
 var ramp_rows: Array[PackedVector3Array] = []
 var scatter: Array[MultiMeshInstance3D] = []
+var stones: Array = []             # where each of them lies, node by node
 ## Bounds of everything a stone must keep clear of.
 var work_area := Rect2()
 var placed: PackedVector3Array = PackedVector3Array()
@@ -687,6 +688,7 @@ func _scatter(count: int, mat: Material) -> void:
 			node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(node)
 		scatter.append(node)
+		stones.append(list)
 
 # Blocks that have come off the scarp and lie along its foot, clear of every
 # work point, route and the ground the wreck drives on.
@@ -804,6 +806,36 @@ func _flank_y(x: float, z: float) -> float:
 		if x >= row[i].x and x <= row[i + 1].x and row[i].x > SPINE_RIGHT - 0.1:
 			return lerpf(row[i].y, row[i + 1].y, (x - row[i].x)/maxf(row[i + 1].x - row[i].x, 0.001))
 	return floor_y
+
+## The tender noses loose stones out of its way: everything lying on its route
+## ends up along the edge. `path` is in the scene; a new route puts the old one back.
+var _lane: Array = []
+func clear_lane(path: PackedVector2Array, half: float) -> void:
+	for put in _lane:
+		_lay(put[0], put[1], put[2])
+	_lane.clear()
+	for n in range(stones.size()):
+		for i in range(stones[n].size()):
+			var stone: Transform3D = stones[n][i]
+			var size := stone.basis.x.length()
+			if size < 0.025:
+				continue
+			var at := Vector2(stone.origin.x, stone.origin.z)
+			var moved := at
+			for k in range(path.size() - 1):
+				var near := Geometry2D.get_closest_point_to_segment(moved, path[k], path[k + 1])
+				var room := half + size
+				var away := moved - near
+				if away.length() < room:
+					var side := away.normalized() if away.length() > 0.01 else (path[k + 1] - path[k]).orthogonal().normalized()
+					moved = near + side*(room + 0.05*size)
+			if moved != at:
+				_lane.append([n, i, stone])
+				_lay(n, i, Transform3D(stone.basis, Vector3(moved.x, stone.origin.y, moved.y)))
+
+func _lay(n: int, i: int, at: Transform3D) -> void:
+	stones[n][i] = at
+	scatter[n].multimesh.set_instance_transform(i, at)
 
 func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: float, height: float = INF) -> void:
 	var detail := 0 if size < 0.07 else 1 if size < 0.20 else 2 if size < 0.55 else 3

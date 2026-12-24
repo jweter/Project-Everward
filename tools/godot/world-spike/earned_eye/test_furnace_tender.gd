@@ -131,6 +131,15 @@ func run() -> void:
 	check(eye.furnace_tender.rolled[0] != rolled_before, "its tracks turn as it drives")
 	check(placed(eye, 14.0, 22.0, 30.0, 0.0), "back beside the furnace")
 	eye._refresh()
+	var way: PackedFloat64Array = eye.sim.get_tender(0)["route"]
+	var blocked := 0
+	for list in eye.crash_ground.stones:
+		for stone: Transform3D in list:
+			var size := stone.basis.x.length()
+			var near := Geometry2D.get_closest_point_to_segment(Vector2(stone.origin.x, stone.origin.z), Vector2(way[3], -way[2]), Vector2(way[5], -way[4]))
+			if size > 0.025 and near.distance_to(Vector2(stone.origin.x, stone.origin.z)) < 0.2 + size:
+				blocked += 1
+	check(blocked == 0 and (eye.crash_ground.scatter.is_empty() or not eye.crash_ground._lane.is_empty()), "no loose stone lies on its way: %d of %d moved" % [blocked, eye.crash_ground._lane.size()])
 	eye.markers.refresh()
 	check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).contains("ready")), "the furnace's mark says gas is ready")
 	var jar: float = eye.sim.get_tender(0)["jar_kg"]

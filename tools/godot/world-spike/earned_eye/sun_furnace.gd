@@ -73,6 +73,27 @@ func _hearth(stone: Material, dark: Material) -> void:
 	ember.emission_enabled = true
 	ember.emission = Color(1.0, 0.36, 0.10)
 	ember.emission_energy_multiplier = 0.0
+	# Heat shows in the cracks and hollows first; the crust stays dark.
+	var veins := FastNoiseLite.new()
+	veins.seed = 0xE3
+	veins.noise_type = FastNoiseLite.TYPE_CELLULAR
+	veins.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	veins.frequency = 0.035
+	veins.fractal_octaves = 2
+	var hot := Gradient.new()
+	hot.offsets = PackedFloat32Array([0.0, 0.07, 0.19, 0.40])
+	hot.colors = PackedColorArray([Color(1.0, 0.66, 0.22), Color(0.95, 0.34, 0.05), Color(0.26, 0.055, 0.008), Color(0.02, 0.004, 0.001)])
+	var glow_map: Image = veins.get_seamless_image(256, 256)
+	glow_map.convert(Image.FORMAT_RGB8)
+	for y in range(256):
+		for x in range(256):
+			glow_map.set_pixel(x, y, hot.sample(glow_map.get_pixel(x, y).r))
+	glow_map.generate_mipmaps()
+	ember.emission = Color.WHITE
+	ember.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	ember.emission_texture = ImageTexture.create_from_image(glow_map)
+	ember.uv1_triplanar = true
+	ember.uv1_scale = Vector3.ONE*0.75
 	for i in range(13):
 		var a := i*2.4
 		var r := 0.055*sqrt(float(i))

@@ -61,6 +61,7 @@ var drive_notice := ""
 var world_sun: DirectionalLight3D
 var sun_furnace: Node3D
 var furnace_tender: Node3D
+var tender_way:=PackedFloat64Array()
 var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
@@ -1172,7 +1173,14 @@ func _refresh() -> void:
 			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 			if sim.has_method("get_tender"):
 				var bot_now: Dictionary=sim.get_tender(0)
-				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),sim.get_tick())
+				var way: PackedFloat64Array=bot_now.get("route",PackedFloat64Array())
+				if way!=tender_way:
+					tender_way=way
+					var lane:=PackedVector2Array()
+					for i in range(0,way.size(),2):
+						lane.append(Vector2(way[i+1],-way[i]))
+					crash_ground.clear_lane(lane,0.23)
+				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),CrashSite.crag_colour(String(bot_now.get("rock",""))),sim.get_tick())
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
 	var moving := probe_moving()

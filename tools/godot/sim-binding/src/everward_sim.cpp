@@ -554,6 +554,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["cargo_kg"]=t->cargo_kg;
     d["job_seconds_left"]=double(t->job_ticks_left)/SimulationClock::TicksPerSecond;
     d["status"]=String::utf8(t->status.c_str());
+    d["route"]=PackedFloat64Array{t->dock_m.x,t->dock_m.y,t->via_m.x,t->via_m.y,t->stop_m.x,t->stop_m.y};
     d["route_m"]=furnace_tender_route_m(*t);
     const auto* l=core_.furnace_load();
     d["jar_full"]=l && core_.furnace_done() && core_.tender_jar_kg()+sun_furnace_gas_kg(*l)>furnace_tender_jar_kg+1e-9;
