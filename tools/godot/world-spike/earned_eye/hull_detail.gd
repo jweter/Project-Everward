@@ -52,6 +52,11 @@ static func _metal(color: Color, metallic: float, roughness: float) -> StandardM
 	m.roughness = roughness
 	return m
 
+## Belts roll through dust, so their plates are dull. Polished, each one would
+## flash like a mirror as it swings round the end wheel.
+static func belt_steel() -> StandardMaterial3D:
+	return _metal(Color(0.21, 0.19, 0.17), 0.15, 0.95)
+
 # One mesh from many boxes: [centre, size, optional basis].
 func _boxes(label: String, parts: Array, mat: Material, bevel: float = 0.006) -> MeshInstance3D:
 	var st := SurfaceTool.new()
@@ -467,7 +472,7 @@ func _tracks() -> void:
 		var belt := MultiMeshInstance3D.new()
 		belt.name = "TrackBelt"
 		belt.multimesh = many
-		belt.material_override = steel
+		belt.material_override = belt_steel()
 		tracks.add_child(belt)
 		for i in range(6):
 			var axle := Node3D.new()

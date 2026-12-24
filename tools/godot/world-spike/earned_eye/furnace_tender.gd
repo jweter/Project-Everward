@@ -109,7 +109,7 @@ func _running_gear(dark: Material, steel: Material) -> void:
 		belts.append(many)
 		var belt := MultiMeshInstance3D.new()
 		belt.multimesh = many
-		belt.material_override = steel
+		belt.material_override = HullDetail.belt_steel()
 		gear.add_child(belt)
 		for i in range(4):
 			var axle := Node3D.new()
