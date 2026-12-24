@@ -469,6 +469,7 @@ public:
 
     bool install_awakening_drive(double force) {return runtime_.install_awakening_drive(force);}
     bool set_opening_ground_velocity(double speed) {return runtime_.set_opening_ground_velocity(speed);}
+    bool turn_opening_ground(double delta) {return runtime_.turn_opening_ground(delta);}
     bool set_opening_hop_velocity(Vector3d v) {return runtime_.set_opening_hop_velocity(v);}
     bool strip_opening_mass_kg(double kg) {return runtime_.strip_opening_mass_kg(kg);}
     bool install_awakening_collector(double peak) {return runtime_.install_awakening_collector(peak);}

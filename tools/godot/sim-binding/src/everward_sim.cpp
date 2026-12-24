@@ -52,6 +52,8 @@ void EverwardSim::_bind_methods() {
                          &EverwardSim::poll_opening_cue);
     ClassDB::bind_method(D_METHOD("start_ground_trial","direction"),&EverwardSim::start_ground_trial);
     ClassDB::bind_method(D_METHOD("start_ground_trial_to","target_x"),&EverwardSim::start_ground_trial_to);
+    ClassDB::bind_method(D_METHOD("start_ground_turn","direction"),&EverwardSim::start_ground_turn);
+    ClassDB::bind_method(D_METHOD("start_ground_turn_to","heading_degrees"),&EverwardSim::start_ground_turn_to);
     ClassDB::bind_method(D_METHOD("stop_ground_trial"),&EverwardSim::stop_ground_trial);
     ClassDB::bind_method(D_METHOD("get_battery_manufacture_blocker","lot","conductor","insulator"),&EverwardSim::get_battery_manufacture_blocker);
     ClassDB::bind_method(D_METHOD("manufacture_battery","lot","conductor","insulator"),&EverwardSim::manufacture_battery);
@@ -387,6 +389,8 @@ double EverwardSim::get_energy_capacity_j() const {return core_.energy_capacity_
 bool EverwardSim::configure_awakening_energy() {return core_.configure_awakening_energy();}
 bool EverwardSim::start_ground_trial(int direction) {return core_.start_ground_trial(direction);}
 bool EverwardSim::start_ground_trial_to(double target_x) {return core_.start_ground_trial_to(target_x);}
+bool EverwardSim::start_ground_turn(int direction) {return core_.start_ground_turn(direction);}
+bool EverwardSim::start_ground_turn_to(double heading_degrees) {return core_.start_ground_turn_to(heading_degrees);}
 bool EverwardSim::stop_ground_trial() {return core_.stop_ground_trial();}
 Dictionary EverwardSim::poll_opening_cue(bool recovery_blocked, double target, double interface_gain, double alert_gain) {
     using namespace everward::simulation;
@@ -545,6 +549,9 @@ Dictionary EverwardSim::get_awakening_energy() const {
     d["drive_force_n"]=core_.drive_force();
     d["ground_trial_active"]=core_.ground_trial_active();
     d["ground_trial_targeted"]=core_.ground_trial_targeted();
+    d["ground_turn_active"]=core_.ground_turn_active();
+    d["heading_degrees"]=core_.heading_degrees();
+    d["ground_result"]=String(core_.last_ground_result().c_str());
     d["ground_trial_blocker"]=String(core_.ground_trial_blocker().c_str());
     d["collector_peak_w"]=core_.collector_peak();
     d["collector_mounts_used"]=core_.installed_collector_count();

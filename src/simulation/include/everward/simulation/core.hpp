@@ -177,7 +177,19 @@ public:
         if (speed!=0 && (!probe_.propulsion_operational || !probe_.computation_operational ||
             !probe_.sensors_operational || probe_.is_overheated || probe_.stored_energy_j<=0 ||
             probe_.power_allocated_computation_w<25 || probe_.power_allocated_sensors_w<50 || planetary_body_)) return false;
-        probe_.velocity_mps={speed,0,0};
+        // Along the hull's heading (positive yaw turns toward +Y, the probe's right).
+        const double yaw=probe_.attitude_degrees.yaw*kDegreesToRadians;
+        probe_.velocity_mps={speed*std::cos(yaw),speed*std::sin(yaw),0};
+        return true;
+    }
+    // One step of a ground-traction turn on the spot. Yaw only, at most 5 deg per call,
+    // under the same power and hardware gates as the drive. Contact is the caller's.
+    bool turn_opening_ground(double delta_degrees) {
+        if (!std::isfinite(delta_degrees) || std::abs(delta_degrees)>5.0 || !set_opening_ground_velocity(0)) return false;
+        if (delta_degrees!=0 && (!probe_.propulsion_operational || !probe_.computation_operational ||
+            !probe_.sensors_operational || probe_.is_overheated || probe_.stored_energy_j<=0 ||
+            probe_.power_allocated_computation_w<25 || probe_.power_allocated_sensors_w<50 || planetary_body_)) return false;
+        probe_.attitude_degrees.yaw=normalize_degrees(probe_.attitude_degrees.yaw+delta_degrees);
         return true;
     }
     // Flight Recovery Mk I slice 5C: dead structure cut off the opening wreck.

@@ -511,6 +511,93 @@ func verify_jose() -> bool:
 		eye.step(0.25)
 	check(eye.sim.get_arm_state(0)["deployed"] and r.jose_message.contains("Port arm redeploying"),"José puts back the port arm it stowed for the drive")
 	return check(not r.jose_engaged and absf(station[0]-0.178)<=Jose.ARRIVAL_M and r.at_source_station(10) and r.jose_message.begins_with("Arrived at Survey station"),"José returns to the survey station: x=%.4f %s"%[station[0],r.jose_message])
+func pulse_done() -> void:
+	for i in range(60):
+		eye.step(0.25)
+		if not eye.sim.get_awakening_energy()["ground_trial_active"]:
+			return
+func press(code: Key) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=true
+	eye._unhandled_key_input(event)
+func scene_forward(node: Node3D) -> Vector2:
+	var f: Vector3=-node.global_basis.z
+	return Vector2(f.x,f.z).normalized()
+# Turning on the spot: buttons, keys, camera, arm gating, saves and José's way home.
+func verify_turning() -> bool:
+	if not recharge():
+		return false
+	t.show_module("Power")
+	t.refresh()
+	check(t.turn_buttons.visible and t.turn_right_button.disabled,"deployed arm prevents turning")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	t.refresh()
+	if not check(not t.turn_left_button.disabled and not t.turn_right_button.disabled and t.square_button.disabled,"turning available once stowed; already square"):
+		return false
+	var origin: PackedFloat64Array=eye.sim.get_position()
+	var energy: float=eye.sim.get_stored_energy_j()
+	var view:=scene_forward(eye.camera)
+	var before_turn: String=eye.sim.save_json()
+	t.menu.hide()
+	check(eye.sim.toggle_arm(0),"extend the arm again")
+	for i in range(40):
+		eye.step(0.25)
+	press(KEY_D)
+	check(not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.status.text.contains("Stow both arms first"),"a refused key says why on the optical view: "+eye.status.text)
+	t.menu.show()
+	t.show_module("Power")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	energy=eye.sim.get_stored_energy_j()
+	t.turn_right_button.pressed.emit()
+	check(eye.sim.get_awakening_energy()["ground_turn_active"] and eye.sim.get_stored_energy_j()==energy-400.0,"turn is one prepaid pulse")
+	pulse_done()
+	var heading: float=eye.sim.get_attitude()[0]
+	check(heading>5.0 and heading<=15.0001 and eye.sim.get_position()==origin,"turn right changes heading only: %.3f"%heading)
+	# Scene right is +x: turning right swings a -z view toward +x by the native angle.
+	check(absf(rad_to_deg(view.angle_to(scene_forward(eye.camera)))-heading)<0.01,"the first eye turns with the hull")
+	t.refresh()
+	check(not t.square_button.disabled and t.module_text("Power",t.snapshot()).contains("° right"),"heading shown and Square up offered")
+	check(not r.at_source_station(10) and r.outcrop_blocker().contains("Square up"),"arm work waits until the probe is square")
+	var turned: String=eye.sim.save_json()
+	check(not turned.is_empty() and eye.sim.load_json(before_turn) and eye.sim.load_json(turned) and eye.sim.get_attitude()[0]==heading,"heading is saved")
+	eye._refresh()
+	# Keys from the optical view: D turns, W drives along the new heading, A turns back.
+	t.menu.hide()
+	press(KEY_D)
+	check(eye.status.text.contains("Turning right."),"the optical view answers the key: "+eye.status.text)
+	pulse_done()
+	var steeper: float=eye.sim.get_attitude()[0]
+	check(steeper>heading+5.0,"D turns right")
+	press(KEY_W)
+	pulse_done()
+	var moved: PackedFloat64Array=eye.sim.get_position()
+	check(moved[1]-origin[1]>0.03 and moved[0]>origin[0] and moved[2]==origin[2],"W drives along the heading, not the old line")
+	press(KEY_A)
+	pulse_done()
+	check(eye.sim.get_attitude()[0]<steeper-5.0,"A turns left")
+	press(KEY_S)
+	check(eye.sim.get_awakening_energy()["ground_trial_active"],"S backs up")
+	pulse_done()
+	# José finds the way back from off the line and leaves the arm usable.
+	t.show_module("Recovery")
+	r.refresh()
+	r.jose_picker.item_selected.emit(1)
+	check(r.jose_status.text.contains("squares up"),"José says it will turn: "+r.jose_status.text)
+	r.jose_button.pressed.emit()
+	jose_drive(800)
+	for i in range(40):
+		eye.step(0.25)
+	var back: PackedFloat64Array=eye.sim.get_position()
+	# This test stowed the arms by hand, so it puts the port arm back itself.
+	check(eye.sim.toggle_arm(0),"port arm redeploys after the turn home")
+	for i in range(40):
+		eye.step(0.25)
+	return check(not r.jose_engaged and r.at_source_station(10) and r.squared_up() and absf(back[0]-0.178)<=Jose.ARRIVAL_M,"José returns a turned probe to the station, square: x=%.4f y=%.4f heading=%.4f %s"%[back[0],back[1],eye.sim.get_attitude()[0],r.jose_message])
 func verify_native_obstacle_contact(site: Node3D) -> void:
 	# Isolated legacy diagnostic: not an opening-flight unlock.
 	var diagnostic: Object=ClassDB.instantiate("EverwardSim")
@@ -1101,6 +1188,8 @@ func mobility_campaign() -> bool:
 		return false
 	resumed.queue_free()
 	if not verify_jose():
+		return false
+	if not verify_turning():
 		return false
 	# Reproduce the owner's exact 99.6 g refusal without fabricating a receipt.
 	if not recharge() or not inspect_lot("awakening-lot-11") or not fit_fixture():

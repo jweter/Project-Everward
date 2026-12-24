@@ -29,6 +29,10 @@ var mobility_buttons: HBoxContainer
 var stow_button: Button
 var forward_button: Button
 var reverse_button: Button
+var turn_buttons: HBoxContainer
+var turn_left_button: Button
+var turn_right_button: Button
+var square_button: Button
 var brake_button: Button
 # Flight Recovery Mk I slice 5B: guided cold-gas hop controls.
 var hop_row: VBoxContainer
@@ -296,9 +300,9 @@ func mount(eye: Node) -> void:
 		stow_button=Button.new()
 		stow_button.text="Stow arms"
 		forward_button=Button.new()
-		forward_button.text="Trial +X (400 J)"
+		forward_button.text="Drive forward (400 J)"
 		reverse_button=Button.new()
-		reverse_button.text="Trial -X (400 J)"
+		reverse_button.text="Drive back (400 J)"
 		brake_button=Button.new()
 		brake_button.text="Brake"
 		for b in [stow_button,forward_button,reverse_button,brake_button]:
@@ -312,6 +316,23 @@ func mount(eye: Node) -> void:
 			host.sim.stop_ground_trial()
 			refresh())
 		mobility_buttons.hide()
+		turn_buttons=HBoxContainer.new()
+		content.add_child(turn_buttons)
+		turn_left_button=Button.new()
+		turn_left_button.text="Turn left (400 J)"
+		turn_left_button.tooltip_text="Turn on the spot, up to 15° per pulse. Key A in the optical view."
+		turn_right_button=Button.new()
+		turn_right_button.text="Turn right (400 J)"
+		turn_right_button.tooltip_text="Turn on the spot, up to 15° per pulse. Key D in the optical view."
+		square_button=Button.new()
+		square_button.text="Square up (400 J)"
+		square_button.tooltip_text="Turn back toward 0°, up to 15° per pulse. The arm's work points and the thruster need the probe square on the drive line."
+		for b in [turn_left_button,turn_right_button,square_button]:
+			turn_buttons.add_child(b)
+		turn_left_button.pressed.connect(request_turn.bind(-1))
+		turn_right_button.pressed.connect(request_turn.bind(1))
+		square_button.pressed.connect(request_square_up)
+		turn_buttons.hide()
 		hop_row=VBoxContainer.new()
 		content.add_child(hop_row)
 		var hop_buttons:=HBoxContainer.new()
@@ -353,8 +374,9 @@ func mount(eye: Node) -> void:
 			# Controls first: they were below the fold under the report.
 			content.move_child(survival_buttons, 0)
 			content.move_child(mobility_buttons, 1)
-			content.move_child(hop_row, 2)
-			content.move_child(host.interface_cues.levels, 3)
+			content.move_child(turn_buttons, 2)
+			content.move_child(hop_row, 3)
+			content.move_child(host.interface_cues.levels, 4)
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
@@ -776,12 +798,49 @@ func stow_for_trial(from_jose: bool=false) -> void:
 	refresh()
 
 func request_trial(direction: int) -> void:
-	if host.sim!=null and active_module=="Power" and not host.survival_energy().is_empty():
-		if recovery!=null:
-			recovery.jose_cancel("You took the wheel back.")
-		host.last_command="Ground trial accepted." if host.sim.start_ground_trial(direction) else "Ground trial refused by native simulation."
-		host._refresh()
-		refresh()
+	if active_module=="Power":
+		drive_pulse(direction)
+
+func request_turn(direction: int) -> void:
+	if active_module=="Power":
+		turn_pulse(direction)
+
+func request_square_up() -> void:
+	if active_module=="Power" and take_wheel():
+		report_pulse(host.sim.start_ground_turn_to(0.0),"Turning back to 0°.")
+
+func take_wheel() -> bool:
+	if host.sim==null or host.survival_energy().is_empty():
+		return false
+	if recovery!=null:
+		recovery.jose_cancel("You took the wheel back.")
+	return true
+
+func drive_pulse(direction: int) -> void:
+	if take_wheel():
+		report_pulse(host.sim.start_ground_trial(direction),"Driving %s." % ("forward" if direction>0 else "back"))
+
+func turn_pulse(direction: int) -> void:
+	if take_wheel():
+		report_pulse(host.sim.start_ground_turn(direction),"Turning %s." % ("right" if direction>0 else "left"))
+
+# The native core decides; a refusal is explained in its own words.
+func report_pulse(accepted: bool, text: String) -> void:
+	var p: Dictionary=host.survival_energy()
+	var why: String=String(p.get("ground_trial_blocker",""))
+	if why=="Stow both arms":
+		why="Stow both arms first (Power → Stow arms)"
+	elif why.is_empty():
+		why=String(p.get("ground_result","")).trim_suffix(".")
+	host.last_command=text if accepted else "Cannot move: %s." % (why if not why.is_empty() else "refused by the simulation")
+	host.drive_notice=host.last_command
+	host._refresh()
+	refresh()
+
+static func heading_text(degrees: float) -> String:
+	if absf(degrees)<=0.05:
+		return "0°"
+	return "%.1f° %s" % [absf(degrees),"right" if degrees>0.0 else "left"]
 
 func request_hop(direction: int) -> void:
 	if host.sim==null or active_module!="Power" or hop_distance==null:
@@ -861,6 +920,10 @@ func refresh_survival_buttons() -> void:
 	stow_button.disabled=p.get("drive_force_n",0.0)<=0 or p.get("ground_trial_active",false)
 	forward_button.disabled=not String(p.get("ground_trial_blocker","unavailable")).is_empty()
 	reverse_button.disabled=forward_button.disabled
+	turn_buttons.visible=mobility_buttons.visible
+	turn_left_button.disabled=forward_button.disabled
+	turn_right_button.disabled=forward_button.disabled
+	square_button.disabled=forward_button.disabled or absf(float(p.get("heading_degrees",0.0)))<=0.05
 	brake_button.disabled=not p.get("ground_trial_active",false)
 	if p.is_empty():
 		return
@@ -1922,7 +1985,11 @@ func module_text(module: String, s: Dictionary) -> String:
 					lines.append("No deficit at this instant; illumination changes over time.")
 				lines.append("Provisional opening light cycle, not an identified world or measured orbital period.")
 				lines.append("Ground drive: %.0f N proxy | %s" % [p.get("drive_force_n",0.0),"TRIAL ACTIVE" if p.get("ground_trial_active",false) else String(p.get("ground_trial_blocker","unavailable")) if not String(p.get("ground_trial_blocker","unavailable")).is_empty() else "ready for bounded trial"])
-				lines.append("Local ground traction only; flight remains locked. 4 s / 400 J per trial.")
+				if float(p.get("drive_force_n",0.0))>0.0:
+					lines.append("Heading: %s" % heading_text(float(p.get("heading_degrees",0.0))))
+					if not String(p.get("ground_result","")).is_empty():
+						lines.append(String(p["ground_result"]))
+				lines.append("Local ground traction only. 400 J per pulse: drive up to 4 s, or turn on the spot up to 15°. In the optical view: W/S drive, A/D turn.")
 			return "\n".join(lines)
 		"Materials":
 			return "MATERIAL STORAGE\n\nStored mass: %s\nStorage capacity: %s\n\nComposition and fabrication capability beyond the catalog below remain unverified. Stored mass alone is not a construction-ready inventory.\n\n%s" % [

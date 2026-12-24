@@ -1268,6 +1268,56 @@ int main() {
         forged_drive.probes[0].probe.awakening_drive_force_n=183;
         assert(!drive.load_json(serialize_save_game(forged_drive)) && drive.save_json()==driven);
         std::printf("GROUND_DRIVE_NATIVE_PASS force_n=182 displacement_m=%.5f\n",distance);
+        // Turning on the spot: same prepaid 400 J, heading saved, drive follows the heading.
+        {
+            SimCore turn; assert(turn.load_json(drive_installed));
+            const auto o=turn.position();
+            assert(turn.squared_up() && !turn.start_ground_turn(0) && !turn.start_ground_turn_to(std::nan("")) && !turn.start_ground_turn_to(0.0));
+            const auto before=turn.stored_energy_j();
+            assert(turn.start_ground_turn(1) && turn.ground_turn_active());
+            assert(turn.stored_energy_j()==before-ground_trial_j && turn.save_json().empty() && !turn.load_json(drive_installed));
+            assert(!turn.start_ground_trial(1) && !turn.start_ground_turn(-1));
+            assert(turn.advance_ticks(7000000) && !turn.ground_turn_active() && turn.velocity().x==0);
+            const double pulse=turn.heading_degrees();
+            assert(pulse>5.0 && pulse<=15.0+1e-9 && !turn.squared_up());
+            assert(turn.position().x==o.x && turn.position().y==o.y && turn.position().z==o.z);
+            const auto turned=turn.save_json();
+            assert(!turned.empty() && turn.load_json(turned) && turn.save_json()==turned && turn.heading_degrees()==pulse);
+            // Forward now carries it to the right as well; never up or down.
+            assert(turn.start_ground_trial(1) && turn.advance_ticks(5000000));
+            const double dx=turn.position().x-o.x,dy=turn.position().y-o.y;
+            assert(dy>0 && std::abs(std::atan2(dy,dx)*180.0/std::numbers::pi-pulse)<1e-6 && turn.position().z==o.z);
+            assert(std::hypot(dx,dy)>0.10 && std::hypot(dx,dy)<0.21);
+            // Left turn, brake part way: it stays where it stopped.
+            assert(turn.start_ground_turn(-1) && turn.advance_ticks(2000000) && turn.stop_ground_trial());
+            const double part=turn.heading_degrees();
+            assert(part<pulse && turn.advance_ticks(3000000) && turn.heading_degrees()==part);
+            // Losing sensor power stops a turn, exactly like a drive pulse.
+            assert(turn.start_ground_turn(1) && turn.allocate_power(0,0) && turn.advance_ticks(1000000) && !turn.ground_turn_active());
+            assert(turn.allocate_power(0,50));
+            // Aimed turns reach a heading exactly, over as many pulses as it takes.
+            int pulses=0;
+            while (turn.start_ground_turn_to(90.0)) {assert(turn.advance_ticks(7000000)); assert(++pulses<20);}
+            assert(std::abs(turn.heading_degrees()-90.0)<0.05);
+            // Driving off the side of the spine stops at its edge, and the next pulse is refused unpaid.
+            for (int i=0;i<20 && turn.start_ground_trial(1);++i) assert(turn.advance_ticks(5000000));
+            assert(turn.position().y>0.7 && turn.position().y<=0.80 && turn.last_ground_result().find("edge")!=std::string::npos);
+            const auto unpaid=turn.stored_energy_j();
+            assert(!turn.start_ground_trial(1) && turn.stored_energy_j()==unpaid);
+            // José's aimed pulses bring it back to the drive line, then square.
+            for (int i=0;i<20 && turn.start_ground_trial_to(turn.position().x);++i) assert(turn.advance_ticks(5000000));
+            assert(std::abs(turn.position().y)<=0.0050001);
+            while (turn.start_ground_turn_to(0.0)) {assert(turn.advance_ticks(7000000)); assert(++pulses<40);}
+            assert(turn.squared_up());
+            std::printf("GROUND_TURN_NATIVE_PASS pulse_deg=%.3f pulses=%d\n",pulse,pulses);
+            // The hull cannot swing through a registered body.
+            SimCore wall; assert(wall.load_json(drive_installed));
+            assert(wall.add_specimen("turn-wall",o.x+6.55,o.y+1.95,o.z,0.40,"wall-lot",0.1));
+            const auto stopped_j=wall.stored_energy_j();
+            assert(wall.start_ground_turn(1) && wall.advance_ticks(7000000) && !wall.ground_turn_active());
+            assert(wall.heading_degrees()<2.5 && wall.last_ground_result().find("turn-wall")!=std::string::npos);
+            assert(wall.stored_energy_j()<stopped_j && !wall.start_ground_turn(1) && wall.start_ground_turn(-1));
+        }
         // Slice 5E: the aft rubble ridge stops the ground drive short of outcrop D.
         {
             SimCore ridge; assert(ridge.load_json(drive_installed));
