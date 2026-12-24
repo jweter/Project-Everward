@@ -68,13 +68,13 @@ func place(rock: Dictionary, metres: float) -> Dictionary:
 		mark["at"] = Vector2(area.end.x - EDGE if local.x > 0.0 else area.position.x + EDGE, area.position.y + area.size.y*0.40)
 	return mark
 
-# Far rocks first, and a label that would cover another moves up a line.
-func _clear_row(rows: Array[Rect2], box: Rect2) -> Rect2:
+# Far rocks first, and a label that would cover another moves up a line (or down one, with way 1).
+func _clear_row(rows: Array[Rect2], box: Rect2, way := -1.0) -> Rect2:
 	for tries in range(8):
 		var hit := false
 		for r in rows:
 			if r.intersects(box):
-				box.position.y = r.position.y - box.size.y - 1.0
+				box.position.y = r.position.y - box.size.y - 1.0 if way < 0.0 else r.end.y + 1.0
 				hit = true
 		if not hit:
 			break
@@ -114,11 +114,16 @@ func _draw() -> void:
 			var line := 18.0
 			var tall := line*(1.0 if tag.is_empty() else 2.0)
 			var box := Rect2(at.x - broad*0.5, maxf(at.y - h - tall - 5.0, 6.0), broad, tall)
-			# The furnace's words go under it: above it is the dish, the best thing out here.
-			var under := Rect2(box.position.x, at.y + h + 5.0, broad, tall)
-			if mark["name"] == "FURNACE" and under.end.y < size.y - floor_line - 6.0 and not rows.any(func(r): return r.intersects(under)):
-				box = under
-				rows.append(box)
+			if mark["name"] in MACHINES:
+				# Under it on one line: above are the dish and the rocks' own labels.
+				text = "%s  %s" % [text, tag]
+				tag = ""
+				wide = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x
+				broad = wide
+				box = _clear_row(rows, Rect2(at.x - broad*0.5, at.y + h + 5.0, broad, line), 1.0)
+				if box.end.y > size.y - floor_line - 6.0:
+					rows.pop_back()
+					box = _clear_row(rows, Rect2(at.x - broad*0.5, maxf(at.y - h - line - 5.0, 6.0), broad, line))
 			else:
 				box = _clear_row(rows, box)
 			box.position.x = clampf(box.position.x, 12.0, maxf(size.x - broad - 12.0, 12.0))

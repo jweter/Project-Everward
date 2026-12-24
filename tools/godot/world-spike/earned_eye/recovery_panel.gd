@@ -1475,8 +1475,6 @@ func order_tender() -> void:
 			message="The tender works %s now. It feeds the furnace while you explore." % CrashSite.rock_name(rock)
 	refresh()
 
-const TENDER_DOES := {"docked":"at the furnace","to_rock":"driving out","chiselling":"chiselling rock","to_dock":"driving home","serving":"working the hearth"}
-
 func refresh_tender() -> void:
 	var info:=tender_info() if furnace_button.visible else {}
 	var built:=bool(info.get("built",false))
@@ -1496,7 +1494,7 @@ func refresh_tender() -> void:
 	tender_button.tooltip_text="" if not tender_button.disabled else "It needs a surveyed crag within %.0f m of the furnace, on this side of the rift, over open ground." % float(info["range_m"])
 	tender_rock_button.visible=rocks.size()>1
 	tender_rock_button.text="Choose another crag (%d in range)" % rocks.size()
-	var text:="FURNACE TENDER: %s. %s" % [TENDER_DOES.get(info["state"],info["state"]),info["status"]]
+	var text:="FURNACE TENDER: %s" % info["status"]
 	text+="\nBattery %.1f of %.0f kJ, carrying %.1f of %.0f kg." % [float(info["battery_j"])/1000.0,float(info["battery_max_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_max_kg"])]
 	text+=" Gas in the jar: %.2f of %.0f kg." % [float(info["jar_kg"]),float(info["jar_max_kg"])]
 	if working:
