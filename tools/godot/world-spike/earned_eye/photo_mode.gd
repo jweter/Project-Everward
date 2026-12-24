@@ -47,7 +47,7 @@ func enter() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 52.0
 	camera.near = 0.05
-	camera.far = 200.0
+	camera.far = 900.0
 	host.add_child(camera)
 	camera.make_current()
 	aim()

@@ -19,8 +19,10 @@ float noise(vec3 p) {
 }
 void sky() {
 	float up=max(EYEDIR.y,0.0);
-	vec3 zenith=haze*vec3(0.16,0.22,0.34);
-	vec3 c=mix(haze,zenith,pow(smoothstep(0.02,0.75,up),0.62));
+	// Dust brightens the low sky well above the far range before it deepens.
+	vec3 zenith=haze*vec3(0.34,0.43,0.60);
+	vec3 low=haze*vec3(1.22,1.18,1.12);
+	vec3 c=mix(mix(haze,low,smoothstep(0.0,0.10,up)),zenith,smoothstep(0.06,0.85,up));
 	if (LIGHT0_ENABLED) {
 		float s=max(dot(EYEDIR,LIGHT0_DIRECTION),0.0);
 		// Dust forward-scatter: a broad warm lobe, a tight halo, then the disc.

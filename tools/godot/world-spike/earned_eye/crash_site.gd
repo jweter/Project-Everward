@@ -187,6 +187,7 @@ static func seed_destination(sim: Object) -> bool:
 
 # One shared rock surface (rock_material.gd). Procedural colour is artistic,
 # not scientific evidence, and never changes collision.
+const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMaterial=preload("res://earned_eye/rock_material.gd")
 const RockArch=preload("res://earned_eye/rock_arch.gd")
 func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
@@ -278,7 +279,7 @@ func build(sources: Array) -> void:
 	# Never shift the native specimen to make the artwork fit.
 	arch=RockArch.new()
 	add_child(arch)
-	arch.build(floor_surface_y,material(Color(0.40,0.345,0.295),0.75))
+	arch.build(floor_surface_y,material(Color(0.37,0.325,0.295),0.75))
 
 	# The outcrop is visible native collision geometry, like the rocks: a
 	# partly buried bedrock knob whose sphere is the authoritative envelope.
@@ -329,14 +330,12 @@ func build(sources: Array) -> void:
 	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
-		var shape:=SphereMesh.new()
-		shape.radius=rock["radius"]
-		shape.height=2.0*rock["radius"]
-		shape.radial_segments=40
-		shape.rings=20
-		node.mesh=shape
-		# Weathered inward from the authoritative sphere, never past it.
-		node.material_override=material(Color(0.38,0.335,0.295),0.7,float(rock["radius"])*0.30,1.3/float(rock["radius"]))
+		# A fractured boulder whose furthest point touches the native sphere,
+		# never past it.
+		var kind:=collision_visuals.size()%3
+		node.mesh=Surfaces.rock(kind,3)
+		node.basis=Basis(Vector3(0.3,1.0,0.2).normalized(),2.4*collision_visuals.size()).scaled(Vector3.ONE*float(rock["radius"]))
+		node.material_override=material(Color(0.35,0.315,0.29),0.6)
 		add_child(node)
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node

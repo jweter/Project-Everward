@@ -28,6 +28,7 @@
 *.otf binary
 *.uasset binary
 *.umap binary
+*.surf binary
 
 # Git LFS policy is intentionally not enabled globally yet. Once the production
 # engine and asset pipeline are selected, track the specific large-file types

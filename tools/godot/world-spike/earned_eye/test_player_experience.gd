@@ -292,7 +292,7 @@ func run() -> void:
 		any_machine=any_machine or p.playing
 	check(not any_machine,"mute stops machine sounds")
 	var light: float=clampf(float(eye.survival_energy()["irradiance_w_m2"])/1000.0,0.0,1.0)
-	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light)),"background follows native illumination")
+	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(eye.VisualQuality.HAZE,light)),"background follows native illumination")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty(),"native stationary checkpoint")
 	eye.native_arm.sync(eye.sim,true)

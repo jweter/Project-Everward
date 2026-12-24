@@ -914,7 +914,10 @@ func run() -> void:
 	verify_native_obstacle_contact(site)
 	for rock in site.ROCKS:
 		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]
-		check(not mesh.visible and eye.sim.get_body_center(rock["id"]).size()==3 and is_equal_approx(mesh.mesh.radius,rock["radius"]),"native obstacle registered with matched visual radius")
+		var reach:=0.0
+		for v in mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			reach=maxf(reach,(mesh.basis*v).length())
+		check(not mesh.visible and eye.sim.get_body_center(rock["id"]).size()==3 and reach<=float(rock["radius"])+0.001 and reach>float(rock["radius"])*0.97,"native obstacle drawn out to its registered radius and never past it (%.4f of %.4f)"%[reach,rock["radius"]])
 	for source in r.SOURCES:
 		var center: Vector3=site.point(source["position"])
 		var shelf: MeshInstance3D=site.shelves[source["id"]]

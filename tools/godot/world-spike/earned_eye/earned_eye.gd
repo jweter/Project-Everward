@@ -38,10 +38,13 @@ var specimen_markers: Dictionary = {}
 var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
+const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
+const HullDetail=preload("res://earned_eye/hull_detail.gd")
+var hull_detail: Node3D
 var crash_ground: Node3D
 const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
 var native_arm: Node3D
@@ -162,6 +165,14 @@ func sync_hull() -> void:
 	var offset:=Vector3(native_position[1],native_position[2],-native_position[0])
 	var turn:=hull_turn()
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
+	if hull_detail!=null:
+		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
+		if hull_detail.tracks.visible!=driving:
+			hull_detail.fit_drive(driving)
+			# The drive lifts the hull off the rocks it landed on; they are cleared away.
+			if crash_ground!=null:
+				crash_ground.clear_cradle(driving)
+		hull_detail.follow(Transform3D(turn,offset))
 	camera.global_position=turn*initial_optical_position+offset
 	if integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -392,7 +403,7 @@ func _build_world() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 82.0 if integrated_awakening and not research_demo else 53.0
 	camera.near = 0.05
-	camera.far = 160.0
+	camera.far = 900.0
 	feed.add_child(camera)
 	camera.global_position = eye.global_position + facing * 0.4
 	camera.look_at(camera.global_position + facing - Vector3.UP * (0.55 if integrated_awakening and not research_demo else 0.15))
@@ -401,7 +412,7 @@ func _build_world() -> bool:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.34, 0.37, 0.41)
+	env.environment.background_color = VisualQuality.HAZE
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.65, 0.68, 0.73)
 	env.environment.ambient_light_energy = 0.65
@@ -412,7 +423,7 @@ func _build_world() -> bool:
 	sun.light_energy = 1.2
 	if integrated_awakening and not research_demo:
 		sun.shadow_enabled=true
-		sun.directional_shadow_max_distance=40.0
+		sun.directional_shadow_max_distance=70.0
 	add_child(sun)
 	world_sun = sun
 	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
@@ -423,6 +434,8 @@ func _build_world() -> bool:
 		ground_bounce = VisualQuality.bounce_light(world_sun)
 		add_child(ground_bounce)
 		HullDust.apply(wreck_model)
+		hull_detail=HullDetail.new()
+		hull_detail.mount(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
 		native_arm=NativeArmVisual.new()
@@ -430,6 +443,7 @@ func _build_world() -> bool:
 		add_child(native_arm)
 		if not native_arm.mount(wreck):
 			return false
+		Surfaces.shrink=preset_settings["surfaces"]
 		crash_site=CrashSite.new()
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
@@ -1065,7 +1079,7 @@ func _refresh() -> void:
 			VisualQuality.apply_light(world_environment, light_fraction)
 			if integrated_awakening and not research_demo:
 				# Presentation only: no world is identified and no sensor data added.
-				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)
+				world_environment.background_color=Color(0.012,0.015,0.018).lerp(VisualQuality.HAZE,light_fraction)
 				opening_sky.sync(world_environment.background_color,light_fraction)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:

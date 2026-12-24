@@ -82,8 +82,11 @@ static double landform(double x, double z) {
     // Isolated buttes on the plain.
     static const double butte[][4] = {{-62, -58, 15, 17}, {104, 34, 19, 22}, {74, -92, 11, 12}, {-48, 66, 13, 11}};
     for (const auto& b : butte) {
-        const double d = std::hypot(wx - b[0], wz - b[1])*(1 + 0.30*fbm(x/11, z/11, 0, 3, 0.55, 83));
-        m = std::max(m, b[3]*(1 - smooth(b[2]*0.62, b[2]*0.92, d))*(0.86 + 0.14*fbm(x/9, z/9, 0, 3, 0.5, 89)) + b[3]*0.30*(1 - smooth(b[2]*0.8, b[2]*2.1, d)));
+        // Broken outline, stepped cliffs, one shoulder lower than the other, long scree.
+        const double d = std::hypot((wx - b[0])*0.8, (wz - b[1])*1.2)*(1 + 0.75*fbm(x/17, z/17, 0, 4, 0.55, 83)) + 3.5*std::abs(perlin(x/4.2, z/4.2, 0, 85))*0.8;
+        const double cap = b[3]*(0.80 + 0.45*fbm(x/14, z/14, 0, 3, 0.5, 89));
+        double up = cap*(0.52*(1 - smooth(b[2]*0.50, b[2]*0.58, d)) + 0.48*(1 - smooth(b[2]*0.78, b[2]*0.90, d)));
+        m = std::max(m, up + b[3]*0.34*std::pow(1 - smooth(b[2]*0.7, b[2]*2.4, d), 1.5));
     }
     const double plain = 1.5*fbm(x/46, z/46, 0, 4, 0.5, 97) + 0.16*fbm(x/5, z/5, 0, 3, 0.5, 101);
     // Wind-built dunes, steep to the lee, in two fields.
@@ -331,7 +334,7 @@ static double facets(double u, double v, int k, std::uint32_t seed, double& edge
     for (int j = cj - 1; j <= cj + 1; ++j) for (int i = ci - 1; i <= ci + 1; ++i) {
         const std::uint32_t wi = ((i % k) + k) % k, wj = ((j % k) + k) % k;
         const double dx = u*k - i - rnd(wi, wj, seed), dy = v*k - j - rnd(wi, wj, seed + 1), d = dx*dx + dy*dy;
-        if (d < a) { b = a; a = d; plane = (rnd(wi, wj, seed + 2) - 0.5)*1.7*dx + (rnd(wi, wj, seed + 3) - 0.5)*1.7*dy + 0.55*(rnd(wi, wj, seed + 4) - 0.5); } else if (d < b) b = d;
+        if (d < a) { b = a; a = d; plane = (rnd(wi, wj, seed + 2) - 0.5)*1.7*dx + (rnd(wi, wj, seed + 3) - 0.5)*1.7*dy + 0.22*(rnd(wi, wj, seed + 4) - 0.5); } else if (d < b) b = d;
     }
     edge = std::sqrt(b) - std::sqrt(a); return plane;
 }
@@ -342,7 +345,8 @@ static void bake_rock(const std::string& out) {
     const int beds = static_cast<int>(top.size()) - 1;
     for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         const double u = static_cast<double>(x)/n, v = static_cast<double>(y)/n; const int i = y*n + x;
-        const double wv = v + 0.016*fbm(u*3, v*3, 3, 3, 0.5, 551) + 0.0035*fbm(u*24, v*24, 24, 4, 0.6, 561), wu = u + 0.012*fbm(u*9, v*9, 9, 4, 0.6, 571);
+        const double wv = v + 0.026*fbm(u*3, v*3, 3, 3, 0.5, 551) + 0.0085*fbm(u*13, v*13, 13, 6, 0.62, 561), wu = u + 0.024*fbm(u*9, v*9, 9, 6, 0.62, 571);
+        const double show = smooth(-0.30, 0.30, fbm(u*5, v*5, 5, 4, 0.55, 573)), crack = smooth(-0.15, 0.35, fbm(u*7, v*7, 7, 4, 0.55, 577));
         const double t = wv - std::floor(wv);
         const int bed = std::clamp(static_cast<int>(std::upper_bound(top.begin(), top.end(), t) - top.begin()) - 1, 0, beds - 1);
         const double thick = top[bed + 1] - top[bed], f = (t - top[bed])/thick, hard = rnd(bed, 7, 507);
@@ -354,16 +358,18 @@ static void bake_rock(const std::string& out) {
         double e1, e2, e3, e4;
         const double c1 = facets(wu, wv, 9, 521, e1), c2 = facets(wu + 0.01*c1, wv, 23, 531, e2), c3 = facets(wu, wv + 0.004*c2, 61, 541, e3), c4 = facets(wu, wv, 150, 543, e4);
         const double grain = fbm(u*64, v*64, 64, 5, 0.65, 581), broad = fbm(u*3, v*3, 3, 4, 0.5, 591), worn = smooth(-0.5, 0.5, fbm(u*4, v*4, 4, 3, 0.5, 601));
-        double h = 0.080*hard + 0.045*lift - 0.075*lost + 0.030*(f - 0.5)*(rnd(bed, block, 513) - 0.3);
+        double h = 0.085*hard + (0.030*lift - 0.055*lost)*show + 0.030*(f - 0.5)*(rnd(bed, block, 513) - 0.3);
         h += 0.070*c1 + (0.018 + 0.022*worn)*c2 + (0.006 + 0.010*worn)*c3 + 0.0035*c4;
-        h -= 0.040*smooth(0.0045, 0.0, to_joint)*(0.4 + 0.6*lift) + 0.030*smooth(0.0032, 0.0, to_bed)*(1 - 0.6*hard);
-        h -= 0.006*smooth(0.05, 0.0, e2)*worn;
-        h += 0.040*broad + 0.0045*grain + 0.0010*rnd(x, y, 611);
+        h -= 0.034*smooth(0.0010 + 0.0040*lift, 0.0, to_joint)*show*lift + 0.026*smooth(0.0032, 0.0, to_bed)*(1 - 0.7*hard)*(0.25 + 0.75*crack);
+        h -= 0.008*smooth(0.05, 0.0, e2)*crack*worn;
+        const double pit = fbm(u*22, v*22, 22, 6, 0.66, 583);
+        h += 0.034*pit - 0.020*smooth(0.25, 0.6, pit);
+        h += 0.060*broad + 0.0085*grain + 0.0010*rnd(x, y, 611);
         s.h[i] = h;
         C3 col = blend({0.170, 0.118, 0.084}, {0.330, 0.245, 0.175}, clamp01(0.10 + 0.75*rnd(bed, 11, 507) + 0.22*(lift - 0.5) + 0.25*fbm(u*2, v*30, 2, 3, 0.5, 621)));
         col = blend(col, {0.095, 0.080, 0.074}, 0.62*smooth(0.05, 0.65, broad + 0.35*grain + 0.25*c2)*(1 - 0.5*lost));
         col = blend(col, PALE, 0.35*lost + 0.22*smooth(0.12, 0.4, c3)*worn);                     // fresh breaks are paler
-        col = blend(col, DUST, 0.80*std::max(smooth(0.007, 0.0, to_joint), smooth(0.005, 0.0, to_bed)));
+        col = blend(col, DUST, 0.80*std::max(show*lift*smooth(0.005, 0.0, to_joint), smooth(0.005, 0.0, to_bed)));
         s.c[i] = tone(col, 0.80 + 0.40*clamp01(0.5 + 0.8*grain));
         s.rough[i] = 0.80 + 0.14*clamp01(0.5 - grain);
     }
@@ -375,6 +381,7 @@ static void bake_rock(const std::string& out) {
 static void bake_boulders(const std::string& out) {
     std::vector<std::array<double, 3>> v{{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
     std::vector<std::array<int, 3>> f{{0, 2, 4}, {0, 4, 3}, {0, 3, 5}, {0, 5, 2}, {1, 4, 2}, {1, 3, 4}, {1, 5, 3}, {1, 2, 5}};
+    std::vector<std::vector<std::array<int, 3>>> levels;
     for (int level = 0; level < 5; ++level) {
         std::vector<std::array<int, 3>> g; std::vector<std::pair<std::pair<int, int>, int>> made;
         std::vector<std::vector<std::pair<int, int>>> mids(v.size());
@@ -387,37 +394,40 @@ static void bake_boulders(const std::string& out) {
         };
         for (auto& t : f) { const int a = mid(t[0], t[1]), b = mid(t[1], t[2]), c = mid(t[2], t[0]); g.push_back({t[0], a, c}); g.push_back({a, t[1], b}); g.push_back({c, b, t[2]}); g.push_back({a, b, c}); }
         f = g;
+        if (level >= 1) levels.push_back(f);
     }
     auto noise3 = [](double x, double y, double z, std::uint32_t s) { return (perlin(x + 0.7*z, y - 0.4*z, 0, s) + perlin(y + 0.6*x, z - 0.5*x, 0, s + 1) + perlin(z + 0.8*y, x - 0.3*y, 0, s + 2))/3; };
     std::vector<std::uint8_t> bytes; const int kinds = 8;
     auto put = [&](std::uint32_t q, int count) { for (int i = 0; i < count; ++i) bytes.push_back((q >> (8*i)) & 255); };
-    put(kinds, 4); put(static_cast<std::uint32_t>(v.size()), 4); put(static_cast<std::uint32_t>(f.size()), 4);
-    for (auto& t : f) for (int i : t) put(static_cast<std::uint32_t>(i), 2);
+    put(kinds, 4); put(static_cast<std::uint32_t>(v.size()), 4); put(static_cast<std::uint32_t>(levels.size()), 4);
+    // Each finer ball keeps the coarser one's vertices first, so one vertex list serves every level.
+    for (auto& g : levels) { put(static_cast<std::uint32_t>(g.size()), 4); for (auto& t : g) for (int i : t) put(static_cast<std::uint32_t>(i), 2); }
     for (int k = 0; k < kinds; ++k) {
         std::mt19937 rng(900 + k); std::uniform_real_distribution<double> u(0, 1);
         struct Plane { double x, y, z, d; }; std::vector<Plane> planes;
         // A few big cleavage faces, many chips. Some rocks are slabs.
-        const bool slab = k % 4 == 2; const double tilt = 0.35*u(rng);
-        for (int p = 0; p < 9 + k % 3*3; ++p) {
+        const bool slab = k == 4 || k == 7;   // kinds 0-2 stay full enough to stand in for a ball
+        const double tilt = 0.35*u(rng);
+        for (int p = 0; p < 8 + k % 3*2; ++p) {
             double z = 2*u(rng) - 1, t = u(rng)*6.2832, w = std::sqrt(1 - z*z);
-            planes.push_back({w*std::cos(t), w*std::sin(t), z, 0.56 + 0.30*u(rng)});
+            planes.push_back({w*std::cos(t), w*std::sin(t), z, (k < 3 ? 0.66 : 0.54) + 0.26*u(rng)});
         }
         if (slab) { planes.push_back({std::sin(tilt), std::cos(tilt), 0, 0.36}); planes.push_back({-std::sin(tilt), -std::cos(tilt), 0, 0.40}); }
-        for (int p = 0; p < 34; ++p) {
+        for (int p = 0; p < 16; ++p) {
             double z = 2*u(rng) - 1, t = u(rng)*6.2832, w = std::sqrt(1 - z*z);
             planes.push_back({w*std::cos(t), w*std::sin(t), z, 0.80 + 0.17*u(rng)});
         }
         std::vector<double> radius(v.size()); double most = 0;
         for (std::size_t i = 0; i < v.size(); ++i) {
             const auto& d = v[i]; double r = 1.0, second = 1.0;
-            const double wob = 0.05*noise3(d[0]*2.1, d[1]*2.1, d[2]*2.1, 930 + k*7);
+            const double wob = 0.022*noise3(d[0]*4, d[1]*4, d[2]*4, 930 + k*7) + 0.010*noise3(d[0]*11, d[1]*11, d[2]*11, 940 + k*7);
             for (const auto& p : planes) {
                 const double c = p.x*d[0] + p.y*d[1] + p.z*d[2]; if (c < 0.05) continue;
                 const double q = (p.d + wob)/c; if (q < r) { second = r; r = q; } else second = std::min(second, q);
             }
             // Worn edges: where two faces meet the ridge is rubbed down.
-            r -= 0.030*smooth(0.10, 0.0, second - r);
-            r += 0.022*noise3(d[0]*6, d[1]*6, d[2]*6, 950 + k*7) + 0.012*noise3(d[0]*15, d[1]*15, d[2]*15, 960 + k*7);
+            r -= 0.014*smooth(0.035, 0.0, second - r)*(0.5 + noise3(d[0]*5, d[1]*5, d[2]*5, 945 + k*7));
+            r += 0.012*noise3(d[0]*7, d[1]*7, d[2]*7, 950 + k*7) + 0.009*noise3(d[0]*17, d[1]*17, d[2]*17, 960 + k*7);
             radius[i] = r; most = std::max(most, r);
         }
         for (std::size_t i = 0; i < v.size(); ++i) for (int a = 0; a < 3; ++a)

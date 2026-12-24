@@ -8,17 +8,17 @@ extends RefCounted
 
 const DEFAULT := "medium"
 const PRESETS := {
-	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":150.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":500,"hull_texture":256},
-	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":150.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":1200,"hull_texture":512},
-	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":150.0,"volumetric":true,"dust":0.024,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":2400,"hull_texture":1024},
+	"low": {"tonemap":"agx","exposure":1.45,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
+	"medium": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
+	"high": {"tonemap":"agx","exposure":1.45,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
-const HAZE := Color(0.34, 0.37, 0.41)  # matches the lit background, so distant ground fades into it
+const HAZE := Color(0.56, 0.535, 0.505)  # matches the lit background, so distant ground fades into it
 
 ## Low warm sunlight against cool sky fill: long shadows and readable relief.
 const SUN_COLOR := Color(1.0, 0.87, 0.73)
-const SUN_ENERGY := 2.1
+const SUN_ENERGY := 3.1
 const AMBIENT_COLOR := Color(0.60, 0.68, 0.80)
 
 ## Sunlit ground lights the undersides and shaded faces above it. A second,
@@ -39,7 +39,7 @@ static func bounce_light(sun: DirectionalLight3D) -> DirectionalLight3D:
 
 ## Fill light follows the native illumination, down to a bare trace at night.
 static func ambient(light_fraction: float) -> float:
-	return 0.03 + 0.72*light_fraction
+	return 0.03 + 0.60*light_fraction
 
 static func preset_from_args(args: PackedStringArray) -> String:
 	for arg in args:
@@ -56,8 +56,8 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.tonemap_exposure = p["exposure"]
 	# Contact shading where rocks meet the ground and in hull recesses.
 	env.ssao_enabled = p["ssao"]
-	env.ssao_radius = 1.2
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 0.7
+	env.ssao_intensity = 1.2
 	env.ssao_power = 1.6
 	env.ssao_detail = 0.6
 	env.ssil_enabled = p["ssil"]
@@ -70,9 +70,9 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	# Depth haze gives the shelf and far rocks distance instead of a flat cut-off.
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 4.0
+	env.fog_depth_begin = 25.0
 	env.fog_depth_end = p["fog_depth_end"]
-	env.fog_depth_curve = 1.2
+	env.fog_depth_curve = 1.0
 	env.fog_density = 1.0
 	env.fog_light_color = HAZE
 	env.fog_sun_scatter = 0.15
