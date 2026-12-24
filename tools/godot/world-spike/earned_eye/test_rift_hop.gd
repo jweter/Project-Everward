@@ -8,6 +8,10 @@ const Plan = preload("res://earned_eye/engineering_plan.gd")
 var checks := 0
 var failures := 0
 
+## Degrees the eye looks above (+) or below (-) level.
+func gaze(eye: Node) -> float:
+	return rad_to_deg(asin(clampf(-eye.camera.global_basis.z.y, -1.0, 1.0)))
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok:
@@ -90,6 +94,10 @@ func run() -> void:
 	var before: Vector3 = at(eye)
 	var pitch: float = eye.hop_jet.pitch()
 	var spent := 0.0
+	var level := gaze(eye)
+	var deepest := level
+	var gaze_step := 0.0
+	var last_gaze := level
 	while eye.sim.get_hop()["in_flight"] and spent < 30.0:
 		eye.step(1.0/60.0)
 		spent += 1.0/60.0
@@ -100,11 +108,15 @@ func run() -> void:
 		lean_step = maxf(lean_step, absf(eye.hop_jet.pitch()-pitch))
 		pitch = eye.hop_jet.pitch()
 		lean = maxf(lean, absf(pitch))
+		deepest = minf(deepest, gaze(eye))
+		gaze_step = maxf(gaze_step, absf(gaze(eye)-last_gaze))
+		last_gaze = gaze(eye)
 		dusty = dusty or (eye.hop_jet.dust.emitting and eye.hop_jet.jet.visible)
 	check(spent < 30.0, "it lands")
 	check(peak > 0.5 and peak < 1.2, "over the crack, not over the moon: %.2f m" % peak)
 	check(step_max < 0.03, "the flight never jumps: %.4f m in a frame" % step_max)
 	check(lean > 2.0 and lean_step < 0.4, "the hull leans smoothly: %.1f degrees, %.3f at most in a frame" % [lean, lean_step])
+	check(deepest < level-20.0 and gaze_step < 0.8, "the eye looks down into the crack on the way over: %.0f degrees, %.2f at most in a frame" % [deepest, gaze_step])
 	check(dusty, "the jet raises dust near the ground")
 	var there: Vector3 = at(eye)
 	var hop: Dictionary = eye.sim.get_hop()
@@ -113,6 +125,7 @@ func run() -> void:
 	check(absf(tank-float(eye.sim.get_flight_readiness()["propellant_kg"])-float(plan["gas_kg"])) < 0.001, "it cost what was promised")
 	for i in range(240):
 		eye.step(1.0/60.0)
+	check(absf(gaze(eye)-level) < 0.5, "and is level again on the far side")
 	check(not eye.hop_jet.jet.visible and not eye.hop_jet.dust.emitting and absf(eye.hop_jet.pitch()) < 0.1, "the jet stops and the hull settles")
 	check(Plan.rift_step({"rift":{"crossed":true}})["state"] == Plan.DONE and Plan.rift_step({"rift":{"crossed":false}})["state"] == Plan.TODO, "Engineering ticks the step off")
 	# Home again only by hopping: the tracks stop at the edge here too.

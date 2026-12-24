@@ -127,6 +127,8 @@ func run() -> void:
 	for i in range(40):
 		eye.step(0.05)
 		eye._refresh()
+	eye.markers.refresh()
+	check(eye.markers.marks.any(func(m): return m["name"] == "TENDER" and not String(m["tag"]).is_empty()), "out on its round it has a mark of its own")
 	var native: PackedFloat64Array = eye.sim.get_tender(0)["position"]
 	check(eye.furnace_tender.bot.position.distance_to(Vector3(native[1], -3.75, -native[0])) < 0.001, "it is drawn where native has it")
 	check(eye.furnace_tender.rolled[0] != rolled_before, "its tracks turn as it drives")

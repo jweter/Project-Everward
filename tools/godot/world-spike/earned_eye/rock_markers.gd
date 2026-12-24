@@ -4,6 +4,7 @@ extends Control
 const Look = preload("res://earned_eye/interface_theme.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const EDGE := 26.0
+const MACHINES := ["FURNACE", "TENDER"]
 var host: Node
 var marks: Array[Dictionary] = []
 ## Height of the instrument strip over the foot of the picture.
@@ -39,6 +40,15 @@ func refresh() -> void:
 		mark["name"] = "FURNACE"
 		mark["tag"] = panel.furnace_tag(kiln)
 		marks.append(mark)
+		# Out on its round the tender has a mark of its own; at the furnace that one serves.
+		var bot: Dictionary = panel.tender_info()
+		if String(bot.get("state", "")) in ["to_rock", "chiselling", "to_dock"]:
+			var spot: PackedFloat64Array = bot["position"]
+			var mid := [spot[0], spot[1], spot[2]]
+			var out := place({"id":"TENDER", "native":mid, "radius":0.3}, host.camera.global_position.distance_to(CrashSite.point(mid)))
+			out["name"] = "TENDER"
+			out["tag"] = {"to_rock":"on its way out", "chiselling":"chiselling", "to_dock":"bringing rock home"}[bot["state"]]
+			marks.append(out)
 	queue_redraw()
 
 func place(rock: Dictionary, metres: float) -> Dictionary:
@@ -82,7 +92,7 @@ func _draw() -> void:
 		if mark["side"] == 0:
 			var h := Vector2.ONE*(float(mark["half"]) + 3.0)
 			rows.append(Rect2(mark["at"] - h, h*2.0))
-			if mark["name"] != "FURNACE" and (looked_at.is_empty() or absf(mark["at"].x - middle.x) < absf(looked_at["at"].x - middle.x)):
+			if not mark["name"] in MACHINES and (looked_at.is_empty() or absf(mark["at"].x - middle.x) < absf(looked_at["at"].x - middle.x)):
 				looked_at = mark
 	for mark in marks:
 		var at: Vector2 = mark["at"]
@@ -99,11 +109,18 @@ func _draw() -> void:
 					_line(corner, corner - Vector2(0, sy*arm))
 			# The label stays in the picture and never lies over another one.
 			# Only the rock being looked at spells out its reading.
-			var tag: String = mark["tag"] if mark["name"] == "FURNACE" or mark == looked_at else ""
+			var tag: String = mark["tag"] if mark["name"] in MACHINES or mark == looked_at else ""
 			var broad := maxf(wide, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x)
 			var line := 18.0
 			var tall := line*(1.0 if tag.is_empty() else 2.0)
-			var box := _clear_row(rows, Rect2(at.x - broad*0.5, maxf(at.y - h - tall - 5.0, 6.0), broad, tall))
+			var box := Rect2(at.x - broad*0.5, maxf(at.y - h - tall - 5.0, 6.0), broad, tall)
+			# The furnace's words go under it: above it is the dish, the best thing out here.
+			var under := Rect2(box.position.x, at.y + h + 5.0, broad, tall)
+			if mark["name"] == "FURNACE" and under.end.y < size.y - floor_line - 6.0 and not rows.any(func(r): return r.intersects(under)):
+				box = under
+				rows.append(box)
+			else:
+				box = _clear_row(rows, box)
 			box.position.x = clampf(box.position.x, 12.0, maxf(size.x - broad - 12.0, 12.0))
 			_text(font, box.position + Vector2((broad - wide)*0.5, 13.0), text)
 			if not tag.is_empty():

@@ -54,6 +54,7 @@ var kick := 0.0        # 1 as the valve slams open or the tracks meet the ground
 var clock := 0.0
 var was_burning := false
 var was_flying := false
+var look := Vector2()  # 0..1: how far the eye has turned down to the crack, and its speed
 var lean := Vector2()  # degrees: how far the hull pitches into the hop, and its speed
 
 func _init() -> void:
@@ -182,6 +183,12 @@ func sync(hop: Dictionary, delta: float, place: Vector3, turn: Basis) -> void:
 	lean.x += lean.y*stepped
 	if not flying and kick <= 0.0 and absf(lean.x) < 0.02 and absf(lean.y) < 0.05:
 		lean = Vector2.ZERO
+	# The eye watches the crack pass underneath, then lifts to the landing.
+	var down := 1.0 if flying and float(hop.get("progress", 0.0)) < 0.46 else 0.0
+	look.y += (1.9*(down - look.x) - 2.76*look.y)*stepped
+	look.x += look.y*stepped
+	if not flying and absf(look.x) < 0.002 and absf(look.y) < 0.005:
+		look = Vector2.ZERO
 	jet.visible = push > 0.01
 	(jet.material_override as ShaderMaterial).set_shader_parameter("strength", push*(1.0 + 1.4*kick))
 	transform = Transform3D(turn, place)

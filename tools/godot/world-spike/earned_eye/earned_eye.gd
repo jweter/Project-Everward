@@ -197,6 +197,8 @@ func sync_hull() -> void:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
 		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
+		if hop_jet!=null:
+			tilt=lerpf(tilt,0.86,clampf(hop_jet.look.x,0.0,1.0))
 		# A survey turns the eye once round to the right, easing in and out.
 		var sweep: float=terminal.recovery.survey_progress() if terminal!=null and terminal.recovery!=null else -1.0
 		if sweep>=0.0:
