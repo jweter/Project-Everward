@@ -460,7 +460,10 @@ func filter_route(lot: String) -> bool:
 	var mat:=eye.image.material as ShaderMaterial
 	check(mat.get_shader_parameter("band_mask")==Vector3(1,0,0) and float(mat.get_shader_parameter("saturation"))>0.45,"feed shader shows the red band while still")
 	var plan:=optics_plan()
-	check(String(plan["steps"][-1]["title"])=="Find coloured glass for the next filter" and String(plan["steps"][-2]["title"]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
+	# The steps for seeing farther (scan mirror, fine scan) come after the glass.
+	var plan_titles: Array=plan["steps"].map(func(step): return String(step["title"]))
+	var glass_at:=plan_titles.find("Find coloured glass for the next filter")
+	check(glass_at>0 and String(plan_titles[glass_at-1]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
 	var s: String=eye.sim.save_json()
 	if not check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip"):
 		return false
