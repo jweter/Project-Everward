@@ -1819,7 +1819,7 @@ func refresh_navigation() -> void:
 	var power: Dictionary=host.survival_energy() if sim != null else {}
 	navigation.present(sim,navigation_ids(),optical_online(),Vector2(pos[0],pos[1]),heading() if sim != null else 0.0,bool(power.get("off_spine",false)),bool(power.get("on_level_ground",false)))
 	if navigation_report != null:
-		navigation_report.text=SurveyEvidence.report(sim,navigation.ids,navigation.selected_id) if navigation.is_visible_in_tree() else ""
+		navigation_report.text=SurveyEvidence.report(sim,navigation.ids,navigation.selected_id) if navigation.visible else ""
 		navigation_report.visible=not navigation_report.text.is_empty()
 
 func refresh_survey() -> void:
