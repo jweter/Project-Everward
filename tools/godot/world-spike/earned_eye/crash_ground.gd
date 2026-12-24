@@ -401,9 +401,14 @@ func _spine(mat: Material) -> MeshInstance3D:
 	var rows: Array[PackedVector3Array] = []
 	var z := SPINE_FRONT - FRONT_TAPER
 	while z <= SPINE_BACK + SPINE_TAPER + 0.001:
-		var run := clampf(minf((z - (SPINE_FRONT - FRONT_TAPER))/FRONT_TAPER, (SPINE_BACK + SPINE_TAPER - z)/SPINE_TAPER), 0.0, 1.0)
-		# The ends break down in uneven steps rather than one ramp.
-		var fall := clampf(run + 0.30*noise.get_noise_1d(floorf(z*1.7)*23.0)*sin(run*PI), 0.0, 1.0)
+		# The ends break down in uneven blocks, and each part of the face breaks
+		# off at its own place: no single cut runs across the whole spine.
+		var falls := func(i: int, up: float) -> float:
+			var out := absf(float(i) - (SCARP_LEVELS + 1.0))/9.0
+			var short := 0.9*minf(out*out, 1.0)*up + 1.5*maxf(0.0, noise.get_noise_2d(float(i)*0.55 + 70.0, up*2.0 + 40.0))
+			var run := clampf(minf((z - (SPINE_FRONT - FRONT_TAPER) - short*0.4)/FRONT_TAPER, (SPINE_BACK + SPINE_TAPER - z - short)/SPINE_TAPER), 0.0, 1.0)
+			var block := noise.get_noise_2d(floorf(z*1.7 + float(i)*0.31)*23.0, float(i)*2.0)
+			return clampf(run + 0.22*block*sin(run*PI), 0.0, 1.0)
 		var n := func(k: float) -> float: return 0.5 + 0.5*noise.get_noise_2d(k*13.7, z)
 		var width: float = n.call(1.0)
 		# (x, y) from the arm-side foot round to the far foot. The scarp is a
@@ -421,7 +426,7 @@ func _spine(mat: Material) -> MeshInstance3D:
 			pts.append(Vector2(SPINE_LEFT - 0.12*(1.0 - up) + back, up))
 		# Beyond the hull the lip has broken back and slumped in places.
 		var clear := smoothstep(1.5, 2.6, absf(z))
-		var bite: float = clear*0.42*smoothstep(0.35, 0.75, n.call(14.0))
+		var bite: float = clear*0.42*smoothstep(0.30, 0.85, n.call(14.0))
 		for i in range(pts.size()):
 			pts[i].x += bite*pts[i].y
 		pts.append_array([
@@ -449,16 +454,35 @@ func _spine(mat: Material) -> MeshInstance3D:
 					pts[i].y = minf(pts[i].y, 1.0)
 		var row := PackedVector3Array()
 		for i in range(pts.size()):
+			var fall: float = falls.call(i, pts[i].y)
 			var y := floor_y + h*pts[i].y*fall
 			if i >= SCARP_LEVELS and i < SCARP_LEVELS + 3:
 				y -= 0.03*n.call(12.0 + float(i))*fall
 			if pts[i].y == 0.0:
 				y = floor_y - 0.03
 			row.append(Vector3(pts[i].x, y, z))
+		# Nothing beside the crest stands above it, or the lip tears into a fin.
+		# The beds dip with the lip, and where the ridge runs out it slopes
+		# instead of overhanging.
+		var lip := row[SCARP_LEVELS]
+		var tall := maxf(lip.y - floor_y, 0.0)
+		var ending := smoothstep(0.02, 0.30, 1.0 - tall/h - 0.13)
+		for i in range(1, SCARP_LEVELS):
+			var y := floor_y - 0.03 + (tall + 0.03)*pts[i].y
+			row[i] = Vector3(lerpf(row[i].x, lip.x - 0.45*(lip.y - y) - 0.10, ending), y, z)
+		for i in range(SCARP_LEVELS + 3, row.size() - 1):
+			row[i].y = minf(row[i].y, row[i - 1].y)
+		for i in range(SCARP_LEVELS, row.size() - 1):
+			row[i].y = maxf(row[i].y, floor_y - 0.03)
 		crest.append(row.slice(SCARP_LEVELS, SCARP_LEVELS + 3))
 		rows.append(row)
 		flank.append(row)
 		z += SPINE_STEP
+	# Joint columns step back, but no block stands proud as a sliver.
+	var face := rows.duplicate(true)
+	for r in range(1, rows.size() - 1):
+		for i in range(1, SCARP_LEVELS):
+			rows[r][i].x = 0.25*face[r - 1][i].x + 0.5*face[r][i].x + 0.25*face[r + 1][i].x
 	_weathered(st, rows)
 	var node := MeshInstance3D.new()
 	node.name = "WreckSpine"

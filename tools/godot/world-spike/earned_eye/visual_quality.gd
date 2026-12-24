@@ -186,5 +186,5 @@ static func apply_light(env: Environment, light_fraction: float, glow: Color = C
 	var air := Color(0.012, 0.015, 0.018).lerp(HAZE, f).srgb_to_linear()*f + Color(0.33, 0.27, 0.31)*(glow.r + glow.g + glow.b)*0.55
 	air.a = 1.0
 	env.fog_light_color = air.linear_to_srgb()
-	env.fog_light_energy = 1.0
+	env.fog_light_energy = 0.0 if f <= 0.0 and glow.r <= 0.0 else 1.0
 	env.volumetric_fog_emission_energy = 0.0
