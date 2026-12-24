@@ -30,6 +30,9 @@ struct SunFurnaceLoad {
     double rock_kg{};
     std::int64_t load_tick{};
     std::int64_t taken_tick{-1};   // -1 while it is still in the hearth
+    // Furnace tender Mk I: it took this load out, and its gas waits in the jar until collected.
+    bool by_tender{false};
+    std::int64_t collected_tick{-1};
     bool operator==(const SunFurnaceLoad&) const = default;
 };
 inline double sun_furnace_heat_w(std::int64_t tick) {
@@ -49,6 +52,9 @@ inline double sun_furnace_heat_j(std::int64_t from, std::int64_t to) {
 }
 inline double sun_furnace_need_j(const SunFurnaceLoad& l) { return bulk_degas_energy_j_v1(l.outcrop_id, l.rock_kg); }
 inline double sun_furnace_gas_kg(const SunFurnaceLoad& l) { return bulk_degas_gas_kg_v1(l.outcrop_id, l.rock_kg); }
+inline bool sun_furnace_gas_on_board(const SunFurnaceLoad& l) {
+    return l.taken_tick >= 0 && (!l.by_tender || l.collected_tick >= 0);
+}
 // 0..1 of the heat this load needs, by this tick.
 inline double sun_furnace_baked(const SunFurnaceLoad& l, std::int64_t tick) {
     return std::clamp(sun_furnace_heat_j(l.load_tick, tick) / sun_furnace_need_j(l), 0.0, 1.0);
@@ -68,6 +74,7 @@ inline double sun_furnace_seconds_left(const SunFurnaceLoad& l, std::int64_t tic
 inline bool sun_furnace_load_valid(const SunFurnaceLoad& l) {
     return !l.outcrop_id.empty() && std::isfinite(l.rock_kg) && l.rock_kg >= sun_furnace_min_load_kg - 1e-9 &&
         l.rock_kg <= sun_furnace_max_load_kg + 1e-9 && l.load_tick >= 0 &&
+        (l.by_tender ? l.taken_tick >= 0 && (l.collected_tick == -1 || l.collected_tick >= l.taken_tick) : l.collected_tick == -1) &&
         (l.taken_tick == -1 || (l.taken_tick > l.load_tick && sun_furnace_baked(l, l.taken_tick) >= 1.0));
 }
 }  // namespace everward::simulation

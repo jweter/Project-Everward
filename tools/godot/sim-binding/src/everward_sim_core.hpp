@@ -133,6 +133,7 @@ public:
         fabricators_.clear();
         furnace_built_.reset();
         furnace_loads_.clear();
+        tender_.reset();
         readings_.clear();
         upgrades_.clear();
         casting_ = false;
@@ -215,6 +216,7 @@ public:
                 advance_outcrop_cut();
                 advance_propellant_run();
                 advance_worker_bots();
+                advance_tender();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -2126,6 +2128,7 @@ public:
             case OutcropJobKind::Reading: return "reading";
             case OutcropJobKind::FurnaceBuild: return "furnace";
             case OutcropJobKind::FurnaceService: return "furnace_service";
+            case OutcropJobKind::TenderBuild: return "furnace_tender";
         }
         return {};
     }
@@ -2165,7 +2168,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading, FurnaceBuild, FurnaceService };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading, FurnaceBuild, FurnaceService, TenderBuild };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -2689,7 +2692,8 @@ private:
             c.kind == OutcropJobKind::BotBuild || c.kind == OutcropJobKind::FabBuild || c.kind == OutcropJobKind::Fabricate;
         const bool cache_job = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::Store || c.kind == OutcropJobKind::Take ||
             station_job;
-        const bool furnace_job = c.kind == OutcropJobKind::FurnaceBuild || c.kind == OutcropJobKind::FurnaceService;
+        const bool furnace_job = c.kind == OutcropJobKind::FurnaceBuild || c.kind == OutcropJobKind::FurnaceService ||
+            c.kind == OutcropJobKind::TenderBuild;
         const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::FabBuild ||
                 c.kind == OutcropJobKind::FurnaceBuild ?
             tool_gap_to(c.arm == ManipulatorArmId::Starboard ? 1 : 0, c.pickup, c.radius) :
@@ -2705,7 +2709,8 @@ private:
             s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
             !s.is_energy_depleted;
         if (!steady || !powered || !exclusive) {
-            last_outcrop_result_ = furnace_job ? std::string(c.kind == OutcropJobKind::FurnaceBuild ? "Furnace building interrupted: " : "Furnace work interrupted: ") +
+            last_outcrop_result_ = furnace_job ? std::string(c.kind == OutcropJobKind::FurnaceBuild ? "Furnace building interrupted: " :
+                    c.kind == OutcropJobKind::TenderBuild ? "Tender assembly interrupted: " : "Furnace work interrupted: ") +
                     (!steady ? "the tool left the furnace" : !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
                     ". Spent energy is not refunded and no rock or gas moved." :
                 std::string(c.kind == OutcropJobKind::Drill ? "Drilling interrupted: " :
@@ -4076,11 +4081,12 @@ public:
     // One visit takes out what has baked and puts in the next rock, whichever of the two there is.
     [[nodiscard]] std::string furnace_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
-        if (furnace_load() && !furnace_done()) {
+        if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
+        if (furnace_load() && !furnace_done() && furnace_jar_kg(furnace_loads_)<=0.0) {
             char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick())));
             return b;
         }
-        if (!furnace_load() && furnace_next_rock().empty()) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
+        if (!furnace_load() && furnace_next_rock().empty() && furnace_jar_kg(furnace_loads_)<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
         const auto body=find_body(kSunFurnaceId);
         return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kFurnaceServiceJ,"furnace") : "Build the furnace first";
     }
@@ -4119,8 +4125,19 @@ public:
             last_outcrop_result_="Sun furnace built: a stone hearth under a dish of the wreck's own foil. Load it with gas-rich rock.";
             return;
         }
+        if (c.kind==OutcropJobKind::TenderBuild) {finish_tender_build(); return;}
         std::string said;
         const auto rock=furnace_next_rock();
+        // What the tender has put by comes on board first.
+        if (const double jar=furnace_jar_kg(furnace_loads_); jar>0.0) {
+            const auto& s=runtime_.snapshot();
+            if (s.storage_used_kg+jar>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
+            runtime_.add_stored_material_kg(jar,propellant_lot);
+            for (auto& l:furnace_loads_) if (l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
+            std::snprintf(text,sizeof text,"Collected %.2f kg of gas from the tender's jar (tank %.2f kg).",jar,inventory_kg(propellant_lot));
+            said=text;
+            if (furnace_load() && !furnace_done()) {last_outcrop_result_=said; return;}
+        }
         if (furnace_done()) {
             auto& l=furnace_loads_.back();
             const double gas=sun_furnace_gas_kg(l);
@@ -4129,8 +4146,8 @@ public:
             if (s.storage_used_kg+gas>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
             runtime_.add_stored_material_kg(gas,propellant_lot);
             l.taken_tick=runtime_.tick();
-            std::snprintf(text,sizeof text,"Took %.0f g of gas from %.1f kg of baked rock (tank %.2f kg).",1000*gas,l.rock_kg,inventory_kg(propellant_lot));
-            said=text;
+            std::snprintf(text,sizeof text,"%sTook %.0f g of gas from %.1f kg of baked rock (tank %.2f kg).",said.empty()?"":" ",1000*gas,l.rock_kg,inventory_kg(propellant_lot));
+            said+=text;
             if (assay) {
                 const double f=outgas_measured_fraction_v1(l.outcrop_id);
                 std::snprintf(text,sizeof text," This rock is %.1f%% gas: %s.",100*f,f>=propellant_min_fraction?"worth baking":"too dry to bake again");
@@ -4149,6 +4166,249 @@ public:
         }
         last_outcrop_result_=said;
     }
+    // ---- Furnace tender Mk I (docs/FURNACE_TENDER_MK1.md): a worker bot that keeps the furnace fed.
+    static constexpr double kTenderBuildJ=3000.0;
+    static constexpr std::int64_t kTenderBuildTicks=90*SimulationClock::TicksPerSecond;
+    [[nodiscard]] const std::optional<FurnaceTender>& tender() const {return tender_;}
+    [[nodiscard]] double tender_jar_kg() const {return furnace_jar_kg(furnace_loads_);}
+    [[nodiscard]] Vector3d tender_dock() const {
+        const auto h=find_body(kSunFurnaceId),d=find_body(kSunFurnaceDishId);
+        return h && d ? furnace_tender_dock(h->center_m,d->center_m) : Vector3d{};
+    }
+    [[nodiscard]] std::string tender_build_blocker(int arm) const {
+        if (tender_) return "The tender is already built";
+        if (!furnace_built_) return "Build the furnace first";
+        if (probe_bulk_kg()+1e-9<furnace_tender_build_kg) {
+            char b[120]; std::snprintf(b,sizeof b,"%.0f kg of drilled rock required on board; it holds %.1f kg",furnace_tender_build_kg,probe_bulk_kg());
+            return b;
+        }
+        const auto body=find_body(kSunFurnaceId);
+        return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kTenderBuildJ,"furnace") : "Build the furnace first";
+    }
+    bool start_tender_build(int arm) {
+        if (!tender_build_blocker(arm).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kTenderBuildJ);  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{OutcropJobKind::TenderBuild,kSunFurnaceId,*arm_id(arm),rig_.arm(*arm_id(arm)).angles,{},kTenderBuildTicks,""};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    void finish_tender_build() {
+        const auto dock=tender_dock();
+        if (probe_bulk_kg()+1e-9<furnace_tender_build_kg || !tender_point_blocker(dock).empty()) {
+            last_outcrop_result_="Tender assembly interrupted: the rock or its parking place is no longer available.";
+            return;
+        }
+        auto staged=runtime_;
+        try {
+            staged.add_static_sphere_body({kFurnaceTenderId,dock,furnace_tender_radius_m,std::string("bot:")+kFurnaceTenderId,0.0});
+        } catch (const std::exception&) {
+            last_outcrop_result_="Tender assembly interrupted: its parking place is obstructed.";
+            return;
+        }
+        runtime_=std::move(staged);
+        for (double left=furnace_tender_build_kg; left>1e-9;) {
+            const auto key=probe_bulk_key();
+            const double kg=std::min(left,inventory_kg(key));
+            runtime_.consume_stored_material_kg(key,kg);
+            left-=kg;
+        }
+        FurnaceTender t;
+        t.built_tick=runtime_.tick();
+        t.dock_m=t.via_m=t.stop_m=dock;
+        t.status="Built. Choose a crag for it.";
+        tender_=t;
+        last_outcrop_result_="Furnace tender built. Choose a crag and it will keep the furnace fed while you are away.";
+    }
+    // What stops the tender standing at a point: a body, uneven ground, or the wreck itself.
+    [[nodiscard]] std::string tender_point_blocker(const Vector3d& p) const {
+        const auto level=ground_level(p.x,p.y);
+        if (!level || std::abs(*level-kFloorZ)>1e-9) return "the ground between is not level";
+        for (const auto& o:runtime_.static_bodies()) {
+            if (o.body_id==kFurnaceTenderId) continue;
+            const auto d=contact_subtract(p,o.center_m);
+            if (std::sqrt(contact_dot(d,d))<o.radius_m+furnace_tender_radius_m-1e-6) return o.body_id==kSunFurnaceId ? "the hearth is in the way" : "a rock is in the way";
+        }
+        return {};
+    }
+    [[nodiscard]] std::string tender_leg_blocker(const Vector3d& a,const Vector3d& b) const {
+        const int n=std::max(1,static_cast<int>(std::ceil(furnace_tender_leg_m(a,b)/0.08)));
+        for (int i=0;i<=n;++i) {
+            const double u=static_cast<double>(i)/n;
+            if (auto r=tender_point_blocker({a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,furnace_tender_z_m}); !r.empty()) return r;
+        }
+        return {};
+    }
+    // The shortest clear way to a crag: straight, or out to one side of the furnace first.
+    struct TenderRoute {Vector3d via,stop; std::string blocker; double length_m{};};
+    [[nodiscard]] TenderRoute tender_route(const std::string& outcrop) const {
+        TenderRoute best; best.blocker="No such crag";
+        const auto rock=find_body(outcrop);
+        const auto d=deposits_.find(outcrop);
+        if (!furnace_built_ || !rock || d==deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return best;
+        const auto dock=tender_dock();
+        const auto here=beyond_rift(dock.x,dock.y);
+        if (here!=beyond_rift(rock->center_m.x,rock->center_m.y)) {best.blocker="It is across the rift from the furnace"; return best;}
+        const auto body=find_body(kSunFurnaceId);
+        const double ux=(dock.x-body->center_m.x)/0.62,uy=(dock.y-body->center_m.y)/0.62;
+        std::string why;
+        for (const auto& via:{dock,Vector3d{dock.x-1.1*uy,dock.y+1.1*ux,dock.z},Vector3d{dock.x+1.1*uy,dock.y-1.1*ux,dock.z}}) {
+            const double l=furnace_tender_leg_m(rock->center_m,via),r=rock->radius_m+furnace_tender_radius_m+furnace_tender_stop_gap_m;
+            if (l<=r) continue;
+            const Vector3d stop{rock->center_m.x+(via.x-rock->center_m.x)*r/l,rock->center_m.y+(via.y-rock->center_m.y)*r/l,furnace_tender_z_m};
+            const double length=furnace_tender_leg_m(dock,via)+furnace_tender_leg_m(via,stop);
+            auto no=length>furnace_tender_range_m ? std::string("it is too far from the furnace") : tender_leg_blocker(dock,via);
+            if (no.empty()) no=tender_leg_blocker(via,stop);
+            if (!no.empty()) {if (why.empty()) why=no; continue;}
+            if (best.blocker.empty() && best.length_m<=length) continue;
+            best={via,stop,{},length};
+        }
+        if (!best.blocker.empty() && !why.empty()) {
+            why[0]=static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
+            best.blocker=why;
+        }
+        return best;
+    }
+    [[nodiscard]] std::string tender_rock_blocker(const std::string& outcrop) const {
+        if (!tender_) return "Build the tender first";
+        if (const auto r=tender_route(outcrop); !r.blocker.empty()) return r.blocker;
+        if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out";
+        if (const auto f=outcrop_measured_gas_fraction(outcrop); f && *f<propellant_min_fraction) return "It is known to be dry";
+        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
+            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        return {};
+    }
+    // Every crag it could work, nearest first.
+    [[nodiscard]] std::vector<std::string> tender_rocks() const {
+        std::vector<std::pair<double,std::string>> found;
+        for (const auto& [id,d]:deposits_) if (tender_rock_blocker(id).empty()) found.push_back({tender_route(id).length_m,id});
+        std::sort(found.begin(),found.end());
+        std::vector<std::string> out;
+        for (auto& [m,id]:found) out.push_back(std::move(id));
+        return out;
+    }
+    bool send_tender(const std::string& outcrop) {
+        if (!tender_rock_blocker(outcrop).empty()) return false;
+        auto& t=*tender_;
+        if (outcrop!=t.outcrop_id) {
+            const auto r=tender_route(outcrop);
+            t.outcrop_id=outcrop; t.via_m=r.via; t.stop_m=r.stop;
+        }
+        t.working=true;
+        t.status="Work started.";
+        return true;
+    }
+    bool recall_tender() {
+        if (!tender_ || !tender_->working) return false;
+        auto& t=*tender_;
+        t.working=false;
+        if (t.state=="chiselling") {t.job_ticks_left=0; t.state="to_dock";}
+        if (t.state=="to_rock") t.state="to_dock";
+        t.status=t.state=="to_dock" ? "Called home." : "Stopped.";
+        return true;
+    }
+    void advance_tender() {
+        if (!tender_) return;
+        auto& t=*tender_;
+        const double dt=static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        const auto body=find_body(kFurnaceTenderId);
+        if (!body) return;
+        char text[200];
+        if (t.job_ticks_left>0) {
+            t.job_ticks_left=std::max<std::int64_t>(0,t.job_ticks_left-kFixedStepTicks);
+            if (t.job_ticks_left>0) return;
+            if (t.state=="serving") {finish_tender_service(); return;}
+            auto& d=deposits_.at(t.outcrop_id);
+            const double kg=std::min({furnace_tender_pass_kg,d.deposit.remaining_kg,furnace_tender_cargo_kg-t.cargo_kg});
+            if (kg>1e-9) {
+                d.deposit.remaining_kg=std::max(0.0,d.deposit.remaining_kg-kg);
+                d.extracted_kg+=kg;
+                t.cargo_kg+=kg;
+            }
+            tender_at_rock();
+            return;
+        }
+        if (t.state=="docked") {
+            t.battery_j=std::min(furnace_tender_battery_j,t.battery_j+furnace_tender_panel_w*awakening_irradiance_w_m2(runtime_.tick())/1000.0*dt);
+            if (!t.working) return;
+            const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
+            const bool take=furnace_done(), put=(take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
+            const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
+            if (full>furnace_tender_jar_kg+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
+            if (take || put) {
+                if (arm_here) {t.status="Waiting for the arm to finish at the hearth."; return;}
+                if (t.battery_j<furnace_tender_service_j) {t.status="Charging in the sun."; return;}
+                t.battery_j-=furnace_tender_service_j;
+                t.state="serving"; t.job_ticks_left=furnace_tender_service_ticks;
+                t.status="Working the hearth.";
+                return;
+            }
+            const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
+            const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
+            if (f && *f<propellant_min_fraction) {t.working=false; t.status="This rock is dry. Choose another crag."; return;}
+            if (left<=1e-9 || (left<sun_furnace_min_load_kg && t.cargo_kg<=1e-9)) {
+                if (furnace_load()) {t.status="Its crag is worked out. Waiting for the last load."; return;}
+                t.working=false; t.status="Its crag is worked out. Choose another.";
+                return;
+            }
+            if (t.cargo_kg+furnace_tender_pass_kg>furnace_tender_cargo_kg+1e-9) {t.status="Next load ready, waiting for the bake."; return;}
+            if (t.battery_j<furnace_tender_leave_j(t)) {t.status="Charging in the sun."; return;}
+            if (!furnace_tender_morning(runtime_.tick())) {t.status="Waiting for morning light."; return;}
+            t.state="to_rock"; t.status="On its way to the rock.";
+            return;
+        }
+        // On the road.
+        const BotChain ch{t.dock_m,t.via_m,t.stop_m,furnace_tender_leg_m(t.dock_m,t.via_m),furnace_tender_leg_m(t.via_m,t.stop_m)};
+        const double target=t.state=="to_rock" ? ch.l1+ch.l2 : 0.0, at=bot_chain_s(ch,body->center_m);
+        if (std::abs(target-at)<=1e-6) {
+            runtime_.update_static_sphere_body_position(kFurnaceTenderId,bot_chain_point(ch,target));
+            if (t.state=="to_dock") {t.state="docked"; if (!t.working) t.status="Parked at the furnace."; return;}
+            tender_at_rock();
+            return;
+        }
+        const double cost=furnace_tender_drive_w*dt;
+        if (t.battery_j<cost) {
+            // Its panel works out on the floor too, so it is late rather than lost.
+            t.battery_j+=furnace_tender_panel_w*awakening_irradiance_w_m2(runtime_.tick())/1000.0*dt;
+            t.status="Flat battery. Charging where it stands.";
+            return;
+        }
+        const double step=std::min(furnace_tender_speed_mps*dt,std::abs(target-at));
+        const auto next=bot_chain_point(ch,at+(target>at?step:-step));
+        const auto p=runtime_.snapshot().position_m;
+        const double gap=std::hypot(next.x-p.x,next.y-p.y);
+        if (p.z<kFloorZ+0.5 && gap<2.6 && gap<std::hypot(body->center_m.x-p.x,body->center_m.y-p.y)) {t.status="Waiting: the wreck is in the way."; return;}
+        if (const auto why=tender_point_blocker(next); !why.empty()) {t.status="Waiting: "+why+"."; return;}
+        t.battery_j-=cost;
+        t.status=t.state=="to_rock" ? "On its way to the rock." : t.cargo_kg>1e-9 ? (std::snprintf(text,sizeof text,"Bringing back %.1f kg.",t.cargo_kg),text) : "Coming home.";
+        runtime_.update_static_sphere_body_position(kFurnaceTenderId,next);
+    }
+    void tender_at_rock() {
+        auto& t=*tender_;
+        const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
+        const double home=furnace_tender_route_m(t)/furnace_tender_speed_mps*furnace_tender_drive_w+furnace_tender_service_j;
+        if (t.working && left>1e-9 && t.cargo_kg+furnace_tender_pass_kg<=furnace_tender_cargo_kg+1e-9 && t.battery_j>=furnace_tender_pass_j+home) {
+            t.battery_j-=furnace_tender_pass_j;
+            t.state="chiselling"; t.job_ticks_left=furnace_tender_pass_ticks;
+            t.status="Chiselling rock.";
+            return;
+        }
+        t.state="to_dock"; t.status="Coming home.";
+    }
+    void finish_tender_service() {
+        auto& t=*tender_;
+        t.state="docked"; t.status="Parked at the furnace.";
+        if (furnace_done()) {
+            auto& l=furnace_loads_.back();
+            l.taken_tick=runtime_.tick(); l.by_tender=true;
+        }
+        if (furnace_load() || t.cargo_kg+1e-9<sun_furnace_min_load_kg) return;
+        const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
+        if (f && *f<propellant_min_fraction) return;
+        furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
+        t.cargo_kg=0.0;
+    }
+    std::optional<FurnaceTender> tender_{};
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
     [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
@@ -5231,6 +5491,7 @@ private:
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
         if (furnace_built_) data.opening_structures.push_back({kSunFurnaceId, "furnace", *furnace_built_, 0.0, {}});
         data.furnace_loads = furnace_loads_;
+        data.furnace_tender = tender_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
@@ -5357,6 +5618,7 @@ private:
             readings_ = data.rock_readings;
             furnace_built_ = new_furnace;
             furnace_loads_ = data.furnace_loads;
+            tender_ = data.furnace_tender;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
             strips_ = data.flight_core_strips;

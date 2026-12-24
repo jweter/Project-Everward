@@ -196,6 +196,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 			steps.append(floor_step(s))
 		if s.has("sun_furnace"):
 			steps.append(furnace_step(s))
+			if s["sun_furnace"].get("built", false):
+				steps.append(tender_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
@@ -375,6 +377,14 @@ static func furnace_step(s: Dictionary) -> Dictionary:
 	var load: Dictionary = f.get("load", {})
 	var now := "It is empty: load it." if load.is_empty() else "A load is ready to collect." if load.get("done", false) else "Its load is %.0f%% baked." % (100.0*float(load.get("baked", 0.0)))
 	return step(title, "Recovery", DONE, "%.2f kg of gas made so far. %s" % [float(f.get("gas_made_kg", 0.0)), now])
+
+## Furnace tender Mk I (docs/FURNACE_TENDER_MK1.md): somebody to do the fetching.
+static func tender_step(s: Dictionary) -> Dictionary:
+	var title := "Build a furnace tender"
+	var bot: Dictionary = s.get("furnace_tender", {})
+	if not bot.get("built", false):
+		return step(title, "Recovery", TODO, "Optional. While the furnace bakes, bring %.0f kg of drilled rock and press F. The crawler fetches rock from one crag, reloads the furnace and stores up to %.0f kg of gas while you are away." % [float(bot.get("build_kg", 3.0)), float(bot.get("jar_max_kg", 4.0))])
+	return step(title, "Recovery", DONE, "%.2f kg of gas waits in its jar. %s" % [float(bot.get("jar_kg", 0.0)), String(bot.get("status", ""))])
 
 ## Seeing farther (BASIN_SURVEY, SCAN_MIRROR_MK1, ROCK_LIGHT_MK1): what the eye
 ## is for once it has a lens, and the two parts that sharpen it.

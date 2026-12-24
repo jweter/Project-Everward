@@ -198,6 +198,10 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"the sun furnace is offered right after outcrop E and never leads","ok":kiln_titles.find("Build a sun furnace on the basin floor") == floor_at + 1 and Plan.furnace_step(dest)["state"] == Plan.TODO and String(Plan.furnace_step(dest)["note"]).contains("8 kg")})
 	dest["sun_furnace"] = {"built":true,"gas_made_kg":0.318,"load":{"baked":0.4,"done":false}}
 	results.append({"name":"a built furnace is done and says how far its load has baked","ok":Plan.furnace_step(dest)["state"] == Plan.DONE and String(Plan.furnace_step(dest)["note"]).contains("0.32 kg") and String(Plan.furnace_step(dest)["note"]).contains("40% baked")})
+	dest["furnace_tender"] = {"built":false,"build_kg":3.0,"jar_max_kg":4.0}
+	var after: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"]
+	var bot_at: int = after.map(func(x): return x["title"]).find("Build a furnace tender")
+	results.append({"name":"a built furnace offers its tender next, and a built one says what is in the jar","ok":bot_at == floor_at + 2 and after[bot_at]["state"] == Plan.TODO and Plan.tender_step({"furnace_tender":{"built":true,"jar_kg":1.25,"status":""}})["note"].contains("1.25 kg")})
 	var seeing := Plan.eye_steps({"eye":{"range_m":17.0,"crags":2,"total":8,"mirror":1,"read":0}})
 	results.append({"name":"the eye's steps show what is found, fitted and still open","ok":states({"steps":seeing}) == [Plan.DONE, Plan.DONE, Plan.TODO, Plan.TODO] and String(seeing[0]["note"]).contains("2 of 8")})
 	dest["rift"] = {"crossed":false}

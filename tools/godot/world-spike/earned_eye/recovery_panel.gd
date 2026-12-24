@@ -144,7 +144,7 @@ var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
-const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service"}
+const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender"}
 const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
 var fab_recipe := ""
 var fab_build_button: Button
@@ -271,9 +271,20 @@ func mount(eye: Node) -> void:
 	furnace_button.pressed.connect(work_furnace)
 	furnace_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(furnace_button)
+	tender_button=Button.new()
+	tender_button.pressed.connect(order_tender)
+	tender_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(tender_button)
+	tender_rock_button=Button.new()
+	tender_rock_button.pressed.connect(next_tender_rock)
+	tender_rock_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(tender_rock_button)
 	furnace_status=Label.new()
 	furnace_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Sun furnace",furnace_status)
+	tender_status=Label.new()
+	tender_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note("Sun furnace",tender_status)
 	commands=section("Storage cache")
 	cache_build_button=Button.new()
 	cache_build_button.text="Build storage cache"
@@ -1353,6 +1364,14 @@ func furnace_order(info: Dictionary) -> Dictionary:
 	if info["built"]:
 		var next:=String(info["next_rock"])
 		order["text"]="Load the furnace" if load.is_empty() else "Collect the gas and reload" if not next.is_empty() else "Collect the gas"
+	var bot:=tender_info() if info["built"] else {}
+	var jar:=float(bot.get("jar_kg",0.0))
+	var baking: bool=not load.is_empty() and not load["done"]
+	if jar>0.0:
+		order["text"]="Collect %.1f kg of gas" % jar if jar>=0.95 else "Collect %.0f g of gas" % (1000.0*jar)
+	elif baking and not bot.is_empty() and not bot["built"] and float(info["rock_on_board_kg"])+1e-9>=float(bot["build_kg"]):
+		order["job"]="furnace_tender"
+		order["text"]="Build a furnace tender"
 	if not optical_online():
 		order["blocker"]="Restore the optical feed first."
 	elif state not in ["idle","complete","blocked"] or not host.sim.get_outcrop_job().is_empty():
@@ -1365,14 +1384,18 @@ func furnace_order(info: Dictionary) -> Dictionary:
 		order["blocker"]=String(info["site_blocker"])+"."
 	elif not info["built"] and float(info["rock_on_board_kg"])+1e-9<float(info["build_kg"]):
 		order["blocker"]="Needs %.0f kg of drilled rock on board (%.1f kg now)." % [float(info["build_kg"]),float(info["rock_on_board_kg"])]
-	elif info["built"] and not load.is_empty() and not load["done"]:
+	elif bot.get("state","")=="serving":
+		order["blocker"]="The tender is at the hearth. It takes a moment."
+	elif info["built"] and baking and jar<=0.0 and order["job"]!="furnace_tender":
 		order["blocker"]="Still baking: %.0f%% done." % floorf(100.0*float(load["baked"]))
-	elif info["built"] and load.is_empty() and String(info["next_rock"]).is_empty():
+	elif info["built"] and load.is_empty() and jar<=0.0 and String(info["next_rock"]).is_empty():
 		order["blocker"]="Bring at least 0.5 kg of drilled rock that is not known to be dry."
 	elif not furnace_in_reach(info):
 		order["blocker"]="The furnace is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % host.direction_text(furnace_offset(info)).to_lower() if info["built"] else "The arm cannot reach the spot off the port bow. Turn or move a little."
-	elif host.sim.get_stored_energy_j()<float(info["service_energy_j"] if info["built"] else info["build_energy_j"])+1.0:
-		order["blocker"]="Needs %.0f J stored; recharge first." % float(info["service_energy_j"] if info["built"] else info["build_energy_j"])
+	else:
+		var cost:=float(bot["build_energy_j"] if order["job"]=="furnace_tender" else info["service_energy_j"] if info["built"] else info["build_energy_j"])
+		if host.sim.get_stored_energy_j()<cost+1.0:
+			order["blocker"]="Needs %.0f J stored; recharge first." % cost
 	return order
 
 func work_furnace() -> bool:
@@ -1394,16 +1417,91 @@ func work_furnace() -> bool:
 	return true
 
 func begin_furnace_job() -> bool:
-	var building:=cut_job=="furnace_build"
 	var info:=furnace_info()
-	var refusal: String=info["build_blocker" if building else "service_blocker"]
-	if not refusal.is_empty() or not (host.sim.start_furnace_build(0) if building else host.sim.start_furnace_service(0)):
+	var refusal: String
+	var started:=false
+	match cut_job:
+		"furnace_build":
+			refusal=info["build_blocker"]
+			started=refusal.is_empty() and host.sim.start_furnace_build(0)
+			message="Building the furnace: %.0f simulated seconds. Stay put." % float(info["build_seconds"])
+		"furnace_tender":
+			refusal=tender_info().get("build_blocker","")
+			started=refusal.is_empty() and host.sim.start_tender_build(0)
+			message="Building the tender: %.0f simulated seconds. Stay put." % float(tender_info()["build_seconds"])
+		_:
+			refusal=info["service_blocker"]
+			started=refusal.is_empty() and host.sim.start_furnace_service(0)
+			message="Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
+	if not started:
 		block("Native furnace job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
-	message="Building the furnace: %.0f simulated seconds. Stay put." % float(info["build_seconds"]) if building else "Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
 	return true
+
+# ---- furnace tender (docs/FURNACE_TENDER_MK1.md)
+var tender_button: Button
+var tender_rock_button: Button
+var tender_status: Label
+var tender_choice:=""
+
+func tender_info() -> Dictionary:
+	return host.sim.get_tender(0) if ready_native() and host.sim.has_method("get_tender") else {}
+
+## The crag it would work: the player's pick, else its last one, else what is baking now, else the nearest.
+func tender_target(info: Dictionary, rocks: Array) -> String:
+	for id in [tender_choice,String(info.get("rock","")),String(furnace_info().get("load",{}).get("outcrop",""))]:
+		if id in rocks:
+			return id
+	return rocks[0] if not rocks.is_empty() else ""
+
+func next_tender_rock() -> void:
+	var rocks: Array=host.sim.get_tender_rocks()
+	if rocks.size()>1:
+		tender_choice=rocks[(rocks.find(tender_target(tender_info(),rocks))+1)%rocks.size()]
+	refresh()
+
+func order_tender() -> void:
+	var info:=tender_info()
+	if not bool(info.get("built",false)):
+		return
+	if info["working"]:
+		host.sim.recall_tender()
+		message="Tender called home. It brings back whatever it is carrying."
+	else:
+		var rock:=tender_target(info,host.sim.get_tender_rocks())
+		if not rock.is_empty() and host.sim.send_tender(rock):
+			message="The tender works %s now. It feeds the furnace while you explore." % CrashSite.rock_name(rock)
+	refresh()
+
+const TENDER_DOES := {"docked":"at the furnace","to_rock":"driving out","chiselling":"chiselling rock","to_dock":"driving home","serving":"working the hearth"}
+
+func refresh_tender() -> void:
+	var info:=tender_info() if furnace_button.visible else {}
+	var built:=bool(info.get("built",false))
+	tender_button.visible=built
+	tender_rock_button.visible=false
+	if info.is_empty():
+		tender_status.text=""
+		return
+	if not built:
+		tender_status.text="FURNACE TENDER: a small crawler that does the fetching. It chisels rock from one crag, loads the hearth and stores up to %.0f kg of gas for you to collect, all from its own solar panel. Once the furnace is baking, bring %.0f kg of drilled rock and press F: %.0f J and %.0f simulated s." % [float(info["jar_max_kg"]),float(info["build_kg"]),float(info["build_energy_j"]),float(info["build_seconds"])]
+		return
+	var working:=bool(info["working"])
+	var rocks: Array=host.sim.get_tender_rocks() if not working else []
+	var rock:=tender_target(info,rocks) if not working else String(info["rock"])
+	tender_button.text="Call the tender home" if working else "Send the tender to %s" % CrashSite.rock_name(rock) if not rock.is_empty() else "No crag for the tender"
+	tender_button.disabled=not working and rock.is_empty()
+	tender_button.tooltip_text="" if not tender_button.disabled else "It needs a surveyed crag within %.0f m of the furnace, on this side of the rift, over open ground." % float(info["range_m"])
+	tender_rock_button.visible=rocks.size()>1
+	tender_rock_button.text="Choose another crag (%d in range)" % rocks.size()
+	var text:="FURNACE TENDER: %s. %s" % [TENDER_DOES.get(info["state"],info["state"]),info["status"]]
+	text+="\nBattery %.1f of %.0f kJ, carrying %.1f of %.0f kg." % [float(info["battery_j"])/1000.0,float(info["battery_max_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_max_kg"])]
+	text+=" Gas in the jar: %.2f of %.0f kg." % [float(info["jar_kg"]),float(info["jar_max_kg"])]
+	if working:
+		text+=" It works %s, %.0f m away." % [CrashSite.rock_name(rock),float(info["route_m"])]
+	tender_status.text=text
 
 static func minutes(seconds: float) -> String:
 	return "under a minute" if seconds<60.0 else "%.0f min" % ceilf(seconds/60.0)
@@ -1411,6 +1509,9 @@ static func minutes(seconds: float) -> String:
 ## Short form for its mark in the feed.
 func furnace_tag(info: Dictionary) -> String:
 	var load: Dictionary=info.get("load",{})
+	var jar:=float(tender_info().get("jar_kg",0.0))
+	if jar>0.0:
+		return "%.1f kg of gas ready" % jar if jar>=0.95 else "%.0f g of gas ready" % (1000.0*jar)
 	return "empty" if load.is_empty() else "gas ready" if load["done"] else "baking %.0f%%" % floorf(100.0*float(load["baked"]))
 
 func refresh_furnace() -> void:
@@ -1420,6 +1521,7 @@ func refresh_furnace() -> void:
 	furnace_button.visible=not info.is_empty() and optical_online() and (info["built"] or off_spine() or float(info["rock_on_board_kg"])>0.0)
 	if not furnace_button.visible:
 		furnace_status.text=""
+		refresh_tender()
 		return
 	var order:=furnace_order(info)
 	var refusal:=String(order["blocker"])
@@ -1444,6 +1546,7 @@ func refresh_furnace() -> void:
 		furnace_status.text=text
 	if not refusal.is_empty():
 		furnace_status.text+="\n"+refusal
+	refresh_tender()
 
 func advance_survey() -> void:
 	if not light_rock.is_empty() and light_progress()<0.0:
@@ -1593,6 +1696,10 @@ func advance_cut(arm: Dictionary) -> bool:
 		if cut_job in FAB_JOBS or cut_job in FURNACE_JOBS:
 			state="idle"
 			message=result
+			if cut_job=="furnace_tender" and bool(tender_info().get("built",false)):
+				order_tender()
+				if bool(tender_info()["working"]):
+					message="Furnace tender built. "+message
 			refresh()
 			return true
 		if cut_job in STATION_JOBS:

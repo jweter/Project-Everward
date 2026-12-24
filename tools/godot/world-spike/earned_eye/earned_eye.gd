@@ -46,6 +46,7 @@ const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
 const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
+const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
@@ -59,6 +60,7 @@ var initial_hull_basis: Basis
 var drive_notice := ""
 var world_sun: DirectionalLight3D
 var sun_furnace: Node3D
+var furnace_tender: Node3D
 var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
@@ -527,6 +529,8 @@ func _build_world() -> bool:
 		crash_site.build(terminal.recovery.SOURCES)
 		sun_furnace=SunFurnace.new()
 		add_child(sun_furnace)
+		furnace_tender=FurnaceTender.new()
+		add_child(furnace_tender)
 		crash_ground=CrashGround.new()
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
@@ -811,6 +815,10 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			if not bodies.has(part):
 				return false
 			expected_bodies[part]=true
+	if probe.has_method("get_tender") and bool(probe.get_tender(0).get("built",false)):
+		if not bodies.has("basin-tender"):
+			return false
+		expected_bodies["basin-tender"]=true
 	var fab: Dictionary=probe.get_fabricator(CrashSite.FAB["id"]) if probe.has_method("get_fabricator") else {}
 	if not bool(fab.get("exists",false)):
 		if bodies.has(CrashSite.FAB["id"]):
@@ -1160,7 +1168,11 @@ func _refresh() -> void:
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
 		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
-			sun_furnace.sync(sim.get_furnace(0),sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
+			var kiln_now: Dictionary=sim.get_furnace(0)
+			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
+			if sim.has_method("get_tender"):
+				var bot_now: Dictionary=sim.get_tender(0)
+				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),sim.get_tick())
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
 	var moving := probe_moving()

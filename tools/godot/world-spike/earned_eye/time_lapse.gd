@@ -13,6 +13,7 @@ var rate := 1.0
 var loads: PackedFloat64Array
 var below_target := false
 var baking := false
+var tending := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -22,6 +23,13 @@ func furnace_baking() -> bool:
 		return false
 	var load_now: Dictionary = host.sim.get_furnace(0).get("load", {})
 	return not load_now.is_empty() and not bool(load_now.get("done", false))
+
+## The tender reloads by itself, so there is nothing to stop for until it cannot go on.
+func tender_busy() -> bool:
+	if not host.sim.has_method("get_tender"):
+		return false
+	var bot: Dictionary = host.sim.get_tender(0)
+	return bool(bot.get("working", false)) and not bool(bot.get("jar_full", false))
 
 func target_j() -> float:
 	return host.terminal.recovery.recharge_target_fraction*host.sim.get_energy_capacity_j()
@@ -55,7 +63,8 @@ func start() -> bool:
 	active = true
 	rate = 1.0
 	below_target = host.sim.get_stored_energy_j() < target_j()
-	baking = furnace_baking()
+	tending = tender_busy()
+	baking = furnace_baking() and not tending
 	host.last_command = ""
 	return true
 
@@ -78,6 +87,8 @@ func step(delta: float) -> bool:
 	var energy: float = host.sim.get_stored_energy_j()
 	if baking and not furnace_baking():
 		stop("The furnace is done: the gas is ready to collect.")
+	elif tending and not tender_busy():
+		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
 	elif energy <= RESERVE_J:
 		stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 	elif below_target and energy >= target_j():
@@ -85,4 +96,4 @@ func step(delta: float) -> bool:
 	return true
 
 func text() -> String:
-	return "%.0f times faster%s" % [rate, ", furnace baking" if baking else ""]
+	return "%.0f times faster%s" % [rate, ", tender at work" if tending else ", furnace baking" if baking else ""]

@@ -130,6 +130,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_furnace", "arm"), &EverwardSim::get_furnace);
     ClassDB::bind_method(D_METHOD("start_furnace_build", "arm"), &EverwardSim::start_furnace_build);
     ClassDB::bind_method(D_METHOD("start_furnace_service", "arm"), &EverwardSim::start_furnace_service);
+    ClassDB::bind_method(D_METHOD("get_tender", "arm"), &EverwardSim::get_tender);
+    ClassDB::bind_method(D_METHOD("get_tender_rocks"), &EverwardSim::get_tender_rocks);
+    ClassDB::bind_method(D_METHOD("start_tender_build", "arm"), &EverwardSim::start_tender_build);
+    ClassDB::bind_method(D_METHOD("send_tender", "outcrop"), &EverwardSim::send_tender);
+    ClassDB::bind_method(D_METHOD("recall_tender"), &EverwardSim::recall_tender);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -520,6 +525,48 @@ Dictionary EverwardSim::get_furnace(int arm) const {
 }
 bool EverwardSim::start_furnace_build(int arm) { return core_.start_furnace_build(arm); }
 bool EverwardSim::start_furnace_service(int arm) { return core_.start_furnace_service(arm); }
+// The bot that keeps the furnace fed: what it costs, where it is and what it is doing.
+Dictionary EverwardSim::get_tender(int arm) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.awakening_energy_active() || !core_.furnace_built()) return d;
+    const auto& t=core_.tender();
+    d["id"]=String(kFurnaceTenderId);
+    d["built"]=t.has_value();
+    d["build_kg"]=furnace_tender_build_kg;
+    d["build_energy_j"]=everward::binding::SimCore::kTenderBuildJ;
+    d["build_seconds"]=double(everward::binding::SimCore::kTenderBuildTicks)/SimulationClock::TicksPerSecond;
+    d["cargo_max_kg"]=furnace_tender_cargo_kg;
+    d["battery_max_j"]=furnace_tender_battery_j;
+    d["range_m"]=furnace_tender_range_m;
+    d["jar_kg"]=core_.tender_jar_kg();
+    d["jar_max_kg"]=furnace_tender_jar_kg;
+    if (!t) {
+        d["build_blocker"]=String::utf8(core_.tender_build_blocker(arm).c_str());
+        return d;
+    }
+    const auto at=core_.body_center(kFurnaceTenderId).value_or(t->dock_m);
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["rock"]=String::utf8(t->outcrop_id.c_str());
+    d["state"]=String::utf8(t->state.c_str());
+    d["working"]=t->working;
+    d["battery_j"]=t->battery_j;
+    d["cargo_kg"]=t->cargo_kg;
+    d["job_seconds_left"]=double(t->job_ticks_left)/SimulationClock::TicksPerSecond;
+    d["status"]=String::utf8(t->status.c_str());
+    d["route_m"]=furnace_tender_route_m(*t);
+    const auto* l=core_.furnace_load();
+    d["jar_full"]=l && core_.furnace_done() && core_.tender_jar_kg()+sun_furnace_gas_kg(*l)>furnace_tender_jar_kg+1e-9;
+    return d;
+}
+Array EverwardSim::get_tender_rocks() const {
+    Array out;
+    if (core_.awakening_energy_active() && core_.tender()) for (const auto& id:core_.tender_rocks()) out.push_back(String::utf8(id.c_str()));
+    return out;
+}
+bool EverwardSim::start_tender_build(int arm) { return core_.start_tender_build(arm); }
+bool EverwardSim::send_tender(const String& outcrop) { return core_.send_tender(std::string(outcrop.utf8().get_data())); }
+bool EverwardSim::recall_tender() { return core_.recall_tender(); }
 bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;

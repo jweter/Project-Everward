@@ -1,0 +1,143 @@
+extends SceneTree
+## Furnace tender Mk I through the real scene and the real Recovery panel: F
+## builds it beside a baking furnace, it goes to work by itself, keeps going
+## while the wreck is away, and F brings its gas on board. Only the rock on
+## board, the charge and the wreck's place are fixtures.
+const Scene = preload("res://earned_eye/awakening.tscn")
+const CrashSite = preload("res://earned_eye/crash_site.gd")
+var checks := 0
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("FURNACE_TENDER_FAIL ", label)
+
+func run_until(eye: Node, done: Callable, seconds: float) -> bool:
+	var elapsed := 0.0
+	while elapsed < seconds:
+		if done.call():
+			return true
+		eye.step(0.05)
+		elapsed += 0.05
+	return done.call()
+
+func press(eye: Node, code: int) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = true
+	eye._unhandled_key_input(key)
+
+func placed(eye: Node, x: float, y: float, yaw: float, rock_kg: float) -> bool:
+	# The native parser keeps every digit; Godot's own would not.
+	return eye.sim.load_json(edit(eye.sim.save_json(), x, y, yaw, rock_kg))
+
+func edit(text: String, x: float, y: float, yaw: float, rock_kg: float) -> String:
+	var save: Dictionary = JSON.parse_string(text)
+	var probe: Dictionary = save["probes"][0]
+	var body: Dictionary = probe["probe"]
+	body["position_m"] = {"x":x, "y":y, "z":-2.75}
+	body["attitude_degrees"] = {"yaw":yaw, "pitch":0.0, "roll":0.0}
+	body["stored_energy_j"] = 110000.0
+	for d in probe["world_deposits"]:
+		if d["body_id"] == CrashSite.FLOOR["id"]:
+			d["remaining_kg"] -= rock_kg
+			d["extracted_kg"] += rock_kg
+	var key := "bulk:"+String(CrashSite.FLOOR["id"])
+	if rock_kg > 0.0:
+		body["material_inventory_kg"][key] = float(body["material_inventory_kg"].get(key, 0.0)) + rock_kg
+		body["storage_used_kg"] += rock_kg
+	return JSON.stringify(save, "", true, true)
+
+func wake(eye: Node) -> void:
+	eye.set_survival_circuit(2, true)
+	eye.step(0.05)
+	eye.route_optical_power(true)
+	eye.terminal.menu.hide()
+	eye._refresh()
+
+func run() -> void:
+	var eye = Scene.instantiate()
+	eye.running = false
+	root.add_child(eye)
+	var panel = eye.terminal.recovery
+	check(eye.route_optical_power(true), "optics on")
+	eye.terminal.menu.hide()
+	check(eye.sim.get_tender(0).is_empty() and not eye.furnace_tender.visible, "no furnace, no tender")
+	check(placed(eye, 14.0, 22.0, 30.0, 20.0), "stand on the basin floor with 20 kg")
+	eye._refresh()
+	press(eye, KEY_F)
+	check(run_until(eye, func(): return bool(eye.sim.get_furnace(0)["built"]) and panel.state == "idle", 300.0), "furnace built: "+panel.message)
+	press(eye, KEY_F)
+	check(run_until(eye, func(): return eye.sim.get_furnace(0).has("load") and panel.state == "idle", 120.0), "furnace loaded: "+panel.message)
+	eye._refresh()
+	panel.refresh()
+	check(panel.tender_status.text.contains("bring 3 kg") and not panel.tender_button.visible, "the panel explains the tender: "+panel.tender_status.text)
+	check(panel.basin_prompt() == "F: build a furnace tender", "with 3 kg left the view offers it: "+panel.basin_prompt())
+	press(eye, KEY_F)
+	check(run_until(eye, func(): return String(eye.sim.get_outcrop_job().get("kind","")) == "furnace_tender", 120.0), "the arm starts on it: "+panel.message)
+	for i in range(800):
+		eye.step(0.05)
+	eye._refresh()
+	check(eye.furnace_tender.visible and eye.furnace_tender.jar.visible and not eye.furnace_tender.parts[-1].visible, "it goes together piece by piece")
+	check(run_until(eye, func(): return bool(eye.sim.get_tender(0)["built"]) and panel.state == "idle", 120.0), "built: "+panel.message)
+	var bot: Dictionary = eye.sim.get_tender(0)
+	check(bot["working"] and bot["rock"] == CrashSite.FLOOR["id"], "it goes to work on the rock in the hearth: "+panel.message)
+	eye._refresh()
+	panel.refresh()
+	check(eye.furnace_tender.parts.all(func(p): return p.visible), "drawn complete")
+	check(panel.tender_button.text == "Call the tender home" and panel.tender_status.text.contains("Gas in the jar: 0.00 of 4 kg"), "the panel follows it: "+panel.tender_status.text)
+	check(eye.checkpoint_world_matches(eye.sim), "a checkpoint with a tender validates")
+	var kept: String = eye.capture_opening_checkpoint()
+	check(not kept.is_empty() and eye.restore_opening_checkpoint(kept) and eye.sim.get_tender(0)["working"], "it survives saving and loading")
+	panel.order_tender()
+	check(not eye.sim.get_tender(0)["working"], "the button calls it home")
+	panel.refresh()
+	check(panel.tender_button.text == "Send the tender to outcrop E", "and offers to send it out: "+panel.tender_button.text)
+	panel.order_tender()
+	check(eye.sim.get_tender(0)["working"], "sent out again")
+	# The wreck leaves. Nobody helps it from here on.
+	check(placed(eye, -10.0, 30.0, 0.0, 0.0), "drive away")
+	eye.hibernate()
+	var seen := {}
+	var rolled_before: float = eye.furnace_tender.rolled[0]
+	for i in range(3600):
+		eye.sim.advance_ticks(2000000)
+		seen[eye.sim.get_tender(0)["state"]] = true
+		if float(eye.sim.get_tender(0)["jar_kg"]) > 1.2 and eye.sim.get_tender(0)["state"] == "to_rock":
+			break
+	bot = eye.sim.get_tender(0)
+	check(seen.size() == 5, "it drives, chisels, comes home and serves: "+str(seen.keys()))
+	check(float(bot["jar_kg"]) > 1.2 and int(eye.sim.get_furnace(0)["loads_done"]) >= 2, "loads go through with nobody there: %.2f kg" % float(bot["jar_kg"]))
+	for i in range(300):
+		if float(eye.survival_energy()["irradiance_w_m2"]) > 700.0:
+			break
+		eye.sim.advance_ticks(2000000)
+	wake(eye)
+	for i in range(1200):
+		if eye.sim.get_tender(0)["state"] == "to_rock":
+			break
+		eye.step(0.5)
+	eye.furnace_tender.placed = false
+	for i in range(40):
+		eye.step(0.05)
+		eye._refresh()
+	var native: PackedFloat64Array = eye.sim.get_tender(0)["position"]
+	check(eye.furnace_tender.bot.position.distance_to(Vector3(native[1], -3.75, -native[0])) < 0.001, "it is drawn where native has it")
+	check(eye.furnace_tender.rolled[0] != rolled_before, "its tracks turn as it drives")
+	check(placed(eye, 14.0, 22.0, 30.0, 0.0), "back beside the furnace")
+	eye._refresh()
+	eye.markers.refresh()
+	check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).contains("ready")), "the furnace's mark says gas is ready")
+	var jar: float = eye.sim.get_tender(0)["jar_kg"]
+	check(panel.basin_prompt().begins_with("F: collect"), "the view says what to do: "+panel.basin_prompt())
+	press(eye, KEY_F)
+	check(run_until(eye, func(): return float(eye.sim.get_tender(0)["jar_kg"]) == 0.0 and panel.state == "idle", 180.0), "collected: "+panel.message)
+	check(panel.message.contains("from the tender's jar") and jar > 1.2, "the gas is on board: "+panel.message)
+	check(eye.sim.get_tender(0)["working"], "and it carries on")
+	print("FURNACE_TENDER_GODOT checks=%d failures=%d" % [checks, failures])
+	quit(1 if failures > 0 else 0)

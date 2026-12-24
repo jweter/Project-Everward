@@ -2295,6 +2295,80 @@ int main() {
                     assert(n.load_json(serialize_save_game(f)) && !n.furnace_site_blocker().empty());
                 }
                 std::printf("SUN_FURNACE_NATIVE_PASS\n");
+                {
+                    // Furnace tender: built from rock on board, then it keeps the furnace going alone.
+                    assert(!s.tender() && s.tender_rock_blocker(E)=="Build the tender first");
+                    assert(s.tender_build_blocker(0).starts_with("3 kg of drilled rock required"));
+                    auto b=deserialize_save_game(s.save_json());
+                    {auto& p=b.probes[0]; const double add=3.5-s.probe_bulk_kg();
+                     for (auto& d:p.world_deposits) if (d.body_id==E) {d.remaining_kg-=add; d.extracted_kg+=add;}
+                     p.probe.material_inventory_kg["bulk:"+E]+=add; p.probe.storage_used_kg+=add; p.probe.stored_energy_j=60000;}
+                    assert(s.load_json(serialize_save_game(b)));
+                    const double rock=s.probe_bulk_kg();
+                    {const auto why=s.tender_build_blocker(0); if (!why.empty()) {std::fprintf(stderr,"TENDER %s\n",why.c_str()); std::abort();}}
+                    assert(s.start_tender_build(0) && s.outcrop_job_kind()=="furnace_tender" && s.advance_ticks(SimCore::kTenderBuildTicks+SimCore::kFixedStepTicks));
+                    if (!s.tender()) {std::fprintf(stderr,"TENDER %s\n",s.last_outcrop_result().c_str()); std::abort();}
+                    assert(std::abs(s.probe_bulk_kg()-(rock-3.0))<1e-9 && !s.tender()->working);
+                    assert(s.tender_build_blocker(0)=="The tender is already built" && !s.send_tender("crash-crag-z"));
+                    {const auto r=s.tender_route(E); std::printf("TENDER_ROUTE %.2f m %s\n",r.length_m,r.blocker.c_str());}
+                    assert(!s.tender_rocks().empty() && s.tender_rocks()[0]==E && s.send_tender(E));
+                    // The wreck goes away and lies dark. The tender works from sunlight alone.
+                    b=deserialize_save_game(s.save_json());
+                    b.probes[0].probe.position_m={-14.0,30.0,-2.75};
+                    assert(s.load_json(serialize_save_game(b)));
+                    std::set<std::string> seen;
+                    std::string mid;
+                    const std::size_t before=s.furnace_loads().size();
+                    double held=0.0;
+                    for (int i=0;i<12*1200;++i) {
+                        assert(s.advance_ticks(1000000));
+                        const auto& t=*s.tender();
+                        if (seen.insert(t.state).second) {
+                            // Saved in every state it passes through, it comes back identical.
+                            const auto j=s.save_json();
+                            if (!copy.load_json(j) || copy.save_json()!=j) {std::fprintf(stderr,"TENDER save %s\n",t.state.c_str()); std::abort();}
+                            if (t.state=="to_dock") mid=j;
+                        }
+                        double cut=0.0;
+                        for (const auto& l:s.furnace_loads()) cut+=l.rock_kg;
+                        held=std::max(held,t.cargo_kg);
+                        if (i%1200==0) std::printf("TENDER_DAY %d loads=%zu jar=%.2f battery=%.0f %s\n",i/600,s.furnace_loads().size(),s.tender_jar_kg(),t.battery_j,t.status.c_str());
+                    }
+                    assert(seen.size()==5 && std::abs(held-3.0)<1e-9 && s.furnace_loads().size()>before+3 && s.tender_jar_kg()>0.6);
+                    double jar=0.0; for (const auto& l:s.furnace_loads()) if (l.by_tender) jar+=l.rock_kg*outgas_measured_fraction_v1(l.outcrop_id);
+                    assert(std::abs(jar-s.tender_jar_kg())<1e-9 && s.tender_jar_kg()<=furnace_tender_jar_kg);
+                    // Its gas is not on board until the wreck comes back for it.
+                    const double before_tank=s.inventory_kg("propellant:gas");
+                    assert(s.recall_tender()); assert(!s.recall_tender());
+                    b=deserialize_save_game(s.save_json());
+                    b.probes[0].probe.position_m={14.0,22.0,-2.75}; b.probes[0].probe.stored_energy_j=60000; b.probes[0].probe.is_energy_depleted=false;
+                    if (!s.load_json(serialize_save_game(b))) {std::fprintf(stderr,"TENDER return refused\n"); std::abort();}
+                    s.allocate_power(0,50.0); s.allocate_power(2,25.0); s.advance_ticks(100000);
+                    for (int i=0;i<600 && s.tender()->state!="docked";++i) s.advance_ticks(1000000);
+                    assert(s.tender()->state=="docked");
+                    {const auto why=s.furnace_service_blocker(0); if (!why.empty()) {std::fprintf(stderr,"JAR %s\n",why.c_str()); std::abort();}}
+                    assert(s.start_furnace_service(0) && s.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
+                    assert(s.tender_jar_kg()==0.0 && s.inventory_kg("propellant:gas")>=before_tank+jar-1e-9);
+                    std::printf("TENDER_COLLECT %s\n",s.last_outcrop_result().c_str());
+                    const auto after=s.save_json(); assert(copy.load_json(after) && copy.save_json()==after);
+                    // Forged: rock it never cut, off its route, no body, gas nobody took, a tank filled from the jar, another crag.
+                    for (int k=0;k<7;++k) {
+                        auto f=deserialize_save_game(mid);
+                        auto& p=f.probes[0]; auto& t=*p.furnace_tender;
+                        auto self=std::find_if(p.static_bodies.begin(),p.static_bodies.end(),[](const auto& x){return x.body_id==kFurnaceTenderId;});
+                        if (k==0) for (auto& d:p.world_deposits) {if (d.body_id==E) {d.remaining_kg+=d.extracted_kg-2.0; d.extracted_kg=2.0;}}
+                        if (k==1) self->center_m.x+=0.5;
+                        if (k==2) p.static_bodies.erase(self);
+                        if (k==3) p.furnace_tender.reset();
+                        if (k==4) {p.probe.material_inventory_kg["propellant:gas"]+=0.2; p.probe.storage_used_kg+=0.2;}
+                        if (k==5) t.outcrop_id="crash-outcrop-a";
+                        if (k==6) t.battery_j=20000;
+                        bool loaded=false;
+                        try {loaded=copy.load_json(serialize_save_game(f));} catch (const std::exception&) {}
+                        if (loaded) {std::fprintf(stderr,"TENDER forged %d loaded\n",k); std::abort();}
+                    }
+                    std::printf("TENDER_NATIVE_PASS\n");
+                }
             }
             // The floor stops the arm: straight down is refused by the same guard the planner uses.
             assert(off.load_json(parked(7.0,12.8,-2.75,0.0)) && off.toggle_arm(0) && off.advance_ticks(4000000));
