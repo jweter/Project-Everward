@@ -16,6 +16,7 @@ const HardwareView = preload("res://earned_eye/hardware_view.gd")
 const ProbePlan = preload("res://earned_eye/probe_plan.gd")
 var hardware_view: VBoxContainer
 var probe_plan: Control
+var plan_due := 0
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 var recovery: VBoxContainer
 const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
@@ -563,6 +564,8 @@ func mount(eye: Node) -> void:
 	content.add_child(hardware_view)
 	hardware_view.mount(host)
 	hardware_view.hide()
+	if probe_plan != null:
+		hardware_view.news_forgotten.connect(probe_plan.forget)
 	if host.integrated_awakening:
 		recovery = RecoveryPanel.new()
 		content.add_child(recovery)
@@ -779,6 +782,7 @@ func show_module(module: String) -> void:
 	hardware_view.visible = module == "Hardware"
 	if probe_plan != null:
 		probe_plan.visible = module == "Hardware"
+		plan_due = 0
 	if module == "Hardware" and host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
 	for button in module_tabs.get_children():
@@ -1232,7 +1236,10 @@ func refresh_process_view() -> void:
 		var inspect_hardware := menu.visible and active_module=="Hardware"
 		var online: bool = inspect_hardware and host.ready_for_boot and host.sim != null and not host.sim.is_research_bench() and host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())
 		hardware_view.present(inspect_hardware,online)
-		if probe_plan != null and inspect_hardware:
+		# Looked at on every screen, so a part gained on another one is noticed, but
+		# only once a second: near the furnace the native answer plans arm paths.
+		if probe_plan != null and Time.get_ticks_msec() >= plan_due and (inspect_hardware or host.ready_for_boot and host.sim != null):
+			plan_due = Time.get_ticks_msec() + 1000
 			probe_plan.present(host)
 	if process_view == null:
 		return
