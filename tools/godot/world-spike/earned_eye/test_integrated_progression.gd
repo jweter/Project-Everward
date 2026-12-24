@@ -602,7 +602,7 @@ func verify_turning() -> bool:
 	for i in range(40):
 		eye.step(0.25)
 	press(KEY_D)
-	check(not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.status.text.contains("Stow both arms first"),"a refused key says why on the optical view: "+eye.status.text)
+	check(not eye.sim.get_awakening_energy()["ground_trial_active"] and eye.status.text.contains("Stowing both arms first"),"a drive key folds the arms first and says so: "+eye.status.text)
 	t.menu.show()
 	t.show_module("Power")
 	t.stow_button.pressed.emit()

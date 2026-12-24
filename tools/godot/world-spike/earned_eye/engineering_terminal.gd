@@ -788,8 +788,9 @@ func toggle_survival_circuit(circuit: int) -> void:
 		return
 	host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
 
+## from_jose: asked by José or by a drive or hop key, not by the Power button.
 func stow_for_trial(from_jose: bool=false) -> void:
-	if host.sim==null or host.survival_energy().get("drive_force_n",0.0)<=0.0:
+	if host.sim==null or (not from_jose and host.survival_energy().get("drive_force_n",0.0)<=0.0):
 		return
 	if not from_jose and recovery!=null:
 		recovery.jose_cancel("You took the wheel back.")

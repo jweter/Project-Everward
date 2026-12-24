@@ -85,4 +85,4 @@ func step(delta: float) -> bool:
 	return true
 
 func text() -> String:
-	return "Time-lapse, %.0f times faster%s. Press any key to stop." % [rate, ": the furnace is baking" if baking else ""]
+	return "%.0f times faster%s" % [rate, ", furnace baking" if baking else ""]

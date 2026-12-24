@@ -222,6 +222,8 @@ var held_drive: Dictionary = {}
 var released_drive: Array = []
 ## Set when the ground stopped a held drive: the same keys do not push again.
 var drive_spent := false
+## The arms are folding because a drive or hop key asked; held keys then drive.
+var folding_arms := false
 
 ## Hold W/S to drive and A/D to turn from the optical feed. True when the key belongs to the drive.
 func drive_key(keycode: Key) -> bool:
@@ -235,9 +237,34 @@ func drive_key(keycode: Key) -> bool:
 		held_drive[keycode]=true
 		released_drive.erase(keycode)
 		drive_spent=false
+		if fold_arms("drive"):
+			return true
 		var order:=held_order()
 		terminal.report_pulse(sim.set_ground_drive(order.x,order.y),order_text(order))
 	return true
+
+## The arms must be stowed to move. When that is all that is missing, the key
+## that asked folds them. True while they fold.
+func fold_arms(why: String) -> bool:
+	var blocker:=String(survival_energy().get("ground_trial_blocker","")) if why=="drive" else String(sim.get_hop_blocker(int(signf(terminal.recovery.rift_hop())),absf(terminal.recovery.rift_hop())))
+	if blocker!="Stow both arms":
+		return folding_arms and arms_moving()
+	if not arms_moving():
+		terminal.stow_for_trial(true)
+		if not arms_moving():
+			return false
+	folding_arms=true
+	drive_notice="Stowing both arms first. "+("Keep holding to drive." if why=="drive" else "Then press Space again.")
+	last_command=drive_notice
+	_refresh()
+	return true
+
+func arms_moving() -> bool:
+	for i in [0,1]:
+		var arm: Dictionary=sim.get_arm_state(i)
+		if arm.get("stowing",false) or arm.get("deploying",false):
+			return true
+	return false
 
 ## Throttle and steer from the held keys; opposite keys cancel out.
 func held_order() -> Vector2i:
@@ -262,6 +289,13 @@ func release_drive() -> void:
 
 ## Repeats the held order to the native drive, which stops by itself if this stops.
 func hold_drive() -> void:
+	if folding_arms:
+		if arms_moving():
+			return
+		folding_arms=false
+		if not held_drive.is_empty():
+			drive_spent=false
+			drive_notice=order_text(held_order())
 	if held_drive.is_empty():
 		return
 	if terminal.menu.visible or not eye_online:
@@ -1242,5 +1276,10 @@ func _refresh() -> void:
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
 		if interface_cues!=null:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+		# Nothing else works while time runs fast or the probe is in the air.
+		if time_lapse.active:
+			key_list=[["Any key","stop"]]
+		elif sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
+			key_list=[["Tab","onboard computer"]]
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")

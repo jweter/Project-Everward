@@ -1,6 +1,8 @@
 extends Node3D
 ## Provisional port mechanism visual driven solely by native world-space joints.
 ## Imported wreck arm is a static pose, replaced only in the integrated scene.
+const ArmDetail=preload("res://earned_eye/arm_detail.gd")
+const TEXTURE := 512
 var joints: Array[MeshInstance3D]=[]
 var links: Array[MeshInstance3D]=[]
 var tool: MeshInstance3D
@@ -9,6 +11,9 @@ var authored_shoulder: Node3D
 var frame_material: StandardMaterial3D
 var joint_material: StandardMaterial3D
 var grip_material: StandardMaterial3D
+var bronze_material: StandardMaterial3D
+var steel_material: StandardMaterial3D
+var cable_material: StandardMaterial3D
 var fingers: Array[MeshInstance3D]=[]
 var collars: Array[MeshInstance3D]=[]
 var gripped_id: String=""
@@ -35,7 +40,7 @@ func cylinder(label: String, radius: float, mat: Material) -> MeshInstance3D:
 	mesh.top_radius=radius
 	mesh.bottom_radius=radius
 	mesh.height=1.0
-	mesh.radial_segments=12
+	mesh.radial_segments=32
 	var instance:=MeshInstance3D.new()
 	instance.name=label
 	instance.mesh=mesh
@@ -57,43 +62,56 @@ func detail_box(parent: Node3D,label: String,dimensions: Vector3,position: Vecto
 func decorate_link(link: MeshInstance3D,index: int) -> void:
 	# Rails intentionally protrude slightly outside the opaque link shell. Local Y
 	# follows normalized native segment length; never change the endpoints.
-	var radius:=0.085 if index<2 else 0.038
+	var radius: float=(link.mesh as CylinderMesh).top_radius
 	for side in [-1.0,1.0]:
-		detail_box(link,"StructuralRailLeft" if side<0.0 else "StructuralRailRight",Vector3(radius*0.42,0.70,radius*0.64),Vector3(side*radius*1.04,0,0),grip_material)
-	if index<2:
-		# Cosmetic actuator ram and cable loom on the load-bearing links only.
-		detail_box(link,"ActuatorBarrel",Vector3(radius*0.55,0.46,radius*0.55),Vector3(0,-0.12,radius*1.25),joint_material)
-		detail_box(link,"ActuatorRod",Vector3(radius*0.22,0.34,radius*0.22),Vector3(0,0.26,radius*1.25),grip_material)
-		detail_box(link,"CableLoom",Vector3(radius*0.30,0.86,radius*0.30),Vector3(0,0,-radius*1.18),frame_material)
+		detail_box(link,"StructuralRailLeft" if side<0.0 else "StructuralRailRight",Vector3(radius*0.34,0.80,radius*0.30),Vector3(side*radius*1.06,0,0),frame_material)
 	for y in [-0.40,0.40]:
-		var collar:=cylinder("BearingCollar",radius*1.10,joint_material)
-		remove_child(collar)
-		link.add_child(collar)
-		collar.position=Vector3(0,y,0)
-		collar.scale=Vector3(1,0.12,1)
+		# Wide end toward the hinge.
+		var collar:=ArmDetail.part(link,"BearingCollar",ArmDetail.fitting(radius,0.10),joint_material,Vector3(0,y,0),Vector3(0.0 if y>0.0 else PI,0,0))
 		collars.append(collar)
+	if index>=2:
+		return
+	# Cosmetic ram, conduits and clamps on the load-bearing links only.
+	ArmDetail.part(link,"ActuatorBarrel",ArmDetail.rod(radius*0.36,0.40,20),joint_material,Vector3(0,-0.16,radius*1.50))
+	ArmDetail.part(link,"ActuatorGland",ArmDetail.rod(radius*0.42,0.025,20),bronze_material,Vector3(0,0.045,radius*1.50))
+	ArmDetail.part(link,"ActuatorRod",ArmDetail.rod(radius*0.17,0.30,16),steel_material,Vector3(0,0.20,radius*1.50))
+	for y in [-0.36,0.35]:
+		detail_box(link,"ActuatorClevis",Vector3(radius*0.42,0.035,radius*1.1),Vector3(0,y,radius*1.15),joint_material)
+	for k in range(2):
+		var side:=-1.0 if k==0 else 1.0
+		ArmDetail.part(link,"CableLoom",ArmDetail.conduit(radius,radius*0.24,radius*(0.16+0.12*k),radius*(0.15 if k==0 else 0.11)),cable_material,Vector3(side*radius*0.26,0,0))
+	for y in [-0.24,0.02,0.27]:
+		detail_box(link,"CableClamp",Vector3(radius*1.05,0.018,radius*0.75),Vector3(0,y,-radius*1.22),steel_material)
+	for y in [-0.30,0.30]:
+		ArmDetail.part(link,"TubeBand",ArmDetail.rod(radius*1.035,0.012,32),bronze_material,Vector3(0,y,0))
 
 func mount(wreck: Node3D) -> bool:
 	authored_shoulder=wreck.find_child("ShoulderPivot",true,false) as Node3D
 	if authored_shoulder==null:
 		return false
-	frame_material=material(Color(0.63,0.65,0.66),0.25)
-	joint_material=material(Color(0.16,0.18,0.20),0.15)
-	grip_material=material(Color(0.79,0.80,0.79),0.12)
+	frame_material=ArmDetail.finish(material(Color(0.42,0.42,0.41),0.55),"panel",0.9,TEXTURE)
+	joint_material=ArmDetail.finish(material(Color(0.115,0.12,0.13),0.60),"worn",0.35,TEXTURE)
+	grip_material=ArmDetail.finish(material(Color(0.50,0.50,0.48),0.75),"worn",0.25,TEXTURE)
+	bronze_material=ArmDetail.finish(material(Color(0.46,0.31,0.16),0.85),"worn",0.30,TEXTURE)
+	steel_material=material(Color(0.62,0.62,0.60),0.95)
+	steel_material.roughness=0.24
+	cable_material=material(Color(0.055,0.055,0.060),0.0)
+	cable_material.roughness=0.82
 	for i in range(4):
-		var m:=SphereMesh.new()
-		m.radius=0.12 if i<3 else 0.055
-		m.height=2*m.radius
-		m.radial_segments=12
-		m.rings=6
 		var joint:=MeshInstance3D.new()
 		joint.name=["NativeShoulder","NativeElbow","NativeWrist","NativeTip"][i]
-		joint.mesh=m
-		joint.material_override=joint_material
+		if i<3:
+			ArmDetail.hinge(joint,[0.125,0.118,0.080][i],[0.27,0.25,0.17][i],joint_material,bronze_material,steel_material)
+		else:
+			var m:=SphereMesh.new()
+			m.radius=0.045
+			m.height=0.09
+			joint.mesh=m
+			joint.material_override=joint_material
 		add_child(joint)
 		joints.append(joint)
 	for i in range(3):
-		links.append(cylinder("NativeLink%d"%i,0.085 if i<2 else 0.038,frame_material))
+		links.append(cylinder("NativeLink%d"%i,[0.072,0.062,0.036][i],frame_material))
 		decorate_link(links[i],i)
 	mount_link=cylinder("ProvisionalMountAdapter",0.065,joint_material)
 	tool=cylinder("ProcessingAttachment",0.075,frame_material)
@@ -233,6 +251,24 @@ func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 		link.set_meta("wrist_frame", Basis(x, y, z))
 	link.global_transform=Transform3D(Basis(x,y*length,z),(a+b)*0.5)
 
+## Each hinge turns about the line square to the two parts it joins.
+func turn_hinges() -> void:
+	var at: Array=[authored_shoulder.global_position]+joints.map(func(j): return j.global_position)
+	var axis:=Vector3.RIGHT
+	for i in range(3):
+		var before: Vector3=at[i+1]-at[i]
+		var after: Vector3=at[i+2]-at[i+1]
+		var across:=before.cross(after)
+		if across.length()>0.02*before.length()*after.length() and across.length()>1e-6:
+			across=across.normalized()
+			axis=across if across.dot(axis)>=0.0 else -across
+		if after.length()<1e-5:
+			continue
+		var along:=after.slide(axis).normalized()
+		if along.length()<0.5:
+			continue
+		joints[i].global_basis=Basis(along,axis,along.cross(axis))
+
 func sync(sim: Object,online: bool) -> void:
 	xrf_attachment.hide()
 	xrf_receipt.clear()
@@ -250,6 +286,7 @@ func sync(sim: Object,online: bool) -> void:
 		joints[i].global_position=Vector3(p[1],p[2],-p[0])
 	for i in range(3):
 		place_link(links[i],joints[i].global_position,joints[i+1].global_position)
+	turn_hinges()
 	place_link(mount_link,authored_shoulder.global_position,joints[0].global_position)
 	var state: Dictionary=sim.get_arm_state(0)
 	var tip:=joints[3].global_position

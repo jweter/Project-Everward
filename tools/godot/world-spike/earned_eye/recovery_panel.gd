@@ -659,6 +659,8 @@ func hop_rift() -> bool:
 		return false
 	var why: String=host.sim.get_hop_blocker(int(signf(d)),absf(d))
 	jose_cancel("You took the wheel back.")
+	if host.fold_arms("hop"):
+		return false
 	if why.is_empty() and host.sim.start_hop(int(signf(d)),absf(d)):
 		host.last_command=""
 		host.set_work_view(false)

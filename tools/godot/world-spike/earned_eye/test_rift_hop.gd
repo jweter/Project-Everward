@@ -53,10 +53,8 @@ func run() -> void:
 	eye.route_optical_power(true)
 	eye.step(0.25)
 	check(panel.basin_prompt() == "The rift. Stow both arms", "it says what is in the way: "+panel.basin_prompt())
-	for arm in [0, 1]:
-		if eye.sim.get_arm_state(arm)["deployed"]:
-			eye.sim.detach_tool(arm)
-			check(eye.sim.toggle_arm(arm), "arm %d stows" % arm)
+	press(eye, KEY_SPACE)
+	check(eye.arms_moving() and not eye.sim.get_hop()["in_flight"] and eye.status.text.contains("Stowing both arms first"), "Space folds the arms first and says so: "+eye.last_command)
 	for i in range(300):
 		eye.step(0.05)
 	eye._refresh()

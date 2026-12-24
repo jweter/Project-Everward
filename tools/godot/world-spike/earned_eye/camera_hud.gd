@@ -51,11 +51,18 @@ func _init() -> void:
 	feed_line.theme_type_variation = "MutedLabel"
 	# Beside the message, so the key row keeps the whole width.
 	feed_line.size_flags_vertical = Control.SIZE_SHRINK_END
+	# In a narrow window this line gives way, never the message.
+	feed_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	feed_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	feed_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	middle.add_child(feed_line)
 
 ## key_list: [[key, action], ...]
 func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array) -> void:
-	feed_line.text = phase.replace(" // ", "   ")
+	# The marks in the picture already say where the rocks are.
+	var parts := Array(phase.split(" // ")).filter(func(part): return part != "FORWARD VIEW" and not part.begins_with("CRAG "))
+	var where := func(part): return part.begins_with("HEADING") or part.begins_with("RAMP") or part.begins_with("ON THE RAMP")
+	feed_line.text = "   ".join(parts.filter(where)+parts.filter(func(part): return not where.call(part)))
 	reserve.present(power, target)
 	message.text = feedback
 	if key_list == shown_keys:
