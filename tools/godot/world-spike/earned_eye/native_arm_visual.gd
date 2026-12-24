@@ -89,7 +89,7 @@ func mount(wreck: Node3D) -> bool:
 	authored_shoulder=wreck.find_child("ShoulderPivot",true,false) as Node3D
 	if authored_shoulder==null:
 		return false
-	frame_material=ArmDetail.finish(material(Color(0.42,0.42,0.41),0.55),"panel",0.9,TEXTURE)
+	frame_material=ArmDetail.finish(material(Color(0.255,0.252,0.248),0.72),"panel",0.9,TEXTURE)
 	joint_material=ArmDetail.finish(material(Color(0.115,0.12,0.13),0.60),"worn",0.35,TEXTURE)
 	grip_material=ArmDetail.finish(material(Color(0.50,0.50,0.48),0.75),"worn",0.25,TEXTURE)
 	bronze_material=ArmDetail.finish(material(Color(0.46,0.31,0.16),0.85),"worn",0.30,TEXTURE)

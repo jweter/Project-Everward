@@ -46,7 +46,7 @@ func mount(wreck: Node3D) -> void:
 	# The same settled dust and soot as the core they are bolted to.
 	for part in get_children():
 		if part is MeshInstance3D and part.name not in [&"Aperture", &"TornPanel", &"SternBay"]:
-			(part as MeshInstance3D).material_overlay = HullDust.coat(Transform3D.IDENTITY, 1.0)
+			(part as MeshInstance3D).material_overlay = HullDust.coat(Transform3D.IDENTITY, 0.65, 1.7, 0.6)
 	_tracks()
 
 static func _metal(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:

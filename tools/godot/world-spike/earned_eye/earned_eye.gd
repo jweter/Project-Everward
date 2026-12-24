@@ -368,6 +368,7 @@ func _build_interface() -> void:
 	layer.add_child(blackout)
 	blackout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	feed = SubViewport.new()
+	feed.use_debanding = true  # night skies are slow, dark ramps
 	feed.name = "OpticalSensorFeed"
 	feed.size = Vector2i(160, 90)
 	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED

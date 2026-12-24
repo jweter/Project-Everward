@@ -21,7 +21,7 @@ var states := {}     # id -> [state, note]
 var hovered := ""
 
 func _init() -> void:
-	custom_minimum_size = Vector2(0, 268)
+	custom_minimum_size = Vector2(0, 318)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 
@@ -66,10 +66,10 @@ func summary() -> String:
 	return "%d of %d systems working, %d part way" % [have, states.size(), part]
 
 func _scale() -> float:
-	return minf((size.x - 40.0)/LENGTH, (size.y - 44.0)/7.4)
+	return minf((size.x - 40.0)/LENGTH, (size.y - 66.0)/7.2)
 func _at(x: float, y: float) -> Vector2:
 	var k := _scale()
-	return Vector2((size.x - LENGTH*k)*0.5 + x*k, size.y*0.5 + 20.0 - y*k)
+	return Vector2((size.x - LENGTH*k)*0.5 + x*k, size.y*0.5 + 2.0 - y*k)
 
 func _tone(id: String) -> Array:
 	var state: int = states.get(id, [LATER, ""])[0]

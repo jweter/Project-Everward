@@ -58,7 +58,7 @@ class Kit:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, tint: Color, group: int = -1) -> void:
-		if (b - a).cross(c - a).dot(out) > 0.0:
+		if ((b - a).cross(c - a) + (c - a).cross(d - a)).dot(out) > 0.0:  # both halves: one may be a sliver
 			var t := b
 			b = d
 			d = t
@@ -228,7 +228,7 @@ func _add(label: String, kit: Kit, mat: Material, dusty := true) -> MeshInstance
 	node.mesh = kit.done()
 	node.material_override = mat
 	if dusty:
-		node.material_overlay = HullDust.coat(Transform3D(Basis.IDENTITY, position), 1.0, 1.7, 0.62)
+		node.material_overlay = HullDust.coat(Transform3D(Basis.IDENTITY, position), 0.65, 1.7, 0.50)
 	add_child(node)
 	return node
 
@@ -256,7 +256,6 @@ func build() -> void:
 	_boxes(frame, plates, brass, rng)
 	_ends(frame, inner, brass, black, rng)
 	_skids(frame, brass)
-	_battery(frame, tiles, brass, black)
 	_wound(inner, frame, black, brass, rng)
 	_add("HullFrame", frame, alloy())
 	_add("HullPlates", plates, blasted())
@@ -264,6 +263,11 @@ func build() -> void:
 	_add("HullBronze", brass, bronze())
 	_add("HullHoses", black, hose())
 	_add("HullInner", inner, recess(), false)
+	# The battery is its own part: it stands outside the hull, where the first one did.
+	var pack: Array[Kit] = [Kit.new(), Kit.new(), Kit.new(), Kit.new()]
+	_battery(pack[0], pack[1], pack[2], pack[3])
+	for i in range(4):
+		_add(["BatteryFrame", "BatteryCase", "BatteryStraps", "BatteryHoses"][i], pack[i], [alloy(), tile(), bronze(), hose()][i])
 
 ## What shows in every gap: the drum, its hoops and its stringers.
 func _drum(kit: Kit) -> void:
@@ -489,9 +493,9 @@ void fragment() {
 	float trace=max(line.x,line.y)*(1.0-smoothstep(0.25,0.7,max(px.x,px.y)))+0.10*smoothstep(0.25,0.7,max(px.x,px.y));
 	float tone=texture(grain_map,floor(cell)*0.137).a;
 	float dust=texture(grain_map,p.yz*0.7).a*0.6+texture(grain_map,p.yz*3.1).a*0.4;
-	vec3 glass=mix(vec3(0.030,0.021,0.022),vec3(0.062,0.040,0.036),tone);
-	ALBEDO=mix(mix(glass,vec3(0.27,0.165,0.095),trace),vec3(0.30,0.24,0.18),0.35*smoothstep(0.45,0.8,dust));
-	METALLIC=mix(0.25,0.9,trace); ROUGHNESS=mix(0.24,0.42,trace)+0.35*smoothstep(0.45,0.8,dust);
+	vec3 glass=mix(vec3(0.022,0.013,0.013),vec3(0.050,0.027,0.022),tone);
+	ALBEDO=mix(mix(glass,vec3(0.17,0.100,0.058),trace),vec3(0.24,0.17,0.12),0.30*smoothstep(0.45,0.8,dust));
+	SPECULAR=0.22; METALLIC=mix(0.0,0.35,trace); ROUGHNESS=mix(0.46,0.62,trace)+0.35*smoothstep(0.45,0.8,dust);
 	if (!FRONT_FACING) NORMAL=-NORMAL;
 }
 """
@@ -606,21 +610,27 @@ const GLASS := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, shadows_disabled, cull_back;
 uniform float coat = 1.0;
+uniform float size = 0.47;
 varying vec3 at;
 void vertex() { at=VERTEX; }
 void fragment() {
 	float f=1.0-clamp(dot(normalize(NORMAL),normalize(VIEW)),0.0,1.0);
-	float r=length(at.xy);
+	float r=length(at.xy)/size*0.47;
 	// A multilayer coating throws back violet head on and green at a slant.
 	vec3 violet=vec3(0.36,0.10,0.75); vec3 green=vec3(0.05,0.48,0.27); vec3 amber=vec3(0.62,0.30,0.10);
 	vec3 film=mix(violet,mix(violet,green,0.75),smoothstep(0.26,0.62,f)*smoothstep(0.46,0.30,r)); film=mix(film,amber,smoothstep(0.62,0.95,f)*0.6);
-	// Ghosts of the elements behind, slid by the view.
-	vec2 g=at.xy+normalize(VIEW).xy*vec2(0.30,0.30);
-	float ghost=smoothstep(0.17,0.02,length(g))*0.55+smoothstep(0.030,0.0,abs(length(at.xy-normalize(VIEW).xy*0.16)-0.27))*0.30;
-	ALBEDO=film*0.10;
-	EMISSION=film*(0.045+0.075*ghost+0.05*pow(f,2.0))*coat;
-	METALLIC=0.0; SPECULAR=0.85; ROUGHNESS=0.035;
-	ALPHA=clamp(0.42+0.30*ghost+0.4*pow(f,1.5),0.0,0.92)*coat;
+	// Ghosts of the elements behind, slid by the view: thin crescents and one small disc.
+	vec2 v=normalize(VIEW).xy;
+	vec2 g=at.xy/size;
+	float disc=smoothstep(0.20,0.05,length(g+v*0.75));
+	float outer=length(g-v*0.22); float inside=length(g+v*0.30);
+	float crescent=smoothstep(0.74,0.90,outer)*smoothstep(1.02,0.92,outer)*smoothstep(-0.2,0.9,dot(normalize(g+vec2(1e-4)),normalize(vec2(-0.5,0.85))));
+	float thin=smoothstep(0.045,0.0,abs(inside-0.52))*smoothstep(-0.5,0.8,dot(normalize(g+vec2(1e-4)),normalize(vec2(0.6,-0.7))));
+	float sheen=0.16*smoothstep(0.1,1.0,length(g))+0.55*crescent+0.35*thin+0.45*disc;
+	ALBEDO=film*0.20;
+	EMISSION=film*sheen*0.10*coat;
+	METALLIC=0.0; SPECULAR=0.7; ROUGHNESS=0.04;
+	ALPHA=clamp(0.10+0.62*sheen+0.5*pow(f,2.0),0.0,0.92)*coat;
 }
 """
 var eye_stage := -1
@@ -643,11 +653,12 @@ static func _dome(r: float, rise: float) -> ArrayMesh:
 			kit.quad(u*p.x + Vector3(0, 0, p.y), v*p.x + Vector3(0, 0, p.y), v*q.x + Vector3(0, 0, q.y), u*q.x + Vector3(0, 0, q.y), Vector3.FORWARD, Color.WHITE, 1)
 	return kit.done()
 
-static func glass(coat := 1.0) -> ShaderMaterial:
+static func glass(size: float, coat := 1.0) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = Shader.new()
 	m.shader.code = GLASS
 	m.set_shader_parameter("coat", coat)
+	m.set_shader_parameter("size", size)
 	return m
 
 func fit_eye(stage: int, filters := 0) -> void:
@@ -660,6 +671,7 @@ func fit_eye(stage: int, filters := 0) -> void:
 	eye_parts.clear()
 	var dark := Kit.new()
 	var brass := Kit.new()
+	var well := Kit.new()
 	var lenses: Array = []      # [centre, radius, rise]
 	if stage >= 1:
 		# The cell that holds the cast lens, with its three clamps.
@@ -688,13 +700,14 @@ func fit_eye(stage: int, filters := 0) -> void:
 			var r: float = g[1]
 			dark.turned_at(c + Vector3(0, 0, -1.10), r, 0.24)
 			brass.turned_at(c + Vector3(0, 0, -1.205), r + 0.010, 0.020)
-			lenses.append([c + Vector3(0, 0, -1.224), r*0.80, r*0.22])
+			well.turned_at(c + Vector3(0, 0, -1.212), r*0.84, 0.020)
+			lenses.append([c + Vector3(0, 0, -1.224), r*0.80, r*0.10])
 	if filters > 0:
 		var c := on(0.80, 0.700, -1.13)
 		dark.turned_at(c, 0.135, 0.090)
 		brass.turned_at(c + Vector3(0, 0, -0.045), 0.030, 0.030)
-	for pair in [["EyeFrame", dark, alloy()], ["EyeBronze", brass, bronze()]]:
-		if (stage >= 1 or filters > 0):
+	for pair in [["EyeFrame", dark, alloy()], ["EyeBronze", brass, bronze()], ["EyeWells", well, hose()]]:
+		if (stage >= 1 or filters > 0) and (pair[1] != well or stage >= 3):
 			var node := _add(pair[0], pair[1], pair[2], false)
 			node.position.x = -AXIS_X
 			eye_parts.append(node)
@@ -702,12 +715,12 @@ func fit_eye(stage: int, filters := 0) -> void:
 		var lens := MeshInstance3D.new()
 		lens.name = "EyeGlass"
 		lens.mesh = _dome(l[1], l[2])
-		lens.material_override = glass()
+		lens.material_override = glass(l[1])
 		lens.position = l[0] - Vector3(AXIS_X, 0, 0)
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(lens)
 		eye_parts.append(lens)
-	const TINTS := [Color(0.70, 0.06, 0.04), Color(0.05, 0.16, 0.70), Color(0.06, 0.50, 0.12)]
+	const TINTS := [Color(0.26, 0.025, 0.02), Color(0.02, 0.06, 0.28), Color(0.025, 0.19, 0.05)]
 	for i in range(mini(filters, 3)):
 		var pane := MeshInstance3D.new()
 		pane.mesh = _dome(0.036, 0.006)
@@ -716,7 +729,7 @@ func fit_eye(stage: int, filters := 0) -> void:
 		tint.metallic = 0.3
 		tint.roughness = 0.08
 		tint.emission_enabled = true
-		tint.emission = TINTS[i]*0.12
+		tint.emission = TINTS[i]*0.05
 		pane.material_override = tint
 		pane.position = on(0.80, 0.700, -1.176) + Vector3(cos(TAU*i/3.0), sin(TAU*i/3.0), 0)*0.082 - Vector3(AXIS_X, 0, 0)
 		add_child(pane)
