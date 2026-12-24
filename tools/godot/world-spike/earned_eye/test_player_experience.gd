@@ -99,16 +99,15 @@ func run() -> void:
 	check(eye.sim.get_stored_energy_j()==initial_energy and eye.sim.get_storage_used_kg()==0,"no manufactured reward")
 	check(eye.status.text.contains("Tab: onboard computer"),"visible way back")
 	check(eye.status_panel.visible,"HUD restored with optical view")
-	check(eye.native_arm.collars.size()==6 and eye.native_arm.fingers.size()==2 and eye.world_sun.shadow_enabled,"mechanical detailing and bounded shadows")
-	for link in eye.native_arm.links:
-		var exposed:=0
-		for rail in link.get_children():
-			if rail.name.begins_with("StructuralRail"):
-				var bounds: AABB=rail.mesh.get_aabb()
-				var exterior: float=absf(rail.position.x)+bounds.size.x*0.5
-				if exterior>link.mesh.top_radius*1.15:
-					exposed+=1
-		check(exposed==2,"both structural rails protrude beyond opaque link")
+	check(eye.native_arm.fingers.size()==3 and eye.world_sun.shadow_enabled,"three-fingered grapple and bounded shadows")
+	const Arm=preload("res://earned_eye/prime_arm.gd")
+	for i in range(3):
+		var box:=AABB()
+		for piece in eye.native_arm.links[i].get_child(0).find_children("*","MeshInstance3D",false,false):
+			box=piece.mesh.get_aabb() if box.size==Vector3.ZERO else box.merge(piece.mesh.get_aabb())
+		check(maxf(box.size.x,box.size.y)*0.5<=0.12 and box.position.z>0.0 and box.end.z<Arm.LENGTH[i],"arm segment %d stays inside the native arm's width and between its joints: %s"%[i,box])
+		var native_length: float=eye.native_arm.joints[i].global_position.distance_to(eye.native_arm.joints[i+1].global_position)
+		check(absf(native_length-Arm.LENGTH[i])<1e-4,"arm segment %d is modelled at its native length"%i)
 	await capture("02_first_eye",eye)
 	check(cues.last_event=="eye" and cues.event_count==1 and cues.played_count==0,"muted optical transition tracked once")
 	eye._refresh()
@@ -236,11 +235,19 @@ func run() -> void:
 	var held_visible:=0
 	var saw_delivery_feedback:=false
 	var link_error:=0.0
+	var snap:=0.0
+	var last_turn: Array=[]
 	var captured_approach:=false
 	var captured_carry:=false
 	for i in range(600):
 		eye.step(0.25)
 		var points: Array=eye.sim.get_arm_points(0)
+		var turn: Array=[]
+		for part in eye.native_arm.joints.slice(0,3)+eye.native_arm.necks+eye.native_arm.links:
+			turn.append(part.global_basis.orthonormalized().get_rotation_quaternion())
+		for j in range(last_turn.size()):
+			snap=maxf(snap,turn[j].angle_to(last_turn[j]))
+		last_turn=turn
 		for j in range(4):
 			worst_error=maxf(worst_error,eye.native_arm.joints[j].global_position.distance_to(eye.native_point(points[j])))
 		for j in range(3):
@@ -273,7 +280,11 @@ func run() -> void:
 	check(moved and saw_held and worst_error<=0.00001,"native arm visual follows deployed approach and carry")
 	check(not eye.native_arm.authored_shoulder.visible,"no duplicate static arm")
 	check(visible_samples>=30 and held_visible==held_samples and held_samples>0,"work view covers all sampled carrying tips and at least thirty acquisition poses")
+	check(eye.native_arm.joints[0].global_position.distance_to(eye.wreck_model.global_transform*eye.native_arm.SHOULDER)<0.001,"the shoulder mount is built for the native shoulder")
+	var mounted: Transform3D=eye.native_arm.mount_base.global_transform
+	check((mounted*Vector3(0,0,eye.native_arm.HULL_MOUNT.distance_to(eye.native_arm.SHOULDER))).distance_to(eye.native_arm.joints[0].global_position)<0.001 and mounted.origin.distance_to(eye.wreck_model.global_position)<1.2,"the mount runs from the hull to the shoulder")
 	check(link_error<=0.00001,"link ends match native joints")
+	check(snap<0.5,"no part of the arm snaps round between steps: %.2f rad"%snap)
 	check(saw_delivery_feedback,"eye HUD reports real carrying state")
 	eye._refresh()
 	check(eye.status.text.contains("Specimen recovered"),"eye HUD reports real intake")

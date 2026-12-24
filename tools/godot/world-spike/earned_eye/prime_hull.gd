@@ -45,6 +45,8 @@ void fragment() {
 	// Blasted or milled grain, too small to model.
 	float px=length(fwidth(p));
 	float keep=1.0-smoothstep(0.0012,0.006,px);
+	// Far off, or in a coarse eye, a small bright edge would sparkle: spread it.
+	ROUGHNESS=mix(ROUGHNESS,max(ROUGHNESS,0.72),smoothstep(0.004,0.022,px));
 	vec3 bump=vec3(dFdx(fine),dFdy(fine),0.0)*keep*mix(0.16,0.22,brushed);
 	NORMAL=normalize(NORMAL-bump);
 }
@@ -54,6 +56,8 @@ static var _shader: Shader
 class Kit:
 	## One mesh being built. Colours carry wear, tone and gap depth to the shader.
 	var st := SurfaceTool.new()
+	## Where the next pieces go: everything passes through quad, so this moves them all.
+	var frame := Transform3D.IDENTITY
 	func _init() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
@@ -65,7 +69,7 @@ class Kit:
 		st.set_smooth_group(group)
 		st.set_color(tint)
 		for v in [a, b, c, a, c, d]:
-			st.add_vertex(v)
+			st.add_vertex(frame*v)
 	func box(at: Vector3, size: Vector3, turn := Basis.IDENTITY, tone := 0.5, bevel := 0.006) -> void:
 		var h := size*0.5
 		var b := minf(bevel, minf(h.x, minf(h.y, h.z))*0.6)

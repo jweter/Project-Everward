@@ -45,6 +45,7 @@ var last_online: bool = false
 var known: Variant = null
 var fresh := ""
 var layered := false
+var layered_parts: Array = []
 var hits: Dictionary = {}
 
 func mount(eye: Node) -> void:
@@ -236,8 +237,13 @@ func state_color(kind: String) -> Color:
 
 # The wreck, its parts and the arm join the drawing's layer; terrain does not.
 func join_layer() -> void:
-	if layered:
+	# Lenses and the fan are fitted while the game runs, so look again after each.
+	var detail = host.get("hull_detail")
+	var hull = detail.hull if detail != null else null
+	var parts := [hull.eye_stage, hull.eye_filters, hull.fan != null] if hull != null else []
+	if layered and parts == layered_parts:
 		return
+	layered_parts = parts
 	for source in [host.get("wreck_model"), host.get("native_arm")]:
 		if source == null:
 			return

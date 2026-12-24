@@ -1,21 +1,30 @@
 extends Node3D
-## Provisional port mechanism visual driven solely by native world-space joints.
-## Imported wreck arm is a static pose, replaced only in the integrated scene.
-const ArmDetail=preload("res://earned_eye/arm_detail.gd")
-const TEXTURE := 512
+## The port manipulator, driven solely by native world-space joints. Its parts
+## are modelled in prime_arm.gd at the native lengths; this script places them.
+## The imported wreck arm is a static pose, replaced in the integrated scene.
+const PrimeArm=preload("res://earned_eye/prime_arm.gd")
+## Where the mount meets the hull, in the wreck's frame.
+const HULL_MOUNT := Vector3(-0.500,-0.455,-0.930)
+const SHOULDER := Vector3(-1.05,-0.92,-1.20)   # the native port shoulder, same frame
+## Part frames: modelled along Z, held by nodes whose length runs along Y or X.
+const ALONG_Y := Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP)
+const ALONG_X := Basis(Vector3.UP,Vector3.BACK,Vector3.RIGHT)
+const AXIS_Y := Basis(Vector3.BACK,Vector3.RIGHT,Vector3.UP)
+const OPEN := 0.077
+const CLOSED := 0.042
 var joints: Array[MeshInstance3D]=[]
 var links: Array[MeshInstance3D]=[]
-var tool: MeshInstance3D
-var mount_link: MeshInstance3D
+var necks: Array[Node3D]=[]
+var hoses: Array=[]
+var tool: Node3D
+var sample_head: Node3D
+var palm: Node3D
+var mount_base: Node3D
 var authored_shoulder: Node3D
-var frame_material: StandardMaterial3D
-var joint_material: StandardMaterial3D
-var grip_material: StandardMaterial3D
-var bronze_material: StandardMaterial3D
-var steel_material: StandardMaterial3D
-var cable_material: StandardMaterial3D
-var fingers: Array[MeshInstance3D]=[]
-var collars: Array[MeshInstance3D]=[]
+var body: Node3D
+var fingers: Array[Node3D]=[]
+var finger_tips: Array[Node3D]=[]
+var grip := -1.0
 var gripped_id: String=""
 var xrf_attachment: Node3D
 var xrf_receipt: Dictionary={}
@@ -28,108 +37,65 @@ var drill_job: String=""
 const DRILL_REV_PER_S := 6.0
 const CUT_REV_PER_S := 1.5
 
-func material(color: Color, metal: float) -> StandardMaterial3D:
-	var m:=StandardMaterial3D.new()
-	m.albedo_color=color
-	m.metallic=metal
-	m.roughness=0.62
-	return m
-
-func cylinder(label: String, radius: float, mat: Material) -> MeshInstance3D:
-	var mesh:=CylinderMesh.new()
-	mesh.top_radius=radius
-	mesh.bottom_radius=radius
-	mesh.height=1.0
-	mesh.radial_segments=32
-	var instance:=MeshInstance3D.new()
-	instance.name=label
-	instance.mesh=mesh
-	instance.material_override=mat
-	add_child(instance)
-	return instance
-
-func detail_box(parent: Node3D,label: String,dimensions: Vector3,position: Vector3,mat: Material) -> MeshInstance3D:
-	var part:=MeshInstance3D.new()
-	part.name=label
-	var shape:=BoxMesh.new()
-	shape.size=dimensions
-	part.mesh=shape
-	part.material_override=mat
-	parent.add_child(part)
-	part.position=position
-	return part
-
-func decorate_link(link: MeshInstance3D,index: int) -> void:
-	# Rails intentionally protrude slightly outside the opaque link shell. Local Y
-	# follows normalized native segment length; never change the endpoints.
-	var radius: float=(link.mesh as CylinderMesh).top_radius
-	for side in [-1.0,1.0]:
-		detail_box(link,"StructuralRailLeft" if side<0.0 else "StructuralRailRight",Vector3(radius*0.34,0.80,radius*0.30),Vector3(side*radius*1.06,0,0),frame_material)
-	for y in [-0.40,0.40]:
-		# Wide end toward the hinge.
-		var collar:=ArmDetail.part(link,"BearingCollar",ArmDetail.fitting(radius,0.10),joint_material,Vector3(0,y,0),Vector3(0.0 if y>0.0 else PI,0,0))
-		collars.append(collar)
-	if index>=2:
-		return
-	# Cosmetic ram, conduits and clamps on the load-bearing links only.
-	ArmDetail.part(link,"ActuatorBarrel",ArmDetail.rod(radius*0.36,0.40,20),joint_material,Vector3(0,-0.16,radius*1.50))
-	ArmDetail.part(link,"ActuatorGland",ArmDetail.rod(radius*0.42,0.025,20),bronze_material,Vector3(0,0.045,radius*1.50))
-	ArmDetail.part(link,"ActuatorRod",ArmDetail.rod(radius*0.17,0.30,16),steel_material,Vector3(0,0.20,radius*1.50))
-	for y in [-0.36,0.35]:
-		detail_box(link,"ActuatorClevis",Vector3(radius*0.42,0.035,radius*1.1),Vector3(0,y,radius*1.15),joint_material)
-	for k in range(2):
-		var side:=-1.0 if k==0 else 1.0
-		ArmDetail.part(link,"CableLoom",ArmDetail.conduit(radius,radius*0.24,radius*(0.16+0.12*k),radius*(0.15 if k==0 else 0.11)),cable_material,Vector3(side*radius*0.26,0,0))
-	for y in [-0.24,0.02,0.27]:
-		detail_box(link,"CableClamp",Vector3(radius*1.05,0.018,radius*0.75),Vector3(0,y,-radius*1.22),steel_material)
-	for y in [-0.30,0.30]:
-		ArmDetail.part(link,"TubeBand",ArmDetail.rod(radius*1.035,0.012,32),bronze_material,Vector3(0,y,0))
+func holder(parent: Node3D,label: String,parts,basis_in:=Basis.IDENTITY,at:=Vector3.ZERO) -> Node3D:
+	var node:=Node3D.new()
+	node.name=label
+	parent.add_child(node)
+	node.transform=Transform3D(basis_in,at)
+	PrimeArm.add_parts(parts,node,label)
+	return node
 
 func mount(wreck: Node3D) -> bool:
 	authored_shoulder=wreck.find_child("ShoulderPivot",true,false) as Node3D
 	if authored_shoulder==null:
 		return false
-	frame_material=ArmDetail.finish(material(Color(0.255,0.252,0.248),0.72),"panel",0.9,TEXTURE)
-	joint_material=ArmDetail.finish(material(Color(0.115,0.12,0.13),0.60),"worn",0.35,TEXTURE)
-	grip_material=ArmDetail.finish(material(Color(0.50,0.50,0.48),0.75),"worn",0.25,TEXTURE)
-	bronze_material=ArmDetail.finish(material(Color(0.46,0.31,0.16),0.85),"worn",0.30,TEXTURE)
-	steel_material=material(Color(0.62,0.62,0.60),0.95)
-	steel_material.roughness=0.24
-	cable_material=material(Color(0.055,0.055,0.060),0.0)
-	cable_material.roughness=0.82
+	body=wreck
 	for i in range(4):
 		var joint:=MeshInstance3D.new()
 		joint.name=["NativeShoulder","NativeElbow","NativeWrist","NativeTip"][i]
-		if i<3:
-			ArmDetail.hinge(joint,[0.125,0.118,0.080][i],[0.27,0.25,0.17][i],joint_material,bronze_material,steel_material)
-		else:
-			var m:=SphereMesh.new()
-			m.radius=0.045
-			m.height=0.09
-			joint.mesh=m
-			joint.material_override=joint_material
 		add_child(joint)
 		joints.append(joint)
+		if i==3:
+			continue
+		holder(joint,"Drum",PrimeArm.housing(i),AXIS_Y)
+		holder(joint,"Fork",PrimeArm.neck(i,true,PrimeArm.NECK[i],PrimeArm.RADIUS[i]),ALONG_X)
+		necks.append(holder(self,"Knuckle%d"%i,PrimeArm.neck(i,false,PrimeArm.NECK[i],PrimeArm.RADIUS[maxi(i-1,0)])))
+		var set_of: Array=[]
+		for k in range(3):
+			var hose:=PrimeArm.hose([0.0095,0.0070,0.0070][k])
+			hose.name="JointHose%d%d"%[i,k]
+			add_child(hose)
+			set_of.append(hose)
+		hoses.append(set_of)
 	for i in range(3):
-		links.append(cylinder("NativeLink%d"%i,[0.072,0.062,0.036][i],frame_material))
-		decorate_link(links[i],i)
-	mount_link=cylinder("ProvisionalMountAdapter",0.065,joint_material)
-	tool=cylinder("ProcessingAttachment",0.075,frame_material)
+		var link:=MeshInstance3D.new()
+		link.name="NativeLink%d"%i
+		add_child(link)
+		links.append(link)
+		# A link node is one unit long, stretched to its two joints. The body undoes that.
+		var stretch:=ALONG_Y
+		stretch.z/=PrimeArm.LENGTH[i]
+		holder(link,"Segment",PrimeArm.wrist() if i==2 else PrimeArm.segment(i),stretch,Vector3(0,-0.5,0))
+	var hand: Node3D=links[2].get_child(0)
+	tool=Node3D.new()
+	tool.name="ProcessingAttachment"
+	hand.add_child(tool)
+	sample_head=holder(tool,"SampleHead",PrimeArm.sampler())
+	palm=holder(hand,"Grapple",PrimeArm.palm())
+	for i in range(3):
+		var a:=TAU*i/3.0+PI*0.5
+		var finger:=holder(palm,"GripperFinger%d"%i,PrimeArm.finger(false),PrimeArm.lie(a),PrimeArm.dir(a,0.066,PrimeArm.KNUCKLE))
+		finger.set_meta("rest",finger.basis)
+		fingers.append(finger)
+		finger_tips.append(holder(finger,"FingerTip",PrimeArm.finger(true),Basis.IDENTITY,Vector3(0,0,PrimeArm.FINGER[0])))
 	# Cosmetic module beside the existing tool; no change to native reach or collision.
 	xrf_attachment=Node3D.new()
 	xrf_attachment.name="XRFPrototypeHousing"
 	add_child(xrf_attachment)
-	var housing:=material(Color(0.19,0.25,0.29),0.45)
-	var trim:=material(Color(0.48,0.72,0.74),0.25)
-	detail_box(xrf_attachment,"MountBracket",Vector3(0.15,0.09,0.10),Vector3(0.06,0,0),joint_material)
-	detail_box(xrf_attachment,"InstrumentHousing",Vector3(0.10,0.20,0.13),Vector3(0.13,0,0),housing)
-	detail_box(xrf_attachment,"IdentificationBand",Vector3(0.102,0.035,0.132),Vector3(0.13,0.06,0),trim)
-	detail_box(xrf_attachment,"InstrumentFace",Vector3(0.08,0.025,0.09),Vector3(0.13,0.10,0),frame_material)
+	holder(xrf_attachment,"Instrument",PrimeArm.xrf(),ALONG_Y)
 	xrf_attachment.hide()
+	mount_base=holder(self,"ShoulderMount",PrimeArm.base(HULL_MOUNT.distance_to(SHOULDER)-PrimeArm.NECK[0]))
 	build_drill_head()
-	for i in range(2):
-		fingers.append(detail_box(self,"GripperFinger%d"%i,Vector3(0.035,0.14,0.045),Vector3.ZERO,grip_material))
-		fingers[i].hide()
 	hide()
 	authored_shoulder.hide()
 	return true
@@ -138,50 +104,11 @@ func build_drill_head() -> void:
 	drill_head=Node3D.new()
 	drill_head.name="DrillHead"
 	add_child(drill_head)
-	var steel:=material(Color(0.71,0.70,0.66),0.85)
-	steel.roughness=0.32
-	var motor:=MeshInstance3D.new()
-	motor.name="DrillMotor"
-	var housing:=CylinderMesh.new()
-	housing.top_radius=0.080
-	housing.bottom_radius=0.092
-	housing.height=0.09
-	housing.radial_segments=16
-	motor.mesh=housing
-	motor.material_override=joint_material
-	drill_head.add_child(motor)
-	motor.position=Vector3(0,-0.075,0)
-	var band:=MeshInstance3D.new()
-	band.name="DrillWarningBand"
-	var ring:=CylinderMesh.new()
-	ring.top_radius=0.094
-	ring.bottom_radius=0.094
-	ring.height=0.018
-	ring.radial_segments=16
-	band.mesh=ring
-	band.material_override=material(Color(0.86,0.62,0.12),0.2)
-	drill_head.add_child(band)
-	band.position=Vector3(0,-0.05,0)
+	holder(drill_head,"Shroud",PrimeArm.drill(),ALONG_Y,Vector3(0,-PrimeArm.TIP,0))
 	drill_spin=Node3D.new()
 	drill_spin.name="DrillSpin"
 	drill_head.add_child(drill_spin)
-	var bit:=MeshInstance3D.new()
-	bit.name="DrillBit"
-	var cone:=CylinderMesh.new()
-	cone.top_radius=0.0
-	cone.bottom_radius=0.050
-	cone.height=0.11
-	cone.radial_segments=12
-	bit.mesh=cone
-	bit.material_override=steel
-	drill_spin.add_child(bit)
-	bit.position=Vector3(0,0.0,0)
-	for i in range(3):
-		# Helical flutes: offset outward and tilted around the bit axis.
-		var flute:=detail_box(drill_spin,"DrillFlute%d"%i,Vector3(0.010,0.09,0.022),Vector3.ZERO,steel)
-		var around:=TAU*i/3.0
-		flute.position=Vector3(cos(around)*0.026,-0.005,sin(around)*0.026)
-		flute.rotation=Vector3(0,-around,0.42)
+	holder(drill_spin,"BitArray",PrimeArm.bits(),ALONG_Y)
 	drill_dust=CPUParticles3D.new()
 	drill_dust.name="DrillDust"
 	drill_dust.amount=48
@@ -200,7 +127,10 @@ func build_drill_head() -> void:
 	grain.radial_segments=4
 	grain.rings=2
 	drill_dust.mesh=grain
-	drill_dust.material_override=material(Color(0.52,0.45,0.36),0.0)
+	var dirt:=StandardMaterial3D.new()
+	dirt.albedo_color=Color(0.52,0.45,0.36)
+	dirt.roughness=0.62
+	drill_dust.material_override=dirt
 	add_child(drill_dust)
 	drill_head.hide()
 
@@ -211,19 +141,18 @@ var tool_tip:=Vector3.ZERO
 func sync_drill(sim: Object,wrist: Vector3,tip: Vector3,fitted: bool) -> void:
 	drill_job=""
 	var direction:=(tip-wrist)
-	joints[3].show()
+	sample_head.show()
 	if not fitted or direction.length_squared()<1e-8 or not sim.has_method("get_fitted_drill_bit") or String(sim.get_fitted_drill_bit()).is_empty():
 		drill_head.hide()
 		drill_dust.emitting=false
 		return
 	direction=direction.normalized()
-	var reference:=Vector3.FORWARD if absf(direction.dot(Vector3.FORWARD))<0.95 else Vector3.RIGHT
-	var x:=direction.cross(reference).normalized()
+	var x:=links[2].global_basis.x.slide(direction).normalized()
 	# Bit point ends about 0.055 m past the tip joint, short of the native
 	# working gap to the rock face; collision and reach are unchanged.
 	drill_head.global_transform=Transform3D(Basis(x,direction,x.cross(direction).normalized()),tip)
 	drill_head.show()
-	joints[3].hide()
+	sample_head.hide()
 	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
 	drill_job=String(job.get("kind",""))
 	var rate:=DRILL_REV_PER_S if drill_job=="drill" else CUT_REV_PER_S if drill_job in ["cut","salvage"] else 0.0
@@ -242,7 +171,7 @@ func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 	var y:=delta/length
 	var reference:=Vector3.FORWARD if absf(y.dot(Vector3.FORWARD))<0.95 else Vector3.RIGHT
 	var x:=y.cross(reference).normalized()
-	if links.size() >= 3 and link == links[2] and link.has_meta("wrist_frame"):
+	if link in links and link.has_meta("wrist_frame"):
 		var prior: Basis = link.get_meta("wrist_frame")
 		if prior.y.dot(y) > -0.99999:
 			x = Quaternion(prior.y, y) * prior.x
@@ -250,27 +179,73 @@ func place_link(link: MeshInstance3D,a: Vector3,b: Vector3) -> void:
 			x = prior.x
 		x = x.slide(y).normalized()
 	var z:=x.cross(y).normalized()
-	if links.size() >= 3 and link == links[2]:
+	if link in links:
 		link.set_meta("wrist_frame", Basis(x, y, z))
 	link.global_transform=Transform3D(Basis(x,y*length,z),(a+b)*0.5)
 
-## Each hinge turns about the line square to the two parts it joins.
-func turn_hinges() -> void:
-	var at: Array=[authored_shoulder.global_position]+joints.map(func(j): return j.global_position)
-	var axis:=Vector3.RIGHT
+## Each hinge turns about the line square to the two parts it joins. The mount
+## and the upper arm are never in line, so the shoulder's is always known. A
+## straight elbow or wrist gives no line, so the native roll of the arm's plane
+## stands in, and also settles which way round the hinge faces.
+const ROLL_STOWED := 8.0     # ManipulatorArmLayoutMeters
+const ROLL_DEPLOYED := 24.0
+func turn_hinges(deployment: float) -> void:
+	var probe:=body.global_transform
+	var at: Array=[probe*HULL_MOUNT]+joints.map(func(j): return j.global_position)
+	var plane:=Vector3.ZERO
 	for i in range(3):
-		var before: Vector3=at[i+1]-at[i]
-		var after: Vector3=at[i+2]-at[i+1]
-		var across:=before.cross(after)
-		if across.length()>0.02*before.length()*after.length() and across.length()>1e-6:
-			across=across.normalized()
-			axis=across if across.dot(axis)>=0.0 else -across
-		if after.length()<1e-5:
+		var before: Vector3=(at[i+1]-at[i]).normalized()
+		var after: Vector3=(at[i+2]-at[i+1]).normalized()
+		if after.length()<0.5 or before.length()<0.5:
 			continue
-		var along:=after.slide(axis).normalized()
-		if along.length()<0.5:
-			continue
-		joints[i].global_basis=Basis(along,axis,along.cross(axis))
+		if i==1:
+			plane=probe.basis.x.normalized().rotated(before,deg_to_rad(lerpf(ROLL_STOWED,ROLL_DEPLOYED,deployment)))
+		var axis:=before.cross(after)
+		if i>0:
+			if axis.length()<0.02:
+				axis=plane
+			elif axis.dot(plane)<0.0:
+				axis=-axis
+		axis=axis.slide(after).normalized()
+		joints[i].global_basis=Basis(after,axis,after.cross(axis))
+		var flat:=axis.slide(before).normalized()
+		necks[i].global_transform=Transform3D(Basis(flat,(-before).cross(flat),-before),at[i+1])
+		bend_hoses(i,before,after,axis)
+	place_mount(at[0],at[1])
+
+## Three hoses pass beside the drum, so they clear it at any angle.
+func bend_hoses(i: int,before: Vector3,after: Vector3,axis: Vector3) -> void:
+	var c:=joints[i].global_position
+	var reach: float=PrimeArm.NECK[i]
+	var wide: float=PrimeArm.JOINT_W[i]*0.5+0.046
+	var r0: float=PrimeArm.RADIUS[maxi(i-1,0)]*0.80
+	var r1: float=PrimeArm.RADIUS[i]*0.80
+	for k in range(3):
+		var side: float=(k-1)*0.034
+		var n0:=before.cross(axis)*side
+		var n1:=after.cross(axis)*side
+		var mat: ShaderMaterial=hoses[i][k].material_override
+		mat.set_shader_parameter("a",to_local(c-before*(reach+0.075)+axis*r0+n0))
+		mat.set_shader_parameter("b",to_local(c-before*reach*0.55+axis*wide+n0*1.6))
+		mat.set_shader_parameter("c",to_local(c+after*reach*0.55+axis*wide+n1*1.6))
+		mat.set_shader_parameter("d",to_local(c+after*(reach+0.075)+axis*r1+n1))
+		mat.set_shader_parameter("across",global_basis.inverse()*axis)
+		hoses[i][k].custom_aabb=AABB(to_local(c)-Vector3.ONE*0.4,Vector3.ONE*0.8)
+
+func place_mount(from: Vector3,to: Vector3) -> void:
+	var z:=(to-from).normalized()
+	var x:=Vector3.UP.cross(z).normalized()
+	mount_base.global_transform=Transform3D(Basis(x,z.cross(x),z),from)
+
+## The fingers close on what the native gripper holds. Aperture is presentation
+## only, not a contact model.
+func pose_fingers() -> void:
+	var target:=CLOSED if not gripped_id.is_empty() else OPEN
+	grip=target if grip<0.0 else move_toward(grip,target,get_process_delta_time()*0.10)
+	var pose:=PrimeArm.finger_pose(grip)
+	for i in range(3):
+		fingers[i].basis=fingers[i].get_meta("rest")*Basis(Vector3.RIGHT,-pose.x)
+		finger_tips[i].basis=Basis(Vector3.RIGHT,pose.x-pose.y)
 
 func sync(sim: Object,online: bool) -> void:
 	xrf_attachment.hide()
@@ -289,34 +264,22 @@ func sync(sim: Object,online: bool) -> void:
 		joints[i].global_position=Vector3(p[1],p[2],-p[0])
 	for i in range(3):
 		place_link(links[i],joints[i].global_position,joints[i+1].global_position)
-	turn_hinges()
-	place_link(mount_link,authored_shoulder.global_position,joints[0].global_position)
 	var state: Dictionary=sim.get_arm_state(0)
+	turn_hinges(float(state.get("deployment_fraction",1.0)))
 	var tip:=joints[3].global_position
 	var wrist:=joints[2].global_position
 	gripped_id=sim.get_held_specimen(0)
 	if not links[2].visible:
-		for jaw in fingers:
-			jaw.hide()
-		tool.hide()
 		drill_head.hide()
 		drill_dust.emitting=false
 		return
 	var direction: Vector3=(tip-wrist).normalized()
 	var side:=links[2].global_basis.x.normalized()
-	for i in range(2):
-		var finger:=fingers[i]
-		finger.visible=not state["tool_attached"] and direction.length_squared()>0.0
-		if finger.visible:
-			# Provisional visual jaw aperture only, not a native contact model.
-			var sign_value: float=-1.0 if i==0 else 1.0
-			var aperture:=0.042 if not gripped_id.is_empty() else 0.077
-			var center:=tip-direction*0.055+side*sign_value*aperture
-			finger.global_transform=Transform3D(Basis(side,direction,side.cross(direction).normalized()),center)
-	if state["tool_attached"]:
-		place_link(tool,wrist,tip)
-	else:
-		tool.hide()
+	tool.visible=state["tool_attached"]
+	palm.visible=not tool.visible
+	for finger in fingers:
+		finger.visible=palm.visible
+	pose_fingers()
 	sync_drill(sim,wrist,tip,bool(state["tool_attached"]) and tool.visible)
 	if not state.get("tool_attached",false) or not state.get("deployed",false) or state.get("deploying",false) or state.get("stowing",false) or direction.length_squared()<0.9 or not sim.has_method("get_research_knowledge") or sim.is_research_bench():
 		return
