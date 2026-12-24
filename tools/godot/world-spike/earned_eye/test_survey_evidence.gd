@@ -39,6 +39,10 @@ func run()->void:
 	f.assays[G]={"measured":true,"gas_fraction":0.106}
 	a=Record.report(f,ids,G)
 	check(a.contains("10.60%") and a.contains("12.0% ± 5.0") and a.contains("Composition, hardness and conduction are not established"),"actual bake is distinct evidence")
+	check(a.contains("Optical gas range: 7.0% to 17.0%."),"show the interval used for comparison")
+	for pair in [[0.02,"0.0% to 7.0%"],[0.98,"93.0% to 100.0%"]]:
+		f.optical[G]["reading"]["gas"]=pair[0]
+		check(Record.report(f,ids,G).contains(pair[1]),"clip gas range to physical limits")
 	f.optical[G]["reading"]["gas"]=-0.2
 	check(Record.report(f,ids,G).contains("partial or invalid") and not Record.report(f,ids,G).contains("-20.0%") and Record.report(f,ids,G).contains("apparent clarity"),"invalid gas estimate withheld while valid clarity remains visible")
 	f.assays[G]={"measured":true,"gas_fraction":1.5}
