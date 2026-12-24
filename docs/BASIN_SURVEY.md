@@ -12,7 +12,7 @@ Lets the player find new rock from the basin floor with the eye they have, and m
 ## Rules (`everward_sim_core.hpp`)
 
 - Range = pixels across the still picture x 0.05 m: 8 m with the damaged eye, 17 m with a 337 px lens, 50 m with the scan mirror, 96 m with the fine stage.
-- Sites are fixed: crags F, G, H, J and K (`basin_sites`), 40 kg each. `crash_site.gd` holds matching copies for drawing and save checks.
+- Sites are fixed: crags F, G, H, J and K on the near floor and M, P and U beyond the rift (`basin_sites`), 40 kg each. `crash_site.gd` holds matching copies for drawing and save checks.
 - Losing power or moving ends the survey. Spent energy is not refunded and nothing is recorded.
 - A crag is saved as an ordinary world deposit. A save naming an unknown crag is refused.
 

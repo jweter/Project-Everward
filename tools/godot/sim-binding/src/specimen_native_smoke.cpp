@@ -3289,6 +3289,42 @@ int main() {
                 assert(site.advance_ticks(SimCore::kFixedStepTicks*2) && site.outcrop_job_kind().empty());
                 assert(site.last_outcrop_result().starts_with("Reading interrupted") && !site.rock_reading("crash-crag-k"));
                 std::printf("ROCK_LIGHT_NATIVE_PASS\n");
+                // True colour (docs/COLOUR_FILTER_WHEEL_MK1.md): blue glass is on the near floor,
+                // red only beyond the rift. Both go through the ordinary bench route.
+                const std::string K="crash-crag-k",U="crash-crag-u";
+                assert(site.outcrop_info(U).exists && site.site_appearance(U).ends_with("tinted red") && site.site_appearance(K).ends_with("tinted blue"));
+                for (const auto& c:SimCore::basin_sites())
+                    assert(!(filter_band_v1(c.id)==0 && filter_selectivity_v1(c.id)>=filter_min_selectivity) || SimCore::beyond_rift(c.center.x,c.center.y));
+                stand(0.0,0.0,0.0);
+                for (const auto& [rock,band]:std::vector<std::pair<std::string,int>>{{K,2},{U,0}}) {
+                    // Test-only haul, as for F above: one drilled pass goes straight into the cache.
+                    auto g=deserialize_save_game(site.save_json());
+                    for (auto& d:g.probes[0].world_deposits) if (d.body_id==rock) { d.remaining_kg-=0.5; d.extracted_kg+=0.5; }
+                    for (auto& st:g.probes[0].opening_structures) if (st.kind=="cache") st.stored_material_kg["bulk:"+rock]=0.5;
+                    if (!site.load_json(serialize_save_game(g))) { std::fprintf(stderr,"HAUL %s refused\n",rock.c_str()); std::abort(); }
+                    if (site.arm_info(0).deployment_fraction==0) assert(site.toggle_arm(0) && site.advance_ticks(4000000));
+                    if (!site.arm_info(0).tool_attached) assert(site.attach_tool(0));
+                    follow(65,30,60);
+                    recharge(3000.0);
+                    assert(site.start_portion(0,"crash-station-a",bench,rock) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+                    const auto lot=SimCore::portion_lot(rock,1);
+                    bank(SimCore::portion_id(rock,1));
+                    assert(site.detach_tool(0) && site.stage_campaign_optics(lot) && site.run_research_question(lot,"inspect").accepted && site.attach_tool(0));
+                    blank(lot);
+                    for (int stage=0;stage<3;++stage) {
+                        recharge(20000.0);
+                        assert(site.seat_campaign_crusher(lot));
+                        const auto why=site.filter_blocker(lot,stage);
+                        if (!why.empty()) { std::fprintf(stderr,"FILTER %s %d %s\n",rock.c_str(),stage,why.c_str()); std::abort(); }
+                        assert(site.run_research_question(lot,filter_question[stage]).accepted && site.advance_ticks(20000000) && !site.tray_job());
+                    }
+                    assert(site.installed_filters()[band] && site.installed_filters()[band]->lot_id==lot);
+                }
+                assert(site.mounted_filter_count()==3);
+                const auto colour=site.save_json();
+                assert(!colour.empty() && again.load_json(colour) && again.save_json()==colour);
+                if (const char* out=std::getenv("EVERWARD_COLOUR_SAVE")) std::ofstream(out)<<colour;
+                std::printf("TRUE_COLOUR_NATIVE_PASS bands=3\n");
             }
             std::printf("SCAN_MIRROR_NATIVE_PASS lens=%.0f mirror=%.0f fine=1920 survey_m=%.0f\n",lens,3*lens,site.survey_range_m());
             assert(site.load_json(keep.save_json()));

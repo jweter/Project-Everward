@@ -72,6 +72,12 @@ void fragment() {
 	Layer coarse=patched(gravel_colour,gravel_normal,wp.xz,0.047,macro-0.5);
 	gravel.c=mix(gravel.c,vec4(coarse.c.rgb*0.96,coarse.c.a),far*0.8);
 	gravel.n=mix(gravel.n,coarse.n,far*0.8);
+	// A stone painted on flat ground turns into a smear seen edge-on. Settle it into
+	// the dust as the view grazes, and let the real pebbles (grit.gd) stand there.
+	float flat_on=smoothstep(0.12,0.74,abs(dot(normalize((INV_VIEW_MATRIX*vec4(VIEW,0.0)).xyz),n)));
+	vec4 plain=textureLod(gravel_colour,vec2(0.5),7.0);
+	gravel.c=mix(vec4(plain.rgb,0.5),gravel.c,mix(0.30,1.0,flat_on));
+	gravel.n=mix(vec4(0.5,0.5,gravel.n.b,1.0),gravel.n,mix(0.10,1.0,flat_on));
 	Layer sand=patched(sand_colour,sand_normal,wp.xz,0.333,local-0.5);
 	sand.n.rg=mix(sand.n.rg,vec2(0.5),0.8*smoothstep(14.0,60.0,away));
 	float drift=smoothstep(0.40,0.64,macro*0.55+broad*0.35+0.22*mask.g+0.10*(local-0.5)-0.18*mask.r);

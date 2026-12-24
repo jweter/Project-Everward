@@ -38,15 +38,19 @@ const FLOOR := {
 ## (docs/BASIN_SURVEY.md). Native registers them only then; these copies draw
 ## the rock and check saves.
 const CRAGS := [
-	{"id":"crash-crag-g","native":[-9.0,20.5,-3.75],"radius":0.45,"remaining_kg":40.0},
-	{"id":"crash-crag-f","native":[20.0,40.0,-3.70],"radius":0.50,"remaining_kg":40.0},
+	{"id":"crash-crag-g","native":[-9.0,20.5,-3.75],"radius":0.45,"remaining_kg":40.0,"glass":"blue"},
+	{"id":"crash-crag-f","native":[20.0,40.0,-3.70],"radius":0.50,"remaining_kg":40.0,"glass":"green"},
 	{"id":"crash-crag-h","native":[16.0,16.0,-3.75],"radius":0.50,"remaining_kg":40.0},
-	{"id":"crash-crag-j","native":[6.0,27.0,-3.75],"radius":0.42,"remaining_kg":40.0},
-	{"id":"crash-crag-k","native":[-12.0,37.0,-3.75],"radius":0.48,"remaining_kg":40.0},
+	{"id":"crash-crag-j","native":[6.0,27.0,-3.75],"radius":0.42,"remaining_kg":40.0,"glass":"green"},
+	{"id":"crash-crag-k","native":[-12.0,37.0,-3.75],"radius":0.48,"remaining_kg":40.0,"glass":"blue"},
 	# Beyond the rift: only a hop gets there (docs/RIFT_HOP_MK1.md).
 	{"id":"crash-crag-m","native":[3.0,58.0,-3.75],"radius":0.52,"remaining_kg":40.0},
 	{"id":"crash-crag-p","native":[18.0,62.0,-3.75],"radius":0.46,"remaining_kg":40.0},
+	{"id":"crash-crag-u","native":[-5.0,61.0,-3.75],"radius":0.50,"remaining_kg":40.0,"glass":"red"},
 ]
+## Tint of the coloured glass in a crag, to match what the survey reports.
+## Invisible to a monochrome eye; plain once all three filters are mounted.
+const GLASS_COLOUR := {"red":Color(0.42,0.25,0.19),"green":Color(0.29,0.34,0.255),"blue":Color(0.275,0.315,0.375)}
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;
 ## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
@@ -150,6 +154,15 @@ static func rock_name(id: String) -> String:
 		if id.begins_with("crash-%s-"%kind):
 			return kind+" "+id.right(1).to_upper()
 	return id
+
+static func glass_of(id: String) -> String:
+	for rock in CRAGS:
+		if rock["id"]==id:
+			return String(rock.get("glass",""))
+	return ""
+
+static func crag_colour(id: String) -> Color:
+	return GLASS_COLOUR.get(glass_of(id),Color(0.35,0.315,0.29))
 
 static func point(p: Array) -> Vector3:
 	return Vector3(p[1],p[2],-p[0])
@@ -391,7 +404,7 @@ func build(sources: Array) -> void:
 		var kind:=collision_visuals.size()%3
 		node.mesh=Surfaces.rock(kind,3)
 		node.basis=Basis(Vector3(0.3,1.0,0.2).normalized(),2.4*collision_visuals.size()).scaled(Vector3.ONE*float(rock["radius"]))
-		node.material_override=material(Color(0.35,0.315,0.29),0.6)
+		node.material_override=material(crag_colour(rock["id"]),0.6)
 		add_child(node)
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node

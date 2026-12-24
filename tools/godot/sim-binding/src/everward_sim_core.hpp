@@ -3878,7 +3878,9 @@ public:
             {"crash-crag-k",{-12.0,37.0,-3.75},0.48,40.0},
             // Beyond the rift.
             {"crash-crag-m",{3.0,58.0,-3.75},0.52,40.0},
-            {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0}};
+            {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0},
+            // The basin's only red glass (docs/COLOUR_FILTER_WHEEL_MK1.md).
+            {"crash-crag-u",{-5.0,61.0,-3.75},0.50,40.0}};
         return sites;
     }
     [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}

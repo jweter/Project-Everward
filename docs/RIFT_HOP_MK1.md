@@ -4,7 +4,7 @@ A crack crosses the whole basin floor about 48 m to the right of the crash point
 
 - Drive up to the edge facing it, stow both arms and press **Space**. The core works out the hop from where the wreck stands and how it is turned: about 4.5 m on roughly 4 kg of gas.
 - The way back costs the same. A wreck that crosses on its last gas has to bake more on the far side.
-- Crags M and P stand beyond it. Like the other crags they are found by the basin survey.
+- Crags M, P and U stand beyond it. U holds the basin's only red glass, the last filter a full-colour eye needs. Like the other crags they are found by the basin survey.
 
 ## Model
 

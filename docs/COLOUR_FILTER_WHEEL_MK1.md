@@ -27,7 +27,9 @@ Filters are cut from a lot's **cast blank**, the same blank the lens uses. They 
 - A blank's band is fixed per source. A blank with no preferred band ("neutral") or weak selectivity fails at stage 0 with a plain reason.
 - The wheel has three slots: one each for red, green and blue.
 - One band gives a two-tone false-colour view; two bands give full colour with green estimated from the unfiltered exposure; three give true colour.
-- In the current opening, the meltable sources that qualify are `survey-specimen-01` (red, 0.51) and `awakening-specimen-08` (blue, 0.44). No green source qualifies yet, so full true colour is a future goal.
+- In the current opening, the meltable sources that qualify are `survey-specimen-01` (red, 0.51) and `awakening-specimen-08` (blue, 0.44). Out in the basin, crags F and J are green, G and K blue, and U red. U stands beyond the rift, so a player who spent the survey specimen on something else earns true colour with the hop.
+- A survey names a crag's tint once one filter is mounted, and Engineering names every found crag whose colour the wheel still lacks. `crash_site.gd` draws the same tint, which only a colour eye shows.
+- `specimen_native_smoke.cpp` mounts green, blue and red by the ordinary bench route (`TRUE_COLOUR_NATIVE_PASS`); the drilled rock itself is placed in the cache by the test. `test_true_colour.gd` then checks the picture from that save (`EVERWARD_COLOUR_SAVE`).
 
 ## Save data (`filter_v1`)
 

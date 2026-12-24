@@ -1458,7 +1458,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p"};
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u"};
     Dictionary proven, clear;
     for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
     d["rock_proven_clear"] = clear;

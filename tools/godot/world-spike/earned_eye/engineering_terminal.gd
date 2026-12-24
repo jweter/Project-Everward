@@ -644,7 +644,7 @@ func snapshot() -> Dictionary:
 			s["sun_furnace"] = host.sim.get_furnace(0)
 			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
 			var basin: Dictionary = host.sim.get_basin_survey()
-			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
+			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
 				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
 		if not dest.is_empty():
 			s["probe_x"] = float(host.sim.get_position()[0])
@@ -1279,6 +1279,15 @@ func open_fix_it_advice(item: Dictionary) -> void:
 		if not (control is Button and control.disabled):
 			control.grab_focus()
 		module_scroll.ensure_control_visible.call_deferred(control)
+
+## Surveyed crags with a tint, as the survey words it ("pale, tinted green").
+static func tinted_glass(found: Array) -> Array:
+	var out := []
+	for site in found:
+		var at := String(site["appearance"]).find("tinted ")
+		if at >= 0:
+			out.append({"name":CrashSite.rock_name(site["id"]), "band":String(site["appearance"]).substr(at + 7)})
+	return out
 
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")

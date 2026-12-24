@@ -383,7 +383,7 @@ static func eye_steps(s: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var found := int(eye.get("crags", 0))
 	out.append(step("Survey the basin for rock", "Optical view • B", DONE if found > 0 else TODO,
-		"%d of 7 crags found. This eye reaches %.0f m." % [found, float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
+		"%d of %d crags found. This eye reaches %.0f m." % [found, int(eye.get("total", found)), float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
 	var mirror := int(eye.get("mirror", 0))
 	out.append(step("Fit a scan mirror", "Recovery • Fabricator", DONE if mirror >= 1 else TODO,
 		"" if mirror >= 1 else "Three times the lens's detail, from 1 kg of rock that survived the 750 N crush. Needs the fabricator."))
@@ -401,7 +401,7 @@ static func rift_step(s: Dictionary) -> Dictionary:
 	var r: Dictionary = s.get("rift", {})
 	if r.get("crossed", false):
 		return step(title, "Optical view • Space", DONE, "You have stood on the far side.")
-	return step(title, "Optical view • Space", TODO, "A crack crosses the whole basin floor about 48 m to the right of the crash point, too wide for the tracks. Drive up to it square on; a hop of about 4.5 m clears it on roughly 4 kg of gas, and the way back costs the same. Crags M and P stand beyond it, both worth baking.")
+	return step(title, "Optical view • Space", TODO, "A crack crosses the whole basin floor about 48 m to the right of the crash point, too wide for the tracks. Drive up to it square on; a hop of about 4.5 m clears it on roughly 4 kg of gas, and the way back costs the same. Crags M, P and U stand beyond it: gas for the furnace, and the basin's only red glass.")
 
 ## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
 ## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X
@@ -520,6 +520,15 @@ static func filter_dead(record: Dictionary) -> bool:
 	return screen.contains("not a colour filter") or screen.contains("too weak") \
 		or String(question_of(record, "install_filter").get("explanation","")).contains("already installed in this band")
 
+## Surveyed rocks whose tint is a colour the wheel still lacks.
+static func tinted_rocks(s: Dictionary, bands: Array) -> String:
+	var eye: Dictionary = s.get("eye", {}) if s.get("eye") is Dictionary else {}
+	var out := ""
+	for rock in eye.get("glass", []):
+		if rock["band"] not in bands:
+			out += " %s looks %s." % [String(rock["name"]).left(1).to_upper() + String(rock["name"]).substr(1), rock["band"]]
+	return "" if out.is_empty() else out + " Drill it and make a test portion."
+
 ## Colour Filter Wheel Mk I (docs/COLOUR_FILTER_WHEEL_MK1.md): one filter per
 ## band, cut from cast blanks and mounted after the lens.
 static func filter_steps(s: Dictionary, lens_installed: bool) -> Array[Dictionary]:
@@ -549,7 +558,7 @@ static func filter_steps(s: Dictionary, lens_installed: bool) -> Array[Dictionar
 		out.append(step("Colour filters: " + have, "Research", DONE))
 	if best.is_empty():
 		out.append(step("Find coloured glass for the next filter", "Research", TODO,
-			"Melt and cast another whole specimen, then measure its colour transmission. Neutral or weakly coloured glass cannot make a filter."))
+			"Melt and cast another whole specimen, then measure its colour transmission. Neutral or weakly coloured glass cannot make a filter." + tinted_rocks(s, bands)))
 		return out
 	var at := Planner.route_position(best, FILTER_ROUTE)
 	var q: Dictionary = at["question"]
