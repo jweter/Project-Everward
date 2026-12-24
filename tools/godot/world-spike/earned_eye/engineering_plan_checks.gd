@@ -199,7 +199,13 @@ static func verify() -> Array[Dictionary]:
 	dest["sun_furnace"] = {"built":true,"gas_made_kg":0.318,"load":{"baked":0.4,"done":false}}
 	results.append({"name":"a built furnace is done and says how far its load has baked","ok":Plan.furnace_step(dest)["state"] == Plan.DONE and String(Plan.furnace_step(dest)["note"]).contains("0.32 kg") and String(Plan.furnace_step(dest)["note"]).contains("40% baked")})
 	var seeing := Plan.eye_steps({"eye":{"range_m":17.0,"crags":2,"mirror":1,"read":0}})
-	results.append({"name":"the eye's steps show what is found, fitted and still open","ok":states({"steps":seeing}) == [Plan.DONE, Plan.DONE, Plan.TODO, Plan.TODO] and String(seeing[0]["note"]).contains("2 of 5")})
+	results.append({"name":"the eye's steps show what is found, fitted and still open","ok":states({"steps":seeing}) == [Plan.DONE, Plan.DONE, Plan.TODO, Plan.TODO] and String(seeing[0]["note"]).contains("2 of 7")})
+	dest["rift"] = {"crossed":false}
+	var last_step: Dictionary = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"][-1]
+	results.append({"name":"the rift hop closes the propulsion plan and never leads","ok":last_step["title"] == "Hop the rift" and last_step["state"] == Plan.TODO})
+	dest["rift"] = {"crossed":true}
+	results.append({"name":"a crossed rift is done","ok":Plan.rift_step(dest)["state"] == Plan.DONE})
+	dest.erase("rift")
 	# Slice 5D: an active propellant run is the bake step's progress; the hop names the run.
 	var running := thr.duplicate(true)
 	running["propellant_run"] = {"active":true,"tank_kg":0.52,"target_kg":1.02,"batches":40}

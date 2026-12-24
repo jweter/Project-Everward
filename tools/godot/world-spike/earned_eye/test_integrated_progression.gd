@@ -947,7 +947,7 @@ func run() -> void:
 	check(not r.plot.online and r.plot.points.is_empty(),"blind reconstruction withheld")
 	check(not eye.installed_hardware.parts["drive"].visible,"opening has no unearned drive")
 	var site: Node3D=eye.crash_site
-	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==13 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrops D and E, five crags, and the aft ridge")
+	check(site!=null and site.shelves.size()==11 and site.collision_visuals.size()==15 and site.collision_visuals.has("crash-outcrop-d") and site.collision_visuals.has("crash-ridge-aft"),"authored terrain manifest: five rocks, outcrops D and E, seven crags, and the aft ridge")
 	verify_native_obstacle_contact(site)
 	for rock in site.ROCKS:
 		var mesh: MeshInstance3D=site.collision_visuals[rock["id"]]
