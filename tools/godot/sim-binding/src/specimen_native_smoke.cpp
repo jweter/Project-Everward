@@ -1288,6 +1288,13 @@ int main() {
             const double dx=turn.position().x-o.x,dy=turn.position().y-o.y;
             assert(dy>0 && std::abs(std::atan2(dy,dx)*180.0/std::numbers::pi-pulse)<1e-6 && turn.position().z==o.z);
             assert(std::hypot(dx,dy)>0.10 && std::hypot(dx,dy)<0.21);
+            // A pulse carries as far on any heading as it does on the drive line.
+            for (double h=-175.0; h<180.0; h+=12.5) {
+                SimCore any; assert(any.load_json(drive_installed));
+                while (any.start_ground_turn_to(h)) assert(any.advance_ticks(7000000));
+                assert(any.start_ground_trial(1) && any.advance_ticks(5000000));
+                assert(std::abs(std::hypot(any.position().x-o.x,any.position().y-o.y)-distance)<1e-6);
+            }
             // Left turn, brake part way: it stays where it stopped.
             assert(turn.start_ground_turn(-1) && turn.advance_ticks(2000000) && turn.stop_ground_trial());
             const double part=turn.heading_degrees();

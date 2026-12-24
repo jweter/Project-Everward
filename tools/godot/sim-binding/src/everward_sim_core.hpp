@@ -5314,12 +5314,13 @@ private:
     // Not saved: saving is refused while any ground trial is active.
     std::optional<double> ground_trial_target_x_;
     static constexpr double kGroundTargetStopM=0.005;
-    // Turning on the spot. The drive's rated force acts at the rear mount, a 4 m arm about
-    // the centre; the wreck's inertia is that of a uniform rod as long as its 15.8 m hull.
+    // Turning on the spot. What is left of the probe is a fragment about 2.2 m square
+    // (awakening_wreck_power.glb), not the canonical 15.8 m hull: the drive's rated force
+    // acts 0.8 m from its centre against a uniform square's inertia.
     static constexpr double kTurnPulseDeg=15.0;
     static constexpr double kTurnMaxRateDegS=5.0;
-    static constexpr double kTurnLeverM=4.0;
-    static constexpr double kHullLengthM=15.8;
+    static constexpr double kTurnLeverM=0.8;
+    static constexpr double kFragmentWidthM=2.2;
     static constexpr double kSquareToleranceDeg=0.05;
     static constexpr double kDriveLineToleranceM=0.005;
     // The wreck stands on a narrow rock spine (crash_ground.gd): its centre may not leave the crest.
@@ -5352,7 +5353,10 @@ private:
         return true;
     }
     [[nodiscard]] Vector3d ground_heading() const {return rotate_local_contact_offset({1,0,0},attitude());}
-    [[nodiscard]] double ground_speed() const {return contact_dot(velocity(),ground_heading());}
+    [[nodiscard]] double ground_speed() const {
+        // Rounding on a turned heading can read a hair over the drive's 0.05 m/s limit.
+        return std::clamp(contact_dot(velocity(),ground_heading()),-0.05,0.05);
+    }
     // Signed distance along the heading to a point on the drive line.
     [[nodiscard]] double ground_offset_to(double target_x) const {
         const auto h=ground_heading();
@@ -5382,7 +5386,7 @@ private:
     }
     void advance_ground_turn() {
         const double dt=double(kFixedStepTicks)/SimulationClock::TicksPerSecond;
-        const double inertia=runtime_.snapshot().mass_kg*kHullLengthM*kHullLengthM/12.0;
+        const double inertia=runtime_.snapshot().mass_kg*kFragmentWidthM*kFragmentWidthM/6.0;
         const double accel=drive_force()*kTurnLeverM/inertia*180.0/std::numbers::pi;
         ground_turn_rate_=std::min(kTurnMaxRateDegS,ground_turn_rate_+accel*dt);
         const double step=std::min(*ground_turn_target_,ground_turn_rate_*dt);

@@ -10,7 +10,7 @@ Local INTEGRATED_PROGRESSION_PASS 346 checks, final reserve 76070.4143116163 J, 
 
 Owner request: the probe needs to turn, not only move forward and back.
 
-- **Turn pulse:** `start_ground_turn(±1)` uses the installed ground drive with the same blockers and prepaid 400 J as a drive pulse. It turns at most 15° or for 6 s, whichever comes first. Angular acceleration comes from the drive's rated force on a 4 m arm against the hull's rod inertia (15.8 m, current mass), capped at 5°/s. The weakest accepted drive (125 N) turns about 10° per pulse at 2,500 kg.
+- **Turn pulse:** `start_ground_turn(±1)` uses the installed ground drive with the same blockers and prepaid 400 J as a drive pulse. It turns at most 15° or for 6 s, whichever comes first. Angular acceleration comes from the drive's rated force on a 0.8 m arm against the inertia of the remaining 2.2 m fragment at its current mass, capped at 5°/s. Every accepted drive (125–200 N) reaches the 15° limit within the 6 s.
 - **Aimed turn:** `start_ground_turn_to(heading)` turns the short way and stops exactly on the heading.
 - **Heading:** 0° is the drive line (+X); positive is right (+Y). It is the native yaw, already part of the save. Drive pulses now follow the heading.
 - **Contact:** a turn stops before the hull swings into a registered body.
