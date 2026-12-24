@@ -140,6 +140,7 @@ public:
     Dictionary evaluate_mine(const String& target_id) const;
     // Opening outcrop (mine slice 1): cut prepaid loose samples with the processing tool.
     bool add_opening_outcrop(const String& id, double x, double y, double z, double radius, double remaining_kg);
+    bool add_opening_ridge(const String& id, double x, double y, double z, double radius);
     Dictionary get_outcrop(const String& id) const;
     String get_outcrop_cut_blocker(int64_t arm, const String& id, double px, double py, double pz) const;
     bool start_outcrop_cut(int64_t arm, const String& id, double px, double py, double pz);

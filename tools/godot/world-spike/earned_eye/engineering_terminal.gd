@@ -36,6 +36,9 @@ var hop_distance: SpinBox
 var hop_forward_button: Button
 var hop_back_button: Button
 var hop_status: Label
+# Slice 5E: fixed destinations (the native core still gates each hop).
+var hop_dest_button: Button
+var hop_home_button: Button
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe", "Hardware"]
 var process_view: VBoxContainer
 var host: Node
@@ -329,6 +332,17 @@ func mount(eye: Node) -> void:
 			hop_buttons.add_child(b)
 		hop_forward_button.pressed.connect(request_hop.bind(1))
 		hop_back_button.pressed.connect(request_hop.bind(-1))
+		var dest_buttons:=HBoxContainer.new()
+		hop_row.add_child(dest_buttons)
+		hop_dest_button=Button.new()
+		hop_dest_button.text="Hop to outcrop D (%.2f m -X)" % absf(float(CrashSite.DEST["hop_x"]))
+		hop_home_button=Button.new()
+		hop_home_button.text="Hop back to the crash site"
+		for b in [hop_dest_button,hop_home_button]:
+			b.disabled=true
+			dest_buttons.add_child(b)
+		hop_dest_button.pressed.connect(request_hop_to.bind(float(CrashSite.DEST["hop_x"])))
+		hop_home_button.pressed.connect(request_hop_to.bind(0.0))
 		hop_status=Label.new()
 		hop_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		hop_row.add_child(hop_status)
@@ -597,6 +611,11 @@ func snapshot() -> Dictionary:
 			s["flight_core"] = host.sim.get_flight_core()
 		if host.sim.has_method("get_bulk_degas"):
 			s["bulk_degas"] = host.sim.get_bulk_degas("crash-outcrop-a")
+		# Slice 5E: the hop destination, when this world has it.
+		var dest: Dictionary = host.sim.get_outcrop(CrashSite.DEST["id"])
+		if not dest.is_empty():
+			s["outcrop_d"] = dest
+			s["probe_x"] = float(host.sim.get_position()[0])
 		s["allocations"] = host.sim.get_power_allocations()
 		if host.sim.has_method("get_storage_used_kg"):
 			s["stored_kg"] = host.sim.get_storage_used_kg()
@@ -775,6 +794,17 @@ func request_hop(direction: int) -> void:
 	host._refresh()
 	refresh()
 
+func request_hop_to(target_x: float) -> void:
+	if host.sim==null or active_module!="Power" or not host.sim.has_method("start_hop_to"):
+		return
+	if recovery!=null:
+		recovery.jose_cancel("You took the wheel back.")
+	var why: String=host.sim.get_hop_to_blocker(target_x)
+	var where: String="outcrop D" if target_x!=0.0 else "the crash site"
+	host.last_command=("Hop accepted: to %s (X=%.2f m)." % [where,target_x]) if host.sim.start_hop_to(target_x) else "Hop to %s refused: %s" % [where,why]
+	host._refresh()
+	refresh()
+
 # Gas needed against the tank, the native blocker, and flight progress. The
 # native core decides everything; this only reports it.
 func hop_status_text(f: Dictionary, h: Dictionary, plan: Dictionary, why_fwd: String, why_back: String) -> String:
@@ -805,6 +835,19 @@ func refresh_hop_controls() -> void:
 	hop_forward_button.disabled=not why_fwd.is_empty()
 	hop_back_button.disabled=not why_back.is_empty()
 	hop_status.text=hop_status_text(f,host.sim.get_hop(),host.sim.get_hop_plan(d),why_fwd,why_back)
+	if hop_dest_button!=null:
+		var has_d: bool=not host.sim.get_outcrop(CrashSite.DEST["id"]).is_empty()
+		var x: float=float(host.sim.get_position()[0])
+		var to_d: String=host.sim.get_hop_to_blocker(float(CrashSite.DEST["hop_x"])) if absf(x-float(CrashSite.DEST["hop_x"]))>0.005 else "Already at outcrop D"
+		var home: String=host.sim.get_hop_to_blocker(0.0) if absf(x)>0.005 else "Already at the crash site"
+		hop_dest_button.visible=has_d
+		hop_home_button.visible=has_d
+		hop_dest_button.disabled=not to_d.is_empty()
+		hop_home_button.disabled=not home.is_empty()
+		hop_dest_button.tooltip_text=to_d if not to_d.is_empty() else "Over the aft rubble ridge to outcrop D; the port arm reaches its face there."
+		hop_home_button.tooltip_text=home
+		if has_d:
+			hop_status.text+="\nOutcrop D: %s" % ("ready to hop" if to_d.is_empty() else to_d)
 
 func refresh_survival_buttons() -> void:
 	refresh_hop_controls()

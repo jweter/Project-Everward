@@ -107,6 +107,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("evaluate_mine", "target_id"), &EverwardSim::evaluate_mine);
     ClassDB::bind_method(D_METHOD("add_opening_outcrop", "id", "x", "y", "z", "radius", "remaining_kg"),
                          &EverwardSim::add_opening_outcrop);
+    ClassDB::bind_method(D_METHOD("add_opening_ridge", "id", "x", "y", "z", "radius"), &EverwardSim::add_opening_ridge);
     ClassDB::bind_method(D_METHOD("get_outcrop", "id"), &EverwardSim::get_outcrop);
     ClassDB::bind_method(D_METHOD("get_outcrop_cut_blocker", "arm", "id", "px", "py", "pz"),
                          &EverwardSim::get_outcrop_cut_blocker);
@@ -1185,6 +1186,10 @@ Dictionary EverwardSim::mine_deposit(const String& target_id) {
     d["material_id"] = String::utf8(r.material_id.c_str());
     d["reason"] = String::utf8(r.reason.c_str());
     return d;
+}
+
+bool EverwardSim::add_opening_ridge(const String& id, double x, double y, double z, double radius) {
+    return core_.add_opening_ridge(to_std(id), x, y, z, radius);
 }
 
 bool EverwardSim::add_opening_outcrop(const String& id, double x, double y, double z, double radius,

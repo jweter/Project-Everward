@@ -17,6 +17,18 @@ const OUTCROP := {
 	"id":"crash-outcrop-a","native":[1.646,-2.033,-3.801],"radius":0.30,"remaining_kg":40.0,"legacy_kg":1.2,
 	"cut_angles":[70.0,60.0,60.0],"pickup":[2.071,-1.578,-3.594],"pickup_angles":[85.0,60.0,20.0],
 }
+## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies just
+## past arm reach aft of the wreck (best tool-tip gap from the start pose
+## 0.644 m against 0.55 m working reach), behind a rubble ridge under the tail
+## that stops the ground drive at x ~ -0.164 m. A 0.80 m hop toward -X clears
+## the ridge (1.85 cm at the start and landing poses, every array angle) and
+## lands with D's face at the port tool tip at DEST.angles (gap ~0.03 m). Its
+## gas is unknown until its first bake. Verified in specimen_native_smoke.cpp.
+const DEST := {
+	"id":"crash-outcrop-d","native":[-0.55,-2.00,-3.80],"radius":0.30,"remaining_kg":40.0,
+	"angles":[90.0,90.0,20.0],"hop_x":-0.8,
+}
+const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;
 ## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
 ## specimen_native_smoke.cpp).
@@ -128,6 +140,19 @@ static func seed_outcrop(sim: Object) -> bool:
 		return true
 	var p: Array=OUTCROP["native"]
 	return sim.add_opening_outcrop(OUTCROP["id"],p[0],p[1],p[2],OUTCROP["radius"],OUTCROP["remaining_kg"])
+
+## Slice 5E: new games, and checkpoints saved before it, gain outcrop D and
+## the aft ridge. Each is registered only where it fits: an older save whose
+## probe already sits on the ridge keeps going without it (native refuses the
+## overlap), and a save that has them keeps its own native state.
+static func seed_destination(sim: Object) -> bool:
+	if sim.get_outcrop(DEST["id"]).is_empty():
+		var d: Array=DEST["native"]
+		sim.add_opening_outcrop(DEST["id"],d[0],d[1],d[2],DEST["radius"],DEST["remaining_kg"])
+	if sim.get_body_center(RIDGE["id"]).size()!=3:
+		var r: Array=RIDGE["native"]
+		sim.add_opening_ridge(RIDGE["id"],r[0],r[1],r[2],RIDGE["radius"])
+	return true
 
 # One shared rock surface (rock_material.gd). Procedural colour is artistic,
 # not scientific evidence, and never changes collision.
@@ -270,7 +295,7 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS:
+	for rock in ROCKS+[DEST,RIDGE]:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		var shape:=SphereMesh.new()
