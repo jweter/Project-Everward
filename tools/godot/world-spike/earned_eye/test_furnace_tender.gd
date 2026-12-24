@@ -5,6 +5,7 @@ extends SceneTree
 ## board, the charge and the wreck's place are fixtures.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const Grit = preload("res://earned_eye/grit.gd")
 var checks := 0
 var failures := 0
 
@@ -140,6 +141,12 @@ func run() -> void:
 			if size > 0.025 and near.distance_to(Vector2(stone.origin.x, stone.origin.z)) < 0.2 + size:
 				blocked += 1
 	check(blocked == 0 and (eye.crash_ground.scatter.is_empty() or not eye.crash_ground._lane.is_empty()), "no loose stone lies on its way: %d of %d moved" % [blocked, eye.crash_ground._lane.size()])
+	var under := 0
+	for tx in range(12, 15):
+		for tz in range(-8, -4):
+			for pebble in Grit.layout(Vector2i(tx, tz), 400, eye.crash_ground.grit.patches, eye.crash_ground.grit.clear, eye.crash_ground.ground_y):
+				under += int(pebble.basis.x.length() > 0.025 and not eye.crash_ground.off_lane(pebble.origin, 0.0))
+	check(under == 0 and not eye.crash_ground.off_lane(Vector3(way[5], 0, -way[4]), 0.0), "nor any pebble laid round the eye: %d" % under)
 	eye.markers.refresh()
 	check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).contains("ready")), "the furnace's mark says gas is ready")
 	var jar: float = eye.sim.get_tender(0)["jar_kg"]

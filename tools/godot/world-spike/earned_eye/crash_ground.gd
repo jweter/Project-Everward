@@ -810,10 +810,22 @@ func _flank_y(x: float, z: float) -> float:
 ## The tender noses loose stones out of its way: everything lying on its route
 ## ends up along the edge. `path` is in the scene; a new route puts the old one back.
 var _lane: Array = []
+var lane := PackedVector2Array()
+var lane_half := 0.0
+func off_lane(p: Vector3, size: float) -> bool:
+	for k in range(lane.size() - 1):
+		var at := Vector2(p.x, p.z)
+		if at.distance_to(Geometry2D.get_closest_point_to_segment(at, lane[k], lane[k + 1])) < lane_half + size:
+			return false
+	return true
 func clear_lane(path: PackedVector2Array, half: float) -> void:
 	for put in _lane:
 		_lay(put[0], put[1], put[2])
 	_lane.clear()
+	lane = path
+	lane_half = half
+	if grit != null:
+		grit.relay()
 	for n in range(stones.size()):
 		for i in range(stones[n].size()):
 			var stone: Transform3D = stones[n][i]

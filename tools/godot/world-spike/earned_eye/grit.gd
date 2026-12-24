@@ -50,6 +50,14 @@ func follow(eye: Vector3) -> void:
 					if not jumped:
 						return
 
+## The ground's clear lane has moved: lay every tile again.
+func relay() -> void:
+	for node: MultiMeshInstance3D in tiles.values():
+		if node != null:
+			node.hide()
+			spare.append(node)
+	tiles.clear()
+
 static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Callable, height: Callable) -> Array[Transform3D]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(key.x, key.y, SEED))
@@ -66,8 +74,11 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 		out.append(Transform3D(turn.scaled_local(Vector3(size, size*squash, size)), p))
 	return out
 
+func clear(p: Vector3, size: float) -> bool:
+	return ground.clear_of_bodies(p, size) and (size < 0.025 or ground.off_lane(p, size))
+
 func _lay(key: Vector2i) -> MultiMeshInstance3D:
-	var list := layout(key, per_tile, patches, ground.clear_of_bodies, ground.ground_y)
+	var list := layout(key, per_tile, patches, clear, ground.ground_y)
 	if list.is_empty():
 		return null
 	var node: MultiMeshInstance3D = spare.pop_back() if not spare.is_empty() else null
