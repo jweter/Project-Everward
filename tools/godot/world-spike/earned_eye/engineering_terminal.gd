@@ -1026,8 +1026,11 @@ func guidance_state() -> Dictionary:
 		if not build.is_empty():
 			return way_home(build,p)
 		var advice: Dictionary=fix_it.top()
+		if not advice.is_empty() and advice["module"]=="Recovery" and not String(advice["control"]).is_empty() and String(advice["blocker"]).is_empty():
+			return way_home(build_step(advice["title"],advice["limit"],advice["control"]),p)
 		if not advice.is_empty():
-			return {"text":"FIX_IT: %s. %s"%[advice["title"],advice["limit"]],"label":"Fix_It","module":"Fix_It","enabled":true,"control":"Fix_It → read the advice → Show me where"}
+			var waiting:=String(advice["blocker"])
+			return {"text":"FIX_IT: %s. %s"%[advice["title"],advice["limit"] if waiting.is_empty() else waiting],"label":"Fix_It","module":"Fix_It","enabled":true,"control":"Fix_It → read the advice → Show me where"}
 	return {"text":"No actionable project route found. Review acquired samples and their native requirements, or choose a goal in Engineering.","label":"Research","module":"Research","enabled":true,"control":"Research → choose specimen → choose investigation"}
 
 # The ground drive opens the basin, so the card says how to get down there
@@ -1067,7 +1070,10 @@ func suggested_guidance() -> Dictionary:
 			return hard
 		var build:=next_build()
 		if not build.is_empty():
-			return build
+			return clear_to_wait(build)
+		var upgrade:=next_upgrade()
+		if not upgrade.is_empty():
+			return clear_to_wait(upgrade)
 	for item in ranked[0]+ranked[1]+ranked[2]:
 		if item["state"]=="INSTRUMENT REQUIRED":
 			continue
@@ -1105,19 +1111,140 @@ func hard_rock_guidance() -> Dictionary:
 func next_build() -> Dictionary:
 	if fix_it==null or recovery==null:
 		return {}
-	var p: Dictionary=host.survival_energy()
 	for job in fix_it.builds():
+		if job["id"]=="prove-hard":
+			var proof:=prove_hard(job)
+			if not proof.is_empty():
+				return proof
+			continue
+		# A full cache is only worth a step once something can be done about it.
+		if job["id"]=="cache-full":
+			continue
 		var step:=build_step(job["title"],job["why"],job["control"])
 		var blocker: String=job["blocker"]
-		if float(p["reserve_j"])<ARM_JOB_RESERVE*float(p["capacity_j"]):
-			return {"text":step["text"]+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+		if low_for_arm_job():
+			return charge_for(step["text"])
 		if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
 			return step
 		if blocker.begins_with("Return to the crash site"):
-			return {"text":step["text"],"label":"Recovery","module":"Recovery","enabled":true,"place":0,"control":"Recovery → José, take the wheel"}
+			return go_to_crash_site(step["text"])
 		if blocker.contains("rock stored in the cache") or blocker.contains("drilled rock in storage"):
 			return gather_rock(job,PurposeGuide.kilograms(blocker))
 	return {}
+
+# The fabricator only trusts rock that survived 750 N. Test the portion in
+# hand, else take one from cached rock that has not broken yet, else wait for
+# the survey bot to bring back something harder.
+func prove_hard(job: Dictionary) -> Dictionary:
+	var records: Array=latest_snapshot.get("campaign_research",[])
+	var goal: Dictionary={"id":"hard-rock","title":job["title"],"why":"The fabricator only works rock that survives 750 N."}
+	var kilos: Dictionary=recovery.station_info().get("rock_cache_kg",{})
+	var untested: Array=[]
+	for rock in recovery.station_info().get("rock_portions",{}).keys()+kilos.keys():
+		if untested.has(rock) or Planner.rock_broke(rock,records):
+			continue
+		for step in Planner.hard_rock_steps(Planner.portions_of(rock,records),"Find out whether this rock survives 750 N, so the fabricator can use it."):
+			var target:=live_project_target(step)
+			if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
+				return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
+		if recovery.portion_rocks().has(rock):
+			untested.append(rock)
+	var scout: Dictionary=recovery.scout_info()
+	if untested.is_empty():
+		if scout.get("working",false):
+			return {"text":"The rock you have breaks too easily for the fabricator. The survey bot is out looking for harder rock.","scout_out":true,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the survey bot works"}
+		if not scout.is_empty() and scout.get("site_found",false) and recovery.next_survey_site_open():
+			return build_step("Send the survey bot farther","The rock you have breaks too easily for the fabricator.","scout_send_button")
+		return {}
+	if low_for_arm_job():
+		return charge_for(job["title"]+".")
+	var refusal: String=recovery.station_request_blocker("portion")
+	if refusal.begins_with("Return to the crash site"):
+		return go_to_crash_site(job["title"]+".")
+	if not refusal.is_empty():
+		return {}
+	# The bench takes from the largest stock unless a rock is chosen.
+	var pick: String=recovery.portion_rock
+	if not untested.has(pick) and (not pick.is_empty() or recovery.portion_rocks().size()>1):
+		return build_step(job["title"],"Choose rock that has not been tested yet: %s."%recovery.rock_label(untested[0]),"portion_rock_button")
+	return build_step(job["title"],"Take a test portion from the cache, then crush it in Research.","portion_button")
+
+# Time cannot be sped up with a sample in the fixture, so that comes out first.
+func clear_to_wait(g: Dictionary) -> Dictionary:
+	if not "press T" in String(g.get("control","")) or host.sim.get_campaign_crusher_lot().is_empty():
+		return g
+	return {"text":String(g["text"])+" Take the sample out of the fixture before you speed up time.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+
+# What the fabricator can add now, or the rock it needs for that.
+func next_upgrade() -> Dictionary:
+	if fix_it==null or recovery==null:
+		return {}
+	for job in fix_it.upgrades():
+		var recipe:=String(job["id"]).trim_prefix("upgrade:")
+		var rock: String=recovery.fab_rock(recipe)
+		var needed:=float(recovery.fab_info().get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
+		# The rock comes first: the mining bot that fetches it may have to be
+		# parked for the upgrade itself.
+		if not rock.is_empty() and rock_in_cache(rock)+1e-6<needed:
+			var step:=fetch_rock(job,rock,needed)
+			if not step.is_empty():
+				return step
+			continue
+		var blocker: String=job["blocker"]
+		if blocker.is_empty() and low_for_arm_job():
+			return charge_for("%s. %s"%[job["title"],job["gain"]])
+		if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
+			return build_step(job["title"],job["gain"],job["control"])
+		if blocker.begins_with("Return to the crash site"):
+			return go_to_crash_site("%s. %s"%[job["title"],job["gain"]])
+		if blocker.begins_with("Fit a drill bit to the probe, or park"):
+			return park_miner(job["title"],"The bot has to stand still at its dock for this.")
+	var bot: Dictionary=recovery.bot_info()
+	var cache: Dictionary=recovery.cache_info()
+	if not bot.is_empty() and not bot.get("working",false) and float(cache.get("stored_kg",0.0))+1.0<=float(cache.get("capacity_kg",0.0)):
+		return build_step("The mining bot is parked","It can bring in rock while you do something else.","bot_work_button")
+	return {}
+
+# Only one outcrop's rock will do, so the mining bot is sent to that outcrop.
+func fetch_rock(job: Dictionary, rock: String, needed: float) -> Dictionary:
+	var bot: Dictionary=recovery.bot_info()
+	if rock.is_empty() or bot.is_empty():
+		return {}
+	var named: String=recovery.rock_label(rock)
+	var why: String="It needs %.1f kg of %s in the cache."%[needed,named]
+	if String(bot.get("outcrop_id",""))==rock:
+		if not bot.get("working",false):
+			return build_step(job["title"],why+" The mining bot can fetch it.","bot_work_button")
+		return {"text":"%s. %s %.1f kg is there, and the mining bot is fetching more."%[job["title"],why,rock_in_cache(rock)],"rock_kg":needed,"rock":rock,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the bot works"}
+	if recovery.bot_target_button.disabled:
+		return park_miner(job["title"],why+" The bot changes outcrop at its dock.")
+	return build_step(job["title"],why+" Point the mining bot at that outcrop.","bot_target_button")
+
+# A bot stopped with rock on board parks full, and then it can neither change
+# outcrop nor be worked on. So it unloads before it is stopped.
+func park_miner(title: String, why: String) -> Dictionary:
+	var bot: Dictionary=recovery.bot_info()
+	var loaded: bool=float(bot.get("cargo_kg",0.0))>1e-9
+	if bot.get("working",false):
+		if loaded:
+			return {"text":"%s. %s It is carrying rock, so let it unload first."%[title,why],"bot_unloading":true,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until the bot has unloaded"}
+		return build_step(title,why,"bot_work_button")
+	if loaded:
+		return build_step(title,why+" It still holds rock, so start it again to let it unload.","bot_work_button")
+	return {"text":"%s. %s It is on its way back."%[title,why],"bot_returning":true,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until the bot is back"}
+
+func rock_in_cache(rock: String) -> float:
+	return float(recovery.station_info().get("rock_cache_kg",{}).get(rock,0.0))
+
+func low_for_arm_job() -> bool:
+	var p: Dictionary=host.survival_energy()
+	return float(p["reserve_j"])<ARM_JOB_RESERVE*float(p["capacity_j"])
+
+func charge_for(why: String) -> Dictionary:
+	return {"text":why+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+
+func go_to_crash_site(why: String) -> Dictionary:
+	return {"text":why,"label":"Recovery","module":"Recovery","enabled":true,"place":0,"control":"Recovery → José, take the wheel"}
 
 ## Share of a full battery an arm job should start with: enough for the job,
 ## the circuits it needs and a margin above the critical reserve.
@@ -1138,7 +1265,7 @@ func gather_rock(job: Dictionary, needed: float) -> Dictionary:
 	if not bot.is_empty():
 		if not bot.get("working",false):
 			return build_step(job["title"],why+" The mining bot can fetch it.","bot_work_button")
-		return {"text":"%s. %s %.1f kg is there, and the mining bot is fetching more."%[job["title"],why,stored],"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the bot works"}
+		return {"text":"%s. %s %.1f kg is there, and the mining bot is fetching more."%[job["title"],why,stored],"rock_kg":needed,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the bot works"}
 	var refusal: String=recovery.drill_request_blocker()
 	return build_step(job["title"],why+" %.1f kg still to drill."%maxf(short,0.0),"drill_button") if refusal.is_empty() else {}
 

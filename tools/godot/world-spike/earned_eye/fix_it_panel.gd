@@ -66,6 +66,14 @@ func top() -> Dictionary:
 func builds() -> Array[Dictionary]:
 	return Program.evaluate(program.facts(terminal),deferred).filter(func(item): return item["module"]=="Recovery" and not String(item["control"]).is_empty() and item["severity"] in [Program.LIMITING,Program.NEXT] and not item["deferred"])
 
+## Fabricator upgrades still to make, always in the same order, so that the card
+## finishes one before it starts the next.
+func upgrades() -> Array[Dictionary]:
+	var out:=Program.evaluate(program.facts(terminal),deferred).filter(func(item): return String(item["id"]).begins_with("upgrade:") and not String(item["control"]).is_empty() and not item["deferred"])
+	var order: Array=Program.RECIPES.keys()
+	out.sort_custom(func(a,b): return order.find(String(a["id"]).trim_prefix("upgrade:"))<order.find(String(b["id"]).trim_prefix("upgrade:")))
+	return out
+
 func refresh() -> void:
 	state=program.facts(terminal)
 	findings=Program.evaluate(state,deferred)

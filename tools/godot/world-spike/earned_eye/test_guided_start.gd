@@ -1,14 +1,17 @@
 extends SceneTree
 ## A new player who knows nothing: read the NEXT card, press its button, then
 ## do only what the card names. The card alone must lead from the blind start
-## to a working mining bot, never repeat itself without progress and never run
+## to a working mining bot and the fabricator's first upgrades, never repeat itself without progress and never run
 ## the battery flat. No step here may use knowledge the card does not give.
 ##
 ## With -- --resume the player also saves, starts the game again and loads the
 ## save every few steps. The card must lead on just the same.
 const Scene = preload("res://earned_eye/awakening.tscn")
-const STEP_LIMIT := 420
+const STEP_LIMIT := 520
 const REPEATS := 6
+## Two steps that undo each other come up 15 times each in 30 steps. The most
+## honest work repeats is ten drill passes for the first cache.
+const CIRCLES := 13
 const SAVE_EVERY := 5
 const LOADS_WANTED := 20
 var eye: Node
@@ -68,6 +71,9 @@ func drive_as_told(said: String) -> void:
 			eye.step(0.1)
 			if not eye.time_lapse.active:
 				break
+		# Any key gives time back before the menu can open.
+		if eye.time_lapse.active:
+			press(KEY_T,true)
 	if "press B" in said:
 		press(KEY_B,true)
 		settle(30.0)
@@ -132,7 +138,13 @@ func note_milestones() -> void:
 		"storage cache":not r.cache_info().is_empty(),
 		"research station":not r.station_info().is_empty(),
 		"mining bot":not r.bot_info().is_empty(),
-		"bot at work":bool(r.bot_info().get("working",false))}
+		"bot at work":bool(r.bot_info().get("working",false)),
+		"fabricator":bool(r.fab_info().get("exists",false)),
+		"survey bot":not r.scout_info().is_empty(),
+		"hard rock":r.fab_info().get("rock_proven_hard",{}).values().has(true),
+		"cache wall":bool(r.fab_info().get("cache_wall",false)),
+		"hard bit":Array(r.fab_info().get("upgrades",[])).any(func(u): return String(u).begins_with("hard-faced-bit")),
+		"wider trays":bool(r.fab_info().get("wide_tray",false))}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -176,9 +188,10 @@ func run() -> void:
 	r=t.recovery
 	var last:=""
 	var repeats:=0
+	var recent: Array[String]=[]
 	var steps:=0
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "bot at work" in reached:
+	while steps<STEP_LIMIT and not "wider trays" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -202,12 +215,18 @@ func run() -> void:
 		note_milestones()
 		repeats=repeats+1 if said+did==last else 0
 		last=said+did
+		recent.append(last)
+		if recent.size()>30:
+			recent.pop_front()
+		if not module in ["view","Observe"] and recent.count(last)>=CIRCLES:
+			fail("step %d goes round in circles, did '%s': %s"%[steps,did,said])
+			break
 		if repeats>=REPEATS:
 			fail("step %d is stuck, did '%s': %s"%[steps,did,said])
 			break
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work"]
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
 	if resuming and loads<LOADS_WANTED:

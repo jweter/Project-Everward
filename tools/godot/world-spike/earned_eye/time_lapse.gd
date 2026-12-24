@@ -17,6 +17,14 @@ var tending := false
 var metal := false
 ## Waiting for daylight because the next step (docs/BASIN_SURVEY.md) needs it.
 var for_light := false
+## Rock the next build is waiting for the mining bot to bring, 0 when none.
+var rock_kg := 0.0
+## The outcrop that rock must come from, "" when any will do.
+var rock := ""
+## Waiting for the survey bot, or the mining bot, to come home.
+var scout_out := false
+var bot_returning := false
+var bot_unloading := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -57,6 +65,12 @@ func blocker() -> String:
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
+		var advice: Dictionary = host.terminal.guidance_state()
+		rock_kg = float(advice.get("rock_kg", 0.0))
+		rock = String(advice.get("rock", ""))
+		scout_out = advice.get("scout_out", false)
+		bot_returning = advice.get("bot_returning", false)
+		bot_unloading = advice.get("bot_unloading", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
 		why = host.terminal.recovery.recharge_blocker()
@@ -85,6 +99,11 @@ const SURVEY_LIGHT := 150.0
 func too_dark() -> bool:
 	return float(host.survival_energy().get("irradiance_w_m2", 0.0)) < SURVEY_LIGHT
 
+func cached_kg() -> float:
+	if not rock.is_empty():
+		return host.terminal.rock_in_cache(rock)
+	return float(host.terminal.recovery.cache_info().get("stored_kg", 0.0))
+
 func restore() -> void:
 	for circuit in range(loads.size()):
 		host.sim.allocate_power(circuit, loads[circuit])
@@ -108,6 +127,14 @@ func step(delta: float) -> bool:
 		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
 	elif for_light and not too_dark():
 		stop("It is light again.")
+	elif rock_kg > 0.0 and cached_kg() >= rock_kg:
+		stop("The mining bot has brought enough rock.")
+	elif scout_out and not host.terminal.recovery.scout_info().get("working", false):
+		stop("The survey bot is back.")
+	elif bot_returning and String(host.terminal.recovery.bot_info().get("state", "")) == "docked":
+		stop("The mining bot is back at its dock.")
+	elif bot_unloading and float(host.terminal.recovery.bot_info().get("cargo_kg", 0.0)) <= 1e-9:
+		stop("The mining bot has unloaded.")
 	elif energy <= RESERVE_J:
 		stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
 	elif below_target and energy >= target_j():
