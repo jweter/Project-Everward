@@ -27,6 +27,10 @@ var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var ground_bounce: DirectionalLight3D
+var night_sky_light: DirectionalLight3D
+var time_lapse := TimeLapse.new()
+var hop_jet: HopJet
+var frame_delta := 0.0
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -38,8 +42,15 @@ var specimen_markers: Dictionary = {}
 var survey_view: Node3D
 const CrashSite=preload("res://earned_eye/crash_site.gd")
 var crash_site: Node3D
+const Surfaces=preload("res://earned_eye/surfaces.gd")
+const RockMarkers=preload("res://earned_eye/rock_markers.gd")
+var markers: Control
+const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
+const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
+const HullDetail=preload("res://earned_eye/hull_detail.gd")
+var hull_detail: Node3D
 var crash_ground: Node3D
 const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
 var native_arm: Node3D
@@ -48,10 +59,16 @@ var initial_hull_basis: Basis
 ## Answer to the last drive or turn order, kept on the optical view until another key.
 var drive_notice := ""
 var world_sun: DirectionalLight3D
+var sun_furnace: Node3D
+var furnace_tender: Node3D
+var tender_way:=PackedFloat64Array()
 var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
+const TimeLapse = preload("res://earned_eye/time_lapse.gd")
+const HopJet = preload("res://earned_eye/hop_jet.gd")
+const TrackMarks = preload("res://earned_eye/track_marks.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
 var running := true
@@ -133,10 +150,6 @@ func _verify_opening_startup() -> void:
 
 # Presentation-only framing of the existing optical head. It never moves the
 # camera origin, changes sensor power, reads new native data, or runs the clock.
-func _reserve_hud_space() -> void:
-	if status_panel!=null and image!=null:
-		image.offset_bottom=-status_panel.size.y
-
 func set_work_view(enabled: bool) -> bool:
 	if not integrated_awakening or research_demo or not eye_online or camera==null:
 		return false
@@ -159,11 +172,52 @@ func sync_hull() -> void:
 	var native_position: PackedFloat64Array=sim.get_position()
 	var offset:=Vector3(native_position[1],native_position[2],-native_position[0])
 	var turn:=hull_turn()
+	if hop_jet!=null and sim.has_method("get_hop"):
+		hop_jet.sync(sim.get_hop(),frame_delta,offset,turn)
+		frame_delta=0.0
+		# The hull leans into a hop and back to stop; native keeps it level.
+		turn=turn*Basis(Vector3.RIGHT,deg_to_rad(hop_jet.pitch()))
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
+	if hull_detail!=null:
+		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
+		if hull_detail.tracks.visible!=driving:
+			hull_detail.fit_drive(driving)
+			# The drive lifts the hull off the rocks it landed on; they are cleared away.
+			if crash_ground!=null:
+				crash_ground.clear_cradle(driving)
+		hull_detail.follow(Transform3D(turn,offset))
 	camera.global_position=turn*initial_optical_position+offset
+	if crash_ground!=null and crash_ground.grit!=null:
+		crash_ground.grit.follow(camera.global_position)
 	if integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
-		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else 0.55)))
+		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
+		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
+		if hop_jet!=null:
+			tilt=lerpf(tilt,0.86,clampf(hop_jet.look.x,0.0,1.0))
+		# A survey turns the eye once round to the right, easing in and out.
+		var sweep: float=terminal.recovery.survey_progress() if terminal!=null and terminal.recovery!=null else -1.0
+		if sweep>=0.0:
+			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
+		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
+		hold_on_rock()
+
+## While a rock's light is read, the eye turns to it, closes in, holds, and lets go.
+func hold_on_rock() -> void:
+	var wide:=100.0 if work_view else 82.0
+	var read: float=terminal.recovery.light_progress() if terminal!=null and terminal.recovery!=null else -1.0
+	if read<0.0:
+		camera.fov=wide
+		return
+	var held:=smoothstep(0.0,0.22,read)*(1.0-smoothstep(0.86,1.0,read))
+	var native: Array=terminal.recovery.light_rock["native"]
+	var to:=CrashSite.point(native)-camera.global_position
+	var radius:=0.5
+	var aim:=Basis.looking_at(to)
+	camera.global_basis=Basis(camera.global_basis.get_rotation_quaternion().slerp(aim.get_rotation_quaternion(),held))
+	# Close enough that the rock fills a third of the picture.
+	var close:=clampf(rad_to_deg(2.0*atan(radius/to.length()))*3.2,3.0,wide)
+	camera.fov=exp(lerpf(log(wide),log(close),held))
 
 const DRIVE_KEYS := {KEY_W:"forward",KEY_UP:"forward",KEY_S:"back",KEY_DOWN:"back",KEY_A:"left",KEY_LEFT:"left",KEY_D:"right",KEY_RIGHT:"right"}
 ## Drive keys held now, and those let go since the last step (a tap still moves one step).
@@ -171,6 +225,8 @@ var held_drive: Dictionary = {}
 var released_drive: Array = []
 ## Set when the ground stopped a held drive: the same keys do not push again.
 var drive_spent := false
+## The arms are folding because a drive or hop key asked; held keys then drive.
+var folding_arms := false
 
 ## Hold W/S to drive and A/D to turn from the optical feed. True when the key belongs to the drive.
 func drive_key(keycode: Key) -> bool:
@@ -184,9 +240,34 @@ func drive_key(keycode: Key) -> bool:
 		held_drive[keycode]=true
 		released_drive.erase(keycode)
 		drive_spent=false
+		if fold_arms("drive"):
+			return true
 		var order:=held_order()
 		terminal.report_pulse(sim.set_ground_drive(order.x,order.y),order_text(order))
 	return true
+
+## The arms must be stowed to move. When that is all that is missing, the key
+## that asked folds them. True while they fold.
+func fold_arms(why: String) -> bool:
+	var blocker:=String(survival_energy().get("ground_trial_blocker","")) if why=="drive" else String(sim.get_hop_blocker(int(signf(terminal.recovery.rift_hop())),absf(terminal.recovery.rift_hop())))
+	if blocker!="Stow both arms":
+		return folding_arms and arms_moving()
+	if not arms_moving():
+		terminal.stow_for_trial(true)
+		if not arms_moving():
+			return false
+	folding_arms=true
+	drive_notice="Stowing both arms first. "+("Keep holding to drive." if why=="drive" else "Then press Space again.")
+	last_command=drive_notice
+	_refresh()
+	return true
+
+func arms_moving() -> bool:
+	for i in [0,1]:
+		var arm: Dictionary=sim.get_arm_state(i)
+		if arm.get("stowing",false) or arm.get("deploying",false):
+			return true
+	return false
 
 ## Throttle and steer from the held keys; opposite keys cancel out.
 func held_order() -> Vector2i:
@@ -211,6 +292,13 @@ func release_drive() -> void:
 
 ## Repeats the held order to the native drive, which stops by itself if this stops.
 func hold_drive() -> void:
+	if folding_arms:
+		if arms_moving():
+			return
+		folding_arms=false
+		if not held_drive.is_empty():
+			drive_spent=false
+			drive_notice=order_text(held_order())
 	if held_drive.is_empty():
 		return
 	if terminal.menu.visible or not eye_online:
@@ -292,10 +380,15 @@ func _build_interface() -> void:
 	shader.code = OpticalFeed.SHADER
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	mat.set_shader_parameter("grade", 1.0 if integrated_awakening and not research_demo else 0.0)
 	image.material = mat
 	layer.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	image.hide()
+	if integrated_awakening and not research_demo:
+		markers = RockMarkers.new()
+		layer.add_child(markers)
+		markers.mount(self)
 	var panel := PanelContainer.new()
 	status_panel=panel
 	var style := StyleBoxFlat.new()
@@ -311,9 +404,7 @@ func _build_interface() -> void:
 	if integrated_awakening and not research_demo:
 		panel.offset_top=-96
 		panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
-		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		panel.resized.connect(_reserve_hud_space)
-		_reserve_hud_space()
+		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	status = Label.new()
 	status.add_theme_color_override("font_color", Color(0.67, 0.90, 0.78))
 	status.add_theme_font_size_override("font_size", 16 if integrated_awakening and not research_demo else 18)
@@ -323,20 +414,24 @@ func _build_interface() -> void:
 		# The label keeps the complete plain text; the HUD lays it out.
 		status.hide()
 		panel.theme = InterfaceTheme.theme()
-		panel.add_theme_stylebox_override("panel", InterfaceTheme.box(InterfaceTheme.BASALT, 16, 8, 0))
+		panel.add_theme_stylebox_override("panel", CameraHud.scrim())
 		hud = CameraHud.new()
 		panel.add_child(hud)
 
 ## Colour Filter Wheel Mk I: shader settings from the native filters; colour
 ## only while the probe is stationary (one exposure per filter).
 var colour_bands_seen := -1
-func feed_colour(lens: Dictionary) -> Dictionary:
+var feed_full_size := OpticalFeed.BASELINE
+func probe_moving() -> bool:
+	if sim == null or not ready_for_boot:
+		return false
+	var v: PackedFloat64Array = sim.get_velocity()
+	var spin: bool = survival_energy().get("ground_trial_active", false)
+	return spin or (v.size() >= 3 and Vector3(v[0], v[1], v[2]).length() > 1e-6)
+
+func feed_colour(lens: Dictionary, moving: bool) -> Dictionary:
 	var filters: Dictionary = sim.get_colour_filters() if sim != null and ready_for_boot and sim.has_method("get_colour_filters") and bool(lens.get("installed", false)) else {}
-	var moving := false
-	if sim != null and ready_for_boot and not filters.is_empty():
-		var v: PackedFloat64Array = sim.get_velocity()
-		moving = v.size() >= 3 and Vector3(v[0], v[1], v[2]).length() > 1e-6
-	var colour := OpticalFeed.colour_mode(filters, moving)
+	var colour := OpticalFeed.colour_mode(filters, moving, int(lens.get("mirror", 0)))
 	var mat := image.material as ShaderMaterial
 	if mat != null:
 		mat.set_shader_parameter("band_mask", colour["mask"] if colour["active"] else Vector3.ZERO)
@@ -378,7 +473,7 @@ func _build_world() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 82.0 if integrated_awakening and not research_demo else 53.0
 	camera.near = 0.05
-	camera.far = 160.0
+	camera.far = 900.0
 	feed.add_child(camera)
 	camera.global_position = eye.global_position + facing * 0.4
 	camera.look_at(camera.global_position + facing - Vector3.UP * (0.55 if integrated_awakening and not research_demo else 0.15))
@@ -387,7 +482,7 @@ func _build_world() -> bool:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.34, 0.37, 0.41)
+	env.environment.background_color = VisualQuality.HAZE
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.65, 0.68, 0.73)
 	env.environment.ambient_light_energy = 0.65
@@ -398,29 +493,49 @@ func _build_world() -> bool:
 	sun.light_energy = 1.2
 	if integrated_awakening and not research_demo:
 		sun.shadow_enabled=true
-		sun.directional_shadow_max_distance=40.0
+		sun.directional_shadow_max_distance=70.0
 	add_child(sun)
+	time_lapse.setup(self)
 	world_sun = sun
-	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args())
+	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args(), VisualQuality.suggested())
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
+	VisualQuality.smooth(feed, graphics_preset, false)
 	if integrated_awakening and not research_demo:
 		opening_sky = OpeningSky.new()
 		opening_sky.mount(world_environment)
 		ground_bounce = VisualQuality.bounce_light(world_sun)
+		night_sky_light = VisualQuality.star_light()
+		add_child(night_sky_light)
 		add_child(ground_bounce)
 		HullDust.apply(wreck_model)
+		hull_detail=HullDetail.new()
+		hull_detail.marks=TrackMarks.new()
+		hull_detail.marks.setup(Array(HullDetail.TRACK_X,TYPE_FLOAT,"",null),0.25,HullDetail._loop_length()/HullDetail.TRACK_PLATES,240)
+		# The crest is bare rock, and nothing prints in flight.
+		hull_detail.on_dust=func(at: Vector3) -> bool: return at.y<-0.05 and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false))
+		add_child(hull_detail.marks)
+		hull_detail.mount(wreck_model)
 	HullMaterials.apply(wreck_model, preset_settings)
 	if integrated_awakening and not research_demo:
+		hop_jet=HopJet.new()
+		add_child(hop_jet)
 		native_arm=NativeArmVisual.new()
 		native_arm.name="NativePortManipulator"
 		add_child(native_arm)
 		if not native_arm.mount(wreck):
 			return false
+		Surfaces.shrink=preset_settings["surfaces"]
 		crash_site=CrashSite.new()
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
 		crash_site.build(terminal.recovery.SOURCES)
+		sun_furnace=SunFurnace.new()
+		add_child(sun_furnace)
+		furnace_tender=FurnaceTender.new()
+		add_child(furnace_tender)
 		crash_ground=CrashGround.new()
+		hull_detail.marks.press=crash_ground.press
+		hull_detail.marks.release=crash_ground.release
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
 		crash_ground.build(crash_site,terminal.recovery.SOURCES,preset_settings)
@@ -497,9 +612,11 @@ func _process(delta: float) -> void:
 		step(delta)
 
 func step(delta: float) -> void:
+	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
-		if not sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0))):
+		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0)))
+		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
@@ -509,6 +626,7 @@ func step(delta: float) -> void:
 	if integrated_awakening and not research_demo and terminal.recovery != null:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
+		terminal.recovery.advance_survey()
 		if terminal.recovery.state!=previous_state:
 			_refresh()
 
@@ -695,6 +813,16 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		expected_bodies[CrashSite.STATION["id"]]=true
 	# Mine slice 8: a built fabricator must be the authored site, built after
 	# the station (native load validation checks its upgrades and proof).
+	# The sun furnace stands wherever the player put it; native load has checked the rest.
+	if probe.has_method("get_furnace") and bool(probe.get_furnace(0)["built"]):
+		for part in ["basin-furnace","basin-furnace-dish"]:
+			if not bodies.has(part):
+				return false
+			expected_bodies[part]=true
+	if probe.has_method("get_tender") and bool(probe.get_tender(0).get("built",false)):
+		if not bodies.has("basin-tender"):
+			return false
+		expected_bodies["basin-tender"]=true
 	var fab: Dictionary=probe.get_fabricator(CrashSite.FAB["id"]) if probe.has_method("get_fabricator") else {}
 	if not bool(fab.get("exists",false)):
 		if bodies.has(CrashSite.FAB["id"]):
@@ -752,9 +880,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	var portion_loose: int=0
 	var portion_counts: Dictionary=station.get("rock_portions",{})
 	for key in portion_counts:
-		if not (key in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]):
+		if not (key in CrashSite.rock_ids()):
 			return false
-	for portion_rock in [CrashSite.OUTCROP["id"],site["id"],site_c["id"],CrashSite.DEST["id"],CrashSite.FLOOR["id"]]:
+	for portion_rock in CrashSite.rock_ids():
 		for n in range(1,int(portion_counts.get(portion_rock,0))+1):
 			var suffix: String="%02d"%n
 			var portion_id: String=portion_rock+":portion-"+suffix
@@ -796,9 +924,9 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	for lot in receipts:
 		if not expected.has(lot):
 			return false
-	# Flight slice 5E: outcrops D and E and the aft ridge are optional (older saves),
-	# but when present they are exactly the authored spheres; D and E are never cut.
-	for extra in [CrashSite.DEST,CrashSite.FLOOR,CrashSite.RIDGE]:
+	# Flight slice 5E: outcrops D and E, the aft ridge and the surveyed crags are
+	# optional, but when present they are exactly the authored spheres, never cut.
+	for extra in [CrashSite.DEST,CrashSite.RIDGE]+CrashSite.floor_rocks():
 		if not bodies.has(extra["id"]):
 			if extra!=CrashSite.RIDGE and not probe.get_outcrop(extra["id"]).is_empty():
 				return false
@@ -958,6 +1086,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		released_drive.append(event.keycode)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if time_lapse.active:
+			time_lapse.stop("Back to normal time.")
+			_refresh()
+			return
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
 			if event.keycode == KEY_N:
@@ -968,8 +1100,35 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(true)
 				return
 			if drive_key(event.keycode):
+				route.survey_result=""
 				return
 			drive_notice=""
+			if event.keycode == KEY_B:
+				route.start_survey()
+				set_work_view(false)
+				_refresh()
+				return
+			if event.keycode == KEY_SPACE:
+				route.hop_rift()
+				_refresh()
+				return
+			if event.keycode == KEY_T:
+				route.survey_result=""
+				if time_lapse.start():
+					set_work_view(false)
+				_refresh()
+				return
+			if event.keycode == KEY_F:
+				if route.work_furnace():
+					set_work_view(true)
+				_refresh()
+				return
+			if event.keycode == KEY_R:
+				route.read_light()
+				set_work_view(false)
+				_refresh()
+				return
+			route.survey_result=""
 		if event.keycode == KEY_O:
 			route_optical_power(true)
 		elif event.keycode == KEY_X:
@@ -1007,17 +1166,37 @@ func _refresh() -> void:
 		energy = sim.get_stored_energy_j()
 		allocation = sim.get_power_allocations()
 		integrity = sim.get_integrity()
-	eye_online = ready_for_boot and eligible(energy, allocation, integrity)
+	eye_online = ready_for_boot and (eligible(energy, allocation, integrity) or time_lapse.active)
 	image.visible = eye_online
 	sync_specimens()
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
+		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
+			var kiln_now: Dictionary=sim.get_furnace(0)
+			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
+			if sim.has_method("get_tender"):
+				var bot_now: Dictionary=sim.get_tender(0)
+				var way: PackedFloat64Array=bot_now.get("route",PackedFloat64Array())
+				if way!=tender_way:
+					tender_way=way
+					var lane:=PackedVector2Array()
+					for i in range(0,way.size(),2):
+						lane.append(Vector2(way[i+1],-way[i]))
+					crash_ground.clear_lane(lane,0.23)
+				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),CrashSite.crag_colour(String(bot_now.get("rock",""))),sim.get_tick())
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
-	var feed_size := OpticalFeed.feed_size(lens)
+	var moving := probe_moving()
+	var feed_size := OpticalFeed.feed_size(lens, moving)
 	if feed.size != feed_size:
-		var notice := OpticalFeed.upgrade_notice(feed.size, feed_size)
 		feed.size = feed_size
+		VisualQuality.smooth(feed, graphics_preset, feed_size.x >= 480)
+		# Coarse pictures keep their honest square pixels; a scanned one is smooth.
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if feed_size.x < 480 else CanvasItem.TEXTURE_FILTER_LINEAR
+	var full_size := OpticalFeed.feed_size(lens)
+	if full_size != feed_full_size:
+		var notice := OpticalFeed.upgrade_notice(feed_full_size, full_size, int(lens.get("mirror", 0)))
+		feed_full_size = full_size
 		if not notice.is_empty() and eye_online:
 			last_command = notice
 	var telemetry := "BATTERY / POWER TELEMETRY UNAVAILABLE"
@@ -1030,28 +1209,40 @@ func _refresh() -> void:
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		if world_sun != null:
 			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
+			if integrated_awakening and not research_demo:
+				world_sun.rotation = VisualQuality.sun_rotation(float(sim.get_tick())/1_000_000.0)
+				world_sun.light_color = VisualQuality.sun_colour(light_fraction)
 		if ground_bounce != null:
 			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
+			ground_bounce.rotation.y = world_sun.rotation.y+PI
+		if night_sky_light != null:
+			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
+		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
+		if image != null and image.material is ShaderMaterial:
+			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction, sun_at.y) if integrated_awakening and not research_demo else 1.0)
+			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
-			VisualQuality.apply_light(world_environment, light_fraction)
+			var glow := VisualQuality.afterglow(sun_at.y) if integrated_awakening and not research_demo else Color.BLACK
+			VisualQuality.apply_light(world_environment, light_fraction, glow)
 			if integrated_awakening and not research_demo:
 				# Presentation only: no world is identified and no sensor data added.
-				world_environment.background_color=Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light_fraction)
-				opening_sky.sync(world_environment.background_color,light_fraction)
+				world_environment.background_color=Color(0.012,0.015,0.018).lerp(VisualQuality.HAZE,light_fraction)
+				opening_sky.sync(world_environment.background_color,light_fraction,sun_at,glow)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
-	var colour := feed_colour(lens)
-	var phase := OpticalFeed.phase_label(lens, colour) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
+	var colour := feed_colour(lens, moving)
+	var phase := OpticalFeed.phase_label(lens, colour, moving) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 		if float(power.get("drive_force_n",0.0))>0.0:
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
 			if power.get("off_spine",false):
 				phase += " // "+ramp_hint()
-				if terminal.recovery!=null and not sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty():
-					phase += " // OUTCROP E "+terminal.recovery.floor_hint()
+				if terminal.recovery!=null and terminal.recovery.on_floor():
+					var rock: Dictionary=terminal.recovery.floor_rock()
+					phase += " // "+CrashSite.rock_name(rock["id"]).to_upper()+" "+terminal.recovery.rock_hint(rock)
 	var action_feedback:=last_command
 	if integrated_awakening and not research_demo and terminal.recovery!=null and eye_online:
 		var recovery=terminal.recovery
@@ -1071,6 +1262,15 @@ func _refresh() -> void:
 				# Native reason for a pulse cut short, otherwise the order itself.
 				var result: String=power.get("ground_result","")
 				action_feedback=result if not power.get("ground_trial_active",false) and not result.is_empty() else drive_notice
+			var turned: float=recovery.survey_progress()
+			if turned>=0.0:
+				action_feedback="Surveying the basin: %.0f%% of the circle done." % (100.0*turned)
+			elif recovery.light_progress()>=0.0:
+				action_feedback="Reading %s through the filters: %.0f%% done. Hold still." % [CrashSite.rock_name(recovery.light_rock["id"]),100.0*recovery.light_progress()]
+			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
+				action_feedback=recovery.survey_result
+	if time_lapse.active:
+		action_feedback = time_lapse.text()
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
@@ -1081,17 +1281,40 @@ func _refresh() -> void:
 		elif not power.is_empty() and power.hibernate and power.reserve_j >= power.capacity_j * route.recharge_target_fraction:
 			action_feedback = "Reserve target reached. Open Power to restart the CPU."
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
+	if markers!=null:
+		markers.refresh()
 	if hud!=null:
-		var key_list: Array=[["Tab","onboard computer"]]
+		# What can be done here and now, first; the computer and camera last. Out on the
+		# basin the switches stay in Power (their keys still work): the row is for driving.
+		var key_list: Array=[]
+		var basin: bool=terminal.recovery!=null and terminal.recovery.off_spine()
 		if eye_online:
-			key_list.append_array([["N","next"],["G","acquire"],["V","switch view"],["P","photo mode"],["X","optics off"]])
+			# Specimens and the arm view belong to the crash site, not the open basin.
+			if not basin:
+				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
-				key_list.append_array([["W S","drive"],["A D","turn"]])
+				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
+			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
+				key_list.append(["R","read rock"])
+			if terminal.recovery!=null and terminal.recovery.rift_ready():
+				key_list.push_front(["Space","hop the rift"])
+			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
+			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
+				key_list.append(["F","furnace"])
+			key_list.append_array([["T","time-lapse"],["P","photo mode"]])
+			if not basin:
+				key_list.append(["X","optics off"])
 		else:
 			key_list.append(["O","optics on"])
-		if not power.is_empty():
+		if not power.is_empty() and (not basin or not eye_online):
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
-		if interface_cues!=null:
+		if interface_cues!=null and not basin:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+		key_list.append(["Tab","onboard computer"])
+		# Nothing else works while time runs fast or the probe is in the air.
+		if time_lapse.active:
+			key_list=[["Any key","stop"]]
+		elif sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
+			key_list=[["Tab","onboard computer"]]
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   M: UI tones" if interface_cues!=null else "")

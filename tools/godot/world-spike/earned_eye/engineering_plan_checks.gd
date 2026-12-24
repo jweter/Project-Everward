@@ -192,6 +192,24 @@ static func verify() -> Array[Dictionary]:
 	dest["outcrop_e"]["extracted_kg"] = 0.5
 	dest["outcrop_e_gas"] = {"measured":true,"gas_fraction":0.106}
 	results.append({"name":"drilled outcrop E is done and quotes its gas","ok":Plan.floor_step(dest)["state"] == Plan.DONE and String(Plan.floor_step(dest)["note"]).contains("10.6%")})
+	# Sun furnace: offered after outcrop E, never leads, and reports its load.
+	dest["sun_furnace"] = {"built":false,"build_kg":8.0,"max_load_kg":9.0}
+	var kiln_titles: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"].map(func(x): return x["title"])
+	results.append({"name":"the sun furnace is offered right after outcrop E and never leads","ok":kiln_titles.find("Build a sun furnace on the basin floor") == floor_at + 1 and Plan.furnace_step(dest)["state"] == Plan.TODO and String(Plan.furnace_step(dest)["note"]).contains("8 kg")})
+	dest["sun_furnace"] = {"built":true,"gas_made_kg":0.318,"load":{"baked":0.4,"done":false}}
+	results.append({"name":"a built furnace is done and says how far its load has baked","ok":Plan.furnace_step(dest)["state"] == Plan.DONE and String(Plan.furnace_step(dest)["note"]).contains("0.32 kg") and String(Plan.furnace_step(dest)["note"]).contains("40% baked")})
+	dest["furnace_tender"] = {"built":false,"build_kg":3.0,"jar_max_kg":4.0}
+	var after: Array = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"]
+	var bot_at: int = after.map(func(x): return x["title"]).find("Build a furnace tender")
+	results.append({"name":"a built furnace offers its tender next, and a built one says what is in the jar","ok":bot_at == floor_at + 2 and after[bot_at]["state"] == Plan.TODO and Plan.tender_step({"furnace_tender":{"built":true,"jar_kg":1.25,"status":""}})["note"].contains("1.25 kg")})
+	var seeing := Plan.eye_steps({"eye":{"range_m":17.0,"crags":2,"total":8,"mirror":1,"read":0}})
+	results.append({"name":"the eye's steps show what is found, fitted and still open","ok":states({"steps":seeing}) == [Plan.DONE, Plan.DONE, Plan.TODO, Plan.TODO] and String(seeing[0]["note"]).contains("2 of 8")})
+	dest["rift"] = {"crossed":false}
+	var last_step: Dictionary = Plan.for_item(item(Planner.recommend(dest), "propulsion"), dest)["steps"][-1]
+	results.append({"name":"the rift hop closes the propulsion plan and never leads","ok":last_step["title"] == "Hop the rift" and last_step["state"] == Plan.TODO})
+	dest["rift"] = {"crossed":true}
+	results.append({"name":"a crossed rift is done","ok":Plan.rift_step(dest)["state"] == Plan.DONE})
+	dest.erase("rift")
 	# Slice 5D: an active propellant run is the bake step's progress; the hop names the run.
 	var running := thr.duplicate(true)
 	running["propellant_run"] = {"active":true,"tank_kg":0.52,"target_kg":1.02,"batches":40}
@@ -263,6 +281,13 @@ static func verify() -> Array[Dictionary]:
 	filter_s["campaign_research"] = [neutral]
 	var no_glass := Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)
 	results.append({"name":"neutral glass is skipped; the plan asks for another coloured blank","ok":String(no_glass["steps"][-1]["title"]) == "Find coloured glass for the next filter" and no_glass["next"].get("question_id","") != "cut_filter"})
+	filter_s["colour_filters"] = {"bands":["green"],"selectivity":{"green":0.33}}
+	filter_s["eye"] = {"range_m":50.0,"crags":3,"total":8,"mirror":1,"read":1,"glass":[{"name":"crag F","band":"green"},{"name":"crag K","band":"blue"}]}
+	var tinted: Array = Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)["steps"].filter(func(x): return x["title"] == "Find coloured glass for the next filter")
+	results.append({"name":"the glass step names a found crag tinted in a missing colour, and no other","ok":tinted.size() == 1 and String(tinted[0]["note"]).contains("Crag K looks blue") and not String(tinted[0]["note"]).contains("Crag F") and not String(tinted[0]["note"]).contains("Crag U")})
+	filter_s["eye"]["glass"].append({"name":"crag U","band":"red"})
+	results.append({"name":"red glass beyond the rift is named with the hop it takes","ok":String(Plan.filter_steps(filter_s, true)[-1]["note"]).contains("Crag U looks red")})
+	filter_s.erase("eye")
 	filter_s["colour_filters"] = {"bands":["red","green","blue"],"selectivity":{"red":0.5,"green":0.3,"blue":0.4}}
 	var full := Plan.for_item(item(Planner.recommend(filter_s), "optics"), filter_s)
 	results.append({"name":"three mounted bands complete the optics plan","ok":full["done"] == full["total"] and String(full["steps"][-1]["title"]).contains("3 of 3 bands")})

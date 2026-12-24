@@ -138,6 +138,18 @@ public:
     Dictionary get_arm_state(int64_t arm) const;
     Array get_arm_points(int64_t arm) const;
     Dictionary plan_staging(int64_t arm, const String& target_id) const;
+    Dictionary get_basin_survey() const;
+    bool start_basin_survey();
+    Dictionary get_rock_light(const String& rock) const;
+    bool start_rock_reading(const String& rock);
+    Dictionary get_furnace(int arm) const;
+    bool start_furnace_build(int arm);
+    bool start_furnace_service(int arm);
+    Dictionary get_tender(int arm) const;
+    Array get_tender_rocks() const;
+    bool start_tender_build(int arm);
+    bool send_tender(const String& outcrop);
+    bool recall_tender();
     Dictionary get_tool_work_pose(int arm, const String& body_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);

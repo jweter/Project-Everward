@@ -207,8 +207,8 @@ func run() -> void:
 		await settle()
 		var image_rect: Rect2=eye.image.get_global_rect()
 		var hud_rect: Rect2=eye.status_panel.get_global_rect()
-		check(not image_rect.intersects(hud_rect) and Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(hud_rect),"optical image and HUD separated "+str(dimensions))
-	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_CENTERED,"monochrome feed aspect preserved")
+		check(image_rect.is_equal_approx(Rect2(Vector2.ZERO,Vector2(dimensions))) and image_rect.encloses(hud_rect) and hud_rect.size.y<dimensions.y*0.30,"picture fills the window and the HUD stays along its foot "+str(dimensions)+str(hud_rect))
+	check(eye.image.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_COVERED,"monochrome feed aspect preserved")
 	# Photo mode: read-only, pauses the clock, swallows game keys, restores the HUD.
 	var was_running: bool=eye.running
 	var before_photo: String=eye.sim.save_json()
@@ -292,7 +292,7 @@ func run() -> void:
 		any_machine=any_machine or p.playing
 	check(not any_machine,"mute stops machine sounds")
 	var light: float=clampf(float(eye.survival_energy()["irradiance_w_m2"])/1000.0,0.0,1.0)
-	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(Color(0.34,0.37,0.41),light)),"background follows native illumination")
+	check(eye.world_environment.background_color.is_equal_approx(Color(0.012,0.015,0.018).lerp(eye.VisualQuality.HAZE,light)),"background follows native illumination")
 	var checkpoint: String=eye.sim.save_json()
 	check(not checkpoint.is_empty(),"native stationary checkpoint")
 	eye.native_arm.sync(eye.sim,true)

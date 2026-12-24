@@ -34,6 +34,23 @@ const DEST := {
 const FLOOR := {
 	"id":"crash-outcrop-e","native":[8.0,11.0,-3.80],"radius":0.35,"remaining_kg":40.0,
 }
+## Crags beyond the crash site, unknown until a basin survey resolves them
+## (docs/BASIN_SURVEY.md). Native registers them only then; these copies draw
+## the rock and check saves.
+const CRAGS := [
+	{"id":"crash-crag-g","native":[-9.0,20.5,-3.75],"radius":0.45,"remaining_kg":40.0,"glass":"blue"},
+	{"id":"crash-crag-f","native":[20.0,40.0,-3.70],"radius":0.50,"remaining_kg":40.0,"glass":"green"},
+	{"id":"crash-crag-h","native":[16.0,16.0,-3.75],"radius":0.50,"remaining_kg":40.0},
+	{"id":"crash-crag-j","native":[6.0,27.0,-3.75],"radius":0.42,"remaining_kg":40.0,"glass":"green"},
+	{"id":"crash-crag-k","native":[-12.0,37.0,-3.75],"radius":0.48,"remaining_kg":40.0,"glass":"blue"},
+	# Beyond the rift: only a hop gets there (docs/RIFT_HOP_MK1.md).
+	{"id":"crash-crag-m","native":[3.0,58.0,-3.75],"radius":0.52,"remaining_kg":40.0},
+	{"id":"crash-crag-p","native":[18.0,62.0,-3.75],"radius":0.46,"remaining_kg":40.0},
+	{"id":"crash-crag-u","native":[-5.0,61.0,-3.75],"radius":0.50,"remaining_kg":40.0,"glass":"red"},
+]
+## Tint of the coloured glass in a crag, to match what the survey reports.
+## Invisible to a monochrome eye; plain once all three filters are mounted.
+const GLASS_COLOUR := {"red":Color(0.42,0.25,0.19),"green":Color(0.29,0.34,0.255),"blue":Color(0.275,0.315,0.375)}
 const RIDGE := {"id":"crash-ridge-aft","native":[-6.80,0.0,-2.79],"radius":1.30}
 ## Mine slice 3: the storage cache site. Built natively from drilled rock;
 ## the tool tip sits ~0.03 m from its sphere at CACHE_ANGLES (verified in
@@ -123,6 +140,30 @@ var shelves: Dictionary={}
 var arch: MeshInstance3D
 var floor_surface_y: float=-3.75
 
+## Rock on the basin floor the wreck drives to: worked from wherever it parks.
+static func floor_rocks() -> Array:
+	return [FLOOR]+CRAGS
+
+## Every rock the drill can work, in the order the game meets them.
+static func rock_ids() -> Array:
+	return [OUTCROP["id"],SCOUT["site"]["id"],SCOUT["next_site"]["id"],DEST["id"]]+floor_rocks().map(func(r): return r["id"])
+
+## "outcrop E", "crag F": the plain name of a registered rock.
+static func rock_name(id: String) -> String:
+	for kind in ["outcrop","crag"]:
+		if id.begins_with("crash-%s-"%kind):
+			return kind+" "+id.right(1).to_upper()
+	return id
+
+static func glass_of(id: String) -> String:
+	for rock in CRAGS:
+		if rock["id"]==id:
+			return String(rock.get("glass",""))
+	return ""
+
+static func crag_colour(id: String) -> Color:
+	return GLASS_COLOUR.get(glass_of(id),Color(0.35,0.315,0.29))
+
 static func point(p: Array) -> Vector3:
 	return Vector3(p[1],p[2],-p[0])
 
@@ -165,6 +206,10 @@ static func seed_destination(sim: Object) -> bool:
 
 # One shared rock surface (rock_material.gd). Procedural colour is artistic,
 # not scientific evidence, and never changes collision.
+const Surfaces=preload("res://earned_eye/surfaces.gd")
+const HullMaterials=preload("res://earned_eye/hull_materials.gd")
+const HullDust=preload("res://earned_eye/hull_dust.gd")
+const HullDetail=preload("res://earned_eye/hull_detail.gd")
 const RockMaterial=preload("res://earned_eye/rock_material.gd")
 const RockArch=preload("res://earned_eye/rock_arch.gd")
 func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
@@ -177,14 +222,61 @@ static func machined(color: Color, metallic: float, roughness: float) -> Standar
 	m.albedo_color=color
 	m.metallic=metallic
 	m.roughness=roughness
+	# Plates, seams, fasteners and handling wear, then the basin's dust on top.
+	m=HullMaterials.detailed(m,"machine",256)
+	m.next_pass=_grime()
 	return m
+
+static var _grime_coat: ShaderMaterial
+static func _grime() -> ShaderMaterial:
+	if _grime_coat==null:
+		_grime_coat=HullDust.coat(Transform3D.IDENTITY,0.0,6.0)
+	return _grime_coat
+
+## A box with worn edges: nothing machined has a knife edge for long.
+static func edged_box(size: Vector3) -> ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	HullDetail._box(st,Vector3.ZERO,size,Basis.IDENTITY,minf(0.006,minf(size.x,minf(size.y,size.z))*0.18))
+	st.generate_normals()
+	return st.commit()
+
+## One crawler track: a rounded loop with a cleat every couple of centimetres.
+static func crawler_mesh(size: Vector3) -> ArrayMesh:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var r:=size.y*0.5-0.004
+	var flat:=size.z-size.y
+	var length:=2.0*flat+TAU*r
+	var cleats:=roundi(length/0.021)
+	for i in range(cleats):
+		var s:=length*i/cleats
+		var at:=Vector3.ZERO
+		var turn:=0.0
+		if s<flat:
+			at=Vector3(0,-r,s-flat*0.5)
+		elif s<flat+PI*r:
+			turn=(s-flat)/r
+			at=Vector3(0,-r*cos(turn),flat*0.5+r*sin(turn))
+		elif s<2.0*flat+PI*r:
+			turn=PI
+			at=Vector3(0,r,flat*0.5-(s-flat-PI*r))
+		else:
+			turn=PI+(s-2.0*flat-PI*r)/r
+			at=Vector3(0,-r*cos(turn),-flat*0.5+r*sin(turn))
+		var basis:=Basis(Vector3.RIGHT,-turn)
+		HullDetail._box(st,at,Vector3(size.x,0.005,0.019),basis,0.001)
+		HullDetail._box(st,at+basis*Vector3(0,-0.004,0),Vector3(size.x*0.92,0.005,0.005),basis,0.001)
+	HullDetail._box(st,Vector3.ZERO,Vector3(size.x*0.6,size.y*0.62,flat+r),Basis.IDENTITY,0.004)
+	st.generate_normals()
+	return st.commit()
 
 func box_mesh(parent: Node3D, label: String, center: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
 	var node:=MeshInstance3D.new()
 	node.name=label
-	var shape:=BoxMesh.new()
-	shape.size=dimensions
-	node.mesh=shape
+	node.mesh=edged_box(dimensions)
 	node.material_override=mat
 	parent.add_child(node)
 	node.position=center
@@ -256,7 +348,7 @@ func build(sources: Array) -> void:
 	# Never shift the native specimen to make the artwork fit.
 	arch=RockArch.new()
 	add_child(arch)
-	arch.build(floor_surface_y,material(Color(0.40,0.345,0.295),0.75))
+	arch.build(floor_surface_y,material(Color(0.37,0.325,0.295),0.75))
 
 	# The outcrop is visible native collision geometry, like the rocks: a
 	# partly buried bedrock knob whose sphere is the authoritative envelope.
@@ -304,17 +396,15 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS+[DEST,RIDGE,FLOOR]:
+	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
-		var shape:=SphereMesh.new()
-		shape.radius=rock["radius"]
-		shape.height=2.0*rock["radius"]
-		shape.radial_segments=40
-		shape.rings=20
-		node.mesh=shape
-		# Weathered inward from the authoritative sphere, never past it.
-		node.material_override=material(Color(0.38,0.335,0.295),0.7,float(rock["radius"])*0.30,1.3/float(rock["radius"]))
+		# A fractured boulder whose furthest point touches the native sphere,
+		# never past it.
+		var kind:=collision_visuals.size()%3
+		node.mesh=Surfaces.rock(kind,3)
+		node.basis=Basis(Vector3(0.3,1.0,0.2).normalized(),2.4*collision_visuals.size()).scaled(Vector3.ONE*float(rock["radius"]))
+		node.material_override=material(crag_colour(rock["id"]),0.6)
 		add_child(node)
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node
@@ -600,26 +690,20 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
 	var body:=MeshInstance3D.new()
 	body.name="BotChassis"
-	var box:=BoxMesh.new()
-	box.size=Vector3(0.16,0.07,0.22)
-	body.mesh=box
+	body.mesh=edged_box(Vector3(0.16,0.07,0.22))
 	body.material_override=hull
 	root.add_child(body)
 	body.position=Vector3(0,0.075,0)
 	for side in [-1.0,1.0]:
 		var t:=MeshInstance3D.new()
 		t.name="BotTrack%s"%("L" if side<0 else "R")
-		var tb:=BoxMesh.new()
-		tb.size=Vector3(0.045,0.06,0.25)
-		t.mesh=tb
+		t.mesh=crawler_mesh(Vector3(0.045,0.06,0.25))
 		t.material_override=track
 		root.add_child(t)
 		t.position=Vector3(side*0.10,0.03,0)
 	var tray:=MeshInstance3D.new()
 	tray.name="BotTray"
-	var tr:=BoxMesh.new()
-	tr.size=Vector3(0.13,0.03,0.10)
-	tray.mesh=tr
+	tray.mesh=edged_box(Vector3(0.13,0.03,0.10))
 	tray.material_override=track
 	root.add_child(tray)
 	tray.position=Vector3(0,0.125,0.04)

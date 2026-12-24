@@ -3,6 +3,7 @@ extends CanvasLayer
 ## hidden. Read-only. It pauses the opening clock, spends no energy, adds no
 ## sensor data and shows only what the scene already draws for a working eye.
 const Look = preload("res://earned_eye/interface_theme.gd")
+const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 const TARGET := Vector3(-0.3, -1.7, 0.0)
 const FOLDER := "user://photos"
 var host: Node
@@ -47,9 +48,10 @@ func enter() -> bool:
 	camera = Camera3D.new()
 	camera.fov = 52.0
 	camera.near = 0.05
-	camera.far = 200.0
+	camera.far = 900.0
 	host.add_child(camera)
 	camera.make_current()
+	VisualQuality.smooth(get_viewport(), host.graphics_preset, true)
 	aim()
 	say("Photo mode. The clock is paused.")
 	show()
@@ -64,6 +66,7 @@ func leave() -> void:
 		child.show()
 	hidden_layers.clear()
 	camera.queue_free()
+	VisualQuality.smooth(get_viewport(), "low", true)
 	camera = null
 	host.running = was_running
 

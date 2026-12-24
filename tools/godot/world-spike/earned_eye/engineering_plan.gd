@@ -194,10 +194,16 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(thruster_step(s, "install_thruster", steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_e"):
 			steps.append(floor_step(s))
+		if s.has("sun_furnace"):
+			steps.append(furnace_step(s))
+			if s["sun_furnace"].get("built", false):
+				steps.append(tender_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
 			steps.append(destination_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
+		if s.has("rift"):
+			steps.append(rift_step(s))
 	return steps
 
 ## Flight Recovery Mk I slice 1: measure local gravity with a timed drop of
@@ -361,6 +367,52 @@ static func floor_step(s: Dictionary) -> Dictionary:
 		return step(title, "Recovery", DONE, "%.1f kg drilled from outcrop E. %s" % [float(e["extracted_kg"]), found])
 	return step(title, "Recovery", TODO, "Optional second rock for propellant. Take a fitted drill bit down the ramp (90° right at the crash point); the optical view points to outcrop E. Stop with it 2 to 4 m ahead and 1 to 2 m to the left, then drill from Recovery.")
 
+## Sun furnace Mk I (docs/SUN_FURNACE_MK1.md): sunlight instead of battery
+## heat. Optional, so it never leads.
+static func furnace_step(s: Dictionary) -> Dictionary:
+	var title := "Build a sun furnace on the basin floor"
+	var f: Dictionary = s.get("sun_furnace", {})
+	if not f.get("built", false):
+		return step(title, "Recovery", TODO, "Optional, and the fast way to fill the tank. Drill %.0f kg of any rock, park on level ground near rock with gas in it, then press F. A dish of the wreck's foil bakes %.0f kg at a time with no battery heat." % [float(f.get("build_kg", 8.0)), float(f.get("max_load_kg", 3.0))])
+	var load: Dictionary = f.get("load", {})
+	var now := "It is empty: load it." if load.is_empty() else "A load is ready to collect." if load.get("done", false) else "Its load is %.0f%% baked." % (100.0*float(load.get("baked", 0.0)))
+	return step(title, "Recovery", DONE, "%.2f kg of gas made so far. %s" % [float(f.get("gas_made_kg", 0.0)), now])
+
+## Furnace tender Mk I (docs/FURNACE_TENDER_MK1.md): somebody to do the fetching.
+static func tender_step(s: Dictionary) -> Dictionary:
+	var title := "Build a furnace tender"
+	var bot: Dictionary = s.get("furnace_tender", {})
+	if not bot.get("built", false):
+		return step(title, "Recovery", TODO, "Optional. While the furnace bakes, bring %.0f kg of drilled rock and press F. The crawler fetches rock from one crag, reloads the furnace and stores up to %.0f kg of gas while you are away." % [float(bot.get("build_kg", 3.0)), float(bot.get("jar_max_kg", 4.0))])
+	return step(title, "Recovery", DONE, "%.2f kg of gas waits in its jar. %s" % [float(bot.get("jar_kg", 0.0)), String(bot.get("status", ""))])
+
+## Seeing farther (BASIN_SURVEY, SCAN_MIRROR_MK1, ROCK_LIGHT_MK1): what the eye
+## is for once it has a lens, and the two parts that sharpen it.
+static func eye_steps(s: Dictionary) -> Array[Dictionary]:
+	var eye: Dictionary = s.get("eye", {})
+	var out: Array[Dictionary] = []
+	var found := int(eye.get("crags", 0))
+	out.append(step("Survey the basin for rock", "Optical view • B", DONE if found > 0 else TODO,
+		"%d of %d crags found. This eye reaches %.0f m." % [found, int(eye.get("total", found)), float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
+	var mirror := int(eye.get("mirror", 0))
+	out.append(step("Fit a scan mirror", "Recovery • Fabricator", DONE if mirror >= 1 else TODO,
+		"" if mirror >= 1 else "Three times the lens's detail, from 1 kg of rock that survived the 750 N crush. Needs the fabricator."))
+	out.append(step("Fit the fine scan stage", "Recovery • Fabricator", DONE if mirror >= 2 else TODO,
+		"" if mirror >= 2 else "Full detail. Needs the scan mirror and rock proven hard, insulating and at least 75% clear. Reading a rock's light tells you which crag to try."))
+	var read := int(eye.get("read", 0))
+	out.append(step("Read a rock's light", "Optical view • R", DONE if read > 0 else TODO,
+		"%d rock%s read from a distance." % [read, "" if read == 1 else "s"] if read > 0 else "With one colour filter mounted, press R to estimate a rock's gas and clarity before you drive to it."))
+	return out
+
+## The rift (docs/RIFT_HOP_MK1.md): the first place only a hop can reach.
+## Optional, so it never leads.
+static func rift_step(s: Dictionary) -> Dictionary:
+	var title := "Hop the rift"
+	var r: Dictionary = s.get("rift", {})
+	if r.get("crossed", false):
+		return step(title, "Optical view • Space", DONE, "You have stood on the far side.")
+	return step(title, "Optical view • Space", TODO, "A crack crosses the whole basin floor about 48 m to the right of the crash point, too wide for the tracks. Drive up to it square on; a hop of about 4.5 m clears it on roughly 4 kg of gas, and the way back costs the same. Crags M, P and U stand beyond it: gas for the furnace, and the basin's only red glass.")
+
 ## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
 ## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X
 ## lands beside it. Done once rock has been drilled from it.
@@ -468,6 +520,8 @@ static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionar
 			var current := {"lot":record["lot"],"question_id":LENS_ROUTE[at["index"]],"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
 			steps.append_array(lot_route(record, LENS_ROUTE, current))
 	steps.append_array(filter_steps(s, installed))
+	if installed and s.has("eye"):
+		steps.append_array(eye_steps(s))
 	return steps
 
 ## A cast blank whose glass is neutral or too weak, or whose band already has a filter.
@@ -475,6 +529,15 @@ static func filter_dead(record: Dictionary) -> bool:
 	var screen := String(question_of(record, "measure_filter").get("explanation",""))
 	return screen.contains("not a colour filter") or screen.contains("too weak") \
 		or String(question_of(record, "install_filter").get("explanation","")).contains("already installed in this band")
+
+## Surveyed rocks whose tint is a colour the wheel still lacks.
+static func tinted_rocks(s: Dictionary, bands: Array) -> String:
+	var eye: Dictionary = s.get("eye", {}) if s.get("eye") is Dictionary else {}
+	var out := ""
+	for rock in eye.get("glass", []):
+		if rock["band"] not in bands:
+			out += " %s looks %s." % [String(rock["name"]).left(1).to_upper() + String(rock["name"]).substr(1), rock["band"]]
+	return "" if out.is_empty() else out + " Drill it and make a test portion."
 
 ## Colour Filter Wheel Mk I (docs/COLOUR_FILTER_WHEEL_MK1.md): one filter per
 ## band, cut from cast blanks and mounted after the lens.
@@ -505,7 +568,7 @@ static func filter_steps(s: Dictionary, lens_installed: bool) -> Array[Dictionar
 		out.append(step("Colour filters: " + have, "Research", DONE))
 	if best.is_empty():
 		out.append(step("Find coloured glass for the next filter", "Research", TODO,
-			"Melt and cast another whole specimen, then measure its colour transmission. Neutral or weakly coloured glass cannot make a filter."))
+			"Melt and cast another whole specimen, then measure its colour transmission. Neutral or weakly coloured glass cannot make a filter." + tinted_rocks(s, bands)))
 		return out
 	var at := Planner.route_position(best, FILTER_ROUTE)
 	var q: Dictionary = at["question"]

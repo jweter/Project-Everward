@@ -123,6 +123,18 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
     ClassDB::bind_method(D_METHOD("get_drill_blocker", "arm", "id"), &EverwardSim::get_drill_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_pass", "arm", "id"), &EverwardSim::start_drill_pass);
+    ClassDB::bind_method(D_METHOD("get_basin_survey"), &EverwardSim::get_basin_survey);
+    ClassDB::bind_method(D_METHOD("start_basin_survey"), &EverwardSim::start_basin_survey);
+    ClassDB::bind_method(D_METHOD("get_rock_light", "rock"), &EverwardSim::get_rock_light);
+    ClassDB::bind_method(D_METHOD("start_rock_reading", "rock"), &EverwardSim::start_rock_reading);
+    ClassDB::bind_method(D_METHOD("get_furnace", "arm"), &EverwardSim::get_furnace);
+    ClassDB::bind_method(D_METHOD("start_furnace_build", "arm"), &EverwardSim::start_furnace_build);
+    ClassDB::bind_method(D_METHOD("start_furnace_service", "arm"), &EverwardSim::start_furnace_service);
+    ClassDB::bind_method(D_METHOD("get_tender", "arm"), &EverwardSim::get_tender);
+    ClassDB::bind_method(D_METHOD("get_tender_rocks"), &EverwardSim::get_tender_rocks);
+    ClassDB::bind_method(D_METHOD("start_tender_build", "arm"), &EverwardSim::start_tender_build);
+    ClassDB::bind_method(D_METHOD("send_tender", "outcrop"), &EverwardSim::send_tender);
+    ClassDB::bind_method(D_METHOD("recall_tender"), &EverwardSim::recall_tender);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -425,12 +437,147 @@ Dictionary EverwardSim::poll_opening_cue(bool recovery_blocked, double target, d
 }
 
 // Optical Lens Mk I: the measured resolution of the installed lens, if any.
+Dictionary EverwardSim::get_basin_survey() const {
+    using everward::binding::SimCore;
+    Dictionary d;
+    d["blocker"]=String::utf8(core_.basin_survey_blocker().c_str());
+    d["range_m"]=core_.survey_range_m();
+    d["energy_j"]=SimCore::kSiteSurveyJ;
+    d["seconds"]=static_cast<double>(SimCore::kSiteSurveyTicks)/everward::simulation::SimulationClock::TicksPerSecond;
+    Array found;
+    for (const auto& site:SimCore::basin_sites()) {
+        if (!core_.outcrop_info(site.id).exists) continue;
+        Dictionary f;
+        f["id"]=String::utf8(site.id);
+        f["position"]=PackedFloat64Array{site.center.x,site.center.y,site.center.z};
+        f["radius"]=site.radius_m;
+        f["appearance"]=String::utf8(core_.site_appearance(site.id).c_str());
+        found.push_back(f);
+    }
+    d["found"]=found;
+    return d;
+}
+// Reading a rock's light: what it would take from here, and the best reading so far.
+Dictionary EverwardSim::get_rock_light(const String& rock) const {
+    const std::string id=rock.utf8().get_data();
+    Dictionary d;
+    d["blocker"]=String::utf8(core_.rock_reading_blocker(id).c_str());
+    d["pixels"]=core_.rock_pixels(id);
+    d["bands"]=core_.mounted_filter_count();
+    d["energy_j"]=core_.rock_reading_j();
+    d["seconds"]=core_.rock_reading_seconds();
+    if (const auto* r=core_.rock_reading(id)) {
+        using namespace everward::simulation;
+        Dictionary b;
+        b["bands"]=r->bands; b["pixels"]=r->pixels; b["tick"]=r->tick;
+        b["gas"]=r->gas; b["gas_error"]=r->gas_error;
+        b["clear"]=r->clear; b["clear_error"]=r->clear_error;
+        b["gas_verdict"]=rock_light_verdict(r->gas,r->gas_error,propellant_min_fraction);
+        b["clear_verdict"]=rock_light_verdict(r->clear,r->clear_error,scan_crystal_min_transmission);
+        b["words"]=String::utf8(rock_light_words(*r).c_str());
+        d["reading"]=b;
+    }
+    return d;
+}
+bool EverwardSim::start_rock_reading(const String& rock) { return core_.start_rock_reading(rock.utf8().get_data()); }
+// The sun furnace: where it stands or would stand, what is in it and what the arm may do.
+Dictionary EverwardSim::get_furnace(int arm) const {
+    using everward::binding::SimCore;
+    using namespace everward::simulation;
+    Dictionary d;
+    const bool built=core_.furnace_built();
+    d["id"]=String(kSunFurnaceId);
+    d["built"]=built;
+    const auto site=core_.furnace_site();
+    const auto hearth=built?core_.body_center(kSunFurnaceId).value_or(site.hearth):site.hearth;
+    const auto dish=built?core_.body_center(kSunFurnaceDishId).value_or(site.dish):site.dish;
+    d["hearth"]=PackedFloat64Array{hearth.x,hearth.y,hearth.z};
+    d["dish"]=PackedFloat64Array{dish.x,dish.y,dish.z};
+    d["hearth_radius"]=SimCore::kFurnaceHearthM;
+    d["dish_m2"]=sun_furnace_dish_m2;
+    d["build_kg"]=sun_furnace_build_kg;
+    d["build_energy_j"]=SimCore::kFurnaceBuildJ;
+    d["build_seconds"]=double(SimCore::kFurnaceBuildTicks)/SimulationClock::TicksPerSecond;
+    d["service_energy_j"]=SimCore::kFurnaceServiceJ;
+    d["service_seconds"]=double(SimCore::kFurnaceServiceTicks)/SimulationClock::TicksPerSecond;
+    d["max_load_kg"]=sun_furnace_max_load_kg;
+    d["rock_on_board_kg"]=core_.probe_bulk_kg();
+    d["next_rock"]=String::utf8(core_.furnace_next_rock().c_str());
+    d["site_blocker"]=String::utf8(core_.furnace_site_blocker().c_str());
+    d["build_blocker"]=String::utf8(core_.furnace_build_blocker(arm).c_str());
+    d["service_blocker"]=String::utf8(core_.furnace_service_blocker(arm).c_str());
+    d["heat_w"]=built?sun_furnace_heat_w(core_.tick()):0.0;
+    int done=0; double gas=0.0,rock=0.0;
+    for (const auto& l:core_.furnace_loads()) if (l.taken_tick>=0) {++done; gas+=sun_furnace_gas_kg(l); rock+=l.rock_kg;}
+    d["loads_done"]=done; d["gas_made_kg"]=gas; d["rock_baked_kg"]=rock;
+    if (const auto* l=core_.furnace_load()) {
+        Dictionary in;
+        in["outcrop"]=String::utf8(l->outcrop_id.c_str());
+        in["rock_kg"]=l->rock_kg;
+        in["baked"]=sun_furnace_baked(*l,core_.tick());
+        in["done"]=core_.furnace_done();
+        in["seconds_left"]=sun_furnace_seconds_left(*l,core_.tick());
+        // The yield is only known once this rock has been measured.
+        in["gas_kg"]=core_.outcrop_measured_gas_fraction(l->outcrop_id)?sun_furnace_gas_kg(*l):-1.0;
+        d["load"]=in;
+    }
+    return d;
+}
+bool EverwardSim::start_furnace_build(int arm) { return core_.start_furnace_build(arm); }
+bool EverwardSim::start_furnace_service(int arm) { return core_.start_furnace_service(arm); }
+// The bot that keeps the furnace fed: what it costs, where it is and what it is doing.
+Dictionary EverwardSim::get_tender(int arm) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.awakening_energy_active() || !core_.furnace_built()) return d;
+    const auto& t=core_.tender();
+    d["id"]=String(kFurnaceTenderId);
+    d["built"]=t.has_value();
+    d["build_kg"]=furnace_tender_build_kg;
+    d["build_energy_j"]=everward::binding::SimCore::kTenderBuildJ;
+    d["build_seconds"]=double(everward::binding::SimCore::kTenderBuildTicks)/SimulationClock::TicksPerSecond;
+    d["cargo_max_kg"]=furnace_tender_cargo_kg;
+    d["battery_max_j"]=furnace_tender_battery_j;
+    d["range_m"]=furnace_tender_range_m;
+    d["jar_kg"]=core_.tender_jar_kg();
+    d["jar_max_kg"]=furnace_tender_jar_kg;
+    if (!t) {
+        d["build_blocker"]=String::utf8(core_.tender_build_blocker(arm).c_str());
+        return d;
+    }
+    const auto at=core_.body_center(kFurnaceTenderId).value_or(t->dock_m);
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["rock"]=String::utf8(t->outcrop_id.c_str());
+    d["state"]=String::utf8(t->state.c_str());
+    d["working"]=t->working;
+    d["battery_j"]=t->battery_j;
+    d["cargo_kg"]=t->cargo_kg;
+    d["job_seconds_left"]=double(t->job_ticks_left)/SimulationClock::TicksPerSecond;
+    d["status"]=String::utf8(t->status.c_str());
+    d["route"]=PackedFloat64Array{t->dock_m.x,t->dock_m.y,t->via_m.x,t->via_m.y,t->stop_m.x,t->stop_m.y};
+    d["route_m"]=furnace_tender_route_m(*t);
+    const auto* l=core_.furnace_load();
+    d["jar_full"]=l && core_.furnace_done() && core_.tender_jar_kg()+sun_furnace_gas_kg(*l)>furnace_tender_jar_kg+1e-9;
+    return d;
+}
+Array EverwardSim::get_tender_rocks() const {
+    Array out;
+    if (core_.awakening_energy_active() && core_.tender()) for (const auto& id:core_.tender_rocks()) out.push_back(String::utf8(id.c_str()));
+    return out;
+}
+bool EverwardSim::start_tender_build(int arm) { return core_.start_tender_build(arm); }
+bool EverwardSim::send_tender(const String& outcrop) { return core_.send_tender(std::string(outcrop.utf8().get_data())); }
+bool EverwardSim::recall_tender() { return core_.recall_tender(); }
+bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;
     const auto* r=core_.installed_lens();
     d["installed"]=r!=nullptr;
     d["resolution_px"]=core_.optical_resolution_px();
     d["baseline_px"]=everward::simulation::lens_baseline_px;
+    d["feed_px"]=core_.eye_feed_px(false);
+    d["moving_px"]=core_.eye_feed_px(true);
+    d["mirror"]=core_.has_upgrade("fine-scan")?2:core_.has_upgrade("scan-mirror")?1:0;
     d["lot"]=r?String(r->lot_id.c_str()):String();
     d["transmission"]=r?r->lens_stages[0].measurement:0.0;
     return d;
@@ -1359,18 +1506,23 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    Dictionary proven;
-    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u"};
+    Dictionary proven, clear;
+    for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
+    d["rock_proven_clear"] = clear;
+    for (const auto& rock : kRocks)
         proven[String::utf8(rock.c_str())] = core_.rock_proven_hard(rock);
     d["rock_proven_hard"] = proven;
     Dictionary insulating;
-    for (const auto& rock : {std::string("crash-outcrop-a"), std::string("crash-outcrop-b"), std::string("crash-outcrop-c")})
+    for (const auto& rock : kRocks)
         insulating[String::utf8(rock.c_str())] = core_.rock_proven_insulator(rock);
     d["rock_proven_insulator"] = insulating;
     d["insulated_lead"] = core_.has_upgrade("insulated-lead");
     d["insulated_charge_w"] = SimCore::kInsulatedChargeW;
     d["wide_tray"] = core_.has_upgrade("wide-tray");
     d["wide_tray_kg"] = SimCore::kWideTrayKg;
+    d["scan_mirror"] = core_.has_upgrade("scan-mirror");
+    d["fine_scan"] = core_.has_upgrade("fine-scan");
     return d;
 }
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
@@ -1746,6 +1898,15 @@ Dictionary EverwardSim::get_hop() const {
     d["distance_m"]=h?h->profile.distance_m:0.0;
     d["direction"]=h?h->direction:0;
     d["falling"]=h?h->falling:false;
+    // Valve open while it climbs away and again while it brakes.
+    d["burning"]=h && !h->falling && (h->t<h->profile.boost_s || h->t>h->profile.total_s-h->profile.boost_s);
+    d["braking"]=h && h->t>h->profile.total_s*0.5;
+    d["tilt_deg"]=h?h->profile.tilt_rad*180.0/3.14159265358979323846:0.0;
+    d["height_m"]=h?core_.position().z-h->start.z:0.0;
+    // Straight-ahead distance that clears the rift from here, 0 if none does.
+    d["rift_hop_m"]=core_.rift_hop_m();
+    d["rift_crossed"]=core_.rift_crossed();
+    d["beyond_rift"]=core_.off_spine() && core_.beyond_rift(core_.position().x,core_.position().y);
     d["flights"]=int(core_.hop_flights().size());
     d["last_result"]=String(core_.last_hop_result().c_str());
     return d;

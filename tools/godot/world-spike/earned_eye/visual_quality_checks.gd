@@ -5,6 +5,7 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const CrashGround = preload("res://earned_eye/crash_ground.gd")
 const RecoveryPanel = preload("res://earned_eye/recovery_panel.gd")
 const HullMaterials = preload("res://earned_eye/hull_materials.gd")
+const HullDetail = preload("res://earned_eye/hull_detail.gd")
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
 static func verify() -> Array[Dictionary]:
@@ -19,10 +20,11 @@ static func verify() -> Array[Dictionary]:
 	VisualQuality.apply_light(env, 0.0)
 	results.append({"name":"haze adds no light in native darkness","ok":is_zero_approx(env.fog_light_energy) and env.fog_light_color.v < 0.05})
 	VisualQuality.apply_light(env, 1.0)
-	results.append({"name":"full light haze matches the lit background so the horizon blends","ok":env.fog_light_color.is_equal_approx(Color(0.34, 0.37, 0.41)) and is_equal_approx(env.fog_light_energy, 1.0)})
+	results.append({"name":"full light haze matches the lit background so the horizon blends","ok":env.fog_light_color.is_equal_approx(VisualQuality.HAZE) and is_equal_approx(env.fog_light_energy, 1.0)})
 	sun.free()
 	results.append_array(verify_ground())
 	results.append_array(verify_hull())
+	results.append_array(verify_detail())
 	return results
 
 ## Graphics pass 2 hull detail: overrides only, authored look kept, arm untouched.
@@ -64,6 +66,49 @@ static func verify_hull() -> Array[Dictionary]:
 	var high: Dictionary = HullMaterials.maps_for("panel", HullMaterials.texture_size(VisualQuality.PRESETS["high"]))
 	results.append({"name":"hull detail texture size follows the preset (low < high)","ok":(low["normal"] as Texture2D).get_width() < (high["normal"] as Texture2D).get_width()})
 	wreck.free()
+	return results
+
+## Frame, foil, radiator and tracks added over the plain core.
+static func verify_detail() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	var hull := Node3D.new()
+	var detail := HullDetail.new()
+	detail.mount(hull)
+	results.append({"name":"tracks stay off the hull until the drive is fitted","ok":not detail.tracks.visible})
+	var low := INF
+	var smooth := true
+	var last := HullDetail.belt_point(0.0)
+	for i in range(1, 401):
+		var at := HullDetail.belt_point(HullDetail._loop_length()*i/400.0)
+		smooth = smooth and at.origin.distance_to(last.origin) < HullDetail._loop_length()/400.0*1.05 and at.basis.y.angle_to(last.basis.y) < 0.2
+		low = minf(low, at.origin.y)
+		last = at
+	results.append({"name":"track belt is one closed loop that lies on the ground","ok":smooth and low > HullDetail.GROUND and low < HullDetail.GROUND + 0.02})
+	detail.fit_drive(true)
+	detail.follow(Transform3D.IDENTITY)
+	detail.follow(Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.2)))
+	results.append({"name":"driving forward rolls both belts by the ground covered","ok":absf(detail.rolled[0] - 0.2) < 0.001 and absf(detail.rolled[1] - 0.2) < 0.001})
+	detail.rolled = [1.0, 1.0]
+	detail.follow(Transform3D(Basis(Vector3.UP, -0.1), Vector3(0, 0, -0.2)))
+	results.append({"name":"a right turn runs the port belt forward and the starboard belt back","ok":detail.rolled[0] > 1.01 and detail.rolled[1] < 0.99})
+	detail.rolled = [1.0, 1.0]
+	detail.follow(Transform3D(Basis.IDENTITY, Vector3(0, 0, -30.0)))
+	results.append({"name":"a hop or a restored save never spins the tracks","ok":detail.rolled == [1.0, 1.0]})
+	var inside := true
+	var outward := true
+	for node: MeshInstance3D in detail.find_children("Hull*", "MeshInstance3D", true, false):
+		var box := node.mesh.get_aabb()
+		inside = inside and box.position.z > HullDetail.Z0 - 0.04 and box.position.y > HullDetail.Y0 - 0.04 and box.position.x > HullDetail.X0 - 0.04 and box.end.x < HullDetail.X1 + 0.08
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	HullDetail._box(st, Vector3.ZERO, Vector3(1, 0.5, 0.3), Basis.IDENTITY, 0.02)
+	var faces := st.commit().get_faces()
+	for i in range(0, faces.size(), 3):
+		outward = outward and (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).dot(faces[i] + faces[i + 1] + faces[i + 2]) < 0.0
+	results.append({"name":"hull detail stays within a hand of the native hull","ok":inside})
+	results.append({"name":"every detail face points out","ok":outward and faces.size() == 132})
+	results.append({"name":"hull detail adds no collision","ok":not has_physics(hull)})
+	hull.free()
 	return results
 
 static func build_ground(preset: String) -> Array:
@@ -108,12 +153,30 @@ static func verify_ground() -> Array[Dictionary]:
 		if Vector2(p.x, p.z).distance_to(Vector2(cache.x, cache.z)) < 2.0*float(CrashSite.CACHE["radius"]):
 			clear = false
 	results.append({"name":"no scatter stone sits on a specimen, shelf, outcrop, pickup point, storage cache or native rock","ok":clear})
-	var ridge_clear: bool = CrashGround.RIDGE_INNER > CrashGround.SCATTER_OUTER
-	for rock in CrashSite.ROCKS:
-		var c: Vector3 = CrashSite.point(rock["native"])
-		if Vector2(c.x, c.z).length() + float(rock["radius"]) >= CrashGround.RIDGE_INNER:
-			ridge_clear = false
-	results.append({"name":"distant ridges start outside every native rock and the scatter field","ok":ridge_clear})
+	var talus_clear: bool = hg.talus.size() > 100
+	for t in hg.talus:
+		for source in RecoveryPanel.SOURCES:
+			var s: Vector3 = CrashSite.point(source["position"])
+			if Vector2(t.x, t.z).distance_to(Vector2(s.x, s.z)) < CrashGround.CLEARANCE + t.y:
+				talus_clear = false
+		if Vector2(t.x, t.z).distance_to(Vector2(cache.x, cache.z)) < float(CrashSite.CACHE["radius"]) + t.y:
+			talus_clear = false
+		if absf(t.z) < CrashGround.RAMP_HALF + 1.0 and t.x > 0.8 and t.x < CrashGround.RAMP_FOOT:
+			talus_clear = false
+	results.append({"name":"fallen blocks leave specimens, cache and the ramp's track clear","ok":talus_clear})
+	# Faces wound the wrong way are culled: the ramp once vanished from above.
+	for piece in [hg.ramp, hg.spine] + hg.mounds + [hg.terrain, hg.middle_land, hg.far_land]:
+		var up := 0.0
+		var down := 0.0
+		var faces: PackedVector3Array = piece.mesh.get_faces()
+		for i in range(0, faces.size(), 3):
+			# Godot fronts are clockwise, so a face seen from above has a downward cross.
+			var y := (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).y
+			if y < 0.0:
+				up -= y
+			else:
+				down += y
+		results.append({"name":"%s faces the sky, not the ground beneath it" % piece.name,"ok":up > (3.0 if piece == hg.spine else 20.0)*down})  # the scarp is undercut
 	var seated: bool = hg.mounds.size() == CrashSite.ROCKS.size()
 	for i in range(hg.mounds.size()):
 		var c: Vector3 = hg.rock_bodies[i]["center"]
@@ -127,7 +190,7 @@ static func verify_ground() -> Array[Dictionary]:
 	var bodies: Array = hg.rock_bodies.duplicate()
 	for body in [CrashSite.OUTCROP, CrashSite.CACHE, CrashSite.STATION]:
 		bodies.append({"center":CrashSite.point(body["native"]),"radius":float(body["radius"])})
-	var verts: PackedVector3Array = hg.spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if spine_ok else PackedVector3Array()
+	var verts: PackedVector3Array = hg.spine.mesh.get_faces() if spine_ok else PackedVector3Array()
 	for v in verts:
 		if v.y > CrashGround.SPINE_TOP + 0.001:
 			spine_ok = false

@@ -9,6 +9,8 @@
 #include "everward/simulation/propellant_source.hpp"
 #include "everward/simulation/cold_gas_thruster.hpp"
 #include "everward/simulation/bulk_degassing.hpp"
+#include "everward/simulation/sun_furnace.hpp"
+#include "everward/simulation/furnace_tender.hpp"
 #include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/flight_core.hpp"
 #include "everward/simulation/colour_filter_component.hpp"
@@ -64,6 +66,7 @@
 #include "everward/simulation/objective_cycle.hpp"
 #include "everward/simulation/probe_lineage.hpp"
 #include "everward/simulation/progression_reward.hpp"
+#include "everward/simulation/rock_light.hpp"
 #include "everward/simulation/software_policy.hpp"
 
 #include <cmath>
@@ -411,9 +414,14 @@ struct ProbeSaveData {
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
+    // Best light reading of each rock (rock_light.hpp). Additive, written only when non-empty.
+    std::vector<RockLightReading> rock_readings{};
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
     // record per finished batch. Additive field, written only when non-empty.
     std::vector<BulkDegasBatch> bulk_degas_batches{};
+    // Loads baked in the sun furnace, in order. Additive, written only when non-empty.
+    std::vector<SunFurnaceLoad> furnace_loads{};
+    std::optional<FurnaceTender> furnace_tender{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
     std::vector<StripRecord> flight_core_strips{};   // slice 5C
     // Absent on older saves: no recorded acquisition receipts, not invented history.
@@ -1258,6 +1266,48 @@ namespace detail {
         }
         object.set("opening_structures", std::move(structures));
     }
+    if (!data.rock_readings.empty()) {
+        JsonValue readings = JsonValue::make_array();
+        for (const auto& r : data.rock_readings) {
+            JsonValue e = JsonValue::make_object();
+            e.set("rock", JsonValue(r.rock));
+            e.set("tick", detail::int64_to_json(r.tick));
+            e.set("bands", JsonValue(static_cast<double>(r.bands)));
+            e.set("pixels", JsonValue(static_cast<double>(r.pixels)));
+            readings.push_back(std::move(e));
+        }
+        object.set("rock_readings", std::move(readings));
+    }
+    if (!data.furnace_loads.empty()) {
+        JsonValue loads = JsonValue::make_array();
+        for (const auto& l : data.furnace_loads) {
+            JsonValue e = JsonValue::make_object();
+            e.set("outcrop_id", JsonValue(l.outcrop_id));
+            e.set("rock_kg", JsonValue(l.rock_kg));
+            e.set("load_tick", detail::int64_to_json(l.load_tick));
+            if (l.taken_tick >= 0) e.set("taken_tick", detail::int64_to_json(l.taken_tick));
+            if (l.by_tender) e.set("by_tender", JsonValue(true));
+            if (l.collected_tick >= 0) e.set("collected_tick", detail::int64_to_json(l.collected_tick));
+            loads.push_back(std::move(e));
+        }
+        object.set("furnace_v1", std::move(loads));
+    }
+    if (data.furnace_tender) {
+        const auto& t = *data.furnace_tender;
+        JsonValue e = JsonValue::make_object();
+        e.set("built_tick", detail::int64_to_json(t.built_tick));
+        e.set("outcrop_id", JsonValue(t.outcrop_id));
+        e.set("dock_m", detail::vector3d_to_json(t.dock_m));
+        e.set("via_m", detail::vector3d_to_json(t.via_m));
+        e.set("stop_m", detail::vector3d_to_json(t.stop_m));
+        e.set("state", JsonValue(t.state));
+        e.set("working", JsonValue(t.working));
+        e.set("battery_j", JsonValue(t.battery_j));
+        e.set("cargo_kg", JsonValue(t.cargo_kg));
+        e.set("job_ticks_left", detail::int64_to_json(t.job_ticks_left));
+        e.set("status", JsonValue(t.status));
+        object.set("furnace_tender_v1", std::move(e));
+    }
     if (!data.opening_upgrades.empty()) {
         JsonValue upgrades = JsonValue::make_array();
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
@@ -1289,6 +1339,11 @@ namespace detail {
             e.set("gas_kg", JsonValue(h.gas_kg));
             e.set("aborted", JsonValue(h.aborted));
             e.set("landing_speed_mps", JsonValue(h.landing_speed_mps));
+            // Additive: absent means a hop along the drive line, as before.
+            if (h.from_y != 0 || h.heading_deg != 0) {
+                e.set("from_y", JsonValue(h.from_y));
+                e.set("heading_deg", JsonValue(h.heading_deg));
+            }
             hops.push_back(std::move(e));
         }
         object.set("hop_flights_v1", std::move(hops));
@@ -1654,14 +1709,63 @@ namespace detail {
             data.world_deposits.push_back(std::move(deposit));
         }
     }
+    if (const JsonValue* readings = value.find("rock_readings")) {
+        // Only the conditions are stored: the values follow from them, so none can be forged.
+        for (const auto& e : readings->as_array()) {
+            const auto rock = e.require("rock").as_string();
+            const auto tick = detail::int64_from_json(e.require("tick"));
+            const double bands = e.require("bands").as_double(), pixels = e.require("pixels").as_double();
+            if (tick < 0 || !(bands >= 1 && bands <= 3) || bands != std::floor(bands) || !(pixels >= rock_light_min_px && pixels <= scan_max_px) || pixels != std::floor(pixels) ||
+                std::none_of(data.world_deposits.begin(), data.world_deposits.end(), [&](const auto& d) { return d.body_id == rock; }) ||
+                std::any_of(data.rock_readings.begin(), data.rock_readings.end(), [&](const auto& r) { return r.rock == rock; }))
+                throw std::runtime_error("invalid rock reading");
+            data.rock_readings.push_back(rock_light_reading_v1(rock, tick, static_cast<int>(bands), static_cast<int>(pixels)));
+        }
+    }
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "wide-tray" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
         }
+    }
+    if (const JsonValue* loads = value.find("furnace_v1")) {
+        for (const auto& e : loads->as_array()) {
+            SunFurnaceLoad l{e.require("outcrop_id").as_string(), e.require("rock_kg").as_double(),
+                             detail::int64_from_json(e.require("load_tick")), -1};
+            if (const JsonValue* taken = e.find("taken_tick")) {
+                l.taken_tick = detail::int64_from_json(*taken);
+                if (l.taken_tick < 0) throw std::runtime_error("invalid furnace load");
+            }
+            if (const JsonValue* by = e.find("by_tender")) l.by_tender = by->as_bool();
+            if (const JsonValue* got = e.find("collected_tick")) {
+                l.collected_tick = detail::int64_from_json(*got);
+                if (l.collected_tick < 0) throw std::runtime_error("invalid furnace load");
+            }
+            // One load at a time, and none comes out before the light that fell could have baked it.
+            if (!sun_furnace_load_valid(l) || (!data.furnace_loads.empty() &&
+                (data.furnace_loads.back().taken_tick < 0 || l.load_tick < data.furnace_loads.back().taken_tick)))
+                throw std::runtime_error("invalid furnace load");
+            data.furnace_loads.push_back(std::move(l));
+        }
+    }
+    if (const JsonValue* e = value.find("furnace_tender_v1")) {
+        FurnaceTender t;
+        t.built_tick = detail::int64_from_json(e->require("built_tick"));
+        t.outcrop_id = e->require("outcrop_id").as_string();
+        t.dock_m = detail::vector3d_from_json(e->require("dock_m"));
+        t.via_m = detail::vector3d_from_json(e->require("via_m"));
+        t.stop_m = detail::vector3d_from_json(e->require("stop_m"));
+        t.state = e->require("state").as_string();
+        t.working = e->require("working").as_bool();
+        t.battery_j = e->require("battery_j").as_double();
+        t.cargo_kg = e->require("cargo_kg").as_double();
+        t.job_ticks_left = detail::int64_from_json(e->require("job_ticks_left"));
+        t.status = e->require("status").as_string();
+        if (!furnace_tender_valid(t)) throw std::runtime_error("invalid furnace tender");
+        data.furnace_tender = std::move(t);
     }
     if (const JsonValue* batches = value.find("bulk_degas_v1")) {
         for (const auto& e : batches->as_array()) {
@@ -1695,6 +1799,10 @@ namespace detail {
             h.gas_kg = e.require("gas_kg").as_double();
             h.aborted = e.require("aborted").as_bool();
             h.landing_speed_mps = e.require("landing_speed_mps").as_double();
+            if (const JsonValue* y = e.find("from_y")) h.from_y = y->as_double();
+            if (const JsonValue* a = e.find("heading_deg")) h.heading_deg = a->as_double();
+            if (!std::isfinite(h.from_y) || !std::isfinite(h.heading_deg) || std::abs(h.heading_deg) > 360.0)
+                throw std::runtime_error("invalid hop heading");
             if (h.direction == 0 || !std::isfinite(h.from_x) || !std::isfinite(h.distance_m) ||
                 h.distance_m < hop_min_m - 1e-12 || h.distance_m > hop_max_m + 1e-12 || !std::isfinite(h.gas_kg) || !(h.gas_kg > 0) ||
                 !std::isfinite(h.landing_speed_mps) || h.landing_speed_mps < 0 || (!h.aborted && h.landing_speed_mps != 0) ||
@@ -1740,7 +1848,9 @@ namespace detail {
                 st.capacity_kg == kOpeningCacheCapacityKg + (cache_wall ? kOpeningCacheWallKg : 0.0);
             const bool station = st.kind == "station" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
             const bool fabricator = st.kind == "fabricator" && st.capacity_kg == 0.0 && st.stored_material_kg.empty();
-            if ((!cache && !station && !fabricator) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
+            const bool furnace = st.kind == "furnace" && st.body_id == kSunFurnaceId && st.capacity_kg == 0.0 && st.stored_material_kg.empty() &&
+                std::any_of(data.static_bodies.begin(), data.static_bodies.end(), [](const auto& b) { return b.body_id == kSunFurnaceDishId; });
+            if ((!cache && !station && !fabricator && !furnace) || total > st.capacity_kg + 1e-9 || st.built_tick < 0)
                 throw std::runtime_error("invalid opening structure");
             if (fabricator && (std::none_of(data.opening_structures.begin(), data.opening_structures.end(),
                     [&](const auto& c){ return c.kind == "station" && c.built_tick <= st.built_tick; }) ||
@@ -2505,6 +2615,8 @@ namespace detail {
     const auto baked_kg=[&](const std::string& outcrop) {
         double kg=0.0;
         for (const auto& b:data.bulk_degas_batches) if (b.outcrop_id==outcrop) kg+=b.rock_kg;
+        for (const auto& l:data.furnace_loads) if (l.outcrop_id==outcrop) kg+=l.rock_kg;
+        if (data.furnace_tender && data.furnace_tender->outcrop_id==outcrop) kg+=data.furnace_tender->cargo_kg;
         return kg;
     };
     for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>d.extracted_kg+1e-9)
@@ -2513,6 +2625,8 @@ namespace detail {
     // Mine slice 8: upgrades need a fabricator and a rock proven hard (a
     // banked outcrop lot that survived the 750 N crush); a hard-faced bit is
     // the probe's fitted bit or a miner's bit.
+    const auto mounted_filters=std::count_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.filter_stages.size()==3;});
+    for (const auto& r:data.rock_readings) if (r.bands>mounted_filters) throw std::runtime_error("rock reading in more colours than the filters mounted");
     if (!data.opening_upgrades.empty()) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
         // Outcrops with a banked lot that survived the 750 N crush, and with a
@@ -2535,6 +2649,20 @@ namespace detail {
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
             if (u=="wide-tray") continue;  // checked above
+            if (u=="scan-mirror") {
+                if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
+                    throw std::runtime_error("scan mirror without an installed lens");
+                continue;
+            }
+            if (u=="fine-scan") {
+                const bool crystal=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+                    const auto src=material_source_key(r.source_body_id);
+                    return hard_src.contains(src) && insulating_src.contains(src) && !r.lens_stages.empty() &&
+                        r.lens_stages[0].measurement>=scan_crystal_min_transmission;});
+                if (!crystal || std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"scan-mirror")==data.opening_upgrades.end())
+                    throw std::runtime_error("fine stage without a scan mirror or proven crystal");
+                continue;
+            }
             if (u=="insulated-lead") {
                 if (!insulating || data.worker_bots.empty()) throw std::runtime_error("insulated lead without hard insulating rock or a bot");
                 continue;
@@ -2711,6 +2839,7 @@ namespace detail {
         for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
         for (const auto& r : data.specimen_provenance) if (r.thrust_test) captured-=thrust_test_gas_kg;
         for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
+        for (const auto& l : data.furnace_loads) if (sun_furnace_gas_on_board(l)) captured+=sun_furnace_gas_kg(l);
         for (const auto& h : data.hop_flights) captured-=h.gas_kg;
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
@@ -2735,6 +2864,56 @@ namespace detail {
         if (!outcrop) throw std::runtime_error("bulk degassing without a registered outcrop");
         if ((tested || baked_before) && !bulk_degas_worthwhile_v1(b.outcrop_id))
             throw std::runtime_error("bulk degassing a measured dry outcrop");
+    }
+    // A tender stands on its own route beside its furnace, and only it can fill the jar.
+    {
+        const auto body=[&](const std::string& id){return std::find_if(data.static_bodies.begin(),data.static_bodies.end(),[&](const auto& b){return b.body_id==id;});};
+        const auto end=data.static_bodies.end();
+        if ((body(kFurnaceTenderId)!=end)!=data.furnace_tender.has_value()) throw std::runtime_error("furnace tender without its body");
+        if (data.furnace_tender) {
+            const auto& t=*data.furnace_tender;
+            const auto hearth=body(kSunFurnaceId),dish=body(kSunFurnaceDishId),self=body(kFurnaceTenderId);
+            const auto built=std::find_if(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="furnace";});
+            const auto off_leg=[&](const Vector3d& a,const Vector3d& b){
+                const double dx=b.x-a.x,dy=b.y-a.y,ll=dx*dx+dy*dy;
+                const double u=ll<=0.0?0.0:std::clamp(((self->center_m.x-a.x)*dx+(self->center_m.y-a.y)*dy)/ll,0.0,1.0);
+                return std::hypot(self->center_m.x-a.x-u*dx,self->center_m.y-a.y-u*dy);
+            };
+            bool ok=hearth!=end && dish!=end && built!=data.opening_structures.end() && built->built_tick<=t.built_tick &&
+                self->material_id==std::string("bot:")+kFurnaceTenderId && self->radius_m==furnace_tender_radius_m && self->sample_mass_kg==0.0 &&
+                self->center_m.z==furnace_tender_z_m;
+            if (ok) {
+                const auto dock=furnace_tender_dock(hearth->center_m,dish->center_m);
+                ok=furnace_tender_leg_m(dock,t.dock_m)<=1e-9 && std::min(off_leg(t.dock_m,t.via_m),off_leg(t.via_m,t.stop_m))<=1e-6;
+            }
+            if (ok && !t.outcrop_id.empty()) {
+                const auto from=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
+                    [&](const auto& w){return w.body_id==t.outcrop_id && w.material_id=="outcrop:"+t.outcrop_id;});
+                const auto rock=body(t.outcrop_id);
+                ok=from!=data.world_deposits.end() && rock!=end && baked_kg(t.outcrop_id)<=from->extracted_kg+1e-9 &&
+                    std::abs(furnace_tender_leg_m(t.stop_m,rock->center_m)-rock->radius_m-furnace_tender_radius_m-furnace_tender_stop_gap_m)<=1e-6;
+            }
+            if (!ok) throw std::runtime_error("furnace tender off its route or without its rock");
+        }
+        for (const auto& l:data.furnace_loads) if (l.by_tender && (!data.furnace_tender || l.taken_tick<data.furnace_tender->built_tick))
+            throw std::runtime_error("gas taken by a tender that was not built");
+        if (furnace_jar_kg(data.furnace_loads)>furnace_tender_jar_kg+1e-9) throw std::runtime_error("furnace jar over its size");
+    }
+    // Furnace loads need a furnace built first and rock its outcrop really gave
+    // up; after a measurement only rock worth baking goes in.
+    if (!data.furnace_loads.empty()) {
+        const auto built=std::find_if(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="furnace";});
+        for (std::size_t i=0;i<data.furnace_loads.size();++i) {
+            const auto& l=data.furnace_loads[i];
+            const auto from=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
+                [&](const auto& w){return w.body_id==l.outcrop_id && w.material_id=="outcrop:"+l.outcrop_id;});
+            const bool known=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
+                    return material_source_key(r.source_body_id)==l.outcrop_id && r.outgas_test_tick && *r.outgas_test_tick<=l.load_tick;}) ||
+                std::any_of(data.furnace_loads.begin(),data.furnace_loads.begin()+static_cast<std::ptrdiff_t>(i),[&](const auto& e){return e.outcrop_id==l.outcrop_id;});
+            if (built==data.opening_structures.end() || l.load_tick<built->built_tick || from==data.world_deposits.end() ||
+                baked_kg(l.outcrop_id)>from->extracted_kg+1e-9 || (known && !bulk_degas_worthwhile_v1(l.outcrop_id)))
+                throw std::runtime_error("furnace load without its furnace or rock");
+        }
     }
     // Slice 5B: every hop was flown by the installed thruster after gravity was
     // measured, prepaid exactly the guided-hop gas, and a full hop lasted its plan.
@@ -2941,6 +3120,9 @@ namespace detail {
         }
         for (const auto& b : probe.bulk_degas_batches)
             if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
+        for (const auto& l : probe.furnace_loads)
+            if (l.load_tick > save.simulation_tick || l.taken_tick > save.simulation_tick || l.collected_tick > save.simulation_tick) throw std::runtime_error("future furnace load");
+        if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& h : probe.hop_flights)
             if (h.end_tick > save.simulation_tick) throw std::runtime_error("future hop flight");
         for (const auto& c : probe.flight_core_strips)

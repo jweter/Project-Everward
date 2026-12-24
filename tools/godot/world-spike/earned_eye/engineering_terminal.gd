@@ -341,7 +341,7 @@ func mount(eye: Node) -> void:
 		hop_label.text="Hop (m)"
 		hop_distance=SpinBox.new()
 		hop_distance.min_value=0.10
-		hop_distance.max_value=3.00
+		hop_distance.max_value=4.90
 		hop_distance.step=0.05
 		hop_distance.value=1.00
 		hop_distance.value_changed.connect(func(_v): refresh_hop_controls())
@@ -641,6 +641,13 @@ func snapshot() -> Dictionary:
 		if not floor_rock.is_empty():
 			s["outcrop_e"] = floor_rock
 			s["outcrop_e_gas"] = host.sim.get_bulk_degas(CrashSite.FLOOR["id"])
+			s["sun_furnace"] = host.sim.get_furnace(0)
+			if host.sim.has_method("get_tender"):
+				s["furnace_tender"] = host.sim.get_tender(0)
+			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
+			var basin: Dictionary = host.sim.get_basin_survey()
+			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
+				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
 		if not dest.is_empty():
 			s["probe_x"] = float(host.sim.get_position()[0])
 		s["allocations"] = host.sim.get_power_allocations()
@@ -684,7 +691,9 @@ func snapshot() -> Dictionary:
 			var bulk: Array=[]
 			if host.sim.has_method("get_outcrop"):
 				# Mine slice 6: outcrop B joins once the survey bot has found it.
-				for rock in [[CrashSite.OUTCROP["id"],"Crash-site outcrop rock"],[CrashSite.SCOUT["site"]["id"],"Surveyed outcrop B rock"],[CrashSite.SCOUT["next_site"]["id"],"Surveyed outcrop C rock"]]:
+				for id in CrashSite.rock_ids():
+					var label: String={CrashSite.OUTCROP["id"]:"Crash-site outcrop rock",CrashSite.SCOUT["site"]["id"]:"Surveyed outcrop B rock",CrashSite.SCOUT["next_site"]["id"]:"Surveyed outcrop C rock"}.get(id,CrashSite.rock_name(id).capitalize()+" rock")
+					var rock: Array=[id,label]
 					var outcrop: Dictionary=host.sim.get_outcrop(rock[0])
 					if not outcrop.is_empty():
 						var cache: Dictionary=host.sim.get_cache(CrashSite.CACHE["id"]) if host.sim.has_method("get_cache") else {}
@@ -781,8 +790,9 @@ func toggle_survival_circuit(circuit: int) -> void:
 		return
 	host.set_survival_circuit(circuit,host.sim.get_power_allocations()[circuit]<=0.0)
 
+## from_jose: asked by José or by a drive or hop key, not by the Power button.
 func stow_for_trial(from_jose: bool=false) -> void:
-	if host.sim==null or host.survival_energy().get("drive_force_n",0.0)<=0.0:
+	if host.sim==null or (not from_jose and host.survival_energy().get("drive_force_n",0.0)<=0.0):
 		return
 	if not from_jose and recovery!=null:
 		recovery.jose_cancel("You took the wheel back.")
@@ -894,6 +904,9 @@ func refresh_hop_controls() -> void:
 	if not hop_row.visible:
 		return
 	var d: float=hop_distance.value
+	var roaming: bool=recovery!=null and recovery.off_spine()
+	hop_forward_button.text="Hop forward" if roaming else "Hop +X"
+	hop_back_button.text="Hop back" if roaming else "Hop -X"
 	var why_fwd: String=host.sim.get_hop_blocker(1,d)
 	var why_back: String=host.sim.get_hop_blocker(-1,d)
 	hop_forward_button.disabled=not why_fwd.is_empty()
@@ -1268,6 +1281,15 @@ func open_fix_it_advice(item: Dictionary) -> void:
 		if not (control is Button and control.disabled):
 			control.grab_focus()
 		module_scroll.ensure_control_visible.call_deferred(control)
+
+## Surveyed crags with a tint, as the survey words it ("pale, tinted green").
+static func tinted_glass(found: Array) -> Array:
+	var out := []
+	for site in found:
+		var at := String(site["appearance"]).find("tinted ")
+		if at >= 0:
+			out.append({"name":CrashSite.rock_name(site["id"]), "band":String(site["appearance"]).substr(at + 7)})
+	return out
 
 func research_available() -> bool:
 	return host.ready_for_boot and host.sim != null and host.sim.has_method("get_research_samples") and host.sim.has_method("get_research_questions") and host.sim.has_method("get_research_observations") and host.sim.has_method("run_research_question") and host.sim.has_method("is_research_bench")
