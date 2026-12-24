@@ -641,6 +641,10 @@ func snapshot() -> Dictionary:
 		if not floor_rock.is_empty():
 			s["outcrop_e"] = floor_rock
 			s["outcrop_e_gas"] = host.sim.get_bulk_degas(CrashSite.FLOOR["id"])
+			s["sun_furnace"] = host.sim.get_furnace(0)
+			var basin: Dictionary = host.sim.get_basin_survey()
+			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
+				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
 		if not dest.is_empty():
 			s["probe_x"] = float(host.sim.get_position()[0])
 		s["allocations"] = host.sim.get_power_allocations()

@@ -131,6 +131,9 @@ public:
         stations_.clear();
         bots_.clear();
         fabricators_.clear();
+        furnace_built_.reset();
+        furnace_loads_.clear();
+        readings_.clear();
         upgrades_.clear();
         casting_ = false;
         refining_ = false;
@@ -883,9 +886,14 @@ public:
     // without an authored one. Nothing if the arm cannot reach it, or (once deployed) has no clear
     // path. Deterministic: a fixed joint grid, least joint travel first.
     [[nodiscard]] std::optional<ManipulatorArmAngles> tool_work_pose(int arm, const std::string& body_id) const {
+        if (const auto body = find_body(body_id)) return tool_work_pose(arm, body->center_m, body->radius_m);
+        // The furnace is placed from where the wreck stands, so its pose is known before it is built.
+        if (body_id == kSunFurnaceId && !furnace_built_) return tool_work_pose(arm, furnace_site().hearth, kFurnaceHearthM);
+        return std::nullopt;
+    }
+    [[nodiscard]] std::optional<ManipulatorArmAngles> tool_work_pose(int arm, const Vector3d& center, double radius) const {
         const auto id = arm_id(arm);
-        const auto body = find_body(body_id);
-        if (!id || !body || !awakening_energy_active() || !on_level_ground() || probe_motion_active() ||
+        if (!id || !awakening_energy_active() || !on_level_ground() || probe_motion_active() ||
             !released_specimen_.empty() || !acquisition_target_.empty() || !rig_.arm(*id).grasped_target_body_id.empty())
             return std::nullopt;
         const auto& snap = runtime_.snapshot();
@@ -893,8 +901,8 @@ public:
             return contact_add(snap.position_m, rotate_local_contact_offset(p, snap.attitude_degrees));
         };
         const auto distance = [&](Vector3d p) {
-            const auto d = contact_subtract(p, body->center_m);
-            return std::sqrt(contact_dot(d, d)) - body->radius_m;
+            const auto d = contact_subtract(p, center);
+            return std::sqrt(contact_dot(d, d)) - radius;
         };
         constexpr double kReachM = ManipulatorArmLayoutMeters::kElbowOffsetFromShoulderM +
             ManipulatorArmLayoutMeters::kWristOffsetFromElbowM + ManipulatorToolLayoutMeters::kTipOffsetFromWristM;
@@ -1164,7 +1172,8 @@ public:
     // MiningSystem contact rule as G3 mining (0 .. 0.55 m, no penetration).
     [[nodiscard]] std::optional<double> outcrop_tool_gap(const std::string& id, int arm) const {
         const auto it = deposits_.find(id);
-        if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id) && !fabricators_.contains(id))
+        if (it == deposits_.end() && !caches_.contains(id) && !stations_.contains(id) && !fabricators_.contains(id) &&
+            !(furnace_built_ && id == kSunFurnaceId))
             return std::nullopt;
         const auto body = find_body(id);
         if (!body) return std::nullopt;
@@ -2115,6 +2124,8 @@ public:
             case OutcropJobKind::Fabricate: return "fabricate";
             case OutcropJobKind::Survey: return "survey";
             case OutcropJobKind::Reading: return "reading";
+            case OutcropJobKind::FurnaceBuild: return "furnace";
+            case OutcropJobKind::FurnaceService: return "furnace_service";
         }
         return {};
     }
@@ -2154,7 +2165,7 @@ public:
     [[nodiscard]] const std::string& last_outcrop_result() const { return last_outcrop_result_; }
 
 private:
-    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading };
+    enum class OutcropJobKind { Cut, Drill, Bit, Build, Store, Take, StationBuild, Portion, BotBuild, FabBuild, Fabricate, Survey, Reading, FurnaceBuild, FurnaceService };
     struct OpeningCache {
         std::int64_t built_tick{0};
         std::map<std::string, double> stored{};
@@ -2677,7 +2688,9 @@ private:
             c.kind == OutcropJobKind::BotBuild || c.kind == OutcropJobKind::FabBuild || c.kind == OutcropJobKind::Fabricate;
         const bool cache_job = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::Store || c.kind == OutcropJobKind::Take ||
             station_job;
-        const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::FabBuild ?
+        const bool furnace_job = c.kind == OutcropJobKind::FurnaceBuild || c.kind == OutcropJobKind::FurnaceService;
+        const auto gap = c.kind == OutcropJobKind::Build || c.kind == OutcropJobKind::StationBuild || c.kind == OutcropJobKind::FabBuild ||
+                c.kind == OutcropJobKind::FurnaceBuild ?
             tool_gap_to(c.arm == ManipulatorArmId::Starboard ? 1 : 0, c.pickup, c.radius) :
             outcrop_tool_gap(c.outcrop, c.arm == ManipulatorArmId::Starboard ? 1 : 0);
         const bool steady = a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -2691,7 +2704,10 @@ private:
             s.sensors_operational && s.power_allocated_sensors_w >= 50 && !s.is_overheated &&
             !s.is_energy_depleted;
         if (!steady || !powered || !exclusive) {
-            last_outcrop_result_ = std::string(c.kind == OutcropJobKind::Drill ? "Drilling interrupted: " :
+            last_outcrop_result_ = furnace_job ? std::string(c.kind == OutcropJobKind::FurnaceBuild ? "Furnace building interrupted: " : "Furnace work interrupted: ") +
+                    (!steady ? "the tool left the furnace" : !powered ? "CPU or optics power was lost" : "other arm or fixture work started") +
+                    ". Spent energy is not refunded and no rock or gas moved." :
+                std::string(c.kind == OutcropJobKind::Drill ? "Drilling interrupted: " :
                 c.kind == OutcropJobKind::Build ? "Cache building interrupted: " :
                 c.kind == OutcropJobKind::StationBuild ? "Station building interrupted: " :
                 c.kind == OutcropJobKind::Portion ? "Portion preparation interrupted: " :
@@ -2711,6 +2727,11 @@ private:
         }
         c.ticks_left -= kFixedStepTicks;
         if (c.ticks_left > 0) return;
+        if (furnace_job) {
+            finish_furnace_job(c);
+            outcrop_cut_.reset();
+            return;
+        }
         if (station_job) {
             finish_station_job(c);
             outcrop_cut_.reset();
@@ -3110,6 +3131,7 @@ public:
             if (r.outgas_test_tick && material_source_key(r.source_body_id)==outcrop) return outgas_measured_fraction_v1(outcrop);
         // Slice 5E: a baked batch weighs its rock before and after, so it measures the fraction too.
         for (const auto& b:bulk_batches_) if (b.outcrop_id==outcrop) return outgas_measured_fraction_v1(outcrop);
+        for (const auto& l:furnace_loads_) if (l.outcrop_id==outcrop && l.taken_tick>=0) return outgas_measured_fraction_v1(outcrop);
         return std::nullopt;
     }
     [[nodiscard]] std::string bulk_degas_blocker(const std::string& outcrop) const {
@@ -3935,6 +3957,152 @@ public:
         last_outcrop_result_=text;
     }
     std::vector<RockLightReading> readings_{};
+    // ---- Sun furnace Mk I (docs/SUN_FURNACE_MK1.md): a foil dish and a stone hearth
+    // placed on the basin floor beside the wreck. It bakes by itself in daylight.
+    static constexpr double kFurnaceHearthM=0.35,kFurnaceDishM=0.95;
+    static constexpr double kFurnaceBuildJ=4000.0,kFurnaceServiceJ=300.0;
+    static constexpr std::int64_t kFurnaceBuildTicks=120*SimulationClock::TicksPerSecond;
+    static constexpr std::int64_t kFurnaceServiceTicks=20*SimulationClock::TicksPerSecond;
+    struct FurnaceSite {Vector3d hearth,dish;};
+    // Off the port bow, inside the arm's reach; the dish stands beyond the hearth.
+    [[nodiscard]] FurnaceSite furnace_site() const {
+        const auto p=position();
+        const auto at=[&](double ahead,double left,double z) {
+            const auto o=rotate_local_contact_offset({ahead,-left,0},attitude());
+            return Vector3d{p.x+o.x,p.y+o.y,z};
+        };
+        return {at(3.0,1.7,-3.80),at(3.5,3.6,-2.55)};
+    }
+    [[nodiscard]] bool furnace_built() const {return furnace_built_.has_value();}
+    [[nodiscard]] const std::vector<SunFurnaceLoad>& furnace_loads() const {return furnace_loads_;}
+    [[nodiscard]] const SunFurnaceLoad* furnace_load() const {
+        return furnace_loads_.empty() || furnace_loads_.back().taken_tick>=0 ? nullptr : &furnace_loads_.back();
+    }
+    [[nodiscard]] bool furnace_done() const {
+        const auto* l=furnace_load();
+        return l && sun_furnace_baked(*l,runtime_.tick())>=1.0;
+    }
+    [[nodiscard]] std::string furnace_site_blocker() const {
+        if (furnace_built_) return "The wreck had foil for one dish, and it is built";
+        if (!off_spine() || !on_level_ground()) return "Drive down to the basin floor: the dish needs open level ground";
+        const auto site=furnace_site();
+        for (const auto& [c,r]:{std::pair{site.hearth,kFurnaceHearthM},std::pair{site.dish,kFurnaceDishM}}) {
+            const auto level=ground_level(c.x,c.y);
+            if (!level || std::abs(*level-kFloorZ)>1e-9) return "The ground to port is not level. Move farther out or turn";
+            if (std::abs(c.x)<kRampHalfWidthM+3.0 && c.y<kRampFootM+5.0) return "Too close to the foot of the ramp: the way home must stay open";
+            for (const auto& b:runtime_.static_bodies())
+                if (std::hypot(b.center_m.x-c.x,b.center_m.y-c.y)<b.radius_m+r+0.3) return "Something is in the way to port. Move or turn";
+        }
+        return {};
+    }
+    [[nodiscard]] std::string furnace_build_blocker(int arm) const {
+        if (const auto why=furnace_site_blocker(); !why.empty()) return why;
+        if (probe_bulk_kg()+1e-9<sun_furnace_build_kg) {
+            char b[120]; std::snprintf(b,sizeof b,"%.0f kg of drilled rock required on board; it holds %.1f kg",sun_furnace_build_kg,probe_bulk_kg());
+            return b;
+        }
+        return tool_job_blocker(arm,furnace_site().hearth,kFurnaceHearthM,kFurnaceBuildJ,"furnace site");
+    }
+    bool start_furnace_build(int arm) {
+        if (!furnace_build_blocker(arm).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kFurnaceBuildJ);  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{OutcropJobKind::FurnaceBuild,kSunFurnaceId,*arm_id(arm),rig_.arm(*arm_id(arm)).angles,
+                furnace_site().hearth,kFurnaceBuildTicks,"",kFurnaceHearthM};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    // The rock on board to bake next: the richest measured one, else the largest unmeasured stock.
+    [[nodiscard]] std::string furnace_next_rock() const {
+        std::string best;
+        double score=-1.0;
+        for (const auto& [key,kg]:runtime_.snapshot().material_inventory_kg) {
+            if (!key.starts_with("bulk:") || kg+1e-9<sun_furnace_min_load_kg) continue;
+            const auto f=outcrop_measured_gas_fraction(key.substr(5));
+            if (f && *f<propellant_min_fraction) continue;
+            const double v=f ? 1.0+*f : kg/1000.0;
+            if (v>score) {score=v; best=key.substr(5);}
+        }
+        return best;
+    }
+    // One visit takes out what has baked and puts in the next rock, whichever of the two there is.
+    [[nodiscard]] std::string furnace_service_blocker(int arm) const {
+        if (!furnace_built_) return "Build the furnace first";
+        if (furnace_load() && !furnace_done()) {
+            char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick())));
+            return b;
+        }
+        if (!furnace_load() && furnace_next_rock().empty()) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
+        const auto body=find_body(kSunFurnaceId);
+        return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kFurnaceServiceJ,"furnace") : "Build the furnace first";
+    }
+    bool start_furnace_service(int arm) {
+        if (!furnace_service_blocker(arm).empty()) return false;
+        try {
+            runtime_.consume_stored_energy_j(kFurnaceServiceJ);  // prepaid; never refunded
+            outcrop_cut_=OutcropCut{OutcropJobKind::FurnaceService,kSunFurnaceId,*arm_id(arm),rig_.arm(*arm_id(arm)).angles,{},kFurnaceServiceTicks,""};
+            return true;
+        } catch (const std::exception&) {return false;}
+    }
+    void finish_furnace_job(const OutcropCut& c) {
+        char text[320];
+        if (c.kind==OutcropJobKind::FurnaceBuild) {
+            const auto site=furnace_site();
+            if (probe_bulk_kg()+1e-9<sun_furnace_build_kg || !furnace_site_blocker().empty()) {
+                last_outcrop_result_="Furnace building interrupted: the rock or the site is no longer available.";
+                return;
+            }
+            auto staged=runtime_;
+            try {
+                staged.add_static_sphere_body({kSunFurnaceId,site.hearth,kFurnaceHearthM,std::string("furnace:")+kSunFurnaceId,0.0});
+                staged.add_static_sphere_body({kSunFurnaceDishId,site.dish,kFurnaceDishM,"furnace-dish",0.0});
+            } catch (const std::exception&) {
+                last_outcrop_result_="Furnace building interrupted: the site is obstructed.";
+                return;
+            }
+            runtime_=std::move(staged);
+            for (double left=sun_furnace_build_kg; left>1e-9;) {
+                const auto key=probe_bulk_key();
+                const double kg=std::min(left,inventory_kg(key));
+                runtime_.consume_stored_material_kg(key,kg);
+                left-=kg;
+            }
+            furnace_built_=runtime_.tick();
+            last_outcrop_result_="Sun furnace built: a stone hearth under a dish of the wreck's own foil. Load it with gas-rich rock.";
+            return;
+        }
+        std::string said;
+        const auto rock=furnace_next_rock();
+        if (furnace_done()) {
+            auto& l=furnace_loads_.back();
+            const double gas=sun_furnace_gas_kg(l);
+            const bool assay=!outcrop_measured_gas_fraction(l.outcrop_id);
+            const auto& s=runtime_.snapshot();
+            if (s.storage_used_kg+gas>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
+            runtime_.add_stored_material_kg(gas,propellant_lot);
+            l.taken_tick=runtime_.tick();
+            std::snprintf(text,sizeof text,"Took %.0f g of gas from %.1f kg of baked rock (tank %.2f kg).",1000*gas,l.rock_kg,inventory_kg(propellant_lot));
+            said=text;
+            if (assay) {
+                const double f=outgas_measured_fraction_v1(l.outcrop_id);
+                std::snprintf(text,sizeof text," This rock is %.1f%% gas: %s.",100*f,f>=propellant_min_fraction?"worth baking":"too dry to bake again");
+                said+=text;
+            }
+        }
+        // Emptying the hearth can show that the waiting rock is dry.
+        const auto known=rock.empty() ? std::optional<double>() : outcrop_measured_gas_fraction(rock);
+        if (!rock.empty() && !(known && *known<propellant_min_fraction)) {
+            const double kg=std::min(sun_furnace_max_load_kg,inventory_kg(bulk_key(rock)));
+            runtime_.consume_stored_material_kg(bulk_key(rock),kg);
+            furnace_loads_.push_back({rock,kg,runtime_.tick(),-1});
+            std::snprintf(text,sizeof text,"%sLoaded %.1f kg. It needs about %.0f min, nights included, and bakes while you are away.",said.empty()?"":" ",
+                kg,std::ceil(sun_furnace_seconds_left(furnace_loads_.back(),runtime_.tick())/60.0));
+            said+=text;
+        }
+        last_outcrop_result_=said;
+    }
+    std::optional<std::int64_t> furnace_built_{};
+    std::vector<SunFurnaceLoad> furnace_loads_{};
     [[nodiscard]] std::string lens_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
         if (phase_cycle_ || tray_job_) return "Fixture process active";
@@ -5013,6 +5181,8 @@ private:
             data.opening_structures.push_back({id, "station", tick, 0.0, {}});
         for (const auto& [id, tick] : fabricators_)  // mine slice 8
             data.opening_structures.push_back({id, "fabricator", tick, 0.0, {}});
+        if (furnace_built_) data.opening_structures.push_back({kSunFurnaceId, "furnace", *furnace_built_, 0.0, {}});
+        data.furnace_loads = furnace_loads_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
@@ -5077,10 +5247,12 @@ private:
             for (const auto& b : data.worker_bots) if (b.built_tick > loaded.simulation_tick) return false;
             for (const auto& r : data.rock_readings) if (r.tick > loaded.simulation_tick) return false;
             std::map<std::string, std::int64_t> new_stations, new_fabricators;
+            std::optional<std::int64_t> new_furnace;
             for (const auto& st : data.opening_structures) {
                 if (st.built_tick > loaded.simulation_tick) return false;
                 if (st.kind == "station") new_stations[st.body_id] = st.built_tick;
                 else if (st.kind == "fabricator") new_fabricators[st.body_id] = st.built_tick;
+                else if (st.kind == "furnace") new_furnace = st.built_tick;
                 else new_caches[st.body_id] = OpeningCache{st.built_tick, st.stored_material_kg};
             }
             std::map<std::string,SpecimenProvenance> new_receipts;
@@ -5131,6 +5303,8 @@ private:
             fabricators_ = std::move(new_fabricators);
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
             readings_ = data.rock_readings;
+            furnace_built_ = new_furnace;
+            furnace_loads_ = data.furnace_loads;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
             strips_ = data.flight_core_strips;

@@ -27,6 +27,7 @@ var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var ground_bounce: DirectionalLight3D
+var night_sky_light: DirectionalLight3D
 var status_panel: PanelContainer
 var optical_axis: Vector3
 var work_view := false
@@ -41,6 +42,7 @@ var crash_site: Node3D
 const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
+const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
@@ -53,6 +55,7 @@ var initial_hull_basis: Basis
 ## Answer to the last drive or turn order, kept on the optical view until another key.
 var drive_notice := ""
 var world_sun: DirectionalLight3D
+var sun_furnace: Node3D
 var world_environment: Environment
 const OpeningSky=preload("res://earned_eye/opening_sky.gd")
 var opening_sky: RefCounted
@@ -454,6 +457,8 @@ func _build_world() -> bool:
 		opening_sky = OpeningSky.new()
 		opening_sky.mount(world_environment)
 		ground_bounce = VisualQuality.bounce_light(world_sun)
+		night_sky_light = VisualQuality.star_light()
+		add_child(night_sky_light)
 		add_child(ground_bounce)
 		HullDust.apply(wreck_model)
 		hull_detail=HullDetail.new()
@@ -470,6 +475,8 @@ func _build_world() -> bool:
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
 		crash_site.build(terminal.recovery.SOURCES)
+		sun_furnace=SunFurnace.new()
+		add_child(sun_furnace)
 		crash_ground=CrashGround.new()
 		crash_ground.name="OpeningCrashGround"
 		add_child(crash_ground)
@@ -746,6 +753,12 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		expected_bodies[CrashSite.STATION["id"]]=true
 	# Mine slice 8: a built fabricator must be the authored site, built after
 	# the station (native load validation checks its upgrades and proof).
+	# The sun furnace stands wherever the player put it; native load has checked the rest.
+	if probe.has_method("get_furnace") and bool(probe.get_furnace(0)["built"]):
+		for part in ["basin-furnace","basin-furnace-dish"]:
+			if not bodies.has(part):
+				return false
+			expected_bodies[part]=true
 	var fab: Dictionary=probe.get_fabricator(CrashSite.FAB["id"]) if probe.has_method("get_fabricator") else {}
 	if not bool(fab.get("exists",false)):
 		if bodies.has(CrashSite.FAB["id"]):
@@ -1027,6 +1040,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(false)
 				_refresh()
 				return
+			if event.keycode == KEY_F:
+				if route.work_furnace():
+					set_work_view(true)
+				_refresh()
+				return
 			if event.keycode == KEY_R:
 				route.read_light()
 				set_work_view(false)
@@ -1075,6 +1093,8 @@ func _refresh() -> void:
 	sync_specimens()
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
+		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
+			sun_furnace.sync(sim.get_furnace(0),sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
 	var moving := probe_moving()
@@ -1101,6 +1121,10 @@ func _refresh() -> void:
 			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
 		if ground_bounce != null:
 			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
+		if night_sky_light != null:
+			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
+		if image != null and image.material is ShaderMaterial:
+			image.material.set_shader_parameter("night", 1.0-smoothstep(0.0,0.12,light_fraction) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
 			VisualQuality.apply_light(world_environment, light_fraction)
@@ -1171,6 +1195,9 @@ func _refresh() -> void:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
+			var kiln: Dictionary=terminal.recovery.furnace_info()
+			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
+				key_list.append(["F","furnace"])
 		else:
 			key_list.append(["O","optics on"])
 		if not power.is_empty():

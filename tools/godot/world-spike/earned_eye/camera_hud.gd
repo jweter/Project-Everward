@@ -38,17 +38,20 @@ func _init() -> void:
 	message = Label.new()
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	message.add_theme_font_size_override("font_size", 16)
-	add_child(message)
-	var bottom := HBoxContainer.new()
-	add_child(bottom)
+	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var middle := HBoxContainer.new()
+	middle.add_theme_constant_override("separation", 18)
+	middle.add_child(message)
+	add_child(middle)
 	keys = HFlowContainer.new()
 	keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	keys.add_theme_constant_override("h_separation", 14)
-	bottom.add_child(keys)
+	add_child(keys)
 	feed_line = Label.new()
 	feed_line.theme_type_variation = "MutedLabel"
+	# Beside the message, so the key row keeps the whole width.
 	feed_line.size_flags_vertical = Control.SIZE_SHRINK_END
-	bottom.add_child(feed_line)
+	middle.add_child(feed_line)
 
 ## key_list: [[key, action], ...]
 func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array) -> void:

@@ -143,6 +143,8 @@ var scout_send_button: Button
 var scout_status: Label
 ## Mine slice 8: the fabricator (beside the station) and its recipes.
 const FAB_JOBS := ["fabricator","fabricate"]
+## Native job name for each furnace order.
+const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service"}
 const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
 var fab_recipe := ""
 var fab_build_button: Button
@@ -264,6 +266,14 @@ func mount(eye: Node) -> void:
 	commands.add_child(light_button)
 	survey_status=Label.new()
 	note("Basin survey",survey_status)
+	commands=section("Sun furnace")
+	furnace_button=Button.new()
+	furnace_button.pressed.connect(work_furnace)
+	furnace_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(furnace_button)
+	furnace_status=Label.new()
+	furnace_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note("Sun furnace",furnace_status)
 	commands=section("Storage cache")
 	cache_build_button=Button.new()
 	cache_build_button.text="Build storage cache"
@@ -630,6 +640,11 @@ func optical_prompt() -> String:
 
 ## What to do next out on the basin floor, in one line.
 func basin_prompt() -> String:
+	var kiln:=furnace_info()
+	if not kiln.is_empty():
+		var order:=furnace_order(kiln)
+		if String(order["blocker"]).is_empty() and (kiln["built"] or not floor_in_reach()):
+			return "F: "+String(order["text"]).to_lower()
 	var known:=known_floor_rocks()
 	if known.is_empty():
 		return "Open ground. B: survey the basin for rock"
@@ -1057,6 +1072,9 @@ func advance_route() -> void:
 	elif state == "cut_approach" and cut_job in FAB_JOBS:
 		if not begin_fab_job():
 			return
+	elif state == "cut_approach" and cut_job in FURNACE_JOBS:
+		if not begin_furnace_job():
+			return
 	elif state == "cut_approach":
 		var pickup: Array=CrashSite.OUTCROP["pickup"]
 		var refusal: String=host.sim.get_outcrop_cut_blocker(0,CrashSite.OUTCROP["id"],pickup[0],pickup[1],pickup[2])
@@ -1264,6 +1282,126 @@ func refresh_light() -> void:
 	light_button.disabled=not refusal.is_empty()
 	light_button.tooltip_text=refusal if not refusal.is_empty() else "Looks at the rock through every mounted filter and estimates its frozen gas and clarity. Strength and conduction never show in light: those take a sample."
 
+# ---- sun furnace (docs/SUN_FURNACE_MK1.md)
+const FURNACE_ID := "basin-furnace"
+var furnace_button: Button
+var furnace_status: Label
+
+func furnace_info() -> Dictionary:
+	return host.sim.get_furnace(0) if ready_native() and host.sim.has_method("get_furnace") else {}
+
+func furnace_offset(info: Dictionary) -> Vector2:
+	var pos: PackedFloat64Array=host.sim.get_position()
+	return Vector2(float(info["hearth"][0])-pos[0],float(info["hearth"][1])-pos[1])
+
+var furnace_key: Array=[]
+var furnace_reached:=false
+func furnace_in_reach(info: Dictionary) -> bool:
+	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),info.get("built",false)]
+	if key!=furnace_key:
+		furnace_key=key
+		furnace_reached=furnace_offset(info).length()<8.0 and not host.sim.get_tool_work_pose(0,FURNACE_ID).is_empty()
+	return furnace_reached
+
+## The one thing the furnace needs from the arm now, and why it cannot be done yet.
+func furnace_order(info: Dictionary) -> Dictionary:
+	var load: Dictionary=info.get("load",{})
+	var order:={"job":"furnace_service" if info["built"] else "furnace_build","text":"Build the sun furnace","blocker":""}
+	if info["built"]:
+		var next:=String(info["next_rock"])
+		order["text"]="Load the furnace" if load.is_empty() else "Collect the gas and reload" if not next.is_empty() else "Collect the gas"
+	if not optical_online():
+		order["blocker"]="Restore the optical feed first."
+	elif state not in ["idle","complete","blocked"] or not host.sim.get_outcrop_job().is_empty():
+		order["blocker"]="Finish the current arm job first."
+	elif host.survival_energy().get("ground_trial_active",false):
+		order["blocker"]="Stop the probe first."
+	elif not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
+		order["blocker"]="Finish or release the fixture first."
+	elif not info["built"] and not String(info["site_blocker"]).is_empty():
+		order["blocker"]=String(info["site_blocker"])+"."
+	elif not info["built"] and float(info["rock_on_board_kg"])+1e-9<float(info["build_kg"]):
+		order["blocker"]="Needs %.0f kg of drilled rock on board (%.1f kg now)." % [float(info["build_kg"]),float(info["rock_on_board_kg"])]
+	elif info["built"] and not load.is_empty() and not load["done"]:
+		order["blocker"]="Still baking: %.0f%% done." % floorf(100.0*float(load["baked"]))
+	elif info["built"] and load.is_empty() and String(info["next_rock"]).is_empty():
+		order["blocker"]="Bring at least 0.5 kg of drilled rock that is not known to be dry."
+	elif not furnace_in_reach(info):
+		order["blocker"]="The furnace is out of arm reach: %s. Stop with it 2 to 4 m ahead and 1 to 2 m to the hull's left." % host.direction_text(furnace_offset(info)).to_lower() if info["built"] else "The arm cannot reach the spot off the port bow. Turn or move a little."
+	elif host.sim.get_stored_energy_j()<float(info["service_energy_j"] if info["built"] else info["build_energy_j"])+1.0:
+		order["blocker"]="Needs %.0f J stored; recharge first." % float(info["service_energy_j"] if info["built"] else info["build_energy_j"])
+	return order
+
+func work_furnace() -> bool:
+	var info:=furnace_info()
+	if info.is_empty():
+		return false
+	var order:=furnace_order(info)
+	survey_result=""
+	if not String(order["blocker"]).is_empty():
+		message=order["blocker"]
+		survey_result=message
+		refresh()
+		return false
+	paused=false
+	cut_job=order["job"]
+	state="cut_deploy"
+	message=String(order["text"])+": deploy the port arm, fit the tool and reach over."
+	refresh()
+	return true
+
+func begin_furnace_job() -> bool:
+	var building:=cut_job=="furnace_build"
+	var info:=furnace_info()
+	var refusal: String=info["build_blocker" if building else "service_blocker"]
+	if not refusal.is_empty() or not (host.sim.start_furnace_build(0) if building else host.sim.start_furnace_service(0)):
+		block("Native furnace job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
+		resume_state="cut_deploy"
+		return false
+	state="cutting"
+	message="Building the furnace: %.0f simulated seconds. Stay put." % float(info["build_seconds"]) if building else "Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
+	return true
+
+static func minutes(seconds: float) -> String:
+	return "under a minute" if seconds<60.0 else "%.0f min" % ceilf(seconds/60.0)
+
+## Short form for its mark in the feed.
+func furnace_tag(info: Dictionary) -> String:
+	var load: Dictionary=info.get("load",{})
+	return "empty" if load.is_empty() else "gas ready" if load["done"] else "baking %.0f%%" % floorf(100.0*float(load["baked"]))
+
+func refresh_furnace() -> void:
+	if furnace_button==null:
+		return
+	var info:=furnace_info()
+	furnace_button.visible=not info.is_empty() and optical_online() and (info["built"] or off_spine() or float(info["rock_on_board_kg"])>0.0)
+	if not furnace_button.visible:
+		furnace_status.text=""
+		return
+	var order:=furnace_order(info)
+	var refusal:=String(order["blocker"])
+	furnace_button.text=order["text"]
+	furnace_button.disabled=not refusal.is_empty()
+	furnace_button.tooltip_text=refusal
+	if not info["built"]:
+		furnace_status.text="SUN FURNACE: a stone hearth under %.0f m² of the wreck's own foil. It bakes gas out of rock with sunlight instead of your battery, and keeps going while you drive away. Takes %.0f kg of drilled rock, %.0f J and %.0f simulated s, on level ground of your choosing. There is foil for one, so put it near rock with gas in it." % [float(info["dish_m2"]),float(info["build_kg"]),float(info["build_energy_j"]),float(info["build_seconds"])]
+	else:
+		var load: Dictionary=info.get("load",{})
+		var text:="SUN FURNACE: %s. " % ("in arm reach" if furnace_in_reach(info) else host.direction_text(furnace_offset(info)).to_lower())
+		if load.is_empty():
+			text+="Empty. It takes up to %.0f kg of drilled rock at a time." % float(info["max_load_kg"])
+		elif load["done"]:
+			text+="%.1f kg from %s is baked. Collect the gas." % [float(load["rock_kg"]),CrashSite.rock_name(load["outcrop"])]
+		else:
+			text+="%.1f kg from %s, %.0f%% baked, about %s to go. Sunlight on the rock now: %.0f W." % [float(load["rock_kg"]),CrashSite.rock_name(load["outcrop"]),floorf(100.0*float(load["baked"])),minutes(float(load["seconds_left"])),float(info["heat_w"])]
+		if float(load.get("gas_kg",-1.0))>0.0:
+			text+=" It holds %.0f g of gas." % (1000.0*float(load["gas_kg"]))
+		if int(info["loads_done"])>0:
+			text+="\n%.2f kg of gas so far from %.1f kg of rock." % [float(info["gas_made_kg"]),float(info["rock_baked_kg"])]
+		furnace_status.text=text
+	if not refusal.is_empty():
+		furnace_status.text+="\n"+refusal
+
 func advance_survey() -> void:
 	if not light_rock.is_empty() and light_progress()<0.0:
 		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
@@ -1285,6 +1423,7 @@ func refresh_survey() -> void:
 	var info:=survey_info()
 	survey_button.visible=not info.is_empty() and optical_online()
 	refresh_light()
+	refresh_furnace()
 	if not survey_button.visible:
 		survey_status.text=""
 		return
@@ -1382,15 +1521,15 @@ func advance_cut(arm: Dictionary) -> bool:
 				block("Native tool attachment refused.")
 				resume_state="cut_deploy"
 			return true
-		var angles: Array=CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles",[]))
+		var angles: Array=[] if cut_job in FURNACE_JOBS else CrashSite.FAB["angles"] if cut_job in FAB_JOBS else CrashSite.STATION["angles"] if cut_job in STATION_JOBS else CrashSite.CACHE["angles"] if cut_job in CACHE_JOBS else work_outcrop().get("cut_angles",work_outcrop().get("angles",[]))
 		if angles.is_empty():
 			# The basin floor has no authored pose: the native arm finds one from here.
-			angles=Array(host.sim.get_tool_work_pose(0,work_outcrop()["id"]).get("angles",PackedFloat64Array()))
+			angles=Array(host.sim.get_tool_work_pose(0,FURNACE_ID if cut_job in FURNACE_JOBS else work_outcrop()["id"]).get("angles",PackedFloat64Array()))
 			if angles.is_empty():
-				block("The arm cannot reach the outcrop face from here. Stow it, move the probe and try again.")
+				block("The arm cannot reach the %s from here. Stow it, move the probe and try again." % ("furnace" if cut_job in FURNACE_JOBS else "outcrop face"))
 				resume_state="cut_deploy"
 				return true
-		var site: String="fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
+		var site: String="furnace site." if cut_job in FURNACE_JOBS else "fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
 		if not path.get("ok",false):
 			block("Native planner found no clear path to the "+site)
@@ -1405,10 +1544,10 @@ func advance_cut(arm: Dictionary) -> bool:
 	if state=="cutting":
 		var info: Dictionary=outcrop_info()
 		var running: String=String(host.sim.get_outcrop_job().get("kind",""))
-		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or running in CACHE_JOBS or running in STATION_JOBS or running in FAB_JOBS:
+		if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or running in CACHE_JOBS or running in STATION_JOBS or running in FAB_JOBS or running in FURNACE_JOBS.values():
 			return true
 		var result: String=host.sim.get_last_outcrop_result()
-		if cut_job in FAB_JOBS:
+		if cut_job in FAB_JOBS or cut_job in FURNACE_JOBS:
 			state="idle"
 			message=result
 			refresh()

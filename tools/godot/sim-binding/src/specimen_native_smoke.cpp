@@ -2168,6 +2168,70 @@ int main() {
             assert(off.load_json(parked(5.0,9.4,-2.75,0.0)) && !off.tool_work_pose(0,E));
             const double mid=-(2.75/9.4)*(6.0-0.80-0.5);
             assert(off.load_json(parked(0.0,6.0,mid,90.0)) && !off.toggle_arm(0) && !off.tool_work_pose(0,E));
+            {
+                // Sun furnace: placed from where the wreck stands, bakes while it is away.
+                auto g=deserialize_save_game(up.save_json());
+                auto& pr=g.probes[0];
+                pr.probe.position_m={14.0,22.0,-2.75}; pr.probe.attitude_degrees={30.0,0,0}; pr.probe.stored_energy_j=100000;
+                for (auto& d:pr.world_deposits) if (d.body_id==E) {d.remaining_kg-=14.0; d.extracted_kg+=14.0;}
+                pr.probe.material_inventory_kg["bulk:"+E]+=5.0; pr.probe.storage_used_kg+=5.0;
+                SimCore s; assert(s.load_json(serialize_save_game(g)));
+                assert(s.furnace_service_blocker(0)=="Build the furnace first");
+                assert(s.toggle_arm(0) && s.advance_ticks(4000000) && s.attach_tool(0));
+                const auto reach=[&]() {
+                    const auto pose=s.tool_work_pose(0,kSunFurnaceId); assert(pose);
+                    const auto path=s.plan_arm_path(0,pose->shoulder_degrees,pose->elbow_degrees,pose->wrist_degrees); assert(path);
+                    for (const auto& w:*path) {assert(s.set_joint_targets(0,w.shoulder_degrees,w.elbow_degrees,w.wrist_degrees)); assert(s.advance_ticks(4000000));}
+                };
+                reach();
+                assert(s.furnace_build_blocker(0).starts_with("8 kg of drilled rock required"));
+                g=deserialize_save_game(s.save_json());
+                const double more=11.5-g.probes[0].probe.material_inventory_kg["bulk:"+E];
+                g.probes[0].probe.material_inventory_kg["bulk:"+E]+=more; g.probes[0].probe.storage_used_kg+=more;
+                assert(s.load_json(serialize_save_game(g)));
+                const double bulk=s.probe_bulk_kg();
+                {const auto why=s.furnace_build_blocker(0); if (!why.empty()) {std::fprintf(stderr,"FURNACE %s\n",why.c_str()); std::abort();}}
+                assert(s.start_furnace_build(0) && s.outcrop_job_kind()=="furnace" && s.advance_ticks(SimCore::kFurnaceBuildTicks+SimCore::kFixedStepTicks));
+                assert(s.furnace_built() && std::abs(s.probe_bulk_kg()-(bulk-8.0))<1e-9 && s.furnace_site_blocker().starts_with("The wreck had foil"));
+                assert(s.furnace_next_rock()==E && s.start_furnace_service(0) && s.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
+                const auto* in=s.furnace_load(); assert(in && in->outcrop_id==E && in->rock_kg<=3.0);
+                const double kg=in->rock_kg,wait=sun_furnace_seconds_left(*in,s.tick());
+                assert(s.furnace_service_blocker(0).starts_with("Still baking"));
+                const auto kept=s.save_json(); SimCore copy; assert(copy.load_json(kept) && copy.save_json()==kept);
+                // The wait it promises is the wait it takes, whether stepped or jumped, and night adds nothing.
+                assert(s.advance_ticks(static_cast<std::int64_t>((wait-2.0)*1e6)) && !s.furnace_done());
+                assert(s.advance_ticks(4000000) && s.furnace_done());
+                assert(std::abs(sun_furnace_heat_j(0,600000000)-360000.0)<1e-6 && sun_furnace_heat_j(150000000,450000000)==0.0);
+                {double sum=0; for (std::int64_t t=0;t<600000000;t+=100000) sum+=sun_furnace_heat_w(t)*0.1; assert(std::abs(sum-360000.0)<200.0);}
+                // It baked with the battery flat and the wreck asleep; now collect.
+                g=deserialize_save_game(s.save_json()); g.probes[0].probe.stored_energy_j=60000; g.probes[0].probe.is_energy_depleted=false;
+                assert(s.load_json(serialize_save_game(g)));
+                s.allocate_power(0,50.0); s.allocate_power(2,25.0); s.advance_ticks(100000);
+                const double tank=s.inventory_kg("propellant:gas");
+                {const auto why=s.furnace_service_blocker(0); if (!why.empty()) {std::fprintf(stderr,"SERVICE %s\n",why.c_str()); std::abort();}}
+                assert(s.start_furnace_service(0) && s.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
+                assert(std::abs(s.inventory_kg("propellant:gas")-tank-kg*outgas_measured_fraction_v1(E))<1e-9);
+                std::printf("SUN_FURNACE %s | wait=%.0f s\n",s.last_outcrop_result().c_str(),wait);
+                const auto taken=s.save_json(); assert(copy.load_json(taken) && copy.save_json()==taken);
+                // Forged: gas before the light could bake it, rock never drilled, no furnace, a future load.
+                for (int k=0;k<4;++k) {
+                    auto f=deserialize_save_game(taken);
+                    auto& p=f.probes[0];
+                    if (k==0) p.furnace_loads[0].taken_tick=p.furnace_loads[0].load_tick+60000000;
+                    else if (k==1) p.furnace_loads[0].outcrop_id="crash-crag-z";
+                    else if (k==2) std::erase_if(p.opening_structures,[](const auto& st){return st.kind=="furnace";});
+                    else f.simulation_tick=p.furnace_loads[0].load_tick-1;
+                    bool loaded=false;
+                    try {loaded=copy.load_json(serialize_save_game(f));} catch (const std::exception&) {}
+                    assert(!loaded);
+                }
+                // Not on the spine, the ramp or beside its foot.
+                for (const auto& at:{Vector3d{0,0,0},Vector3d{-3.0,14.0,-2.75}}) {
+                    SimCore n; auto f=deserialize_save_game(up.save_json()); f.probes[0].probe.position_m=at;
+                    assert(n.load_json(serialize_save_game(f)) && !n.furnace_site_blocker().empty());
+                }
+                std::printf("SUN_FURNACE_NATIVE_PASS\n");
+            }
             // The floor stops the arm: straight down is refused by the same guard the planner uses.
             assert(off.load_json(parked(7.0,12.8,-2.75,0.0)) && off.toggle_arm(0) && off.advance_ticks(4000000));
             assert(!off.plan_arm_path(0,90,0,0));

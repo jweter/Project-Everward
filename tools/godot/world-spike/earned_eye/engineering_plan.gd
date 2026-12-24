@@ -194,6 +194,8 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 		steps.append(thruster_step(s, "install_thruster", steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_e"):
 			steps.append(floor_step(s))
+		if s.has("sun_furnace"):
+			steps.append(furnace_step(s))
 		steps.append(bake_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		steps.append(hop_step(s, steps.filter(func(x): return x["state"] in [NEXT, BLOCKED]).is_empty()))
 		if s.has("outcrop_d"):
@@ -361,6 +363,35 @@ static func floor_step(s: Dictionary) -> Dictionary:
 		return step(title, "Recovery", DONE, "%.1f kg drilled from outcrop E. %s" % [float(e["extracted_kg"]), found])
 	return step(title, "Recovery", TODO, "Optional second rock for propellant. Take a fitted drill bit down the ramp (90° right at the crash point); the optical view points to outcrop E. Stop with it 2 to 4 m ahead and 1 to 2 m to the left, then drill from Recovery.")
 
+## Sun furnace Mk I (docs/SUN_FURNACE_MK1.md): sunlight instead of battery
+## heat. Optional, so it never leads.
+static func furnace_step(s: Dictionary) -> Dictionary:
+	var title := "Build a sun furnace on the basin floor"
+	var f: Dictionary = s.get("sun_furnace", {})
+	if not f.get("built", false):
+		return step(title, "Recovery", TODO, "Optional, and the fast way to fill the tank. Drill %.0f kg of any rock, park on level ground near rock with gas in it, then press F. A dish of the wreck's foil bakes %.0f kg at a time with no battery heat." % [float(f.get("build_kg", 8.0)), float(f.get("max_load_kg", 3.0))])
+	var load: Dictionary = f.get("load", {})
+	var now := "It is empty: load it." if load.is_empty() else "A load is ready to collect." if load.get("done", false) else "Its load is %.0f%% baked." % (100.0*float(load.get("baked", 0.0)))
+	return step(title, "Recovery", DONE, "%.2f kg of gas made so far. %s" % [float(f.get("gas_made_kg", 0.0)), now])
+
+## Seeing farther (BASIN_SURVEY, SCAN_MIRROR_MK1, ROCK_LIGHT_MK1): what the eye
+## is for once it has a lens, and the two parts that sharpen it.
+static func eye_steps(s: Dictionary) -> Array[Dictionary]:
+	var eye: Dictionary = s.get("eye", {})
+	var out: Array[Dictionary] = []
+	var found := int(eye.get("crags", 0))
+	out.append(step("Survey the basin for rock", "Optical view • B", DONE if found > 0 else TODO,
+		"%d of 5 crags found. This eye reaches %.0f m." % [found, float(eye.get("range_m", 0.0))] if found > 0 else "Drive down the ramp, stop, and press B. This eye can tell rock from ground out to %.0f m; a sharper one sees farther." % float(eye.get("range_m", 0.0))))
+	var mirror := int(eye.get("mirror", 0))
+	out.append(step("Fit a scan mirror", "Recovery • Fabricator", DONE if mirror >= 1 else TODO,
+		"" if mirror >= 1 else "Three times the lens's detail, from 1 kg of rock that survived the 750 N crush. Needs the fabricator."))
+	out.append(step("Fit the fine scan stage", "Recovery • Fabricator", DONE if mirror >= 2 else TODO,
+		"" if mirror >= 2 else "Full detail. Needs the scan mirror and rock proven hard, insulating and at least 75% clear. Reading a rock's light tells you which crag to try."))
+	var read := int(eye.get("read", 0))
+	out.append(step("Read a rock's light", "Optical view • R", DONE if read > 0 else TODO,
+		"%d rock%s read from a distance." % [read, "" if read == 1 else "s"] if read > 0 else "With one colour filter mounted, press R to estimate a rock's gas and clarity before you drive to it."))
+	return out
+
 ## Flight Recovery Mk I slice 5E: the hop destination. Outcrop D lies behind
 ## the aft rubble ridge, out of arm and drive reach; a 0.80 m hop toward -X
 ## lands beside it. Done once rock has been drilled from it.
@@ -468,6 +499,8 @@ static func optics_plan(item: Dictionary, s: Dictionary = {}) -> Array[Dictionar
 			var current := {"lot":record["lot"],"question_id":LENS_ROUTE[at["index"]],"state":String(q.get("state","blocked")),"reason":String(q.get("explanation",""))}
 			steps.append_array(lot_route(record, LENS_ROUTE, current))
 	steps.append_array(filter_steps(s, installed))
+	if installed and s.has("eye"):
+		steps.append_array(eye_steps(s))
 	return steps
 
 ## A cast blank whose glass is neutral or too weak, or whose band already has a filter.

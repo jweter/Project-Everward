@@ -83,6 +83,9 @@ uniform vec3 band_mask = vec3(0.0);
 uniform float saturation = 0.0;
 // Tone of the finished picture: deeper shadows, a held sky, a little lens falloff.
 uniform float grade = 0.0;
+// After sunset the eye holds each exposure longer: brighter, and grainy.
+uniform float night = 0.0;
+float speck(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec3 c = texture(TEXTURE, UV).rgb;
 	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -96,8 +99,11 @@ void fragment() {
 		out_c = mix(out_c, vec3(est), missing);
 	}
 	vec3 p = mix(vec3(y), out_c, saturation);
+	p *= 1.0 + 5.0 * night;
 	float l = max(dot(p, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
-	float s = clamp((l - 0.045) / 0.80, 0.0, 1.0);
+	vec2 dot_at = floor(UV / TEXTURE_PIXEL_SIZE);
+	l = max(l + night * 0.07 * (speck(dot_at + floor(TIME * 8.0) * 17.0) - 0.5), 0.0001);
+	float s = clamp((l - mix(0.045, 0.02, night)) / 0.80, 0.0, 1.0);
 	s = mix(s, s * s * (3.0 - 2.0 * s), 0.62);
 	vec2 q = UV - 0.5;
 	s *= 1.0 - 0.55 * smoothstep(0.10, 0.52, dot(q, q));

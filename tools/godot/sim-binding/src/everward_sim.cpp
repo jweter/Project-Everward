@@ -127,6 +127,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_basin_survey"), &EverwardSim::start_basin_survey);
     ClassDB::bind_method(D_METHOD("get_rock_light", "rock"), &EverwardSim::get_rock_light);
     ClassDB::bind_method(D_METHOD("start_rock_reading", "rock"), &EverwardSim::start_rock_reading);
+    ClassDB::bind_method(D_METHOD("get_furnace", "arm"), &EverwardSim::get_furnace);
+    ClassDB::bind_method(D_METHOD("start_furnace_build", "arm"), &EverwardSim::start_furnace_build);
+    ClassDB::bind_method(D_METHOD("start_furnace_service", "arm"), &EverwardSim::start_furnace_service);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -472,6 +475,51 @@ Dictionary EverwardSim::get_rock_light(const String& rock) const {
     return d;
 }
 bool EverwardSim::start_rock_reading(const String& rock) { return core_.start_rock_reading(rock.utf8().get_data()); }
+// The sun furnace: where it stands or would stand, what is in it and what the arm may do.
+Dictionary EverwardSim::get_furnace(int arm) const {
+    using everward::binding::SimCore;
+    using namespace everward::simulation;
+    Dictionary d;
+    const bool built=core_.furnace_built();
+    d["id"]=String(kSunFurnaceId);
+    d["built"]=built;
+    const auto site=core_.furnace_site();
+    const auto hearth=built?core_.body_center(kSunFurnaceId).value_or(site.hearth):site.hearth;
+    const auto dish=built?core_.body_center(kSunFurnaceDishId).value_or(site.dish):site.dish;
+    d["hearth"]=PackedFloat64Array{hearth.x,hearth.y,hearth.z};
+    d["dish"]=PackedFloat64Array{dish.x,dish.y,dish.z};
+    d["hearth_radius"]=SimCore::kFurnaceHearthM;
+    d["dish_m2"]=sun_furnace_dish_m2;
+    d["build_kg"]=sun_furnace_build_kg;
+    d["build_energy_j"]=SimCore::kFurnaceBuildJ;
+    d["build_seconds"]=double(SimCore::kFurnaceBuildTicks)/SimulationClock::TicksPerSecond;
+    d["service_energy_j"]=SimCore::kFurnaceServiceJ;
+    d["service_seconds"]=double(SimCore::kFurnaceServiceTicks)/SimulationClock::TicksPerSecond;
+    d["max_load_kg"]=sun_furnace_max_load_kg;
+    d["rock_on_board_kg"]=core_.probe_bulk_kg();
+    d["next_rock"]=String::utf8(core_.furnace_next_rock().c_str());
+    d["site_blocker"]=String::utf8(core_.furnace_site_blocker().c_str());
+    d["build_blocker"]=String::utf8(core_.furnace_build_blocker(arm).c_str());
+    d["service_blocker"]=String::utf8(core_.furnace_service_blocker(arm).c_str());
+    d["heat_w"]=built?sun_furnace_heat_w(core_.tick()):0.0;
+    int done=0; double gas=0.0,rock=0.0;
+    for (const auto& l:core_.furnace_loads()) if (l.taken_tick>=0) {++done; gas+=sun_furnace_gas_kg(l); rock+=l.rock_kg;}
+    d["loads_done"]=done; d["gas_made_kg"]=gas; d["rock_baked_kg"]=rock;
+    if (const auto* l=core_.furnace_load()) {
+        Dictionary in;
+        in["outcrop"]=String::utf8(l->outcrop_id.c_str());
+        in["rock_kg"]=l->rock_kg;
+        in["baked"]=sun_furnace_baked(*l,core_.tick());
+        in["done"]=core_.furnace_done();
+        in["seconds_left"]=sun_furnace_seconds_left(*l,core_.tick());
+        // The yield is only known once this rock has been measured.
+        in["gas_kg"]=core_.outcrop_measured_gas_fraction(l->outcrop_id)?sun_furnace_gas_kg(*l):-1.0;
+        d["load"]=in;
+    }
+    return d;
+}
+bool EverwardSim::start_furnace_build(int arm) { return core_.start_furnace_build(arm); }
+bool EverwardSim::start_furnace_service(int arm) { return core_.start_furnace_service(arm); }
 bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;

@@ -38,6 +38,21 @@ static func bounce_light(sun: DirectionalLight3D) -> DirectionalLight3D:
 	return light
 
 ## Fill light follows the native illumination, down to a bare trace at night.
+## A sky full of stars, high and to one side: just enough to give the night a shape.
+static func star_light() -> DirectionalLight3D:
+	var light := DirectionalLight3D.new()
+	light.name = "Starlight"
+	light.light_color = Color(0.62, 0.74, 1.0)
+	light.light_energy = 0.0
+	light.light_specular = 0.3
+	light.shadow_enabled = false
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	light.rotation_degrees = Vector3(-58.0, 115.0, 0.0)
+	return light
+
+static func starlight(light_fraction: float) -> float:
+	return 0.11*(1.0 - smoothstep(0.0, 0.25, light_fraction))
+
 static func ambient(light_fraction: float) -> float:
 	return 0.03 + 0.60*light_fraction
 

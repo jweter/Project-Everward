@@ -1,0 +1,73 @@
+#pragma once
+// Sun furnace Mk I (docs/SUN_FURNACE_MK1.md). Versioned gameplay balance (v1).
+//
+// A dish of the wreck's own reflective foil throws sunlight on a stone hearth
+// out on the basin floor. The heat goes straight into the rock, so baking no
+// longer drains the probe's battery. Same rock, same heat and same measured
+// yield as the sealed fixture (bulk_degassing.hpp); only the heat source changes.
+//
+// A load stores when it went in and when it came out. How far it has baked
+// follows from the light that fell in between, so nothing else is saved.
+#include "everward/simulation/bulk_degassing.hpp"
+#include "everward/simulation/core.hpp"
+#include "everward/simulation/solar_power.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+
+namespace everward::simulation {
+inline constexpr const char* kSunFurnaceId = "basin-furnace";
+inline constexpr const char* kSunFurnaceDishId = "basin-furnace-dish";
+inline constexpr double sun_furnace_dish_m2 = 4.0;
+inline constexpr double sun_furnace_capture = 0.6;      // mirror, aim and heat losses
+inline constexpr double sun_furnace_build_kg = 8.0;
+inline constexpr double sun_furnace_max_load_kg = 3.0;
+inline constexpr double sun_furnace_min_load_kg = 0.5;  // one drill pass
+
+struct SunFurnaceLoad {
+    std::string outcrop_id{};
+    double rock_kg{};
+    std::int64_t load_tick{};
+    std::int64_t taken_tick{-1};   // -1 while it is still in the hearth
+    bool operator==(const SunFurnaceLoad&) const = default;
+};
+inline double sun_furnace_heat_w(std::int64_t tick) {
+    return sun_furnace_dish_m2 * sun_furnace_capture * awakening_irradiance_w_m2(tick);
+}
+// Seconds of full sun from the start of the light cycle to this tick: the exact
+// integral of awakening_irradiance_w_m2, a triangle either side of noon.
+inline double sun_furnace_full_sun_s(std::int64_t tick) {
+    const auto days = tick / kAwakeningLightPeriodTicks;
+    const double p = static_cast<double>(tick % kAwakeningLightPeriodTicks) / 1000000.0;
+    const double today = p <= 150.0 ? p - p * p / 300.0 : p < 450.0 ? 75.0 : 75.0 + (p - 450.0) * (p - 450.0) / 300.0;
+    return 150.0 * static_cast<double>(days) + today;
+}
+inline double sun_furnace_heat_j(std::int64_t from, std::int64_t to) {
+    return to <= from ? 0.0
+        : sun_furnace_dish_m2 * sun_furnace_capture * 1000.0 * (sun_furnace_full_sun_s(to) - sun_furnace_full_sun_s(from));
+}
+inline double sun_furnace_need_j(const SunFurnaceLoad& l) { return bulk_degas_energy_j_v1(l.outcrop_id, l.rock_kg); }
+inline double sun_furnace_gas_kg(const SunFurnaceLoad& l) { return bulk_degas_gas_kg_v1(l.outcrop_id, l.rock_kg); }
+// 0..1 of the heat this load needs, by this tick.
+inline double sun_furnace_baked(const SunFurnaceLoad& l, std::int64_t tick) {
+    return std::clamp(sun_furnace_heat_j(l.load_tick, tick) / sun_furnace_need_j(l), 0.0, 1.0);
+}
+// Seconds until it is done, nights included.
+inline double sun_furnace_seconds_left(const SunFurnaceLoad& l, std::int64_t tick) {
+    double left = sun_furnace_need_j(l) - sun_furnace_heat_j(l.load_tick, tick);
+    if (left <= 0.0) return 0.0;
+    std::int64_t lo = tick, hi = tick;
+    do hi += kAwakeningLightPeriodTicks; while (sun_furnace_heat_j(tick, hi) < left);
+    while (hi - lo > 1000000) {
+        const auto mid = lo + (hi - lo) / 2;
+        (sun_furnace_heat_j(tick, mid) < left ? lo : hi) = mid;
+    }
+    return static_cast<double>(hi - tick) / 1000000.0;
+}
+inline bool sun_furnace_load_valid(const SunFurnaceLoad& l) {
+    return !l.outcrop_id.empty() && std::isfinite(l.rock_kg) && l.rock_kg >= sun_furnace_min_load_kg - 1e-9 &&
+        l.rock_kg <= sun_furnace_max_load_kg + 1e-9 && l.load_tick >= 0 &&
+        (l.taken_tick == -1 || (l.taken_tick > l.load_tick && sun_furnace_baked(l, l.taken_tick) >= 1.0));
+}
+}  // namespace everward::simulation

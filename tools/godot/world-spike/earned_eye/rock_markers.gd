@@ -33,6 +33,12 @@ func refresh() -> void:
 		known = known.filter(func(r): return r["id"] != CrashSite.FLOOR["id"])
 	for rock in known:
 		marks.append(place(rock, panel.rock_offset(rock).length()))
+	var kiln: Dictionary = panel.furnace_info()
+	if bool(kiln.get("built", false)):
+		var mark := place({"id":"FURNACE", "native":Array(kiln["hearth"]), "radius":float(kiln["hearth_radius"])}, panel.furnace_offset(kiln).length())
+		mark["name"] = "FURNACE"
+		mark["tag"] = panel.furnace_tag(kiln)
+		marks.append(mark)
 	queue_redraw()
 
 func place(rock: Dictionary, metres: float) -> Dictionary:
