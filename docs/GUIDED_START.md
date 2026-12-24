@@ -12,12 +12,18 @@ First eye, first specimen, solar collector, ground drive, the ramp and basin,
 a survey that finds new rock, the way home, a specimen hard enough for a drill
 bit, the storage cache, the research station and the mining bot at work. Then
 the fabricator, the survey bot, proving a rock hard, and the first three
-fabricator upgrades: cache wall, hard-faced bit and wider bot trays.
+fabricator upgrades: cache wall, hard-faced bit and wider bot trays. After
+those, a lens for the eye, and then a thruster strong enough to lift the wreck.
 
 - Work that would outlast the battery is held back until it is charged.
 - A blocked step names the action that clears it: finish the arm job, release
   the fixture, unfold the arm, drive back, wait for daylight.
 - Specimens that can no longer answer a question are not suggested again.
+- For the lens and the thruster the card warms and measures real rock from the
+  cache before loose crumbs, and moves to another rock when one turns out dull,
+  empty or unmelted. A sample is inspected before its gas is captured.
+- Time-lapse is refused during a bake or an arm cut, because the probe would
+  sleep through it and lose the work.
 - Test portions are followed by their tests. A rock that broke is not tried
   again; the survey bot looks for harder rock instead.
 - When an upgrade needs one outcrop's rock, the card sends the mining bot
@@ -35,7 +41,7 @@ project in Engineering still replaces it.
 
 `test_guided_start.gd` starts a new game and obeys only the card. It fails if
 the card repeats itself six times, goes round in circles, leads to a disabled or hidden button, says
-nothing, runs the battery flat, or takes more than 520 steps. It runs in the
+nothing, runs the battery flat, or takes more than 580 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
@@ -44,8 +50,8 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends after the wider bot trays. The lens and the thruster
-  have plans in Engineering, but the card does not lead to them by itself yet.
+- The guided path ends when the thruster is mounted. Gathering gas by the
+  kilogram and the first hop have plans, but the card does not lead to them yet.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.
 - The test presses controls; it does not judge whether a person understands
   the words. That needs a human playtest.

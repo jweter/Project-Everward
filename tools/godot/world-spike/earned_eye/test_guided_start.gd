@@ -7,7 +7,7 @@ extends SceneTree
 ## With -- --resume the player also saves, starts the game again and loads the
 ## save every few steps. The card must lead on just the same.
 const Scene = preload("res://earned_eye/awakening.tscn")
-const STEP_LIMIT := 520
+const STEP_LIMIT := 580
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
@@ -74,6 +74,8 @@ func drive_as_told(said: String) -> void:
 		# Any key gives time back before the menu can open.
 		if eye.time_lapse.active:
 			press(KEY_T,true)
+	if "wait for" in said:
+		settle(30.0)
 	if "press B" in said:
 		press(KEY_B,true)
 		settle(30.0)
@@ -85,6 +87,12 @@ func obey(module: String, said: String) -> String:
 			return "restored the eye"
 		"view", "Observe":
 			settle(20.0)
+			# Some fixture work takes minutes; a player keeps watching.
+			for i in 14:
+				t.refresh()
+				if module!="Observe" or t.guidance_state()["module"]!="Observe":
+					break
+				settle(20.0)
 			return "watched"
 		"look":
 			drive_as_told(said)
@@ -144,7 +152,9 @@ func note_milestones() -> void:
 		"hard rock":r.fab_info().get("rock_proven_hard",{}).values().has(true),
 		"cache wall":bool(r.fab_info().get("cache_wall",false)),
 		"hard bit":Array(r.fab_info().get("upgrades",[])).any(func(u): return String(u).begins_with("hard-faced-bit")),
-		"wider trays":bool(r.fab_info().get("wide_tray",false))}
+		"wider trays":bool(r.fab_info().get("wide_tray",false)),
+		"lens":bool(eye.sim.get_optical_lens().get("installed",false)),
+		"thruster":bool(eye.sim.get_flight_readiness().get("thruster_installed",false))}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -173,6 +183,16 @@ func resume(step: int) -> bool:
 	loads+=1
 	return true
 
+## A player who picks one of these projects in Engineering gets the same next step.
+func follow_chosen(project: String, goal: String) -> void:
+	t.chosen_id=project
+	t.refresh()
+	var g: Dictionary=t.active_goal_guidance()
+	if not (goal in String(g.get("text","")) or g.get("suggested_project",{}).get("title","")==goal):
+		fail("choosing %s leads nowhere: %s"%[project,g.get("text","")])
+	t.chosen_id=""
+	t.refresh()
+
 func fail(what: String) -> void:
 	failures+=1
 	printerr("GUIDED_START_FAIL ",what)
@@ -189,14 +209,19 @@ func run() -> void:
 	var last:=""
 	var repeats:=0
 	var recent: Array[String]=[]
+	var asked:=false
 	var steps:=0
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "wider trays" in reached:
+	while steps<STEP_LIMIT and not "thruster" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
 		t.refresh()
 		var said: String=t.guidance.text
+		t.refresh()
+		if t.guidance.text!=said:
+			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
+			break
 		var module: String=t.guidance_state()["module"]
 		if not "NEXT:" in said and not "NEXT (" in said:
 			fail("step %d gives no next step: %s"%[steps,said])
@@ -206,6 +231,8 @@ func run() -> void:
 			break
 		t.guidance_button.pressed.emit()
 		for frame in 3:
+			# The screens refresh once a second, so sooner or later just now.
+			t.refresh()
 			await process_frame
 		if not on_screen(module):
 			fail("step %d opens %s with its button out of view: %s"%[steps,module,said])
@@ -224,9 +251,13 @@ func run() -> void:
 		if repeats>=REPEATS:
 			fail("step %d is stuck, did '%s': %s"%[steps,did,said])
 			break
+		if "wider trays" in reached and not asked:
+			asked=true
+			follow_chosen("optics","A better eye")
+			follow_chosen("propulsion","Fly again")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays"]
+	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","thruster"]
 	if reached!=expected:
 		fail("milestones reached: "+", ".join(reached))
 	if resuming and loads<LOADS_WANTED:

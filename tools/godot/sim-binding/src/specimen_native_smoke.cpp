@@ -581,6 +581,35 @@ int main() {
                 auto kept=deserialize_save_game(captured);
                 kept.probes[0].probe.material_inventory_kg["lot-drop"]=.2;
                 assert(!grav.load_json(serialize_save_game(kept)) && grav.save_json()==captured);
+                // Rock that stayed solid when it was heated still holds its gas, so the
+                // game lets it be captured afterwards. A save of that has to load again.
+                {
+                    assert(!campaign_phase_plan("drop-one",.2).melts());
+                    assert(grav.load_json(gassed));
+                    assert(grav.stage_campaign_optics("lot-drop") && grav.run_research_question("lot-drop","inspect").accepted);
+                    grav.attach_tool(arm);
+                    assert(grav.seat_campaign_crusher("lot-drop"));
+                    assert(grav.allocate_power(3,25.0));
+                    assert(grav.run_research_question("lot-drop","thermal").accepted);
+                    (void)grav.seat_campaign_crusher("lot-drop"); // each experiment may hand the sample back
+                    assert(grav.run_research_question("lot-drop","melt").accepted);
+                    for (int i=0;i<4000 && grav.phase_cycle();++i) assert(grav.advance_ticks(50000000));
+                    assert(!grav.phase_cycle() && !grav.specimen_provenance("lot-drop")->phase_evidence->melted);
+                    (void)grav.seat_campaign_crusher("lot-drop");
+                    assert(grav.run_research_question("lot-drop","capture_gas").accepted);
+                    for (int i=0;i<200 && grav.tray_job();++i) assert(grav.advance_ticks(50000000));
+                    assert(grav.specimen_provenance("lot-drop")->gas_capture);
+                    const auto warm=grav.save_json();
+                    assert(!warm.empty() && grav.load_json(warm) && grav.save_json()==warm);
+                    // Being heated and giving up gas at the same moment is still refused.
+                    auto both=deserialize_save_game(warm);
+                    for (auto& r:both.probes[0].specimen_provenance) if (r.lot_id=="lot-drop") {
+                        const auto late=r.gas_capture->start_tick+1-r.phase_evidence->end_tick;
+                        r.phase_evidence->start_tick+=late; r.phase_evidence->end_tick+=late;
+                    }
+                    assert(!grav.load_json(serialize_save_game(both)));
+                    assert(grav.load_json(captured) && grav.save_json()==captured);
+                }
                 std::printf("PROPELLANT_NATIVE_PASS gas_g=%.1f energy_kj=%.1f\n",1000*gas,energy/1000);
                 // Slice 4C: machine lot-second's QC-passed part into a nozzle and valve,
                 // fire it on the fixture with 5 g of the captured gas, then install it.
