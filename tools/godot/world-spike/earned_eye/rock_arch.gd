@@ -122,8 +122,10 @@ func _weathered(rows: Array[PackedVector3Array]) -> Array[PackedVector3Array]:
 			var s := c/FINE
 			var p := ring[s].cubic_interpolate(ring[(s + 1) % AROUND], ring[(s + AROUND - 1) % AROUND], ring[(s + 2) % AROUND], float(c - s*FINE)/FINE)
 			var cut := 0.11*(0.5 + 0.5*wear.get_noise_3d(p.x*1.5, p.y*3.0, p.z*1.5)) + 0.10*(1.0 - smoothstep(0.0, 0.35, 1.0 + chip.get_noise_3d(p.x, p.y*1.9, p.z)))
-			# The face beside the shelves stays close to them.
-			cut *= lerpf(0.35, 1.0, smoothstep(0.02, 0.30, FACE - p.x))
+			# The face that carries the shelves, and the rim just inside their
+			# circle, stay whole: every shelf is rooted in rock.
+			var out := Vector2(p.z, p.y).distance_to(CENTER) - RADIUS
+			cut *= maxf(lerpf(0.35, 1.0, smoothstep(0.02, 0.30, FACE - p.x))*smoothstep(0.10, 0.45, out), smoothstep(0.30, 0.55, FACE - p.x))
 			p += (mid - p).normalized()*cut
 			p.x = minf(p.x, FACE)
 			row.append(p)
