@@ -9,8 +9,10 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 namespace godot {
@@ -79,6 +81,7 @@ public:
     bool send_hauler(const String& cargo, bool keep_going);
     void recall_hauler();
     bool start_weld();
+    PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

@@ -140,7 +140,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false; hauler_={}; weld_s_=0.0;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -4154,6 +4154,11 @@ public:
     [[nodiscard]] double hauler_home_in_s() const {
         if (!departure_ || !hauler_.ordered) return 0.0;
         const double t=orbit_seconds(),round=hauler_period_s(departure_->plan.orbit_mps);
+        if (hauler_.cargo=="rock") {
+            const double dig=(hauler_hold_kg-hauler_.hold_kg)/rock_dig_kgps;
+            if (hauler_.state=="docked") return hauler_.hold_kg>0.0 ? 0.0 : 2.0*rock_way_s+dig;
+            return hauler_.state=="up" ? std::max(0.0,hauler_.arrive_s-t) : hauler_.state=="down" ? std::max(0.0,hauler_.arrive_s-t)+dig+rock_way_s : dig+rock_way_s;
+        }
         if (hauler_.state=="up") return std::max(0.0,hauler_.arrive_s-t);
         if (hauler_.state=="loading" || hauler_.state=="below") return hauler_pass_in_s()+hauler_way_s;
         if (hauler_.state=="down") return std::max(0.0,hauler_.arrive_s-t)+round+hauler_way_s;
@@ -4166,6 +4171,10 @@ public:
         return kg;
     }
     [[nodiscard]] std::string hauler_blocker(std::string_view cargo) const {
+        if (cargo=="rock") {
+            if (!rock_found_ || rock_gap_m(*ship_)>rock_haul_m) return "Bring the probe up beside the rock first";
+            return everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot),docked(),true);
+        }
         // What the stern still pumps over is as good as on board.
         if (const auto why=everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot)+(docked() ? stern_gas_kg_ : 0.0),docked()); !why.empty()) return why;
         if (cargo=="gas" && tender_jar_kg()<hauler_jar_worth_kg)
@@ -4174,7 +4183,7 @@ public:
         return {};
     }
     bool send_hauler(std::string_view cargo,bool keep_going) {
-        if ((cargo!="plates" && cargo!="gas") || !hauler_blocker(cargo).empty() || hauler_.hold_kg>0.0) return false;
+        if ((cargo!="plates" && cargo!="gas" && cargo!="rock") || !hauler_blocker(cargo).empty() || hauler_.hold_kg>0.0) return false;
         hauler_.cargo=cargo; hauler_.ordered=true; hauler_.keep_going=keep_going; hauler_.arrive_s=-1.0;
         return true;
     }
@@ -4206,6 +4215,14 @@ public:
         runtime_.set_stern_fan_w(0.0);
         return true;
     }
+    // Whole Flight Mk I (docs/WHOLE_FLIGHT_MK1.md): welded, both halves fly as one craft.
+    [[nodiscard]] const std::optional<FlightState>& ship() const {return ship_;}
+    [[nodiscard]] bool rock_found() const {return rock_found_;}
+    // While the hauler is out on an order the computer keeps the ship level and still for it.
+    [[nodiscard]] bool ship_held() const {return ship_ && (hauler_.ordered || hauler_.state!="docked");}
+    // Ready for the hauler: level for a trip to the basin, and just still for one to the rock.
+    [[nodiscard]] bool ship_ready() const {return !ship_ || (hauler_.cargo=="rock" ? flight_still(*ship_) : whole_level(*ship_));}
+    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg;}
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
         return false;
@@ -5336,7 +5353,7 @@ public:
         if (!hauler_.ordered && hauler_.state=="docked" && hauler_.hold_kg<=0.0) return;
         const double tank=inventory_kg(propellant_lot);
         const auto m=hauler_step_v1(hauler_,{orbit_seconds(),dt,hauler_gravity(),hauler_period_s(departure_->plan.orbit_mps),
-            tank,tender_jar_kg(),hauler_.state=="loading" ? hull_plate_left_kg() : 0.0,launch_tank_kg-tank,docked()});
+            tank,tender_jar_kg(),hauler_.state=="loading" ? hull_plate_left_kg() : 0.0,launch_tank_kg-tank,docked() && ship_ready()});
         if (m.gas_from_probe>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(m.gas_from_probe,tank));
         if (m.gas_to_probe>0.0) runtime_.add_stored_material_kg(m.gas_to_probe,propellant_lot);
         if (m.gas_from_probe>0.0 || m.gas_to_probe>0.0) free_flight_->gas_kg=inventory_kg(propellant_lot);
@@ -5356,7 +5373,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -5370,6 +5387,7 @@ public:
                 stern_gas_kg_-=give;
                 free_flight_->gas_kg=inventory_kg(propellant_lot);
             }
+            if (welded()) advance_ship();
             return;
         }
         const auto& s=runtime_.snapshot();
@@ -5385,6 +5403,22 @@ public:
         flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
         if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
     }
+    void advance_ship() {
+        const double tank=inventory_kg(propellant_lot);
+        if (!ship_) {ship_=whole_home(tank); flight_command_={};}
+        ship_->gas_kg=tank;
+        const auto& s=runtime_.snapshot();
+        const double dry=s.mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;
+        // Holding still for the hauler is the one thing that goes on while the rest of it sleeps.
+        const FlightCommand still{{},{},true};
+        ship_=ship_held() ? hauler_.cargo=="rock" ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},
+            s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,whole_craft);
+        if (const double hit=rock_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
+        if (rock_reached(*ship_)) rock_found_=true;
+        flight_gas_kgps_=(tank-ship_->gas_kg)/flight_step_s;
+        if (const double used=tank-ship_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,tank));
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+    }
     std::optional<WorkerWheel> wheel_{};      // the player at a worker's controls; session-only
     std::optional<DepartureFlight> departure_{};
     std::optional<FlightState> free_flight_{};
@@ -5395,6 +5429,8 @@ public:
     bool docking_{}, latched_{};
     Hauler hauler_{};
     double weld_s_{};
+    std::optional<FlightState> ship_{};
+    bool rock_found_{};
     double stern_gas_kg_{stern_gas_full_kg};
     std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
@@ -6649,7 +6685,7 @@ private:
         if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
         if (departure_ && free_flight_)
             data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
-                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_};
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
@@ -6796,12 +6832,12 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
                 free_flight_=o.flight; flight_scheme_=o.scheme;
-                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found;
             }
             runtime_.set_above_night(free_flight_.has_value());
             runtime_.set_stern_fan_w(docked() ? stern_fan_peak_w : 0.0);

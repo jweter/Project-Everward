@@ -1,0 +1,219 @@
+extends Node3D
+## The rock on the probe's own orbit (docs/WHOLE_FLIGHT_MK1.md). Its ground is native's: the
+## same function the hull touches says where every corner of this mesh lies. Boulders, dust
+## and colour are only dress. Stands in flight axes: x ahead, y left, z up.
+const FACE := 88               # squares along each side of the six
+const STONES := 5400
+## Where a young hit broke through to clean ice, and how wide (two of rock_bowls in whole_flight.hpp).
+const ICE: Array[Vector4] = [Vector4(0.2673, 0.5345, 0.8018, 0.47), Vector4(0.0, 0.96, -0.28, 0.24)]
+const NOISE := """float hash(vec3 p) { p = fract(p*vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y)*p.z); }
+// Value noise with its slope.
+vec4 noise(vec3 p) {
+	vec3 i = floor(p); vec3 f = fract(p);
+	vec3 u = f*f*(3.0 - 2.0*f); vec3 du = 6.0*f*(1.0 - f);
+	float a = hash(i), b = hash(i + vec3(1,0,0)), c = hash(i + vec3(0,1,0)), d = hash(i + vec3(1,1,0));
+	float e = hash(i + vec3(0,0,1)), g = hash(i + vec3(1,0,1)), h = hash(i + vec3(0,1,1)), k = hash(i + vec3(1,1,1));
+	float k1 = b - a, k2 = c - a, k3 = e - a, k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + k;
+	return vec4(a + k1*u.x + k2*u.y + k3*u.z + k4*u.x*u.y + k5*u.y*u.z + k6*u.z*u.x + k7*u.x*u.y*u.z,
+		du*vec3(k1 + k4*u.y + k6*u.z + k7*u.y*u.z, k2 + k5*u.z + k4*u.x + k7*u.z*u.x, k3 + k6*u.x + k5*u.y + k7*u.x*u.y));
+}
+"""
+const GROUND := """
+uniform vec4 ice[2];
+varying vec3 at;
+varying vec3 out_way;
+// Bowls in the ground, cut out of a grid of balls. xyz: slope, w: freshness.
+vec4 pits(vec3 p, float cell, float share) {
+	vec3 g = floor(p/cell); vec4 sum = vec4(0.0);
+	for (int z = 0; z <= 1; z++) for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+		vec3 k = g + vec3(float(x), float(y), float(z)) - step(fract(p/cell), vec3(0.5));
+		if (hash(k + 7.0) > share) continue;
+		vec3 off = p - (k + 0.3 + 0.4*vec3(hash(k + 3.0), hash(k + 9.0), hash(k + 5.0)))*cell;
+		float r = cell*mix(0.14, 0.42, hash(k + 11.0));
+		float d = length(off)/r;
+		if (d > 1.5) continue;
+		float dh = d < 1.0 ? 1.5*d*smoothstep(1.08, 0.82, d) : -0.75*(1.5 - d);
+		sum.xyz += off/max(length(off), 0.001)*dh*0.62;
+		sum.w += smoothstep(1.0, 0.7, d)*hash(k + 13.0);
+	}
+	return sum;
+}
+void vertex() { at = VERTEX; out_way = NORMAL; }
+void fragment() {
+	float away = length(VERTEX);
+	float close = 1.0 - smoothstep(30.0, 110.0, away), near = 1.0 - smoothstep(90.0, 420.0, away);
+	vec3 n = normalize(out_way);
+	vec4 broad = noise(at*0.11 + 3.0), lump = noise(at*0.42 + 11.0), rough = noise(at*1.35), grit = noise(at*5.2 + 5.0), sand = noise(at*19.0);
+	// Dust lies where the ground is flat to the pull of the rock, and stone shows where it is not.
+	float flat_by = dot(n, normalize(at/vec3(33.0, 21.0, 17.0)/vec3(33.0, 21.0, 17.0)));
+	float dust = smoothstep(0.80, 0.97, flat_by + 0.16*(lump.x - 0.5) + 0.10*(rough.x - 0.5));
+	// No bowl is a clean circle: slumped sides, and knocks from later hits.
+	vec3 bent = at + (vec3(lump.x, noise(at*0.42 + 47.0).x, noise(at*0.42 + 83.0).x) - 0.5)*2.6 + (rough.yzw)*0.16;
+	vec4 big = pits(bent, 9.0, 0.42)*0.8, small = pits(bent + 31.0, 2.6, 0.45)*0.75, tiny = pits(bent + 57.0, 0.9, 0.4)*0.7;
+	vec3 slope = lump.yzw*0.30 + rough.yzw*mix(0.46, 0.16, dust)*near + grit.yzw*mix(0.34, 0.14, dust)*near + sand.yzw*0.15*close;
+	slope -= big.xyz + small.xyz*near + tiny.xyz*close;
+	slope -= n*dot(slope, n);
+	n = normalize(n - slope);
+	NORMAL = normalize((VIEW_MATRIX*MODEL_MATRIX*vec4(n, 0.0)).xyz);
+	float iron = smoothstep(0.50, 0.68, broad.x*0.6 + lump.x*0.4);
+	vec3 stone = mix(vec3(0.082, 0.074, 0.068), vec3(0.170, 0.098, 0.058), iron);
+	stone *= 0.70 + 0.60*mix(0.5, rough.x*0.6 + grit.x*0.4, near);
+	vec3 powder = mix(vec3(0.155, 0.138, 0.122), vec3(0.205, 0.148, 0.106), iron)*(0.88 + 0.24*lump.x);
+	vec3 c = mix(stone, powder, dust*0.85);
+	c = mix(c, c*1.35, clamp(big.w*0.5, 0.0, 0.5));
+	float shine = 0.0;
+	for (int i = 0; i < 2; i++) {
+		float d = acos(clamp(dot(normalize(at), ice[i].xyz), -1.0, 1.0))/ice[i].w;
+		float vein = smoothstep(1.02, 0.55, d + 0.75*(lump.x - 0.5) + 0.42*(rough.x - 0.5))*(1.0 - 0.55*dust*smoothstep(0.35, 0.65, broad.x + 0.3*rough.x));
+		// Dirty ice: bands of soot frozen into it, and clean only where it broke last.
+		float soot = smoothstep(0.30, 0.72, 0.5*noise(at*vec3(0.5, 2.6, 0.7) + rough.yzw*0.5).x + 0.3*rough.x + 0.2*grit.x);
+		c = mix(c, mix(vec3(0.075, 0.080, 0.084), vec3(0.215, 0.262, 0.295), soot)*(0.80 + 0.35*grit.x), vein*0.90);
+		shine = max(shine, vein);
+	}
+	ALBEDO = c;
+	ROUGHNESS = mix(0.97, 0.50, shine);
+	SPECULAR = mix(0.12, 0.38, shine);
+}
+"""
+const STONE := """
+varying vec3 at;
+varying vec3 way;
+varying vec3 seat;
+void vertex() { at = (MODEL_MATRIX*vec4(VERTEX, 0.0)).xyz; way = normalize((MODEL_MATRIX*vec4(NORMAL, 0.0)).xyz); seat = NODE_POSITION_WORLD*0.0 + INSTANCE_CUSTOM.xyz; }
+void fragment() {
+	float close = 1.0 - smoothstep(20.0, 90.0, length(VERTEX));
+	vec3 p = at + seat*40.0;
+	vec4 lump = noise(p*1.3), rough = noise(p*4.1 + 7.0), grit = noise(p*15.0 + 3.0);
+	vec3 slope = lump.yzw*0.42 + rough.yzw*0.34 + grit.yzw*0.20*close;
+	vec3 n = normalize(way);
+	slope -= n*dot(slope, n);
+	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(n - slope), 0.0)).xyz);
+	vec3 c = mix(vec3(0.088, 0.080, 0.074), vec3(0.165, 0.100, 0.062), smoothstep(0.35, 0.75, seat.x + 0.5*(lump.x - 0.5)));
+	c *= 0.62 + 0.76*(rough.x*0.6 + grit.x*0.4);
+	ALBEDO = mix(c, vec3(0.165, 0.145, 0.126), 0.55*smoothstep(0.55, 0.75, lump.x));
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.12;
+}
+"""
+
+func _init() -> void:
+	name = "SpaceRock"
+
+func build(sim: Object) -> void:
+	var ways := PackedVector3Array()
+	for face in range(6):
+		for j in range(FACE + 1):
+			for i in range(FACE + 1):
+				ways.append(_way(face, 2.0*i/FACE - 1.0, 2.0*j/FACE - 1.0))
+	var radii: PackedFloat32Array = sim.get_rock_surface(ways)
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	verts.resize(ways.size())
+	normals.resize(ways.size())
+	for i in range(ways.size()):
+		verts[i] = ways[i]*radii[i]
+	# Slopes straight from the function, so no seam shows where two sides meet.
+	var probes := PackedVector3Array()
+	for way in ways:
+		var a := way.cross(Vector3.RIGHT if absf(way.x) < 0.7 else Vector3.UP).normalized()
+		probes.append((way + a*0.012).normalized())
+		probes.append((way + way.cross(a)*0.012).normalized())
+	var beside: PackedFloat32Array = sim.get_rock_surface(probes)
+	for i in range(ways.size()):
+		var n := (probes[2*i]*beside[2*i] - verts[i]).cross(probes[2*i + 1]*beside[2*i + 1] - verts[i]).normalized()
+		normals[i] = n if n.dot(ways[i]) > 0.0 else -n
+	var index := PackedInt32Array()
+	for face in range(6):
+		for j in range(FACE):
+			for i in range(FACE):
+				var k := face*(FACE + 1)*(FACE + 1) + j*(FACE + 1) + i
+				index.append_array([k, k + 1, k + FACE + 1, k + 1, k + FACE + 2, k + FACE + 1])
+	if (verts[index[1]] - verts[index[0]]).cross(verts[index[2]] - verts[index[0]]).dot(verts[index[0]]) > 0.0:
+		for t in range(0, index.size(), 3):   # Godot's front is clockwise
+			var swap := index[t]
+			index[t] = index[t + 1]
+			index[t + 1] = swap
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var ground := MeshInstance3D.new()
+	ground.name = "Ground"
+	ground.mesh = mesh
+	ground.material_override = _shaded(GROUND)
+	add_child(ground)
+	_stones(sim)
+
+static func _way(face: int, u: float, v: float) -> Vector3:
+	# Tangent spacing keeps the squares alike from the middle of a side to its corners.
+	var a := tan(u*PI*0.25)
+	var b := tan(v*PI*0.25)
+	return [Vector3(1, a, b), Vector3(-1, -a, b), Vector3(-a, 1, b), Vector3(a, -1, b), Vector3(b, a, -1)*Vector3(-1, 1, -1), Vector3(b, a, -1)][face].normalized()
+
+func _shaded(code: String) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = "shader_type spatial;\n" + NOISE + code
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	if code == GROUND:
+		material.set_shader_parameter("ice", ICE)
+	return material
+
+## Rubble half sunk in the dust: a few as big as a house, most like a fist would lift.
+func _stones(sim: Object) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x20C
+	var ways := PackedVector3Array()
+	for i in range(STONES):
+		ways.append(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized())
+	var radii: PackedFloat32Array = sim.get_rock_surface(ways)
+	var kinds := 6
+	var dress := _shaded(STONE)
+	for kind in range(kinds):
+		var field := MultiMesh.new()
+		field.transform_format = MultiMesh.TRANSFORM_3D
+		field.use_custom_data = true
+		field.mesh = stone(rng)
+		field.instance_count = STONES/kinds
+		for i in range(field.instance_count):
+			var k := kind*field.instance_count + i
+			var size := minf(0.075/pow(rng.randf_range(0.004, 1.0), 0.62), 1.7)
+			field.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf()))
+			var turn := Basis(Quaternion(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf()*TAU))
+			var shape := Vector3(rng.randf_range(0.75, 1.25), rng.randf_range(0.65, 1.0), rng.randf_range(0.75, 1.25))*size
+			field.set_instance_transform(i, Transform3D(turn*Basis.from_scale(shape), ways[k]*(radii[k] - 0.25*size)))
+		var node := MultiMeshInstance3D.new()
+		node.name = "Stones%d" % kind
+		node.multimesh = field
+		node.material_override = dress
+		add_child(node)
+
+## A broken block: what some forty flat cuts leave, each face whole so that no edge is ragged.
+static func stone(rng: RandomNumberGenerator) -> ArrayMesh:
+	var cuts: Array[Plane] = []
+	for i in range(34):
+		cuts.append(Plane(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf_range(0.70, 0.97)))
+	for way in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+		cuts.append(Plane(way, 1.0))
+		cuts.append(Plane(-way, 1.0))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for cut in cuts:
+		var a := cut.normal.cross(Vector3.UP if absf(cut.normal.y) < 0.9 else Vector3.RIGHT).normalized()*4.0
+		var b := cut.normal.cross(a)
+		var middle := cut.normal*cut.d
+		var face := PackedVector3Array([middle + a + b, middle + a - b, middle - a - b, middle - a + b])
+		for other in cuts:
+			if other != cut and not face.is_empty():
+				face = Geometry3D.clip_polygon(face, other)
+		for i in range(1, face.size() - 1):
+			var tri := [face[0], face[i], face[i + 1]]
+			if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(cut.normal) > 0.0:   # Godot's front is clockwise
+				tri = [tri[1], tri[0], tri[2]]
+			for p in tri:
+				tool.set_normal(cut.normal)
+				tool.add_vertex(p)
+	return tool.commit()

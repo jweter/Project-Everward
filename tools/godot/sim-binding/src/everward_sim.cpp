@@ -52,6 +52,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("send_hauler","cargo","keep_going"),&EverwardSim::send_hauler);
     ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
+    ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -2091,8 +2092,11 @@ Dictionary EverwardSim::get_hauler() const {
     d["bay_plate_kg"] = h.bay_plate_kg; d["jar_kg"] = core_.tender_jar_kg(); d["hull_left_kg"] = core_.hull_plate_left_kg();
     const bool moving = h.state == "down" || h.state == "up";
     d["leg_left_s"] = moving ? std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
-    d["leg_s"] = moving ? hauler_way_s - std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
+    d["leg_s"] = moving ? (h.cargo == "rock" ? rock_way_s : hauler_way_s) - std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
     d["home_in_s"] = core_.hauler_home_in_s();
+    d["rock_kg"] = h.rock_kg; d["iron_kg"] = core_.iron_kg(); d["ready"] = core_.ship_ready();
+    d["rock_blocker"] = core_.ship() ? String::utf8(core_.hauler_blocker("rock").c_str()) : String("-");
+    d["way_s"] = h.cargo == "rock" ? rock_way_s : hauler_way_s;
     d["blocker"] = String::utf8(core_.hauler_blocker("plates").c_str()); d["gas_blocker"] = String::utf8(core_.hauler_blocker("gas").c_str());
     d["weld_share"] = core_.weld_share(); d["welded"] = core_.welded();
     d["weld_blocker"] = String::utf8(core_.weld_blocker().c_str()); d["weld_plate_kg"] = weld_plate_kg;
@@ -2112,9 +2116,27 @@ Dictionary EverwardSim::get_flight() const {
     d["stern_m"]=three(stern_centre_m); d["stern_axis"]=three(stern_axis); d["stern_half_length_m"]=stern_half_length_m;
     d["stern_gap_m"]=stern_gap_m(f); d["stern_found"]=core_.stern_found(); d["bump_mps"]=core_.stern_bump_mps();
     d["gas_kgps"]=core_.flight_gas_kgps();
+    // Welded, one craft flies: where the wreck and the stern are on it, and the rock out there.
+    d["stern_up"]=Vector3(0,0,1); d["whole"]=core_.ship().has_value(); d["held"]=core_.ship_held();
+    if (core_.ship()) {
+        const auto& w=*core_.ship();
+        const auto nose=flight_to_world(w.attitude,{1.0,0.0,0.0});
+        d["position_m"]=three(whole_front_m(w)); d["velocity_mps"]=three(w.velocity_mps); d["rate_rps"]=three(w.rate_rps);
+        d["attitude"]=Quaternion(w.attitude[1],w.attitude[2],w.attitude[3],w.attitude[0]);
+        d["pivot_m"]=three(w.position_m); d["stern_m"]=three(whole_stern_m(w)); d["stern_axis"]=Vector3(-nose[0],-nose[1],-nose[2]);
+        d["stern_up"]=three(flight_to_world(w.attitude,{0.0,0.0,1.0}));
+        d["rock_m"]=three(rock_centre_m); d["rock_gap_m"]=rock_gap_m(w); d["rock_found"]=core_.rock_found();
+        d["rock_near_m"]=rock_reach_m;
+    }
     d["docking"]=core_.docking(); d["latched"]=core_.latched(); d["docked"]=core_.docked();
     d["dock_blocker"]=String::utf8(core_.dock_blocker().c_str()); d["stern_gas_kg"]=core_.stern_gas_kg(); d["stern_gas_full_kg"]=stern_gas_full_kg; d["stern_fan_w"]=stern_fan_peak_w;
     return d;
+}
+// How far the rock's ground is from its middle, along unit vectors in flight axes.
+PackedFloat32Array EverwardSim::get_rock_surface(PackedVector3Array ways) const {
+    PackedFloat32Array out; out.resize(ways.size());
+    for (int64_t i=0;i<ways.size();++i) {const auto w=ways[i].normalized(); out.set(i,static_cast<float>(everward::simulation::rock_radius_m({w.x,w.y,w.z})));}
+    return out;
 }
 // What the launch still lacks, and where the wreck is while it flies.
 Dictionary EverwardSim::get_departure() const {

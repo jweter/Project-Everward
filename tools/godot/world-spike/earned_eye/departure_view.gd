@@ -201,6 +201,8 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		whole_at = -1.0
 		shown_weld = false
 		weld_at = -1.0
+		shown_rock = false
+		rock_at = -1.0
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -242,6 +244,8 @@ var shown_whole := false
 var whole_at := -1.0
 var shown_weld := false
 var weld_at := -1.0
+var shown_rock := false
+var rock_at := -1.0
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -255,11 +259,15 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_card = bool(info.get("found", false))
 		shown_whole = bool(info.get("docked", false))
 		shown_weld = bool(info.get("welded", false))
+		shown_rock = bool(info.get("rock_found", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
 	if bool(info.get("welded", false)) and not shown_weld:
 		_welded()
+		return
+	if bool(info.get("at_rock", false)) and not shown_rock:
+		_rock()
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -294,7 +302,18 @@ func _welded() -> void:
 		return
 	shown_weld = true
 	beside()
-	words.text = "One hull again.\n\nThe skin you tore off to survive holds your two halves together. Nothing on you is as old, and nothing holds better.\n\nThe hauler stays with you. Press H and it fetches gas: the tender goes on baking ice down there for as long as you let it.\n\nThis is as far as it goes for now."
+	words.text = "One hull again.\n\nThe skin you tore off to survive holds your two halves together. Nothing on you is as old, and nothing holds better.\n\nSo now all of you can fly. The great engine is cold, but your thrusters push the whole of you, slowly and for a long time.\n\nThe stern's eye has kept count of a dark rock on the same road round this moon, most of a kilometre off. There is ice in it, and iron. Follow the mark."
+	show_card()
+
+## The first thing it has reached that never belonged to it.
+func _rock() -> void:
+	if rock_at < 0.0:
+		rock_at = seconds
+	if seconds < rock_at + 3.0:
+		return
+	shown_rock = true
+	beside()
+	words.text = "Nobody has ever been here.\n\nA hundred thousand tons of clay, ice and iron, going round this moon since before you were built. All you ever dug out of the basin would not fill one of its craters.\n\nPress H and the hauler starts digging. The ice becomes gas for you, and the iron stays in your bays, for whatever you decide to build."
 	show_card()
 
 ## The card leaves the middle free for what was found.

@@ -86,6 +86,7 @@ func _hauler_card() -> Dictionary:
 	row.add_theme_constant_override("h_separation", 8)
 	inside.add_child(row)
 	card["gas"] = _button(row, haul.bind("gas"))
+	card["rock"] = _button(row, haul.bind("rock"))
 	card["plates"] = _button(row, haul.bind("plates"))
 	card["again"] = CheckBox.new()
 	card["again"].text = "Keep going until there is too little to fetch"
@@ -110,12 +111,14 @@ func _show_hauler() -> void:
 		return
 	var out := bool(info["ordered"])
 	hauler["doing"].text = (host.free_flight.hauler_line(info) if out else "In the bay of your stern.") + "\nTank %.0f of %.0f kg. Trips so far: %d." % [float(info["gas_kg"]), float(info["tank_kg"]), int(info["trips"])]
-	hauler["orders"].text = "It goes down when the basin passes below, once in an hour and a half, and brings up to %.0f kg. The furnace jar holds %.0f kg of gas; %.0f kg of old hull is left. A trip burns about 35 kg of gas, and it fills up from the jar first." % [float(info["hold_max_kg"]), float(info["jar_kg"]), float(info["hull_left_kg"])]
+	hauler["orders"].text = "It goes down when the basin passes below, once in an hour and a half, and brings up to %.0f kg. The furnace jar holds %.0f kg of gas; %.0f kg of old hull is left. A trip burns about 35 kg of gas, and it fills up from the jar first.%s" % [float(info["hold_max_kg"]), float(info["jar_kg"]), float(info["hull_left_kg"]), "\nBeside a rock it digs instead: ice for gas, and iron. You have %.0f kg of iron." % float(info["iron_kg"]) if host.free_flight.whole() else ""]
 	hauler["plates"].visible = not out and float(info["weld_share"]) <= 0.0
 	hauler["plates"].text = "Send it for hull plates"
 	hauler["gas"].text = ("Call it off" if info["state"] == "docked" else "Make this the last trip") if out else "Send it for gas"
-	for key in ["gas", "plates"]:
-		var why := "" if out else String(info["gas_blocker" if key == "gas" else "blocker"])
+	hauler["rock"].visible = not out and host.free_flight.whole()
+	hauler["rock"].text = "Mine the rock"
+	for key in ["gas", "rock", "plates"]:
+		var why := "" if out else String(info[{"gas":"gas_blocker", "rock":"rock_blocker", "plates":"blocker"}[key]])
 		hauler[key].disabled = not why.is_empty()
 		hauler[key].tooltip_text = why
 	hauler["again"].visible = not out

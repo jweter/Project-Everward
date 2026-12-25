@@ -203,12 +203,24 @@ func joined(up: Node) -> Dictionary:
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
 	if h["welded"]:
-		return t.look_step("Your two halves are one hull, and this is as far as the game goes for now."+(" The hauler can bring gas up." if String(h["gas_blocker"]).is_empty() else ""),("press H to send it, or " if String(h["gas_blocker"]).is_empty() else "press ")+"B to go back to the basin")
+		return at_large(up,h)
 	if up.can_weld():
 		return t.look_step("The plates are in the bay, enough to close the break for good.","press G to weld it")
 	if String(h["blocker"]).is_empty():
 		return t.look_step("Only latches hold your two halves together. The hauler in your stern can fetch %.0f kg of hull plates from the basin to weld them."%float(h["weld_plate_kg"]),"press H to send it")
 	return t.look_step("Only latches hold your two halves together. The hauler could fetch plates to weld them, but: "+String(h["blocker"]).left(1).to_lower()+String(h["blocker"]).substr(1)+".","press B to go back to the basin, just before the launch")
+
+## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
+func at_large(up: Node, h: Dictionary) -> Dictionary:
+	if not up.arrived():
+		if float(up.info["gas_kg"])<up.ROCK_TRIP_KG and String(h["gas_blocker"]).is_empty() and up.gap()>400.0:
+			return t.look_step("All of you can fly now, but %.0f kg of gas is little for the way to the rock and back."%float(up.info["gas_kg"]),"press H to send the hauler for gas")
+		return t.look_step("One hull again. A rock with ice and iron in it goes round with you, %.0f m away."%maxf(up.gap(),0.0),up.advice())
+	if String(h["rock_blocker"]).is_empty():
+		if float(h["iron_kg"])>0.0:
+			return t.look_step("%.0f kg of iron lies in your bays, and the rock has far more than you can use yet. This is as far as the game goes for now."%float(h["iron_kg"]),"press H to mine more, or press B to go back to the basin")
+		return t.look_step("The rock is right beside you. The hauler can dig %.0f kg of it at a time: ice for gas, iron to build with."%float(h["hold_max_kg"]),"press H to mine it")
+	return t.look_step("The rock is %.0f m away, too far for the hauler to work it."%maxf(up.gap(),0.0),up.advice())
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:
 	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)

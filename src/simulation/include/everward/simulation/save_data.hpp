@@ -1,5 +1,6 @@
 #pragma once
 #include "everward/simulation/docking.hpp"
+#include "everward/simulation/whole_flight.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
@@ -1379,9 +1380,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             c.set("gas_kg", JsonValue(h.gas_kg)); c.set("hold_kg", JsonValue(h.hold_kg)); c.set("bay_plate_kg", JsonValue(h.bay_plate_kg));
             c.set("jar_drawn_kg", JsonValue(h.jar_drawn_kg)); c.set("burned_kg", JsonValue(h.burned_kg));
             c.set("arrive_s", JsonValue(h.arrive_s)); c.set("trips", detail::int64_to_json(h.trips));
+            if (h.rock_kg > 0.0) c.set("rock_kg", JsonValue(h.rock_kg));
+            if (h.vented_kg > 0.0) c.set("vented_kg", JsonValue(h.vented_kg));
             e.set("hauler", std::move(c));
         }
         if (o.weld_s > 0.0) e.set("weld_s", JsonValue(o.weld_s));
+        if (o.ship) {   // its gas is the probe's own
+            JsonValue c = JsonValue::make_object();
+            c.set("position_m", list(o.ship->position_m)); c.set("velocity_mps", list(o.ship->velocity_mps));
+            c.set("attitude", list(o.ship->attitude)); c.set("rate_rps", list(o.ship->rate_rps));
+            c.set("rock_found", JsonValue(o.rock_found));
+            e.set("ship", std::move(c));
+        }
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -1903,11 +1913,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     }
     if (const JsonValue* e = value.find("orbit_v1")) {
         OrbitStay o;
-        const auto list = [&](const char* key, auto& v) {
-            const auto& a = e->require(key).as_array();
+        const auto from = [](const JsonValue& where, const char* key, auto& v) {
+            const auto& a = where.require(key).as_array();
             if (a.size() != v.size()) throw std::runtime_error("invalid orbit");
             for (std::size_t i = 0; i < v.size(); ++i) v[i] = a[i].as_double();
         };
+        const auto list = [&](const char* key, auto& v) {from(*e, key, v);};
         o.launch_tick = detail::int64_from_json(e->require("launch_tick"));
         o.burn_gas_kg = e->require("burn_gas_kg").as_double(); o.burn_s = e->require("burn_s").as_double(); o.orbit_mps = e->require("orbit_mps").as_double();
         list("position_m", o.flight.position_m); list("velocity_mps", o.flight.velocity_mps);
@@ -1925,9 +1936,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             h.gas_kg = c->require("gas_kg").as_double(); h.hold_kg = c->require("hold_kg").as_double(); h.bay_plate_kg = c->require("bay_plate_kg").as_double();
             h.jar_drawn_kg = c->require("jar_drawn_kg").as_double(); h.burned_kg = c->require("burned_kg").as_double();
             h.arrive_s = c->require("arrive_s").as_double(); h.trips = detail::int64_from_json(c->require("trips"));
+            if (const JsonValue* w = c->find("rock_kg")) h.rock_kg = w->as_double();
+            if (const JsonValue* w = c->find("vented_kg")) h.vented_kg = w->as_double();
         }
         if (const JsonValue* w = e->find("weld_s")) o.weld_s = w->as_double();
-        if (!orbit_valid(o)) throw std::runtime_error("invalid orbit");
+        if (const JsonValue* c = e->find("ship")) {
+            auto& s = o.ship.emplace();
+            from(*c, "position_m", s.position_m); from(*c, "velocity_mps", s.velocity_mps);
+            from(*c, "attitude", s.attitude); from(*c, "rate_rps", s.rate_rps);
+            s.gas_kg = o.flight.gas_kg;
+            o.rock_found = c->require("rock_found").as_bool();
+        }
+        if (!orbit_valid(o) || (o.ship && rock_gap_m(*o.ship) < -1e-3)) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
     if (const JsonValue* e = value.find("flyer_v1")) {
@@ -3080,7 +3100,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         // The hauler took gas from the jar and the probe; what it has not burned or brought is its own.
         if (data.orbit) {
             const auto& h=data.orbit->hauler;
-            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0);
+            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg-h.vented_kg;
         }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {

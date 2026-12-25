@@ -15,7 +15,7 @@ func check(ok: bool, label: String) -> void:
 func info(more := {}) -> Dictionary:
 	var out := {"position_m":Vector3.ZERO, "velocity_mps":Vector3.ZERO, "rate_rps":Vector3.ZERO, "attitude":Quaternion.IDENTITY,
 		"gas_kg":38.0, "scheme":"flight-assist", "scheme_name":"Flight Assist", "stern_m":Vector3(236, -30, 22),
-		"stern_axis":Vector3(0.6, 0.8, 0), "stern_half_length_m":3.8, "stern_gap_m":234.0, "stern_found":false, "bump_mps":0.0}
+		"stern_axis":Vector3(0.6, 0.8, 0), "stern_up":Vector3(0, 0, 1), "stern_half_length_m":3.8, "stern_gap_m":234.0, "stern_found":false, "bump_mps":0.0}
 	out.merge(more, true)
 	return out
 

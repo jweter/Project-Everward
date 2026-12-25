@@ -28,6 +28,12 @@ inline constexpr double hauler_worth_kg = 5.0;         // a trip that brought le
 inline constexpr double hauler_jar_worth_kg = 50.0;    // with less in the jar, a trip for gas costs more than it brings
 inline constexpr double launch_tank_room = 400.0;      // the probe's launch tank, as salvage.hpp has it
 
+// The rock (whole_flight.hpp): hardly any pull, so a trip is a hop there and back. The ship
+// melts the ice out of what it brings, and keeps the iron.
+inline constexpr double rock_way_s = 90.0, rock_dig_kgps = 0.4;
+inline constexpr double rock_trip_tank_kg = 5.0, rock_burn_kg = 1.5;   // gas it leaves with at least, and burns each way
+inline constexpr double rock_ice_share = 0.45, rock_iron_share = 0.35;
+
 inline double hauler_period_s(double orbit_mps) {
     return 2.0 * std::numbers::pi * (crash_world_radius_m + departure_end_height_m) / orbit_mps;
 }
@@ -51,27 +57,33 @@ inline double hauler_lift_kg(double tank_kg, double g) {
 
 struct Hauler {
     std::string state{"docked"};     // docked | down | loading | below | up
-    std::string cargo{"plates"};     // plates | gas
+    std::string cargo{"plates"};     // plates | gas | rock
     bool ordered{}, keep_going{};
     double gas_kg{};                 // in its own tank
     double hold_kg{};                // of its cargo
     double bay_plate_kg{};           // plates it has brought, stacked in the aft bay
     double jar_drawn_kg{};           // gas it took from the furnace jar, ever
     double burned_kg{};
+    double rock_kg{};                // rock it has brought to the ship, ever
+    double vented_kg{};              // gas from its ice that found no room
     double arrive_s{-1.0};           // seconds in orbit at which this leg ends
     std::int64_t trips{};
 };
 inline bool hauler_valid(const Hauler& h) {
-    for (const double x : {h.gas_kg, h.hold_kg, h.bay_plate_kg, h.jar_drawn_kg, h.burned_kg}) if (!std::isfinite(x) || x < 0.0) return false;
+    for (const double x : {h.gas_kg, h.hold_kg, h.bay_plate_kg, h.jar_drawn_kg, h.burned_kg, h.rock_kg, h.vented_kg}) if (!std::isfinite(x) || x < 0.0) return false;
     if (h.gas_kg > hauler_tank_kg + 1e-9 || h.hold_kg > hauler_hold_kg + 1e-9 || !std::isfinite(h.arrive_s) || h.trips < 0) return false;
-    if (h.cargo != "plates" && h.cargo != "gas") return false;
+    if (h.cargo != "plates" && h.cargo != "gas" && h.cargo != "rock") return false;
     if (h.state == "down" || h.state == "up") return h.arrive_s >= 0.0;
     return h.state == "docked" || h.state == "loading" || h.state == "below";
 }
 // Why it cannot go now, "" when it can.
-inline std::string hauler_blocker(const Hauler& h, double probe_gas_kg, bool joined) {
+inline std::string hauler_blocker(const Hauler& h, double probe_gas_kg, bool joined, bool to_rock = false) {
     if (h.ordered) return "It is on a trip";
     if (!joined) return "Join the probe to its stern first";
+    if (to_rock) {   // so little that the reserve can wait
+        if (h.gas_kg + std::max(0.0, probe_gas_kg - 1.0) + 1e-9 < rock_trip_tank_kg) return "It needs " + std::to_string(static_cast<int>(rock_trip_tank_kg)) + " kg of gas for the trip";
+        return {};
+    }
     if (h.gas_kg + std::max(0.0, probe_gas_kg - hauler_probe_keeps_kg) + 1e-9 < hauler_tank_kg)
         return "It needs a full tank to get down and back: " + std::to_string(static_cast<int>(std::ceil(hauler_tank_kg - h.gas_kg + hauler_probe_keeps_kg))) + " kg of gas on board";
     return {};
@@ -87,21 +99,33 @@ inline double hauler_next_pass_s(double t, double period_s) { return std::ceil(t
 
 inline HaulerMoves hauler_step_v1(Hauler& h, const HaulerWorld& w) {
     HaulerMoves m;
+    const bool rock = h.cargo == "rock";
     if (h.state == "docked") {
         if (h.hold_kg > 0.0) {   // unload before anything else
             if (h.cargo == "plates") { h.bay_plate_kg += h.hold_kg; h.hold_kg = 0.0; }
-            else if (w.joined) { m.gas_to_probe = std::clamp(std::min(h.hold_kg, hauler_give_kgps * w.dt), 0.0, std::max(0.0, w.probe_room_kg)); h.hold_kg -= m.gas_to_probe; }
-            if (h.hold_kg > 0.0 && w.probe_room_kg > 0.0) return m;
+            else if (rock && w.joined) {   // ice to gas, iron to the store, dust overboard
+                const double kg = std::min(h.hold_kg, hauler_give_kgps * w.dt), gas = rock_ice_share * kg;
+                m.gas_to_probe = std::min(gas, std::max(0.0, w.probe_room_kg));
+                h.vented_kg += gas - m.gas_to_probe; h.rock_kg += kg; h.hold_kg = kg < h.hold_kg ? h.hold_kg - kg : 0.0;
+            }
+            else if (!rock && w.joined) { m.gas_to_probe = std::clamp(std::min(h.hold_kg, hauler_give_kgps * w.dt), 0.0, std::max(0.0, w.probe_room_kg)); h.hold_kg -= m.gas_to_probe; }
+            if (h.hold_kg > 0.0 && (rock || w.probe_room_kg > 0.0)) return m;
         }
         if (!h.ordered || !w.joined) return m;
         if (h.arrive_s >= 0.0) {   // just home from a trip
             h.arrive_s = -1.0;
             if (!h.keep_going) { h.ordered = false; return m; }
         }
-        if (h.gas_kg < hauler_tank_kg - 1e-9) {
-            m.gas_from_probe = std::clamp(std::min(hauler_tank_kg - h.gas_kg, hauler_fill_kgps * w.dt), 0.0, std::max(0.0, w.probe_gas_kg - hauler_probe_keeps_kg));
+        const double full = rock ? rock_trip_tank_kg : hauler_tank_kg;
+        if (h.gas_kg < full - 1e-9) {
+            m.gas_from_probe = std::clamp(std::min(full - h.gas_kg, hauler_fill_kgps * w.dt), 0.0, std::max(0.0, w.probe_gas_kg - (rock ? 1.0 : hauler_probe_keeps_kg)));
             h.gas_kg += m.gas_from_probe;
             if (m.gas_from_probe <= 0.0) h.ordered = h.keep_going = false;
+            return m;
+        }
+        if (rock) {
+            h.gas_kg -= rock_burn_kg; h.burned_kg += rock_burn_kg;
+            h.arrive_s = w.t + rock_way_s; h.state = "down";
             return m;
         }
         // Off so that it touches down as the basin comes by.
@@ -114,6 +138,12 @@ inline HaulerMoves hauler_step_v1(Hauler& h, const HaulerWorld& w) {
     } else if (h.state == "down") {
         if (w.t >= h.arrive_s) { h.arrive_s = -1.0; h.state = "loading"; }
     } else if (h.state == "loading") {
+        if (rock) {
+            const double take = std::min(hauler_hold_kg - h.hold_kg, rock_dig_kgps * w.dt);
+            h.hold_kg += std::max(0.0, take);
+            if (h.hold_kg >= hauler_hold_kg - 1e-9) h.state = "below";
+            return m;
+        }
         // Its own tank first: that is what gets the cargo up.
         if (h.gas_kg < hauler_tank_kg - 1e-9 && w.jar_kg > 0.0) {
             m.gas_from_jar = std::min({hauler_tank_kg - h.gas_kg, hauler_fill_kgps * w.dt, w.jar_kg});
@@ -128,6 +158,11 @@ inline HaulerMoves hauler_step_v1(Hauler& h, const HaulerWorld& w) {
         }
         h.jar_drawn_kg += m.gas_from_jar;
     } else if (h.state == "below") {
+        if (rock) {
+            h.gas_kg = std::max(0.0, h.gas_kg - rock_burn_kg); h.burned_kg += rock_burn_kg;
+            h.arrive_s = w.t + rock_way_s; h.state = "up";
+            return m;
+        }
         if (hauler_next_pass_s(w.t, w.period_s) - w.t > w.dt) return m;
         const double burn = hauler_burn_kg(hauler_dry_kg + h.gas_kg + h.hold_kg, w.g);
         h.gas_kg = std::max(0.0, h.gas_kg - burn); h.burned_kg += burn;

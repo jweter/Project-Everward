@@ -8,6 +8,7 @@
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/hauler.hpp"
 #include <cstdint>
+#include <optional>
 
 namespace everward::simulation {
 inline constexpr double dock_centres_m = 4.70;       // between the middles of the two halves, once joined
@@ -59,6 +60,17 @@ inline bool dock_ready(const FlightState& s) {
         std::hypot(s.velocity_mps[0], s.velocity_mps[1], s.velocity_mps[2]) <= dock_speed_mps &&
         std::hypot(s.rate_rps[0], s.rate_rps[1], s.rate_rps[2]) <= dock_rate_rps;
 }
+// The short way round to the joined attitude, as a turn about the body axes.
+inline std::array<double, 3> turn_home_rps(const FlightState& s, double most) {
+    const auto w = dock_attitude(); const auto& q = s.attitude;
+    const std::array<double, 4> e{q[0] * w[0] + q[1] * w[1] + q[2] * w[2] + q[3] * w[3], q[0] * w[1] - q[1] * w[0] - q[2] * w[3] + q[3] * w[2],
+                                  q[0] * w[2] + q[1] * w[3] - q[2] * w[0] - q[3] * w[1], q[0] * w[3] - q[1] * w[2] + q[2] * w[1] - q[3] * w[0]};
+    const double sign = e[0] < 0.0 ? -1.0 : 1.0, part = std::hypot(e[1], e[2], e[3]);
+    const double angle = 2.0 * std::atan2(part, std::abs(e[0]));
+    std::array<double, 3> rate{};
+    if (part > 1e-9) for (std::size_t i = 0; i < 3; ++i) rate[i] = sign * e[i + 1] / part * std::min(most, 0.35 * angle);
+    return rate;
+}
 // One step of the flight computer bringing it in.
 inline FlightState dock_step_v1(const FlightState& s, double dry_kg) {
     const auto d = dock_offset(s);
@@ -77,13 +89,7 @@ inline FlightState dock_step_v1(const FlightState& s, double dry_kg) {
     // Beside the hull it goes outward before it goes round.
     if (wide > 0.0 && d.off_line_m < wide - 0.6) for (std::size_t i = 0; i < 3; ++i) way[i] = d.off_m[i] / d.off_line_m * far;
     if (far > 1e-9) for (std::size_t i = 0; i < 3; ++i) aim.velocity_mps[i] = way[i] / far * std::min(most, 0.25 * far);
-    // The short way round to the joined attitude, as a turn about the body axes.
-    const auto w = dock_attitude(); const auto& q = s.attitude;
-    std::array<double, 4> e{q[0] * w[0] + q[1] * w[1] + q[2] * w[2] + q[3] * w[3], q[0] * w[1] - q[1] * w[0] - q[2] * w[3] + q[3] * w[2],
-                            q[0] * w[2] + q[1] * w[3] - q[2] * w[0] - q[3] * w[1], q[0] * w[3] - q[1] * w[2] + q[2] * w[1] - q[3] * w[0]};
-    const double sign = e[0] < 0.0 ? -1.0 : 1.0, part = std::hypot(e[1], e[2], e[3]);
-    const double angle = 2.0 * std::atan2(part, std::abs(e[0]));
-    if (part > 1e-9) for (std::size_t i = 0; i < 3; ++i) aim.rate_rps[i] = sign * e[i + 1] / part * std::min(0.16, 0.35 * angle);
+    aim.rate_rps = turn_home_rps(s, 0.16);
     return flight_step_v1(s, {}, flight_schemes[1], dry_kg, &aim);
 }
 // The latches: no gas, no way back until they are let go.
@@ -118,6 +124,8 @@ struct OrbitStay {
     double stern_gas_kg{stern_gas_full_kg};
     Hauler hauler{};
     double weld_s{};              // seconds of welding done; 0 before it began
+    std::optional<FlightState> ship{};   // welded, the whole probe flies (whole_flight.hpp)
+    bool rock_found{};
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
 inline double orbit_plate_kg(const OrbitStay& o) {
@@ -137,6 +145,17 @@ inline bool orbit_valid(const OrbitStay& o) {
     if (!hauler_valid(o.hauler) || !std::isfinite(o.weld_s) || o.weld_s < 0.0 || o.weld_s > weld_total_s) return false;
     // Only the joined probe sends the hauler off or welds. Welded, it stays joined.
     if (o.weld_s > 0.0 && !o.latched) return false;
+    if (o.rock_found && !o.ship) return false;
+    // Rock comes only from the rock, a hold at a time, and its ice gives so much gas.
+    const auto& h = o.hauler;
+    if ((h.cargo == "rock" || h.rock_kg > 0.0 || h.vented_kg > 0.0) && !o.rock_found) return false;
+    if (h.rock_kg > hauler_hold_kg * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + 1e-6) return false;
+    if (o.ship) {
+        double n = 0.0;
+        for (const auto& v : {o.ship->position_m, o.ship->velocity_mps, o.ship->rate_rps}) for (const double x : v) if (!std::isfinite(x) || std::abs(x) > 1e7) return false;
+        for (const double x : o.ship->attitude) {if (!std::isfinite(x)) return false; n += x * x;}
+        if (o.weld_s < weld_total_s || std::abs(n - 1.0) > 1e-6) return false;
+    }
     return o.latched || o.stern_found || o.stern_gas_kg == stern_gas_full_kg;
 }
 }  // namespace everward::simulation

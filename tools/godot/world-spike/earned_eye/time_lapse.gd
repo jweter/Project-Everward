@@ -79,6 +79,11 @@ func blocker() -> String:
 
 ## A battery this close to its target is not what the player is waiting for.
 const WORTH_CHARGING := 0.05
+## Slow enough to watch the hauler go over to the rock and back.
+const DIG_RATE := 40.0
+var digging := false
+var trips := 0
+var first_dig := false
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -93,6 +98,9 @@ func start() -> bool:
 		for_launch = advice.get("for_launch", false)
 		var hauler: Dictionary = host.sim.get_hauler() if host.sim.has_method("get_hauler") else {}
 		hauling = hauler.get("ordered", false)
+		digging = hauling and String(hauler["cargo"]) == "rock"
+		trips = int(hauler.get("trips", 0))
+		first_dig = float(hauler.get("iron_kg", 0.0)) < 1.0
 		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
@@ -139,6 +147,8 @@ func stop(why: String) -> void:
 	host.last_command = why
 
 func top_rate() -> float:
+	if digging:
+		return DIG_RATE
 	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
 
 ## One screen frame. False when the simulation refuses to advance.
@@ -163,6 +173,8 @@ func step(delta: float) -> bool:
 		stop("The break is welded.")
 	elif hauling and not bool(host.sim.get_hauler().get("ordered", false)):
 		stop("The hauler is back.")
+	elif digging and int(host.sim.get_hauler()["trips"]) > trips and (first_dig or int(host.sim.get_hauler()["trips"]) >= trips + 5):
+		stop("The hauler is back with a load of rock.")
 	elif scout_out and not host.terminal.recovery.scout_info().get("working", false):
 		stop("The survey bot is back.")
 	elif bot_returning and String(host.terminal.recovery.bot_info().get("state", "")) == "docked":

@@ -44,6 +44,6 @@ the stern, or latched to nothing.
 
 ## Known limits
 
-- The whole probe does not fly yet: joined, it holds still.
+- Joined by the latches alone it holds still. Welded, it flies: [Whole Flight Mk I](WHOLE_FLIGHT_MK1.md).
 - The stern's instruments and engine do nothing yet.
 - Welding the break, and bringing goods up from the basin, came with [Hauler Mk I](HAULER_MK1.md).

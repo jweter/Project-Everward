@@ -5,6 +5,7 @@ extends Node3D
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const HopJet := preload("res://earned_eye/hop_jet.gd")
 const HullDetail := preload("res://earned_eye/hull_detail.gd")
+const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const STOW := Vector3(-1.02, -1.02, -1.75)
 const DRIFT_S := 9.0          # springs only, until it is clear of the hull
 const NEAR_S := 62.0          # as long as it is worth drawing
@@ -18,6 +19,8 @@ var glare: OmniLight3D
 var beacon: StandardMaterial3D
 var plates: MeshInstance3D
 var info: Dictionary = {}
+var site := Transform3D()      # where it digs on the rock, feet down, in the stern's axes
+var ore: MultiMeshInstance3D
 var shown: Dictionary = {}    # {"leaving"} or {"coming"} while it can be seen under way
 var clock := 0.0
 
@@ -42,6 +45,7 @@ func _ready() -> void:
 		stack.box(Vector3(0.012*(i % 2), 0.265 + 0.022*i, 0.010*(i % 3)), Vector3(0.50 - 0.03*(i % 2), 0.014, 0.44), Basis(Vector3.UP, 0.05*(i - 2)), 0.3 + 0.12*i, 0.003)
 	plates = _mesh("HaulerPlates", stack.done(), Prime.blasted())
 	plates.hide()
+	_ore()
 	var kit := HopJet.new()
 	var cone := CylinderMesh.new()
 	cone.bottom_radius = 0.52
@@ -71,6 +75,31 @@ func _ready() -> void:
 	beacon.emission_enabled = true
 	beacon.emission = Color(1.0, 0.55, 0.20)
 	_mesh("HaulerBeacon", bulb, beacon).position = Vector3(0.26, 0.44, 0.24)
+
+## What it brings from the rock: dirty ice and dark lumps, heaped in the tray.
+func _ore() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x0E
+	var field := MultiMesh.new()
+	field.transform_format = MultiMesh.TRANSFORM_3D
+	field.use_colors = true
+	field.mesh = SpaceRock.stone(rng)
+	field.instance_count = 46
+	for i in range(46):
+		var size := rng.randf_range(0.035, 0.085)
+		var at := Vector3(rng.randf_range(-0.24, 0.24), 0.0, rng.randf_range(-0.21, 0.21))
+		at.y = 0.25 + 0.14*(1.0 - 3.2*maxf(absf(at.x), absf(at.z)))*rng.randf_range(0.3, 1.0) + size*0.4
+		field.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf())*TAU).scaled(Vector3.ONE*size), at))
+		field.set_instance_color(i, Color(0.42, 0.49, 0.54) if rng.randf() < 0.45 else Color(0.11, 0.085, 0.07).lerp(Color(0.20, 0.12, 0.07), rng.randf()))
+	ore = MultiMeshInstance3D.new()
+	ore.name = "HaulerOre"
+	ore.multimesh = field
+	var dirt := StandardMaterial3D.new()
+	dirt.vertex_color_use_as_albedo = true
+	dirt.roughness = 0.8
+	ore.material_override = dirt
+	ore.hide()
+	body.add_child(ore)
 
 func _mesh(title: String, mesh: Mesh, material: Material) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
@@ -168,10 +197,17 @@ func follow(now: Dictionary, seconds: float) -> void:
 	visible = state == "docked" or s >= 0.0 and s < NEAR_S
 	plates.visible = String(info.get("cargo", "")) == "plates" and float(info.get("hold_kg", 0.0)) > 0.0
 	beacon.emission_energy_multiplier = 9.0 if s >= 0.0 and fposmod(clock, 1.1) < 0.12 else 0.2
+	var full := float(info.get("hold_kg", 0.0))/60.0
+	ore.visible = String(info.get("cargo", "")) == "rock" and full > 0.02
+	if ore.visible:
+		ore.multimesh.visible_instance_count = int(ceilf(46.0*minf(full, 1.0)))
 	if state == "docked":
 		body.transform = Transform3D(Basis(Vector3.BACK, -PI*0.25), STOW)
 		jet.hide()
 		glare.hide()
+		return
+	if String(info.get("cargo", "")) == "rock":
+		_to_rock(state, s)
 		return
 	if not visible:
 		return
@@ -188,7 +224,30 @@ func follow(now: Dictionary, seconds: float) -> void:
 	glare.light_energy = 1.6*strength
 	(jet.material_override as ShaderMaterial).set_shader_parameter("strength", 1.5*strength*(0.93 + 0.07*sin(clock*47.0)))
 
+## The short hop to the rock beside the ship and back: out from under the hull, then over.
+func _to_rock(state: String, s: float) -> void:
+	visible = true
+	var way := float(info["way_s"])
+	var there := state in ["loading", "below"]
+	var t := 1.0 if there else clampf(s/way, 0.0, 1.0)
+	var eased := t*t*(3.0 - 2.0*t)
+	var aside := STOW + Vector3(-3.5, -4.5, 0.0)
+	var high := site.origin + site.basis.y*7.0
+	body.transform = Transform3D(Basis(Basis(Vector3.BACK, -PI*0.25).get_rotation_quaternion().slerp(site.basis.get_rotation_quaternion(), smoothstep(0.05, 0.75, t))),
+		STOW.bezier_interpolate(aside, high, site.origin, eased))
+	if there:   # it rocks a little as the cutter bites
+		body.rotate_object_local(Vector3.RIGHT, 0.012*sin(clock*3.1)*sin(clock*0.7))
+	shown = {"digging":true} if there else {"leaving":state == "down", "coming":state == "up"}
+	# Small puffs to get going and to stop, nothing between.
+	var strength := 0.0 if there else 0.55*maxf(smoothstep(0.06, 0.10, t)*(1.0 - smoothstep(0.20, 0.25, t)), smoothstep(0.76, 0.80, t)*(1.0 - smoothstep(0.95, 0.99, t)))
+	jet.visible = strength > 0.0
+	glare.visible = strength > 0.0
+	glare.light_energy = 1.6*strength
+	(jet.material_override as ShaderMaterial).set_shader_parameter("strength", strength*(0.93 + 0.07*sin(clock*47.0)))
+
 ## 0..1: how much the stern's eye turns to watch it.
 func watched() -> float:
+	if String(info.get("cargo", "")) == "rock":
+		return 0.0
 	var s := under_way()
 	return smoothstep(0.0, 5.0, s)*(1.0 - smoothstep(38.0, 50.0, s)) if s >= 0.0 else 0.0

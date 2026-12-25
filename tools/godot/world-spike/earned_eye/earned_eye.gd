@@ -201,6 +201,7 @@ func sync_hull() -> void:
 		departing["still"]=free_flight.settled(flying_free)
 		free_flight.hauling=sim.get_hauler() if not flying_free.is_empty() and sim.has_method("get_hauler") else {}
 		departing["welded"]=free_flight.hauling.get("welded",false)
+		departing["at_rock"]=free_flight.whole() and free_flight.at_rock()
 		for key in ["docking","docked","stern_fan_w"]:
 			departing[key]=flying_free.get(key,false)
 		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
@@ -291,9 +292,9 @@ func leave_ground(space: float, leaving: bool) -> void:
 ## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	if sim.send_hauler(cargo,keep_going):
-		last_command="The hauler goes for %s."%("hull plates" if cargo=="plates" else "gas")
+		last_command="The hauler goes for %s."%{"plates":"hull plates","gas":"gas","rock":"ice and iron, and goes on until you call it home"}[cargo]
 		return true
-	last_command=String(sim.get_hauler().get("gas_blocker" if cargo=="gas" else "blocker","Join the probe to its stern first"))+"."
+	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
 	return false
 
 ## Leaves the crash site. The game is saved first: a launch is never part of a save.
@@ -1284,17 +1285,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not flying_free.is_empty():
 				if event.keycode==KEY_B:
 					departure_view.show_card()
-				elif event.keycode==KEY_G:
+				elif event.keycode==KEY_G and not free_flight.whole():
 					if sim.start_weld():
 						last_command=""
 					elif not sim.undock() and not sim.start_docking():
 						last_command=("The break is welded: you are one probe." if free_flight.hauling.get("welded",false) else String(free_flight.hauling.get("weld_blocker","")) if free_flight.welding() else String(flying_free["dock_blocker"]))+("." if not free_flight.hauling.get("welded",false) else "")
 					free_flight.let_go()
 				elif event.keycode==KEY_H and free_flight.docked():
-					send_hauler(free_flight.next_cargo())
-				elif event.keycode==KEY_T and free_flight.docked():
+					if free_flight.hauling.get("ordered",false) and free_flight.hauling["cargo"]=="rock":
+						sim.recall_hauler()
+						last_command="The hauler comes home and stays."
+					else:
+						send_hauler(free_flight.next_cargo(),free_flight.next_cargo()=="rock")
+				elif event.keycode==KEY_T and free_flight.docked() and (free_flight.moored() or free_flight.held_still()):
 					time_lapse.start()
-				elif event.keycode==KEY_Q and free_flight.docked():
+				elif event.keycode==KEY_Q and free_flight.moored() or event.keycode==KEY_L and free_flight.whole():
 					free_flight.from_stern=not free_flight.from_stern
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
@@ -1578,7 +1583,7 @@ func _refresh() -> void:
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
 			if not flying_free.is_empty():
-				key_list=free_flight.joined_keys() if free_flight.docked() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else [["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
+				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

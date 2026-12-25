@@ -44,5 +44,5 @@ is refused when its gas, jar or scrap does not add up with what the hauler carri
 
 ## Known limits
 
-- The welded probe does not fly yet; it holds still in orbit.
+- Mining beside a rock came with [Whole Flight Mk I](WHOLE_FLIGHT_MK1.md).
 - There is one hauler, it cannot be steered by hand, and its landing in the basin is not shown.

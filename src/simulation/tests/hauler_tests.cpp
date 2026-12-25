@@ -87,6 +87,28 @@ int main() {
         run(h, up, 4.2 * period, period);
         assert(h.hold_kg == 0.0 && up.probe_gas > before + 50.0 && !h.ordered);
     }
+    {   // The rock beside the ship: no pass to wait for, little gas, ice and iron for every trip.
+        Hauler h; Up up; up.probe_gas = 20.0;
+        assert(!hauler_blocker(h, up.probe_gas, true).empty() && hauler_blocker(h, up.probe_gas, true, true).empty() && !hauler_blocker(h, 5.0, true, true).empty());
+        h.ordered = true; h.cargo = "rock";
+        const auto told = run(h, up, 1234.0, 5000.0);
+        assert(h.trips == 1 && !h.ordered && std::abs(h.rock_kg - hauler_hold_kg) < 1e-6 && h.hold_kg == 0.0);
+        assert(told.seconds > 120.0 && told.seconds < 600.0 && told.jar == 0.0 && told.cut == 0.0);
+        assert(std::abs(told.given - rock_ice_share * hauler_hold_kg) < 1e-6 && up.probe_gas > 35.0 && h.burned_kg < 4.0);
+        // Gas for the gas balance: what came in is what was used or is still there.
+        assert(std::abs(20.0 + rock_ice_share * h.rock_kg - h.burned_kg - h.gas_kg - up.probe_gas) < 1e-9);
+        h.ordered = h.keep_going = true;
+        const auto more = run(h, up, 9000.0, 3000.0);
+        assert(more.seconds > 2990.0 && h.trips >= 6 && up.probe_gas > 100.0);   // it goes on until told to stop
+        h.keep_going = false; run(h, up, 12000.0, 2000.0);
+        assert(!h.ordered && h.state == "docked" && h.hold_kg == 0.0);
+    }
+    {   // With the tanks full the ice boils off to space; the iron still counts.
+        Hauler h; Up up; up.probe_gas = launch_tank_room;
+        h.ordered = true; h.cargo = "rock";
+        run(h, up, 0.0, 5000.0);
+        assert(!h.ordered && std::abs(h.rock_kg - hauler_hold_kg) < 1e-6 && h.vented_kg > 20.0 && hauler_valid(h));
+    }
     {   // Bad saves.
         Hauler h; h.state = "lost"; assert(!hauler_valid(h));
         h = {}; h.gas_kg = hauler_tank_kg + 1.0; assert(!hauler_valid(h));

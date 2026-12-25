@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <string>
 
-inline void check_hauler(const std::string& whole) {
+inline std::string check_hauler(const std::string& whole) {
     using namespace everward::simulation;
     using everward::binding::SimCore;
     const auto twice = [](const std::string& j) {
@@ -78,4 +78,5 @@ inline void check_hauler(const std::string& whole) {
         SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "HAULER forged %d was accepted\n", k); std::abort();}
     }
     std::printf("HAULER_NATIVE_PASS %.0f kg of plates for %.1f kg of gas\n", hauler_hold_kg, had - s.inventory_kg("propellant:gas"));
+    return one;
 }

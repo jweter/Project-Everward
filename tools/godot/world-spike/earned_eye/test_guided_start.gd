@@ -286,6 +286,9 @@ func come_back() -> void:
 	weld_as_told()
 	if failures>0:
 		return
+	mine_as_told()
+	if failures>0:
+		return
 	t.refresh()
 	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
 		fail("the card does not say how to come back: "+t.guidance.text)
@@ -358,11 +361,54 @@ func weld_as_told() -> void:
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
 
+## One hull again: to the rock by the words in the view, then the keys on the card until iron is in.
+func mine_as_told() -> void:
+	t.refresh()
+	if not "rock" in t.guidance.text:
+		fail("the card does not say where to go with a whole probe: "+t.guidance.text)
+		return
+	fly_as_told("rock_found")
+	if failures>0:
+		return
+	if not eye.departure_view.asking():
+		fail("reaching the rock is worth a word: "+eye.free_flight.prompt())
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+	var words:=RegEx.create_from_string("press (H|T)\\b")
+	var pressed: Array[String]=[]
+	for turn in range(20):
+		if float(eye.sim.get_hauler()["iron_kg"])>=20.0:
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say how to mine the rock: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<300.0:
+			eye.step(0.1)
+			waited+=0.1
+	print("MINED keys=%s iron=%.0f"%["".join(pressed),float(eye.sim.get_hauler()["iron_kg"])])
+	if float(eye.sim.get_hauler()["iron_kg"])<20.0:
+		fail("doing what the card says never brings iron: "+t.guidance.text)
+		return
+	press(KEY_H,true)
+	for i in range(9000):
+		if not eye.sim.get_hauler()["ordered"]:
+			break
+		eye.step(0.1)
+	settle(1.0)
+
 ## Holds whatever key the view names, for as long as it names it, as a person would.
-func fly_as_told() -> void:
+func fly_as_told(goal:="stern_found") -> void:
 	var words:=RegEx.create_from_string("[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
 	var keys:={"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
-	if "--resume" in OS.get_cmdline_user_args():
+	if goal=="stern_found" and "--resume" in OS.get_cmdline_user_args():
 		press(KEY_V,true)  # the other walk flies with the assist
 		eye.step(0.1)
 	var down:=0
@@ -370,7 +416,7 @@ func fly_as_told() -> void:
 	var hardest:=0.0
 	var heard:=false
 	var seconds:=0.0
-	while seconds<600.0 and not bool(eye.flying_free.get("stern_found",false)):
+	while seconds<600.0 and not bool(eye.flying_free.get(goal,false)):
 		var told:=words.search(eye.free_flight.advice())
 		var code: int=keys[told.get_string(1)] if told!=null else 0
 		if code!=down:
@@ -391,8 +437,8 @@ func fly_as_told() -> void:
 	settle(8.0)
 	hardest=maxf(hardest,float(eye.flying_free["bump_mps"]))
 	print("FLOWN seconds=%.0f gas=%.1f of %.1f knock=%.2f by %s"%[seconds,gas-float(eye.flying_free["gas_kg"]),gas,hardest,eye.flying_free["scheme_name"]])
-	if not bool(eye.flying_free.get("stern_found",false)):
-		fail("doing what the view says never reaches the stern: "+eye.free_flight.prompt())
+	if not bool(eye.flying_free.get(goal,false)):
+		fail("doing what the view says never gets there: "+eye.free_flight.prompt())
 	if not heard or Machine.observe(eye.sim)["burning"]:
 		fail("the jets are not heard while they push, or heard at rest")
 	if hardest>0.6:
