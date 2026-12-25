@@ -122,6 +122,10 @@ void sky() {
 		c+=clear*mix(1.0,7.0,space)*(field+vec3(0.72,0.78,1.0)*band*0.0030)*(1.0-gas.a);
 		c+=night*mix(smoothstep(0.01,0.20,up),1.0,space)*gas.rgb*mix(0.030,0.26,space);
 	}
+	if (AT_CUBEMAP_PASS && space>0.0) {
+		// What metal mirrors up there: half its sky is lit ground (a model, not sky).
+		c+=space*daylight*vec3(0.80,0.54,0.38)*smoothstep(0.02,-0.16,EYEDIR.y);
+	}
 	COLOR=c;
 }
 """

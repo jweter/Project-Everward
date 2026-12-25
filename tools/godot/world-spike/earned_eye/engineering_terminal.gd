@@ -27,6 +27,8 @@ var fix_it: VBoxContainer
 var expedition:=ExpeditionGuide.new(self)
 var refit:=RefitGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
+const WorkersPanel = preload("res://earned_eye/workers_panel.gd")
+var workers: VBoxContainer
 var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
@@ -200,7 +202,7 @@ func mount(eye: Node) -> void:
 	layout = VBoxContainer.new()
 	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(layout)
-	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
+	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Workers", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
 		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
@@ -585,6 +587,9 @@ func mount(eye: Node) -> void:
 		content.add_child(fix_it)
 		fix_it.mount(self)
 		fix_it.hide()
+		workers = WorkersPanel.new()
+		content.add_child(workers)
+		workers.hide()
 		saves = SavePanel.new()
 		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(saves)
@@ -597,6 +602,11 @@ func mount(eye: Node) -> void:
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## The workers themselves are set up after this menu, so their screen waits until it is opened.
+func _mount_workers() -> void:
+	if workers.host == null:
+		workers.mount(host)
 
 ## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
 func open_saves() -> void:
@@ -667,7 +677,7 @@ func snapshot() -> Dictionary:
 				s["salvage"] = host.sim.get_salvage(0)
 			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
 			var basin: Dictionary = host.sim.get_basin_survey()
-			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].filter(func(rock): return rock["id"]!=CrashSite.SEAM["id"]).size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
+			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].filter(func(rock): return CrashSite.CRAGS.any(func(crag): return crag["id"]==rock["id"])).size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
 				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
 		if not dest.is_empty():
 			var at: PackedFloat64Array = host.sim.get_position()
@@ -772,7 +782,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
+	if not module in MODULES and not (module in ["Recovery", "Workers", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -781,9 +791,12 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves" and module != "Fix_It"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		workers.visible = module == "Workers"
+		if module == "Workers":
+			_mount_workers()
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
@@ -1899,8 +1912,27 @@ func refresh_guidance() -> void:
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
 	guidance_card.tooltip_text=guidance.tooltip_text
+	guidance_card.also=workers_hint()
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
+
+## What the workers could do meanwhile. The next step stands on its own; this is only an offer.
+func workers_hint() -> String:
+	if workers==null or recovery==null or host.worker_view==null or not host.flying_free.is_empty() or recovery.departure_info().get("flying",false):
+		return ""
+	var there: Array=host.worker_view.built()
+	var team: Array=host.sim.get_team()["members"] if host.sim.has_method("get_team") else []
+	for id in there:
+		var miner: Dictionary=host.sim.get_bot(id) if id in workers.MINERS else {}
+		if not miner.is_empty() and not id in team and not miner["working"] and not rock_left(String(miner["outcrop_id"])):
+			return "The %s has used up its rock. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
+	if not there.is_empty() and host.worker_view.last=="" and host.eye_online:
+		return "You can drive your workers. In the optical view, press Q to see through the first one."
+	if workers.MINERS.all(func(id): return id in there) and team.is_empty():
+		return "Your two mining bots can work down one list as a team. Set it up on the Workers screen."
+	if not workers.FLYER in there and workers.TENDER in there and recovery.part_wanted(workers.FLYER_PART):
+		return "8 kg of the wreck's metal makes a flyer that finds rocks from the air. Cast it in Recovery, under Salvage."
+	return ""
 
 func follow_guidance() -> void:
 	refresh()
@@ -1964,6 +1996,8 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Fix_It" and fix_it != null:
 		fix_it.refresh()
+	elif active_module == "Workers" and workers != null:
+		workers.refresh()
 	elif active_module == "Saves" and saves != null:
 		saves.refresh()
 	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:

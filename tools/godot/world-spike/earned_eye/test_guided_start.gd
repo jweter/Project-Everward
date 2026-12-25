@@ -271,9 +271,24 @@ func follow_chosen(project: String, goal: String) -> void:
 
 ## The save the launch made by itself, loaded with the button on the last card.
 func come_back() -> void:
-	if not eye.capture_opening_checkpoint().is_empty():
-		fail("a flight must not be saved")
 	eye.departure_view.stay.pressed.emit()
+	join_as_told()
+	if failures>0:
+		return
+	# Up here it can be saved, and goes on from there.
+	var up: String=eye.capture_opening_checkpoint()
+	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
+		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
+		return
+	loads+=1
+	eye.route_optical_power(true)
+	settle(1.0)
+	weld_as_told()
+	if failures>0:
+		return
+	mine_as_told()
+	if failures>0:
+		return
 	t.refresh()
 	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
 		fail("the card does not say how to come back: "+t.guidance.text)
@@ -287,11 +302,295 @@ func come_back() -> void:
 	if bool(eye.sim.get_departure()["flying"]) or eye.departure_view.visible or not r.launch_ready():
 		fail("the save from before the launch does not stand ready to launch: "+r.launch_blocker())
 
+## The card names the key, the computer does the rest.
+func join_as_told() -> void:
+	t.refresh()
+	if not "press G" in t.guidance.text:
+		fail("the card does not say how to join the stern: "+t.guidance.text)
+		return
+	t.menu.hide()
+	press(KEY_G,true)
+	var seconds:=0.0
+	while seconds<120.0 and not bool(eye.sim.get_flight().get("docked",false)):
+		eye.step(0.1)
+		seconds+=0.1
+	settle(6.0)
+	print("JOINED seconds=%.0f gas=%.1f"%[seconds,float(eye.flying_free["gas_kg"])])
+	if not eye.free_flight.docked() or not eye.departure_view.asking():
+		fail("G does not join the halves: "+eye.free_flight.prompt()+" "+String(eye.flying_free["dock_blocker"]))
+		return
+	eye.departure_view.stay.pressed.emit()
+
+## Hauler, plates, weld: one key at a time, whichever the card asks for.
+func weld_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
+	var pressed: Array[String]=[]
+	var halfway:=false
+	for turn in range(60):
+		if bool(eye.sim.get_hauler()["welded"]):
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say how to close the break: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<900.0:
+			eye.step(0.1)
+			waited+=0.1
+			# The player may stop for the night while it is down there.
+			if "--resume" in OS.get_cmdline_user_args() and not halfway and String(eye.sim.get_hauler()["state"])!="docked":
+				halfway=true
+				eye.time_lapse.stop("")
+				var down: String=eye.capture_opening_checkpoint()
+				if down.is_empty() or not eye.restore_opening_checkpoint(down) or String(eye.sim.get_hauler()["state"])=="docked":
+					fail("a hauler on its way does not survive a save: "+eye.opening_checkpoint_blocker())
+					return
+				loads+=1
+				eye.route_optical_power(true)
+				settle(1.0)
+	settle(6.0)
+	print("WELDED keys=%s trips=%d"%["".join(pressed),int(eye.sim.get_hauler()["trips"])])
+	if not bool(eye.sim.get_hauler()["welded"]) or not eye.departure_view.asking():
+		fail("doing what the card says never closes the break: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## One hull again: to the rock by the words in the view, then the keys on the card until the first dock stands.
+func mine_as_told() -> void:
+	t.refresh()
+	if not "rock" in t.guidance.text:
+		fail("the card does not say where to go with a whole probe: "+t.guidance.text)
+		return
+	fly_as_told("rock_found")
+	if failures>0:
+		return
+	if not eye.departure_view.asking():
+		fail("reaching the rock is worth a word: "+eye.free_flight.prompt())
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
+	var pressed: Array[String]=[]
+	var halfway:=false
+	for turn in range(40):
+		if bool(eye.sim.get_dock()["done"]):
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say how to mine the rock and build from it: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+			if "--resume" in OS.get_cmdline_user_args() and not halfway and int(eye.sim.get_dock()["pieces"])==3 and float(eye.sim.get_dock()["piece_s"])>60.0:
+				halfway=true
+				eye.time_lapse.stop("")
+				var begun: String=eye.capture_opening_checkpoint()
+				if begun.is_empty() or not eye.restore_opening_checkpoint(begun) or int(eye.sim.get_dock()["pieces"])!=3:
+					fail("a dock half built does not survive a save: "+eye.opening_checkpoint_blocker())
+					return
+				loads+=1
+				eye.route_optical_power(true)
+				settle(1.0)
+	settle(8.0)
+	print("BUILT keys=%s pieces=%d loads_of_rock=%d"%["".join(pressed),int(eye.sim.get_dock()["pieces"]),int(eye.sim.get_hauler()["trips"])-1])
+	if not bool(eye.sim.get_dock()["done"]) or not eye.departure_view.asking():
+		fail("doing what the card says never builds the dock: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+	t.refresh()
+	if not "press H" in t.guidance.text:
+		fail("the card does not say the hauler can rest: "+t.guidance.text)
+		return
+	t.menu.hide()
+	press(KEY_H,true)
+	for i in range(9000):
+		if not eye.sim.get_hauler()["ordered"]:
+			break
+		eye.step(0.1)
+	settle(1.0)
+	survey_as_told()
+	engine_as_told()
+	child_as_told()
+	if failures==0:
+		voyage_as_told()
+
+## The dock makes a digger and a survey probe, and the probe looks at all that goes round the moon.
+func survey_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
+	var pressed: Array[String]=[]
+	for turn in range(40):
+		if bool(eye.sim.get_works()["all_seen"]):
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say what the dock can make: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(8.0)
+	print("SURVEYED keys=%s seen=%d"%["".join(pressed),int(eye.sim.get_works()["seen"])])
+	if not bool(eye.sim.get_works()["all_seen"]) or not eye.departure_view.asking():
+		fail("doing what the card says never fills the chart: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## A freighter fetches heavy metal from the iron splinter, the dock mends the main engine with
+## it, and the player burns it for the first time.
+func engine_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b|hold (W|A|D|Up|Down)\\b")
+	var keys:={"H":KEY_H,"G":KEY_G,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Up":KEY_UP,"Down":KEY_DOWN}
+	var pressed:=""
+	for turn in range(600):
+		if eye.free_flight.lit_s>=1.5:
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			break
+		t.menu.hide()
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(12.0)
+	print("BURNED keys=%s lit=%.1f"%[pressed,eye.free_flight.lit_s])
+	if eye.free_flight.lit_s<1.5 or not eye.departure_view.asking():
+		fail("doing what the card says never burns the main engine: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## The first child, from its design to its leaving, and back to the rock where the card says so.
+func child_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"H":KEY_H,"G":KEY_G,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	var pressed:=""
+	var seconds:=0.0
+	while seconds<3000.0 and not bool(eye.sim.get_successor().get("gone",false)):
+		if eye.departure_view.asking():
+			eye.departure_view.stay.pressed.emit()
+			settle(0.5)
+			continue
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		t.menu.hide()
+		if told==null:
+			settle(1.0)
+			seconds+=1.0
+			continue
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			seconds+=0.3
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		if eye.waking_desk.visible:
+			eye.waking_desk.wake_button.pressed.emit()
+		if eye.successor_design.visible:
+			eye.successor_design.pick("better","engine")
+			eye.successor_design.pick("task","spread")
+			eye.successor_design.name_box.text="Second"
+			eye.successor_design.refresh()
+			eye.successor_design.begin_button.pressed.emit()
+		settle(1.0)
+		seconds+=1.0
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(80.0)
+	print("CHILD keys=%s seconds=%.0f"%[pressed,seconds])
+	if not bool(eye.sim.get_successor().get("gone",false)) or not eye.departure_view.asking():
+		fail("doing what the card says never sends the first child on its way: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## The whole ship goes to a place the survey found, mines it, and comes home, by the card alone.
+func voyage_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|J|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	var pressed:=""
+	var seconds:=0.0
+	var been:=-1
+	while seconds<3000.0:
+		if eye.departure_view.asking():
+			eye.departure_view.stay.pressed.emit()
+			settle(0.5)
+			continue
+		been=maxi(been,int(eye.sim.get_voyage()["at"]))
+		t.refresh()
+		if "as far as the story goes" in t.guidance.text:
+			break
+		var told:=words.search(t.guidance.text)
+		t.menu.hide()
+		if told==null:
+			settle(1.0)
+			seconds+=1.0
+			continue
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			seconds+=0.3
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		if eye.voyage_desk.visible:
+			for row in eye.voyage_desk.rows:
+				if row["box"].visible and not row["go"].disabled:
+					row["go"].pressed.emit()
+					break
+		settle(1.0)
+		seconds+=1.0
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	print("VOYAGED keys=%s place=%d seconds=%.0f"%[pressed,been,seconds])
+	var dug:=0.0
+	for place in eye.sim.get_voyage()["places"]:
+		dug+=float(place["dug_kg"])
+	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not "as far as the story goes" in t.guidance.text:
+		fail("doing what the card says never takes the ship out and home: "+t.guidance.text)
+
 ## Holds whatever key the view names, for as long as it names it, as a person would.
-func fly_as_told() -> void:
+func fly_as_told(goal:="stern_found") -> void:
 	var words:=RegEx.create_from_string("[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
 	var keys:={"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
-	if "--resume" in OS.get_cmdline_user_args():
+	if goal=="stern_found" and "--resume" in OS.get_cmdline_user_args():
 		press(KEY_V,true)  # the other walk flies with the assist
 		eye.step(0.1)
 	var down:=0
@@ -299,7 +598,7 @@ func fly_as_told() -> void:
 	var hardest:=0.0
 	var heard:=false
 	var seconds:=0.0
-	while seconds<600.0 and not bool(eye.flying_free.get("stern_found",false)):
+	while seconds<600.0 and not bool(eye.flying_free.get(goal,false)):
 		var told:=words.search(eye.free_flight.advice())
 		var code: int=keys[told.get_string(1)] if told!=null else 0
 		if code!=down:
@@ -320,8 +619,8 @@ func fly_as_told() -> void:
 	settle(8.0)
 	hardest=maxf(hardest,float(eye.flying_free["bump_mps"]))
 	print("FLOWN seconds=%.0f gas=%.1f of %.1f knock=%.2f by %s"%[seconds,gas-float(eye.flying_free["gas_kg"]),gas,hardest,eye.flying_free["scheme_name"]])
-	if not bool(eye.flying_free.get("stern_found",false)):
-		fail("doing what the view says never reaches the stern: "+eye.free_flight.prompt())
+	if not bool(eye.flying_free.get(goal,false)):
+		fail("doing what the view says never gets there: "+eye.free_flight.prompt())
 	if not heard or Machine.observe(eye.sim)["burning"]:
 		fail("the jets are not heard while they push, or heard at rest")
 	if hardest>0.6:
@@ -410,7 +709,8 @@ func run() -> void:
 			var to: PackedFloat64Array=eye.sim.get_position()
 			if Vector2(to[0]-from[0],to[1]-from[1]).length()<4.0 or r.furnace_in_reach(r.furnace_info()):
 				fail("the detour did not leave the furnace behind")
-		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
+		# Beside the stern the story comes first; join_as_told saves up there.
+		if resuming and steps%SAVE_EVERY==0 and not "the stern" in reached and not await resume(steps):
 			break
 	if "the stern" in reached:
 		settle(10.0)
@@ -427,7 +727,7 @@ func run() -> void:
 		fail("time ran on past the launch: "+", ".join(stops))
 	if quickest<150.0:
 		fail("the long haul for the launch gas went at only %.0f times"%quickest)
-	if resuming and loads<LOADS_WANTED:
+	if resuming and loads<(LOADS_WANTED if before.is_empty() else 1):
 		fail("only %d saves were loaded"%loads)
 	if lowest_j<=1.0:
 		fail("following the card ran the battery flat")

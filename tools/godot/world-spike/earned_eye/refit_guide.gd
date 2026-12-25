@@ -8,6 +8,7 @@ extends RefCounted
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
+const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
@@ -36,7 +37,7 @@ func next() -> Dictionary:
 	if part.is_empty():
 		var away:=leave(t.host.survival_energy())
 		if not away.is_empty() and not away.has("suggested_project"):
-			away["suggested_project"]=LEAVE
+			away["suggested_project"]=STAY if t.recovery.departure_info().get("in_orbit",false) else LEAVE
 		return away if not away.is_empty() else open_basin()
 	var goal: Dictionary={"id":part["id"],"title":part["name"],"why":WHY[part["id"]]}
 	var step:=work(goal,part,t.host.survival_energy())
@@ -51,7 +52,7 @@ func open_basin() -> Dictionary:
 	if t.host.time_lapse.too_dark():
 		return daylight("The fan array is up and waits for the sun.").merged({"suggested_project":goal})
 	var info: Dictionary=t.recovery.survey_info()
-	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).filter(func(rock): return rock["id"]!=CrashSite.SEAM["id"]).size()
+	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).filter(func(rock): return CrashSite.CRAGS.any(func(crag): return crag["id"]==rock["id"])).size()
 	var step: Dictionary=t.look_step("You woke blind in a wreck. Now it sees in full colour, drives, flies and unfolds its own sun fan. "+("%d crags out here have never been seen."%unseen if unseen>0 else "You have found every crag in reach.")+" Engineering lists every experiment that is still open.","drive where you like"+(", then press B to survey for rock" if unseen>0 else ""))
 	step["suggested_project"]=goal
 	return step
@@ -168,8 +169,15 @@ func leave(p: Dictionary) -> Dictionary:
 	if away.is_empty() or not away["valid"]:
 		return {}
 	if away.get("in_orbit",false):
+		var up=t.host.free_flight
+		if up.docked():
+			return joined(up)
+		if up.docking() or up.latched():
+			return t.look_step("The flight computer joins you to your stern.","watch")
+		if up.can_dock():
+			return t.look_step("You found the rest of the probe, and its lugs still fit yours.","press G to join it")
 		if t.host.flying_free.get("stern_found",false):
-			return t.look_step("You found the rest of the probe, and this is as far as the game goes for now.","press B to go back to the basin")
+			return t.look_step("You found the rest of the probe. Come to rest within 12 m of the torn end to join it.",up.advice())
 		if t.host.flying_free.is_empty():
 			return t.look_step("You are in orbit.","watch")
 		return t.look_step("You are in orbit and the controls are yours. The rest of the probe drifts %.0f m away: come up beside the torn end and stop there."%t.host.free_flight.to_break().length(),t.host.free_flight.advice())
@@ -185,6 +193,161 @@ func leave(p: Dictionary) -> Dictionary:
 	if on_board+1e-6<need:
 		return launch_gas(p,why,need,on_board,float(away["gas_at_furnace_kg"]))
 	return lift_off(p,need)
+
+## Joined to the stern: the hauler, the weld, and gas for whatever comes next (docs/HAULER_MK1.md).
+func joined(up: Node) -> Dictionary:
+	var h: Dictionary=up.hauling
+	if h.is_empty():
+		return t.look_step("You are whole again.","watch")
+	if up.welding():
+		return t.look_step("Hull plates go over the break, one after the other.","watch, or press T to let time pass")
+	if up.whole() and (up.away() or up.plotted()):
+		return on_voyage(up,h)
+	if up.whole() and up.can_build() and not up.building["builder"]:
+		return t.look_step("There is iron enough for the first machine you have ever made up here: a builder. It will weld a dock onto the rock, piece by piece.","press G to make it")
+	if up.whole() and up.can_build():
+		return t.look_step("The dock stands at %d of %d pieces, and there is iron for the next one."%[int(up.building["pieces"]),int(up.building["pieces_all"])],"press G to go on building")
+	if up.builder_starved():
+		return t.look_step("The builder is out of iron. The dock stands at %d of %d pieces."%[int(up.building["pieces"]),int(up.building["pieces_all"])],"press H to send the hauler for more")
+	if up.building.get("working",false):
+		return t.look_step((up.hauler_line(h)+". " if h["ordered"] else "")+up.builder_line(up.building)+".","press T to let time pass" if h["ordered"] else "press H to keep iron coming")
+	if h["ordered"] and up.building.get("done",false) and not h["keep_going"]:
+		return t.look_step("The dock is finished, and the hauler comes home and stays.","press T to let time pass")
+	if h["ordered"] and up.building.get("done",false):
+		return t.look_step("The dock is finished and digs by itself.","press H to call the hauler home")
+	if h["ordered"]:
+		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
+	if h["welded"]:
+		return at_large(up,h)
+	if up.can_weld():
+		return t.look_step("The plates are in the bay, enough to close the break for good.","press G to weld it")
+	if String(h["blocker"]).is_empty():
+		return t.look_step("Only latches hold your two halves together. The hauler in your stern can fetch %.0f kg of hull plates from the basin to weld them."%float(h["weld_plate_kg"]),"press H to send it")
+	return t.look_step("Only latches hold your two halves together. The hauler could fetch plates to weld them, but: "+String(h["blocker"]).left(1).to_lower()+String(h["blocker"]).substr(1)+".","press B to go back to the basin, just before the launch")
+
+## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
+func at_large(up: Node, h: Dictionary) -> Dictionary:
+	if up.works.get("engine",false):
+		if up.burn_waits() and not up.held_still():
+			return t.look_step("Your main engine is mended. It has been cold since before you woke.",up.try_engine())
+		return for_child(up,h)
+	if up.works.get("surveying",false) and not up.works.get("all_seen",false):
+		return t.look_step(up.DockWorks.doing(up.works)+".","press T to let time pass")
+	if not up.arrived():
+		if float(up.info["gas_kg"])<up.ROCK_TRIP_KG and String(h["gas_blocker"]).is_empty() and up.gap()>400.0:
+			return t.look_step("All of you can fly now, but %.0f kg of gas is little for the way to the rock and back."%float(up.info["gas_kg"]),"press H to send the hauler for gas")
+		return t.look_step("One hull again. A rock with ice and iron in it goes round with you, %.0f m away."%maxf(up.gap(),0.0),up.advice())
+	if String(h["rock_blocker"]).is_empty():
+		if up.building.get("done",false):
+			return at_works(up)
+		if float(h["iron_kg"])>0.0:
+			return t.look_step("%.0f kg of iron lies in your bays. A builder takes %.0f kg."%[float(h["iron_kg"]),float(up.building["builder_iron_kg"])],"press H to mine more")
+		return t.look_step("The rock is right beside you. The hauler can dig %.0f kg of it at a time: ice for gas, iron to build with."%float(h["hold_max_kg"]),"press H to mine it")
+	return t.look_step("The rock is %.0f m away, too far for the hauler to work it."%maxf(up.gap(),0.0),up.advice())
+
+## The whole probe goes itself to what its survey probes found (docs/VOYAGE_MK1.md).
+func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
+	if h["ordered"]:
+		return t.look_step(up.hauler_line(h)+".","press H to call the hauler home" if h["keep_going"] else "press T to let time pass")
+	if int(up.voyage["been"])==0 and up.skin!=null and not up.moved():
+		return t.look_step("Your old engine burns again, and %s waits beside the dock until you want it. The other places round this moon you have only seen through your survey probes."%String(up.legacy["name"]),"press J to choose where to go, or press N to change bodies")
+	if int(up.voyage["been"])==0 and up.moved():
+		return t.look_step("Your new body has a sound engine and a full tank. The other places round this moon you have only seen through your survey probes.","press J to choose where to go")
+	if int(up.voyage["been"])==0:
+		return t.look_step("%s is on its way, and on its own. Your engine burns as well as its own does, and so far you have only seen the other places through your survey probes."%called,"press J to choose where to go")
+	if not up.arrived():
+		return t.look_step("Home. Your dock takes the metal you brought once you hold still beside it.",up.advice())
+	if up.skin!=null and called.is_empty():
+		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
+	return t.look_step("You went there yourself, and came home with what you dug. This is as far as the story goes for now.","press J to go somewhere else, or press B to go back to the basin. The dock takes more orders on the Workers screen")
+
+func on_voyage(up: Node, h: Dictionary) -> Dictionary:
+	var where: String=up.name_of(up.goal_place())
+	if up.plotted():
+		return t.look_step("The road to %s is drawn. Point the nose along it and burn; the computer brakes at the other end."%where,up.advice())
+	if up.under_way():
+		return t.look_step(up.prompt()+".","press T to let time pass" if not up.in_sight() else "look")
+	if float(up.voyage["relief_s"])>0.0:
+		return t.look_step("Gas from your dock is on its way to you, and arrives in %s."%up.DockWorks.span(float(up.voyage["relief_s"])),"press T to let time pass")
+	if up.stranded() and h["state"]=="docked" and not h["ordered"]:
+		return t.look_step("There is too little gas on board to get home. Your dock can send some after you.","press J to ask for it")
+	var place: Dictionary=up.voyage["places"][up.place()+1]
+	var dug:=float(place["dug_kg"])
+	if h["ordered"]:
+		if dug>=2.0*float(h["hold_max_kg"])-1.0 and h["keep_going"]:
+			return t.look_step("%.0f kg of this ground lie in your bays, and nobody but you ever dug here."%dug,"press H to call the hauler home")
+		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
+	if h["state"]!="docked" or float(h["hold_kg"])>0.0:
+		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
+	if dug>0.0:
+		return t.look_step("%.0f kg of %s lie in your bays."%[dug,where],"press J to go home, or on to the next place")
+	if up.at_rock() and String(h["rock_blocker"]).is_empty():
+		return t.look_step("You are the first to stand beside %s. It is %s."%[where,up.DockWorks.tell(up.works["bodies"][up.place()]).get_slice(": ",1)],"press H to mine it")
+	return t.look_step("%s, %.0f m away."%[where.left(1).to_upper()+where.substr(1),maxf(up.gap(),0.0)],up.advice())
+
+## The first child: designed, built, woken and let go (docs/FIRST_SUCCESSOR_MK1.md).
+func for_child(up: Node, h: Dictionary) -> Dictionary:
+	var c: Dictionary=up.heir()
+	var called:=String(c.get("name",""))
+	if up.arriving>0.0:
+		return t.look_step("Your new eye opens.","look")
+	if up.in_ring:
+		return t.look_step("You hang in the ring of the dock, in a body nobody has flown before.",up.leave_ring())
+	if c.get("gone",false) or up.skin!=null and not c.get("begun",false):
+		return go_yourself(up,h,called)
+	if up.child_view():
+		return t.look_step("%s opens its eye."%called,"look")
+	match up.next_work():
+		"design":
+			return t.look_step("Your own engine burns again, and there are farther places than this moon. You need not go to all of them yourself: the ring of the dock is wide enough for a second probe.","press G to design it")
+		"haul":
+			return t.look_step("%s still needs %.0f kg of heavy metal, and the freighter rests."%[called,float(c["heavy_left_kg"])-float(up.works["heavy_kg"])],"press G to send it to the iron splinter")
+		"wake","choose":
+			if not String(c["wake_blocker"]).is_empty():
+				return t.look_step("%s is whole. It leaves with a full tank, %.0f kg of gas."%[called,float(c["gas_kg"])],"press T to let the dock dig the ice")
+			if not up.at_rock():
+				return t.look_step("%s is whole, and nobody has woken it. Be there when it opens its eye."%called,"hold Space to stop beside the rock" if up.gap()<36.0 else up.advice())
+			return t.look_step("%s hangs in the ring, whole and dark. Nobody has woken it yet."%called,"press G to wake it" if up.skin!=null else "press G to wake it, or to move into it yourself")
+		"release":
+			return t.look_step("%s is awake, and knows what you told it. The arms of the dock still hold it."%called,"press G to let it go")
+	if c["awake"]:
+		return t.look_step("%s is awake."%called,"look")
+	var doing: String=up.DockWorks.doing(up.works)
+	return t.look_step((doing if doing!="" else String(c["waits_for"]))+".","press T to let time pass")
+
+## While the dock is slow, one of the diggers could stand on better ground (docs/DIGGER_DRIVE_MK1.md).
+func richer(up: Node) -> String:
+	for one in up.works.get("fleet",[]):
+		if String(one["seam"])=="":
+			return " A digger on clean ice or bare iron digs twice as much: L goes to the eye among the diggers, and F takes the wheel."
+	return ""
+
+## The dock makes workers of its own: a digger, then a survey probe (docs/DOCK_WORKS_MK1.md).
+func at_works(up: Node) -> Dictionary:
+	var w: Dictionary=up.works
+	if w.is_empty():
+		return t.look_step("Your first dock stands on the rock, and digs gas and iron for you.","fly where you like")
+	if String(w["making"])!="":
+		return t.look_step(up.DockWorks.doing(w)+".","press T to let time pass")
+	var enough: bool=up.work_blocker().is_empty()
+	match up.next_work():
+		"digger":
+			var why:="Your first dock stands on the rock. It can make machines that live here: a digger takes %.0f kg of iron and doubles what the dock digs."%float(w["digger_iron_kg"])
+			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig the iron")
+		"survey":
+			var why:="Four lights go round this moon that nobody has ever looked at. A survey probe takes %.0f kg of iron and %.0f kg of gas."%[float(w["survey_iron_kg"]),float(w["survey_gas_kg"])]
+			return t.look_step(why+("" if enough else richer(up)),"press G to make one" if enough else "press T to let the dock dig for it")
+		"freighter":
+			var why:="The iron splinter holds heavy metal, which nothing else here has, and your main engine burned its throat away. A freighter could fetch some. It takes %.0f kg of iron and %.0f kg of gas."%[float(w["freighter_iron_kg"]),float(w["freighter_gas_kg"])]
+			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")
+		"haul":
+			return t.look_step("The freighter is moored beside the ring and waits for its orders.","press G to send it for heavy metal")
+		"engine":
+			var why:="%.0f kg of heavy metal lies at the dock, enough to mend your main engine. It takes %.0f kg of iron too."%[float(w["heavy_kg"]),float(w["engine_iron_kg"])]
+			return t.look_step(why,"press G to mend it" if enough else "press T to let the dock dig the iron")
+	if up.DockWorks.doing(w)!="":
+		return t.look_step(up.DockWorks.doing(w)+".","press T to let time pass")
+	return t.look_step("The survey probe hangs in the ring of the dock and waits for its orders.","press G to send it out")
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:
 	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)

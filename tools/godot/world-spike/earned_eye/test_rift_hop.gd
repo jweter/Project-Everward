@@ -69,6 +69,10 @@ func run() -> void:
 		grit.follow(eye.camera.global_position + Vector3(60, 0, 0))
 		check(grit.tiles.size() == int(pow(grit.reach*2 + 1, 2)), "a jump lays a new field at once: %d tiles" % grit.tiles.size())
 		grit.follow(eye.camera.global_position)
+		# A pebble's shadow is worth its cost only where the eye can tell it from the pebble.
+		var casting: Array = grit.tiles.keys().filter(func(k): return grit.tiles[k] != null and grit.tiles[k].cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		var far: Array = casting.filter(func(k): return maxi(absi(k.x - grit.stood.x), absi(k.y - grit.stood.y)) > 2)
+		check(not casting.is_empty() and far.is_empty(), "only the near pebbles throw shadows: %d tiles, %d far" % [casting.size(), far.size()])
 	# The drawn rift and the native one are the same crack.
 	var here: Vector3 = at(eye)
 	var side := 0

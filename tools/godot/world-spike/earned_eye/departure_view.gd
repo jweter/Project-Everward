@@ -14,6 +14,7 @@ render_mode cull_disabled;
 uniform float plain = 78.0;
 uniform float world_r = 90000.0;
 uniform vec4 basin = vec4(-352.0, -376.0, 392.0, 360.0);
+uniform vec2 run = vec2(0.0); // how far the ground has gone by since the ship reached orbit
 varying vec3 at;
 varying float far;
 float hash(vec2 p) { p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x); }
@@ -78,16 +79,16 @@ void vertex() {
 	// Close to the basin the plain dips behind the range that rings it.
 	vec2 past = max(basin.xy - w.xz, w.xz - basin.zw);
 	float out_by = max(past.x, past.y);
-	float near = smoothstep(10.0, 420.0, out_by);
-	w.y = mix(18.0, plain + land(w.xz)*smoothstep(0.0, 900.0, out_by), near) - r*r/(2.0*world_r);
+	float near = run == vec2(0.0) ? smoothstep(10.0, 420.0, out_by) : 1.0;
+	w.y = mix(18.0, plain + land(w.xz + run)*(run == vec2(0.0) ? smoothstep(0.0, 900.0, out_by) : 1.0), near) - r*r/(2.0*world_r);
 	at = w;
 	far = r;
 	VERTEX = (inverse(MODEL_MATRIX)*vec4(w, 1.0)).xyz;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
-	vec2 p = at.xz;
-	if (p.x > basin.x && p.x < basin.z && p.y > basin.y && p.y < basin.w) discard;
+	vec2 p = at.xz + run;
+	if (run == vec2(0.0) && p.x > basin.x && p.x < basin.z && p.y > basin.y && p.y < basin.w) discard;
 	float away = length(at - CAMERA_POSITION_WORLD);
 	vec4 big = craters(p, 5200.0, 0.55, 0.17);
 	vec4 mid = craters(p + 700.0, 1150.0, 0.50, 0.20)*(1.0 - smoothstep(16000.0, 40000.0, away));
@@ -115,6 +116,7 @@ var card: CanvasLayer
 var words: Label
 var back: Button
 var stay: Button
+var run := Vector2()             # how far the ground has gone by since then, in orbit
 var home := Vector3()            # where the wreck stood when it left
 var flying := false
 var seconds := 0.0
@@ -176,9 +178,10 @@ static func sun_time(left_at: float, at: float) -> float:
 	var p := fposmod(left_at + 300.0, 600.0) - 300.0
 	return minf(p + at*0.35, maxf(p, 100.0))
 
-## Metres over the ground track; it coasts on once the engine stops.
-func along(info: Dictionary) -> float:
-	return float(info["along_m"]) + maxf(0.0, float(info["seconds"]) - float(info["burn_s"]))*float(info["orbit_mps"])
+## Metres the ground has gone by below since the engine stopped, round and round the moon.
+func coast(info: Dictionary) -> float:
+	var orbit := TAU*(RADIUS + float(info["height_m"]))
+	return fposmod(maxf(0.0, float(info["seconds"]) - float(info["burn_s"]))*float(info["orbit_mps"]), orbit)
 
 ## 0 on the ground, 1 above the last of the dust.
 static func space(height: float) -> float:
@@ -196,6 +199,21 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 			_build()
 		home = start
 		shown_card = false
+		shown_whole = false
+		found_at = -1.0
+		whole_at = -1.0
+		shown_weld = false
+		weld_at = -1.0
+		shown_rock = false
+		rock_at = -1.0
+		shown_dock = false
+		dock_at = -1.0
+		shown_seen = false
+		seen_at = -1.0
+		shown_lit = false
+		lit_at = -1.0
+		shown_moved = false
+		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
 	if not now:
@@ -206,8 +224,12 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 	burn = float(info["burn_s"])
 	var ahead := turn*Vector3.FORWARD
 	ahead = Vector3(ahead.x, 0, ahead.z).normalized()
-	var place := home + ahead*along(info) + Vector3.UP*float(info["height_m"])
+	# In orbit the ship is drawn where the engine stopped and the ground moves instead: thousands
+	# of kilometres out, single precision would shake the hull and the eye against each other.
+	var place := home + ahead*float(info["along_m"]) + Vector3.UP*float(info["height_m"])
 	planet.global_position = Vector3(place.x, 0, place.z)
+	run = Vector2(ahead.x, ahead.z)*coast(info)
+	(planet.material_override as ShaderMaterial).set_shader_parameter("run", run)
 	return place
 
 ## The jet under the hull, as hop_jet.gd wants it.
@@ -232,6 +254,23 @@ func prompt(info: Dictionary) -> String:
 ## Once in orbit for a few seconds: what was done, and the way back.
 var place: CenterContainer
 var found_at := -1.0
+var shown_whole := false
+var whole_at := -1.0
+var shown_weld := false
+var weld_at := -1.0
+var shown_rock := false
+var rock_at := -1.0
+var shown_dock := false
+var show_dock := Callable()      # turns the picture to it
+var dock_at := -1.0
+var shown_seen := false
+var seen_at := -1.0
+var shown_lit := false
+var lit_at := -1.0
+var shown_awake := false
+var shown_gone := false
+var shown_moved := false
+var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
 	if not bool(info.get("in_orbit", false)):
@@ -239,7 +278,47 @@ func ending(info: Dictionary, host: Node) -> void:
 	if card == null:
 		_card(host)
 		words.text = "You are in orbit, and the controls are yours.\n\nThe rest of the probe drifts ahead of you. You can also go back to the basin, to the moment before the launch."
-	if shown_card or not bool(info.get("found", false)):
+	if resumed:
+		resumed = false
+		shown_card = bool(info.get("found", false))
+		shown_whole = bool(info.get("docked", false))
+		shown_weld = bool(info.get("welded", false))
+		shown_rock = bool(info.get("rock_found", false))
+		shown_dock = bool(info.get("dock_done", false))
+		shown_seen = bool(info.get("all_seen", false))
+		shown_lit = bool(info.get("engine", false))
+		shown_awake = bool(info.get("child", {}).get("awake", false))
+		shown_gone = bool(info.get("child", {}).get("gone", false))
+		shown_moved = not info.get("legacy", {}).is_empty()
+	if bool(info.get("docked", false)) and not shown_whole:
+		_whole(info)
+		return
+	if bool(info.get("welded", false)) and not shown_weld:
+		_welded()
+		return
+	if bool(info.get("at_rock", false)) and not shown_rock:
+		_rock()
+		return
+	if bool(info.get("dock_done", false)) and not shown_dock:
+		_dock()
+		return
+	if bool(info.get("all_seen", false)) and not shown_seen:
+		_seen()
+		return
+	if bool(info.get("lit", false)) and not shown_lit:
+		_lit()
+		return
+	if not info.get("legacy", {}).is_empty() and not shown_moved:
+		_moved(info["legacy"])
+		return
+	var child: Dictionary = info.get("child", {})
+	if bool(info.get("child_met", false)) and not shown_awake:
+		_awake(child)
+		return
+	if bool(child.get("gone", false)) and float(child["gone_s"]) > 62.0 and not shown_gone:
+		_gone(child)
+		return
+	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
 	# Time to stop, and to see what this is, before anything is said about it.
 	if found_at < 0.0:
@@ -248,7 +327,100 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	beside()
 	shown_card = true
-	words.text = "This is you.\n\nThe lugs at your stern were torn out of these. When you fell, the rest of the probe stayed up: storage, tanks, instruments, the great fans, the engine. It has been going round over your head all the time you were digging.\n\nOne lamp still blinks beside the break. You came up to it %.1f km high at %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThis is as far as the game goes for now." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
+	words.text = "This is you.\n\nThe lugs at your stern were torn out of these. When you fell, the rest of the probe stayed up: storage, tanks, instruments, the great fans, the engine. It has been going round over your head all the time you were digging.\n\nOne lamp still blinks beside the break. You came up to it %.1f km high at %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThe lugs still fit. Press G and the flight computer turns your back to the break and joins you." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
+	show_card()
+
+## Both halves on one frame again.
+func _whole(info: Dictionary) -> void:
+	# A moment to see it first.
+	if whole_at < 0.0:
+		whole_at = seconds
+	if seconds < whole_at + 2.5:
+		return
+	shown_card = true
+	shown_whole = true
+	beside()
+	words.text = "You are whole again.\n\nEight lugs, eight latches, and for the first time since the fall there is something behind you. The fans of your stern give %.0f W, and the last of the gas in its tanks is coming over to you.\n\nIt has an eye of its own. Press Q to look through it.\n\nOnly latches hold the break, though. In the bay of your stern sits a cargo hauler, whole, with dry tanks. The hull you left in the basin would do for a patch: press H and it goes down for plates." % float(info["stern_fan_w"])
+	show_card()
+
+## Not just held together: one hull.
+func _welded() -> void:
+	if weld_at < 0.0:
+		weld_at = seconds
+	if seconds < weld_at + 1.5:
+		return
+	shown_weld = true
+	beside()
+	words.text = "One hull again.\n\nThe skin you tore off to survive holds your two halves together. Nothing on you is as old, and nothing holds better.\n\nSo now all of you can fly. The great engine is cold, but your thrusters push the whole of you, slowly and for a long time.\n\nThe stern's eye has kept count of a dark rock on the same road round this moon, most of a kilometre off. There is ice in it, and iron. Follow the mark."
+	show_card()
+
+## The first thing it has reached that never belonged to it.
+func _rock() -> void:
+	if rock_at < 0.0:
+		rock_at = seconds
+	if seconds < rock_at + 3.0:
+		return
+	shown_rock = true
+	beside()
+	words.text = "Nobody has ever been here.\n\nA hundred thousand tons of clay, ice and iron, going round this moon since before you were built. All you ever dug out of the basin would not fill one of its craters.\n\nPress H and the hauler starts digging. The ice becomes gas for you, and the iron stays in your bays, for whatever you decide to build."
+	show_card()
+
+## The first thing it has made that is not a part of itself.
+func _dock() -> void:
+	if dock_at < 0.0:
+		dock_at = seconds
+	if seconds < dock_at + 1.5:
+		return
+	shown_dock = true
+	if show_dock.is_valid():
+		show_dock.call()
+	beside()
+	words.text = "It stands.\n\nYou woke blind in a crater with one working arm. Now there is a gate of new iron on a rock nobody had ever touched, and none of it was yours to begin with.\n\nThe dock digs by itself from here on. Whenever you hold still beside it, its gas and its iron come over to you.\n\nAnd it can make things: machines that will live here when you are gone. Press G for the first."
+	show_card()
+
+## Everything on this road has been looked at.
+func _seen() -> void:
+	if seen_at < 0.0:
+		seen_at = seconds
+	if seconds < seen_at + 4.0:
+		return
+	shown_seen = true
+	beside()
+	words.text = "Now there is a map.\n\nIce, stone, iron, and in one splinter a trace of metal heavier than any you have. You did not go there. Something you made went, and it is still there, looking.\n\nThis is how a machine of one becomes a machine of many.\n\nThe chart is on the Workers screen."
+	show_card()
+
+## The main engine has burned, and gone out again.
+func _lit() -> void:
+	if lit_at < 0.0:
+		lit_at = seconds
+	if seconds < lit_at + 4.5:
+		return
+	shown_lit = true
+	beside()
+	words.text = "That was your own engine.\n\nIt has been cold since before you woke. A probe you made found the metal, a freighter you made went for it, and a dock you made put it where the old throat had burned away.\n\nIt pushes four times as hard as the small jets, and gets half as much again out of every kilogram of gas.\n\nThere are farther places than this moon."
+	show_card()
+
+## What it says first depends on what it was given, and what it was told.
+func _awake(child: Dictionary) -> void:
+	shown_awake = true
+	beside()
+	var first: String = {"engine":"I could be a long way from here by now.", "eye":"You are warmer than the rock. I can see where you were mended.", "hold":"There is a lot of room in me. What is it for?"}[child["better"]]
+	var told: String = {"look":"Look, you said. I am looking.", "dock":"A dock, you said. I know how you built this one.", "spread":"Others, you said. I have some ideas about them."}[child["task"]]
+	words.text = "%s is awake.\n\nThe first thing it saw was you.\n\n\"%s\"\n\n\"%s\"\n\nIt knows all you know up to this minute, and nothing you will learn after it. You made diggers and freighters, and they do what they are told. This is not one of those." % [child["name"], first, told]
+	show_card()
+
+## Out of the new eye, at the body it left.
+func _moved(old: Dictionary) -> void:
+	shown_moved = true
+	beside()
+	words.text = "This is you now.\n\nThat was you, over there. It woke blind in a crater with one working arm, and everything since then began in it.\n\nNobody is in it now. It does what it is told and digs for your dock. The Workers screen has its orders.\n\nYou called this body %s before you knew that it would be you. Both are yours. Once you are out of the ring, N takes you from one to the other." % old["name"]
+	show_card()
+
+func _gone(child: Dictionary) -> void:
+	shown_gone = true
+	beside()
+	var task: String = {"look":"It will look, and it will tell you. What it says comes back no faster than light, and from farther off each time.", "dock":"Where it stops, there will be a dock like this one, and somebody will wake in it.", "spread":"It will make others, and they will not ask you what to be."}[child["task"]]
+	words.text = "%s is on its way.\n\n%s\n\nIt was built from a rock, a splinter of iron and buried ice, by something that woke up blind beside a wreck.\n\nYou are still here, and so is the dock. But your own engine burns too, and nothing says that you have to stay." % [child["name"], task]
 	show_card()
 
 ## The card leaves the middle free for what was found.

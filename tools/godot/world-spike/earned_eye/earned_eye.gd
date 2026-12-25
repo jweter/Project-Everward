@@ -8,6 +8,9 @@ const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
+const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
+const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
+const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
@@ -28,6 +31,9 @@ var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
+var successor_design: CanvasLayer
+var voyage_desk: CanvasLayer
+var waking_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -52,6 +58,10 @@ const MirrorField = preload("res://earned_eye/mirror_field.gd")
 const LaunchGear = preload("res://earned_eye/launch_gear.gd")
 const DepartureView = preload("res://earned_eye/departure_view.gd")
 const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
+const Flyer = preload("res://earned_eye/flyer.gd")
+var flyer: Flyer               # the worker on gas jets
+const WorkerView = preload("res://earned_eye/worker_view.gd")
+var worker_view: WorkerView     # the player at a worker's controls
 const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
@@ -73,6 +83,7 @@ var departure_view: Node3D
 var departing: Dictionary = {}
 var free_flight: FreeFlight   # the controls, once in orbit
 var flying_free: Dictionary = {}
+var drive_delta := 0.0
 var furnace_tender: Node3D
 var wreck_salvage: Node3D
 var tender_way:=PackedFloat64Array()
@@ -194,6 +205,26 @@ func sync_hull() -> void:
 		flying_free=sim.get_flight() if leaving and sim.has_method("get_flight") else {}
 		departing["found"]=flying_free.get("stern_found",false)
 		departing["still"]=free_flight.settled(flying_free)
+		free_flight.hauling=sim.get_hauler() if not flying_free.is_empty() and sim.has_method("get_hauler") else {}
+		free_flight.building=sim.get_dock() if not flying_free.is_empty() and sim.has_method("get_dock") else {}
+		departing["dock_done"]=free_flight.building.get("done",false)
+		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
+		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
+			free_flight.works["child"]=sim.get_successor()
+		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
+		free_flight.legacy=sim.get_legacy() if free_flight.works.get("engine",false) and sim.has_method("get_legacy") else {}
+		departing["child"]=free_flight.heir()
+		departing["legacy"]=free_flight.legacy if free_flight.arriving<=FreeFlight.TURN_BACK_S and not free_flight.moving_in else {}
+		free_flight.told=departure_view.shown_moved and not departure_view.asking()
+		departing["child_met"]=free_flight.child_met()
+		departing["all_seen"]=free_flight.works.get("all_seen",false)
+		departing["engine"]=free_flight.works.get("engine",false)
+		departing["lit"]=free_flight.lit_s>1.5 and free_flight.fire.strength<=0.0
+		departing["welded"]=free_flight.hauling.get("welded",false)
+		departing["at_rock"]=free_flight.whole() and free_flight.at_rock()
+		departing["rock_found"]=flying_free.get("rock_found",false)
+		for key in ["docking","docked","stern_fan_w"]:
+			departing[key]=flying_free.get(key,false)
 		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
 		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving)
 	if hop_jet!=null and sim.has_method("get_hop"):
@@ -204,6 +235,13 @@ func sync_hull() -> void:
 	var ground_turn:=turn
 	if not flying_free.is_empty():
 		turn=free_flight.hull()
+	var moved: bool=not flying_free.is_empty() and free_flight.moved()
+	if moved:     # the wreck stays where the player left it
+		turn=free_flight.old_front().basis
+		offset=free_flight.old_front().origin
+	wreck_model.visible=not (moved and free_flight.away())
+	if native_arm!=null:
+		native_arm.visible=wreck_model.visible
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
 	if hull_detail!=null:
 		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
@@ -221,7 +259,26 @@ func sync_hull() -> void:
 		camera.global_basis=departure_view.gaze(Vector3(level.x,0,level.z).normalized(),camera.global_position)
 		if not flying_free.is_empty():
 			camera.global_basis=free_flight.gaze(camera.global_basis)
-		camera.fov=82.0
+			if moved:
+				camera.global_transform=free_flight.own_eye(camera.global_basis)
+			# The card that says so leaves the whole probe in the picture.
+			if not free_flight.docked() or moved:
+				free_flight.admired=0.0
+			elif departure_view.asking() or not departure_view.shown_whole and not departure_view.resumed:
+				free_flight.admired=move_toward(free_flight.admired,1.0,maxf(free_flight.passed,0.001)*0.5)
+			else:
+				free_flight.admired=0.0
+			if free_flight.stern_view():
+				camera.global_transform=free_flight.stern_eye()
+			if free_flight.rock_view():
+				camera.global_transform=free_flight.rock_eye()
+			if free_flight.foot_view():
+				camera.global_transform=free_flight.foot_eye()
+			if free_flight.far_view():
+				camera.global_transform=free_flight.far_eye()
+			if free_flight.child_view():
+				camera.global_transform=free_flight.child_eye()
+		camera.fov=free_flight.eye_fov(82.0) if not flying_free.is_empty() else 82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
@@ -234,10 +291,22 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+	if flyer!=null and sim.has_method("get_flyer"):
+		flyer.follow(sim.get_flyer(),drive_delta,eye_online)
+	if worker_view!=null:
+		worker_view.sync(camera,drive_delta)
+		drive_delta=0.0
+		if worker_view.driving() and crash_ground!=null and crash_ground.grit!=null:
+			crash_ground.grit.follow(camera.global_position)
 
 ## Above the basin there is no dust to look through, and much farther to see.
 var ground_fog: Dictionary = {}
 func leave_ground(space: float, leaving: bool) -> void:
+	# From orbit the basin is far under the horizon; its flat model would hang in the sky.
+	var below:=leaving and not flying_free.is_empty()
+	for place in [crash_ground,crash_site]:
+		if place!=null and place.visible==below:
+			place.visible=not below
 	if leaving==ground_fog.is_empty():
 		if leaving:
 			ground_fog={"end":world_environment.fog_depth_end,"thin":world_environment.volumetric_fog_density,"volume":world_environment.volumetric_fog_enabled,"far":camera.far}
@@ -257,6 +326,130 @@ func leave_ground(space: float, leaving: bool) -> void:
 	world_environment.volumetric_fog_density=float(ground_fog["thin"])*(1.0-smoothstep(0.0,0.2,space))
 	world_environment.volumetric_fog_enabled=bool(ground_fog["volume"]) and space<0.2
 	opening_sky.rise(space)
+
+## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
+func order_dock() -> bool:
+	if free_flight.away():
+		last_command="Your dock is far from here. The Workers screen still reaches it."
+		return false
+	var plan: Dictionary=sim.get_dock()
+	if plan.get("done",false) and sim.has_method("get_works"):
+		return work_dock(free_flight.next_work())
+	if plan.is_empty():
+		last_command="There is nothing to build from yet: fly to the rock."
+		return false
+	var begin: bool=not plan["working"]
+	if sim.order_dock(begin):
+		free_flight.let_go()
+		free_flight.watch_dock=begin
+		last_command=("The builder goes on with the dock." if plan["builder"] else "The stern's workshop makes a builder.") if begin else "The builder finishes the piece it has and stops."
+		return true
+	last_command=String(plan["blocker"])+"."
+	return false
+
+## The finished dock makes workers, and its survey probes go where they are sent (docs/DOCK_WORKS_MK1.md).
+func work_dock(what: String) -> bool:
+	var plan: Dictionary=sim.get_works()
+	match what:
+		"send":
+			if sim.order_survey(true):
+				free_flight.look_at_dock()
+				last_command="It goes to what is nearest first, and on from there until all is seen."
+				return true
+		"haul":
+			var where: int=free_flight.DockWorks.richest(plan)
+			if where>=0 and sim.order_freight(0,where):
+				free_flight.look_at_dock()
+				last_command="It goes to "+free_flight.DockWorks.NAMES[plan["bodies"][where]["id"]]+" and back until you tell it to rest."
+				return true
+			last_command="Nobody has found that metal yet."
+			return false
+		"digger","survey","freighter","engine":
+			if sim.make_at_dock(what):
+				free_flight.look_at_dock()
+				last_command="The dock makes "+free_flight.DockWorks.MADE[what]+"."
+				return true
+			last_command=String(plan[what+"_blocker"])+"."
+			return false
+		"design":
+			free_flight.let_go()
+			successor_design.open()
+			return true
+		"wake","choose":
+			if not free_flight.at_rock():
+				last_command="Be beside it when it wakes: fly back to the rock."
+				return false
+			if what=="choose" and String(sim.get_successor()["wake_blocker"]).is_empty():
+				free_flight.let_go()
+				waking_desk.open()
+				return true
+			if sim.wake_successor():
+				last_command=""
+				return true
+			last_command=String(plan["child"]["wake_blocker"] if plan.has("child") else sim.get_successor()["wake_blocker"])+"."
+			return false
+		"release":
+			var who:=String(sim.get_successor()["name"])
+			if sim.release_successor():
+				free_flight.look_at_dock()
+				last_command="The arms of the dock let go of %s."%who
+				return true
+			return false
+	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
+	return false
+
+## Into the body in the ring (docs/CHANGE_OF_BODY_MK1.md). The game is saved first: it cannot be woken after that.
+func move_in() -> bool:
+	var why:=String(sim.get_successor()["body_blocker"])
+	if not why.is_empty():
+		last_command=why+"."
+		return false
+	if String(terminal.saves.library.save("Just before the new body")).is_empty():
+		last_command="You stay where you are: the save before it could not be written."
+		return false
+	free_flight.let_go()
+	free_flight.moving_in=true
+	if not sim.move_in():
+		free_flight.moving_in=false
+		last_command="The move was refused."
+		return false
+	last_command=""
+	return true
+
+## From one body into the other, as often as the player likes.
+func change_body() -> bool:
+	var two: Dictionary=sim.get_legacy() if sim.has_method("get_legacy") else {}
+	if two.is_empty():
+		last_command="You have only the one body."
+		return false
+	if not String(two["switch_blocker"]).is_empty():
+		last_command=String(two["switch_blocker"])+"."
+		return false
+	free_flight.let_go()
+	free_flight.moving_in=true
+	if not sim.switch_body():
+		free_flight.moving_in=false
+		last_command="The change was refused."
+		return false
+	terminal.hardware_view.forget_news()
+	last_command="You are in %s."%("your old body" if not two["first"] else String(two["name"]))
+	return true
+
+## The list of places the whole probe can go (docs/VOYAGE_MK1.md).
+func where_to() -> bool:
+	if not free_flight.can_voyage():
+		last_command="You are on your way." if free_flight.under_way() else "Try the main engine first." if free_flight.mended() else "The small jets are too weak to go far: the main engine has to be mended."
+		return false
+	free_flight.let_go()
+	voyage_desk.open()
+	return true
+
+func send_hauler(cargo: String, keep_going: bool = false) -> bool:
+	if sim.send_hauler(cargo,keep_going):
+		last_command="The hauler goes for %s."%{"plates":"hull plates","gas":"gas","rock":"ice and iron, and goes on until you call it home"}[cargo]
+		return true
+	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
+	return false
 
 ## Leaves the crash site. The game is saved first: a launch is never part of a save.
 func launch() -> bool:
@@ -416,6 +609,8 @@ func settle_drive() -> void:
 		drive_notice=order_text(order)
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and free_flight!=null:
+		free_flight.let_go()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not held_drive.is_empty():
 		release_drive()
 
@@ -443,6 +638,15 @@ func _mount_terminal() -> void:
 		add_child(photo_mode)
 		photo_mode.mount(self)
 		# Last, so F6 reaches it before anything else that listens for keys.
+		successor_design = SuccessorDesign.new()
+		add_child(successor_design)
+		successor_design.mount(self)
+		voyage_desk = VoyageDesk.new()
+		add_child(voyage_desk)
+		voyage_desk.mount(self)
+		waking_desk = WakingDesk.new()
+		add_child(waking_desk)
+		waking_desk.mount(self)
 		bug_report = BugReport.new()
 		add_child(bug_report)
 		bug_report.mount(self)
@@ -630,6 +834,11 @@ func _build_world() -> bool:
 		add_child(mirror_field)
 		launch_gear=LaunchGear.new()
 		add_child(launch_gear)
+		flyer=Flyer.new()
+		add_child(flyer)
+		worker_view=WorkerView.new()
+		add_child(worker_view)
+		worker_view.mount(self)
 		departure_view=DepartureView.new()
 		free_flight=FreeFlight.new()
 		add_child(free_flight)
@@ -726,9 +935,13 @@ func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
+		drive_delta=delta
+		if worker_view!=null:
+			worker_view.steer()
 		if not flying_free.is_empty():
 			if terminal.menu.visible or not eye_online or departure_view.asking():
 				free_flight.let_go()
+			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * 1_000_000.0)))
 		if not advanced:
@@ -737,6 +950,7 @@ func step(delta: float) -> void:
 		settle_drive()
 	_refresh()
 	if departure_view!=null:
+		departure_view.show_dock=free_flight.look_at_dock
 		departure_view.ending(departing,self)
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
@@ -782,8 +996,8 @@ func opening_available() -> bool:
 func opening_checkpoint_blocker() -> String:
 	if not opening_available():
 		return "Opening campaign unavailable."
-	if sim.has_method("get_departure") and sim.get_departure().get("flying",false):
-		return "A flight cannot be saved. The game kept a save from just before the launch."
+	if sim.has_method("get_departure") and sim.get_departure().get("flying",false) and sim.get_flight().is_empty():
+		return "A launch cannot be saved. The game kept a save from just before the launch."
 	if terminal.recovery.state not in ["idle","complete"]:
 		return "Finish or recover acquisition before checkpointing."
 	if survival_energy().get("ground_trial_active",false):
@@ -1217,7 +1431,27 @@ func hibernate() -> bool:
 	terminal.refresh()
 	return ok
 
+## Holding the button takes the nose. Presses reach this only where no panel is in the way;
+## what follows is caught early, so a release over a panel still lets go.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and not flying_free.is_empty() and eye_online and not time_lapse.active and not terminal.menu.visible and not departure_view.asking():
+		free_flight.mouse(event,markers.feed_rect())
+
+func _input(event: InputEvent) -> void:
+	if free_flight!=null and free_flight.aim!=null and event is InputEventMouse:
+		free_flight.mouse(event,markers.feed_rect())
+
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and worker_view!=null and worker_view.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and worker_view.key(event.keycode,event.pressed):
+		if event.pressed:
+			_refresh()
+		return
+	if event is InputEventKey and not flying_free.is_empty() and free_flight.wheel.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and event.keycode not in [KEY_P,KEY_M]:
+		var told: String=free_flight.wheel.key(sim,event.keycode,event.pressed,free_flight.dug)
+		if event.pressed:
+			last_command=told if told!="" else last_command
+			_refresh()
+		return
 	if event is InputEventKey and not event.pressed and not flying_free.is_empty():
 		free_flight.key(event.keycode,false)
 		return
@@ -1234,6 +1468,35 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not flying_free.is_empty():
 				if event.keycode==KEY_B:
 					departure_view.show_card()
+				elif event.keycode==KEY_G and not free_flight.whole():
+					if sim.start_weld():
+						last_command=""
+					elif not sim.undock() and not sim.start_docking():
+						last_command=("The break is welded: you are one probe." if free_flight.hauling.get("welded",false) else String(free_flight.hauling.get("weld_blocker","")) if free_flight.welding() else String(flying_free["dock_blocker"]))+("." if not free_flight.hauling.get("welded",false) else "")
+					free_flight.let_go()
+				elif event.keycode==KEY_G:
+					order_dock()
+				elif event.keycode==KEY_H and free_flight.docked():
+					if free_flight.hauling.get("ordered",false) and free_flight.hauling["cargo"]=="rock":
+						sim.recall_hauler()
+						last_command="The hauler comes home and stays."
+					else:
+						send_hauler(free_flight.next_cargo(),free_flight.next_cargo()=="rock")
+				elif event.keycode==KEY_T and free_flight.docked() and (free_flight.moored() or free_flight.held_still() or free_flight.works_wait()):
+					time_lapse.start()
+				elif event.keycode==KEY_Q and free_flight.moored() or event.keycode==KEY_L and free_flight.whole():
+					if free_flight.whole():
+						free_flight.next_eye()
+					else:
+						free_flight.from_stern=not free_flight.from_stern
+				elif event.keycode==KEY_X and free_flight.sharp() and free_flight.own_view():
+					free_flight.closer=not free_flight.closer
+				elif event.keycode==KEY_J:
+					where_to()
+				elif event.keycode==KEY_N and free_flight.skin!=null:
+					change_body()
+				elif event.keycode==KEY_F and free_flight.foot_view():
+					last_command=free_flight.take_digger()
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
 				else:
@@ -1242,6 +1505,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			if event.keycode == KEY_N:
 				route.cycle_local()
+				return
+			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
+				if not worker_view.next():
+					last_command=worker_view.blocker(worker_view.built()[0])+"."
+					route.survey_result=last_command
+				_refresh()
 				return
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
 				route.start_or_retry()
@@ -1388,9 +1657,10 @@ func _refresh() -> void:
 		if ground_bounce != null:
 			# From orbit the lit ground fills half the sky, and metal mirrors it.
 			var high := DepartureView.space(float(departing.get("height_m",0.0))) if departing.get("flying",false) else 0.0
-			ground_bounce.light_energy = lerpf(VisualQuality.BOUNCE_ENERGY,1.1,high)*light_fraction
+			ground_bounce.light_energy = lerpf(VisualQuality.BOUNCE_ENERGY,1.6,high)*light_fraction
 			ground_bounce.light_specular = 0.9*high
-			ground_bounce.rotation.y = world_sun.rotation.y+PI
+			# Low down it comes back off the far slopes; up here it comes from right below.
+			ground_bounce.rotation = Vector3(deg_to_rad(lerpf(35.0,72.0,high)),world_sun.rotation.y+PI,0.0)
 		if night_sky_light != null:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
 		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
@@ -1445,6 +1715,10 @@ func _refresh() -> void:
 				action_feedback="Reading %s through the filters: %.0f%% done. Hold still." % [CrashSite.rock_name(recovery.light_rock["id"]),100.0*recovery.light_progress()]
 			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
 				action_feedback=recovery.survey_result
+	var at_worker: bool=worker_view!=null and worker_view.driving()
+	if at_worker:
+		phase=worker_view.phase()
+		action_feedback=worker_view.prompt()
 	if time_lapse.active:
 		action_feedback = time_lapse.text()
 	if interface_cues!=null:
@@ -1464,6 +1738,8 @@ func _refresh() -> void:
 			free_flight.marks.visible=eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()
 	if hud!=null:
+		if not flying_free.is_empty():
+			status_panel.visible=not terminal.menu.visible and not free_flight.child_view()   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
 		var key_list: Array=[]
@@ -1474,6 +1750,8 @@ func _refresh() -> void:
 				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
+			if worker_view!=null and not worker_view.built().is_empty():
+				key_list.append(["Q","drive a worker"])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
@@ -1495,13 +1773,15 @@ func _refresh() -> void:
 		if interface_cues!=null and not basin:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
 		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"]])
+		if at_worker:
+			key_list=worker_view.key_list()
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
 			if not flying_free.is_empty():
-				key_list=[["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
-		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
+				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
+		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

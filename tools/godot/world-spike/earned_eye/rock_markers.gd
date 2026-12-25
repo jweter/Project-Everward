@@ -80,7 +80,11 @@ func place(rock: Dictionary, metres: float) -> Dictionary:
 	var local := camera.global_transform.affine_inverse()*at
 	var area := feed_rect()
 	var selected := is_selected(rock["id"])
-	var mark := {"selected":selected,"name":String(rock["id"]).right(1).to_upper(), "metres":metres, "side":0, "tag":host.terminal.recovery.light_tag(rock["id"])}
+	# At a worker's controls every distance counts from the worker.
+	if host.worker_view != null and host.worker_view.driving():
+		var from: PackedFloat64Array = host.worker_view.info["position"]
+		metres = Vector2(float(rock["native"][0]) - from[0], float(rock["native"][1]) - from[1]).length()
+	var mark := {"selected":selected,"name":String(rock["id"]).right(1).to_upper(), "native":rock["native"], "metres":metres, "side":0, "tag":host.terminal.recovery.light_tag(rock["id"])}
 	var spot := camera.unproject_position(at)/Vector2(host.feed.size) if local.z < -0.1 else Vector2(-1, -1)
 	var visible_area := Navigation.visible_feed(area,size)
 	var projected := area.position+spot*area.size

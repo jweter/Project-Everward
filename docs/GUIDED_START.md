@@ -78,6 +78,11 @@ player's and stops suggesting work.
 Everything stays a suggestion. The player can ignore the card, and choosing a
 project in Engineering still replaces it.
 
+Under the next step the card can add one line that starts with ALSO: something the
+workers could do meanwhile. In this order: a miner whose rock ran out, driving a
+worker for the first time, a team once there are two miners, and casting the
+flyer. It is never the next step, and following the card does not need it.
+
 ## Test
 
 `test_guided_start.gd` starts a new game and obeys only the card. It fails if

@@ -310,7 +310,7 @@ func mount(eye: Node) -> void:
 	melt_button.pressed.connect(work_metal.bind("metal_service"))
 	melt_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(melt_button)
-	for part in ["road-wheels","gas-bottle","fan-array","mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]:
+	for part in ["road-wheels","gas-bottle","fan-array","mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank","flyer"]:
 		var cast:=Button.new()
 		cast.pressed.connect(work_metal.bind("cast_part",part))
 		cast.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1576,6 +1576,8 @@ func seam_found() -> bool:
 
 ## The parts for the launch mean nothing before there is ice to launch on.
 func part_wanted(id: String) -> bool:
+	if id=="flyer":
+		return bool(cast_info("fan-array").get("cast",false))
 	return id in REFIT_PARTS or seam_found()
 
 ## What the launch still lacks, in one line. Empty before the ice is found.
@@ -1653,6 +1655,9 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 	var melt: Dictionary=metal.get("melt",{})
 	if melt.is_empty() or not melt["done"]:
 		for id in cast_buttons:
+			# The flyer is the player's own choice: F never spends metal on it.
+			if id=="flyer":
+				continue
 			var part:=cast_info(id)
 			if part["cast"] or not part_wanted(id) or String(part["blocker"]).begins_with("Build the furnace tender"):
 				continue
@@ -2459,14 +2464,19 @@ func toggle_bot_work() -> void:
 
 ## The next known outcrop the mining bot could work (A -> B -> C -> A),
 ## with its stop there.
-func bot_other_target() -> Array:
-	var info:=bot_info()
-	if info.is_empty():
-		return []
+## The outcrops found so far up on the ledge, each with the first bot's stop beside it.
+func miner_stops() -> Array:
 	var known: Array=[[CrashSite.OUTCROP["id"],PackedFloat64Array(CrashSite.BOT["route"].slice(6,9))]]
 	for pair in [[CrashSite.SCOUT["site"]["id"],CrashSite.BOT["b_stop"]],[CrashSite.SCOUT["next_site"]["id"],CrashSite.BOT["c_stop"]]]:
 		if not host.sim.get_outcrop(pair[0]).is_empty():
 			known.append([pair[0],PackedFloat64Array(pair[1])])
+	return known
+
+func bot_other_target() -> Array:
+	var info:=bot_info()
+	if info.is_empty():
+		return []
+	var known:=miner_stops()
 	if known.size()<2:
 		return []
 	var at:=0
@@ -2486,7 +2496,7 @@ func toggle_bot_target() -> void:
 		message="Mining bot target unchanged: "+refusal+"."
 	refresh()
 
-const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock"}
+const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock","retracing":"on its way back to its route"}
 
 func refresh_bot() -> void:
 	if bot_build_button==null:
@@ -2565,7 +2575,7 @@ func toggle_scout() -> void:
 func next_survey_site_open() -> bool:
 	return host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty()
 
-const SCOUT_STATES := {"docked":"at its dock","to_outcrop":"driving to the survey site","surveying":"surveying the site","to_cache":"driving to the cache","unloading":"unloading its core into the cache","to_dock":"driving to its dock"}
+const SCOUT_STATES := {"docked":"at its dock","to_outcrop":"driving to the survey site","surveying":"surveying the site","to_cache":"driving to the cache","unloading":"unloading its core into the cache","to_dock":"driving to its dock","retracing":"on its way back to its route"}
 
 func refresh_scout() -> void:
 	if scout_build_button==null:

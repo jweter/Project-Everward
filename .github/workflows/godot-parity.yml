@@ -14,6 +14,7 @@ on:
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
+      - ".github/actions/earned-eye/**"
   push:
     branches:
       - main
@@ -24,6 +25,7 @@ on:
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
+      - ".github/actions/earned-eye/**"
   workflow_dispatch:
 
 permissions:
@@ -46,66 +48,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install SCons
-        run: python -m pip install "scons==4.9.1"
-
-      - name: Restore godot-cpp build
-        id: godot-cpp-cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/gc
-          key: godot-cpp-${{ env.GODOT_CPP_COMMIT }}-linux-template_debug-exceptions-tmpgc
-
-      - name: Fetch godot-cpp at the pinned commit
-        if: steps.godot-cpp-cache.outputs.cache-hit != 'true'
-        run: |
-          # a short path: SCons archives godot-cpp with one sh -c command, and long absolute object paths exceed
-          # the kernel's single-argument limit ("Argument list too long", first CI run)
-          git init /tmp/gc
-          git -C /tmp/gc remote add origin https://github.com/godotengine/godot-cpp.git
-          git -C /tmp/gc fetch --depth 1 origin "$GODOT_CPP_COMMIT"
-          git -C /tmp/gc checkout --detach FETCH_HEAD
-          test "$(git -C /tmp/gc rev-parse HEAD)" = "$GODOT_CPP_COMMIT"
-
-      - name: Build the EverwardSim extension
-        working-directory: tools/godot/sim-binding
-        run: scons -j"$(nproc)" godot_cpp=/tmp/gc platform=linux target=template_debug disable_exceptions=no
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
 
       - name: Build the native parity reference
         run: g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/native_parity_main.cpp -o native_parity
-
-      - name: Fetch and verify the official Godot build
-        run: |
-          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
-          zip="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
-          # Release redirects carry expiring signatures; HTTP 618 is not
-          # covered by curl's default transient HTTP retry set. Request a
-          # fresh redirect on each bounded attempt, never reuse a partial file.
-          download_release_asset() {
-            local asset="$1" attempt
-            for attempt in 1 2 3 4; do
-              if curl -fsSL --connect-timeout 20 --max-time 180 \
-                  -H 'Cache-Control: no-cache' -o "$asset.part" \
-                  "$base/$asset?ci=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt"; then
-                mv -- "$asset.part" "$asset"
-                return 0
-              fi
-              rm -f -- "$asset.part"
-              echo "Download failed for $asset (attempt $attempt/4)" >&2
-              if [ "$attempt" -lt 4 ]; then sleep "$((attempt * 2))"; fi
-            done
-            return 1
-          }
-          download_release_asset "$zip"
-          download_release_asset SHA512-SUMS.txt
-          grep " ${zip}\$" SHA512-SUMS.txt | sha512sum -c -
-          unzip -q "$zip"
-          chmod +x "Godot_v${GODOT_VERSION}_linux.x86_64"
 
       - name: Run the parity scenario (native vs headless Godot)
         run: python tools/godot/sim-binding/check_parity.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --native ./native_parity
@@ -132,68 +79,87 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hardware-fixtures"
           ./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/experimental_cell_native_smoke.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
 
-      # The earned-eye scenes require only standard Godot; isolate them from
-      # the larger custom-voxel world-spike project on the official runner.
       - name: Verify earned component presentation and persistence
         run: |
           test_project="$RUNNER_TEMP/earned-eye"
-          mkdir -p "$test_project"/{bin,earned_eye,wreck_preview}
-          cp tools/godot/world-spike/earned_eye/*.gd tools/godot/world-spike/earned_eye/*.tscn tools/godot/world-spike/earned_eye/*.surf "$test_project/earned_eye/"
-          cp tools/godot/world-spike/evidence.gd "$test_project/"
-          cp tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb "$test_project/wreck_preview/"
-          cp tools/godot/sim-binding/project/everward_sim.gdextension "$test_project/"
-          cp tools/godot/sim-binding/project/bin/everward_sim.linux.template_debug.x86_64.so "$test_project/bin/"
-          printf 'config_version=5\n[application]\nconfig/name="Earned Eye CI"\nrun/main_scene="res://earned_eye/awakening.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$test_project/project.godot"
           godot="./Godot_v${GODOT_VERSION}_linux.x86_64"
-          # Same documented first-import shutdown crash as check_parity.py.
-          # Require the extension cache and a successful second import; never
-          # suppress a failed test or a repeated import failure.
-          if ! "$godot" --headless --path "$test_project" --import; then
-            test -s "$test_project/.godot/extension_list.cfg"
-            "$godot" --headless --path "$test_project" --import
-          fi
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_departure_view.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_free_flight.gd
-          # The two walks from a new game to orbit take the longest by far. They run
-          # beside the tests below, each with its own save folder, and are collected
-          # at the end of this step.
-          XDG_DATA_HOME="$RUNNER_TEMP/walk-plain" "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd > "$RUNNER_TEMP/walk-plain.log" 2>&1 &
-          walk_plain=$!
-          XDG_DATA_HOME="$RUNNER_TEMP/walk-resume" "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd -- --resume > "$RUNNER_TEMP/walk-resume.log" 2>&1 &
-          walk_resume=$!
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
-          "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
-          walked=0
-          wait "$walk_plain" || walked=1
-          cat "$RUNNER_TEMP/walk-plain.log"
-          wait "$walk_resume" || walked=1
-          cat "$RUNNER_TEMP/walk-resume.log"
-          test "$walked" = 0
-
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
+          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
+
+  # Everything after the launch, from saved games: too much to share a job with what comes before it.
+  orbit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Verify docking and saving in orbit natively
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
+          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
+
+      - name: Verify the flight, the dock and what it makes in the game
+        run: |
+          # A script error leaves Godot running, so each test has a limit.
+          for test in departure_view free_flight docking hauler whole_flight dock_works freight successor voyage change_of_body digger_drive; do
+            timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
+          done
+
+  # A whole game played from the blind start to orbit, by the NEXT card alone. Each walk takes
+  # about half an hour, too long to share a job with everything above.
+  walk:
+    name: walk (${{ matrix.walk }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - walk: plain
+            flags: ""
+          - walk: resume
+            flags: "-- --resume"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Play from a new game to orbit
+        run: |
+          "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_guided_start.gd ${{ matrix.flags }}

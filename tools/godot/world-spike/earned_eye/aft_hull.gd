@@ -13,6 +13,7 @@ const FAN_AT := 1.10
 var lamp: OmniLight3D
 var bulb: StandardMaterial3D
 var clock := 0.0
+var fresh := false            # never broken: nothing is missing (successor.gd)
 
 func _ready() -> void:
 	name = "AftHull"
@@ -69,7 +70,7 @@ func _collars(kit: Prime.Kit, brass: Prime.Kit) -> void:
 func _storage(plates: Prime.Kit, frame: Prime.Kit, brass: Prime.Kit, rng: RandomNumberGenerator) -> void:
 	for row in [[-3.52, -2.82], [-2.74, -2.01]]:
 		for i in range(12):
-			if row[0] < -3.0 and i in [1, 7, 8]:
+			if not fresh and row[0] < -3.0 and i in [1, 7, 8]:
 				continue
 			var a := TAU*i/12.0
 			var r := R - 0.004*(i % 2)
@@ -128,7 +129,7 @@ func _bay(tiles: Prime.Kit, plates: Prime.Kit, frame: Prime.Kit, brass: Prime.Ki
 		var tall: float = (span[1] - span[0])/span[2]
 		for row in range(span[2]):
 			for i in range(18):
-				if rng.randf() < 0.045:
+				if rng.randf() < 0.045 and not fresh:
 					continue
 				var a := TAU*(i + 0.5*(row % 2))/18.0
 				tiles.plate(DRUM, R - 0.006 + rng.randf_range(-0.004, 0.0), a + 0.006, a + TAU/18.0 - 0.006, span[0] + tall*row + 0.004, span[0] + tall*(row + 1) - 0.002, rng.randf(), 0.006)

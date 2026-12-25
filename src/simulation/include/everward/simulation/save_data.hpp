@@ -1,4 +1,6 @@
 #pragma once
+#include "everward/simulation/docking.hpp"
+#include "everward/simulation/digger_drive.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
@@ -11,6 +13,9 @@
 #include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/furnace_tender.hpp"
+#include "everward/simulation/worker_drive.hpp"
+#include "everward/simulation/worker_team.hpp"
+#include "everward/simulation/worker_orders.hpp"
 #include "everward/simulation/salvage.hpp"
 #include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/flight_core.hpp"
@@ -61,6 +66,7 @@
 #include "everward/simulation/generated_region.hpp"
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/json_value.hpp"
+#include "everward/simulation/change_of_body.hpp"
 #include "everward/simulation/manipulator.hpp"
 #include "everward/simulation/material_intake_layout.hpp"
 #include "everward/simulation/material_processing.hpp"
@@ -147,6 +153,13 @@ struct WorkerBotSaveData {
     // surveyor has found it. Written only for surveyors.
     Vector3d site_m{};
     double site_radius_m{0.0};
+    WorkerOrders orders{};         // Worker Orders Mk I: written only when the player has given some
+    // Worker Drive Mk I: crumbs back to where the player took over, the corners of
+    // a route the player showed it, and how far along that route it stands.
+    WorkerTrail trail{};
+    std::vector<Vector3d> via_m{};
+    double route_s_m{0.0};
+    std::string giving_way_to{};   // the worker it backs up for, until that one is past
 };
 inline constexpr double kWorkerBotBatteryJ = 12000.0;
 inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found outcrop
@@ -157,7 +170,7 @@ inline constexpr double kWorkerBotRadiusM = 0.12;
 inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
     return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock" ||
-           s == "surveying";
+           s == "surveying" || s == "retracing";
 }
 
 // An intake receipt, earned by physical transport. Coordinates are native
@@ -412,6 +425,8 @@ struct ProbeSaveData {
     std::vector<WorldDepositSaveData> world_deposits{};
     std::vector<OpeningStructureSaveData> opening_structures{};
     std::vector<WorkerBotSaveData> worker_bots{};
+    // Worker Teams Mk I. Additive, written only once there is something to keep.
+    WorkerTeam mining_team{};
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
@@ -423,6 +438,8 @@ struct ProbeSaveData {
     // Loads baked in the sun furnace, in order. Additive, written only when non-empty.
     std::vector<SunFurnaceLoad> furnace_loads{};
     std::optional<FurnaceTender> furnace_tender{};
+    std::optional<Flyer> flyer{};
+    std::optional<OrbitStay> orbit{};   // Docking Mk I: the probe is up there, not on the ground
     // Scrap cut from the wreck's fallen sections, and what became of it. Additive, written only when used.
     Salvage salvage{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
@@ -531,6 +548,35 @@ namespace detail {
     out.y = value.require("y").as_double();
     out.z = value.require("z").as_double();
     return out;
+}
+
+inline JsonValue worker_orders_to_json(const WorkerOrders& o) {
+    JsonValue e = JsonValue::make_object();
+    e.set("keep_kg", JsonValue(o.keep_kg));
+    e.set("stop_when_met", JsonValue(o.stop_when_met));
+    e.set("probe_reserve_j", JsonValue(o.probe_reserve_j));
+    if (o.resting) e.set("resting", JsonValue(true));
+    return e;
+}
+inline JsonValue worker_way_to_json(const std::vector<Vector3d>& way) {
+    JsonValue out = JsonValue::make_array();
+    for (const auto& p : way) out.push_back(vector3d_to_json(p));
+    return out;
+}
+inline std::vector<Vector3d> worker_way_from_json(const JsonValue& e) {
+    std::vector<Vector3d> way;
+    for (const auto& p : e.as_array()) {
+        way.push_back(vector3d_from_json(p));
+        if (!std::isfinite(way.back().x) || !std::isfinite(way.back().y) || !std::isfinite(way.back().z)) throw std::runtime_error("invalid worker way");
+    }
+    if (way.empty() || way.size() > worker_trail_max) throw std::runtime_error("invalid worker way");
+    return way;
+}
+inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
+    WorkerOrders o{e.require("keep_kg").as_double(), e.require("stop_when_met").as_bool(), e.require("probe_reserve_j").as_double()};
+    if (const JsonValue* r = e.find("resting")) o.resting = r->as_bool();
+    if (!worker_orders_valid(o)) throw std::runtime_error("invalid worker orders");
+    return o;
 }
 
 // JsonValue numbers are doubles, which cannot represent every std::int64_t
@@ -1311,7 +1357,126 @@ namespace detail {
         e.set("cargo_kg", JsonValue(t.cargo_kg));
         e.set("job_ticks_left", detail::int64_to_json(t.job_ticks_left));
         e.set("status", JsonValue(t.status));
+        if (!worker_orders_default(t.orders)) e.set("orders", detail::worker_orders_to_json(t.orders));
+        if (!t.trail.empty()) e.set("trail_m", detail::worker_way_to_json(t.trail));
         object.set("furnace_tender_v1", std::move(e));
+    }
+    if (data.orbit) {
+        const auto& o = *data.orbit;
+        JsonValue e = JsonValue::make_object();
+        const auto list = [](const auto& v) {JsonValue a = JsonValue::make_array(); for (const double x : v) a.push_back(JsonValue(x)); return a;};
+        e.set("launch_tick", detail::int64_to_json(o.launch_tick));
+        e.set("burn_gas_kg", JsonValue(o.burn_gas_kg)); e.set("burn_s", JsonValue(o.burn_s)); e.set("orbit_mps", JsonValue(o.orbit_mps));
+        e.set("position_m", list(o.flight.position_m)); e.set("velocity_mps", list(o.flight.velocity_mps));
+        e.set("attitude", list(o.flight.attitude)); e.set("rate_rps", list(o.flight.rate_rps));
+        e.set("gas_kg", JsonValue(o.flight.gas_kg));
+        e.set("scheme", JsonValue(std::string(flight_schemes[o.scheme].id)));
+        e.set("stern_found", JsonValue(o.stern_found)); e.set("latched", JsonValue(o.latched));
+        e.set("stern_gas_kg", JsonValue(o.stern_gas_kg));
+        const auto& h = o.hauler;
+        if (h.ordered || h.trips > 0 || h.state != "docked" || h.gas_kg > 0.0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("state", JsonValue(h.state)); c.set("cargo", JsonValue(h.cargo));
+            c.set("ordered", JsonValue(h.ordered)); c.set("keep_going", JsonValue(h.keep_going));
+            c.set("gas_kg", JsonValue(h.gas_kg)); c.set("hold_kg", JsonValue(h.hold_kg)); c.set("bay_plate_kg", JsonValue(h.bay_plate_kg));
+            c.set("jar_drawn_kg", JsonValue(h.jar_drawn_kg)); c.set("burned_kg", JsonValue(h.burned_kg));
+            c.set("arrive_s", JsonValue(h.arrive_s)); c.set("trips", detail::int64_to_json(h.trips));
+            if (h.rock_kg > 0.0) c.set("rock_kg", JsonValue(h.rock_kg));
+            if (h.vented_kg > 0.0) c.set("vented_kg", JsonValue(h.vented_kg));
+            e.set("hauler", std::move(c));
+        }
+        if (o.weld_s > 0.0) e.set("weld_s", JsonValue(o.weld_s));
+        if (o.ship) {   // its gas is the probe's own
+            JsonValue c = JsonValue::make_object();
+            c.set("position_m", list(o.ship->position_m)); c.set("velocity_mps", list(o.ship->velocity_mps));
+            c.set("attitude", list(o.ship->attitude)); c.set("rate_rps", list(o.ship->rate_rps));
+            c.set("rock_found", JsonValue(o.rock_found));
+            e.set("ship", std::move(c));
+        }
+        if (const auto& k = o.dock; k.working || k.print_s > 0.0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("working", JsonValue(k.working)); c.set("print_s", JsonValue(k.print_s));
+            c.set("pieces", detail::int64_to_json(k.pieces)); c.set("piece_s", JsonValue(k.piece_s));
+            c.set("gas_kg", JsonValue(k.gas_kg)); c.set("iron_kg", JsonValue(k.iron_kg));
+            c.set("given_gas_kg", JsonValue(k.given_gas_kg)); c.set("given_iron_kg", JsonValue(k.given_iron_kg));
+            e.set("dock", std::move(c));
+        }
+        if (const auto& w = o.works; w.cost_iron_kg() > 0.0 || w.order > 0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("making", JsonValue(w.making)); c.set("make_s", JsonValue(w.make_s));
+            c.set("diggers", detail::int64_to_json(w.diggers)); c.set("order", detail::int64_to_json(static_cast<std::int64_t>(w.order)));
+            c.set("surveying", JsonValue(w.surveying));
+            c.set("paid_iron_kg", JsonValue(w.paid_iron_kg)); c.set("paid_gas_kg", JsonValue(w.paid_gas_kg));
+            JsonValue seen = JsonValue::make_array(), probes = JsonValue::make_array();
+            for (const bool s : w.seen) seen.push_back(JsonValue(s));
+            for (const auto& p : w.probes) {
+                JsonValue q = JsonValue::make_object();
+                q.set("at", detail::int64_to_json(p.at)); q.set("to", detail::int64_to_json(p.to)); q.set("left_s", JsonValue(p.left_s));
+                probes.push_back(std::move(q));
+            }
+            c.set("seen", std::move(seen)); c.set("probes", std::move(probes));
+            if (!w.freighters.empty()) {
+                JsonValue ships = JsonValue::make_array(), trips = JsonValue::make_array();
+                for (const auto& f : w.freighters) {
+                    JsonValue q = JsonValue::make_object();
+                    q.set("bound", detail::int64_to_json(f.bound)); q.set("leg", detail::int64_to_json(static_cast<std::int64_t>(f.leg)));
+                    q.set("body", detail::int64_to_json(f.body)); q.set("left_s", JsonValue(f.left_s));
+                    ships.push_back(std::move(q));
+                }
+                for (const auto n : w.trips) trips.push_back(detail::int64_to_json(n));
+                c.set("freighters", std::move(ships)); c.set("trips", std::move(trips)); c.set("engine", JsonValue(w.engine));
+            }
+            if (const auto& n = w.child; n.begun()) {
+                JsonValue q = JsonValue::make_object();
+                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
+                q.set("pieces", detail::int64_to_json(n.pieces)); q.set("piece_s", JsonValue(n.piece_s));
+                q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s));
+                c.set("successor", std::move(q));
+            }
+            if (const auto& n = w.body; n.begun()) {
+                JsonValue q = JsonValue::make_object();
+                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
+                c.set("body", std::move(q));
+            }
+            if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
+            if (std::any_of(w.spots.begin(), w.spots.end(), [](const auto& s) { return way_set(s.at) || way_set(s.spot); })) {
+                JsonValue spots = JsonValue::make_array();
+                for (const auto& s : w.spots) for (const auto& way : {s.at, s.spot}) for (const double x : way) spots.push_back(JsonValue(x));
+                c.set("spots", std::move(spots));
+            }
+            e.set("works", std::move(c));
+        }
+        if (o.legacy) {
+            JsonValue c = JsonValue::make_object();
+            c.set("position_m", list(o.legacy->at.position_m)); c.set("attitude", list(o.legacy->at.attitude));
+            c.set("gas_kg", JsonValue(o.legacy->gas_kg)); c.set("digs", JsonValue(o.legacy->digs));
+            if (o.legacy->first) c.set("first", JsonValue(true));
+            e.set("legacy", std::move(c));
+        }
+        if (const auto& v = o.voyage; v.any()) {
+            JsonValue c = JsonValue::make_object(), been = JsonValue::make_array(), dug = JsonValue::make_array();
+            c.set("at", detail::int64_to_json(v.at)); c.set("to", detail::int64_to_json(v.to)); c.set("left_s", JsonValue(v.left_s));
+            c.set("road", list(v.road)); c.set("side", list(v.side)); c.set("reached", JsonValue(v.reached)); c.set("relief_s", JsonValue(v.relief_s));
+            for (const bool b : v.been) been.push_back(JsonValue(b));
+            for (const double kg : v.dug_kg) dug.push_back(JsonValue(kg));
+            c.set("been", std::move(been)); c.set("dug_kg", std::move(dug));
+            e.set("voyage", std::move(c));
+        }
+        object.set("orbit_v1", std::move(e));
+    }
+    if (data.flyer) {
+        const auto& f = *data.flyer;
+        JsonValue e = JsonValue::make_object();
+        e.set("built_tick", detail::int64_to_json(f.built_tick));
+        e.set("pad_m", detail::vector3d_to_json(f.pad_m));
+        e.set("velocity_mps", detail::vector3d_to_json(f.velocity_mps));
+        e.set("gas_kg", JsonValue(f.gas_kg));
+        e.set("jar_drawn_kg", JsonValue(f.jar_drawn_kg));
+        e.set("state", JsonValue(f.state));
+        e.set("row", detail::int64_to_json(static_cast<std::int64_t>(f.row)));
+        e.set("ordered", JsonValue(f.ordered));
+        e.set("status", JsonValue(f.status));
+        object.set("flyer_v1", std::move(e));
     }
     if (!data.salvage.empty()) {
         JsonValue e = JsonValue::make_object(), taken = JsonValue::make_object(), melts = JsonValue::make_array(), parts = JsonValue::make_object();
@@ -1404,9 +1569,35 @@ namespace detail {
                 entry.set("site_m", detail::vector3d_to_json(b.site_m));
                 entry.set("site_radius_m", JsonValue(b.site_radius_m));
             }
+            if (!worker_orders_default(b.orders)) entry.set("orders", detail::worker_orders_to_json(b.orders));
+            if (!b.trail.empty()) entry.set("trail_m", detail::worker_way_to_json(b.trail));
+            if (!b.via_m.empty()) {
+                entry.set("via_m", detail::worker_way_to_json(b.via_m));
+                entry.set("route_s_m", JsonValue(b.route_s_m));
+            }
+            if (!b.giving_way_to.empty()) entry.set("giving_way_to", JsonValue(b.giving_way_to));
             bots.push_back(std::move(entry));
         }
         object.set("worker_bots", std::move(bots));
+    }
+    if (!worker_team_empty(data.mining_team)) {
+        const auto& t = data.mining_team;
+        JsonValue e = JsonValue::make_object(), members = JsonValue::make_array(), want = JsonValue::make_object(), routes = JsonValue::make_object();
+        for (const auto& id : t.members) members.push_back(JsonValue(id));
+        for (const auto& [id, kg] : t.want) want.set(id, JsonValue(kg));
+        for (const auto& [id, ways] : t.routes) {
+            JsonValue list = JsonValue::make_array();
+            for (const auto& r : ways) list.push_back(detail::worker_way_to_json(r.way));
+            routes.set(id, std::move(list));
+        }
+        e.set("working", JsonValue(t.working)); e.set("members", std::move(members));
+        if (!t.full.empty()) {
+            JsonValue full = JsonValue::make_array();
+            for (const auto& id : t.full) full.push_back(JsonValue(id));
+            e.set("full", std::move(full));
+        }
+        e.set("want", std::move(want)); e.set("routes", std::move(routes));
+        object.set("mining_team_v1", std::move(e));
     }
     if (!data.specimen_provenance.empty()) {
         JsonValue receipts = JsonValue::make_array();
@@ -1785,8 +1976,136 @@ namespace detail {
         t.cargo_kg = e->require("cargo_kg").as_double();
         t.job_ticks_left = detail::int64_from_json(e->require("job_ticks_left"));
         t.status = e->require("status").as_string();
+        if (const JsonValue* o = e->find("orders")) t.orders = detail::worker_orders_from_json(*o);
+        if (const JsonValue* w = e->find("trail_m")) t.trail = detail::worker_way_from_json(*w);
         if (!furnace_tender_valid(t, tender_sled_cargo_kg)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
+    }
+    if (const JsonValue* e = value.find("orbit_v1")) {
+        OrbitStay o;
+        const auto from = [](const JsonValue& where, const char* key, auto& v) {
+            const auto& a = where.require(key).as_array();
+            if (a.size() != v.size()) throw std::runtime_error("invalid orbit");
+            for (std::size_t i = 0; i < v.size(); ++i) v[i] = a[i].as_double();
+        };
+        const auto list = [&](const char* key, auto& v) {from(*e, key, v);};
+        o.launch_tick = detail::int64_from_json(e->require("launch_tick"));
+        o.burn_gas_kg = e->require("burn_gas_kg").as_double(); o.burn_s = e->require("burn_s").as_double(); o.orbit_mps = e->require("orbit_mps").as_double();
+        list("position_m", o.flight.position_m); list("velocity_mps", o.flight.velocity_mps);
+        list("attitude", o.flight.attitude); list("rate_rps", o.flight.rate_rps);
+        o.flight.gas_kg = e->require("gas_kg").as_double();
+        const auto scheme = e->require("scheme").as_string();
+        o.scheme = flight_schemes.size();
+        for (std::size_t i = 0; i < flight_schemes.size(); ++i) if (flight_schemes[i].id == scheme) o.scheme = i;
+        o.stern_found = e->require("stern_found").as_bool(); o.latched = e->require("latched").as_bool();
+        o.stern_gas_kg = e->require("stern_gas_kg").as_double();
+        if (const JsonValue* c = e->find("hauler")) {
+            auto& h = o.hauler;
+            h.state = c->require("state").as_string(); h.cargo = c->require("cargo").as_string();
+            h.ordered = c->require("ordered").as_bool(); h.keep_going = c->require("keep_going").as_bool();
+            h.gas_kg = c->require("gas_kg").as_double(); h.hold_kg = c->require("hold_kg").as_double(); h.bay_plate_kg = c->require("bay_plate_kg").as_double();
+            h.jar_drawn_kg = c->require("jar_drawn_kg").as_double(); h.burned_kg = c->require("burned_kg").as_double();
+            h.arrive_s = c->require("arrive_s").as_double(); h.trips = detail::int64_from_json(c->require("trips"));
+            if (const JsonValue* w = c->find("rock_kg")) h.rock_kg = w->as_double();
+            if (const JsonValue* w = c->find("vented_kg")) h.vented_kg = w->as_double();
+        }
+        if (const JsonValue* w = e->find("weld_s")) o.weld_s = w->as_double();
+        if (const JsonValue* c = e->find("ship")) {
+            auto& s = o.ship.emplace();
+            from(*c, "position_m", s.position_m); from(*c, "velocity_mps", s.velocity_mps);
+            from(*c, "attitude", s.attitude); from(*c, "rate_rps", s.rate_rps);
+            s.gas_kg = o.flight.gas_kg;
+            o.rock_found = c->require("rock_found").as_bool();
+        }
+        if (const JsonValue* c = e->find("dock")) {
+            auto& k = o.dock;
+            k.working = c->require("working").as_bool(); k.print_s = c->require("print_s").as_double();
+            const auto pieces = detail::int64_from_json(c->require("pieces"));
+            if (pieces < 0 || pieces > dock_pieces) throw std::runtime_error("invalid dock");
+            k.pieces = static_cast<int>(pieces); k.piece_s = c->require("piece_s").as_double();
+            k.gas_kg = c->require("gas_kg").as_double(); k.iron_kg = c->require("iron_kg").as_double();
+            k.given_gas_kg = c->require("given_gas_kg").as_double(); k.given_iron_kg = c->require("given_iron_kg").as_double();
+        }
+        if (const JsonValue* c = e->find("works")) {
+            auto& w = o.works;
+            const auto small = [](const JsonValue& v) {
+                const auto n = detail::int64_from_json(v);
+                if (n < -1 || n > 100) throw std::runtime_error("invalid dock works");
+                return static_cast<int>(n);
+            };
+            w.making = c->require("making").as_string(); w.make_s = c->require("make_s").as_double();
+            w.diggers = small(c->require("diggers"));
+            const int order = small(c->require("order"));
+            if (order < 0 || c->require("seen").as_array().size() != w.seen.size()) throw std::runtime_error("invalid dock works");
+            w.order = static_cast<std::size_t>(order); w.surveying = c->require("surveying").as_bool();
+            w.paid_iron_kg = c->require("paid_iron_kg").as_double(); w.paid_gas_kg = c->require("paid_gas_kg").as_double();
+            for (std::size_t i = 0; i < w.seen.size(); ++i) w.seen[i] = c->require("seen").as_array()[i].as_bool();
+            for (const auto& q : c->require("probes").as_array())
+                w.probes.push_back({small(q.require("at")), small(q.require("to")), q.require("left_s").as_double()});
+            if (const JsonValue* ships = c->find("freighters")) {
+                for (const auto& q : ships->as_array())
+                    w.freighters.push_back({small(q.require("bound")), static_cast<FreightLeg>(small(q.require("leg"))), small(q.require("body")), q.require("left_s").as_double()});
+                const auto& trips = c->require("trips").as_array();
+                if (trips.size() != w.trips.size()) throw std::runtime_error("invalid dock works");
+                for (std::size_t i = 0; i < trips.size(); ++i) w.trips[i] = detail::int64_from_json(trips[i]);
+                w.engine = c->require("engine").as_bool();
+            }
+            if (const JsonValue* q = c->find("successor")) {
+                w.child = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), small(q->require("pieces")),
+                    q->require("piece_s").as_double(), q->require("awake").as_bool(), q->require("gone_s").as_double()};
+                if (!w.child.begun()) throw std::runtime_error("invalid successor");
+            }
+            if (const JsonValue* q = c->find("body")) {
+                w.body = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), successor_pieces, 0.0, true, -1.0};
+                if (!w.body.begun()) throw std::runtime_error("invalid new body");
+            }
+            if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
+            if (const JsonValue* q = c->find("spots")) {
+                const auto& x = q->as_array();
+                if (x.size() != w.spots.size() * 6) throw std::runtime_error("invalid digger");
+                for (std::size_t i = 0; i < x.size(); ++i) (i % 6 < 3 ? w.spots[i / 6].at : w.spots[i / 6].spot)[i % 3] = x[i].as_double();
+                if (!digger_spots_valid(w)) throw std::runtime_error("a digger is where it cannot be");
+            }
+        }
+        if (const JsonValue* c = e->find("legacy")) {
+            auto& l = o.legacy.emplace();
+            from(*c, "position_m", l.at.position_m); from(*c, "attitude", l.at.attitude);
+            l.gas_kg = c->require("gas_kg").as_double(); l.digs = c->require("digs").as_bool();
+            if (const JsonValue* f = c->find("first")) l.first = f->as_bool();
+        }
+        if (const JsonValue* c = e->find("voyage")) {
+            auto& v = o.voyage;
+            const auto place = [&](const char* key) {
+                const auto n = detail::int64_from_json(c->require(key));
+                if (n < voyage_nowhere || n >= static_cast<std::int64_t>(orbit_bodies.size())) throw std::runtime_error("invalid voyage");
+                return static_cast<int>(n);
+            };
+            v.at = place("at"); v.to = place("to"); v.left_s = c->require("left_s").as_double();
+            from(*c, "road", v.road); from(*c, "side", v.side); v.reached = c->require("reached").as_bool(); v.relief_s = c->require("relief_s").as_double();
+            const auto& been = c->require("been").as_array();
+            if (been.size() != v.been.size()) throw std::runtime_error("invalid voyage");
+            for (std::size_t i = 0; i < been.size(); ++i) v.been[i] = been[i].as_bool();
+            from(*c, "dug_kg", v.dug_kg);
+        }
+        if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
+        if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
+        data.orbit = std::move(o);
+    }
+    if (const JsonValue* e = value.find("flyer_v1")) {
+        Flyer f;
+        f.built_tick = detail::int64_from_json(e->require("built_tick"));
+        f.pad_m = detail::vector3d_from_json(e->require("pad_m"));
+        f.velocity_mps = detail::vector3d_from_json(e->require("velocity_mps"));
+        f.gas_kg = e->require("gas_kg").as_double();
+        f.jar_drawn_kg = e->require("jar_drawn_kg").as_double();
+        f.state = e->require("state").as_string();
+        const auto row = detail::int64_from_json(e->require("row"));
+        if (row < 0) throw std::runtime_error("invalid flyer");
+        f.row = static_cast<std::size_t>(row);
+        f.ordered = e->require("ordered").as_bool();
+        f.status = e->require("status").as_string();
+        if (!flyer_valid(f)) throw std::runtime_error("invalid flyer");
+        data.flyer = std::move(f);
     }
     if (const JsonValue* e = value.find("salvage_v1")) {
         for (const auto& [id, kg] : e->require("taken_kg").as_object()) {
@@ -1945,6 +2264,19 @@ namespace detail {
                 b.site_m = detail::vector3d_from_json(entry.require("site_m"));
                 b.site_radius_m = entry.require("site_radius_m").as_double();
             }
+            if (const JsonValue* o = entry.find("orders")) b.orders = detail::worker_orders_from_json(*o);
+            if (surveyor && (b.orders.keep_kg != 0.0 || b.orders.stop_when_met)) throw std::runtime_error("invalid worker orders");
+            if (const JsonValue* w = entry.find("trail_m")) b.trail = detail::worker_way_from_json(*w);
+            if (const JsonValue* w = entry.find("giving_way_to")) b.giving_way_to = w->as_string();
+            if (const JsonValue* w = entry.find("via_m")) {
+                b.via_m = detail::worker_way_from_json(*w);
+                b.route_s_m = entry.require("route_s_m").as_double();
+                double length = worker_leg_m(b.dock_m, b.cache_point_m) + worker_leg_m(b.via_m.back(), b.outcrop_point_m) + worker_leg_m(b.cache_point_m, b.via_m.front());
+                for (std::size_t i = 1; i < b.via_m.size(); ++i) length += worker_leg_m(b.via_m[i - 1], b.via_m[i]);
+                if (surveyor || !std::isfinite(b.route_s_m) || b.route_s_m < 0.0 || b.route_s_m > length + 1e-6) throw std::runtime_error("invalid worker route");
+                for (const auto& p : b.via_m) if (p.z != b.dock_m.z) throw std::runtime_error("invalid worker route");
+            }
+            if (!worker_trail_valid(b.trail, b.dock_m.z) || (b.state == "retracing") != !b.trail.empty()) throw std::runtime_error("invalid worker trail");
             const auto finite = [](const Vector3d& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
             const auto dist = [](const Vector3d& p, const Vector3d& q) {
                 return std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
@@ -2001,6 +2333,19 @@ namespace detail {
                 throw std::runtime_error("worker bot " + b.body_id + " has no saved body, cache, station or outcrop");
             data.worker_bots.push_back(std::move(b));
         }
+    }
+    if (const JsonValue* e = value.find("mining_team_v1")) {
+        auto& t = data.mining_team;
+        t.working = e->require("working").as_bool();
+        for (const auto& id : e->require("members").as_array()) t.members.insert(id.as_string());
+        for (const auto& [id, kg] : e->require("want").as_object()) t.want[id] = kg.as_double();
+        if (const JsonValue* full = e->find("full")) for (const auto& id : full->as_array()) t.full.insert(id.as_string());
+        for (const auto& [id, list] : e->require("routes").as_object())
+            for (const auto& way : list.as_array()) t.routes[id].push_back({detail::worker_way_from_json(way)});
+        if (!worker_team_valid(t)) throw std::runtime_error("invalid mining team");
+        for (const auto& id : t.members)
+            if (std::none_of(data.worker_bots.begin(), data.worker_bots.end(), [&](const auto& b) { return b.body_id == id && b.kind == "miner"; }))
+                throw std::runtime_error("mining team member is no mining bot");
     }
     if (const auto* receipts = value.find("specimen_provenance")) {
         std::unordered_set<std::string> lots, bodies;
@@ -2892,6 +3237,14 @@ namespace detail {
         for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
         for (const auto& l : data.furnace_loads) if (sun_furnace_gas_on_board(l)) captured+=sun_furnace_gas_kg(l);
         for (const auto& h : data.hop_flights) captured-=h.gas_kg;
+        if (data.orbit) captured+=stern_gas_full_kg-data.orbit->stern_gas_kg-data.orbit->burn_gas_kg;
+        // The hauler took gas from the jar and the probe; what it has not burned or brought is its own.
+        if (data.orbit) {
+            const auto& h=data.orbit->hauler;
+            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg+voyage_got(data.orbit->voyage).ice-h.vented_kg;
+            captured+=data.orbit->dock.given_gas_kg-data.orbit->works.paid_gas_kg;
+            if (data.orbit->legacy) captured+=successor_gas_kg-data.orbit->legacy->gas_kg;   // one tank for another
+        }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
@@ -2925,14 +3278,16 @@ namespace detail {
             const auto& t=*data.furnace_tender;
             const auto hearth=body(kSunFurnaceId),dish=body(kSunFurnaceDishId),self=body(kFurnaceTenderId);
             const auto built=std::find_if(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="furnace";});
+            // Driven away by hand, it is its first crumb that lies on the route, and it stands near the last one.
             const auto off_leg=[&](const Vector3d& a,const Vector3d& b){
+                const auto at=t.trail.empty() ? self->center_m : t.trail.front();
                 const double dx=b.x-a.x,dy=b.y-a.y,ll=dx*dx+dy*dy;
-                const double u=ll<=0.0?0.0:std::clamp(((self->center_m.x-a.x)*dx+(self->center_m.y-a.y)*dy)/ll,0.0,1.0);
-                return std::hypot(self->center_m.x-a.x-u*dx,self->center_m.y-a.y-u*dy);
+                const double u=ll<=0.0?0.0:std::clamp(((at.x-a.x)*dx+(at.y-a.y)*dy)/ll,0.0,1.0);
+                return std::hypot(at.x-a.x-u*dx,at.y-a.y-u*dy);
             };
             bool ok=hearth!=end && dish!=end && built!=data.opening_structures.end() && built->built_tick<=t.built_tick &&
                 self->material_id==std::string("bot:")+kFurnaceTenderId && self->radius_m==furnace_tender_radius_m && self->sample_mass_kg==0.0 &&
-                self->center_m.z==furnace_tender_z_m;
+                self->center_m.z==furnace_tender_z_m && (t.trail.empty() || worker_leg_m(self->center_m,t.trail.back())<=3.0*worker_crumb_m);
             if (ok) {
                 const auto dock=furnace_tender_dock(hearth->center_m,dish->center_m);
                 ok=furnace_tender_leg_m(dock,t.dock_m)<=1e-9 && std::min(off_leg(t.dock_m,t.via_m),off_leg(t.via_m,t.stop_m))<=1e-6;
@@ -2950,7 +3305,29 @@ namespace detail {
             throw std::runtime_error("gas taken by a tender that was not built");
         if (data.furnace_tender && !data.salvage.parts.contains("tender-sled") && data.furnace_tender->cargo_kg>furnace_tender_cargo_kg+1e-9)
             throw std::runtime_error("furnace tender over its load");
-        if (furnace_jar_kg(data.furnace_loads)>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
+        // Nobody is in orbit without a launch: its two parts, its gas, and the time it takes.
+        if (data.orbit) {
+            const auto& o=*data.orbit;
+            const auto tank=data.probe.material_inventory_kg.find(propellant_lot);
+            if (!data.salvage.parts.contains("launch-tank") || !data.salvage.parts.contains("launch-nozzle")) throw std::runtime_error("in orbit without a launch");
+            if (o.launch_tick<std::max(data.salvage.parts.at("launch-tank"),data.salvage.parts.at("launch-nozzle"))) throw std::runtime_error("launched before its parts were cast");
+            if (std::abs((tank==data.probe.material_inventory_kg.end()?0.0:tank->second)-o.flight.gas_kg)>1e-6) throw std::runtime_error("the tank and the flight disagree");
+        }
+        // The flyer is cast from metal, and burns only gas the jar really held.
+        const auto craft=body(kFlyerId);
+        if ((craft!=end)!=data.flyer.has_value() || data.flyer.has_value()!=data.salvage.parts.contains("flyer")) throw std::runtime_error("flyer without its body or its casting");
+        const double drawn=(data.flyer ? data.flyer->jar_drawn_kg : 0.0)+(data.orbit ? data.orbit->hauler.jar_drawn_kg : 0.0);
+        if (data.flyer) {
+            const auto hearth=body(kSunFurnaceId);
+            const auto& f=*data.flyer;
+            if (hearth==end || craft->material_id!=std::string("bot:")+kFlyerId || craft->radius_m!=flyer_radius_m || craft->sample_mass_kg!=0.0 ||
+                f.built_tick!=data.salvage.parts.at("flyer") || worker_leg_m(f.pad_m,hearth->center_m)>8.0 ||
+                (f.state=="parked" && (worker_leg_m(craft->center_m,f.pad_m)>0.36 || craft->center_m.z!=f.pad_m.z)) ||
+                craft->center_m.z<f.pad_m.z-1e-9 || craft->center_m.z>flyer_ceiling_z_m+2.0) throw std::runtime_error("flyer out of place");
+            if (drawn>furnace_jar_kg(data.furnace_loads)+1e-9) throw std::runtime_error("flyer burned gas that was never made");
+        }
+        if (drawn>furnace_jar_kg(data.furnace_loads)+1e-9) throw std::runtime_error("the hauler took gas that was never made");
+        if (furnace_jar_kg(data.furnace_loads)-drawn>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
     }
     // Furnace loads need a furnace built first and rock its outcrop really gave
     // up; after a measurement only rock worth baking goes in.
@@ -2996,10 +3373,11 @@ namespace detail {
             if (tick<built->built_tick || poured < -1e-9) throw std::runtime_error("cast part without its metal");
         }
         if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
-        if (sv.scrap_kg() < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
+        const double plates=data.orbit ? orbit_plate_kg(*data.orbit) : 0.0;
+        if (sv.scrap_kg()-plates < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;
-            const double most=lot==salvage_scrap_lot ? sv.scrap_kg() : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
+            const double most=lot==salvage_scrap_lot ? sv.scrap_kg()-plates : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
             if (!std::isfinite(mass) || mass<0.0 || mass>most+1e-9) throw std::runtime_error("scrap or metal nobody cut");
         }
     }
@@ -3210,6 +3588,19 @@ namespace detail {
             if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
         for (const auto& l : probe.furnace_loads)
             if (l.load_tick > save.simulation_tick || l.taken_tick > save.simulation_tick || l.collected_tick > save.simulation_tick) throw std::runtime_error("future furnace load");
+        if (probe.orbit && probe.orbit->launch_tick+static_cast<std::int64_t>(probe.orbit->burn_s*SimulationClock::TicksPerSecond) > save.simulation_tick) throw std::runtime_error("in orbit before the launch was over");
+        if (probe.orbit) {   // a finished dock digs no faster than it can
+            const auto& k=probe.orbit->dock;
+            const auto& w=probe.orbit->works;
+            const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
+            const double most=dig_most_kgps(w,dock_dig_kgps+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
+            if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
+            if ((w.child.pieces+w.body.pieces)*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
+            const auto fetched=freight_got(w);
+            // What it made was partly paid from its own stores.
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;
+            if (gas>dig_ice_most*most+fetched.ice+1e-6 || iron>dig_iron_most*most+fetched.iron+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+        }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)
             if (m.load_tick > save.simulation_tick || m.taken_tick > save.simulation_tick) throw std::runtime_error("future metal");

@@ -9,8 +9,10 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 namespace godot {
@@ -73,6 +75,43 @@ public:
     Dictionary get_flight() const;
     bool fly(const Vector3& push,const Vector3& turn,bool brake);
     bool set_flight_scheme(const String& id);
+    bool start_docking();
+    bool undock();
+    Dictionary get_hauler() const;
+    bool send_hauler(const String& cargo, bool keep_going);
+    void recall_hauler();
+    Dictionary get_dock() const;
+    bool order_dock(bool on);
+    Dictionary get_works() const;
+    bool make_at_dock(const String& what);
+    bool order_digging(const String& what);
+    // Digger Drive Mk I (docs/DIGGER_DRIVE_MK1.md).
+    bool drive_digger(int which);
+    bool steer_digger(int forward, int turn);
+    bool digger_dig_here();
+    bool let_go_digger();
+    Dictionary get_digger_drive() const;
+    Dictionary get_dock_field() const;
+    bool order_freight(int which, int body);
+    godot::Dictionary get_successor() const;
+    godot::Dictionary get_successor_form(const godot::String& better) const;
+    bool design_successor(const godot::String& better, const godot::String& task, const godot::String& name);
+    bool wake_successor();
+    bool release_successor();
+    bool move_in();
+    bool order_legacy(bool digs);
+    bool switch_body();
+    Dictionary get_legacy() const;
+    bool order_survey(bool on);
+    void keep_station(bool on);
+    bool start_weld();
+    PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
+    PackedFloat32Array get_place_surface(int64_t place, PackedVector3Array ways) const;
+    Array get_place_lobes(int64_t place) const;
+    Dictionary get_voyage() const;
+    bool plot_voyage(int64_t to, Vector3 side);
+    bool forget_voyage();
+    bool call_relief();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;
@@ -159,6 +198,24 @@ public:
     bool start_tender_build(int arm);
     bool send_tender(const String& outcrop);
     bool recall_tender();
+    // Worker Orders and Worker Drive Mk I (docs/WORKER_ORDERS_MK1.md).
+    Dictionary get_worker_orders(const String& id) const;
+    bool set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j);
+    Dictionary get_team() const;
+    bool set_team_member(const String& id, bool on);
+    bool set_team_want(const String& rock, double kg);
+    bool set_team_working(bool on);
+    bool teach_team(const String& rock, const PackedFloat64Array& stop);
+    String get_take_wheel_blocker(const String& id) const;
+    bool take_wheel(const String& id, double heading_deg);
+    bool steer_worker(int forward, int turn);
+    bool steer_flyer(int forward, int turn, int climb);
+    Dictionary get_flyer() const;
+    bool send_flyer();
+    bool recall_flyer();
+    bool let_go_wheel();
+    Dictionary get_driven_worker() const;
+    bool work_here();
     Dictionary get_tool_work_pose(int arm, const String& body_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);

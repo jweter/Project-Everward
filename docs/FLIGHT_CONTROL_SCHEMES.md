@@ -1,7 +1,7 @@
 # Everward — Selectable flight control schemes
 
 **Status:** Design, owner-directed 2026-11-28. First playable slice: [Free Flight Mk I](FREE_FLIGHT_MK1.md), with
-angular velocity in the core and two schemes (Six Degrees, Flight Assist) in orbit.
+angular velocity in the core and two schemes (Six Degrees, Flight Assist) in orbit. The mouse steers in both.
 **Parent:** #378. Relates to `input_binding.hpp` (semantic actions already exist),
 `docs/LANDING_AND_STRANDED_START.md`, `docs/SOLAR_POWER_AND_UNBOUNDED_UPGRADE.md`.
 **Owner direction, verbatim:**

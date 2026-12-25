@@ -165,7 +165,49 @@ static func read(host: Object) -> Dictionary:
 			out["drive"] = [PART, "A cold-gas thruster that pushes with %.0f N, and %.2f kg of gas. Hops flown: %d." % [float(flight["thrust_n"]), float(flight["propellant_kg"]), int(flight["hops_flown"])], "The main engine cannot be rebuilt yet.", 1]
 			if "launch-nozzle" in cast:
 				out["drive"] = [PART, "A cold-gas thruster and a second nozzle cast to match it: %.0f N together for the launch. %.0f kg of gas on board." % [2.0*float(flight["thrust_n"]), float(flight["propellant_kg"])], "The main engine cannot be rebuilt yet.", 2]
+	var orbit: Dictionary = sim.get_flight() if sim.has_method("get_flight") else {}
+	if bool(orbit.get("docked", false)) or bool(orbit.get("whole", false)):
+		_aft(out, orbit, sim.get_works() if sim.has_method("get_works") else {})
+	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}
+	if not old.is_empty() and not old.get("first", false):
+		_new_body(out, old)
 	return out
+
+## What came back with the stern (docs/WHOLE_AGAIN_MK1.md), and what has been mended since.
+static func _aft(out: Dictionary, orbit: Dictionary, works: Dictionary) -> void:
+	var welded := bool(orbit.get("whole", false))
+	var weld := "Nothing. It is yours again." if welded else "Weld the break, so that the two halves fly as one."
+	var state := HAVE if welded else PART
+	out["storage"] = [state, "The tanks in your stern. They hold the gas you fly on.", weld, 2 if welded else 1]
+	out["payload"] = [state, "The bay your hauler flies from, in the stern.", weld, 2 if welded else 1]
+	out["ventral"] = [PART, "The petals your stern still has. They add up to %.0f W in full light." % float(orbit.get("stern_fan_w", 0.0)), "The missing ones cannot be rebuilt yet.", 1]
+	out["reactor"][1] = "Nothing that works."
+	if bool(works.get("engine", false)):
+		out["drive"] = [HAVE, "The main engine, mended with heavy metal, and the cold-gas jets that turn and stop you.", "Nothing. It takes you wherever your survey probes have been.", 4]
+	else:
+		out["drive"] = [PART, "The cold-gas jets, and a main engine whose throat burned away.", "Heavy metal for a new throat. A dock and its freighters can bring it.", 3]
+
+## The body the player moved into (docs/CHANGE_OF_BODY_MK1.md). Nothing of the old one is aboard.
+static func _new_body(out: Dictionary, old: Dictionary) -> void:
+	var whole := "Nothing. It is whole."
+	var not_aboard := "Nothing. The old body keeps its own."
+	out["eye"] = [HAVE, "A new eye, without a flaw.", whole, 5]
+	out["filters"] = [HAVE, "Red, green and blue glass. You see in full colour.", whole, 4]
+	out["head"] = [HAVE, "New, without a scar.", whole, 1]
+	out["core"] = [HAVE, "You. The same mind, in a new hull.", whole, out["core"][3]]
+	out["dorsal"] = [HAVE, "A whole fan of new petals.", whole, 2]
+	out["ventral"] = [HAVE, "A whole fan of new petals.", whole, 2]
+	out["payload"] = [HAVE, "The bay your hauler flies from.", whole, 3]
+	out["storage"] = [HAVE, "Tanks and stores.", whole, 3]
+	out["drive"] = [HAVE, "A new main engine, and the jets that turn and stop you.", whole, 5]
+	out["arms"] = [LATER, not_aboard, "Arms for this body cannot be built yet.", out["arms"][3]]
+	out["tools"] = [LATER, not_aboard, "They need an arm to hold them.", out["tools"][3]]
+	out["wheels"] = [LATER, "None. This body was made to fly.", "Nothing. It never has to touch the ground.", out["wheels"][3]]
+	for id in ["boom", "dish", "reactor"]:
+		out[id] = [LATER, "Nothing yet. There is room for it.", "It cannot be built yet.", 0]
+	var better: String = {"engine":"drive", "eye":"eye", "hold":"storage"}.get(String(old.get("better", "")), "")
+	if better != "":
+		out[better][1] += " " + {"drive":"It gets better speed out of every kilogram of gas.", "eye":"It is the better one %s was built for: X looks closer." % old["name"], "storage":"They are the better ones %s was built for: the hauler digs twice as much at a time." % old["name"]}[better]
 
 static func both(words: Array) -> String:
 	return ", ".join(words.slice(0, -1))+" and "+words[-1] if words.size() > 1 else String(words[0])

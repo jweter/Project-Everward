@@ -1,5 +1,7 @@
 #define EVERWARD_SIM_TEST_HOOKS
 #include "../src/everward_sim_core.hpp"
+#include "../src/flyer_check.hpp"
+#include "../src/worker_orders_check.hpp"
 #include <fstream>
 #include <cassert>
 #include <cstdio>
@@ -987,7 +989,6 @@ int main() {
                                                 assert(go.advance_ticks(20000000));
                                                 assert(go.awakening_irradiance()==1000.0 && go.solar_readout().generation_w>=go.fan_peak());
                                             }
-                                            assert(go.save_json().empty());
                                             // The basin is still there in the save from before the launch.
                                             assert(go.load_json(fitted) && !go.departure() && go.save_json()==fitted);
                                             std::printf("DEPARTURE_NATIVE_PASS gas=%.0f kg burn=%.0f s orbit=%.0f m/s\n",plan.gas_kg,plan.burn_s,plan.orbit_mps);
@@ -2563,6 +2564,8 @@ int main() {
                         const auto kept=d.save_json(); SimCore again; assert(again.load_json(kept) && again.save_json()==kept);
                         std::printf("TENDER_DRY %s %s\n",dry.c_str(),d.tender()->status.c_str());
                     }
+                    check_tender_orders(s.save_json());
+                    check_tender_drive(s.save_json());
                     assert(!s.tender_rocks().empty() && s.tender_rocks()[0]==E && s.send_tender(E));
                     // The wreck goes away and lies dark. The tender works from sunlight alone.
                     b=deserialize_save_game(s.save_json());
@@ -2624,9 +2627,9 @@ int main() {
                     auto g=deserialize_save_game(after); auto& p=g.probes[0]; auto clock=g.simulation_tick;
                     for (auto& r:p.specimen_provenance) if (r.source_radius_m && r.mechanical_model_version) {r.drop_test_tick=std::max<std::int64_t>(1,r.delivery_tick); break;}
                     for (const auto& sec:strip_sections) {const auto from=clock; clock+=static_cast<std::int64_t>(strip_seconds_v1(sec)*1e6)+1; p.flight_core_strips.push_back({sec.id,from,clock}); p.probe.mass_kg-=sec.mass_kg;}
-                    p.salvage.taken_kg={{"debris-shield",12.0}};
+                    p.salvage.taken_kg={{"debris-shield",24.0}};
                     if (!p.furnace_loads.empty() && p.furnace_loads.back().taken_tick<0) p.furnace_loads.pop_back();
-                    for (int i=0;i<2;++i) {
+                    for (int i=0;i<4;++i) {
                         SalvageMelt m{6.0,clock,-1};
                         clock+=static_cast<std::int64_t>((salvage_melt_seconds_left(m,clock)+5.0)*1e6); m.taken_tick=clock; p.salvage.melts.push_back(m);
                     }
@@ -2659,6 +2662,25 @@ int main() {
                     assert(!sled.departure_blocker().empty() && !sled.departure_plan().valid==!(sled.installed_thruster() && sled.gravity_measured()));
                     std::printf("DEPARTURE_NATIVE %s\n",sled.departure_blocker().c_str());
                     std::printf("TENDER_SLED_NATIVE_PASS most=%.1f kg\n",most);
+                    // Flyer (docs/FLYER_MK1.md): back at the furnace with the rest of the metal and ice gas in the jar.
+                    {
+                        if (sled.tender()->working) assert(sled.recall_tender());
+                        for (int i=0;i<1200 && sled.tender()->state!="docked";++i) sled.advance_ticks(1000000);
+                        auto f=deserialize_save_game(sled.save_json()); auto& q=f.probes[0].probe;
+                        q.position_m={14.0,22.0,-2.75}; q.stored_energy_j=60000; q.is_energy_depleted=false;
+                        q.material_inventory_kg[salvage_metal_lot]+=12.0; q.storage_used_kg+=12.0;
+                        // A charge of ice the tender has baked and put by.
+                        auto& loads=f.probes[0].furnace_loads; auto now=f.simulation_tick;
+                        if (!loads.empty() && loads.back().taken_tick<0) loads.pop_back();
+                        SunFurnaceLoad ice{kIceSeamId,5.0,now,-1,true};
+                        now+=static_cast<std::int64_t>((sun_furnace_seconds_left(ice,now)+5.0)*1e6); ice.taken_tick=now; loads.push_back(ice);
+                        now+=kAwakeningLightPeriodTicks-now%kAwakeningLightPeriodTicks;   // noon
+                        f.simulation_tick=now;
+                        SimCore ready;
+                        if (!ready.load_json(serialize_save_game(f))) {std::fprintf(stderr,"FLYER save refused\n"); std::abort();}
+                        ready.allocate_power(0,50.0); ready.allocate_power(2,25.0); ready.advance_ticks(100000);
+                        check_flyer(ready.save_json());
+                    }
                 }
             }
             // The floor stops the arm: straight down is refused by the same guard the planner uses.
@@ -3145,6 +3167,11 @@ int main() {
         assert(site.bot_target_blocker("crash-bot-01","crash-outcrop-a",outcrop_stop)=="Stop the mining bot and let it park empty first");
         assert(site.set_bot_working("crash-bot-01",false));
         for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond)); }
+        // Worker Orders and Worker Drive Mk I, on copies of this site.
+        if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) {
+            check_miner_orders(site.save_json(),"crash-bot-01");
+            check_worker_drive(site.save_json(),"crash-bot-01",bid);
+        }
         // Back to A once parked (empty after any unload on the way home).
         if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) assert(site.set_bot_target("crash-bot-01","crash-outcrop-a",outcrop_stop));
 
@@ -3429,6 +3456,7 @@ int main() {
             assert(site.set_bot_working("crash-bot-01",false) && site.set_bot_working("crash-bot-02",false));
             for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked" || site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
             const auto parked=site.save_json();
+            check_mining_team(parked,cid,bid,{5.45,-3.40,-3.65});
             assert(!parked.empty() && check2.load_json(parked) && check2.save_json()==parked);
             // Forged: two miners on one bit are refused.
             auto f2=deserialize_save_game(parked);
@@ -3567,6 +3595,13 @@ int main() {
             for (const auto& s:SimCore::basin_sites()) {
                 if (SimCore::beyond_rift(s.center.x,s.center.y)) continue;   // no save stands there without a hop
                 if (s.id==std::string(kIceSeamId)) continue;   // found, and reached, only in full colour (below)
+                if (s.buried) {   // only the flyer finds it (docs/FLYER_MK1.md); the arm reaches it all the same
+                    assert(!site.outcrop_info(s.id).exists);
+                    auto g=deserialize_save_game(site.save_json()); g.probes[0].probe.position_m={s.center.x-3.0,s.center.y+1.7,-2.75};
+                    SimCore low; assert(low.load_json(serialize_save_game(g)) && low.add_opening_outcrop(s.id,s.center.x,s.center.y,s.center.z,s.radius_m,s.kg));
+                    assert(low.tool_work_pose(0,s.id));
+                    continue;
+                }
                 stand(s.center.x-3.0,s.center.y+1.7,-2.75);
                 assert(site.tool_work_pose(0,s.id));
             }

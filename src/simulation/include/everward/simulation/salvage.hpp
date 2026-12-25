@@ -6,6 +6,7 @@
 // sun furnace and cast parts from the metal. Mass is followed all the way:
 // scrap never exceeds what a section holds, metal never exceeds scrap melted.
 #include "everward/simulation/flight_core.hpp"
+#include "everward/simulation/flyer.hpp"
 #include "everward/simulation/solar_power.hpp"
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/types.hpp"
@@ -54,10 +55,11 @@ inline std::string salvage_section_of(const std::string& body_id) {
 inline bool salvage_reserved(const std::string& lot) { return lot.starts_with("scrap:") || lot.starts_with("metal:"); }
 
 struct SalvagePart { const char* id; const char* name; double metal_kg; double energy_j; std::int64_t ticks; };
-inline constexpr std::array<SalvagePart, 11> salvage_parts{{
+inline constexpr std::array<SalvagePart, 12> salvage_parts{{
     {"road-wheels", "Road wheels", 12.0, 5000.0, 120000000},
     {"gas-bottle", "Gas bottle", 6.0, 3000.0, 90000000},
     {"fan-array", "Fan array", 18.0, 6000.0, 150000000},
+    {"flyer", "Flyer", flyer_dry_kg, 4000.0, 120000000},
     {"tender-sled", "Tender sled", 12.0, 4000.0, 120000000},
     {"mirror-row-1", "First mirrors", 6.0, 2000.0, 60000000},
     {"mirror-row-2", "Second row", 12.0, 2000.0, 60000000},

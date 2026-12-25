@@ -23,6 +23,7 @@
 #include "everward/simulation/material_research_questions.hpp"
 #include "everward/simulation/mining_staging.hpp"
 #include "everward/simulation/save_data.hpp"
+#include "everward/simulation/first_successor.hpp"
 
 #include <algorithm>
 #include <array>
@@ -131,15 +132,18 @@ public:
         last_outcrop_result_.clear();
         caches_.clear();
         stations_.clear();
-        bots_.clear();
+        bots_.clear(); team_ = {};
         fabricators_.clear();
         furnace_built_.reset();
         furnace_loads_.clear();
         salvage_={};
         tender_.reset();
+        flyer_.reset();
         departure_.reset();
         free_flight_.reset();
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
         runtime_.set_above_night(false);
+        runtime_.set_stern_fan_w(0.0);
         readings_.clear();
         upgrades_.clear();
         casting_ = false;
@@ -223,7 +227,9 @@ public:
                 advance_propellant_run();
                 advance_worker_bots();
                 advance_tender();
+                advance_flyer();
                 advance_free_flight();
+                advance_hauler();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -774,7 +780,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick(),runtime_.above_night())+(collector_peak()+fan_peak())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick(),runtime_.above_night())+(collector_peak()+fan_peak()+runtime_.stern_fan_w())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
         return out;
     }
 
@@ -1687,7 +1693,22 @@ public:
         // Two passes leave at kBotLeaveJ; each extra pass adds its energy
         // plus 400 J of drive margin.
         const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg);
-        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0);
+        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0) + bot_far_j(b);
+    }
+
+    // Worker Drive Mk I: a route the player showed it can be far longer than the first ones.
+    // It keeps enough to come home and unload, and leaves with enough for the way there too.
+    static constexpr double kBotDriveJPerM = kBotDriveW / kBotSpeedMps;
+    [[nodiscard]] static double bot_haul_m(const WorkerBotSaveData& b) {
+        const auto ch = bot_chain(b);
+        return ch.length() - ch.cache_s;
+    }
+    [[nodiscard]] static double bot_home_j(const WorkerBotSaveData& b) {
+        return std::max(kBotTripReserveJ, bot_haul_m(b) * kBotDriveJPerM + kBotUnloadJ + 100.0);
+    }
+    [[nodiscard]] static double bot_far_j(const WorkerBotSaveData& b) {
+        if (bot_home_j(b) <= kBotTripReserveJ) return 0.0;  // the first routes keep their old rhythm
+        return std::max(0.0, 2.0 * bot_haul_m(b) * kBotDriveJPerM + kBotUnloadJ + 100.0 - kBotTripReserveJ);
     }
 
     struct BotInfo {
@@ -2113,7 +2134,421 @@ public:
         auto& b = bots_.at(id);
         b.outcrop_id = outcrop;
         b.outcrop_point_m = stop;
+        b.via_m.clear();
+        b.route_s_m = 0.0;
+        b.orders.resting = false;
         b.status = "Now assigned to " + outcrop + ".";
+        team_learn(team_, outcrop, {stop});
+        return true;
+    }
+
+    // Worker Orders Mk I (docs/WORKER_ORDERS_MK1.md): standing orders for one
+    // worker. They can change at any time; the worker acts on them at its next decision.
+    [[nodiscard]] WorkerOrders worker_orders(const std::string& id) const {
+        if (tender_ && id == kFurnaceTenderId) return tender_->orders;
+        const auto it = bots_.find(id);
+        return it == bots_.end() ? WorkerOrders{} : it->second.orders;
+    }
+    bool set_worker_orders(const std::string& id, const WorkerOrders& orders) {
+        if (!worker_orders_valid(orders)) return false;
+        if (tender_ && id == kFurnaceTenderId) {
+            // It runs on its own panel and never touches the probe's battery.
+            if (orders.probe_reserve_j != worker_probe_reserve_min_j) return false;
+            tender_->orders = orders;
+            return true;
+        }
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || (it->second.kind == "surveyor" && (orders.keep_kg > 0.0 || orders.stop_when_met))) return false;
+        it->second.orders = orders;
+        return true;
+    }
+    // Rock in the cache from the outcrop this miner works.
+    [[nodiscard]] double bot_stock_kg(const std::string& id) const {
+        const auto it = bots_.find(id);
+        return it == bots_.end() ? 0.0 : bot_stock_kg(it->second);
+    }
+    [[nodiscard]] double bot_stock_kg(const WorkerBotSaveData& b) const {
+        const auto c = caches_.find(b.cache_id);
+        if (c == caches_.end()) return 0.0;
+        const auto k = c->second.stored.find(bulk_key(b.outcrop_id));
+        return k == c->second.stored.end() ? 0.0 : k->second;
+    }
+    // A miner whose orders are met says so, and says when it will go out again.
+    void say_order_met(WorkerBotSaveData& b) const {
+        char text[160];
+        const double stock = bot_stock_kg(b);
+        if (b.orders.stop_when_met) std::snprintf(text, sizeof text, "Order met: %.1f kg in the cache. Work stopped.", stock);
+        else std::snprintf(text, sizeof text, "Order met: %.1f kg in the cache. It goes out again at %.1f kg.", stock, worker_order_again_kg(b.orders, bot_cargo_kg(b)));
+        b.status = text;
+    }
+
+    // Worker Drive Mk I: the player takes one worker's controls. Session-only:
+    // a save made meanwhile holds a worker on its way back to its route.
+    struct WorkerWheel { std::string id; double heading_deg{}; int forward{}, turn{}, climb{}; double speed_mps{}; std::string note; };
+    [[nodiscard]] const std::optional<WorkerWheel>& driven_worker() const { return wheel_; }
+    [[nodiscard]] std::string worker_drive_note() const { return wheel_ ? wheel_->note : std::string{}; }
+    [[nodiscard]] std::string take_wheel_blocker(const std::string& id) const {
+        if (wheel_) return wheel_->id == id ? "You already have its controls" : "Let go of the other one first";
+        if (tender_ && id == kFurnaceTenderId) return tender_->state == "serving" ? "It is working the hearth: wait a moment" : "";
+        if (flyer_ && id == kFlyerId) return flyer_wheel_blocker();
+        return bots_.contains(id) ? "" : "No such worker";
+    }
+    // Heading in degrees, from native +x towards +y.
+    bool take_wheel(const std::string& id, double heading_deg) {
+        if (!take_wheel_blocker(id).empty() || !std::isfinite(heading_deg)) return false;
+        const auto body = find_body(id);
+        if (!body) return false;
+        const auto grab = [&](std::string& state, std::string& status, std::int64_t& job, WorkerTrail& trail) {
+            job = 0;   // a pass or a survey under way is abandoned, as when it is told to stop
+            if (state != "retracing") trail = {body->center_m};
+            state = "retracing";
+            status = "You have its controls.";
+        };
+        if (flyer_ && id == kFlyerId) flyer_->status = "You have its controls.";
+        else if (tender_ && id == kFurnaceTenderId) grab(tender_->state, tender_->status, tender_->job_ticks_left, tender_->trail);
+        else { auto& b = bots_.at(id); grab(b.state, b.status, b.job_ticks_left, b.trail); }
+        wheel_ = WorkerWheel{id, heading_deg, 0, 0, 0, 0.0, {}};
+        return true;
+    }
+    bool steer_worker(int forward, int turn, int climb = 0) {
+        if (!wheel_) return false;
+        wheel_->forward = std::clamp(forward, -1, 1);
+        wheel_->turn = std::clamp(turn, -1, 1);
+        wheel_->climb = std::clamp(climb, -1, 1);
+        return true;
+    }
+    bool let_go_wheel() {
+        if (!wheel_) return false;
+        if (wheel_->id == kFlyerId) {send_flyer_home("On its way back."); wheel_.reset(); return true;}
+        (wheel_->id == kFurnaceTenderId ? tender_->status : bots_.at(wheel_->id).status) = "On its way back.";
+        wheel_.reset();
+        return true;
+    }
+    // ---- Flyer Mk I (docs/FLYER_MK1.md): a small worker on gas jets, cast from the wreck's metal.
+    // It fills up from the furnace jar, searches the basin by itself and can be flown by hand.
+    [[nodiscard]] const std::optional<Flyer>& flyer() const { return flyer_; }
+    [[nodiscard]] double flyer_push_mps2() const { return flyer_push_mps2_; }
+    [[nodiscard]] double flyer_reserve_kg() const {
+        const auto body = find_body(kFlyerId);
+        return flyer_ && body ? flyer_home_gas_kg(body->center_m, flyer_->pad_m) : 0.0;
+    }
+    [[nodiscard]] std::string flyer_wheel_blocker() const {
+        if (flyer_->state == "parked" && flyer_->gas_kg < flyer_reserve_kg() + 0.25)
+            return tender_jar_kg() > 0.0 ? "It is filling its tank: wait a moment" : "It has no gas. Let the furnace tender fill the jar first";
+        return flyer_->gas_kg < flyer_reserve_kg() ? "It has just enough gas to get home" : "";
+    }
+    [[nodiscard]] std::string flyer_search_blocker() const {
+        if (!flyer_) return "Cast the flyer first";
+        if (wheel_ && wheel_->id == kFlyerId) return "Let go of its controls first";
+        return flyer_->ordered ? "It is already searching" : "";
+    }
+    bool send_flyer() {
+        if (!flyer_search_blocker().empty()) return false;
+        flyer_->ordered = true;
+        flyer_->row = 0;
+        flyer_->status = "It searches the basin as soon as its tank is full.";
+        flyer_found_.clear();
+        return true;
+    }
+    bool recall_flyer() {
+        if (!flyer_ || !flyer_->ordered) return false;
+        flyer_->ordered = false;
+        if (flyer_->state == "searching") send_flyer_home("Called home.");
+        else flyer_->status = "Its search is called off.";
+        return true;
+    }
+    // Where its middle rests at a spot. Over the spine, the talus and the rift there is nowhere to stand.
+    [[nodiscard]] static double flyer_ground_z(double x, double y) {
+        if (over_rift(x, y)) return kBasinGroundZ - 30.0;
+        if (const auto level = ground_level(x, y); level && y > 1.0) return *level - 1.0 + flyer_rest_m;
+        if (worker_floor(x, y)) return kBasinGroundZ + flyer_rest_m;
+        return x > -13.0 && x < 14.5 && y > -1.0 && y < 11.5 ? 0.6 : kBasinGroundZ + flyer_rest_m;
+    }
+    // A level place near the hearth, clear of everything, on the side away from the dish and its mirrors.
+    [[nodiscard]] std::optional<Vector3d> flyer_spot() const {
+        const auto h = find_body(kSunFurnaceId), d = find_body(kSunFurnaceDishId);
+        if (!h || !d) return std::nullopt;
+        const double away = std::atan2(h->center_m.y - d->center_m.y, h->center_m.x - d->center_m.x);
+        const auto near_leg = [](const Vector3d& p, const Vector3d& a, const Vector3d& b) {
+            const double dx = b.x - a.x, dy = b.y - a.y, ll = dx * dx + dy * dy;
+            const double u = ll <= 0.0 ? 0.0 : std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / ll, 0.0, 1.0);
+            return std::hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+        };
+        // The launch tank may stand anywhere up to 126 degrees from the dish, close in; the pad keeps out of its way.
+        for (const double most : {0.55, 1.9})
+          for (const double r : {2.4, 3.0, 3.6, 4.4, 5.2, 6.2, 7.2})
+            for (int k = 0; k < 23; ++k) {
+                const double turn = (k % 2 ? 1.0 : -1.0) * ((k + 1) / 2) * std::numbers::pi / 18.0;
+                if (std::abs(turn) > most || (most > 1.0 && r < 5.0)) continue;
+                const Vector3d p{h->center_m.x + r * std::cos(away + turn), h->center_m.y + r * std::sin(away + turn), kBasinGroundZ + flyer_rest_m};
+                const auto level = ground_level(p.x, p.y);
+                if (!level || std::abs(*level - kFloorZ) > 1e-9 || on_ramp(p.x, p.y) || (std::abs(p.x) < kRampHalfWidthM + 1.5 && p.y < kRampFootM + 3.0)) continue;
+                if (worker_leg_m(p, position()) < 2.6) continue;
+                bool clear = true;
+                for (const auto& b : runtime_.static_bodies())
+                    clear = clear && (b.body_id == kFlyerId || worker_leg_m(b.center_m, p) > b.radius_m + flyer_radius_m + 0.6);
+                if (clear && tender_)
+                    clear = std::min(near_leg(p, tender_->dock_m, tender_->via_m), near_leg(p, tender_->via_m, tender_->stop_m)) > flyer_radius_m + furnace_tender_radius_m + 0.35;
+                if (clear) return p;
+            }
+        return std::nullopt;
+    }
+    bool build_flyer() {
+        const auto spot = flyer_spot();
+        if (!spot || flyer_) return false;
+        auto staged = runtime_;
+        try {
+            staged.add_static_sphere_body({kFlyerId, *spot, flyer_radius_m, std::string("bot:") + kFlyerId, 0.0});
+        } catch (const std::exception&) { return false; }
+        runtime_ = std::move(staged);
+        Flyer f;
+        f.built_tick = runtime_.tick();
+        f.pad_m = *spot;
+        f.status = "Built. Its tank is empty.";
+        flyer_ = f;
+        return true;
+    }
+    void send_flyer_home(const std::string& why) {
+        // The wreck may have parked where it used to stand.
+        if (worker_leg_m(flyer_->pad_m, position()) < 2.4) if (const auto spot = flyer_spot()) flyer_->pad_m = *spot;
+        flyer_->state = "returning";
+        flyer_->status = why;
+    }
+    // Whatever it flies over, near enough to tell from the ground.
+    void flyer_look(const Vector3d& at) {
+        for (const auto& site : basin_sites()) {
+            if (deposits_.contains(site.id) || std::hypot(site.center.x - at.x, site.center.y - at.y) > flyer_sight_m) continue;
+            if (site.id == std::string(kIceSeamId) && mounted_filter_count() < 3) continue;
+            if (!add_opening_outcrop(site.id, site.center.x, site.center.y, site.center.z, site.radius_m, site.kg)) continue;
+            char text[96];
+            std::snprintf(text, sizeof text, "%sCrag %c, %s", flyer_found_.empty() ? "" : "; ",
+                static_cast<char>(std::toupper(static_cast<unsigned char>(site.id[11]))), site_appearance(site.id).c_str());
+            flyer_found_ += text;
+            if (wheel_) wheel_->note = "Found: " + flyer_found_ + ".";
+        }
+    }
+    void advance_flyer() {
+        if (!flyer_) return;
+        auto& f = *flyer_;
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const bool held = wheel_ && wheel_->id == kFlyerId;
+        flyer_push_mps2_ = 0.0;
+        if (f.state == "parked" && !held) {
+            const double take = std::min({flyer_fill_kg_per_s * dt, flyer_tank_kg - f.gas_kg, tender_jar_kg()});
+            if (take > 0.0) { f.gas_kg += take; f.jar_drawn_kg += take; }
+            const bool full = f.gas_kg >= flyer_tank_kg - 1e-9;
+            if (f.ordered && full) { f.state = "searching"; f.status = "Searching the basin."; }
+            else if (!full) f.status = tender_jar_kg() > 0.0 ? "Filling its tank from the furnace jar." : "Waiting for gas: the furnace jar is empty.";
+            else if (f.status.starts_with("Filling") || f.status.starts_with("Waiting")) f.status = "Tank full. Ready to fly.";
+            return;
+        }
+        FlyerMotion m{find_body(kFlyerId)->center_m, f.velocity_mps, f.gas_kg};
+        const double ground = flyer_ground_z(m.at.x, m.at.y);
+        Vector3d want{};
+        if (held) {
+            auto& w = *wheel_;
+            if (m.gas_kg <= flyer_home_gas_kg(m.at, f.pad_m)) {
+                wheel_.reset();
+                send_flyer_home("Just enough gas to get home: it is flying back.");
+                return;
+            }
+            if (f.state == "parked" && w.climb > 0) f.state = "returning";
+            w.heading_deg = std::remainder(w.heading_deg + w.turn * flyer_turn_dps * dt, 360.0);
+            const double rad = w.heading_deg * std::numbers::pi / 180.0, go = w.forward > 0 ? flyer_speed_mps : w.forward < 0 ? -0.5 * flyer_speed_mps : 0.0;
+            want = {go * std::cos(rad), go * std::sin(rad), w.climb * flyer_climb_mps};
+            // Out of reach of its radio it turns no further out.
+            const auto fence = [&](double at, double lo, double hi, double& v) {
+                if ((at < lo && v < 0.0) || (at > hi && v > 0.0)) { v = 0.0; w.note = "The edge of its radio's reach."; }
+            };
+            if (w.forward || w.turn || w.climb) w.note.clear();
+            fence(m.at.x, -16.0, 28.0, want.x);
+            fence(m.at.y, -9.0, 66.0, want.y);
+            if (m.at.z > flyer_ceiling_z_m) want.z = std::min(want.z, -0.2);
+            // Over the rift and the broken rock it keeps itself up.
+            if (m.at.z < kBasinGroundZ + 1.5 && over_rift(m.at.x, m.at.y)) want.z = std::max(want.z, 0.6);
+        } else if (f.state == "searching") {
+            const auto& rows = flyer_search_rows();
+            if (m.gas_kg <= flyer_home_gas_kg(m.at, f.pad_m)) { send_flyer_home("Home for gas, then on with its search."); return; }
+            if (std::hypot(rows[f.row].x - m.at.x, rows[f.row].y - m.at.y) < 0.6) {
+                if (f.row + 1 < rows.size()) ++f.row;
+                else {
+                    f.ordered = false;
+                    f.row = 0;
+                    send_flyer_home(flyer_found_.empty() ? "Search done: nothing new in the basin." : "Search done. Found: " + flyer_found_ + ".");
+                    last_outcrop_result_ = "Flyer: " + f.status;
+                    return;
+                }
+            }
+            want = flyer_over(m, rows[f.row]);
+        } else {
+            if (worker_leg_m(f.pad_m, position()) < 2.0) if (const auto spot = flyer_spot()) f.pad_m = *spot;
+            want = flyer_way(m, f.pad_m, ground);
+        }
+        auto n = flyer_step(m, want, ground, dt);
+        if (const auto why = flyer_step_blocker(m.at, n.at); !why.empty()) {   // it touches, and stops dead
+            n.at = m.at;
+            n.v = {};
+            if (held) wheel_->note = why;
+        }
+        if (n.gas_kg < m.gas_kg) flyer_push_mps2_ = (m.gas_kg - n.gas_kg) / dt * flyer_exhaust_mps / (flyer_dry_kg + m.gas_kg);
+        f.velocity_mps = n.v;
+        f.gas_kg = n.gas_kg;
+        runtime_.update_static_sphere_body_position(kFlyerId, n.at);
+        if (held) wheel_->speed_mps = std::hypot(n.v.x, n.v.y);
+        if (n.at.z > kBasinGroundZ + 1.5) flyer_look(n.at);
+        if (!held && f.state == "returning" && flyer_landed(n, f.pad_m)) f.state = "parked";
+    }
+    [[nodiscard]] std::string flyer_step_blocker(const Vector3d& at, const Vector3d& next) const {
+        const auto hits = [&](const Vector3d& o, double r) {
+            const auto a = contact_subtract(at, o), b = contact_subtract(next, o);
+            const double now = std::sqrt(contact_dot(a, a)), then = std::sqrt(contact_dot(b, b));
+            return then < r && then < now;
+        };
+        if (hits(position(), 2.0)) return "Too close to the probe.";
+        for (const auto& o : runtime_.static_bodies())
+            if (o.body_id != kFlyerId && hits(o.center_m, o.radius_m + flyer_radius_m + 0.02)) return deposits_.contains(o.body_id) ? "It is up against the rock." : "Something is in the way.";
+        return {};
+    }
+    // How far it has to drive to where the player took over.
+    [[nodiscard]] double worker_way_home_m() const {
+        if (!wheel_) return 0.0;
+        const auto body = find_body(wheel_->id);
+        if (body && wheel_->id == kFlyerId) return worker_leg_m(body->center_m, flyer_->pad_m);
+        return body ? worker_trail_m(wheel_->id == kFurnaceTenderId ? tender_->trail : bots_.at(wheel_->id).trail, body->center_m) : 0.0;
+    }
+    // The rock it stands beside, if any.
+    [[nodiscard]] std::string worker_rock_here() const {
+        if (!wheel_ || wheel_->id == kFlyerId) return {};
+        const auto body = find_body(wheel_->id);
+        return body ? miner_outcrop_at(body->center_m) : std::string{};
+    }
+    // "Work here": a mining bot learns the way it was driven; the tender looks for its own.
+    [[nodiscard]] std::vector<Vector3d> shown_route() const {
+        const auto& b = bots_.at(wheel_->id);
+        std::vector<Vector3d> way{b.cache_point_m};
+        way.insert(way.end(), b.trail.begin(), b.trail.end());
+        way.push_back(find_body(b.body_id)->center_m);
+        return worker_route_pull(way, [&](const Vector3d& p, const Vector3d& q) { return worker_leg_clear(b.body_id, p, q); });
+    }
+    [[nodiscard]] std::string work_here_blocker() const {
+        if (!wheel_) return "Take a worker's controls first";
+        const auto rock = worker_rock_here();
+        if (rock.empty()) return "Drive up to a rock until it touches";
+        if (wheel_->id == kFurnaceTenderId) return tender_order_blocker(rock);
+        const auto& b = bots_.at(wheel_->id);
+        if (b.kind != "miner") return "It has no drill: only a mining bot or the tender can work rock";
+        if (deposits_.at(rock).deposit.remaining_kg <= 1e-9) return "This rock is worked out";
+        if (b.cargo_kg > 1e-9 && b.outcrop_id != rock) return "It still carries other rock. Let go and it takes that to the cache first";
+        const auto way = shown_route();
+        double haul = 0.0;
+        for (std::size_t i = 1; i < way.size(); ++i) {
+            if (!worker_leg_clear(b.body_id, way[i - 1], way[i])) return "The way from the cache is too tight for it to drive alone";
+            haul += worker_leg_m(way[i - 1], way[i]);
+        }
+        const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg) * drill_pass_j(b.drill_bit_lot);
+        const double farthest = (kBotBatteryJ - passes - kBotUnloadJ - 1500.0) / (2.0 * kBotDriveJPerM);
+        if (haul > farthest) {
+            char text[128];
+            std::snprintf(text, sizeof text, "Too far from the cache: %.0f m, and its battery is good for %.0f m each way", haul, farthest);
+            return text;
+        }
+        return {};
+    }
+    bool work_here() {
+        if (!work_here_blocker().empty()) return false;
+        const auto rock = worker_rock_here();
+        if (wheel_->id == kFurnaceTenderId) {
+            const auto r = tender_route(rock);
+            // The crumbs lead back to its old route; from there on, to its dock, which every route starts from.
+            const auto old = bot_chain({tender_->dock_m, tender_->via_m, tender_->stop_m});
+            const double s0 = bot_chain_s(old, tender_->trail.front());
+            WorkerTrail home;
+            for (double s = 0.0; s < s0 - 1e-6; s += worker_crumb_m) home.push_back(bot_chain_point(old, s));
+            tender_->trail.insert(tender_->trail.begin(), home.begin(), home.end());
+            tender_->outcrop_id = rock; tender_->via_m = r.via; tender_->stop_m = r.stop;
+            tender_->working = true;
+            wheel_.reset();
+            tender_->status = "It knows the rock now. Going home for its first trip.";
+            return true;
+        }
+        auto way = shown_route();
+        auto& b = bots_.at(wheel_->id);
+        b.outcrop_id = rock;
+        b.outcrop_point_m = way.back();
+        b.via_m.assign(way.begin() + 1, way.end() - 1);
+        b.trail.clear();
+        b.route_s_m = b.via_m.empty() ? 0.0 : bot_chain(b).length();
+        b.orders.resting = false;
+        b.state = "to_outcrop";
+        b.working = true;
+        b.status = "It knows this rock now.";
+        team_learn(team_, rock, {way.begin() + 1, way.end()});
+        wheel_.reset();
+        return true;
+    }
+    // Worker Teams Mk I (docs/WORKER_TEAMS_MK1.md): miners that share one stock list.
+    [[nodiscard]] const WorkerTeam& team() const { return team_; }
+    bool set_team_member(const std::string& id, bool on) {
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || it->second.kind != "miner") return false;
+        if (!on) {
+            if (team_.members.erase(id) && team_.working) set_bot_working(id, false);
+            return true;
+        }
+        for (const auto& [bid, b] : bots_) if (b.kind == "miner") team_learn(team_, b.outcrop_id, bot_way(b));
+        team_.members.insert(id);
+        if (team_.working) set_bot_working(id, true);
+        return true;
+    }
+    bool set_team_want(const std::string& rock, double kg) {
+        const auto d = deposits_.find(rock);
+        if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return false;
+        if (!std::isfinite(kg) || kg < 0.0 || kg > team_want_max_kg) return false;
+        if (kg <= 1e-9) team_.want.erase(rock); else team_.want[rock] = kg;
+        team_.full.erase(rock);
+        return true;
+    }
+    [[nodiscard]] std::string team_work_blocker() const {
+        if (team_.members.empty()) return "Nobody is on the team";
+        if (team_.want.empty()) return "Say how much of which rock to keep";
+        return {};
+    }
+    bool set_team_working(bool on) {
+        if (on && !team_work_blocker().empty()) return false;
+        team_.working = on;
+        for (const auto& id : team_.members) set_bot_working(id, on);
+        return true;
+    }
+    // A stop the player knows of, for any miner that can get there.
+    bool teach_team(const std::string& rock, const Vector3d& stop) {
+        const auto d = deposits_.find(rock);
+        const auto body = find_body(rock);
+        if (d == deposits_.end() || !body || !is_outcrop_material(d->second.deposit.material_id)) return false;
+        const auto delta = contact_subtract(stop, body->center_m);
+        const double gap = std::sqrt(contact_dot(delta, delta)) - body->radius_m - kBotRadiusM;
+        if (!(gap >= 0.0 && gap <= 0.10)) return false;
+        team_learn(team_, rock, {stop});
+        return true;
+    }
+    [[nodiscard]] double team_stock_kg(const std::string& rock) const {
+        double kg = 0.0;
+        for (const auto& [id, c] : caches_) if (const auto k = c.stored.find(bulk_key(rock)); k != c.stored.end()) kg += k->second;
+        return kg;
+    }
+
+    // Clear of every standing body. Other workers move, so they are not counted.
+    [[nodiscard]] bool worker_leg_clear(const std::string& self, const Vector3d& a, const Vector3d& b) const {
+        const int n = std::max(1, static_cast<int>(std::ceil(worker_leg_m(a, b) / 0.05)));
+        for (int i = 0; i <= n; ++i) {
+            const double u = static_cast<double>(i) / n;
+            const Vector3d p{a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z};
+            if (!worker_floor(p.x, p.y)) return false;
+            for (const auto& o : runtime_.static_bodies()) {
+                if (o.body_id == self || o.body_id == kFurnaceTenderId || bots_.contains(o.body_id)) continue;
+                const auto d = contact_subtract(p, o.center_m);
+                if (std::sqrt(contact_dot(d, d)) < o.radius_m + kBotRadiusM + 0.005) return false;
+            }
+        }
         return true;
     }
 
@@ -2124,12 +2559,16 @@ public:
         if (it == bots_.end()) return false;
         auto& b = it->second;
         if (b.working == working) return true;
+        if (working && b.kind == "miner" && b.cargo_kg <= 1e-9 && b.orders.stop_when_met && worker_order_met(b.orders, bot_stock_kg(b))) {
+            say_order_met(b);
+            return false;
+        }
         b.working = working;
         if (!working) {
             if (b.state == "drilling") { b.job_ticks_left = 0; b.status = "Stopped mid-pass; that pass's energy is spent."; }
             if (b.state == "surveying") { b.job_ticks_left = 0; b.status = "Survey abandoned; its energy is spent."; }
             if (b.state == "unloading") { b.job_ticks_left = 0; }
-            b.state = b.state == "docked" ? "docked" : "to_dock";
+            if (b.state != "docked" && b.state != "retracing") b.state = "to_dock";
             if (b.status.empty() || b.state == "to_dock") b.status = "Returning to dock.";
         } else {
             if (b.kind == "surveyor" && site_found(b) && b.cargo_kg <= 1e-9) {
@@ -2215,6 +2654,7 @@ private:
     std::map<std::string, OpeningCache> caches_;
     std::map<std::string, std::int64_t> stations_;  // mine slice 4: id -> built tick
     std::map<std::string, WorkerBotSaveData> bots_;  // mine slice 5
+    WorkerTeam team_{};
     std::optional<WorkerBotSaveData> pending_bot_;   // route of the bot being assembled
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
@@ -2259,36 +2699,54 @@ private:
     std::string last_outcrop_result_;
     bool registering_outcrop_{false};
 
-    // Route chain dock(0) -> cache stop(L1) -> outcrop stop(L1+L2).
-    struct BotChain { Vector3d a, b, c; double l1, l2; };
+    // Route: dock (0), cache stop (cache_s), the corners of a route the player
+    // showed it, and the outcrop stop (length()).
+    struct BotChain {
+        std::vector<Vector3d> p; std::vector<double> l; double cache_s{};
+        [[nodiscard]] double length() const { double m = 0.0; for (const double x : l) m += x; return m; }
+    };
+    [[nodiscard]] static BotChain bot_chain(std::vector<Vector3d> points) {
+        BotChain ch{std::move(points), {}, 0.0};
+        for (std::size_t i = 1; i < ch.p.size(); ++i) {
+            const auto d = contact_subtract(ch.p[i], ch.p[i - 1]);
+            ch.l.push_back(std::sqrt(contact_dot(d, d)));
+        }
+        ch.cache_s = ch.l.front();
+        return ch;
+    }
     [[nodiscard]] static BotChain bot_chain(const WorkerBotSaveData& w) {
-        const auto len = [](const Vector3d& p, const Vector3d& q) {
-            const auto d = contact_subtract(q, p);
-            return std::sqrt(contact_dot(d, d));
-        };
-        return {w.dock_m, w.cache_point_m, w.outcrop_point_m, len(w.dock_m, w.cache_point_m), len(w.cache_point_m, w.outcrop_point_m)};
+        std::vector<Vector3d> points{w.dock_m, w.cache_point_m};
+        points.insert(points.end(), w.via_m.begin(), w.via_m.end());
+        points.push_back(w.outcrop_point_m);
+        return bot_chain(std::move(points));
     }
     [[nodiscard]] static double bot_chain_s(const BotChain& ch, const Vector3d& p) {
-        const auto project = [](const Vector3d& a, const Vector3d& b, double l, const Vector3d& q, double& dist) {
-            if (l <= 1e-12) { const auto d = contact_subtract(q, a); dist = std::sqrt(contact_dot(d, d)); return 0.0; }
+        double best = 0.0, best_dist = std::numeric_limits<double>::infinity(), from = 0.0;
+        for (std::size_t i = 0; i < ch.l.size(); ++i) {
+            const auto &a = ch.p[i], &b = ch.p[i + 1];
+            double t = 0.0;
             const auto ab = contact_subtract(b, a);
-            const double t = std::clamp(contact_dot(contact_subtract(q, a), ab) / (l * l), 0.0, 1.0);
+            if (ch.l[i] > 1e-12) t = std::clamp(contact_dot(contact_subtract(p, a), ab) / (ch.l[i] * ch.l[i]), 0.0, 1.0);
             const Vector3d on{a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t};
-            const auto d = contact_subtract(q, on);
-            dist = std::sqrt(contact_dot(d, d));
-            return t * l;
-        };
-        double d1 = 0.0, d2 = 0.0;
-        const double s1 = project(ch.a, ch.b, ch.l1, p, d1);
-        const double s2 = ch.l1 + project(ch.b, ch.c, ch.l2, p, d2);
-        return d1 <= d2 ? s1 : s2;
+            const auto d = contact_subtract(p, on);
+            if (const double dist = std::sqrt(contact_dot(d, d)); dist < best_dist) { best_dist = dist; best = from + t * ch.l[i]; }
+            from += ch.l[i];
+        }
+        return best;
     }
     [[nodiscard]] static Vector3d bot_chain_point(const BotChain& ch, double s) {
-        const auto lerp = [](const Vector3d& a, const Vector3d& b, double t) {
-            return Vector3d{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-        };
-        if (s <= ch.l1) return ch.l1 <= 1e-12 ? ch.a : lerp(ch.a, ch.b, s / ch.l1);
-        return ch.l2 <= 1e-12 ? ch.c : lerp(ch.b, ch.c, std::min(1.0, (s - ch.l1) / ch.l2));
+        double from = 0.0;
+        for (std::size_t i = 0; i < ch.l.size(); ++i) {
+            const bool last = i + 1 == ch.l.size();
+            if (s <= from + ch.l[i] || last) {
+                if (ch.l[i] <= 1e-12) return last ? ch.p[i + 1] : ch.p[i];
+                const auto &a = ch.p[i], &b = ch.p[i + 1];
+                const double t = i == 0 ? (s - from) / ch.l[i] : std::min(1.0, (s - from) / ch.l[i]);
+                return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+            }
+            from += ch.l[i];
+        }
+        return ch.p.back();
     }
     void bot_decide(WorkerBotSaveData& b, const std::string& where) {
         char text[160];
@@ -2307,15 +2765,20 @@ private:
             return;
         }
         if (where == "outcrop") {
-            if (!b.working) { b.state = "to_dock"; return; }
+            if (!b.working || (b.cargo_kg <= 1e-9 && miner_done(b))) { b.state = "to_dock"; return; }
             const auto d = deposits_.find(b.outcrop_id);
             if (d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9) {
+                if (on_team(b)) {
+                    b.status = "This rock is used up. The team moves on.";
+                    b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
+                    return;
+                }
                 b.status = "Outcrop exhausted; work stopped.";
                 b.working = b.cargo_kg > 1e-9;
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
             }
-            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
+            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + bot_home_j(b)) {
                 b.battery_j -= drill_pass_j(b.drill_bit_lot);  // prepaid from the bot battery
                 b.state = "drilling";
                 b.job_ticks_left = drill_pass_ticks(b.drill_bit_lot);
@@ -2355,14 +2818,148 @@ private:
             if (b.working && site_found(b)) { b.working = false; b.status += " Survey complete; returning to dock."; }
             return;
         }
-        b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 ? "to_outcrop" : "to_dock";
+        if (b.working && miner_done(b)) { b.state = "to_dock"; return; }
+        b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 + bot_far_j(b) ? "to_outcrop" : "to_dock";
         if (b.state == "to_dock" && b.working) b.status = "Battery low; returning to charge.";
+    }
+    // A teammate goes by the stock list; its own keep order waits until it leaves the team.
+    [[nodiscard]] bool on_team(const WorkerBotSaveData& b) const { return team_.working && team_.members.contains(b.body_id); }
+    [[nodiscard]] bool miner_done(const WorkerBotSaveData& b) const {
+        if (!on_team(b)) return worker_order_met(b.orders, bot_stock_kg(b));
+        const auto w = team_.want.find(b.outcrop_id);
+        const auto d = deposits_.find(b.outcrop_id);
+        return w == team_.want.end() || d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9 || team_stock_kg(b.outcrop_id) >= w->second - 1e-9;
+    }
+    [[nodiscard]] static std::vector<Vector3d> bot_way(const WorkerBotSaveData& b) {
+        auto way = b.via_m;
+        way.push_back(b.outcrop_point_m);
+        return way;
+    }
+    // Clear of every standing body, and of the others' docks: they may be parked there.
+    [[nodiscard]] bool team_leg_clear(const WorkerBotSaveData& b, const Vector3d& from, const Vector3d& to) const {
+        const double l2 = std::max(1e-12, (to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y));
+        for (const auto& [id, o] : bots_) {
+            if (id == b.body_id) continue;
+            const double u = std::clamp(((o.dock_m.x - from.x) * (to.x - from.x) + (o.dock_m.y - from.y) * (to.y - from.y)) / l2, 0.0, 1.0);
+            const Vector3d on{from.x + u * (to.x - from.x), from.y + u * (to.y - from.y), from.z};
+            if (worker_leg_m(o.dock_m, on) < 2.0 * kBotRadiusM + 0.02) return false;
+        }
+        return worker_leg_clear(b.body_id, from, to);
+    }
+    // Straight there, or round one corner. Empty when neither is clear.
+    [[nodiscard]] std::vector<Vector3d> team_leg(const WorkerBotSaveData& b, const Vector3d& from, const Vector3d& to) const {
+        if (team_leg_clear(b, from, to)) return {to};
+        const double l = worker_leg_m(from, to);
+        if (l < 1e-6) return {};
+        std::vector<Vector3d> best;
+        double best_m = std::numeric_limits<double>::infinity();
+        for (const double u : {0.2, 0.35, 0.5, 0.65, 0.8}) for (const double side : {0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3}) {
+            const Vector3d c{from.x + u * (to.x - from.x) - side * (to.y - from.y) / l, from.y + u * (to.y - from.y) + side * (to.x - from.x) / l, from.z};
+            const double m = worker_leg_m(from, c) + worker_leg_m(c, to);
+            if (m < best_m && team_leg_clear(b, from, c) && team_leg_clear(b, c, to)) { best = {c, to}; best_m = m; }
+        }
+        return best;
+    }
+    // The shortest way to this rock that ends at a free stop, is clear, and is within its battery.
+    [[nodiscard]] std::vector<Vector3d> team_way(const WorkerBotSaveData& b, const std::string& rock) const {
+        const auto known = team_.routes.find(rock);
+        if (known == team_.routes.end()) return {};
+        std::vector<Vector3d> best;
+        double best_m = std::numeric_limits<double>::infinity();
+        for (const auto& r : known->second) {
+            bool good = true;
+            for (const auto& [id, o] : bots_)
+                if (id != b.body_id && o.working && o.kind == "miner" && worker_leg_m(o.outcrop_point_m, r.way.back()) < 2.0 * kBotRadiusM + 0.01) good = false;
+            std::vector<Vector3d> way;
+            Vector3d from = b.cache_point_m;
+            double haul = 0.0;
+            for (const auto& p : r.way) {
+                const auto leg = good ? team_leg(b, from, p) : std::vector<Vector3d>{};
+                if (leg.empty()) { good = false; break; }
+                for (const auto& q : leg) { haul += worker_leg_m(from, q); from = q; way.push_back(q); }
+            }
+            if (!good || haul >= best_m || way.size() > team_route_points_max) continue;
+            auto trial = b;
+            trial.via_m.assign(way.begin(), way.end() - 1);
+            trial.outcrop_point_m = way.back();
+            if (bot_leave_j(trial) <= kBotBatteryJ) { best = way; best_m = haul; }
+        }
+        return best;
+    }
+    // Parked and empty: take the rock the team is furthest short of. False when there is nothing to do.
+    bool team_assign(WorkerBotSaveData& b) {
+        std::vector<TeamRock> rocks;
+        bool short_of = false, in_hand = false;
+        for (const auto& [rock, kg] : team_.want) {
+            const auto d = deposits_.find(rock);
+            TeamRock r{rock, kg, team_stock_kg(rock), d == deposits_.end() ? 0.0 : d->second.deposit.remaining_kg, 0};
+            for (const auto& id : team_.members) if (id != b.body_id && bots_.at(id).working && bots_.at(id).outcrop_id == rock) ++r.mates;
+            const bool lacks_load = team_wants(r, bot_cargo_kg(b));   // before "filling" is known
+            if (lacks_load) team_.full.erase(rock);
+            else if (r.stock_kg >= kg - 1e-6) team_.full.insert(rock);
+            r.filling = !team_.full.contains(rock);
+            short_of = short_of || (r.filling && r.stock_kg < kg - 1e-6);
+            if (!team_wants(r, bot_cargo_kg(b))) continue;
+            if (!team_way(b, rock).empty()) rocks.push_back(std::move(r));
+            else in_hand = in_hand || r.mates > 0;
+        }
+        const auto rock = team_next_rock(rocks);
+        if (rock.empty()) {
+            b.status = in_hand ? "Its teammate has the only place left to dig." : short_of ? "Nothing for it to do: no rock on the team's list is left within its reach." : "The team's stores are full. It goes out again when some is used.";
+            return false;
+        }
+        if (rock != b.outcrop_id) {
+            const auto way = team_way(b, rock);
+            b.outcrop_id = rock;
+            b.outcrop_point_m = way.back();
+            b.via_m.assign(way.begin(), way.end() - 1);
+            b.route_s_m = 0.0;
+        }
+        return true;
+    }
+    // Two workers nose to nose would wait for each other for ever. The one later in the alphabet
+    // backs up the way it came until the other is past.
+    [[nodiscard]] static bool bot_on_the_move(const WorkerBotSaveData& b) { return b.state == "to_dock" || b.state == "to_cache" || b.state == "to_outcrop"; }
+    // How near the other one's next step comes to me.
+    [[nodiscard]] double bot_next_gap(const std::string& other, const Vector3d& me) const {
+        const auto& o = bots_.at(other);
+        const auto ch = bot_chain(o);
+        const double s = o.via_m.empty() ? bot_chain_s(ch, find_body(other)->center_m) : o.route_s_m;
+        const double to = o.state == "to_dock" ? 0.0 : o.state == "to_cache" ? ch.cache_s : ch.length();
+        const double step = kBotSpeedMps * static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        return worker_leg_m(bot_chain_point(ch, s + std::clamp(to - s, -step, step)), me);
+    }
+    // It is blocked: is this a standoff, and is it the one to give way?
+    void bot_yield(const std::string& id, WorkerBotSaveData& b) const {
+        const auto me = find_body(id)->center_m;
+        for (const auto& [oid, o] : bots_)
+            if (oid < id && bot_on_the_move(o) && bot_next_gap(oid, me) < 2.0 * kBotRadiusM + 0.01) { b.giving_way_to = oid; return; }
+    }
+    // Giving way: back up while the other needs the room. True while it does.
+    bool bot_gives_way(const std::string& id, WorkerBotSaveData& b, const BotChain& ch, double s, bool outward) {
+        const auto o = bots_.find(b.giving_way_to);
+        const auto me = find_body(id)->center_m;
+        if (o == bots_.end() || !bot_on_the_move(o->second) || bot_next_gap(b.giving_way_to, me) >= 2.0 * kBotRadiusM + 0.06) { b.giving_way_to.clear(); return false; }
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const double s1 = std::clamp(s + (outward ? -1.0 : 1.0) * kBotSpeedMps * dt, 0.0, ch.length());
+        const auto next = bot_chain_point(ch, s1);
+        b.status = "Giving way to " + b.giving_way_to + ".";
+        if (b.battery_j < kBotDriveW * dt || !bot_point_blocker(id, next).empty()) return true;
+        b.battery_j -= kBotDriveW * dt;
+        if (!b.via_m.empty()) b.route_s_m = s1;
+        runtime_.update_static_sphere_body_position(id, next);
+        return true;
     }
     void advance_worker_bots() {
         const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
         for (auto& [id, b] : bots_) {
             const auto body = find_body(id);
             if (!body) continue;
+            if (b.state == "retracing") {
+                if (wheel_ && wheel_->id == id) drive_worker(b.trail, b.battery_j, b.dock_m, bot_chain_s(bot_chain(b), b.trail.front()));
+                else retrace_worker(id, b.trail, b.battery_j, b.state, b.status);
+                continue;
+            }
             if (b.state == "drilling" || b.state == "unloading" || b.state == "surveying") {
                 b.job_ticks_left -= kFixedStepTicks;
                 if (b.job_ticks_left > 0) continue;
@@ -2404,17 +3001,28 @@ private:
                 if (!b.working) continue;
                 if (b.cargo_kg > 1e-9 && b.battery_j >= kBotTripReserveJ) { b.state = "to_cache"; b.status = "Taking its load to the cache."; continue; }
                 if (b.kind == "surveyor" && site_found(b)) { b.working = false; b.status = "Survey done: no other survey site in range."; continue; }
+                if (on_team(b)) {
+                    if (b.cargo_kg <= 1e-9 && !team_assign(b)) continue;
+                } else if (b.kind == "miner" && b.cargo_kg <= 1e-9 && worker_order_rest(b.orders, bot_stock_kg(b), bot_cargo_kg(b))) {
+                    if (b.orders.stop_when_met) b.working = false;
+                    say_order_met(b);
+                    continue;
+                }
                 if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : bot_leave_j(b))) {
                     b.state = "to_outcrop";
                     b.status = b.kind == "surveyor" ? "Driving to the survey site." : "Driving to the outcrop.";
                     continue;
                 }
                 const double probe_j = runtime_.snapshot().stored_energy_j;
-                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
+                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - b.orders.probe_reserve_j});
                 if (give > 0.0) {
                     runtime_.consume_stored_energy_j(give);
                     b.battery_j += give;
                     b.status = "Charging from the probe at the dock.";
+                } else if (b.orders.probe_reserve_j > kBotProbeReserveJ) {
+                    char text[96];
+                    std::snprintf(text, sizeof text, "Waiting: its orders leave the probe %.0f kJ.", b.orders.probe_reserve_j / 1000.0);
+                    b.status = text;
                 } else {
                     b.status = "Waiting: the probe battery must stay above 20 kJ.";
                 }
@@ -2422,22 +3030,91 @@ private:
             }
             // Moving along the route.
             const auto ch = bot_chain(b);
-            const double target = b.state == "to_dock" ? 0.0 : b.state == "to_cache" ? ch.l1 : ch.l1 + ch.l2;
-            const double s0 = bot_chain_s(ch, body->center_m);
+            const double target = b.state == "to_dock" ? 0.0 : b.state == "to_cache" ? ch.cache_s : ch.length();
+            // A route the player showed it can cross itself, so there it remembers how far along it stands.
+            const double s0 = b.via_m.empty() ? bot_chain_s(ch, body->center_m) : b.route_s_m;
             if (std::abs(target - s0) <= 1e-6) {
                 runtime_.update_static_sphere_body_position(id, bot_chain_point(ch, target));
+                if (!b.via_m.empty()) b.route_s_m = target;
                 bot_decide(b, b.state == "to_dock" ? "dock" : b.state == "to_cache" ? "cache" : "outcrop");
                 continue;
             }
+            if (!b.giving_way_to.empty() && bot_gives_way(id, b, ch, s0, target > s0)) continue;
             const double drive_j = kBotDriveW * dt;
             if (b.battery_j < drive_j) { b.status = "Battery empty; stopped on the route."; continue; }
             const double step = std::min(kBotSpeedMps * dt, std::abs(target - s0));
             const double s1 = s0 + (target > s0 ? step : -step);
             const auto next = bot_chain_point(ch, s1);
-            if (auto r = bot_point_blocker(id, next); !r.empty()) { b.status = "Waiting: " + r + "."; continue; }
+            if (auto r = bot_point_blocker(id, next); !r.empty()) {
+                b.status = "Waiting: " + r + ".";
+                bot_yield(id, b);
+                continue;
+            }
             b.battery_j -= drive_j;
+            if (!b.via_m.empty()) b.route_s_m = s1;
             runtime_.update_static_sphere_body_position(id, next);
         }
+    }
+
+    // One step of a worker with the player at the wheel. It lays crumbs, stops at anything solid,
+    // and always keeps enough in its battery to follow them home. home_s_m is the rest of the way, along its route.
+    void drive_worker(WorkerTrail& trail, double& battery_j, const Vector3d& dock, double home_s_m) {
+        auto& w = *wheel_;
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const bool tender = w.id == kFurnaceTenderId;
+        w.heading_deg = std::remainder(w.heading_deg + w.turn * worker_drive_turn_dps * dt, 360.0);
+        w.speed_mps = 0.0;
+        if (w.forward == 0) { if (w.turn != 0) w.note.clear(); return; }
+        const auto at = find_body(w.id)->center_m;
+        const double step = worker_drive_mps * dt * (w.forward > 0 ? 1.0 : -0.5), rad = w.heading_deg * std::numbers::pi / 180.0;
+        const Vector3d next{at.x + step * std::cos(rad), at.y + step * std::sin(rad), dock.z};
+        const double per_m = tender ? furnace_tender_drive_w / furnace_tender_speed_mps : kBotDriveJPerM;
+        const bool outward = worker_leg_m(next, trail.back()) > worker_leg_m(at, trail.back());
+        if (outward && battery_j - std::abs(step) * per_m < 1.1 * per_m * (worker_trail_m(trail, next) + home_s_m) + 20.0) {
+            w.note = "Its battery is only enough to get home. Let go and it drives back by itself.";
+            return;
+        }
+        if (outward && trail.size() >= worker_trail_max) { w.note = "It cannot remember a longer way than this."; return; }
+        if (!worker_floor(next.x, next.y)) {
+            w.note = next.y > 40.0 && next.x > -16.0 && next.x < 28.0 ? "The rift: far too wide for it." : "The ground is too rough for it that way.";
+            return;
+        }
+        if (const auto why = worker_step_blocker(w.id, at, next); !why.empty()) { w.note = why; return; }
+        battery_j -= std::abs(step) * per_m;
+        w.speed_mps = step / dt;
+        w.note.clear();
+        runtime_.update_static_sphere_body_position(w.id, next);
+        worker_trail_step(trail, next);
+    }
+    // What stops one step. Whatever it already touches, it may always back away from.
+    [[nodiscard]] std::string worker_step_blocker(const std::string& self, const Vector3d& at, const Vector3d& next) const {
+        const auto hits = [&](const Vector3d& o, double r) {
+            const auto a = contact_subtract(at, o), b = contact_subtract(next, o);
+            const double now = std::sqrt(contact_dot(a, a)), then = std::sqrt(contact_dot(b, b));
+            return then < r && then < now;
+        };
+        if (hits(runtime_.snapshot().position_m, 1.8)) return "Too close to the probe.";
+        for (const auto& o : runtime_.static_bodies()) {
+            if (o.body_id == self || !hits(o.center_m, o.radius_m + kBotRadiusM + 0.01)) continue;
+            return deposits_.contains(o.body_id) ? "It is up against the rock." : "Something is in the way.";
+        }
+        return {};
+    }
+    // Nobody at the wheel: back along the crumbs to its route, then on as before.
+    void retrace_worker(const std::string& id, WorkerTrail& trail, double& battery_j, std::string& state, std::string& status) {
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const double per_m = id == kFurnaceTenderId ? furnace_tender_drive_w / furnace_tender_speed_mps : kBotDriveJPerM;
+        const auto at = find_body(id)->center_m;
+        const double cost = worker_drive_mps * dt * per_m;
+        if (battery_j < cost) { status = "Battery empty; stopped on the way back."; return; }
+        auto left = trail;
+        const auto next = worker_trail_back(left, at, worker_drive_mps * dt);
+        if (const auto why = worker_step_blocker(id, at, next); !why.empty()) { status = "Waiting on the way back: something is in its way."; return; }
+        battery_j -= cost;
+        runtime_.update_static_sphere_body_position(id, next);
+        trail = std::move(left);
+        status = "On its way back.";
+        if (trail.empty()) state = "to_dock";
     }
 
     void finish_survey(WorkerBotSaveData& b) {
@@ -3439,7 +4116,293 @@ public:
     [[nodiscard]] bool stern_found() const {return stern_found_;}
     [[nodiscard]] double flight_gas_kgps() const {return flight_gas_kgps_;}
     [[nodiscard]] double stern_bump_mps() const {return stern_bump_mps_;}
-    void set_flight_command(const FlightCommand& c) {flight_command_=c;}
+    // Docking Mk I (docs/WHOLE_AGAIN_MK1.md): the computer flies the last metres, latches hold.
+    // Touching the controls takes them back.
+    void set_flight_command(const FlightCommand& c) {
+        flight_command_=c;
+        const auto any=[](const std::array<double,3>& v) {return std::any_of(v.begin(),v.end(),[](double x) {return x!=0.0;});};
+        if (docking_ && (c.brake || any(c.push) || any(c.turn))) docking_=false;
+    }
+    [[nodiscard]] bool docking() const {return docking_;}
+    [[nodiscard]] bool latched() const {return latched_;}
+    [[nodiscard]] bool docked() const {return latched_ && free_flight_ && dock_closed(*free_flight_);}
+    [[nodiscard]] double stern_gas_kg() const {return stern_gas_kg_;}
+    [[nodiscard]] std::string dock_blocker() const {
+        if (!free_flight_) return "Only in orbit";
+        if (latched_) return "Already joined";
+        if (!runtime_.snapshot().computation_operational) return "The flight computer needs its processor";
+        if (free_flight_->gas_kg<=0.0) return "No gas to steer with";
+        const auto d=dock_offset(*free_flight_);
+        if (std::hypot(d.along_m,d.off_line_m)>dock_help_m) return "Come within "+std::to_string(static_cast<int>(dock_help_m))+" m of the break first";
+        const auto& v=free_flight_->velocity_mps;
+        if (std::hypot(v[0],v[1],v[2])>1.0) return "Slow down first";
+        return {};
+    }
+    bool start_docking() {
+        if (docking_ || !dock_blocker().empty()) return false;
+        flight_command_={};
+        return docking_=true;
+    }
+    // Hauler Mk I (docs/HAULER_MK1.md): the stern's cargo lander, and the plates that weld the break.
+    [[nodiscard]] const Hauler& hauler() const {return hauler_;}
+    [[nodiscard]] double orbit_seconds() const {return departure_ && free_flight_ ? departure_seconds()-departure_->plan.burn_s : 0.0;}
+    [[nodiscard]] double hauler_gravity() const {return drop_gravity_estimate_mps2();}
+    [[nodiscard]] double hauler_pass_in_s() const {
+        const double t=orbit_seconds();
+        return departure_ ? hauler_next_pass_s(t,hauler_period_s(departure_->plan.orbit_mps))-t : 0.0;
+    }
+    // About how long until it is back with what it was sent for.
+    [[nodiscard]] double hauler_home_in_s() const {
+        if (!departure_ || !hauler_.ordered) return 0.0;
+        const double t=orbit_seconds(),round=hauler_period_s(departure_->plan.orbit_mps);
+        if (hauler_.cargo=="rock") {
+            const double dig=(rock_hold_kg()-hauler_.hold_kg)/rock_dig_kgps;
+            if (hauler_.state=="docked") return hauler_.hold_kg>0.0 ? 0.0 : 2.0*rock_way_s+dig;
+            return hauler_.state=="up" ? std::max(0.0,hauler_.arrive_s-t) : hauler_.state=="down" ? std::max(0.0,hauler_.arrive_s-t)+dig+rock_way_s : dig+rock_way_s;
+        }
+        if (hauler_.state=="up") return std::max(0.0,hauler_.arrive_s-t);
+        if (hauler_.state=="loading" || hauler_.state=="below") return hauler_pass_in_s()+hauler_way_s;
+        if (hauler_.state=="down") return std::max(0.0,hauler_.arrive_s-t)+round+hauler_way_s;
+        const double ready=t+(hauler_tank_kg-hauler_.gas_kg)/hauler_fill_kgps+hauler_way_s;
+        return hauler_next_pass_s(ready,round)-t+round+hauler_way_s;
+    }
+    [[nodiscard]] double hull_plate_left_kg() const {
+        double kg=0.0;
+        for (const auto& b:runtime_.static_bodies()) if (const auto id=salvage_section_of(b.body_id); !id.empty()) kg+=salvage_.left_kg(id);
+        return kg;
+    }
+    [[nodiscard]] std::string hauler_blocker(std::string_view cargo) const {
+        if (cargo=="rock") {
+            if (!beside_ground()) return voyage_.under_way() ? "The ship is on its way" : "Bring the probe up beside the rock first";
+            return everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot),docked(),true);
+        }
+        if (!voyage_.home()) return "The basin is out of the hauler's reach from here";
+        // What the stern still pumps over is as good as on board.
+        if (const auto why=everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot)+(docked() ? stern_gas_kg_ : 0.0),docked()); !why.empty()) return why;
+        if (cargo=="gas" && tender_jar_kg()<hauler_jar_worth_kg)
+            return "The jar in the basin holds "+std::to_string(static_cast<int>(tender_jar_kg()))+" kg of gas, and a trip pays from "+std::to_string(static_cast<int>(hauler_jar_worth_kg))+" kg";
+        if (cargo=="plates" && hull_plate_left_kg()<hauler_worth_kg) return "There is no hull left in the basin to cut";
+        return {};
+    }
+    bool send_hauler(std::string_view cargo,bool keep_going) {
+        if ((cargo!="plates" && cargo!="gas" && cargo!="rock") || !hauler_blocker(cargo).empty() || hauler_.hold_kg>0.0) return false;
+        hauler_.cargo=cargo; hauler_.ordered=true; hauler_.keep_going=keep_going; hauler_.arrive_s=-1.0;
+        return true;
+    }
+    // On a trip it finishes that one. Still filling, it stays.
+    void recall_hauler() {
+        hauler_.keep_going=false;
+        if (hauler_.state=="docked" && hauler_.hold_kg<=0.0) hauler_.ordered=false;
+    }
+    [[nodiscard]] bool welded() const {return weld_s_>=weld_total_s;}
+    [[nodiscard]] double weld_share() const {return weld_s_/weld_total_s;}
+    [[nodiscard]] std::string weld_blocker() const {
+        if (!docked()) return "Join the probe to its stern first";
+        if (welded()) return "The break is welded";
+        if (weld_s_>0.0) return "The weld is running";
+        if (hauler_.bay_plate_kg+1e-9<weld_plate_kg) return "It takes "+std::to_string(static_cast<int>(weld_plate_kg))+" kg of hull plates: send the hauler for them";
+        return {};
+    }
+    bool start_weld() {
+        if (!weld_blocker().empty()) return false;
+        hauler_.bay_plate_kg=std::max(0.0,hauler_.bay_plate_kg-weld_plate_kg);
+        weld_s_=flight_step_s;
+        return true;
+    }
+    // Only once the latches are home: half closed they would tear. A weld holds for good.
+    bool undock() {
+        if (!docked() || weld_s_>0.0) return false;
+        free_flight_=undock_state(*free_flight_);
+        latched_=false;
+        runtime_.set_stern_fan_w(0.0);
+        return true;
+    }
+    // Whole Flight Mk I (docs/WHOLE_FLIGHT_MK1.md): welded, both halves fly as one craft.
+    [[nodiscard]] const std::optional<FlightState>& ship() const {return ship_;}
+    [[nodiscard]] bool rock_found() const {return rock_found_;}
+    // While the hauler is out on an order the computer keeps the ship level and still for it.
+    [[nodiscard]] bool ship_held() const {return ship_ && (station_ || voyage_.under_way() || hauler_.ordered || hauler_.state!="docked" || dock_busy());}
+    // The builder is handed its iron, so the ship stays while there is something to hand over.
+    [[nodiscard]] bool dock_busy() const {return dock_.working && beside_rock();}
+    // Ready for the hauler: level for a trip to the basin, and just still for one to the rock.
+    [[nodiscard]] bool ship_ready() const {return !ship_ || (hauler_.cargo=="rock" ? flight_still(*ship_) : whole_level(*ship_));}
+    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg+voyage_got(voyage_).iron+dock_.given_iron_kg-dock_.iron_used_kg()-works_.paid_iron_kg;}
+    // Space Dock Mk I (docs/SPACE_DOCK_MK1.md): the builder, and what it builds on the rock.
+    [[nodiscard]] const SpaceDock& dock() const {return dock_;}
+    [[nodiscard]] bool beside_rock() const {return voyage_.home() && beside_ground();}
+    // Beside whatever place the ship is at.
+    [[nodiscard]] bool beside_ground() const {return ship_ && !voyage_.under_way() && place_found() && place_gap_m(*ship_,voyage_.at)<=rock_haul_m;}
+    [[nodiscard]] bool place_found() const {return voyage_.any() ? voyage_.reached : rock_found_;}
+    [[nodiscard]] std::string dock_build_blocker() const {return dock_wait(dock_,iron_kg(),beside_rock());}
+    bool order_dock(bool on) {
+        if (on && (dock_.done() || !dock_build_blocker().empty())) return false;
+        dock_.working=on;
+        return true;
+    }
+    // Dock Works Mk I (docs/DOCK_WORKS_MK1.md): what the finished dock makes, and its orders.
+    [[nodiscard]] const DockWorks& works() const {return works_;}
+    [[nodiscard]] std::string make_blocker(std::string_view what) const {
+        if (!dock_.done()) return "The dock is not finished";
+        const bool near=beside_rock();
+        if (what=="engine" && !works_.engine && works_.heavy_kg()+1e-9>=engine_heavy_kg && !near) return "Bring the probe up beside the rock first";
+        const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
+            dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
+        return why;
+    }
+    bool make_at_dock(std::string_view what) {
+        if (!make_blocker(what).empty()) return false;
+        const auto bill=works_begin(works_,dock_,what);
+        if (bill.gas_kg>0.0) {
+            runtime_.consume_stored_material_kg(propellant_lot,std::min(bill.gas_kg,inventory_kg(propellant_lot)));
+            free_flight_->gas_kg=inventory_kg(propellant_lot);
+        }
+        return true;
+    }
+    bool order_digging(std::string_view id) {
+        if (!dock_.done()) return false;
+        for (std::size_t i=0;i<dig_orders.size();++i) if (dig_orders[i].id==id) {works_.order=i; return true;}
+        return false;
+    }
+    // Digger Drive Mk I (docs/DIGGER_DRIVE_MK1.md): one of them under the player's hand. Never part of a save.
+    [[nodiscard]] const std::optional<DiggerWheel>& driven_digger() const {return digger_;}
+    [[nodiscard]] DigRate dig_now() const {return dig_rate(works_,dock_dig_kgps+(legacy_ ? legacy_->dig_kgps() : 0.0),digger_ ? digger_->which : -1);}
+    [[nodiscard]] std::string digger_wheel_blocker(int which) const {
+        if (!dock_.done() || which<0 || which>=works_.diggers) return "There is no such digger";
+        if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
+        return {};
+    }
+    bool drive_digger(int which) {
+        if (!digger_wheel_blocker(which).empty()) return false;
+        digger_=DiggerWheel{which,digger_nose(works_,which)};
+        return true;
+    }
+    bool steer_digger(int forward,int turn) {
+        if (!digger_) return false;
+        digger_->forward=std::clamp(forward,-1,1); digger_->turn=std::clamp(turn,-1,1);
+        if (digger_->forward==0) digger_->stopped.clear();
+        return true;
+    }
+    bool digger_dig_here() {
+        if (!digger_ || !everward::simulation::digger_dig_here(works_,digger_->which)) return false;
+        digger_.reset();
+        return true;
+    }
+    bool let_go_digger() {const bool had=digger_.has_value(); digger_.reset(); return had;}
+    bool order_survey(bool on) {
+        if (works_.probes.empty()) return false;
+        works_.surveying=on;
+        return true;
+    }
+    // Freight Mk I (docs/FREIGHT_MK1.md): there and back between the dock and a place that was visited.
+    bool order_freight(int which,int body) {return which>=0 && freight_order(works_,static_cast<std::size_t>(which),body);}
+    // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md): designed, built by the dock, woken, let go.
+    [[nodiscard]] double own_iron_kg() const {return beside_rock() ? std::max(0.0,iron_kg()) : 0.0;}
+    [[nodiscard]] double own_gas_kg() const {return beside_rock() ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0;}
+    bool design_successor(std::string_view better,std::string_view task,std::string_view name) {return dock_.done() && successor_begin(works_,better,task,name);}
+    [[nodiscard]] std::string successor_waits_for() const {return successor_wait(works_,dock_,own_iron_kg());}
+    [[nodiscard]] std::string wake_blocker() const {return successor_wake_blocker(works_,dock_,own_gas_kg());}
+    bool wake_successor() {
+        const auto woke=successor_wake(works_,dock_,own_gas_kg());
+        if (woke.gas_kg>0.0) {
+            runtime_.consume_stored_material_kg(propellant_lot,std::min(woke.gas_kg,inventory_kg(propellant_lot)));
+            free_flight_->gas_kg=inventory_kg(propellant_lot);
+        }
+        return woke.ok;
+    }
+    bool release_successor() {return successor_release(works_);}
+    // Change of Body Mk I (docs/CHANGE_OF_BODY_MK1.md): the player moves into the one in the ring.
+    [[nodiscard]] const std::optional<LegacyBody>& legacy() const {return legacy_;}
+    [[nodiscard]] std::string body_blocker() const {
+        if (const auto why=everward::simulation::body_blocker(works_,dock_,own_gas_kg()); !why.empty()) return why;
+        if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
+        if (voyage_.plotted()) return "Forget the road first";
+        if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
+        return {};
+    }
+    bool move_in() {
+        if (!body_blocker().empty()) return false;
+        const auto took=body_take(works_,dock_,own_gas_kg());
+        const double tank=inventory_kg(propellant_lot);
+        legacy_=LegacyBody{*ship_,tank-took.gas_kg,true};
+        legacy_->at.velocity_mps=legacy_->at.rate_rps={}; legacy_->at.gas_kg=0.0;
+        ship_=body_in_ring(successor_gas_kg);
+        if (tank>successor_gas_kg) runtime_.consume_stored_material_kg(propellant_lot,tank-successor_gas_kg);
+        else runtime_.add_stored_material_kg(successor_gas_kg-tank,propellant_lot);
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+        flight_command_={};
+        return true;
+    }
+    // And from then on between the two, as often as the player likes.
+    [[nodiscard]] bool in_new_body() const {return legacy_ && !legacy_->first;}
+    [[nodiscard]] std::string switch_blocker() const {
+        if (!legacy_) return "You have only the one body";
+        if (!ship_ || !voyage_.home()) return "Fly home first";
+        if (voyage_.plotted()) return "Forget the road first";
+        if (!slow_enough_to_leave(*ship_)) return "Hold still first";
+        if (in_ring(*ship_)) return "Fly out of the ring first";
+        if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
+        return {};
+    }
+    bool switch_body() {
+        if (!switch_blocker().empty()) return false;
+        const double tank=inventory_kg(propellant_lot), other=legacy_->gas_kg;
+        std::swap(*ship_,legacy_->at);
+        legacy_->at.velocity_mps=legacy_->at.rate_rps={}; legacy_->at.gas_kg=0.0;
+        legacy_->gas_kg=tank; legacy_->first=!legacy_->first;
+        if (tank>other) runtime_.consume_stored_material_kg(propellant_lot,tank-other);
+        else runtime_.add_stored_material_kg(other-tank,propellant_lot);
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+        flight_command_={}; digger_.reset();
+        return true;
+    }
+    bool order_legacy(bool digs) {
+        if (!legacy_) return false;
+        legacy_->digs=digs;
+        return true;
+    }
+    // Of the body the player is in.
+    [[nodiscard]] double ship_tank_kg() const {return in_new_body() ? successor_gas_kg : launch_tank_kg;}
+    [[nodiscard]] double rock_hold_kg() const {return in_new_body() ? body_rock_hold_kg(works_.body.better) : hauler_hold_kg;}
+    // Voyage Mk I (docs/VOYAGE_MK1.md): the whole probe goes to what its survey probes found.
+    [[nodiscard]] const Voyage& voyage() const {return voyage_;}
+    [[nodiscard]] double voyage_orbit_mps() const {return departure_ ? departure_->plan.orbit_mps : 0.0;}
+    [[nodiscard]] std::string voyage_blocker(int to) const {
+        if (!ship_) return "Only the whole probe goes that far";
+        const bool idle=!hauler_.ordered && hauler_.state=="docked" && hauler_.hold_kg<=0.0;
+        return everward::simulation::voyage_blocker(voyage_,works_,to,inventory_kg(propellant_lot),whole_dry_kg(),voyage_orbit_mps(),idle,ship_craft().exhaust_mps);
+    }
+    // side: from the middle of the goal to where the ship will stand.
+    bool plot_voyage(int to,std::array<double,3> side) {
+        const double n=std::hypot(side[0],side[1],side[2]);
+        if (!voyage_blocker(to).empty() || !std::isfinite(n) || n<1e-6) return false;
+        for (auto& x:side) x/=n;
+        const bool found=place_found();
+        std::array<double,3> away=ship_->position_m;
+        for (std::size_t i=0;i<3;++i) away[i]-=rock_centre_m[i];
+        voyage_.road=voyage_road(voyage_.at,to,away); voyage_.side=side; voyage_.to=to; voyage_.reached=found;
+        return true;
+    }
+    bool forget_voyage() {
+        if (!voyage_.plotted() || voyage_.under_way()) return false;
+        const bool found=place_found();
+        voyage_.to=voyage_nowhere; voyage_.reached=found;
+        return true;
+    }
+    [[nodiscard]] double voyage_brake_left_s() const {return voyage_.under_way() ? voyage_brake_s(voyage_,voyage_orbit_mps(),whole_dry_kg()+inventory_kg(propellant_lot)) : 0.0;}
+    // Too little gas to get home: the dock sends some after it.
+    [[nodiscard]] bool stranded() const {
+        return ship_ && !voyage_.home() && !voyage_.under_way()
+            && inventory_kg(propellant_lot)<voyage_need_kg(voyage_.at,-1,voyage_orbit_mps(),whole_dry_kg()+inventory_kg(propellant_lot),ship_craft().exhaust_mps);
+    }
+    bool call_relief() {
+        if (!stranded() || voyage_.relief_s>0.0) return false;
+        voyage_.relief_s=survey_way_s(-1,voyage_.at);
+        return true;
+    }
+    [[nodiscard]] FlightCraft ship_craft() const {return in_new_body() ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
+    // Welded and empty.
+    [[nodiscard]] double whole_dry_kg() const {return in_new_body() ? successor_dry_kg : runtime_.snapshot().mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;}
+    void keep_station(bool on) {station_=on && ship_.has_value();}
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
         return false;
@@ -3486,7 +4449,7 @@ public:
         return {p.x+direction*distance_m*a.x,p.y+direction*distance_m*a.y,p.z};
     }
     // The rift crosses the whole basin: nothing drives over it.
-    [[nodiscard]] static double rift_bend(double x) {return 0.8*std::sin(0.23*x)+0.6*std::sin(0.091*x+1.3);}
+    [[nodiscard]] static double rift_bend(double x) {return basin_rift_bend(x);}
     [[nodiscard]] static bool beyond_rift(double x,double y) {return y>=kFarFloorM+rift_bend(x);}
     [[nodiscard]] static bool over_rift(double x,double y) {return y>kBasinRightM+rift_bend(x) && !beyond_rift(x,y);}
     [[nodiscard]] bool rift_crossed() const {
@@ -3982,7 +4945,7 @@ public:
     // full circle and pick out rock worth driving to. How far it can tell a rock from
     // the ground follows from what the eye resolves, so a better eye finds more.
     // Finding locates and describes; only samples identify.
-    struct BasinSite { const char* id; Vector3d center; double radius_m; double kg; };
+    struct BasinSite { const char* id; Vector3d center; double radius_m; double kg; bool buried{false}; };
     static constexpr double kSiteSurveyJ=1200.0;
     static constexpr std::int64_t kSiteSurveyTicks=24*SimulationClock::TicksPerSecond;
     static constexpr double kSurveyMetresPerPx=0.05;
@@ -4000,7 +4963,10 @@ public:
             {"crash-crag-m",{3.0,58.0,-3.75},0.52,40.0},
             {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0},
             // The basin's only red glass (docs/COLOUR_FILTER_WHEEL_MK1.md).
-            {"crash-crag-u",{-5.0,61.0,-3.75},0.50,40.0}};
+            {"crash-crag-u",{-5.0,61.0,-3.75},0.50,40.0},
+            // Sunk in the sand up to their tops: only the flyer, looking down, tells them from the ground.
+            {"crash-crag-z",{25.0,27.0,-3.88},0.44,40.0,true},
+            {"crash-crag-x",{10.5,60.0,-3.88},0.44,40.0,true}};
         return sites;
     }
     [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}
@@ -4045,7 +5011,7 @@ public:
         std::string found;
         const auto p=position();
         for (const auto& site:basin_sites()) {
-            if (site.id==std::string(kIceSeamId) && mounted_filter_count()<3) continue;
+            if (site.buried || (site.id==std::string(kIceSeamId) && mounted_filter_count()<3)) continue;
             if (deposits_.contains(site.id) || std::hypot(site.center.x-p.x,site.center.y-p.y)>survey_range_m()) continue;
             if (!add_opening_outcrop(site.id,site.center.x,site.center.y,site.center.z,site.radius_m,site.kg)) continue;
             char text[200];
@@ -4199,12 +5165,12 @@ public:
     [[nodiscard]] std::string furnace_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
-        if (salvage_.melt() && furnace_jar_kg(furnace_loads_)<=0.0) return "Metal is in the hearth: take it out first";
-        if (furnace_load() && !furnace_done() && furnace_jar_kg(furnace_loads_)<=0.0) {
+        if (salvage_.melt() && tender_jar_kg()<=0.0) return "Metal is in the hearth: take it out first";
+        if (furnace_load() && !furnace_done() && tender_jar_kg()<=0.0) {
             char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick(),salvage_.mirrors())));
             return b;
         }
-        if (!furnace_load() && furnace_next_rock().empty() && furnace_jar_kg(furnace_loads_)<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
+        if (!furnace_load() && furnace_next_rock().empty() && tender_jar_kg()<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
         const auto body=find_body(kSunFurnaceId);
         return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kFurnaceServiceJ,"furnace") : "Build the furnace first";
     }
@@ -4247,11 +5213,12 @@ public:
         std::string said;
         const auto rock=furnace_next_rock();
         // What the tender has put by comes on board first.
-        if (const double jar=furnace_jar_kg(furnace_loads_); jar>0.0) {
+        if (const double jar=tender_jar_kg(); jar>0.0) {
             const auto& s=runtime_.snapshot();
             if (s.storage_used_kg+jar>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
             runtime_.add_stored_material_kg(jar,propellant_lot);
             for (auto& l:furnace_loads_) if (l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
+            if (flyer_) flyer_->jar_drawn_kg=0.0;
             std::snprintf(text,sizeof text,"Collected %.2f kg of gas from the tender's jar (tank %.2f kg).",jar,inventory_kg(propellant_lot));
             said=text;
             if (salvage_.melt() || (furnace_load() && !furnace_done())) {last_outcrop_result_=said; return;}
@@ -4290,7 +5257,7 @@ public:
     static constexpr double kTenderBuildJ=3000.0;
     static constexpr std::int64_t kTenderBuildTicks=90*SimulationClock::TicksPerSecond;
     [[nodiscard]] const std::optional<FurnaceTender>& tender() const {return tender_;}
-    [[nodiscard]] double tender_jar_kg() const {return furnace_jar_kg(furnace_loads_);}
+    [[nodiscard]] double tender_jar_kg() const {return std::max(0.0,furnace_jar_kg(furnace_loads_)-(flyer_ ? flyer_->jar_drawn_kg : 0.0)-(free_flight_ ? hauler_.jar_drawn_kg : 0.0));}
     [[nodiscard]] Vector3d tender_dock() const {
         const auto h=find_body(kSunFurnaceId),d=find_body(kSunFurnaceDishId);
         return h && d ? furnace_tender_dock(h->center_m,d->center_m) : Vector3d{};
@@ -4390,12 +5357,18 @@ public:
         return best;
     }
     [[nodiscard]] std::string tender_rock_blocker(const std::string& outcrop) const {
+        if (const auto why=tender_order_blocker(outcrop); !why.empty()) return why;
+        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
+            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        return {};
+    }
+    // What stops it from working a rock at all, wherever it stands now.
+    [[nodiscard]] std::string tender_order_blocker(const std::string& outcrop) const {
         if (!tender_) return "Build the tender first";
         if (const auto r=tender_route(outcrop); !r.blocker.empty()) return r.blocker;
         if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out";
         if (const auto f=outcrop_measured_gas_fraction(outcrop); f && *f<propellant_min_fraction) return "It is known to be dry";
-        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
-            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        if (outcrop!=tender_->outcrop_id && tender_->cargo_kg>1e-9) return "The tender still holds rock from the last one";
         return {};
     }
     // Every crag it could work, nearest first.
@@ -4434,6 +5407,13 @@ public:
         const auto body=find_body(kFurnaceTenderId);
         if (!body) return;
         char text[200];
+        if (t.state=="retracing") {
+            // Its panel works out on the floor too.
+            t.battery_j=std::min(furnace_tender_battery_j,t.battery_j+furnace_tender_panel_w*awakening_irradiance_w_m2(runtime_.tick())/1000.0*dt);
+            if (wheel_ && wheel_->id==kFurnaceTenderId) drive_worker(t.trail,t.battery_j,t.dock_m,0.0);
+            else retrace_worker(kFurnaceTenderId,t.trail,t.battery_j,t.state,t.status);
+            return;
+        }
         if (t.job_ticks_left>0) {
             t.job_ticks_left=std::max<std::int64_t>(0,t.job_ticks_left-kFixedStepTicks);
             if (t.job_ticks_left>0) return;
@@ -4457,8 +5437,9 @@ public:
             // would keep the tender from every other crag.
             if (dry) t.cargo_kg=0.0;
             const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
-            const bool take=furnace_done(), put=(take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
-            const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
+            const bool take=furnace_done(), met=tender_order_met();
+            const bool put=!met && (take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
+            const double full=take ? tender_jar_kg()+sun_furnace_gas_kg(*furnace_load()) : 0.0;
             if (salvage_.melt() && t.cargo_kg+1e-9>=sun_furnace_min_load_kg) {t.status="Next load ready. Metal is melting in the hearth."; return;}
             if (full>tender_jar_max_kg()+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
             if (take || put) {
@@ -4467,6 +5448,13 @@ public:
                 t.battery_j-=furnace_tender_service_j;
                 t.state="serving"; t.job_ticks_left=furnace_tender_service_ticks;
                 t.status="Working the hearth.";
+                return;
+            }
+            // Worker Orders Mk I: enough gas is waiting. What still bakes comes out first.
+            if (met && !furnace_load()) {
+                if (t.orders.stop_when_met) t.working=false;
+                std::snprintf(text,sizeof text,"Order met: %.2f kg of gas in the jar. %s",tender_jar_kg(),t.working ? "It bakes more once you collect it." : "Work stopped.");
+                t.status=text;
                 return;
             }
             const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
@@ -4483,8 +5471,8 @@ public:
             return;
         }
         // On the road.
-        const BotChain ch{t.dock_m,t.via_m,t.stop_m,furnace_tender_leg_m(t.dock_m,t.via_m),furnace_tender_leg_m(t.via_m,t.stop_m)};
-        const double target=t.state=="to_rock" ? ch.l1+ch.l2 : 0.0, at=bot_chain_s(ch,body->center_m);
+        const auto ch=bot_chain({t.dock_m,t.via_m,t.stop_m});
+        const double target=t.state=="to_rock" ? ch.length() : 0.0, at=bot_chain_s(ch,body->center_m);
         if (std::abs(target-at)<=1e-6) {
             runtime_.update_static_sphere_body_position(kFurnaceTenderId,bot_chain_point(ch,target));
             if (t.state=="to_dock") {t.state="docked"; if (!t.working) t.status="Parked at the furnace."; return;}
@@ -4508,6 +5496,7 @@ public:
         t.status=t.state=="to_rock" ? "On its way to the rock." : t.cargo_kg>1e-9 ? (std::snprintf(text,sizeof text,"Bringing back %.1f kg.",t.cargo_kg),text) : "Coming home.";
         runtime_.update_static_sphere_body_position(kFurnaceTenderId,next);
     }
+    [[nodiscard]] bool tender_order_met() const {return tender_ && worker_order_met(tender_->orders,tender_jar_kg());}
     void tender_at_rock() {
         auto& t=*tender_;
         const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
@@ -4530,8 +5519,60 @@ public:
         if (furnace_load() || salvage_.melt() || t.cargo_kg+1e-9<sun_furnace_min_load_kg) return;
         const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
         if (f && *f<propellant_min_fraction) return;
+        if (tender_order_met()) return;   // the load it just took out was enough
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
         t.cargo_kg=0.0;
+    }
+    void advance_hauler() {
+        if (!free_flight_) return;
+        const double dt=static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        if (weld_s_>0.0 && !welded() && runtime_.snapshot().stored_energy_j>weld_w*dt+1000.0) {
+            runtime_.consume_stored_energy_j(weld_w*dt);
+            weld_s_=std::min(weld_total_s,weld_s_+dt);
+        }
+        if (dock_.print_s>0.0 || dock_.working) {
+            const double had=dock_.given_gas_kg,made=dock_.print_s;
+            if (digger_ && !digger_wheel_blocker(digger_->which).empty()) digger_.reset();
+            if (digger_) digger_drive_step_v1(works_,*digger_,dt);
+            digger_return_v1(works_,digger_ ? digger_->which : -1,dt);
+            const auto dig=dig_now();
+            dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
+                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)});
+            if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
+            if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
+            if (dock_.given_gas_kg>had) {
+                runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
+                free_flight_->gas_kg=inventory_kg(propellant_lot);
+            }
+        }
+        // Heavy metal the probe dug itself goes to the dock when it is back beside it.
+        if (dock_.done() && beside_rock()) works_.hauled_heavy_kg=voyage_got(voyage_).heavy;
+        if (voyage_.relief_s>0.0) {
+            // It comes when it comes, but not with less than it was sent for.
+            voyage_.relief_s=std::max(voyage_.relief_s-dt,dock_.gas_kg<voyage_relief_kg ? dt : 0.0);
+            if (voyage_.relief_s<=0.0) {
+                const double kg=std::min(voyage_relief_kg,ship_tank_kg()-inventory_kg(propellant_lot));
+                dock_.gas_kg-=kg; dock_.given_gas_kg+=kg;
+                runtime_.add_stored_material_kg(kg,propellant_lot);
+                free_flight_->gas_kg=inventory_kg(propellant_lot);
+            }
+        }
+        if (!hauler_.ordered && hauler_.state=="docked" && hauler_.hold_kg<=0.0) return;
+        const double tank=inventory_kg(propellant_lot);
+        const auto m=hauler_step_v1(hauler_,{orbit_seconds(),dt,hauler_gravity(),hauler_period_s(departure_->plan.orbit_mps),
+            tank,tender_jar_kg(),hauler_.state=="loading" ? hull_plate_left_kg() : 0.0,ship_tank_kg()-tank,docked() && ship_ready(),voyage_place(voyage_.at).ice,voyage_.at>=0,rock_hold_kg()});
+        if (voyage_.at>=0) voyage_.dug_kg[static_cast<std::size_t>(voyage_.at)]+=m.rock_aboard;
+        if (m.gas_from_probe>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(m.gas_from_probe,tank));
+        if (m.gas_to_probe>0.0) runtime_.add_stored_material_kg(m.gas_to_probe,propellant_lot);
+        if (m.gas_from_probe>0.0 || m.gas_to_probe>0.0) free_flight_->gas_kg=inventory_kg(propellant_lot);
+        for (double cut=m.plate_cut; cut>1e-12;) {   // off the biggest piece first
+            std::string most;
+            for (const auto& b:runtime_.static_bodies()) for (const auto& sec:strip_sections)
+                if (b.body_id==salvage_body_id(sec.id) && salvage_.left_kg(sec.id)>0.0 && (most.empty() || salvage_.left_kg(sec.id)>salvage_.left_kg(most))) most=sec.id;
+            if (most.empty()) break;
+            const double kg=std::min(cut,salvage_.left_kg(most));
+            salvage_.taken_kg[most]+=kg; cut-=kg;
+        }
     }
     void advance_free_flight() {
         if (!departure_ || !departure_state().in_orbit) return;
@@ -4539,26 +5580,92 @@ public:
             free_flight_=FlightState{};
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
-            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0; stern_found_=false;
+            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
+        }
+        if (latched_) {
+            free_flight_=latch_step_v1(*free_flight_);
+            flight_gas_kgps_=0.0;
+            if (!docked()) return;
+            // Joined, the stern's fans feed the bus and its tanks fill the probe's.
+            runtime_.set_stern_fan_w(stern_fan_peak_w);
+            const double give=in_new_body() ? 0.0 : std::clamp(std::min(stern_gas_kgps*flight_step_s,launch_tank_kg-inventory_kg(propellant_lot)),0.0,stern_gas_kg_);
+            if (give>0.0) {
+                runtime_.add_stored_material_kg(give,propellant_lot);
+                stern_gas_kg_-=give;
+                free_flight_->gas_kg=inventory_kg(propellant_lot);
+            }
+            if (welded()) advance_ship();
+            return;
         }
         const auto& s=runtime_.snapshot();
         const double before=free_flight_->gas_kg;
+        if (docking_ && (!s.computation_operational || before<=0.0)) docking_=false;
         // The flight computer needs its processor; without it the probe drifts.
-        free_flight_=flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
+        free_flight_=docking_ ? dock_step_v1(*free_flight_,s.mass_kg) : flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
             s.computation_operational?flight_scheme():flight_schemes[0],s.mass_kg);   // mass_kg leaves cargo out
         if (const double hit=stern_contact_v1(*free_flight_); hit>0.0) stern_bump_mps_=hit;
         if (stern_reached(*free_flight_)) stern_found_=true;
+        // Close, slow and tail first, the latches catch, whoever flew it there.
+        if (dock_ready(*free_flight_)) {stern_found_=latched_=true; docking_=false; flight_command_={};}
         flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
         if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
     }
+    void advance_ship() {
+        const double tank=inventory_kg(propellant_lot);
+        if (!ship_) {ship_=whole_home(tank); flight_command_={};}
+        ship_->gas_kg=tank;
+        const auto& s=runtime_.snapshot();
+        const double dry=whole_dry_kg();
+        if (voyage_.under_way()) {
+            voyage_step_v1(voyage_,*ship_,voyage_orbit_mps(),dry,flight_step_s,ship_craft().exhaust_mps);
+            flight_gas_kgps_=(tank-ship_->gas_kg)/flight_step_s;
+            if (const double used=tank-ship_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,tank));
+            ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+            return;
+        }
+        // Holding still for the hauler is the one thing that goes on while the rest of it sleeps.
+        const FlightCommand still{{},{},true};
+        ship_=ship_held() ? hauler_.cargo=="rock" || (!hauler_.ordered && hauler_.state=="docked") ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},
+            s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,ship_craft());
+        if (const double hit=place_contact_v1(*ship_,voyage_.at); hit>0.0) stern_bump_mps_=hit;
+        if (voyage_.at<0) if (const double hit=dock_contact_v1(*ship_,dock_standing(dock_)); hit>0.0) stern_bump_mps_=hit;
+        if (legacy_ && voyage_.home()) if (const double hit=legacy_contact_v1(*ship_,legacy_->at); hit>0.0) stern_bump_mps_=hit;
+        if (place_reached(*ship_,voyage_.at)) {if (voyage_.at<0) rock_found_=true; if (voyage_.any()) voyage_.reached=true;}
+        flight_gas_kgps_=(tank-ship_->gas_kg)/flight_step_s;
+        if (const double used=tank-ship_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,tank));
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+        // Fast enough along the road, and with gas to stop at the end of it: it is on its way.
+        if (voyage_.plotted() && voyage_fast(voyage_,ship_->velocity_mps,voyage_orbit_mps())
+            && ship_->gas_kg>1.05*voyage_burn_kg(voyage_burn_mps(voyage_.at,voyage_.to,voyage_orbit_mps()),dry+ship_->gas_kg,ship_craft().exhaust_mps)) {
+            voyage_.left_s=voyage_way_s(voyage_.at,voyage_.to); voyage_.reached=false; voyage_.relief_s=0.0;
+            flight_command_={};
+        }
+    }
+    std::optional<WorkerWheel> wheel_{};      // the player at a worker's controls; session-only
     std::optional<DepartureFlight> departure_{};
     std::optional<FlightState> free_flight_{};
     FlightCommand flight_command_{};
     double flight_gas_kgps_{};  // what the jets take right now
     double stern_bump_mps_{};   // the last touch
     bool stern_found_{};
+    bool docking_{}, latched_{};
+    std::optional<LegacyBody> legacy_{};   // the body the player is not in, once there are two
+    std::optional<DiggerWheel> digger_;
+    Hauler hauler_{};
+    double weld_s_{};
+    std::optional<FlightState> ship_{};
+    SpaceDock dock_{};
+    DockWorks works_{};
+    Voyage voyage_{};
+    bool station_{};                 // held in place while time is let go; never saved
+    bool rock_found_{};
+    double stern_gas_kg_{stern_gas_full_kg};
     std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
+    std::optional<Flyer> flyer_{};
+    double flyer_push_mps2_{};   // what its jets give right now, for the eye and ear
+    std::string flyer_found_{};  // what this flight has found
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
     // ---- Salvage Mk I (docs/SALVAGE_MK1.md): the sections cut off the wreck lie on the
@@ -4608,6 +5715,8 @@ public:
         if (!furnace_built_) return "Build the furnace first";
         if (id=="gas-bottle" && !tender_) return "Build the furnace tender first: the bottle is for its gas";
         if (id=="launch-tank" && !tender_) return "Build the furnace tender first: it fills the tank";
+        if (id=="flyer" && !tender_) return "Build the furnace tender first: the flyer runs on gas from its jar";
+        if (id=="flyer" && !flyer_spot()) return "The flyer needs a clear place to stand near the furnace";
         if (id=="launch-nozzle" && !installed_thruster()) return "Install the thruster first: the nozzle is made to match it";
         if (id=="tender-sled" && !tender_) return "Build the furnace tender first: the sled is for it to pull";
         for (std::size_t i=1;i<mirror_rows.size();++i)
@@ -4683,6 +5792,7 @@ private:
         if (c.kind==OutcropJobKind::CastPart) {
             const auto* p=salvage_part(c.detail);
             if (!p || inventory_kg(salvage_metal_lot)+1e-9<p->metal_kg) {last_outcrop_result_="Casting interrupted: the metal is no longer on board."; return;}
+            if (c.detail=="flyer" && !build_flyer()) {last_outcrop_result_="Casting interrupted: the flyer has no clear place to stand."; return;}
             runtime_.consume_stored_material_kg(salvage_metal_lot,std::min(p->metal_kg,inventory_kg(salvage_metal_lot)));
             salvage_.parts[c.detail]=runtime_.tick();
             if (c.detail=="road-wheels") std::snprintf(text,sizeof text,"Road wheels cast and fitted. The belts now run at up to %.1f m/s on open ground, from %.2f.",road_wheels_max_mps,kFloorMaxMps);
@@ -4692,6 +5802,7 @@ private:
             }
             else if (c.detail.starts_with("mirror-row-")) std::snprintf(text,sizeof text,"%s cast and aimed at the hearth. The furnace now gathers light from %.0f m2, from %.0f with its dish alone.",p->name,sun_furnace_area_m2(runtime_.tick(),salvage_.mirrors()),sun_furnace_dish_m2);
             else if (c.detail=="launch-tank") std::snprintf(text,sizeof text,"Launch tank cast. It stands at the furnace and holds up to %.0f kg of gas.",launch_tank_kg);
+            else if (c.detail=="flyer") std::snprintf(text,sizeof text,"Flyer cast. It stands beside the furnace and fills its tank from the jar. Send it to search the basin, or press Q to fly it.");
             else if (c.detail=="launch-nozzle") std::snprintf(text,sizeof text,"Launch nozzle cast and mounted beside the thruster. A launch flies on both, with twice the thrust.");
             else if (c.detail=="tender-sled") std::snprintf(text,sizeof text,"Sled cast and hitched to the tender. It brings %.0f kg a trip, from %.0f.",tender_sled_cargo_kg,furnace_tender_cargo_kg);
             else std::snprintf(text,sizeof text,"Gas bottle cast and fitted at the furnace. It holds %.0f kg for you, from %.0f.",gas_bottle_jar_kg,furnace_tender_jar_kg);
@@ -5639,7 +6750,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
-        if (in_flight()) return {};          // a hop in flight is session-only, like a ground trial
+        if (hop_ || (departure_ && !free_flight_)) return {};   // a hop or a launch is session-only; life in orbit is not
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
         if (strip_) return {};        // a section cut in progress is session-only, like a bake
@@ -5799,6 +6910,11 @@ private:
         if (furnace_built_) data.opening_structures.push_back({kSunFurnaceId, "furnace", *furnace_built_, 0.0, {}});
         data.furnace_loads = furnace_loads_;
         data.furnace_tender = tender_;
+        data.flyer = flyer_;
+        if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
+        if (departure_ && free_flight_)
+            data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,legacy_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
@@ -5806,6 +6922,7 @@ private:
         data.flight_core_strips = strips_;
         data.hop_flights = hops_;
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
+        data.mining_team = team_;
         save.probes.push_back(data);
         return serialize_save_game(save);
     }
@@ -5927,6 +7044,8 @@ private:
             furnace_built_ = new_furnace;
             furnace_loads_ = data.furnace_loads;
             tender_ = data.furnace_tender;
+            flyer_ = data.flyer;
+            flyer_found_.clear();
             salvage_ = data.salvage;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
@@ -5941,10 +7060,21 @@ private:
             hop_.reset();
             departure_.reset();
             free_flight_.reset();
-        runtime_.set_above_night(false);
+            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
+            if (data.orbit) {
+                const auto& o=*data.orbit;
+                departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
+                free_flight_=o.flight; flight_scheme_=o.scheme;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; legacy_=o.legacy; station_=false; dock_=o.dock;
+            }
+            runtime_.set_above_night(free_flight_.has_value());
+            runtime_.set_stern_fan_w(docked() ? stern_fan_peak_w : 0.0);
             last_hop_result_.clear();
             bots_.clear();
+            wheel_.reset();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
+            team_ = data.mining_team;
             pending_bot_.reset();
             universe_seed_ = loaded.universe_seed;
             generation_algorithm_version_ = loaded.generation_algorithm_version;
@@ -6432,6 +7562,7 @@ private:
     double ground_turn_rate_{};                  // deg/s
     std::string last_ground_result_;             // session-only
     static constexpr double kFloorZ=-2.75;
+    static constexpr double kBasinGroundZ=kFloorZ-1.0;   // kFloorZ is where the hull rests its middle
     static constexpr double kRampHalfWidthM=1.2;            // for the centre; the rock is wider
     static constexpr double kRampFootM=11.2,kRampBlendM=1.0;
     static constexpr double kTalusFootM=6.4,kRampBankM=5.2;  // floor starts beyond these

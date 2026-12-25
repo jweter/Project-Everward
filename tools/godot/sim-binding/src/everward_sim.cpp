@@ -46,6 +46,42 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_flight"),&EverwardSim::get_flight);
     ClassDB::bind_method(D_METHOD("fly","push","turn","brake"),&EverwardSim::fly);
     ClassDB::bind_method(D_METHOD("set_flight_scheme","id"),&EverwardSim::set_flight_scheme);
+    ClassDB::bind_method(D_METHOD("start_docking"),&EverwardSim::start_docking);
+    ClassDB::bind_method(D_METHOD("undock"),&EverwardSim::undock);
+    ClassDB::bind_method(D_METHOD("get_hauler"),&EverwardSim::get_hauler);
+    ClassDB::bind_method(D_METHOD("send_hauler","cargo","keep_going"),&EverwardSim::send_hauler);
+    ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
+    ClassDB::bind_method(D_METHOD("get_dock"),&EverwardSim::get_dock);
+    ClassDB::bind_method(D_METHOD("order_dock","on"),&EverwardSim::order_dock);
+    ClassDB::bind_method(D_METHOD("get_works"),&EverwardSim::get_works);
+    ClassDB::bind_method(D_METHOD("make_at_dock","what"),&EverwardSim::make_at_dock);
+    ClassDB::bind_method(D_METHOD("order_digging","what"),&EverwardSim::order_digging);
+    ClassDB::bind_method(D_METHOD("drive_digger","which"),&EverwardSim::drive_digger);
+    ClassDB::bind_method(D_METHOD("steer_digger","forward","turn"),&EverwardSim::steer_digger);
+    ClassDB::bind_method(D_METHOD("digger_dig_here"),&EverwardSim::digger_dig_here);
+    ClassDB::bind_method(D_METHOD("let_go_digger"),&EverwardSim::let_go_digger);
+    ClassDB::bind_method(D_METHOD("get_digger_drive"),&EverwardSim::get_digger_drive);
+    ClassDB::bind_method(D_METHOD("get_dock_field"),&EverwardSim::get_dock_field);
+    ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
+    ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
+    ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
+    ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
+    ClassDB::bind_method(D_METHOD("design_successor","better","task","name"),&EverwardSim::design_successor);
+    ClassDB::bind_method(D_METHOD("wake_successor"),&EverwardSim::wake_successor);
+    ClassDB::bind_method(D_METHOD("release_successor"),&EverwardSim::release_successor);
+    ClassDB::bind_method(D_METHOD("move_in"),&EverwardSim::move_in);
+    ClassDB::bind_method(D_METHOD("order_legacy","digs"),&EverwardSim::order_legacy);
+    ClassDB::bind_method(D_METHOD("switch_body"),&EverwardSim::switch_body);
+    ClassDB::bind_method(D_METHOD("get_legacy"),&EverwardSim::get_legacy);
+    ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
+    ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
+    ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
+    ClassDB::bind_method(D_METHOD("get_place_surface","place","ways"),&EverwardSim::get_place_surface);
+    ClassDB::bind_method(D_METHOD("get_place_lobes","place"),&EverwardSim::get_place_lobes);
+    ClassDB::bind_method(D_METHOD("get_voyage"),&EverwardSim::get_voyage);
+    ClassDB::bind_method(D_METHOD("plot_voyage","to","side"),&EverwardSim::plot_voyage);
+    ClassDB::bind_method(D_METHOD("forget_voyage"),&EverwardSim::forget_voyage);
+    ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -144,6 +180,23 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_tender_build", "arm"), &EverwardSim::start_tender_build);
     ClassDB::bind_method(D_METHOD("send_tender", "outcrop"), &EverwardSim::send_tender);
     ClassDB::bind_method(D_METHOD("recall_tender"), &EverwardSim::recall_tender);
+    ClassDB::bind_method(D_METHOD("get_worker_orders", "id"), &EverwardSim::get_worker_orders);
+    ClassDB::bind_method(D_METHOD("get_team"), &EverwardSim::get_team);
+    ClassDB::bind_method(D_METHOD("set_team_member", "id", "on"), &EverwardSim::set_team_member);
+    ClassDB::bind_method(D_METHOD("set_team_want", "rock", "kg"), &EverwardSim::set_team_want);
+    ClassDB::bind_method(D_METHOD("set_team_working", "on"), &EverwardSim::set_team_working);
+    ClassDB::bind_method(D_METHOD("teach_team", "rock", "stop"), &EverwardSim::teach_team);
+    ClassDB::bind_method(D_METHOD("set_worker_orders", "id", "keep_kg", "stop_when_met", "probe_reserve_j"), &EverwardSim::set_worker_orders);
+    ClassDB::bind_method(D_METHOD("get_take_wheel_blocker", "id"), &EverwardSim::get_take_wheel_blocker);
+    ClassDB::bind_method(D_METHOD("take_wheel", "id", "heading_deg"), &EverwardSim::take_wheel);
+    ClassDB::bind_method(D_METHOD("steer_worker", "forward", "turn"), &EverwardSim::steer_worker);
+    ClassDB::bind_method(D_METHOD("steer_flyer", "forward", "turn", "climb"), &EverwardSim::steer_flyer);
+    ClassDB::bind_method(D_METHOD("get_flyer"), &EverwardSim::get_flyer);
+    ClassDB::bind_method(D_METHOD("send_flyer"), &EverwardSim::send_flyer);
+    ClassDB::bind_method(D_METHOD("recall_flyer"), &EverwardSim::recall_flyer);
+    ClassDB::bind_method(D_METHOD("let_go_wheel"), &EverwardSim::let_go_wheel);
+    ClassDB::bind_method(D_METHOD("get_driven_worker"), &EverwardSim::get_driven_worker);
+    ClassDB::bind_method(D_METHOD("work_here"), &EverwardSim::work_here);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -600,6 +653,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     }
     const auto at=core_.body_center(kFurnaceTenderId).value_or(t->dock_m);
     d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    if (const auto& w=core_.driven_worker(); w && w->id==kFurnaceTenderId) d["held_heading_deg"]=w->heading_deg;
     d["rock"]=String::utf8(t->outcrop_id.c_str());
     d["state"]=String::utf8(t->state.c_str());
     d["working"]=t->working;
@@ -621,6 +675,104 @@ Array EverwardSim::get_tender_rocks() const {
 bool EverwardSim::start_tender_build(int arm) { return core_.start_tender_build(arm); }
 bool EverwardSim::send_tender(const String& outcrop) { return core_.send_tender(std::string(outcrop.utf8().get_data())); }
 bool EverwardSim::recall_tender() { return core_.recall_tender(); }
+Dictionary EverwardSim::get_worker_orders(const String& id) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const std::string who(id.utf8().get_data());
+    const bool tender=core_.tender() && who==kFurnaceTenderId;
+    const auto info=core_.bot_info(who);
+    if (!tender && !info.exists) return d;
+    const auto o=core_.worker_orders(who);
+    d["keep_kg"]=o.keep_kg;
+    d["stop_when_met"]=o.stop_when_met;
+    d["probe_reserve_j"]=o.probe_reserve_j;
+    d["resting"]=o.resting;
+    d["stock_kg"]=tender ? core_.tender_jar_kg() : core_.bot_stock_kg(who);
+    d["stock_max_kg"]=tender ? core_.tender_jar_max_kg() : core_.cache_capacity_kg();
+    d["can_keep"]=tender || info.bot.kind=="miner";
+    d["uses_probe"]=!tender;
+    return d;
+}
+Dictionary EverwardSim::get_team() const {
+    const auto& t=core_.team();
+    Dictionary d;
+    d["working"]=t.working;
+    PackedStringArray members;
+    for (const auto& id:t.members) members.push_back(String::utf8(id.c_str()));
+    d["members"]=members;
+    Dictionary want,stock;
+    for (const auto& [id,kg]:t.want) want[String::utf8(id.c_str())]=kg;
+    PackedStringArray known;
+    for (const auto& [id,ways]:t.routes) {
+        known.push_back(String::utf8(id.c_str()));
+        stock[String::utf8(id.c_str())]=core_.team_stock_kg(id);
+    }
+    d["want"]=want; d["known"]=known; d["stock"]=stock;
+    d["blocker"]=String::utf8(core_.team_work_blocker().c_str());
+    return d;
+}
+bool EverwardSim::set_team_member(const String& id, bool on) { return core_.set_team_member(id.utf8().get_data(),on); }
+bool EverwardSim::set_team_want(const String& rock, double kg) { return core_.set_team_want(rock.utf8().get_data(),kg); }
+bool EverwardSim::set_team_working(bool on) { return core_.set_team_working(on); }
+bool EverwardSim::teach_team(const String& rock, const PackedFloat64Array& stop) {
+    return stop.size()==3 && core_.teach_team(rock.utf8().get_data(),{stop[0],stop[1],stop[2]});
+}
+bool EverwardSim::set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j) {
+    return core_.set_worker_orders(id.utf8().get_data(),{keep_kg,stop_when_met,probe_reserve_j});
+}
+String EverwardSim::get_take_wheel_blocker(const String& id) const { return String::utf8(core_.take_wheel_blocker(id.utf8().get_data()).c_str()); }
+bool EverwardSim::take_wheel(const String& id, double heading_deg) { return core_.take_wheel(id.utf8().get_data(),heading_deg); }
+bool EverwardSim::steer_worker(int forward, int turn) { return core_.steer_worker(forward,turn); }
+bool EverwardSim::steer_flyer(int forward, int turn, int climb) { return core_.steer_worker(forward,turn,climb); }
+bool EverwardSim::send_flyer() { return core_.send_flyer(); }
+bool EverwardSim::recall_flyer() { return core_.recall_flyer(); }
+// The worker on gas jets: where it is, how it moves and what it has left.
+Dictionary EverwardSim::get_flyer() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& f=core_.flyer();
+    if (!f) return d;
+    const auto at=core_.body_center(kFlyerId).value_or(f->pad_m);
+    d["id"]=String(kFlyerId);
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["velocity"]=PackedFloat64Array{f->velocity_mps.x,f->velocity_mps.y,f->velocity_mps.z};
+    d["pad"]=PackedFloat64Array{f->pad_m.x,f->pad_m.y,f->pad_m.z};
+    d["push_mps2"]=core_.flyer_push_mps2();
+    d["state"]=String::utf8(f->state.c_str());
+    d["ordered"]=f->ordered;
+    d["gas_kg"]=f->gas_kg;
+    d["gas_max_kg"]=flyer_tank_kg;
+    d["reserve_kg"]=core_.flyer_reserve_kg();
+    d["hover_kgps"]=(flyer_dry_kg+f->gas_kg)*flyer_gravity/flyer_exhaust_mps;
+    d["height_m"]=at.z-f->pad_m.z;
+    d["standing"]=at.z<=f->pad_m.z+1e-6;
+    d["status"]=String::utf8(f->status.c_str());
+    d["search_blocker"]=String::utf8(core_.flyer_search_blocker().c_str());
+    if (const auto& w=core_.driven_worker(); w && w->id==kFlyerId) d["held_heading_deg"]=w->heading_deg;
+    return d;
+}
+bool EverwardSim::let_go_wheel() { return core_.let_go_wheel(); }
+bool EverwardSim::work_here() { return core_.work_here(); }
+Dictionary EverwardSim::get_driven_worker() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& w=core_.driven_worker();
+    if (!w) return d;
+    const bool tender=w->id==kFurnaceTenderId, flies=w->id==kFlyerId;
+    const auto at=core_.body_center(w->id).value_or(Vector3d{});
+    d["id"]=String::utf8(w->id.c_str());
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["heading_deg"]=w->heading_deg;
+    d["speed_mps"]=w->speed_mps;
+    d["note"]=String::utf8(w->note.c_str());
+    d["home_m"]=core_.worker_way_home_m();
+    // What the flyer lives on is gas.
+    d["battery_j"]=flies ? core_.flyer()->gas_kg : tender ? core_.tender()->battery_j : core_.bot_info(w->id).bot.battery_j;
+    d["battery_max_j"]=flies ? flyer_tank_kg : tender ? furnace_tender_battery_j : everward::binding::SimCore::kBotBatteryJ;
+    d["rock"]=String::utf8(core_.worker_rock_here().c_str());
+    d["work_blocker"]=String::utf8(core_.work_here_blocker().c_str());
+    return d;
+}
 bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;
@@ -1560,7 +1712,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u"};
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u","crash-crag-x","crash-crag-z"};
     Dictionary proven, clear;
     for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
     d["rock_proven_clear"] = clear;
@@ -1952,6 +2104,183 @@ bool EverwardSim::fly(const Vector3& push,const Vector3& turn,bool brake) {
     return true;
 }
 bool EverwardSim::set_flight_scheme(const String& id) { return core_.set_flight_scheme(id.utf8().get_data()); }
+bool EverwardSim::start_docking() { return core_.start_docking(); }
+bool EverwardSim::undock() { return core_.undock(); }
+bool EverwardSim::send_hauler(const String& cargo, bool keep_going) { return core_.send_hauler(cargo.utf8().get_data(), keep_going); }
+void EverwardSim::recall_hauler() { core_.recall_hauler(); }
+bool EverwardSim::order_dock(bool on) { return core_.order_dock(on); }
+// Empty until the rock is found. Directions and places are in flight axes.
+Dictionary EverwardSim::get_dock() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.ship() || !core_.rock_found()) return d;
+    const auto& k = core_.dock(); const auto f = dock_frame();
+    const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
+    d["working"] = k.working; d["builder"] = k.builder(); d["done"] = k.done(); d["pieces"] = k.pieces; d["pieces_all"] = dock_pieces;
+    d["print_share"] = k.print_s / builder_print_s; d["piece_s"] = k.piece_s; d["way_s"] = dock_way_s; d["weld_s"] = dock_weld_s;
+    d["standing"] = dock_standing(k); d["iron_kg"] = core_.iron_kg(); d["builder_iron_kg"] = builder_iron_kg; d["piece_kg"] = dock_piece_kg;
+    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = dock_gas_room_kg; d["store_iron_max_kg"] = dock_iron_room_kg;
+    d["beside"] = core_.beside_rock(); d["blocker"] = String::utf8(core_.dock_build_blocker().c_str());
+    d["base_m"] = three(f.base); d["up"] = three(f.up); d["out"] = three(f.out); d["side"] = three(f.side);
+    d["ring_up_m"] = dock_ring_up_m; d["ring_m"] = dock_ring_m;
+    return d;
+}
+bool EverwardSim::make_at_dock(const String& what) { return core_.make_at_dock(what.utf8().get_data()); }
+bool EverwardSim::order_digging(const String& what) { return core_.order_digging(what.utf8().get_data()); }
+bool EverwardSim::drive_digger(int which) { return core_.drive_digger(which); }
+bool EverwardSim::steer_digger(int forward, int turn) { return core_.steer_digger(forward, turn); }
+bool EverwardSim::digger_dig_here() { return core_.digger_dig_here(); }
+bool EverwardSim::let_go_digger() { return core_.let_go_digger(); }
+// Empty while nobody is at the wheel.
+Dictionary EverwardSim::get_digger_drive() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.driven_digger()) return d;
+    const auto& h = *core_.driven_digger();
+    const auto at = digger_at(core_.works(), h.which);
+    const auto* on = dock_seam_at(at);
+    const auto lead = seam_lead(at, h.nose, &core_.works(), h.which);
+    d["which"] = h.which; d["nose"] = Vector3(h.nose[0], h.nose[1], h.nose[2]); d["forward"] = h.forward; d["stopped"] = String::utf8(h.stopped.c_str());
+    d["on"] = on ? (on->ice ? "ice" : "iron") : ""; d["rich"] = seam_rich; d["blocker"] = String::utf8(digger_dig_blocker(core_.works(), h.which).c_str());
+    d["lead"] = lead.seam < 0 ? "" : dock_seams[static_cast<std::size_t>(lead.seam)].ice ? "ice" : "iron"; d["lead_m"] = lead.far_m; d["lead_rad"] = lead.turn_rad;
+    d["cable_m"] = std::max(0.0, digger_cable_m - rock_apart_m(at, dock_field_way(0.0, 0.0)));
+    return d;
+}
+// What lies round the foot of the dock: seams to dig, and boulders in the way.
+Dictionary EverwardSim::get_dock_field() const {
+    using namespace everward::simulation;
+    Dictionary d; Array seams, boulders;
+    const auto three = [](const Way& w) { return Vector3(w[0], w[1], w[2]); };
+    for (std::size_t i = 0; i < dock_seams.size(); ++i) { Dictionary q; q["way"] = three(dock_seam_ways()[i]); q["wide_m"] = dock_seams[i].wide_m; q["ice"] = dock_seams[i].ice; seams.push_back(q); }
+    for (std::size_t i = 0; i < dock_boulders.size(); ++i) { Dictionary q; q["way"] = three(dock_boulder_ways()[i]); q["size_m"] = dock_boulders[i].size_m; boulders.push_back(q); }
+    d["seams"] = seams; d["boulders"] = boulders; d["foot"] = three(dock_field_way(0.0, 0.0)); d["cable_m"] = digger_cable_m;
+    return d;
+}
+bool EverwardSim::order_freight(int which, int body) { return core_.order_freight(which, body); }
+bool EverwardSim::design_successor(const String& better, const String& task, const String& name) {
+    return core_.design_successor(better.utf8().get_data(), task.utf8().get_data(), name.utf8().get_data());
+}
+bool EverwardSim::wake_successor() { return core_.wake_successor(); }
+bool EverwardSim::release_successor() { return core_.release_successor(); }
+bool EverwardSim::move_in() { return core_.move_in(); }
+bool EverwardSim::order_legacy(bool digs) { return core_.order_legacy(digs); }
+bool EverwardSim::switch_body() { return core_.switch_body(); }
+// The body the player is not in, and what the new one is. Empty before that.
+Dictionary EverwardSim::get_legacy() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.legacy()) return d;
+    const auto& l = *core_.legacy(); const auto& b = core_.works().body;
+    const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
+    d["name"] = String::utf8(b.name.c_str()); d["better"] = String(b.better.c_str());
+    d["first"] = l.first; d["switch_blocker"] = String(core_.switch_blocker().c_str());
+    d["digs"] = l.digs; d["dig_kgps"] = legacy_dig_kgps; d["gas_kg"] = l.gas_kg;
+    d["position_m"] = three(whole_front_m(l.at)); d["stern_m"] = three(whole_stern_m(l.at));
+    d["attitude"] = Quaternion(l.at.attitude[1], l.at.attitude[2], l.at.attitude[3], l.at.attitude[0]);
+    d["gap_m"] = core_.ship() && core_.voyage().home() ? legacy_touch(*core_.ship(), l.at).gap_m : 1e6;
+    return d;
+}
+// Empty until the main engine is mended.
+Dictionary EverwardSim::get_successor() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& w = core_.works();
+    if (!core_.dock().done() || !w.engine) return d;
+    const auto& c = w.child;
+    d["blocker"] = String::utf8(successor_blocker(w).c_str());
+    d["begun"] = c.begun(); d["better"] = String(c.better.c_str()); d["task"] = String(c.task.c_str()); d["name"] = String::utf8(c.name.c_str());
+    d["pieces"] = c.pieces; d["pieces_all"] = successor_pieces; d["piece_share"] = c.piece_s / successor_piece_s; d["piece_all_s"] = successor_piece_s;
+    d["whole"] = c.whole(); d["awake"] = c.awake; d["gone"] = c.gone_s >= 0.0; d["gone_s"] = std::max(0.0, c.gone_s);
+    d["own_reach_mps"] = core_.ship_craft().exhaust_mps * std::log(1.0 + core_.ship_tank_kg() / core_.whole_dry_kg());
+    d["waits_for"] = String::utf8(core_.successor_waits_for().c_str()); d["wake_blocker"] = String::utf8(core_.wake_blocker().c_str());
+    d["body_blocker"] = String::utf8(core_.body_blocker().c_str());
+    d["iron_kg"] = successor_pieces * successor_piece_iron_kg; d["heavy_kg"] = successor_pieces * successor_piece_heavy_kg; d["gas_kg"] = successor_gas_kg;
+    d["heavy_left_kg"] = (successor_pieces - c.paid_pieces()) * successor_piece_heavy_kg; d["name_most"] = static_cast<int64_t>(successor_name_most);
+    return d;
+}
+// What one would be able to do; "" is its maker's own engine, eye and hold in a new body.
+Dictionary EverwardSim::get_successor_form(const String& better) const {
+    using namespace everward::simulation;
+    const auto f = successor_form(better.utf8().get_data());
+    Dictionary d;
+    d["exhaust_mps"] = f.exhaust_mps; d["sight"] = f.sight; d["hold"] = f.hold; d["reach_mps"] = successor_reach_mps(f); d["dry_kg"] = successor_dry_kg;
+    return d;
+}
+bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
+void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
+// Empty until the dock stands. What has not been visited is known only by its road.
+Dictionary EverwardSim::get_works() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.dock().done()) return d;
+    const auto& w = core_.works();
+    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w.making);
+    d["diggers"] = w.diggers; d["diggers_most"] = digger_most; d["order"] = String(std::string(dig_orders[w.order].id).c_str());
+    const auto dig = core_.dig_now();
+    d["dig_kgps"] = dig.kgps; d["ice"] = dig.ice; d["iron"] = dig.iron;
+    Array fleet;
+    for (int i = 0; i < w.diggers; ++i) {
+        const auto at = digger_at(w, i);
+        const auto* on = dock_seam_at(digger_spot(w, i));
+        Dictionary q; q["way"] = Vector3(at[0], at[1], at[2]); q["away"] = digger_away(w, i); q["seam"] = on ? (on->ice ? "ice" : "iron") : "";
+        fleet.push_back(q);
+    }
+    d["fleet"] = fleet;
+    d["surveying"] = w.surveying; d["all_seen"] = w.all_seen(); d["probes_most"] = static_cast<int64_t>(survey_most);
+    d["digger_iron_kg"] = digger_iron_kg; d["survey_iron_kg"] = survey_iron_kg; d["survey_gas_kg"] = survey_gas_kg;
+    d["digger_blocker"] = String::utf8(core_.make_blocker("digger").c_str()); d["survey_blocker"] = String::utf8(core_.make_blocker("survey").c_str());
+    d["freighter_iron_kg"] = freighter_iron_kg; d["freighter_gas_kg"] = freighter_gas_kg; d["freighters_most"] = static_cast<int64_t>(freighter_most);
+    d["load_kg"] = freight_load_kg; d["fuel_kg"] = freight_fuel_kg; d["heavy_kg"] = w.heavy_kg(); d["engine"] = w.engine;
+    d["engine_heavy_kg"] = engine_heavy_kg; d["engine_iron_kg"] = engine_iron_kg;
+    d["freighter_blocker"] = String::utf8(core_.make_blocker("freighter").c_str()); d["engine_blocker"] = String::utf8(core_.make_blocker("engine").c_str());
+    Array freighters;
+    for (const auto& f : w.freighters) {
+        static constexpr const char* legs[] = {"home", "out", "dig", "back"};
+        Dictionary q; q["bound"] = f.bound; q["leg"] = legs[static_cast<int>(f.leg)]; q["body"] = f.body; q["left_s"] = f.left_s; q["leg_s"] = freight_leg_s(f.leg, f.body);
+        const double way = f.body < 0 ? 0.0 : survey_way_s(-1, f.body);
+        q["home_in_s"] = f.left_s + (f.leg == FreightLeg::out ? freight_dig_s + way : f.leg == FreightLeg::dig ? way : 0.0);
+        freighters.push_back(q);
+    }
+    d["freighters"] = freighters;
+    Array probes, bodies;
+    for (const auto& p : w.probes) {
+        Dictionary q; q["at"] = p.at; q["to"] = p.to; q["left_s"] = p.left_s;
+        q["way_s"] = p.to < 0 ? 0.0 : survey_way_s(p.at, p.to);
+        probes.push_back(q);
+    }
+    int seen = 0;
+    for (std::size_t i = 0; i < orbit_bodies.size(); ++i) {
+        const auto& b = orbit_bodies[i];
+        Dictionary q; q["id"] = String(std::string(b.id).c_str()); q["up_km"] = b.up_km; q["round_deg"] = b.round_deg; q["tilt_deg"] = b.tilt_deg; q["seen"] = w.seen[i]; q["loads"] = static_cast<int64_t>(w.trips[i]); q["trip_s"] = freight_trip_s(static_cast<int>(i));
+        if (w.seen[i]) {++seen; q["across_m"] = b.across_m; q["ice"] = b.ice; q["iron"] = b.iron; q["heavy"] = b.heavy;}
+        bodies.push_back(q);
+    }
+    d["probes"] = probes; d["bodies"] = bodies; d["seen"] = seen;
+    return d;
+}
+bool EverwardSim::start_weld() { return core_.start_weld(); }
+// The hauler and the weld (docs/HAULER_MK1.md). Empty until the probe has been joined to its stern.
+Dictionary EverwardSim::get_hauler() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.free_flight() || (!core_.docked() && core_.hauler().trips == 0 && !core_.hauler().ordered)) return d;
+    const auto& h = core_.hauler();
+    d["state"] = String(h.state.c_str()); d["cargo"] = String(h.cargo.c_str());
+    d["ordered"] = h.ordered; d["keep_going"] = h.keep_going; d["trips"] = h.trips;
+    d["gas_kg"] = h.gas_kg; d["tank_kg"] = hauler_tank_kg; d["hold_kg"] = h.hold_kg; d["hold_max_kg"] = h.cargo == "rock" ? core_.rock_hold_kg() : hauler_hold_kg;
+    d["bay_plate_kg"] = h.bay_plate_kg; d["jar_kg"] = core_.tender_jar_kg(); d["hull_left_kg"] = core_.hull_plate_left_kg();
+    const bool moving = h.state == "down" || h.state == "up";
+    d["leg_left_s"] = moving ? std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
+    d["leg_s"] = moving ? (h.cargo == "rock" ? rock_way_s : hauler_way_s) - std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
+    d["home_in_s"] = core_.hauler_home_in_s();
+    d["rock_kg"] = h.rock_kg; d["iron_kg"] = core_.iron_kg(); d["ready"] = core_.ship_ready();
+    d["rock_blocker"] = core_.ship() ? String::utf8(core_.hauler_blocker("rock").c_str()) : String("-");
+    d["way_s"] = h.cargo == "rock" ? rock_way_s : hauler_way_s;
+    d["blocker"] = String::utf8(core_.hauler_blocker("plates").c_str()); d["gas_blocker"] = String::utf8(core_.hauler_blocker("gas").c_str());
+    d["weld_share"] = core_.weld_share(); d["welded"] = core_.welded();
+    d["weld_blocker"] = String::utf8(core_.weld_blocker().c_str()); d["weld_plate_kg"] = weld_plate_kg;
+    return d;
+}
 Dictionary EverwardSim::get_flight() const {
     using namespace everward::simulation;
     Dictionary d;
@@ -1965,8 +2294,85 @@ Dictionary EverwardSim::get_flight() const {
     d["scheme"]=String(std::string(k.id).c_str()); d["scheme_name"]=String(std::string(k.name).c_str());
     d["stern_m"]=three(stern_centre_m); d["stern_axis"]=three(stern_axis); d["stern_half_length_m"]=stern_half_length_m;
     d["stern_gap_m"]=stern_gap_m(f); d["stern_found"]=core_.stern_found(); d["bump_mps"]=core_.stern_bump_mps();
-    d["gas_kgps"]=core_.flight_gas_kgps();
+    d["gas_kgps"]=core_.flight_gas_kgps(); d["tank_kg"]=core_.ship_tank_kg();
+    // Welded, one craft flies: where the wreck and the stern are on it, and the rock out there.
+    d["stern_up"]=Vector3(0,0,1); d["whole"]=core_.ship().has_value(); d["held"]=core_.ship_held();
+    if (core_.ship()) {
+        const auto& w=*core_.ship();
+        const auto nose=flight_to_world(w.attitude,{1.0,0.0,0.0});
+        d["position_m"]=three(whole_front_m(w)); d["velocity_mps"]=three(w.velocity_mps); d["rate_rps"]=three(w.rate_rps);
+        d["attitude"]=Quaternion(w.attitude[1],w.attitude[2],w.attitude[3],w.attitude[0]);
+        d["pivot_m"]=three(w.position_m); d["stern_m"]=three(whole_stern_m(w)); d["stern_axis"]=Vector3(-nose[0],-nose[1],-nose[2]);
+        d["stern_up"]=three(flight_to_world(w.attitude,{0.0,0.0,1.0}));
+        d["rock_m"]=three(rock_centre_m); d["rock_gap_m"]=core_.voyage().under_way() ? 1e6 : place_gap_m(w,core_.voyage().at); d["rock_found"]=core_.place_found();
+        d["rock_near_m"]=rock_reach_m;
+    }
+    d["docking"]=core_.docking(); d["latched"]=core_.latched(); d["docked"]=core_.docked();
+    d["dock_blocker"]=String::utf8(core_.dock_blocker().c_str()); d["stern_gas_kg"]=core_.stern_gas_kg(); d["stern_gas_full_kg"]=stern_gas_full_kg; d["stern_fan_w"]=stern_fan_peak_w;
     return d;
+}
+// How far the rock's ground is from its middle, along unit vectors in flight axes.
+PackedFloat32Array EverwardSim::get_place_surface(int64_t place, PackedVector3Array ways) const {
+    PackedFloat32Array out; out.resize(ways.size());
+    if (place<-1 || place>=static_cast<int64_t>(everward::simulation::orbit_bodies.size())) return out;
+    for (int64_t i=0;i<ways.size();++i) {const auto w=ways[i].normalized(); out.set(i,static_cast<float>(everward::simulation::ground_radius_m(static_cast<int>(place),{w.x,w.y,w.z})));}
+    return out;
+}
+// The lumps a place is made of: how the first rock is stretched, where it sits, and how it is turned.
+Array EverwardSim::get_place_lobes(int64_t place) const {
+    using namespace everward::simulation;
+    Array out;
+    if (place<-1 || place>=static_cast<int64_t>(orbit_bodies.size())) return out;
+    const auto three=[](const std::array<double,3>& v) {return Vector3(v[0],v[1],v[2]);};
+    const auto g=ground_of(static_cast<int>(place));
+    for (std::size_t i=0;i<g.count;++i) {
+        Dictionary d; d["stretch"]=three(g.lobes[i].stretch); d["middle_m"]=three(g.lobes[i].middle_m);
+        d["turn"]=Basis(three(lobe_axis(g.lobes[i],0)),three(lobe_axis(g.lobes[i],1)),three(lobe_axis(g.lobes[i],2)));
+        out.push_back(d);
+    }
+    return out;
+}
+// Where the whole probe is, where it is bound, and what every place would cost it.
+Dictionary EverwardSim::get_voyage() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.ship() || !core_.works().engine) return d;
+    const auto& v=core_.voyage();
+    const auto three=[](const std::array<double,3>& x) {return Vector3(x[0],x[1],x[2]);};
+    const double mps=core_.voyage_orbit_mps(),mass=core_.whole_dry_kg()+core_.inventory_kg(propellant_lot);
+    d["at"]=v.at; d["to"]=v.to; d["plotted"]=v.plotted(); d["under_way"]=v.under_way(); d["home"]=v.home();
+    d["left_s"]=v.left_s; d["brake_s"]=core_.voyage_brake_left_s(); d["road"]=three(v.road); d["side"]=three(v.side);
+    d["seen_s"]=core_.voyage_brake_left_s()+voyage_seen_s*(core_.legacy() ? successor_form(core_.works().body.better).sight : 1.0);
+    d["stranded"]=core_.stranded(); d["relief_s"]=v.relief_s; d["relief_kg"]=voyage_relief_kg;
+    d["heavy_aboard_kg"]=std::max(0.0,voyage_got(v).heavy-core_.works().hauled_heavy_kg);
+    if (v.plotted()) {
+        d["burn_mps"]=voyage_burn_mps(v.at,v.to,mps); d["way_s"]=voyage_way_s(v.at,v.to);
+        d["along_mps"]=voyage_along_mps(v,core_.ship()->velocity_mps); d["across_mps"]=voyage_across_mps(v,core_.ship()->velocity_mps);
+        d["true_share"]=voyage_true;
+    }
+    Array places;
+    int been=0;
+    for (int i=-1;i<static_cast<int>(orbit_bodies.size());++i) {
+        const auto b=voyage_place(i);
+        Dictionary q; q["place"]=i; q["id"]=String(std::string(b.id).c_str());
+        q["known"]=voyage_known(core_.works(),i); q["been"]=i<0 || v.been[static_cast<std::size_t>(i)];
+        if (i>=0 && v.been[static_cast<std::size_t>(i)]) ++been;
+        q["dug_kg"]=i<0 ? 0.0 : v.dug_kg[static_cast<std::size_t>(i)];
+        q["here"]=i==v.at && !v.under_way();
+        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass,core_.ship_craft().exhaust_mps);}
+        q["blocker"]=String::utf8(core_.voyage_blocker(i).c_str());
+        places.push_back(q);
+    }
+    d["places"]=places; d["been"]=been;
+    return d;
+}
+bool EverwardSim::plot_voyage(int64_t to, Vector3 side) {return core_.plot_voyage(static_cast<int>(to),{side.x,side.y,side.z});}
+bool EverwardSim::forget_voyage() {return core_.forget_voyage();}
+bool EverwardSim::call_relief() {return core_.call_relief();}
+PackedFloat32Array EverwardSim::get_rock_surface(PackedVector3Array ways) const {
+    PackedFloat32Array out; out.resize(ways.size());
+    for (int64_t i=0;i<ways.size();++i) {const auto w=ways[i].normalized(); out.set(i,static_cast<float>(everward::simulation::rock_radius_m({w.x,w.y,w.z})));}
+    return out;
 }
 // What the launch still lacks, and where the wreck is while it flies.
 Dictionary EverwardSim::get_departure() const {

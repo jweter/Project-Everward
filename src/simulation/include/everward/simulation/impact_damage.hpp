@@ -517,6 +517,8 @@ public:
     void consume_stored_energy_j(double joules) { runtime_.consume_stored_energy_j(joules); }
     void set_above_night(bool above) noexcept { runtime_.set_above_night(above); }
     [[nodiscard]] bool above_night() const noexcept { return runtime_.above_night(); }
+    void set_stern_fan_w(double peak) noexcept { runtime_.set_stern_fan_w(peak); }
+    [[nodiscard]] double stern_fan_w() const noexcept { return runtime_.stern_fan_w(); }
     [[nodiscard]] double awakening_light_w_m2() const noexcept { return runtime_.awakening_light_w_m2(); }
 
     void install_policy(SoftwarePolicy policy) { runtime_.install_policy(std::move(policy)); }

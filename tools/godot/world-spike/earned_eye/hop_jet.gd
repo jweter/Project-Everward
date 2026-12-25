@@ -6,10 +6,12 @@ const JET := """
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 uniform float strength = 0.0;
+// 2 lets it fade out before the open end (a cylinder's side uses half of V).
+uniform float fade = 1.0;
 void fragment() {
 	float edge=pow(abs(dot(normalize(NORMAL),normalize(VIEW))),2.0);
 	float streaks=0.7+0.3*sin(UV.x*88.0+sin(UV.y*9.0-TIME*31.0)*1.6);
-	float body=pow(1.0-UV.y,1.6)*smoothstep(0.0,0.05,UV.y);
+	float body=pow(max(1.0-UV.y*fade,0.0),1.6)*smoothstep(0.0,0.05,UV.y);
 	ALBEDO=vec3(0.80,0.90,1.0)*edge*streaks*body*strength*0.55;
 }
 """

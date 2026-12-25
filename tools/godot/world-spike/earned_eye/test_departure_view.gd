@@ -64,7 +64,14 @@ func run() -> void:
 	check(worst_turn < 45.0, "the eye never whips round: %.0f degrees a second" % worst_turn)
 	check(in_view, "the horizon stays in the picture")
 	check(watched > 60.0 and watched < 130.0, "about a minute and a half to watch: %.0f s" % watched)
-	check(absf(last.distance_to(start) - Vector2(104.0*240.0/2.0 + 104.0*(at - 240.0), 2000.0).length()) < 5.0, "it coasts on once the engine stops")
+	check(absf(last.distance_to(start) + view.run.length() - Vector2(104.0*240.0/2.0, 2000.0).length() - 104.0*(at - 240.0)) < 5.0, "it coasts on once the engine stops")
+	# Hours later the ground has gone round many times below, and nothing is drawn so far out
+	# that the hull and the eye shake against each other.
+	var later: Vector3 = view.sync(info(400000.0), start, turn)
+	check(later.is_equal_approx(view.sync(info(300.0), start, turn)) and later.length() < 20000.0, "the ship is drawn close to where it left: %.0f m out" % later.length())
+	view.sync(info(400000.0), start, turn)
+	check(view.run.length() < TAU*(View.RADIUS + 2000.0) and view.run.length() > 1000.0 and absf(view.run.normalized().dot(Vector2(level.x, level.z))) > 0.999, "and the ground passes below it instead: %.0f m" % view.run.length())
+	check((view.planet.material_override.get_shader_parameter("run") as Vector2).is_equal_approx(view.run), "as the picture shows")
 	check((last - start).normalized().dot(level) > 0.9, "it flies the way it faces")
 	for left_at in [-85.0, 0.0, 80.0]:
 		check(Recovery.light_to_launch(int((600.0 + left_at)*1e6)) and VisualQuality.daylight(View.sun_time(600.0 + left_at, 500.0)) > 0.3, "there is light to the end, leaving at %.0f" % left_at)

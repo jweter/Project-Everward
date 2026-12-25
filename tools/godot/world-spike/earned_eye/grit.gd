@@ -6,6 +6,7 @@ extends Node3D
 const Surfaces = preload("res://earned_eye/surfaces.gd")
 const TILE := 3.0
 const SEED := 0x6217
+const SHADE := 2         # tiles round the eye whose stones throw shadows
 
 var ground: Node3D
 var stone: Material
@@ -49,6 +50,7 @@ func follow(eye: Vector3) -> void:
 		for key: Vector2i in tiles:
 			if tiles[key] != null:
 				tiles[key].multimesh.mesh = _shape(key)
+				_shade(key, tiles[key])
 	for ring in range(reach + 1):
 		for dx in range(-ring, ring + 1):
 			for dz in range(-ring, ring + 1):
@@ -91,6 +93,12 @@ func _shape(key: Vector2i) -> Mesh:
 	var near := fine and maxi(absi(key.x - stood.x), absi(key.y - stood.y)) <= 1
 	return Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), 1 if near else 0)
 
+## A shadow costs a stone twice over again, wherever it lies: the distance that hides far stones
+## does not hide them from the sun. Farther off, a shadow is a pixel or two under the stone.
+func _shade(key: Vector2i, node: MultiMeshInstance3D) -> void:
+	var near := maxi(absi(key.x - stood.x), absi(key.y - stood.y)) <= SHADE
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 ## Triangles in all the stones laid out now.
 func triangles() -> int:
 	var sum := 0
@@ -125,13 +133,13 @@ func _lay(key: Vector2i) -> MultiMeshInstance3D:
 		node.multimesh = MultiMesh.new()
 		node.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		node.material_override = stone
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		node.visibility_range_end = (reach - 0.25)*TILE
 		node.visibility_range_end_margin = TILE*1.2
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		add_child(node)
 	node.multimesh.instance_count = 0
 	node.multimesh.mesh = _shape(key)
+	_shade(key, node)
 	node.multimesh.instance_count = list.size()
 	var middle := Vector3((key.x + 0.5)*TILE, float(ground.floor_y), (key.y + 0.5)*TILE)
 	node.position = middle

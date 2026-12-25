@@ -411,6 +411,8 @@ func sync(info: Dictionary, furnace: Dictionary, job: Dictionary, rock: PackedFl
 		aim = _facing(h - at, heading) if state == "serving" else _facing(out, heading)
 	elif step.length() > 0.0005:
 		aim = _facing(step, heading)
+	if info.has("held_heading_deg"):
+		aim = -deg_to_rad(float(info["held_heading_deg"]))
 	var skipped := not placed or step.length() > 1.5
 	if skipped:
 		heading = aim

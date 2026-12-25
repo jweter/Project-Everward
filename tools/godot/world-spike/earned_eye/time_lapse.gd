@@ -32,6 +32,9 @@ var for_launch := false
 var scout_out := false
 var bot_returning := false
 var bot_unloading := false
+## In orbit: the hauler's trip, or the weld (docs/HAULER_MK1.md).
+var hauling := false
+var welding := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -76,6 +79,24 @@ func blocker() -> String:
 
 ## A battery this close to its target is not what the player is waiting for.
 const WORTH_CHARGING := 0.05
+## Slow enough to watch the hauler go over to the rock and back.
+const DIG_RATE := 40.0
+var digging := false
+var trips := 0
+var building := false
+var wants_builder := false
+var first_dig := false
+## The finished dock at work (docs/DOCK_WORKS_MK1.md).
+var making := ""
+var wanting := ""
+var freighting := false     # a freighter is on its way
+var loads_home := 0
+var surveying := false
+var seen := 0
+var growing := false      # the dock builds the first child
+var child_name := ""
+var voyaging := false     # the whole probe is on its way (docs/VOYAGE_MK1.md)
+var relief := false       # it waits for gas from the dock
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -88,6 +109,38 @@ func start() -> bool:
 		bot_unloading = advice.get("bot_unloading", false)
 		wants_light = advice.get("for_light", false)
 		for_launch = advice.get("for_launch", false)
+		var hauler: Dictionary = host.sim.get_hauler() if host.sim.has_method("get_hauler") else {}
+		hauling = hauler.get("ordered", false)
+		digging = hauling and String(hauler["cargo"]) == "rock"
+		trips = int(hauler.get("trips", 0))
+		var plan: Dictionary = host.sim.get_dock() if host.sim.has_method("get_dock") else {}
+		building = plan.get("working", false)
+		wants_builder = not plan.is_empty() and not plan["builder"] and String(plan["blocker"]) != ""
+		first_dig = float(hauler.get("iron_kg", 0.0)) < 1.0
+		making = ""
+		wanting = ""
+		var way: Dictionary = host.sim.get_voyage() if host.sim.has_method("get_voyage") else {}
+		voyaging = way.get("under_way", false)
+		relief = float(way.get("relief_s", 0.0)) > 0.0
+		if voyaging and _sight_in_s() <= 5.0:
+			host.last_command = "You are nearly there."
+			return false
+		surveying = false
+		freighting = false
+		growing = false
+		if plan.get("done", false) and host.sim.has_method("get_works"):
+			var works: Dictionary = host.sim.get_works()
+			making = works["making"]
+			wanting = host.free_flight.next_work() if not host.free_flight.work_blocker().is_empty() else ""
+			surveying = works["probes"].any(func(p): return int(p["to"]) >= 0) or works["surveying"] and not works["all_seen"]
+			seen = int(works["seen"])
+			loads_home = _loads(works)
+			freighting = works["freighters"].any(func(f): return int(f["bound"]) >= 0 or f["leg"] != "home")
+			var child: Dictionary = host.sim.get_successor() if host.sim.has_method("get_successor") else {}
+			growing = child.get("begun", false) and not child["whole"]
+			child_name = String(child.get("name", ""))
+			host.sim.keep_station(true)
+		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
 		why = host.terminal.recovery.recharge_blocker()
@@ -129,18 +182,48 @@ func stop(why: String) -> void:
 	if not active:
 		return
 	active = false
+	if host.sim.has_method("keep_station"):
+		host.sim.keep_station(false)
 	restore()
 	host.last_command = why
 
+func _no_longer_wanting() -> bool:
+	return String((host.sim.get_successor() if wanting == "wake" else host.sim.get_works())[wanting + "_blocker"]).is_empty()
+
+static func _loads(works: Dictionary) -> int:
+	return works["bodies"].reduce(func(sum, b): return sum + int(b["loads"]), 0)
+
+## Seconds until the place it is bound for comes into view.
+func _sight_in_s() -> float:
+	var way: Dictionary = host.sim.get_voyage()
+	return float(way["left_s"]) - float(way["seen_s"])
+
 func top_rate() -> float:
+	if voyaging or relief:
+		return HAUL_RATE
+	if digging or building or making != "" or wanting != "":
+		return DIG_RATE
+	if surveying or freighting or growing:
+		return HAUL_RATE
 	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
 
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:
 	rate = minf(top_rate(), rate+(RATE-1.0)*delta/RAMP)
-	if not host.sim.advance_ticks(int(round(minf(delta, 0.1)*rate*1_000_000.0))):
+	var most := minf(delta, 0.1)*rate
+	if voyaging:      # never past the first sight of it
+		most = minf(most, maxf(_sight_in_s(), 0.02))
+	if not host.sim.advance_ticks(int(round(most*1_000_000.0))):
 		return false
 	var energy: float = host.sim.get_stored_energy_j()
+	if voyaging or relief:
+		if voyaging and _sight_in_s() <= 0.05:
+			stop("There it is.")
+		elif relief and float(host.sim.get_voyage()["relief_s"]) <= 0.0:
+			stop("The gas from your dock is on board.")
+		elif energy <= RESERVE_J:
+			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		return true
 	if baking and not furnace_baking():
 		stop("The metal has melted: pour it at the furnace." if metal else "The furnace is done: the gas is ready to collect.")
 	elif tending and not tender_busy():
@@ -153,6 +236,29 @@ func step(delta: float) -> bool:
 		stop("It is light again.")
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:
 		stop("The mining bot has brought enough rock.")
+	elif welding and bool(host.sim.get_hauler().get("welded", false)):
+		stop("The break is welded.")
+	elif surveying and int(host.sim.get_works()["seen"]) > seen:
+		stop("A survey probe has come to one of them.")
+	elif making != "" and String(host.sim.get_works()["making"]) == "":
+		stop({"digger":"The digger is made, and crawls off to work.", "survey":"The survey probe is made. It hangs in the ring and waits for its orders.",
+			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended."}[making])
+	elif growing and bool(host.sim.get_successor()["whole"]):
+		stop("%s is whole." % child_name)
+	elif freighting and not growing and _loads(host.sim.get_works()) > loads_home:
+		stop("A freighter is back with its load.")
+	elif wanting != "" and _no_longer_wanting():
+		stop("There is enough for "+host.free_flight.DockWorks.MADE.get(wanting,child_name)+".")
+	elif hauling and not bool(host.sim.get_hauler().get("ordered", false)):
+		stop("The hauler is back.")
+	elif building and bool(host.sim.get_dock()["done"]):
+		stop("The dock is finished.")
+	elif building and host.free_flight.builder_starved():
+		stop("The builder waits for iron.")
+	elif digging and not building and wants_builder and float(host.sim.get_dock()["iron_kg"]) >= float(host.sim.get_dock()["builder_iron_kg"]):
+		stop("There is iron enough for a builder.")
+	elif digging and not building and int(host.sim.get_hauler()["trips"]) > trips and (first_dig or int(host.sim.get_hauler()["trips"]) >= trips + 5):
+		stop("The hauler is back with a load of rock.")
 	elif scout_out and not host.terminal.recovery.scout_info().get("working", false):
 		stop("The survey bot is back.")
 	elif bot_returning and String(host.terminal.recovery.bot_info().get("state", "")) == "docked":

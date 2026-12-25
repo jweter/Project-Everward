@@ -17,6 +17,12 @@ class Sim extends RefCounted:
 	func get_fitted_drill_bit() -> String: return bit
 	func get_flight_readiness() -> Dictionary: return flight
 	func get_awakening_energy() -> Dictionary: return power
+	var orbit := {}
+	var works := {}
+	var legacy := {}
+	func get_flight() -> Dictionary: return orbit
+	func get_works() -> Dictionary: return works
+	func get_legacy() -> Dictionary: return legacy
 
 class Arm extends Node3D:
 	var xrf_receipt := {}
@@ -47,6 +53,7 @@ func run() -> void:
 	root.add_child(plan)
 	empty(host, plan)
 	earned(host, plan)
+	in_orbit(host, plan)
 	restored(host, plan)
 	await laid_out(plan)
 	host.native_arm.free()
@@ -105,6 +112,39 @@ func earned(host: Node, plan: Control) -> void:
 	host.sim.power["reserve_j"] = 50000.0
 	plan.present(host)
 	check(plan.fresh.is_empty(), "a part taken off, or charge used, is not news")
+
+## The stern, the weld, the mended engine and the new body all show on the drawing.
+func in_orbit(host: Node, plan: Control) -> void:
+	host.sim.orbit = {"docked":false, "whole":false, "stern_fan_w":160.0, "gas_kg":60.0}
+	plan.present(host)
+	check(plan.states["storage"][0] == ProbePlan.LATER, "the stern is not yours before you are joined to it")
+	host.sim.orbit["docked"] = true
+	plan.present(host)
+	for want in [["storage", "tanks"], ["payload", "hauler"], ["ventral", "160 W"], ["drive", "throat"]]:
+		plan.choose(want[0])
+		check(plan.states[want[0]][0] == ProbePlan.PART and said(plan).contains(want[1]), "%s came back with the stern: %s" % [want[0], said(plan)])
+	host.sim.orbit["whole"] = true
+	host.sim.works = {"engine":true}
+	plan.present(host)
+	plan.choose("drive")
+	check(plan.states["drive"][0] == ProbePlan.HAVE and plan.states["storage"][0] == ProbePlan.HAVE and said(plan).contains("mended"), "the mended engine works: " + said(plan))
+	for id in plan.states:
+		check(not String(plan.states[id][1]).contains("lost in the crash") or plan.states[id][0] == ProbePlan.LATER, id + " is not lost and there at once")
+	for better in [["engine", "drive"], ["eye", "eye"], ["hold", "storage"]]:
+		host.sim.legacy = {"name":"Ada", "better":better[0]}
+		plan.present(host)
+		for id in plan.states:
+			plan.choose(id)
+			var text: String = plan.states[id][1] + plan.states[id][2]
+			check(not text.contains("crash") and not text.contains("wreck") and not text.contains("Cast ") and not text.contains("ore-02"), "in the new body %s is not the old one's: %s" % [id, text])
+		plan.choose(better[1])
+		check(plan.states[better[1]][0] == ProbePlan.HAVE and said(plan).contains("better"), "what Ada was built to do better is told: " + said(plan))
+	host.sim.legacy = {"name":"Ada", "better":"eye", "first":true}
+	plan.present(host)
+	check(plan.states["drive"][1].contains("mended"), "back in the old body, the old one is drawn: " + plan.states["drive"][1])
+	host.sim.orbit = {}
+	host.sim.works = {}
+	host.sim.legacy = {}
 
 func restored(host: Node, plan: Control) -> void:
 	host.sim = Sim.new()

@@ -687,6 +687,9 @@ public:
     // In orbit the sun does not set (docs/FREE_FLIGHT_MK1.md). Never part of a save.
     void set_above_night(bool above) noexcept {above_night_=above;}
     [[nodiscard]] bool above_night() const noexcept {return above_night_;}
+    // The fans of the stern, while it is latched on (docs/WHOLE_AGAIN_MK1.md). Never part of a save either.
+    void set_stern_fan_w(double peak) noexcept {stern_fan_w_=peak;}
+    [[nodiscard]] double stern_fan_w() const noexcept {return stern_fan_w_;}
     [[nodiscard]] double awakening_light_w_m2() const noexcept {return awakening_irradiance_w_m2(clock_.tick(),above_night_);}
     void consume_stored_energy_j(double joules) {
         if (!std::isfinite(joules) || joules < 0.0) {
@@ -954,11 +957,12 @@ private:
         if (probe_.is_scanning) cancel_scan();
     }
     bool above_night_{};
+    double stern_fan_w_{};
     void integrate_energy_balance(double seconds) {
         // Solar ADDS to whatever baseline generation a scenario fitted, rather than replacing it: a
         // probe can carry both an RTG and panels, and overwriting the field would silently delete one.
         const double net_rate_w =
-            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick(),above_night_)+(probe_.awakening_collector_peak_w+probe_.awakening_fan_peak_w)*awakening_light_w_m2()/1000.0:probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
+            (probe_.awakening_fragment_v1?awakening_fragment_w(clock_.tick(),above_night_)+(probe_.awakening_collector_peak_w+probe_.awakening_fan_peak_w+stern_fan_w_)*awakening_light_w_m2()/1000.0:probe_.energy_generation_w+solar_generation_w_) - total_power_allocated_w();
         if (net_rate_w == 0.0 || seconds <= 0.0) {
             return;
         }

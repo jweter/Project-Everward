@@ -1,0 +1,602 @@
+extends VBoxContainer
+## Workers screen (docs/WORKER_ORDERS_MK1.md): every machine that works for you, what it is
+## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
+const CrashSite := preload("res://earned_eye/crash_site.gd")
+const DockWorks := preload("res://earned_eye/dock_works.gd")
+const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
+const DIG_FOR := ["both", "ice", "iron"]
+const TENDER := "basin-tender"
+const FLYER := "basin-flyer"
+const FLYER_PART := "flyer"
+const MINERS := ["crash-bot-01", "crash-bot-02"]
+const KEEP_ROCK := [0.0, 2.0, 5.0, 10.0, 20.0, 30.0]
+const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
+const LEAVE := [20000.0, 40000.0, 60000.0, 80000.0]
+
+var host: Node
+var intro: Label
+var cards: Dictionary = {}     # worker id -> its controls
+var team: Dictionary = {}      # the mining team's controls
+var old_body: Dictionary = {}  # the one the player has left
+var hauler: Dictionary = {}    # the cargo lander's, once in orbit
+var builder: Dictionary = {}
+var works: Dictionary = {}     # what the finished dock makes
+var next_one: Label            # a worker that could be built now, and where
+var message := ""
+var status: Label
+
+func mount(eye: Node) -> void:
+	host = eye
+	add_theme_constant_override("separation", 10)
+	var heading := Label.new()
+	heading.theme_type_variation = "HeadingLabel"
+	heading.text = "WORKERS"
+	add_child(heading)
+	intro = _line(self)
+	status = _line(self)
+	works = _works_card()
+	old_body = _old_body_card()
+	hauler = _hauler_card()
+	builder = _builder_card()
+	team = _team_card()
+	for id in host.worker_view.NAMES if host.worker_view != null else {}:
+		cards[id] = _card(id)
+	next_one = _line(self)
+
+func _line(parent: Node) -> Label:
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+func _card(id: String) -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = String(host.worker_view.NAMES[id]).to_upper()
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["work"] = _button(row, toggle_work.bind(id))
+	card["rock"] = _button(row, next_rock.bind(id))
+	card["wheel"] = _button(row, take_controls.bind(id))
+	card["wheel"].text = "Take its controls"
+	if id == FLYER:
+		card["rock"].hide()
+		box.hide()
+		return card
+	if id != CrashSite.SCOUT["id"]:
+		var lines: Array = (KEEP_GAS if id == TENDER else KEEP_ROCK).map(func(kg): return keep_text(id, kg))
+		card["keep"] = _choice(inside, "Keep in store", lines, func(_i): give(id))
+		card["then"] = _choice(inside, "Once that is there", ["Rest, and top it up when some is used", "Stop work"], func(_i): give(id))
+	if id != TENDER:
+		card["leave"] = _choice(inside, "Leave in your battery", LEAVE.map(func(j): return "At least %.0f kJ" % (j/1000.0)), func(_i): give(id))
+	box.hide()
+	return card
+
+func _hauler_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "HAULER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["gas"] = _button(row, haul.bind("gas"))
+	card["rock"] = _button(row, haul.bind("rock"))
+	card["plates"] = _button(row, haul.bind("plates"))
+	card["again"] = CheckBox.new()
+	card["again"].text = "Keep going until there is too little to fetch"
+	inside.add_child(card["again"])
+	box.hide()
+	return card
+
+## The same button sends it and calls it off.
+func haul(cargo: String) -> void:
+	if host.sim.get_hauler()["ordered"]:
+		host.sim.recall_hauler()
+		message = "The hauler stays." if not host.sim.get_hauler()["ordered"] else "The hauler comes home and stays."
+	else:
+		host.send_hauler(cargo, hauler["again"].button_pressed)
+		message = host.last_command
+	refresh()
+
+func _show_hauler() -> void:
+	var info: Dictionary = host.sim.get_hauler() if host.sim.has_method("get_hauler") else {}
+	hauler["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var out := bool(info["ordered"])
+	hauler["doing"].text = (host.free_flight.hauler_line(info) if out else "In the bay of your stern.") + "\nTank %.0f of %.0f kg. Trips so far: %d." % [float(info["gas_kg"]), float(info["tank_kg"]), int(info["trips"])]
+	hauler["orders"].text = "It goes down when the basin passes below, once in an hour and a half, and brings up to %.0f kg. The furnace jar holds %.0f kg of gas; %.0f kg of old hull is left. A trip burns about 35 kg of gas, and it fills up from the jar first.%s" % [float(info["hold_max_kg"]), float(info["jar_kg"]), float(info["hull_left_kg"]), "\nBeside a rock it digs instead: ice for gas, and iron. You have %.0f kg of iron." % float(info["iron_kg"]) if host.free_flight.whole() else ""]
+	hauler["plates"].visible = not out and float(info["weld_share"]) <= 0.0
+	hauler["plates"].text = "Send it for hull plates"
+	hauler["gas"].text = ("Call it off" if info["state"] == "docked" else "Make this the last trip") if out else "Send it for gas"
+	hauler["rock"].visible = not out and host.free_flight.whole()
+	hauler["rock"].text = "Mine the rock"
+	for key in ["gas", "rock", "plates"]:
+		var why := "" if out else String(info[{"gas":"gas_blocker", "rock":"rock_blocker", "plates":"blocker"}[key]])
+		hauler[key].disabled = not why.is_empty()
+		hauler[key].tooltip_text = why
+	hauler["again"].visible = not out
+
+func _old_body_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "YOUR OLD BODY"
+	inside.add_child(title)
+	var card := {"box":box, "title":title, "doing":_line(inside)}
+	card["move"] = _button(inside, change_body)
+	card["go"] = _button(inside, order_old_body)
+	box.hide()
+	return card
+
+func order_old_body() -> void:
+	var digs: bool = not host.sim.get_legacy()["digs"]
+	host.sim.order_legacy(digs)
+	message = "It digs for the dock again." if digs else "It rests."
+	refresh()
+
+func change_body() -> void:
+	host.change_body()
+	message = host.last_command
+	refresh()
+
+func _show_old_body() -> void:
+	var info: Dictionary = host.sim.get_legacy() if host.sim.has_method("get_legacy") else {}
+	old_body["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var who := String(info["name"]) if info["first"] else "your old body"
+	old_body["title"].text = who.to_upper() if not info["first"] else who
+	var why := String(info["switch_blocker"])
+	old_body["move"].text = "Move into " + who
+	old_body["move"].disabled = not why.is_empty()
+	old_body["move"].tooltip_text = why
+	old_body["doing"].text = "Nobody is in it, and it stays beside the dock. " + ("Its lander brings the dock %.0f kg of rock an hour." % (float(info["dig_kgps"])*3600.0) if info["digs"] else "It rests.")
+	old_body["go"].text = "Let it rest" if info["digs"] else "Let it dig for the dock"
+
+func _builder_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "BUILDER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	card["go"] = _button(inside, build)
+	box.hide()
+	return card
+
+func build() -> void:
+	host.order_dock()
+	message = host.last_command
+	refresh()
+
+func _works_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "THE DOCK"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["digger"] = _button(row, make.bind("digger"))
+	card["survey"] = _button(row, make.bind("survey"))
+	card["send"] = _button(row, survey)
+	card["freighter"] = _button(row, make.bind("freighter"))
+	card["engine"] = _button(row, make.bind("engine"))
+	card["where"] = _button(row, where_to)
+	card["drive"] = _button(row, drive_digger)
+	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
+	card["routes"] = []
+	for i in range(2):
+		card["routes"].append(_choice(inside, "Freighter %d" % (i + 1), ["Rest at the dock"], func(at): route(i, at)))
+	card["chart"] = OrbitChart.new()
+	inside.add_child(card["chart"])
+	box.hide()
+	return card
+
+## To the wheel of the first digger that is not on rich ground.
+func drive_digger() -> void:
+	var up = host.free_flight
+	var fleet: Array = host.sim.get_works()["fleet"]
+	var best := 0
+	for i in range(fleet.size() - 1, -1, -1):
+		if String(fleet[i]["seam"]) == "":
+			best = i
+	up.look_at_dock()
+	up.workers.newest = best
+	message = up.take_digger()
+	if message == "":
+		host.terminal.menu.hide()
+	refresh()
+
+func make(what: String) -> void:
+	host.work_dock(what)
+	message = host.last_command
+	refresh()
+
+## at: a line of its list. The first is rest, then the visited bodies in the chart's order.
+func route(which: int, at: int) -> void:
+	var goals := _goals(host.sim.get_works())
+	var body: int = goals[at] if at >= 0 and at < goals.size() else -1
+	if not host.sim.order_freight(which, body):
+		message = "That order was refused."
+	else:
+		message = "It finishes the trip it is on, then it rests." if body < 0 else "It goes to %s and back until you tell it to rest." % DockWorks.NAMES[host.sim.get_works()["bodies"][body]["id"]]
+	refresh()
+
+static func _goals(info: Dictionary) -> Array:
+	var out: Array = [-1]
+	for i in range(info["bodies"].size()):
+		if info["bodies"][i]["seen"]:
+			out.append(i)
+	return out
+
+func _show_freight(info: Dictionary) -> void:
+	var goals := _goals(info)
+	for i in range(works["routes"].size()):
+		var pick: OptionButton = works["routes"][i]
+		pick.get_parent().visible = i < info["freighters"].size()
+		pick.visible = i < info["freighters"].size()
+		if not pick.visible:
+			continue
+		var lines: Array = goals.map(func(g): return "Rest at the dock" if g < 0 else "%s, %s there and back" % [DockWorks.tell(info["bodies"][g]), DockWorks.span(float(info["bodies"][g]["trip_s"]))])
+		if pick.item_count != lines.size() or range(lines.size()).any(func(k): return pick.get_item_text(k) != lines[k]):
+			pick.clear()
+			for line in lines:
+				pick.add_item(line)
+		pick.select(goals.find(int(info["freighters"][i]["bound"])))
+	var need := float(info["engine_heavy_kg"])
+	works["engine"].visible = not info["engine"] and String(info["making"]) != "engine" and float(info["heavy_kg"]) >= need
+	works["engine"].text = "Mend the main engine"
+	works["engine"].disabled = not String(info["engine_blocker"]).is_empty()
+	works["engine"].tooltip_text = String(info["engine_blocker"])
+	works["freighter"].text = "Make a freighter"
+	works["freighter"].visible = info["all_seen"] and info["freighters"].size() < int(info["freighters_most"])
+	works["freighter"].disabled = not String(info["freighter_blocker"]).is_empty()
+	works["freighter"].tooltip_text = String(info["freighter_blocker"])
+
+## The list of places is over the view, so this screen makes way for it.
+func where_to() -> void:
+	host.terminal.menu.hide()
+	host.where_to()
+
+func dig_for(what: String) -> void:
+	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
+	refresh()
+
+## One order for all of them: see what is left, or stay where they are.
+func survey() -> void:
+	var on: bool = not host.sim.get_works()["surveying"]
+	host.sim.order_survey(on)
+	message = "The survey probes share out what is left to see." if on else "A probe on its way still gets there. None goes farther."
+	refresh()
+
+func _show_works() -> void:
+	var info: Dictionary = host.sim.get_works() if host.sim.has_method("get_works") else {}
+	works["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var plan: Dictionary = host.sim.get_dock()
+	works["doing"].text = "%d of %d diggers, %d of %d survey probes.\n%s." % [int(info["diggers"]), int(info["diggers_most"]), info["probes"].size(), int(info["probes_most"]),
+		DockWorks.doing(info) if DockWorks.doing(info) != "" else "Digs %.0f kg of rock a minute" % (60.0*float(info["dig_kgps"]))]
+	if info["all_seen"]:
+		var lines: Array = range(info["freighters"].size()).map(func(i): return DockWorks.freighter(info, i)).filter(func(line): return line != "" and line != DockWorks.doing(info))
+		works["doing"].text += "\n%d of %d freighters, %.0f kg of heavy metal in store.%s" % [info["freighters"].size(), int(info["freighters_most"]), float(info["heavy_kg"]), "".join(lines.map(func(line): return "\n" + line + "."))]
+	_show_freight(info)
+	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas.%s" % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"]),
+		" A freighter takes %.0f kg of iron and %.0f kg of gas, and %.0f kg of gas for each trip. It brings %.0f kg." % [float(info["freighter_iron_kg"]), float(info["freighter_gas_kg"]), float(info["fuel_kg"]), float(info["load_kg"])] if info["all_seen"] else ""]
+	for what in ["digger", "survey"]:
+		works[what].text = "Make a digger" if what == "digger" else "Make a survey probe"
+		works[what].disabled = not String(info[what + "_blocker"]).is_empty()
+		works[what].tooltip_text = String(info[what + "_blocker"])
+		works[what].visible = int(info["diggers"]) < int(info["diggers_most"]) if what == "digger" else info["probes"].size() < int(info["probes_most"])
+	works["drive"].visible = int(info["diggers"]) > 0 and not host.free_flight.away()
+	works["drive"].text = "Drive a digger"
+	works["send"].visible = not info["probes"].is_empty() and not info["all_seen"]
+	works["send"].text = "Stop the survey" if info["surveying"] else "Survey what is left"
+	works["dig"].select(DIG_FOR.find(String(info["order"])))
+	works["where"].text = "Go there yourself"
+	works["where"].visible = host.free_flight.can_voyage()
+	var way: Dictionary = host.sim.get_voyage() if host.sim.has_method("get_voyage") else {}
+	works["chart"].ship_at = int(way["at"]) if not way.is_empty() and not way["home"] and not way["under_way"] else -2
+	works["chart"].show_works(info)
+
+func _show_builder() -> void:
+	var info: Dictionary = host.sim.get_dock() if host.sim.has_method("get_dock") else {}
+	builder["box"].visible = not info.is_empty() and not info["done"]
+	if info.is_empty():
+		return
+	var busy := bool(info["working"]) or float(info["piece_s"]) > 0.0
+	builder["doing"].text = (host.free_flight.builder_line(info) if busy or info["done"] else "Not made yet." if not info["builder"] else "At rest in the stern's workshop.") + "\nThe dock stands at %d of %d pieces." % [int(info["pieces"]), int(info["pieces_all"])]
+	builder["orders"].text = "In the dock's stores: %.0f of %.0f kg of gas, %.0f of %.0f kg of iron. They come over to you when you hold still beside it." % [float(info["store_gas_kg"]), float(info["store_gas_max_kg"]), float(info["store_iron_kg"]), float(info["store_iron_max_kg"])] if info["done"] else "It takes %.0f kg of iron to make, and each piece of the dock %.0f kg. You have %.0f kg." % [float(info["builder_iron_kg"]), float(info["piece_kg"]), maxf(float(info["iron_kg"]), 0.0)]
+	builder["go"].visible = not info["done"]
+	builder["go"].text = "Stop after this piece" if info["working"] else "Build the dock" if info["builder"] else "Make a builder"
+	var why := "" if info["working"] else String(info["blocker"])
+	builder["go"].disabled = not why.is_empty()
+	builder["go"].tooltip_text = why
+
+func _team_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "MINING TEAM"
+	inside.add_child(title)
+	var card := {"box":box, "why":_line(inside), "members":{}, "wants":{}}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 12)
+	inside.add_child(row)
+	card["work"] = _button(row, toggle_team)
+	for id in MINERS:
+		var member := CheckBox.new()
+		member.text = String(host.worker_view.NAMES[id])
+		member.toggled.connect(join_team.bind(id))
+		row.add_child(member)
+		card["members"][id] = member
+	card["list"] = VBoxContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func join_team(on: bool, id: String) -> void:
+	if (id in host.sim.get_team()["members"]) == on:
+		return
+	# The team starts out knowing every stop the player has already used.
+	for stop in host.terminal.recovery.miner_stops():
+		host.sim.teach_team(stop[0], stop[1])
+	host.sim.set_team_member(id, on)
+	message = "The %s %s the mining team." % [String(host.worker_view.NAMES[id]).to_lower(), "is on" if on else "has left"]
+	refresh()
+
+func want_rock(at: int, rock: String) -> void:
+	host.sim.set_team_want(rock, KEEP_ROCK[at])
+	message = ""
+	refresh()
+
+func toggle_team() -> void:
+	var on := not bool(host.sim.get_team()["working"])
+	message = ("The team is on its way." if on else "The team stops and drives home.") if host.sim.set_team_working(on) else "The team could not start."
+	refresh()
+
+func _show_team(there: Array) -> void:
+	var state: Dictionary = host.sim.get_team()
+	var miners := MINERS.filter(func(id): return id in there)
+	team["box"].visible = not miners.is_empty()
+	if miners.is_empty():
+		return
+	for id in MINERS:
+		team["members"][id].visible = id in miners
+		team["members"][id].set_pressed_no_signal(id in state["members"])
+	var rocks := {}
+	for stop in host.terminal.recovery.miner_stops():
+		rocks[stop[0]] = true
+	for id in state["known"]:
+		rocks[id] = true
+	for rock in rocks:
+		if not team["wants"].has(rock):
+			var pick := _choice(team["list"], "", KEEP_ROCK.map(func(kg): return "None" if kg <= 0.0 else "Keep %.0f kg" % kg), want_rock.bind(rock))
+			team["wants"][rock] = {"pick":pick, "name":pick.get_parent().get_child(0)}
+	for rock in team["wants"]:
+		var line: Dictionary = team["wants"][rock]
+		line["pick"].get_parent().visible = rocks.has(rock)
+		line["pick"].select(nearest(KEEP_ROCK, float(state["want"].get(rock, 0.0))))
+		line["name"].text = "%s, %s" % [CrashSite.rock_name(rock).capitalize(), "used up" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
+	var on := bool(state["working"])
+	team["work"].text = "Stop the project" if on else "Start the project"
+	team["work"].disabled = not on and not String(state["blocker"]).is_empty()
+	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up. Drive one of them to a new rock and press F there, and they all know the way." + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
+
+func _button(row: Node, action: Callable) -> Button:
+	var button := Button.new()
+	button.pressed.connect(action)
+	row.add_child(button)
+	return button
+
+func _choice(parent: Node, caption: String, lines: Array, changed: Callable) -> OptionButton:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var label := Label.new()
+	label.text = caption
+	label.custom_minimum_size.x = 220
+	row.add_child(label)
+	var pick := OptionButton.new()
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line in lines:
+		pick.add_item(line)
+	pick.item_selected.connect(changed)
+	row.add_child(pick)
+	return pick
+
+static func keep_text(id: String, kg: float) -> String:
+	if kg <= 0.0:
+		return "As much as fits"
+	return ("%.1f kg of gas in the jar" if id == TENDER else "%.0f kg of its rock in the cache") % kg
+
+## The choice nearest to what native holds, so an order from an older or newer game still shows.
+static func nearest(choices: Array, value: float) -> int:
+	var best := 0
+	for i in range(choices.size()):
+		if absf(choices[i] - value) < absf(choices[best] - value):
+			best = i
+	return best
+
+func give(id: String) -> void:
+	var card: Dictionary = cards[id]
+	var kg := 0.0
+	if card.has("keep"):
+		kg = (KEEP_GAS if id == TENDER else KEEP_ROCK)[card["keep"].selected]
+	var stop: bool = card.has("then") and card["then"].selected == 1 and kg > 0.0
+	var leave: float = LEAVE[card["leave"].selected] if card.has("leave") else LEAVE[0]
+	message = "Orders given to the %s." % String(host.worker_view.NAMES[id]).to_lower() if host.sim.set_worker_orders(id, kg, stop, leave) else "Those orders were refused."
+	refresh()
+
+func toggle_work(id: String) -> void:
+	if id == FLYER:
+		var out := bool(host.sim.get_flyer()["ordered"])
+		message = ("The flyer is on its way home." if out else "The flyer searches the basin and comes home by itself.") if (host.sim.recall_flyer() if out else host.sim.send_flyer()) else String(host.sim.get_flyer()["search_blocker"]) + "."
+		refresh()
+		return
+	var panel = host.terminal.recovery
+	match id:
+		TENDER:
+			panel.order_tender()
+		"crash-bot-01":
+			panel.toggle_bot_work()
+		"crash-bot-02":
+			panel.toggle_bot2_work()
+		_:
+			panel.toggle_scout()
+	message = panel.message
+	refresh()
+
+func next_rock(id: String) -> void:
+	var panel = host.terminal.recovery
+	if id == TENDER:
+		panel.next_tender_rock()
+		message = ""
+	else:
+		panel.toggle_bot_target()
+		message = panel.message
+	refresh()
+
+func take_controls(id: String) -> void:
+	var why: String = host.worker_view.blocker(id)
+	if not why.is_empty():
+		message = why + "."
+	elif not host.worker_view.take(id):
+		message = "Its controls did not answer."
+	else:
+		message = ""
+	refresh()
+
+func refresh() -> void:
+	if status == null or host.worker_view == null:
+		return
+	var there: Array = host.worker_view.built()
+	var any := not there.is_empty()
+	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
+	status.text = message
+	status.visible = not message.is_empty()
+	_show_old_body()
+	_show_hauler()
+	_show_builder()
+	_show_works()
+	_show_team(there)
+	for id in cards:
+		cards[id]["box"].visible = id in there
+		if id in there:
+			_show(id, cards[id])
+	# Nothing else in the game says that this one exists.
+	next_one.visible = not FLYER in there and TENDER in there and host.terminal.recovery.part_wanted(FLYER_PART)
+	next_one.text = "One more could work for you: a flyer that finds rocks from the air, on both sides of the rift. Cast it from 8 kg of the wreck's metal in Recovery, under Salvage."
+
+## The flyer lives on gas, not on a battery, and has one job of its own: to look.
+func _show_flyer(card: Dictionary) -> void:
+	var info: Dictionary = host.sim.get_flyer()
+	card["doing"].text = "%s\nTank %.0f%% full, %.2f of %.1f kg." % [info["status"], 100.0*float(info["gas_kg"])/float(info["gas_max_kg"]), float(info["gas_kg"]), float(info["gas_max_kg"])]
+	card["orders"].text = "It fills up from the furnace jar, flies over the whole basin, the far side of the rift too, and names every rock it sees. Or take its controls and fly it yourself."
+	card["work"].text = "Call it home" if info["ordered"] else "Search the basin"
+	var blocker: String = host.worker_view.blocker(FLYER)
+	card["wheel"].disabled = not blocker.is_empty()
+	card["wheel"].tooltip_text = blocker
+
+func _show(id: String, card: Dictionary) -> void:
+	if id == FLYER:
+		_show_flyer(card)
+		return
+	var panel = host.terminal.recovery
+	var orders: Dictionary = host.sim.get_worker_orders(id)
+	var info: Dictionary = host.sim.get_tender(0) if id == TENDER else host.sim.get_bot(id)
+	var working := bool(info["working"])
+	var full: float = info["battery_max_j"] if id == TENDER else info["battery_capacity_j"]
+	var room: float = info["cargo_max_kg"] if id == TENDER else info["cargo_capacity_kg"]
+	card["doing"].text = "%s\nBattery %.0f%%. Carrying %.1f of %.1f kg." % [info["status"] if not String(info["status"]).is_empty() else "Parked.", 100.0*float(info["battery_j"])/full, float(info["cargo_kg"]), room]
+	# A rock that ran out stops its miner for good, so say what comes next.
+	if not working and id != TENDER and String(info["status"]).contains("exhausted"):
+		card["doing"].text += "\nThis rock is used up. Send it to another one, or take its controls and show it one."
+	card["orders"].text = summary(id, orders, String(info["rock"] if id == TENDER else info["outcrop_id"]))
+	# On the team, the list and the team's own button stand in for these.
+	var squad: Dictionary = host.sim.get_team()
+	var teamed: bool = id in squad["members"] and bool(squad["working"])
+	card["work"].visible = not teamed
+	for row in ["keep", "then"]:
+		if card.has(row):
+			card[row].get_parent().visible = not teamed
+	if teamed:
+		card["orders"].text = "On the mining team, now at %s." % CrashSite.rock_name(String(info["outcrop_id"]))
+	var work: Button = card["work"]
+	work.text = "Stop work" if working else "Start work"
+	work.disabled = false
+	work.tooltip_text = ""
+	var rock: Button = card["rock"]
+	if id == TENDER:
+		var rocks: Array = host.sim.get_tender_rocks() if not working else []
+		var aim: String = panel.tender_target(info, rocks) if not working else ""
+		work.text = "Call it home" if working else "Send it to %s" % CrashSite.rock_name(aim) if not aim.is_empty() else "No crag in range"
+		work.disabled = not working and aim.is_empty()
+		rock.visible = rocks.size() > 1
+		rock.text = "Choose another crag"
+	elif id == CrashSite.BOT["id"]:
+		var other: Array = panel.bot_other_target()
+		rock.visible = not other.is_empty() and not teamed
+		if rock.visible:
+			rock.text = "Send it to %s" % CrashSite.rock_name(other[0])
+			rock.tooltip_text = host.sim.get_bot_target_blocker(id, other[0], other[1])
+			rock.disabled = not rock.tooltip_text.is_empty()
+	else:
+		rock.hide()
+	if card.has("keep"):
+		card["keep"].select(nearest(KEEP_GAS if id == TENDER else KEEP_ROCK, float(orders["keep_kg"])))
+		for i in range(1, card["keep"].item_count):
+			card["keep"].set_item_disabled(i, (KEEP_GAS if id == TENDER else KEEP_ROCK)[i] > float(orders["stock_max_kg"]) + 1e-6)
+		card["then"].select(int(orders["stop_when_met"]))
+		card["then"].disabled = float(orders["keep_kg"]) <= 0.0
+	if card.has("leave"):
+		card["leave"].select(nearest(LEAVE, float(orders["probe_reserve_j"])))
+	var why: String = host.worker_view.blocker(id)
+	card["wheel"].disabled = not why.is_empty()
+	card["wheel"].tooltip_text = why
+
+## The orders in one sentence, as you would say them.
+static func summary(id: String, orders: Dictionary, rock: String) -> String:
+	var where := CrashSite.rock_name(rock) if not rock.is_empty() else "no rock yet"
+	var keep := float(orders["keep_kg"])
+	if id == CrashSite.SCOUT["id"]:
+		return "Orders: survey its next site and bring back a core."
+	if id == TENDER:
+		var gas := "until the jar is full" if keep <= 0.0 else "until %.1f kg of gas waits in the jar, then %s" % [keep, "stop" if orders["stop_when_met"] else "rest until you collect it"]
+		return "Orders: bake rock from %s %s. Now in the jar: %.2f kg." % [where, gas, float(orders["stock_kg"])]
+	var rocks := "until the cache is full" if keep <= 0.0 else "until the cache holds %.0f kg of it, then %s" % [keep, "stop" if orders["stop_when_met"] else "rest and top it up"]
+	return "Orders: mine %s %s. In the cache now: %.1f kg of it." % [where, rocks, float(orders["stock_kg"])]
