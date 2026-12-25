@@ -150,13 +150,13 @@ func battery_capture(label: String,lab: VBoxContainer) -> void:
 	var rotated: Transform3D=view.fixture_camera.transform
 	var zoomed: float=view.fixture_camera.fov
 	t.refresh_process_view()
-	check(view.inspect_yaw==-30.0 and view.inspect_zoom==2.0 and view.fixture_camera.transform.is_equal_approx(rotated) and is_equal_approx(view.fixture_camera.fov,zoomed),label+" refresh preserves inspection")
+	check(view.inspect_yaw==-30.0 and view.inspect_zoom==4.0 and view.fixture_camera.transform.is_equal_approx(rotated) and is_equal_approx(view.fixture_camera.fov,zoomed),label+" refresh preserves inspection")
 	for i in range(8):
 		view.inspect_buttons[2].pressed.emit()
-	check(view.inspect_zoom==-2.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom in")
+	check(view.inspect_zoom==view.ZOOM_IN and view.fixture_camera.fov<zoomed-10.0,label+" bounded zoom in that can be seen")
 	for i in range(8):
 		view.inspect_buttons[3].pressed.emit()
-	check(view.inspect_zoom==8.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom out")
+	check(view.inspect_zoom==view.ZOOM_OUT and view.inside_frame(view.cell_rig,safe),label+" bounded zoom out")
 	view.inspect_buttons[4].pressed.emit()
 	check(view.fixture_camera.transform.is_equal_approx(initial) and view.inspect_zoom==0.0 and view.inspect_yaw==0.0,label+" reset restores original")
 	view.inspect_buttons[1].pressed.emit()
@@ -397,7 +397,7 @@ func experiment(id: String,seat: bool=true) -> bool:
 		if t.research_rows[i]["id"]!=id:
 			continue
 		t.pick_question(i)
-		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent(),"current experiment detail pinned outside history scroll")
+		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent().get_parent(),"current experiment detail pinned outside history scroll")
 		if id in ["qualify_pv","form_collector","inspect_collector","install_collector","qualify_drive","install_drive","install_metrology","measure_density"]:
 			var power: Dictionary=eye.sim.get_awakening_energy()
 			var work: Dictionary=t.research_rows[i]
@@ -739,7 +739,45 @@ func verify_ramp() -> bool:
 	check(not r.at_source_station(10) and r.drill_request_blocker().contains("out of arm reach") and eye.status.text.contains("OUTCROP E 8 m"),"outcrop E is pointed out but too far: %s / %s"%[r.drill_request_blocker(),eye.status.text])
 	t.show_module("Recovery")
 	r.refresh()
-	check(r.jose_button.disabled and r.jose_status.text.contains("ramp"),"José says he cannot take over down here: "+r.jose_status.text)
+	# Playtest reports 4 and 5: José drives from here too, over and back.
+	r.select_jose_place(r.jose_index("crash-outcrop-e"))
+	check(not r.jose_button.disabled and r.jose_status.text.contains("José drives there"),"José offers the way across the basin: "+r.jose_status.text)
+	r.jose_button.pressed.emit()
+	t.menu.hide()
+	eye.step(0.25)
+	eye.markers.refresh()
+	var pin: Dictionary=eye.markers.goal_mark
+	check(not pin.is_empty() and pin["spot"].distance_to(r.jose_target(r.jose_places()[r.jose_place]))<0.01 and pin["text"].begins_with("JOSÉ"),"the picture marks where José is going: %s"%pin)
+	jose_drive(1600)
+	eye.step(0.25)
+	check(not r.jose_engaged and r.jose_message.begins_with("Arrived") and r.floor_in_reach(),"José parks with outcrop E in arm reach: %s %s"%[eye.sim.get_position(),r.jose_message])
+	r.select_jose_place(r.jose_index("foot"))
+	r.jose_button.pressed.emit()
+	jose_drive(40)
+	check(r.jose_engaged and eye.status.text.contains("José is driving"),"the picture says who drives: "+eye.status.text)
+	hold(KEY_W,2.0,func(): return false)
+	check(not r.jose_engaged,"any drive key takes the wheel back")
+	r.jose_button.pressed.emit()
+	jose_drive(1600)
+	check(r.jose_message.begins_with("Arrived") and Vector2(eye.sim.get_position()[0],eye.sim.get_position()[1]).distance_to(t.RAMP_FOOT)<1.0,"José drives to the foot of the ramp: %s %s"%[eye.sim.get_position(),r.jose_message])
+	if not recharge():
+		return false
+	r.select_jose_place(0)
+	check(not r.jose_button.disabled,"José can drive up the ramp: "+r.jose_status.text)
+	r.jose_button.pressed.emit()
+	jose_drive(3000)
+	check(not r.jose_engaged and r.squared_up() and absf(eye.sim.get_position()[0])<=Jose.ARRIVAL_M and absf(eye.sim.get_position()[2])<0.000001,"José climbs the ramp and squares up at the crash site: %s %s"%[eye.sim.get_position(),r.jose_message])
+	# Down again by hand for the rest.
+	if not recharge():
+		return false
+	t.show_module("Power")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	t.menu.hide()
+	hold(KEY_D,30.0,func(): return eye.sim.get_attitude()[0]>=89.0)
+	hold(KEY_W,120.0,func(): return eye.sim.get_position()[1]>=12.5)
+	floor_at=eye.sim.get_position()
 	hold(KEY_A,20.0,func(): return eye.sim.get_attitude()[0]<=1.0)
 	check(hold(KEY_W,60.0,func(): return eye.sim.get_position()[0]>=5.0),"drives across the floor")
 	eye.step(0.25)

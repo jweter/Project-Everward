@@ -131,6 +131,11 @@ var data_view: VBoxContainer
 var guidance_card: PanelContainer
 const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
 var reserve_strip: HBoxContainer
+var hold_button: Button
+var answer_box: PanelContainer
+var answer_text: Label
+var answer_left := 0.0
+var last_answers: Array[String] = []
 var guidance: Label
 var guidance_button: Button
 var engineering_body: HBoxContainer
@@ -197,6 +202,12 @@ func mount(eye: Node) -> void:
 	if host.interface_cues != null:
 		reserve_strip = ReserveStrip.new()
 		layout.add_child(reserve_strip)
+		hold_button = Button.new()
+		hold_button.toggle_mode = true
+		hold_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hold_button.toggled.connect(func(on: bool): host.hold_waived = on; refresh_hold())
+		reserve_strip.add_child(hold_button)
+		hold_button.hide()
 	var frame := HBoxContainer.new()
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_theme_constant_override("separation", 12)
@@ -437,7 +448,19 @@ func mount(eye: Node) -> void:
 	question_picker = ItemList.new()
 	question_picker.custom_minimum_size=Vector2(265,156)
 	question_picker.item_selected.connect(acknowledge_question)
-	research_split.add_child(question_picker)
+	var question_box := VBoxContainer.new()
+	research_split.add_child(question_box)
+	var question_title := Label.new()
+	question_title.text = "WHAT YOU CAN FIND OUT"
+	question_title.tooltip_text = "Each line is a test for the chosen sample. Pick one: what it needs and what it tells you is on the right."
+	question_title.mouse_filter = Control.MOUSE_FILTER_PASS
+	question_box.add_child(question_title)
+	var question_key := Label.new()
+	question_key.text = "Pick a test for this sample.\nYellow: ready. Red: something is missing.\nGreen: done."
+	question_key.theme_type_variation = "MutedLabel"
+	question_box.add_child(question_key)
+	question_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	question_box.add_child(question_picker)
 	var research_right := VBoxContainer.new()
 	research_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	research_split.add_child(research_right)
@@ -464,6 +487,10 @@ func mount(eye: Node) -> void:
 	readiness_box = VBoxContainer.new()
 	research_right.add_child(readiness_box)
 	# Keep prerequisites beside the selected experiment, not in another tab.
+	var switches_title := Label.new()
+	switches_title.text = "SWITCHES: the circuits and the tool this test needs"
+	switches_title.theme_type_variation = "MutedLabel"
+	research_right.add_child(switches_title)
 	research_power_row = HFlowContainer.new()
 	research_right.add_child(research_power_row)
 	for pair in [[2,"CPU"],[0,"Optics"],[3,"Thermal"]]:
@@ -625,6 +652,21 @@ func mount(eye: Node) -> void:
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	selected_label.theme_type_variation = "MutedLabel"
 	layout.add_child(selected_label)
+	answer_box = PanelContainer.new()
+	answer_box.theme = Look.theme()
+	answer_box.add_theme_stylebox_override("panel", Look.box(Look.RAISED, 16, 8, 6, Look.LINE))
+	answer_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(answer_box)
+	answer_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 26)
+	answer_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	answer_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	answer_text = Label.new()
+	answer_text.custom_minimum_size.x = 420
+	answer_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	answer_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	answer_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	answer_box.add_child(answer_text)
+	answer_box.hide()
 	menu.show()
 	refresh()
 
@@ -661,10 +703,37 @@ func _input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	refresh_process_view()
+	refresh_hold()
+	watch_answers(delta)
 	refresh_clock += delta
 	if refresh_clock >= 1.0:
 		refresh_clock = 0.0
 		refresh(true)
+
+## Says that reading costs nothing, and lets the player run time instead.
+func refresh_hold() -> void:
+	if hold_button == null:
+		return
+	hold_button.visible = host.hold_while_reading and menu.visible and host.could_hold()
+	hold_button.set_pressed_no_signal(host.hold_waived)
+	hold_button.text = "Time is running: hold it" if host.hold_waived else "Time held while you read: let it run"
+	hold_button.tooltip_text = "Nothing is running, so the clock and the battery stand still while this computer is open. Turn it off for good under Esc, Settings."
+
+## Every button answers (playtest report): the newest result shows for a few
+## seconds at the foot of the computer, whichever screen is open.
+func watch_answers(delta: float) -> void:
+	if answer_box == null:
+		return
+	var now: Array[String] = [research_message, host.last_command, recovery.message if recovery != null else ""]
+	for i in now.size():
+		if menu.visible and not last_answers.is_empty() and now[i] != last_answers[i] and not now[i].is_empty():
+			answer_text.text = now[i]
+			var bad := ["refused", "cannot", "not ", "unavailable", "failed", "stopped"].any(func(word): return now[i].to_lower().contains(word))
+			answer_text.add_theme_color_override("font_color", Look.AMBER if bad else Look.GREEN)
+			answer_left = 5.0
+	last_answers = now
+	answer_left -= delta
+	answer_box.visible = answer_left > 0.0 and menu.visible
 
 func snapshot() -> Dictionary:
 	var s := {"ready": host.ready_for_boot, "eye_online": host.eye_online}
@@ -1109,9 +1178,9 @@ func first_outing(p: Dictionary) -> Dictionary:
 	if not p.get("off_spine",false):
 		if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
 			return {"text":"The ground drive works. Charge the battery before you set out: a trip into the basin and back uses about half of it.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
-		return {"text":"The ground drive works, and the open basin lies below. The ramp starts to the right of where you crashed.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold D to turn right to about 90°, then hold W to drive down the ramp"}
+		return {"text":"The ground drive works, and the open basin lies below. The ramp starts to the right of where you crashed.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold D to turn right to about 90°, then hold W to drive down the ramp","to":RAMP_FOOT}
 	if not p.get("on_level_ground",true):
-		return {"text":"You are on the ramp.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to reach the basin floor"}
+		return {"text":"You are on the ramp.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to reach the basin floor","to":RAMP_FOOT}
 	if String(recovery.survey_blocker()).begins_with("Too dark"):
 		return {"text":"It is too dark to survey.","label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is light"}
 	if recovery.survey_result.contains("nothing new"):
@@ -1353,14 +1422,18 @@ func hop_step(p: Dictionary) -> Dictionary:
 	if not is_equal_approx(hop_distance.value,1.0):
 		return {"text":why+" Set the hop distance to 1.00 m.","label":"Power","module":"Power","enabled":true,"control":"Power → Hop (m) → 1.00"}
 	if not p.get("off_spine",false):
-		return look_step(why+" Fly from the open floor, not from the rock.","hold D to turn right to about 90°, then hold W to drive down the ramp")
+		return look_step(why+" Fly from the open floor, not from the rock.","hold D to turn right to about 90°, then hold W to drive down the ramp",RAMP_FOOT)
 	return look_step(why+" Something is in the way here: %s."%host.sim.get_hop_blocker(1,1.0),"hold D to turn right 45°, then hold W to drive 3 m")
 
 func power_step(why: String, button: String) -> Dictionary:
 	return {"text":why,"label":"Show me","module":"power_step","enabled":true,"button":button,"control":"Power → "+String(get(button).text)}
 
-func look_step(why: String, keys: String) -> Dictionary:
-	return {"text":why,"label":"View eye","module":"look","enabled":true,"control":"View eye, "+keys}
+## `to` is the spot these keys drive to, marked in the optical picture.
+func look_step(why: String, keys: String, to: Vector2=Vector2.INF) -> Dictionary:
+	var step:={"text":why,"label":"View eye","module":"look","enabled":true,"control":"View eye, "+keys}
+	if to.is_finite():
+		step["to"]=to
+	return step
 
 # Fill the tank: rock for the building, the furnace, its first load, the tender.
 func hop_gas(f: Dictionary, p: Dictionary) -> Dictionary:
@@ -1427,17 +1500,17 @@ func furnace_site_step(info: Dictionary, p: Dictionary, why: String) -> Dictiona
 	var at: PackedFloat64Array=host.sim.get_position()
 	var here:=Vector2(at[0],at[1])
 	if here.distance_to(FURNACE_SPOT)>1.0:
-		return look_step("The sun furnace needs level ground clear of the ramp.",steer_to(FURNACE_SPOT,p))
+		return look_step("The sun furnace needs level ground clear of the ramp.",steer_to(FURNACE_SPOT,p),FURNACE_SPOT)
 	return look_step("The sun furnace does not fit here: %s."%site.to_lower(),"hold D to turn right 30°, then hold W to drive 2 m")
 
 func first_steps_down(p: Dictionary, why: String) -> Dictionary:
 	if not host.sim.get_campaign_crusher_lot().is_empty():
 		return {"text":why+" Take the sample out of the fixture so the arms can fold for driving.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 	if p.get("off_spine",false):
-		return look_step("You are on the ramp.",down_the_ramp(p)+"hold W to reach the basin floor")
+		return look_step("You are on the ramp.",down_the_ramp(p)+"hold W to reach the basin floor",RAMP_FOOT)
 	if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
 		return charge_for(why)
-	return look_step(why+" Take it down to the basin floor.",down_the_ramp(p)+"hold W to drive down the ramp")
+	return look_step(why+" Take it down to the basin floor.",down_the_ramp(p)+"hold W to drive down the ramp",RAMP_FOOT)
 
 # The ramp is little wider than the wreck, so the turn is counted from where the
 # hull points now. Seen from the parking spot its foot is 90° to the right.
@@ -1450,7 +1523,7 @@ func down_the_ramp(p: Dictionary) -> String:
 func furnace_visit(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
 	var order: Dictionary=recovery.furnace_order(info)
 	if not recovery.furnace_in_reach(info):
-		return look_step(why,steer_to(furnace_stop(info),p) if info["built"] else "hold D to turn right 30°, then hold W to drive 2 m")
+		return look_step(why,steer_to(furnace_stop(info),p) if info["built"] else "hold D to turn right 30°, then hold W to drive 2 m").merged({"jose":"furnace","to":furnace_stop(info)} if info["built"] else {})
 	if low_for_arm_job():
 		return charge_for(why)
 	if not host.sim.get_campaign_crusher_lot().is_empty():
@@ -1690,6 +1763,8 @@ func gather_rock(job: Dictionary, needed: float) -> Dictionary:
 
 # Crash-site work needs the probe back where it woke. The way up is one ramp:
 # line up with its foot, climb it, and José parks the probe.
+## Where NEXT wants the probe to stand, for the mark in the picture.
+var drive_goal := Vector2.INF
 const RAMP_FOOT := Vector2(0.0,14.0)
 func way_home(g: Dictionary, p: Dictionary) -> Dictionary:
 	if not host.sim.get_campaign_crusher_lot().is_empty():
@@ -1718,6 +1793,8 @@ func way_home(g: Dictionary, p: Dictionary) -> Dictionary:
 		var turn:=SurveyNavigation.bearing(-here if climbing else to_foot,float(p.get("heading_degrees",0.0)))
 		var steer:="" if absf(turn)<(1.5 if climbing else 4.0) else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)]
 		advice["control"]="View eye, "+steer+("hold W to climb the ramp to the wreck" if climbing else "hold W to drive %.0f m"%to_foot.length()+(" to the foot of the ramp" if to_foot.is_equal_approx(RAMP_FOOT-here) else " round what stands in the way"))
+		advice["to"]=Vector2.ZERO if climbing else here+to_foot
+		advice["jose"]="home"
 		return advice
 	if (absf(at[1])>0.005 or absf(float(p.get("heading_degrees",0.0)))>0.05) and not recovery.jose_button.disabled:
 		advice["module"]="Recovery"
@@ -1728,6 +1805,7 @@ func way_home(g: Dictionary, p: Dictionary) -> Dictionary:
 	# Too far aft on the rock, José sees only the rubble ridge.
 	if at[0]<recovery.RIDGE_SPLIT_X and absf(at[1])>0.005:
 		advice["control"]="View eye, "+steer_to(Vector2.ZERO,p)
+		advice["to"]=Vector2.ZERO
 		return advice
 	return g
 
@@ -1958,12 +2036,13 @@ func refresh_guidance() -> void:
 			break
 	var target: Dictionary=g.get("target",{})
 	var setup: String=research_setup_step(target)
+	drive_goal=g.get("to",Vector2.INF)
 	guidance.text=PurposeGuide.describe(g,project,not chosen_id.is_empty(),setup)
 	guidance.tooltip_text=String(target.get("reason",""))
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
 	guidance_card.tooltip_text=guidance.tooltip_text
-	guidance_card.also=workers_hint()
+	guidance_card.also="José can drive this: press J in the optical view." if jose_can_help(g) else workers_hint()
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
 
@@ -1984,6 +2063,28 @@ func workers_hint() -> String:
 	if not workers.FLYER in there and workers.TENDER in there and recovery.part_wanted(workers.FLYER_PART):
 		return "8 kg of the wreck's metal makes a flyer that finds rocks from the air. Cast it in Recovery, under Salvage."
 	return ""
+
+## The basin place the guide is sending the player to, for José. "home" is the crash site.
+func jose_can_help(g: Dictionary) -> bool:
+	return recovery!=null and g.has("jose") and host.eye_online and not recovery.jose_engaged and recovery.jose_refusal(recovery.jose_places()[jose_choice(g)]).is_empty()
+
+func jose_choice(g: Dictionary) -> int:
+	return maxi(0,recovery.jose_index(String(g.get("jose","home"))))
+
+## J in the optical view: hand José the drive the guide asks for, or choose a place for him.
+func ask_jose() -> void:
+	if recovery.jose_engaged:
+		recovery.jose_cancel("You took the wheel back.")
+		return
+	var g:=guidance_state()
+	if jose_can_help(g):
+		recovery.select_jose_place(jose_choice(g))
+		recovery.toggle_jose()
+		return
+	menu.show()
+	show_module("Recovery")
+	recovery.refresh()
+	reveal(recovery.jose_picker)
 
 func follow_guidance() -> void:
 	refresh()
@@ -2097,7 +2198,27 @@ func refresh_process_view() -> void:
 ## Focus the control a step names and bring it to the middle of the panel.
 ## The module just opened, so its rows only get their final places on the next
 ## frame.
+## A bright frame that pulses round the control the guide means, then fades.
+func glow(control: Control) -> void:
+	var frame:=Panel.new()
+	var line:=Look.box(Color(Look.AMBER,0.12),0,0,6,Look.AMBER)
+	line.set_border_width_all(3)
+	line.shadow_color=Color(Look.AMBER,0.55)
+	line.shadow_size=9
+	frame.add_theme_stylebox_override("panel",line)
+	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	control.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,-4)
+	var pulse:=frame.create_tween()
+	for i in 4:
+		pulse.tween_property(frame,"modulate:a",0.35,0.45)
+		pulse.tween_property(frame,"modulate:a",1.0,0.45)
+	pulse.tween_property(frame,"modulate:a",0.0,0.6)
+	pulse.tween_callback(frame.queue_free)
+
 func reveal(control: Control) -> void:
+	if control is Button:
+		glow(control)
 	if not (control is Button and control.disabled):
 		control.grab_focus()
 	await get_tree().process_frame
@@ -2921,7 +3042,8 @@ func crusher_command(action: String) -> void:
 		"low": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(1)
 		"high": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(2)
 		"release": ok = host.sim.release_campaign_crusher()
-	research_message = "Crusher command accepted." if ok else "Crusher command refused."
+	var done: String = {"seat":"%s is in the fixture."%research_lot,"low":"Pressing with 250 N.","high":"Pressing with 750 N.","release":"The fixture is empty."}[action]
+	research_message = done if ok else "The fixture refused that. "+load_refusal(research_lot)
 	refresh()
 
 func stage_research() -> void:

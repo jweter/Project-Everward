@@ -1,9 +1,9 @@
 # Owner playtest, December 25, 2026: remediation register
 
-Sources: 18 in-game F6 reports from one session, then two longer lists of notes on
-the battery route, research, guidance, power and the Engineering screen. They are
-merged here into one list, blockers first. The report zip and its pictures are not
-in this repository (it is public).
+Sources: 18 in-game F6 reports from one session, 13 from a second player, and longer
+lists of notes on the battery route, research, guidance, power and the Engineering
+screen. They are merged here into one list, blockers first. The report zips and their
+pictures are not in this repository (it is public).
 
 A row is **fixed** only when a test in the repository fails without the change and
 passes with it. "Fixed" is still not a human playtest.
@@ -36,12 +36,17 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | B7 | Observe is blank during gas capture; show heat source and gauge | Fixed in slice 1 |
 | B8 | "Run selected experiment" sometimes needs two clicks | Changed in slice 1, not reproduced by a test |
 | B9 | Is drilling 400 times expected? | Wording in slice 1: a handful of cuts is enough |
-| C1 | Esc does nothing; no pause, no quit | Open, slice 2 |
-| C2 | Reading menus drains the battery | Open, slice 2 |
-| C3 | José cannot take the wheel from the basin | Open, slice 2 |
-| C4 | NEXT is not visible on the camera feed | Open, slice 2 |
-| C5 | Guidance swings back and forth to the crash site | Open, slice 2 |
-| C6 | The survey spin sees the probe's own head and hull | Open, slice 2 |
+| C1 | Esc does nothing; no pause, no quit | Fixed in slice 2 |
+| C2 | Reading menus drains the battery | Fixed in slice 2 |
+| C3 | José cannot take the wheel from the basin | Fixed in slice 2 |
+| C4 | NEXT is not visible on the camera feed | Fixed in slice 2 |
+| C5 | Guidance swings back and forth to the crash site | Eased in slice 2 (marker, José drives it); the choice of goal is open, slice 3 |
+| C6 | The survey spin sees the probe's own head and hull | Fixed in slice 2 |
+| C7 | Show on screen where to drive: just ahead, to the left, or behind | Fixed in slice 2 |
+| C8 | Zoom buttons in Observe do nothing; turn the view with the mouse | Fixed in slice 2 |
+| C9 | No sign that a button did anything; the pointed-at button needs a stronger glow | Fixed in slice 2 |
+| C10 | Unlabelled power meter, question list and switches; figures unexplained | Fixed in slice 2 |
+| C11 | "Seat / test contacts" does nothing | Fixed in slice 1 (it was switched off for a moment at every refresh) |
 | D1 | Engineering list too narrow, titles cut off, tooltips in the way | Open, slice 3 |
 | D2 | Nearly everything is red; no groups, search or sorting | Open, slice 3 |
 | D3 | Panes cannot be resized and run together | Open, slice 3 |
@@ -50,6 +55,8 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | E3 | Warn before a test uses the last untreated material | Open, slice 4 |
 | F1 | Say what every circuit draws and every collector gives | Open, slice 5 |
 | F2 | Wait for sunlight; recharge to a target | Open, slice 5 |
+| F3 | A map with what was found and where | Open, slice 5 |
+| F4 | A different picture for each kind of test | Open, slice 5 |
 | G1 | Fragment separation is marked "not in this build" | Open, slice 6 |
 | G2 | Higher-force mechanical fixture | Open, slice 6 |
 | G3 | Reaction observation fixture | Open, slice 6 |
@@ -67,3 +74,16 @@ blocks which specimen, and a dry trial measures an order before anything is used
   reason for each refusal, and every Observe stage.
 - The session's last save was also loaded by hand in a throwaway script: it restores,
   NEXT goes to the cell lab, and the dry trial finds an order that qualifies.
+
+## Evidence for slice 2
+
+- `test_pause_menu.gd`: Esc on every screen, time and battery stand still, save and
+  quit checks the save, unsaved play asks first, title screen, window close button.
+- `test_drive_marker.gd`: the mark stands on the spot when it is in view, becomes an
+  arrow on the correct edge when it is not, and goes away on arrival.
+  `test_guided_start.gd` checks that every "drive N m" step has a marked spot.
+- `test_integrated_progression.gd`: José drives from the ramp foot to outcrop E and
+  parks within arm reach, hands the wheel back on a key, then climbs home and
+  squares up. Zoom changes the picture.
+- `jose_ground_checks.gd`: his turns, stops and stowing. In the reported save he now
+  parks in reach; before, "in reach" was remembered from while he was still rolling.

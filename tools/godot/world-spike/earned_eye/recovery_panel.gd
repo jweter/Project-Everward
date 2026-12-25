@@ -31,6 +31,11 @@ const JOSE_PLACES := [
 	{"name":"Survey station (specimen 11)","x":0.178},
 	{"name":"Outcrop D landing (beyond the ridge)","x":-0.8},
 ]
+## José out in the basin: where he is bound, how near he got and when.
+var jose_spot := ""
+var jose_nearest := INF
+var jose_nearest_s := 0.0
+var jose_goal := Vector2.INF
 var jose_engaged := false
 var jose_place := 1
 var jose_pulses := 0
@@ -1034,14 +1039,106 @@ func begin_delivery() -> void:
 	commanded = false
 	message = "Carrying specimen to the native intake."
 
+## The stops on the drive line, then every place the probe knows in the basin.
+func jose_places() -> Array:
+	var all: Array=JOSE_PLACES.duplicate()
+	if not ready_native() or not host.sim.has_method("get_basin_survey"):
+		return all
+	if known_floor_rocks().is_empty():
+		return all
+	all.append({"id":"foot","name":"Basin floor, at the foot of the ramp"})
+	for rock in known_floor_rocks():
+		all.append({"id":rock["id"],"name":CrashSite.rock_name(rock["id"]).capitalize()+" (basin)"})
+	if furnace_info().get("built",false):
+		all.append({"id":"furnace","name":"Sun furnace"})
+	return all
+
+func jose_index(id: String) -> int:
+	var all:=jose_places()
+	for i in all.size():
+		if String(all[i].get("id",""))==id:
+			return i
+	return -1
+
 func select_jose_place(i: int) -> void:
-	if i<0 or i>=JOSE_PLACES.size():
+	if i<0 or i>=jose_places().size():
 		return
 	# Changing the destination never lets José keep driving blindly.
 	if jose_engaged:
 		jose_cancel("Destination changed; José released the wheel. Engage again to go there.")
 	jose_place=i
+	jose_spot=String(jose_places()[i].get("id",""))
 	refresh()
+
+## Where the hull has to stand for this place, on the native ground plane.
+func jose_target(place: Dictionary) -> Vector2:
+	match String(place.get("id","")):
+		"":
+			return Vector2(float(place["x"]),0.0)
+		"foot":
+			return host.terminal.RAMP_FOOT+Vector2(0,0.5)
+		"furnace":
+			return host.terminal.furnace_stop(furnace_info())
+	var at: PackedFloat64Array=host.sim.get_body_center(place["id"])
+	return host.terminal.arm_stop(Vector2(at[0],at[1])) if at.size()==3 else Vector2.INF
+
+func jose_in_reach(place: Dictionary) -> bool:
+	match String(place.get("id","")):
+		"", "foot":
+			return false
+		"furnace":
+			return furnace_in_reach(furnace_info())
+	return on_floor() and floor_rock()["id"]==place["id"] and floor_in_reach()
+
+## True while the way there is not simply along the drive line.
+func jose_roams(place: Dictionary) -> bool:
+	return place.has("id") or off_spine()
+
+## The leg José drives now: down the ramp, across the floor, or up again.
+func jose_leg(place: Dictionary) -> Vector2:
+	var t=host.terminal
+	var here: Vector2=t.expedition.here()
+	var foot: Vector2=t.RAMP_FOOT
+	var in_lane:=absf(here.x)<0.9 and here.y<=foot.y+1.0
+	if place.has("id"):
+		# Already level with the floor: the ramp is behind, wherever he stands beside it.
+		if not off_spine() or not host.survival_energy().get("on_level_ground",true):
+			return foot+Vector2(0,0.5)
+		return t.expedition.way_round(jose_target(place))
+	return Vector2.ZERO if in_lane else t.expedition.way_round(foot)
+
+## Why José cannot go there from here, "" when he can.
+func jose_refusal(place: Dictionary) -> String:
+	if not jose_available():
+		return "Needs the installed ground drive."
+	var pos: PackedFloat64Array=host.sim.get_position()
+	if not jose_roams(place):
+		if ridge_between(pos[0],float(place["x"])):
+			return "The rubble ridge blocks the ground drive to there. Hop over it (Power)."
+		return "You are here." if Jose.at_place(pos[0],pos[1],heading(),float(place["x"])) else ""
+	var here:=Vector2(pos[0],pos[1])
+	var to:=jose_target(place)
+	if to==Vector2.INF:
+		return "That place is not known."
+	if not off_spine() and pos[0]<RIDGE_SPLIT_X:
+		return "The rubble ridge is in the way. Hop back over it first (Power)."
+	if host.terminal.expedition.beyond(here)!=host.terminal.expedition.beyond(to):
+		return "The rift is in the way. Only a hop gets across."
+	if jose_in_reach(place) or here.distance_to(to)<=Jose.REACHED_M:
+		return "You are here."
+	# Turning into the parking spot at the top costs him several pulses more.
+	if host.terminal.low_for_drive(jose_distance(place) if place.has("id") else 1.5*jose_distance(place)+8.0):
+		return "The battery is too low for the way there (about %.0f m). Recharge first." % jose_distance(place)
+	return ""
+
+func jose_distance(place: Dictionary) -> float:
+	var here: Vector2=host.terminal.expedition.here()
+	var foot: Vector2=host.terminal.RAMP_FOOT
+	if place.has("id") and (not off_spine() or not host.survival_energy().get("on_level_ground",true)):
+		return here.distance_to(foot)+foot.distance_to(jose_target(place))
+	if not place.has("id"):
+		return here.length() if here.y<=foot.y+1.0 and absf(here.x)<0.9 else here.distance_to(foot)+foot.length()
+	return here.distance_to(jose_target(place))
 
 func jose_available() -> bool:
 	return ready_native() and float(host.survival_energy().get("drive_force_n",0.0))>0.0
@@ -1055,15 +1152,18 @@ func toggle_jose() -> void:
 	if jose_engaged:
 		jose_cancel("You took the wheel back.")
 		return
-	if not jose_available():
+	if not jose_refusal(jose_places()[jose_place]).is_empty():
 		return
 	jose_engaged=true
+	jose_nearest=INF
+	jose_nearest_s=float(host.sim.get_tick())/1000000.0
+	jose_goal=Vector2.INF
 	jose_pulses=0
 	jose_last_progress=1.0
 	jose_last_turn=0.0
 	jose_was_driving=false
 	jose_message=""
-	host.last_command="José has the wheel: "+String(JOSE_PLACES[jose_place]["name"])+"."
+	host.last_command="José has the wheel: "+String(jose_places()[jose_place]["name"])+"."
 	refresh()
 
 ## Any manual drive control, Brake, or a lost destination releases José at once.
@@ -1071,10 +1171,11 @@ func jose_cancel(reason: String) -> void:
 	if not jose_engaged:
 		return
 	jose_engaged=false
-	if host.sim!=null and host.survival_energy().get("ground_trial_targeted",false):
+	if host.sim!=null and (host.survival_energy().get("ground_trial_targeted",false) or jose_roams(jose_places()[jose_place]) and host.survival_energy().get("ground_trial_active",false)):
 		host.sim.stop_ground_trial()
 	jose_message=reason
 	host.last_command="José released the wheel. "+reason
+	host.drive_notice=host.last_command
 	refresh()
 
 func advance_jose() -> void:
@@ -1092,7 +1193,10 @@ func advance_jose() -> void:
 		jose_last_progress=Vector2(x-jose_pulse_start.x,y-jose_pulse_start.y).length()
 		jose_last_turn=absf(rad_to_deg(angle_difference(deg_to_rad(jose_pulse_start.z),deg_to_rad(heading()))))
 	jose_was_driving=driving
-	var place: Dictionary=JOSE_PLACES[jose_place]
+	var place: Dictionary=jose_places()[jose_place]
+	if jose_roams(place):
+		advance_roaming(place,p,Vector2(x,y),driving)
+		return
 	var d: Dictionary=Jose.decide({"x":x,"dest_x":float(place["x"]),"trial_active":driving,
 		"blocker":String(p.get("ground_trial_blocker","")),"energy_j":float(p.get("reserve_j",0.0)),
 		"critical_j":float(p.get("critical_reserve_j",0.0)),"pulses":jose_pulses,"last_progress_m":jose_last_progress,
@@ -1140,26 +1244,87 @@ func advance_jose() -> void:
 			return
 	refresh()
 
+## Across the basin: the same turn pulses and held drive as the player's keys.
+func advance_roaming(place: Dictionary, p: Dictionary, here: Vector2, driving: bool) -> void:
+	var now:=float(host.sim.get_tick())/1000000.0
+	var leg:=jose_leg(place)
+	var final: bool=place.has("id") and leg.distance_to(jose_target(place))<0.01
+	# A new leg starts its own clock.
+	if jose_goal.distance_to(leg)>1.0:
+		jose_goal=leg
+		jose_nearest=INF
+	if here.distance_to(leg)<jose_nearest-0.02 or p.get("ground_turn_active",false) or arms_busy():
+		jose_nearest=minf(jose_nearest,here.distance_to(leg))
+		jose_nearest_s=now
+	var held: bool=p.get("ground_drive_held",false)
+	var d: Dictionary=Jose.roam({"close":Jose.MARK_M if final and place["id"]!="foot" else Jose.REACHED_M,"here":here,"to":leg,"heading":heading(),"turning":driving and not held,"driving":held,
+		"in_reach":jose_in_reach(place),"on_ramp":not bool(p.get("on_level_ground",true)),"blocker":String(p.get("ground_trial_blocker","")),
+		"energy_j":float(p.get("reserve_j",0.0)),"floor_j":float(p.get("critical_reserve_j",0.0))+1000.0,"stuck_s":now-jose_nearest_s})
+	match d["action"]:
+		"arrived":
+			host.sim.stop_ground_trial()
+			# A waypoint round a rock, or the foot of the ramp: carry on from it.
+			if final or jose_in_reach(place):
+				jose_engaged=false
+				jose_message="Arrived at %s. Control is yours." % place["name"]
+				host.last_command="José arrived. Control is yours."
+				host.drive_notice=jose_message
+				refresh()
+		"stow":
+			if not arms_busy() and host.terminal!=null:
+				host.terminal.stow_for_trial(true)
+				jose_stowed=true
+			jose_message=d["reason"]
+		"brake":
+			host.sim.stop_ground_trial()
+		"turn":
+			if not host.sim.start_ground_turn_to(d["heading"]):
+				jose_cancel(ground_reason("The simulation refused the turn."))
+		"drive":
+			if not host.sim.set_ground_drive(int(d["throttle"]),0):
+				jose_cancel(ground_reason("The simulation refused the drive."))
+		"stop":
+			jose_cancel(d["reason"])
+	if jose_engaged:
+		host.drive_notice="José is driving to %s, %.0f m to go. Any drive key takes the wheel back." % [place["name"],jose_distance(place)]
+
+func ground_reason(fallback: String) -> String:
+	var why:=String(host.survival_energy().get("ground_result",""))
+	return why if not why.is_empty() else fallback
+
+func arms_busy() -> bool:
+	return [0,1].any(func(i): return host.sim.get_arm_state(i).get("deploying",false) or host.sim.get_arm_state(i).get("stowing",false))
+
 func refresh_jose() -> void:
 	if jose_status==null:
 		return
 	var available:=jose_available()
-	var place: Dictionary=JOSE_PLACES[jose_place]
+	var all:=jose_places()
+	# A newly found crag may shift the list; the choice stays with its place.
+	if not jose_spot.is_empty():
+		jose_place=maxi(0,jose_index(jose_spot))
+	if jose_picker.item_count!=all.size() or jose_picker.get_item_text(all.size()-1)!=all[-1]["name"]:
+		jose_picker.clear()
+		for spot in all:
+			jose_picker.add_item(spot["name"])
+	jose_picker.select(jose_place)
+	var place: Dictionary=all[jose_place]
+	var refusal:=jose_refusal(place)
 	var pos: PackedFloat64Array=host.sim.get_position() if available else PackedFloat64Array([0.0,0.0,0.0])
 	var lines: Array[String]=[Jose.header(jose_engaged,String(place["name"]))]
 	if not available:
 		lines.append("Needs the installed ground drive.")
-	elif not jose_engaged and off_spine():
-		lines.append("José cannot find the way up from here yet. Drive back up the ramp, then he can take over.")
-	elif not jose_engaged and ridge_between(pos[0],float(place["x"])):
-		lines.append("The rubble ridge blocks the ground drive to there. Hop over it (Power).")
+	elif not jose_engaged and not refusal.is_empty():
+		lines.append(refusal)
+	elif not jose_engaged and jose_roams(place):
+		lines.append("About %.0f m. José drives there and stops within reach, at the same cost as driving yourself. Brake or any drive key takes the wheel back." % jose_distance(place))
 	elif not jose_engaged:
 		lines.append(Jose.preview(pos[0],float(place["x"]),pos[1],heading()))
 	if not jose_message.is_empty():
 		lines.append(jose_message)
 	jose_status.text="\n".join(lines)
 	jose_button.text="Take back the wheel" if jose_engaged else "José, take the wheel"
-	jose_button.disabled=not jose_engaged and (not available or off_spine() or ridge_between(pos[0],float(place["x"])) or Jose.at_place(pos[0],pos[1],heading(),float(place["x"])))
+	jose_button.disabled=not jose_engaged and not refusal.is_empty()
 	jose_picker.disabled=not available
 
 func advance_route() -> void:
@@ -1284,7 +1449,7 @@ func floor_rock() -> Dictionary:
 
 func floor_in_reach() -> bool:
 	var rock:=floor_rock()
-	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),rock["id"]]
+	var key: Array=[host.sim.get_position(),heading(),host.probe_moving(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),rock["id"]]
 	if key!=floor_key:
 		floor_key=key
 		# The search is only worth its cost beside the rock.
@@ -1449,7 +1614,7 @@ func furnace_offset(info: Dictionary) -> Vector2:
 var furnace_key: Array=[]
 var furnace_reached:=false
 func furnace_in_reach(info: Dictionary) -> bool:
-	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),info.get("built",false)]
+	var key: Array=[host.sim.get_position(),heading(),host.probe_moving(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),info.get("built",false)]
 	if key!=furnace_key:
 		furnace_key=key
 		furnace_reached=furnace_offset(info).length()<8.0 and not host.sim.get_tool_work_pose(0,FURNACE_ID).is_empty()
@@ -1621,7 +1786,7 @@ func hulk_in_reach() -> Dictionary:
 	var hulk:=nearest_hulk()
 	if hulk.is_empty() or hulk_offset(hulk).length()>=8.0 or host.survival_energy().get("ground_trial_active",false):
 		return {}
-	var key: Array=[host.sim.get_position(),heading(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),hulk["body"]]
+	var key: Array=[host.sim.get_position(),heading(),host.probe_moving(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),hulk["body"]]
 	if key!=hulk_key:
 		hulk_key=key
 		hulk_reached=not host.sim.get_tool_work_pose(0,hulk["body"]).is_empty()

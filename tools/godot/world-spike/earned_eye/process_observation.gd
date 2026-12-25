@@ -75,11 +75,13 @@ func mount() -> void:
 	add_child(feed)
 	screen = TextureRect.new()
 	screen.texture = feed.get_texture()
+	screen.gui_input.connect(inspect_mouse)
+	screen.tooltip_text = "Drag to turn the model. Mouse wheel to zoom."
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	screen.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	screen.custom_minimum_size = Vector2(0, 150)
-	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(screen)
 	var footer := Label.new()
 	footer.text = "Telemetry reconstruction | logical fixture, not a physical camera image. Close or switch tabs to continue unattended; results are banked in Research."
@@ -316,6 +318,24 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	for x in [-0.98,0.98]:
 		box(cell_mount,Vector3(x,0.11,0),Vector3(0.16,0.20,1.25),steel)
 
+const ZOOM_IN := -16.0
+const ZOOM_OUT := 16.0
+var inspect_tilt := 0.0
+
+## Drag turns the model, the wheel zooms. The buttons do the same in steps.
+func inspect_mouse(event: InputEvent) -> void:
+	if not inspect_bar.is_visible_in_tree() or display_state.is_empty():
+		return
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		inspect_yaw=wrapf(inspect_yaw-event.relative.x*0.4,-180.0,180.0)
+		inspect_tilt=clampf(inspect_tilt+event.relative.y*0.3,-25.0,40.0)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		inspect_zoom=clampf(inspect_zoom+(-2.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 2.0),ZOOM_IN,ZOOM_OUT)
+	else:
+		return
+	apply_inspection()
+	screen.accept_event()
+
 # Camera-only controls; no simulation API is called here.
 func inspect_command(command: String) -> void:
 	if not inspect_bar.is_visible_in_tree() or not (cell_rig.visible or process_rig.visible or specimen_rig.visible) or display_state.is_empty():
@@ -323,10 +343,11 @@ func inspect_command(command: String) -> void:
 	match command:
 		"Rotate left": inspect_yaw=wrapf(inspect_yaw-30.0,-180.0,180.0)
 		"Rotate right": inspect_yaw=wrapf(inspect_yaw+30.0,-180.0,180.0)
-		"Zoom in": inspect_zoom=maxf(-2.0,inspect_zoom-2.0)
-		"Zoom out": inspect_zoom=minf(8.0,inspect_zoom+2.0)
+		"Zoom in": inspect_zoom=maxf(ZOOM_IN,inspect_zoom-4.0)
+		"Zoom out": inspect_zoom=minf(ZOOM_OUT,inspect_zoom+4.0)
 		"Reset view":
 			inspect_yaw=0.0
+			inspect_tilt=0.0
 			inspect_zoom=0.0
 		_: return
 	apply_inspection()
@@ -349,15 +370,19 @@ func apply_inspection() -> void:
 	var installed: bool=is_cell and display_state.get("module_installed",false)
 	var target_y: float=(0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
 	var base_fov: float=(34.0 if fraction_bins.visible else 24.0) if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
-	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
+	var arm:=Vector3(2.7,2.4,3.8)
+	arm=arm.rotated(arm.cross(Vector3.UP).normalized(),deg_to_rad(inspect_tilt))
+	fixture_camera.position=arm.rotated(Vector3.UP,deg_to_rad(inspect_yaw))
 	fixture_camera.look_at(Vector3(0,target_y,0))
-	fixture_camera.fov=base_fov+inspect_zoom
+	fixture_camera.fov=base_fov
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
 	var rig: Node3D=specimen_rig if specimen_rig.visible else (cell_rig if is_cell else process_rig)
 	while not inside_frame(rig,safe) and fixture_camera.fov<55.0:
 		fixture_camera.fov+=0.5
+	# Zoom starts from the view that shows everything, so each step can be seen.
+	fixture_camera.fov=clampf(fixture_camera.fov+inspect_zoom,6.0,60.0)
 
 func begin_inspection(next_key: String) -> void:
 	if inspect_key!=next_key:
@@ -424,6 +449,7 @@ func clear_view(message: String) -> void:
 	set_compact_layout(false)
 	inspect_bar.hide()
 	inspect_key=""
+	inspect_tilt=0.0
 	inspect_yaw=0.0
 	inspect_zoom=0.0
 	fixture_camera.position=Vector3(2.7,2.4,3.8)

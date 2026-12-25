@@ -13,6 +13,7 @@ const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
+const PauseMenu = preload("res://earned_eye/pause_menu.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
@@ -31,6 +32,14 @@ var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
+var pause_menu: CanvasLayer
+## Mission time of the last save or load, so a quit can say what it would lose.
+var saved_at_s := 0.0
+## Reading costs nothing (docs/PAUSE_AND_READING.md). On in the launched game only.
+var hold_while_reading := false
+## "Let time run" on the onboard computer, until it is closed.
+var hold_waived := false
+var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
 var waking_desk: CanvasLayer
@@ -162,6 +171,10 @@ func _ready() -> void:
 		last_command = "Optical housing or camera unavailable. Boot refused."
 	_refresh()
 	terminal.refresh()
+	# The very first start goes straight into the dark. After that there is something to choose.
+	if ready_for_boot and pause_menu != null and pause_menu.live and (PauseMenu.show_title or not pause_menu.newest().is_empty()):
+		PauseMenu.show_title = false
+		pause_menu.open(true)
 
 # Explicit developer smoke of the real scene launch, not a replacement scene.
 func _verify_opening_startup() -> void:
@@ -239,7 +252,12 @@ func sync_hull() -> void:
 	if moved:     # the wreck stays where the player left it
 		turn=free_flight.old_front().basis
 		offset=free_flight.old_front().origin
-	wreck_model.visible=not (moved and free_flight.away())
+	# The picture of a survey leaves out the hull that carries the eye (playtest reports).
+	var sweeping: bool=integrated_awakening and not research_demo and not leaving and terminal!=null and terminal.recovery!=null and terminal.recovery.survey_progress()>=0.0
+	wreck_model.visible=not (moved and free_flight.away()) and not sweeping
+	for own in [hull_detail,installed_hardware]:
+		if own!=null and own.visible==sweeping:
+			own.visible=not sweeping
 	if native_arm!=null:
 		native_arm.visible=wreck_model.visible
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
@@ -647,11 +665,22 @@ func _mount_terminal() -> void:
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
+		hold_while_reading = get_tree().current_scene == self
+		pause_menu = PauseMenu.new()
+		add_child(pause_menu)
+		pause_menu.mount(self)
 		bug_report = BugReport.new()
 		add_child(bug_report)
 		bug_report.mount(self)
 
+func set_graphics(name: String) -> void:
+	graphics_preset = name
+	VisualQuality.apply(world_environment, world_sun, name)
+	VisualQuality.smooth(feed, name, feed.size.x >= 480)
+	_refresh()
+
 func _sync_hud_visibility() -> void:
+	hold_waived = false
 	status_panel.visible=not terminal.menu.visible
 
 func _build_interface() -> void:
@@ -797,7 +826,7 @@ func _build_world() -> bool:
 	add_child(sun)
 	time_lapse.setup(self)
 	world_sun = sun
-	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args(), VisualQuality.suggested())
+	graphics_preset = VisualQuality.preset_from_args(OS.get_cmdline_user_args(), VisualQuality.suggested() if saved_graphics.is_empty() else saved_graphics)
 	var preset_settings := VisualQuality.apply(world_environment, world_sun, graphics_preset)
 	VisualQuality.smooth(feed, graphics_preset, false)
 	if integrated_awakening and not research_demo:
@@ -926,7 +955,26 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	if running:
-		step(delta)
+		step(0.0 if time_held() else delta)
+
+## Time stands still while the onboard computer is open, the battery is draining
+## and nothing the player started is running. Charging, experiments, arm work and
+## driving carry on, so nothing is ever waited for in vain.
+func time_held() -> bool:
+	return hold_while_reading and not hold_waived and terminal.menu.visible and could_hold()
+
+func could_hold() -> bool:
+	if not opening_available() or time_lapse.active or departing.get("flying",false):
+		return false
+	var power := survival_energy()
+	if power.is_empty() or power["hibernate"] or power["depleted"] or float(power["net_w"]) >= 0.0:
+		return false
+	var route = terminal.recovery
+	if route.jose_engaged or route.state not in ["idle","complete","blocked"] or folding_arms or arms_moving() or probe_moving():
+		return false
+	if not sim.get_phase_cycle().is_empty() or not sim.get_outcrop_job().is_empty() or sim.is_scanning() or sim.get_hop().get("in_flight",false):
+		return false
+	return not sim.get_propellant_run().get("active",false) and String(sim.get_flight_core().get("cutting","")).is_empty() and not CrashSite.rock_ids().any(func(rock): return sim.get_bulk_degas(rock).get("baking",false))
 
 ## The long middle of a launch is shown faster than it happens.
 func flight_rate() -> float:
@@ -1404,6 +1452,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.show_module("Recovery")
 	terminal.refresh()
 	terminal.hardware_view.forget_news()
+	saved_at_s=float(sim.get_tick())/1000000.0
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608
@@ -1530,6 +1579,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				if not worker_view.next():
 					last_command=worker_view.blocker(worker_view.built()[0])+"."
 					route.survey_result=last_command
+				_refresh()
+				return
+			if event.keycode == KEY_J and route.jose_available():
+				terminal.ask_jose()
 				_refresh()
 				return
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
@@ -1769,7 +1822,7 @@ func _refresh() -> void:
 			if not basin:
 				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
-				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
+				key_list.append_array([["W S","drive"],["A D","turn"],["J","José drives"],["B","survey"]])
 			if worker_view!=null and not worker_view.built().is_empty():
 				key_list.append(["Q","drive a worker"])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
@@ -1792,7 +1845,7 @@ func _refresh() -> void:
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
 		if interface_cues!=null and not basin:
 			key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
-		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"]])
+		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"],["Esc","menu"]])
 		if at_worker:
 			key_list=worker_view.key_list()
 		# Nothing else works while time runs fast or the probe is in the air.
@@ -1805,5 +1858,5 @@ func _refresh() -> void:
 			if not flying_free.is_empty():
 				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
-		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,"" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text))
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: sound" if interface_cues!=null else "")
