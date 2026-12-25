@@ -22,7 +22,8 @@ float noise(vec2 p) {
 }
 void fragment() {
 	// UV.y runs from the bell to the end. The gas spreads, so it thins as it goes.
-	float along = UV.y;
+	// Clamped: a hair over 1 at the end gave pow() a negative number, and one such pixel lit the view.
+	float along = clamp(UV.y, 0.0, 1.0);
 	float face = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), edge);
 	float streak = 0.72 + 0.28*noise(vec2(UV.x*46.0, along*5.0 - beat*9.0)) + 0.18*noise(vec2(UV.x*18.0, along*2.0 - beat*5.0));
 	float thin = pow(1.0 - along, 2.6)*(1.0 - smoothstep(0.75, 1.0, along));
@@ -37,6 +38,7 @@ var clock := 0.0
 var liner: MeshInstance3D
 var glow: ShaderMaterial
 var cones: Array[ShaderMaterial] = []
+var fires: Array[MeshInstance3D] = []
 var shine: OmniLight3D
 var wash: SpotLight3D
 
@@ -98,6 +100,7 @@ void fragment() {
 		m.set_shader_parameter("edge", c[4])
 		fire.material_override = m
 		cones.append(m)
+		fires.append(fire)
 		add_child(fire)
 	shine = OmniLight3D.new()
 	shine.position.z = MOUTH + 1.2
@@ -152,6 +155,8 @@ func _show() -> void:
 	for m in cones:
 		m.set_shader_parameter("strength", strength*flicker)
 		m.set_shader_parameter("beat", clock)
+	for f in fires:
+		f.visible = strength > 0.001
 	glow.set_shader_parameter("heat", heat)
 	shine.visible = strength > 0.01 or heat > 0.05
 	shine.light_energy = 7.0*strength*flicker + 0.25*heat
