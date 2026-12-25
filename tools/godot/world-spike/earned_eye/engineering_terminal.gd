@@ -733,6 +733,10 @@ func snapshot() -> Dictionary:
 						var cached: float=float(cache.get("stored",{}).get("bulk:"+rock[0],0.0))
 						bulk.append({"source":rock[0],"label":rock[1],"stock_kg":outcrop.get("bulk_stock_kg",0.0),"cached_kg":cached,"drilled_kg":outcrop.get("drilled_kg",0.0),"remaining_kg":outcrop.get("remaining_kg",0.0)})
 			s["bulk_rock"] = bulk
+			if recovery != null:
+				var fab: Dictionary = recovery.fab_info()
+				if fab.get("recipes",{}).has("starboard-arm"):
+					s["arm_repair"] = {"repaired":fab.get("starboard_arm",false),"blocker":recovery.fab_request_blocker("fabricate","starboard-arm")}
 			s["drill_bit"] = host.sim.get_fitted_drill_bit() if host.sim.has_method("get_fitted_drill_bit") else ""
 		if host.sim.has_method("get_test_cells") and not host.sim.is_research_bench():
 			s["experimental_cells"] = host.sim.get_test_cells()
@@ -1543,6 +1547,10 @@ func clear_to_wait(g: Dictionary) -> Dictionary:
 # What the fabricator can add now, or the rock it needs for that.
 func next_upgrade() -> Dictionary:
 	if fix_it==null or recovery==null:
+		return {}
+	# The fabricator stays on the ground, so an upgrade skipped before the launch
+	# must not call the probe back.
+	if recovery.departure_info().get("in_orbit",false):
 		return {}
 	for job in fix_it.upgrades():
 		var recipe:=String(job["id"]).trim_prefix("upgrade:")

@@ -559,9 +559,9 @@ Dictionary EverwardSim::get_furnace(int arm) const {
     d["dish_m2"]=sun_furnace_dish_m2; d["area_m2"]=sun_furnace_area_m2(core_.tick(),core_.salvage().mirrors());
     d["build_kg"]=sun_furnace_build_kg;
     d["build_energy_j"]=SimCore::kFurnaceBuildJ;
-    d["build_seconds"]=double(SimCore::kFurnaceBuildTicks)/SimulationClock::TicksPerSecond;
+    d["build_seconds"]=core_.arm_job_seconds(SimCore::kFurnaceBuildTicks);
     d["service_energy_j"]=SimCore::kFurnaceServiceJ;
-    d["service_seconds"]=double(SimCore::kFurnaceServiceTicks)/SimulationClock::TicksPerSecond;
+    d["service_seconds"]=core_.arm_job_seconds(SimCore::kFurnaceServiceTicks);
     d["max_load_kg"]=sun_furnace_max_load_kg;
     d["rock_on_board_kg"]=core_.probe_bulk_kg();
     d["next_rock"]=String::utf8(core_.furnace_next_rock().c_str());
@@ -606,7 +606,7 @@ Dictionary EverwardSim::get_salvage(int arm) const {
     }
     d["hulks"]=hulks;
     d["pass_kg"]=core_.cut_pass_kg(); d["pass_energy_j"]=core_.cut_pass_j();
-    d["pass_seconds"]=double(everward::binding::SimCore::kSalvagePassTicks)/SimulationClock::TicksPerSecond;
+    d["pass_seconds"]=core_.arm_job_seconds(everward::binding::SimCore::kSalvagePassTicks);
     d["scrap_kg"]=core_.inventory_kg(salvage_scrap_lot); d["metal_kg"]=core_.inventory_kg(salvage_metal_lot);
     d["min_melt_kg"]=salvage_min_melt_kg; d["max_melt_kg"]=sv.max_melt_kg(core_.tick());
     d["service_blocker"]=String::utf8(core_.metal_service_blocker(arm).c_str());
@@ -621,7 +621,7 @@ Dictionary EverwardSim::get_salvage(int arm) const {
     for (const auto& p:salvage_parts) {
         Dictionary e;
         e["id"]=String(p.id); e["name"]=String(p.name); e["metal_kg"]=p.metal_kg; e["energy_j"]=p.energy_j;
-        e["seconds"]=double(p.ticks)/SimulationClock::TicksPerSecond; e["cast"]=sv.parts.contains(p.id);
+        e["seconds"]=core_.arm_job_seconds(p.ticks); e["cast"]=sv.parts.contains(p.id);
         e["blocker"]=String::utf8(core_.cast_blocker(arm,p.id).c_str());
         parts.push_back(e);
     }
@@ -641,7 +641,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["built"]=t.has_value();
     d["build_kg"]=furnace_tender_build_kg;
     d["build_energy_j"]=everward::binding::SimCore::kTenderBuildJ;
-    d["build_seconds"]=double(everward::binding::SimCore::kTenderBuildTicks)/SimulationClock::TicksPerSecond;
+    d["build_seconds"]=core_.arm_job_seconds(everward::binding::SimCore::kTenderBuildTicks);
     d["cargo_max_kg"]=core_.tender_cargo_max_kg();
     d["battery_max_j"]=furnace_tender_battery_j;
     d["range_m"]=furnace_tender_range_m;
@@ -1578,8 +1578,7 @@ Dictionary EverwardSim::get_outcrop(const String& id) const {
     d["cuts"] = o.cuts;
     d["chip_kg"] = everward::binding::SimCore::kOutcropChipKg;
     d["cut_energy_j"] = everward::binding::SimCore::kOutcropCutJ;
-    d["cut_seconds"] = static_cast<double>(everward::binding::SimCore::kOutcropCutTicks) /
-        everward::simulation::SimulationClock::TicksPerSecond;
+    d["cut_seconds"] = core_.arm_job_seconds(everward::binding::SimCore::kOutcropCutTicks);
     d["loose_chip"] = String::utf8(o.loose_chip.c_str());
     d["next_chip"] = String::utf8(o.next_chip.c_str());
     d["next_lot"] = String::utf8(o.next_lot.c_str());
@@ -1591,8 +1590,7 @@ Dictionary EverwardSim::get_outcrop(const String& id) const {
     d["bulk_stock_kg"] = o.bulk_stock_kg;
     d["drill_pass_kg"] = everward::binding::SimCore::kDrillPassKg;
     d["drill_energy_j"] = core_.drill_pass_j(core_.fitted_drill_bit());
-    d["drill_seconds"] = static_cast<double>(core_.drill_pass_ticks(core_.fitted_drill_bit())) /
-        everward::simulation::SimulationClock::TicksPerSecond;
+    d["drill_seconds"] = core_.arm_job_seconds(core_.drill_pass_ticks(core_.fitted_drill_bit()));
     return d;
 }
 String EverwardSim::get_outcrop_cut_blocker(int64_t arm, const String& id, double px, double py, double pz) const {
@@ -1641,7 +1639,7 @@ Dictionary EverwardSim::get_cache(const String& id) const {
     d["build_kg"] = SimCore::kCacheBuildKg;
     d["transfer_kg"] = SimCore::kCacheTransferKg;
     d["transfer_energy_j"] = SimCore::kCacheTransferJ;
-    d["transfer_seconds"] = static_cast<double>(SimCore::kCacheTransferTicks) / everward::simulation::SimulationClock::TicksPerSecond;
+    d["transfer_seconds"] = core_.arm_job_seconds(SimCore::kCacheTransferTicks);
     return d;
 }
 String EverwardSim::get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
@@ -1677,7 +1675,7 @@ Dictionary EverwardSim::get_station(const String& id) const {
     d["build_kg"] = SimCore::kStationBuildKg;
     d["portion_kg"] = SimCore::kPortionKg;
     d["portion_energy_j"] = SimCore::kPortionJ;
-    d["portion_seconds"] = static_cast<double>(SimCore::kPortionTicks) / everward::simulation::SimulationClock::TicksPerSecond;
+    d["portion_seconds"] = core_.arm_job_seconds(SimCore::kPortionTicks);
     return d;
 }
 Dictionary EverwardSim::get_fabricator(const String& id) const {
@@ -1691,13 +1689,13 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["tool_gap_m"] = d["exists"] ? core_.outcrop_tool_gap(sid, 0).value_or(-1.0) : -1.0;
     d["build_kg"] = SimCore::kFabBuildKg;
     d["build_energy_j"] = SimCore::kFabBuildJ;
-    d["build_seconds"] = static_cast<double>(SimCore::kFabBuildTicks) / everward::simulation::SimulationClock::TicksPerSecond;
+    d["build_seconds"] = core_.arm_job_seconds(SimCore::kFabBuildTicks);
     Dictionary recipes;
     for (const auto& r : SimCore::kRecipes) {
         Dictionary rd;
         rd["rock_kg"] = r.rock_kg;
         rd["energy_j"] = r.energy_j;
-        rd["seconds"] = static_cast<double>(r.ticks) / everward::simulation::SimulationClock::TicksPerSecond;
+        rd["seconds"] = core_.arm_job_seconds(r.ticks);
         rd["proof"] = String(r.proof);
         recipes[String(r.id)] = rd;
     }
@@ -1729,6 +1727,8 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["wide_tray_kg"] = SimCore::kWideTrayKg;
     d["scan_mirror"] = core_.has_upgrade("scan-mirror");
     d["fine_scan"] = core_.has_upgrade("fine-scan");
+    d["starboard_arm"] = core_.starboard_arm_repaired();
+    d["arm_job_time_factor"] = core_.arm_job_seconds(1000000);
     return d;
 }
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {

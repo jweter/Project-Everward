@@ -28,7 +28,7 @@ var loads := 0
 ## Why time-lapses ended by themselves.
 var stops: Array[String] = []
 var quickest := 0.0
-const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -209,6 +209,7 @@ func note_milestones() -> void:
 		"cache wall":bool(r.fab_info().get("cache_wall",false)),
 		"hard bit":Array(r.fab_info().get("upgrades",[])).any(func(u): return String(u).begins_with("hard-faced-bit")),
 		"wider trays":bool(r.fab_info().get("wide_tray",false)),
+		"mended arm":bool(r.fab_info().get("starboard_arm",false)),
 		"lens":bool(eye.sim.get_optical_lens().get("installed",false)),
 		"sharper eye":bool(r.fab_info().get("scan_mirror",false)),
 		"thruster":bool(eye.sim.get_flight_readiness().get("thruster_installed",false)),

@@ -42,6 +42,16 @@ static func verify() -> Array[Dictionary]:
 	# 2 kg in 1000 s, 4 kg left: 2000 s, 0.6 h.
 	var dry: Array=Program.evaluate(industrial(100.0,4.0)).filter(func(i): return i["id"]=="depletion")
 	out.append({"name":"Fix_It forecasts depletion from the watched rate","ok":dry.size()==1 and dry[0]["severity"]==Program.LIMITING and String(dry[0]["why"]).contains("0.6 simulated hours")})
+	# A second miner on the same rock at the same rate halves the forecast.
+	var pair:=industrial(100.0,4.0)
+	pair["miner2"]={"working":true,"drill_bit_lot":"other"}
+	pair["watched"][CrashSite.BOT2["id"]]=pair["watched"][CrashSite.BOT["id"]].duplicate()
+	pair["fab"]["upgrades"]=PackedStringArray(["hard-faced-bit:hard"])
+	var sooner: Array=Program.evaluate(pair).filter(func(i): return i["id"]=="depletion")
+	out.append({"name":"Fix_It counts both miners in the forecast and in bit facing","ok":String(sooner[0]["why"]).contains("0.3 simulated hours") and ids(pair).has("upgrade:hard-faced-bit") and Program.watch_text(pair).contains("Second mining bot, 17 min")})
+	pair["miner2"]={}
+	pair["outcrops"][CrashSite.SCOUT["next_site"]["id"]]={"remaining_kg":40.0}
+	out.append({"name":"Fix_It offers a second miner once outcrop C is known","ok":ids(pair).has("miner2") and not ids(slow).has("miner2")})
 	var full:=industrial(100.0,30.0)
 	full["cache"]["stored_kg"]=44.5
 	out.append({"name":"Fix_It reports a cache with no room","ok":ids(full).has("cache-full")})

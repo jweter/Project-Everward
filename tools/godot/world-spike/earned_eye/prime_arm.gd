@@ -333,6 +333,20 @@ static func cone_at(kit: Kit, at: Vector3, r: float, tall: float) -> void:
 		var v := dir(TAU*(i + 1)/8.0, r, 0.0)
 		kit.quad(at + u, at + v, at + Vector3(0, 0, tall), at + Vector3(0, 0, tall), u + v + Vector3(0, 0, r), Color(0.7, 0.7, 0.0))
 
+## The brace arm's end: a strut to a broad pad that stands on rock. Ends at TIP.
+static func foot() -> Parts:
+	var out := Parts.new()
+	_coupling(out, FACE + 0.060)
+	var alloy := out.of("alloy")
+	var brass := out.of("bronze")
+	barrel(out.of("bright"), FACE + 0.055, TIP - 0.060, 0.034, 0.5, 28)
+	barrel(brass, TIP - 0.092, TIP - 0.046, 0.052, 0.6, 28)
+	alloy.turned([Vector3(0, TIP - 0.052, 0), Vector3(0.070, TIP - 0.052, 1), Vector3(0.140, TIP - 0.026, 1), Vector3(0.145, TIP - 0.020, 1), Vector3(0.145, TIP - 0.006, 1), Vector3(0.138, TIP, 1), Vector3(0, TIP, 0)], 0.5, 44)
+	bolts(brass, 8, 0.106, TIP - 0.036, -1.0, 0.006)
+	for i in range(4):
+		bar(alloy, dir(TAU*(i + 0.5)/4.0, 0.076, FACE + 0.056), dir(TAU*(i + 0.5)/4.0, 0.112, TIP - 0.034), 0.0075, 0.6, 10)
+	return out
+
 ## Tool C, the sample head: a chamber with four curved blades round the intake.
 static func sampler() -> Parts:
 	var out := Parts.new()
