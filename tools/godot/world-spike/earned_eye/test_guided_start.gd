@@ -423,6 +423,7 @@ func mine_as_told() -> void:
 		eye.step(0.1)
 	settle(1.0)
 	survey_as_told()
+	engine_as_told()
 
 ## The dock makes a digger and a survey probe, and the probe looks at all that goes round the moon.
 func survey_as_told() -> void:
@@ -448,6 +449,40 @@ func survey_as_told() -> void:
 	print("SURVEYED keys=%s seen=%d"%["".join(pressed),int(eye.sim.get_works()["seen"])])
 	if not bool(eye.sim.get_works()["all_seen"]) or not eye.departure_view.asking():
 		fail("doing what the card says never fills the chart: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## A freighter fetches heavy metal from the iron splinter, the dock mends the main engine with
+## it, and the player burns it for the first time.
+func engine_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b|hold (W|A|D|Up|Down)\\b")
+	var keys:={"H":KEY_H,"G":KEY_G,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Up":KEY_UP,"Down":KEY_DOWN}
+	var pressed:=""
+	for turn in range(600):
+		if eye.free_flight.lit_s>=1.5:
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			break
+		t.menu.hide()
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(12.0)
+	print("BURNED keys=%s lit=%.1f"%[pressed,eye.free_flight.lit_s])
+	if eye.free_flight.lit_s<1.5 or not eye.departure_view.asking():
+		fail("doing what the card says never burns the main engine: "+t.guidance.text)
 		return
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)

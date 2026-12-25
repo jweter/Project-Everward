@@ -167,7 +167,12 @@ func _works_card() -> Dictionary:
 	card["digger"] = _button(row, make.bind("digger"))
 	card["survey"] = _button(row, make.bind("survey"))
 	card["send"] = _button(row, survey)
+	card["freighter"] = _button(row, make.bind("freighter"))
+	card["engine"] = _button(row, make.bind("engine"))
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
+	card["routes"] = []
+	for i in range(2):
+		card["routes"].append(_choice(inside, "Freighter %d" % (i + 1), ["Rest at the dock"], func(at): route(i, at)))
 	card["chart"] = OrbitChart.new()
 	inside.add_child(card["chart"])
 	box.hide()
@@ -177,6 +182,47 @@ func make(what: String) -> void:
 	host.work_dock(what)
 	message = host.last_command
 	refresh()
+
+## at: a line of its list. The first is rest, then the visited bodies in the chart's order.
+func route(which: int, at: int) -> void:
+	var goals := _goals(host.sim.get_works())
+	var body: int = goals[at] if at >= 0 and at < goals.size() else -1
+	if not host.sim.order_freight(which, body):
+		message = "That order was refused."
+	else:
+		message = "It finishes the trip it is on, then it rests." if body < 0 else "It goes to %s and back until you tell it to rest." % DockWorks.NAMES[host.sim.get_works()["bodies"][body]["id"]]
+	refresh()
+
+static func _goals(info: Dictionary) -> Array:
+	var out: Array = [-1]
+	for i in range(info["bodies"].size()):
+		if info["bodies"][i]["seen"]:
+			out.append(i)
+	return out
+
+func _show_freight(info: Dictionary) -> void:
+	var goals := _goals(info)
+	for i in range(works["routes"].size()):
+		var pick: OptionButton = works["routes"][i]
+		pick.get_parent().visible = i < info["freighters"].size()
+		pick.visible = i < info["freighters"].size()
+		if not pick.visible:
+			continue
+		var lines: Array = goals.map(func(g): return "Rest at the dock" if g < 0 else "%s, %s there and back" % [DockWorks.tell(info["bodies"][g]), DockWorks.span(float(info["bodies"][g]["trip_s"]))])
+		if pick.item_count != lines.size() or range(lines.size()).any(func(k): return pick.get_item_text(k) != lines[k]):
+			pick.clear()
+			for line in lines:
+				pick.add_item(line)
+		pick.select(goals.find(int(info["freighters"][i]["bound"])))
+	var need := float(info["engine_heavy_kg"])
+	works["engine"].visible = not info["engine"] and String(info["making"]) != "engine" and float(info["heavy_kg"]) >= need
+	works["engine"].text = "Mend the main engine"
+	works["engine"].disabled = not String(info["engine_blocker"]).is_empty()
+	works["engine"].tooltip_text = String(info["engine_blocker"])
+	works["freighter"].text = "Make a freighter"
+	works["freighter"].visible = info["all_seen"] and info["freighters"].size() < int(info["freighters_most"])
+	works["freighter"].disabled = not String(info["freighter_blocker"]).is_empty()
+	works["freighter"].tooltip_text = String(info["freighter_blocker"])
 
 func dig_for(what: String) -> void:
 	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
@@ -197,7 +243,12 @@ func _show_works() -> void:
 	var plan: Dictionary = host.sim.get_dock()
 	works["doing"].text = "%d of %d diggers, %d of %d survey probes.\n%s." % [int(info["diggers"]), int(info["diggers_most"]), info["probes"].size(), int(info["probes_most"]),
 		DockWorks.doing(info) if DockWorks.doing(info) != "" else "Digs %.0f kg of rock a minute" % (60.0*float(info["dig_kgps"]))]
-	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas." % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"])]
+	if info["all_seen"]:
+		var lines: Array = range(info["freighters"].size()).map(func(i): return DockWorks.freighter(info, i)).filter(func(line): return line != "" and line != DockWorks.doing(info))
+		works["doing"].text += "\n%d of %d freighters, %.0f kg of heavy metal in store.%s" % [info["freighters"].size(), int(info["freighters_most"]), float(info["heavy_kg"]), "".join(lines.map(func(line): return "\n" + line + "."))]
+	_show_freight(info)
+	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas.%s" % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"]),
+		" A freighter takes %.0f kg of iron and %.0f kg of gas, and %.0f kg of gas for each trip. It brings %.0f kg." % [float(info["freighter_iron_kg"]), float(info["freighter_gas_kg"]), float(info["fuel_kg"]), float(info["load_kg"])] if info["all_seen"] else ""]
 	for what in ["digger", "survey"]:
 		works[what].text = "Make a digger" if what == "digger" else "Make a survey probe"
 		works[what].disabled = not String(info[what + "_blocker"]).is_empty()

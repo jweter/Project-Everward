@@ -76,7 +76,7 @@ void fragment() {
 	c *= tint;
 	// Old metal: long crystals across it, scoured bright on the ridges.
 	float grain = noise(at*vec3(0.35, 3.4, 5.5) + rough.yzw*0.25).x;
-	vec3 core = mix(vec3(0.19, 0.165, 0.15), vec3(0.50, 0.46, 0.42), smoothstep(0.35, 0.80, 0.55*grain + 0.45*rough.x));
+	vec3 core = mix(vec3(0.060, 0.054, 0.052), vec3(0.235, 0.215, 0.200), smoothstep(0.35, 0.80, 0.55*grain + 0.45*rough.x));
 	float plate = bare*(1.0 - 0.80*dust*smoothstep(0.40, 0.70, lump.x));
 	ALBEDO = mix(c, core, plate);
 	METALLIC = plate*0.85;

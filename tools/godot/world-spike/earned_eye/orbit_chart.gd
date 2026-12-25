@@ -64,6 +64,15 @@ func _draw() -> void:
 			var now := between(p)
 			draw_dashed_line(now, spot(int(p["to"])), Color(Look.INK, 0.35), 1.0, 5.0)
 			draw_colored_polygon(PackedVector2Array([now + Vector2(0, -6), now + Vector2(5, 4), now + Vector2(-5, 4)]), Look.INK)
+	for f in works.get("freighters", []):
+		if f["leg"] == "home":
+			continue
+		var there := spot(int(f["body"]))
+		var share := 1.0 - float(f["left_s"])/maxf(float(f["leg_s"]), 1.0)
+		var trip := {"at":-1, "to":int(f["body"]), "way_s":1.0, "left_s":{"out":1.0 - share, "dig":0.0, "back":share}[f["leg"]]}
+		var now := between(trip)
+		draw_dashed_line(now, there if f["leg"] == "out" else spot(-1), Color(Look.AMBER, 0.45), 1.0, 5.0)
+		draw_rect(Rect2(now - Vector2(5, 4), Vector2(10, 8)), Look.AMBER, true)
 	var top := spot(-1)
 	draw_rect(Rect2(top - Vector2(5, 5), Vector2(10, 10)), Look.INK, true)
 	draw_string(font, top + Vector2(-32, -12), "Your dock", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.INK)

@@ -207,6 +207,8 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		dock_at = -1.0
 		shown_seen = false
 		seen_at = -1.0
+		shown_lit = false
+		lit_at = -1.0
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -255,6 +257,8 @@ var show_dock := Callable()      # turns the picture to it
 var dock_at := -1.0
 var shown_seen := false
 var seen_at := -1.0
+var shown_lit := false
+var lit_at := -1.0
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -271,6 +275,7 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_rock = bool(info.get("rock_found", false))
 		shown_dock = bool(info.get("dock_done", false))
 		shown_seen = bool(info.get("all_seen", false))
+		shown_lit = bool(info.get("engine", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
@@ -285,6 +290,9 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if bool(info.get("all_seen", false)) and not shown_seen:
 		_seen()
+		return
+	if bool(info.get("lit", false)) and not shown_lit:
+		_lit()
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -355,6 +363,17 @@ func _seen() -> void:
 	shown_seen = true
 	beside()
 	words.text = "Now there is a map.\n\nIce, stone, iron, and in one splinter a trace of metal heavier than any you have. You did not go there. Something you made went, and it is still there, looking.\n\nThis is how a machine of one becomes a machine of many.\n\nThe chart is on the Workers screen."
+	show_card()
+
+## The main engine has burned, and gone out again.
+func _lit() -> void:
+	if lit_at < 0.0:
+		lit_at = seconds
+	if seconds < lit_at + 4.5:
+		return
+	shown_lit = true
+	beside()
+	words.text = "That was your own engine.\n\nIt has been cold since before you woke. A probe you made found the metal, a freighter you made went for it, and a dock you made put it where the old throat had burned away.\n\nIt pushes four times as hard as the small jets, and gets half as much again out of every kilogram of gas.\n\nThere are farther places than this moon."
 	show_card()
 
 ## The card leaves the middle free for what was found.

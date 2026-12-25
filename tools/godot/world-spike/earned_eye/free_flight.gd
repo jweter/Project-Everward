@@ -7,6 +7,7 @@ const Hauler := preload("res://earned_eye/hauler.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
+const MainEngine := preload("res://earned_eye/main_engine.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
 
 ## Which axis a key asks for: [push or turn, axis, sign]. Body axes: x forward, y left, z up.
@@ -36,6 +37,10 @@ var building: Dictionary = {}     # get_dock
 var dock: Node3D                 # what the builder makes of the rock's iron
 var works: Dictionary = {}        # get_works
 var workers: Node3D              # what the finished dock makes
+var fire: MainEngine                # the main engine, once it is mended
+var lit_s := 0.0                  # seconds it has burned since the game was loaded
+var watch_fire := 0.0             # the first burn is seen from the rock; seconds that is left
+var trying := ""                  # what the player is doing to get ready for it
 var from_foot := false            # through the eye low on the dock, among the diggers
 var dug := -1                     # how many diggers there were a moment ago
 var known: Array = []            # which bodies had been seen a moment ago
@@ -162,6 +167,9 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			admired = 0.0
 			said = ""
 			doing = ""
+			trying = ""
+			lit_s = 0.0
+			watch_fire = 0.0
 			let_go()
 			hide()
 			marks.hide()
@@ -171,6 +179,8 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 		add_child(aft)
 		hauler = Hauler.new()
 		aft.add_child(hauler)
+		fire = MainEngine.new()
+		aft.add_child(fire)
 		_weld()
 	if info.is_empty():
 		axes = axes_for(ahead)
@@ -196,6 +206,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	hauler.follow(hauling, delta)
 	_show_dock(delta)
 	_show_works(delta)
+	_show_fire(delta)
 	_show_weld()
 	marks.queue_redraw()
 	return origin + axes*(info["position_m"] as Vector3)
@@ -258,6 +269,48 @@ func _show_works(delta: float) -> void:
 		workers.newest = int(works["diggers"]) - 1
 	dug = int(works["diggers"])
 
+func mended() -> bool:
+	return whole() and bool(works.get("engine", false))
+
+func _show_fire(delta: float) -> void:
+	var pushing := mended() and not held_still() and float(info["gas_kg"]) > 0.0 and (wanted(held)[0] as Vector3).x > 0.0 and not held.has(KEY_SPACE)
+	if pushing and lit_s <= 0.0 and has_rock_eye() and gap() < 400.0:
+		look_at_dock()
+		watch_fire = 4.0
+	fire.follow(mended(), pushing, delta)
+	if pushing:
+		lit_s += delta
+	elif watch_fire > 0.0:
+		watch_fire = maxf(0.0, watch_fire - delta)
+		if watch_fire <= 0.0:
+			from_rock = false
+
+## The first burn: across the way to the rock, so that nothing stands in front of it or behind.
+func try_engine() -> String:
+	var toward := to_goal().normalized()
+	var nose := Basis(info["attitude"] as Quaternion)*Vector3.RIGHT
+	var across := nose - toward*nose.dot(toward)
+	if across.length() < 0.05:
+		across = toward.cross(Vector3.BACK)
+	var to := bearing(across.normalized())
+	var rate: Vector3 = (info["rate_rps"] as Vector3)*rad_to_deg(1.0)
+	if absf(to.x) > (10.0 if trying == "turn" else 25.0) and (trying != "turn" or (to.x - rate.z*TURN_LEAD_S)*to.x > 0.0):
+		trying = "turn"
+		return "hold %s to turn along the rock" % ("A" if to.x > 0.0 else "D")
+	if absf(to.y) > (10.0 if trying == "tip" else 25.0) and (trying != "tip" or (to.y + rate.y*TURN_LEAD_S)*to.y > 0.0):
+		trying = "tip"
+		return "hold %s to tip the nose along the rock" % ("Up" if to.y > 0.0 else "Down")
+	trying = ""
+	return "hold W for two seconds"
+
+## The rock's eye closes in on the first burn, and lets go of it again.
+func eye_fov(wide: float) -> float:
+	if watch_fire <= 0.0 or not rock_view() or aft == null:
+		return wide
+	var close := rad_to_deg(2.0*atan(19.0/maxf(rock_eye().origin.distance_to(aft.global_position), 1.0)))
+	var held_s := smoothstep(0.0, 1.2, lit_s)*smoothstep(0.0, 1.2, watch_fire)
+	return lerpf(wide, clampf(close, 9.0, wide), held_s)
+
 func sun() -> Vector3:
 	return marks.host.world_sun.global_basis.z.normalized()
 
@@ -278,15 +331,23 @@ func far_eye() -> Transform3D:
 func next_work() -> String:
 	if works.is_empty() or String(works["making"]) != "":
 		return ""
-	if int(works["diggers"]) == 0:
+	if int(works["diggers"]) == 0 and works["probes"].is_empty():
 		return "digger"
 	if works["probes"].is_empty():
 		return "survey"
-	return "" if works["surveying"] or works["all_seen"] else "send"
+	if not works["all_seen"]:
+		return "" if works["surveying"] else "send"
+	if works["engine"]:
+		return ""
+	if float(works["heavy_kg"]) >= float(works["engine_heavy_kg"]):
+		return "engine"
+	if works["freighters"].is_empty():
+		return "freighter"
+	return "" if works["freighters"].any(func(f): return int(f["bound"]) >= 0 or f["leg"] != "home") else "haul"
 
 func work_blocker() -> String:
 	var what := next_work()
-	return String(works[what + "_blocker"]) if what in ["digger", "survey"] else ""
+	return String(works[what + "_blocker"]) if what in ["digger", "survey", "freighter", "engine"] else ""
 
 ## Time can be let go for this.
 func works_wait() -> bool:
@@ -392,7 +453,11 @@ func rock_eye() -> Transform3D:
 	var up := float(building["ring_up_m"])
 	var sway := Vector3(sin(since*0.05)*0.5, sin(since*0.037)*0.25, 0.0)
 	var at: Vector3 = dock.global_transform*(ROCK_EYE + Vector3(0, up, 0) + sway)
-	return Transform3D(Basis.looking_at(dock.global_transform*(ROCK_EYE_TO + Vector3(0, up, 0)) - at, dock.global_basis.y), at)
+	var to: Vector3 = dock.global_transform*(ROCK_EYE_TO + Vector3(0, up, 0))
+	if watch_fire > 0.0:        # it turns after the probe
+		var ship: Vector3 = aft.global_position
+		to = to.lerp(ship, smoothstep(0.0, 1.0, minf(lit_s*1.4, 1.0)))
+	return Transform3D(Basis.looking_at(to - at, dock.global_basis.y), at)
 
 ## Your own eye, the stern's, the one on the rock, and round again.
 func next_eye() -> void:
@@ -538,7 +603,7 @@ func flying_keys() -> Array:
 		elif can_build():
 			keys.append(["G", "make a builder" if not building["builder"] else "go on building"])
 		elif next_work() != "" and work_blocker().is_empty():
-			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out"}[next_work()]])
+			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine"}[next_work()]])
 		if works_wait() and not held_still():
 			keys.append(["T", "time-lapse"])
 		keys.append(["L", next_eye_name()])
@@ -605,7 +670,11 @@ static func settled(flight: Dictionary) -> bool:
 
 ## What to do now, for the middle of the picture. Nothing once the stern is reached.
 func order() -> String:
-	if info.is_empty() or moored() or held_still() or whole() and at_rock():
+	if info.is_empty() or moored() or held_still():
+		return ""
+	if mended() and lit_s < 1.5:
+		return try_engine().left(1).to_upper() + try_engine().substr(1)
+	if whole() and at_rock():
 		return ""
 	if latched() and not whole():
 		return "The latches draw you together"

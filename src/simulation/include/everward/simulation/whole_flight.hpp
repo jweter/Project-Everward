@@ -12,6 +12,8 @@ inline constexpr double stern_dry_kg = 900.0;
 // The stern's reactor heats the gas before any jet lets it go, so a kilogram does four times
 // as much. Two doors behind the engine turn half its push round to brake with.
 inline constexpr FlightCraft whole_craft{{2600.0, 420.0, 420.0}, 1300.0, 3000.0, 3.0, 1500.0, 3.6};
+// With the main engine mended (docs/FREIGHT_MK1.md) it pushes the way it was built to, on a hotter jet.
+inline constexpr FlightCraft whole_craft_mended{{11000.0, 420.0, 420.0}, 3200.0, 4500.0, 3.0, 1500.0, 3.6};
 inline constexpr double whole_pivot_m = 2.9;      // from the middle of the wreck back to where it turns
 
 inline FlightState whole_home(double gas_kg) {

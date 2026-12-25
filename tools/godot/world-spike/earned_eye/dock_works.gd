@@ -4,9 +4,11 @@ extends Node3D
 ## where each probe has come to; this draws it, and what a probe sees when it is there.
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
+const Freighters := preload("res://earned_eye/freighters.gd")
 const DIGGERS: Array[Vector2] = [Vector2(-4.6, 4.4), Vector2(5.2, 3.2), Vector2(0.8, 7.4)]   # along the ring, and out from it
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
+const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. lobes: stretch and place of each lump.
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
@@ -27,6 +29,8 @@ var sun := Vector3.UP                     # the way to it
 var eye_at := Vector3.INF
 var newest := 0                           # the digger the low eye follows
 var clock := 0.0
+var freighters: Freighters
+var held_on: Variant = null                # where one holds on, in the axes of the body
 var _machines: Dictionary = {}
 
 func _init() -> void:
@@ -73,7 +77,7 @@ func line() -> String:
 ## What the dock is at, for the prompt and the card.
 static func doing(w: Dictionary) -> String:
 	if w["making"] != "":
-		return "The dock makes %s, %.0f%%" % ["a digger" if w["making"] == "digger" else "a survey probe", 100.0*float(w["make_share"])]
+		return "The dock makes %s, %.0f%%" % [MADE[w["making"]], 100.0*float(w["make_share"])]
 	var least := INF
 	for p in w["probes"]:
 		if int(p["to"]) >= 0:
@@ -83,7 +87,33 @@ static func doing(w: Dictionary) -> String:
 			return "Survey: %d of %d seen. The probe looks at %s, then goes on" % [int(w["seen"]), w["bodies"].size(), NAMES[w["bodies"][int(p["at"])]["id"]]]
 	if least < INF:
 		return "Survey: %d of %d seen, next in %.0f min" % [int(w["seen"]), w["bodies"].size(), ceilf(least/60.0)]
+	for i in range(w["freighters"].size()):
+		var line := freighter(w, i)
+		if line != "":
+			return line
 	return ""
+
+## Where a freighter is and when it is back, "" when it rests.
+static func freighter(w: Dictionary, i: int) -> String:
+	var f: Dictionary = w["freighters"][i]
+	var who := "The freighter" if w["freighters"].size() == 1 else "Freighter %d" % (i + 1)
+	if f["leg"] == "home":
+		return "" if int(f["bound"]) < 0 else "%s takes on gas for the way to %s" % [who, NAMES[w["bodies"][int(f["bound"])]["id"]]]
+	var place := String(NAMES[w["bodies"][int(f["body"])]["id"]])
+	var home := "home in %s" % span(float(f["home_in_s"]))
+	return {"out":"%s is on its way to %s, %s", "dig":"%s breaks metal and stone off %s, %s", "back":"%s comes back loaded from %s, %s"}[f["leg"]] % [who, place, home]
+
+static func span(seconds: float) -> String:
+	return "%.1f h" % (seconds/3600.0) if seconds >= 5400.0 else "%.0f min" % ceilf(seconds/60.0)
+
+## The visited body with the most of the metal the main engine needs, or -1.
+static func richest(w: Dictionary) -> int:
+	var best := -1
+	for i in range(w["bodies"].size()):
+		var b: Dictionary = w["bodies"][i]
+		if b["seen"] and float(b["heavy"]) > (float(w["bodies"][best]["heavy"]) if best >= 0 else 0.0):
+			best = i
+	return best
 
 # ------------------------------------------------------------------- the machines
 
@@ -272,6 +302,10 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 			_crawl(diggers[i], DIGGERS[i], sim, dock, rock, delta)
 	_leave(dock, building)
 	_visit(rock)
+	if freighters == null:
+		freighters = Freighters.new()
+		add_child(freighters)
+	freighters.follow(works, dock, float(building["ring_up_m"]), body_id if viewing() else "", _beside(), delta)
 
 ## To and fro over its own patch, square to the ground under it.
 func _crawl(m: Dictionary, spot: Vector2, sim: Object, dock: Node3D, rock: Node3D, delta: float) -> void:
@@ -353,6 +387,7 @@ func _visit(rock: Node3D) -> void:
 	if body == null or body_id != b["id"]:
 		if body != null:
 			body.queue_free()
+			held_on = null
 		body_id = b["id"]
 		body = Node3D.new()
 		body.name = "Visited"
@@ -375,6 +410,39 @@ func _visit(rock: Node3D) -> void:
 	body.global_transform = Transform3D(Basis(sun.cross(way).normalized(), clock*0.006 + 0.8), FAR)
 	var at := FAR + way*span*float(look["away"])
 	at_work.global_transform = Transform3D(Basis.looking_at(FAR - at, sun.cross(way).normalized()), at)
+
+## Where a freighter works on the body in view: nose to the ground, on the side the eye sees when
+## it comes there. From then on it holds on, and goes round with the body.
+func _beside() -> Transform3D:
+	var working: bool = viewing() and at_work != null and info["freighters"].any(func(f): return f["leg"] == "dig" and info["bodies"][int(f["body"])]["id"] == body_id)
+	if not working:
+		held_on = null
+		return Transform3D.IDENTITY
+	if held_on == null:
+		var eye := at_work.global_transform
+		var toward := (eye.origin - FAR).normalized()
+		var way := body.global_basis.inverse()*(toward*0.80 - eye.basis.x*0.16 + eye.basis.y*0.62).normalized()
+		var up := body.global_basis.inverse()*eye.basis.x
+		held_on = Transform3D(Basis.looking_at(-way.slerp(-up, 0.12), up), way*(_ground_at(way) + 5.2))
+	return body.global_transform*(held_on as Transform3D)
+
+## Metres from the middle of the body to its ground, this way.
+func _ground_at(way: Vector3) -> float:
+	var best := -1.0
+	var out := 0.0
+	for lump in body.get_children():
+		for part in lump.get_children():
+			if not part is MeshInstance3D:
+				continue
+			var set_by: Transform3D = lump.transform*part.transform
+			for s in range(part.mesh.get_surface_count()):
+				for v in part.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+					var at: Vector3 = set_by*v
+					var near := at.normalized().dot(way)
+					if near > best:
+						best = near
+						out = at.length()
+	return out
 
 ## From its stalk, over one wing.
 func eye() -> Transform3D:

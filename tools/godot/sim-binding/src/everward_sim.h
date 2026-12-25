@@ -85,6 +85,7 @@ public:
     Dictionary get_works() const;
     bool make_at_dock(const String& what);
     bool order_digging(const String& what);
+    bool order_freight(int which, int body);
     bool order_survey(bool on);
     void keep_station(bool on);
     bool start_weld();

@@ -204,8 +204,11 @@ func sync_hull() -> void:
 		departing["dock_done"]=free_flight.building.get("done",false)
 		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
 		departing["all_seen"]=free_flight.works.get("all_seen",false)
+		departing["engine"]=free_flight.works.get("engine",false)
+		departing["lit"]=free_flight.lit_s>1.5 and free_flight.fire.strength<=0.0
 		departing["welded"]=free_flight.hauling.get("welded",false)
 		departing["at_rock"]=free_flight.whole() and free_flight.at_rock()
+		departing["rock_found"]=flying_free.get("rock_found",false)
 		for key in ["docking","docked","stern_fan_w"]:
 			departing[key]=flying_free.get(key,false)
 		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
@@ -250,7 +253,7 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.foot_eye()
 			if free_flight.far_view():
 				camera.global_transform=free_flight.far_eye()
-		camera.fov=82.0
+		camera.fov=free_flight.eye_fov(82.0) if not flying_free.is_empty() else 82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
@@ -325,10 +328,18 @@ func work_dock(what: String) -> bool:
 				free_flight.look_at_dock()
 				last_command="It goes to what is nearest first, and on from there until all is seen."
 				return true
-		"digger","survey":
+		"haul":
+			var where: int=free_flight.DockWorks.richest(plan)
+			if where>=0 and sim.order_freight(0,where):
+				free_flight.look_at_dock()
+				last_command="It goes to "+free_flight.DockWorks.NAMES[plan["bodies"][where]["id"]]+" and back until you tell it to rest."
+				return true
+			last_command="Nobody has found that metal yet."
+			return false
+		"digger","survey","freighter","engine":
 			if sim.make_at_dock(what):
 				free_flight.look_at_dock()
-				last_command="The dock makes "+("a digger." if what=="digger" else "a survey probe.")
+				last_command="The dock makes "+free_flight.DockWorks.MADE[what]+"."
 				return true
 			last_command=String(plan[what+"_blocker"])+"."
 			return false

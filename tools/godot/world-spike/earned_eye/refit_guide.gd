@@ -225,9 +225,11 @@ func joined(up: Node) -> Dictionary:
 
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
-	if up.works.get("all_seen",false):
-		return t.look_step("Four worlds nobody had ever seen, and you have an eye beside them. This is as far as the game goes for now.","press L to look through each eye, give the dock more orders on the Workers screen, or press B to go back to the basin")
-	if up.works.get("surveying",false):
+	if up.works.get("engine",false):
+		if up.lit_s<1.5 and not up.held_still():
+			return t.look_step("Your main engine is mended. It has been cold since before you woke.",up.try_engine())
+		return t.look_step("Your own engine burns again, and there are farther places than this moon. This is as far as the game goes for now.","fly where you like, give the dock and its freighters more orders on the Workers screen, or press B to go back to the basin")
+	if up.works.get("surveying",false) and not up.works.get("all_seen",false):
 		return t.look_step(up.DockWorks.doing(up.works)+".","press T to let time pass")
 	if not up.arrived():
 		if float(up.info["gas_kg"])<up.ROCK_TRIP_KG and String(h["gas_blocker"]).is_empty() and up.gap()>400.0:
@@ -256,6 +258,16 @@ func at_works(up: Node) -> Dictionary:
 		"survey":
 			var why:="Four lights go round this moon that nobody has ever looked at. A survey probe takes %.0f kg of iron and %.0f kg of gas."%[float(w["survey_iron_kg"]),float(w["survey_gas_kg"])]
 			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")
+		"freighter":
+			var why:="The iron splinter holds heavy metal, which nothing else here has, and your main engine burned its throat away. A freighter could fetch some. It takes %.0f kg of iron and %.0f kg of gas."%[float(w["freighter_iron_kg"]),float(w["freighter_gas_kg"])]
+			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")
+		"haul":
+			return t.look_step("The freighter is moored beside the ring and waits for its orders.","press G to send it for heavy metal")
+		"engine":
+			var why:="%.0f kg of heavy metal lies at the dock, enough to mend your main engine. It takes %.0f kg of iron too."%[float(w["heavy_kg"]),float(w["engine_iron_kg"])]
+			return t.look_step(why,"press G to mend it" if enough else "press T to let the dock dig the iron")
+	if up.DockWorks.doing(w)!="":
+		return t.look_step(up.DockWorks.doing(w)+".","press T to let time pass")
 	return t.look_step("The survey probe hangs in the ring of the dock and waits for its orders.","press G to send it out")
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:

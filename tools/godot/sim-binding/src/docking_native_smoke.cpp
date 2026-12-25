@@ -4,7 +4,7 @@
 #include "docking_check.hpp"
 #include "hauler_check.hpp"
 #include "whole_flight_check.hpp"
-#include "dock_works_check.hpp"
+#include "freight_check.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -16,5 +16,5 @@ int main(int count, char** words) {
     const std::string save{std::istreambuf_iterator<char>(file), {}};
     everward::binding::SimCore played;
     assert(played.load_json(save));
-    check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json())))));
+    check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
 }

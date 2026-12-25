@@ -4239,6 +4239,7 @@ public:
     [[nodiscard]] std::string make_blocker(std::string_view what) const {
         if (!dock_.done()) return "The dock is not finished";
         const bool near=beside_rock();
+        if (what=="engine" && !works_.engine && works_.heavy_kg()+1e-9>=engine_heavy_kg && !near) return "Bring the probe up beside the rock first";
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         return why;
@@ -4262,6 +4263,9 @@ public:
         works_.surveying=on;
         return true;
     }
+    // Freight Mk I (docs/FREIGHT_MK1.md): there and back between the dock and a place that was visited.
+    bool order_freight(int which,int body) {return which>=0 && freight_order(works_,static_cast<std::size_t>(which),body);}
+    [[nodiscard]] const FlightCraft& ship_craft() const {return works_.engine ? whole_craft_mended : whole_craft;}
     void keep_station(bool on) {station_=on && ship_.has_value();}
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
@@ -5393,8 +5397,8 @@ public:
         if (dock_.print_s>0.0 || dock_.working) {
             const double had=dock_.given_gas_kg,made=dock_.print_s;
             dock_build_v1(dock_,{dt,iron_kg(),launch_tank_kg-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
-                works_.dig_kgps(dock_dig_kgps),dig_orders[works_.order].ice,dig_orders[works_.order].iron});
-            if (dock_.done()) works_step_v1(works_,dt);
+                works_.dig_kgps(dock_dig_kgps),dig_orders[works_.order].ice,dig_orders[works_.order].iron,freight_keep_gas_kg(works_)});
+            if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
@@ -5463,7 +5467,7 @@ public:
         // Holding still for the hauler is the one thing that goes on while the rest of it sleeps.
         const FlightCommand still{{},{},true};
         ship_=ship_held() ? hauler_.cargo=="rock" || (!hauler_.ordered && hauler_.state=="docked") ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},
-            s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,whole_craft);
+            s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,ship_craft());
         if (const double hit=rock_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
         if (const double hit=dock_contact_v1(*ship_,dock_standing(dock_)); hit>0.0) stern_bump_mps_=hit;
         if (rock_reached(*ship_)) rock_found_=true;

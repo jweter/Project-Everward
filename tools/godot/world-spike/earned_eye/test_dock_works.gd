@@ -83,7 +83,7 @@ func run() -> void:
 		rounds += 1
 	check(low, "a new digger is shown from close by")
 	check(rounds == 1, "L goes on to your own eye")
-	check("an eye beside them" in next(), "the card looks back on it: " + eye.terminal.guidance.text)
+	check("heavy metal" in next(), "the card says what the chart is good for: " + eye.terminal.guidance.text)
 
 	eye.terminal.show_module("Workers")
 	eye.terminal.workers.refresh()

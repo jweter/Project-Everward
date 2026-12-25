@@ -1414,6 +1414,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 probes.push_back(std::move(q));
             }
             c.set("seen", std::move(seen)); c.set("probes", std::move(probes));
+            if (!w.freighters.empty()) {
+                JsonValue ships = JsonValue::make_array(), trips = JsonValue::make_array();
+                for (const auto& f : w.freighters) {
+                    JsonValue q = JsonValue::make_object();
+                    q.set("bound", detail::int64_to_json(f.bound)); q.set("leg", detail::int64_to_json(static_cast<std::int64_t>(f.leg)));
+                    q.set("body", detail::int64_to_json(f.body)); q.set("left_s", JsonValue(f.left_s));
+                    ships.push_back(std::move(q));
+                }
+                for (const auto n : w.trips) trips.push_back(detail::int64_to_json(n));
+                c.set("freighters", std::move(ships)); c.set("trips", std::move(trips)); c.set("engine", JsonValue(w.engine));
+            }
             e.set("works", std::move(c));
         }
         object.set("orbit_v1", std::move(e));
@@ -1996,6 +2007,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             for (std::size_t i = 0; i < w.seen.size(); ++i) w.seen[i] = c->require("seen").as_array()[i].as_bool();
             for (const auto& q : c->require("probes").as_array())
                 w.probes.push_back({small(q.require("at")), small(q.require("to")), q.require("left_s").as_double()});
+            if (const JsonValue* ships = c->find("freighters")) {
+                for (const auto& q : ships->as_array())
+                    w.freighters.push_back({small(q.require("bound")), static_cast<FreightLeg>(small(q.require("leg"))), small(q.require("body")), q.require("left_s").as_double()});
+                const auto& trips = c->require("trips").as_array();
+                if (trips.size() != w.trips.size()) throw std::runtime_error("invalid dock works");
+                for (std::size_t i = 0; i < trips.size(); ++i) w.trips[i] = detail::int64_from_json(trips[i]);
+                w.engine = c->require("engine").as_bool();
+            }
         }
         if (!orbit_valid(o) || (o.ship && (rock_gap_m(*o.ship) < -1e-3 || dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
@@ -3500,10 +3519,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (probe.orbit) {   // a finished dock digs no faster than it can
             const auto& k=probe.orbit->dock;
             const auto& w=probe.orbit->works;
-            const double most=w.dig_kgps(dock_dig_kgps)*static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
+            const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
+            const double most=w.dig_kgps(dock_dig_kgps)*there;
+            if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
+            const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
             const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;
-            if (gas>dig_ice_most*most+1e-6 || iron>dig_iron_most*most+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+            if (gas>dig_ice_most*most+fetched.ice+1e-6 || iron>dig_iron_most*most+fetched.iron+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)
