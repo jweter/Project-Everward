@@ -8,6 +8,8 @@
 // crag, starts and stops it, and has to come back for the gas.
 #include "everward/simulation/types.hpp"
 #include "everward/simulation/sun_furnace.hpp"
+#include "everward/simulation/worker_drive.hpp"
+#include "everward/simulation/worker_orders.hpp"
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -39,12 +41,14 @@ struct FurnaceTender {
     std::int64_t built_tick{};
     std::string outcrop_id{};      // empty until the player has chosen a crag
     Vector3d dock_m{}, via_m{}, stop_m{};
-    std::string state{"docked"};   // docked | to_rock | chiselling | to_dock | serving
+    std::string state{"docked"};   // docked | to_rock | chiselling | to_dock | serving | retracing
     bool working{false};
     double battery_j{};
     double cargo_kg{};
     std::int64_t job_ticks_left{};
     std::string status{};
+    WorkerOrders orders{};         // Worker Orders Mk I: gas to keep in the jar
+    WorkerTrail trail{};           // Worker Drive Mk I: crumbs back to its route
 };
 inline double furnace_tender_leg_m(const Vector3d& a, const Vector3d& b) {
     return std::hypot(b.x - a.x, b.y - a.y);
@@ -80,8 +84,10 @@ inline bool furnace_tender_valid(const FurnaceTender& t, double cargo_max_kg) {
         return std::isfinite(p.x) && std::isfinite(p.y) && p.z == furnace_tender_z_m;
     };
     const bool job = t.state == "chiselling" || t.state == "serving";
-    return t.built_tick >= 0 && on_floor(t.dock_m) && on_floor(t.via_m) && on_floor(t.stop_m) &&
-        (t.state == "docked" || t.state == "to_rock" || t.state == "to_dock" || job) && job == (t.job_ticks_left > 0) &&
+    return worker_orders_valid(t.orders) && t.orders.probe_reserve_j == worker_probe_reserve_min_j &&
+        t.built_tick >= 0 && on_floor(t.dock_m) && on_floor(t.via_m) && on_floor(t.stop_m) &&
+        (t.state == "docked" || t.state == "to_rock" || t.state == "to_dock" || t.state == "retracing" || job) && (t.state == "retracing") == !t.trail.empty() &&
+        worker_trail_valid(t.trail, furnace_tender_z_m) && job == (t.job_ticks_left > 0) &&
         t.job_ticks_left <= furnace_tender_pass_ticks && (!t.outcrop_id.empty() || (!t.working && t.cargo_kg == 0.0 && t.state == "docked")) &&
         std::isfinite(t.battery_j) && t.battery_j >= 0.0 && t.battery_j <= furnace_tender_battery_j + 1e-9 &&
         std::isfinite(t.cargo_kg) && t.cargo_kg >= 0.0 && t.cargo_kg <= cargo_max_kg + 1e-9 &&

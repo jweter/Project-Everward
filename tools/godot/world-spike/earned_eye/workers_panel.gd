@@ -1,0 +1,207 @@
+extends VBoxContainer
+## Workers screen (docs/WORKER_ORDERS_MK1.md): every machine that works for you, what it is
+## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
+const CrashSite := preload("res://earned_eye/crash_site.gd")
+const TENDER := "basin-tender"
+const KEEP_ROCK := [0.0, 2.0, 5.0, 10.0, 20.0, 30.0]
+const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
+const LEAVE := [20000.0, 40000.0, 60000.0, 80000.0]
+
+var host: Node
+var intro: Label
+var cards: Dictionary = {}     # worker id -> its controls
+var message := ""
+var status: Label
+
+func mount(eye: Node) -> void:
+	host = eye
+	add_theme_constant_override("separation", 10)
+	var heading := Label.new()
+	heading.theme_type_variation = "HeadingLabel"
+	heading.text = "WORKERS"
+	add_child(heading)
+	intro = _line(self)
+	status = _line(self)
+	for id in host.worker_view.NAMES if host.worker_view != null else {}:
+		cards[id] = _card(id)
+
+func _line(parent: Node) -> Label:
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+func _card(id: String) -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = String(host.worker_view.NAMES[id]).to_upper()
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["work"] = _button(row, toggle_work.bind(id))
+	card["rock"] = _button(row, next_rock.bind(id))
+	card["wheel"] = _button(row, take_controls.bind(id))
+	card["wheel"].text = "Take its controls"
+	if id != CrashSite.SCOUT["id"]:
+		var lines: Array = (KEEP_GAS if id == TENDER else KEEP_ROCK).map(func(kg): return keep_text(id, kg))
+		card["keep"] = _choice(inside, "Keep in store", lines, func(_i): give(id))
+		card["then"] = _choice(inside, "Once that is there", ["Rest, and top it up when some is used", "Stop work"], func(_i): give(id))
+	if id != TENDER:
+		card["leave"] = _choice(inside, "Leave in your battery", LEAVE.map(func(j): return "At least %.0f kJ" % (j/1000.0)), func(_i): give(id))
+	box.hide()
+	return card
+
+func _button(row: Node, action: Callable) -> Button:
+	var button := Button.new()
+	button.pressed.connect(action)
+	row.add_child(button)
+	return button
+
+func _choice(parent: Node, caption: String, lines: Array, changed: Callable) -> OptionButton:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var label := Label.new()
+	label.text = caption
+	label.custom_minimum_size.x = 190
+	row.add_child(label)
+	var pick := OptionButton.new()
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line in lines:
+		pick.add_item(line)
+	pick.item_selected.connect(changed)
+	row.add_child(pick)
+	return pick
+
+static func keep_text(id: String, kg: float) -> String:
+	if kg <= 0.0:
+		return "As much as fits"
+	return ("%.1f kg of gas in the jar" if id == TENDER else "%.0f kg of its rock in the cache") % kg
+
+## The choice nearest to what native holds, so an order from an older or newer game still shows.
+static func nearest(choices: Array, value: float) -> int:
+	var best := 0
+	for i in range(choices.size()):
+		if absf(choices[i] - value) < absf(choices[best] - value):
+			best = i
+	return best
+
+func give(id: String) -> void:
+	var card: Dictionary = cards[id]
+	var kg := 0.0
+	if card.has("keep"):
+		kg = (KEEP_GAS if id == TENDER else KEEP_ROCK)[card["keep"].selected]
+	var stop: bool = card.has("then") and card["then"].selected == 1 and kg > 0.0
+	var leave: float = LEAVE[card["leave"].selected] if card.has("leave") else LEAVE[0]
+	message = "Orders given to the %s." % String(host.worker_view.NAMES[id]).to_lower() if host.sim.set_worker_orders(id, kg, stop, leave) else "Those orders were refused."
+	refresh()
+
+func toggle_work(id: String) -> void:
+	var panel = host.terminal.recovery
+	match id:
+		TENDER:
+			panel.order_tender()
+		"crash-bot-01":
+			panel.toggle_bot_work()
+		"crash-bot-02":
+			panel.toggle_bot2_work()
+		_:
+			panel.toggle_scout()
+	message = panel.message
+	refresh()
+
+func next_rock(id: String) -> void:
+	var panel = host.terminal.recovery
+	if id == TENDER:
+		panel.next_tender_rock()
+		message = ""
+	else:
+		panel.toggle_bot_target()
+		message = panel.message
+	refresh()
+
+func take_controls(id: String) -> void:
+	var why: String = host.worker_view.blocker(id)
+	if not why.is_empty():
+		message = why + "."
+	elif not host.worker_view.take(id):
+		message = "Its controls did not answer."
+	else:
+		message = ""
+	refresh()
+
+func refresh() -> void:
+	if status == null or host.worker_view == null:
+		return
+	var there: Array = host.worker_view.built()
+	var any := not there.is_empty()
+	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
+	status.text = message
+	status.visible = not message.is_empty()
+	for id in cards:
+		cards[id]["box"].visible = id in there
+		if id in there:
+			_show(id, cards[id])
+
+func _show(id: String, card: Dictionary) -> void:
+	var panel = host.terminal.recovery
+	var orders: Dictionary = host.sim.get_worker_orders(id)
+	var info: Dictionary = host.sim.get_tender(0) if id == TENDER else host.sim.get_bot(id)
+	var working := bool(info["working"])
+	var full: float = info["battery_max_j"] if id == TENDER else info["battery_capacity_j"]
+	var room: float = info["cargo_max_kg"] if id == TENDER else info["cargo_capacity_kg"]
+	card["doing"].text = "%s\nBattery %.0f%%. Carrying %.1f of %.1f kg." % [info["status"] if not String(info["status"]).is_empty() else "Parked.", 100.0*float(info["battery_j"])/full, float(info["cargo_kg"]), room]
+	# A rock that ran out stops its miner for good, so say what comes next.
+	if not working and id != TENDER and String(info["status"]).contains("exhausted"):
+		card["doing"].text += "\nThis rock is used up. Send it to another one, or take its controls and show it one."
+	card["orders"].text = summary(id, orders, String(info["rock"] if id == TENDER else info["outcrop_id"]))
+	var work: Button = card["work"]
+	work.text = "Stop work" if working else "Start work"
+	work.disabled = false
+	work.tooltip_text = ""
+	var rock: Button = card["rock"]
+	if id == TENDER:
+		var rocks: Array = host.sim.get_tender_rocks() if not working else []
+		var aim: String = panel.tender_target(info, rocks) if not working else ""
+		work.text = "Call it home" if working else "Send it to %s" % CrashSite.rock_name(aim) if not aim.is_empty() else "No crag in range"
+		work.disabled = not working and aim.is_empty()
+		rock.visible = rocks.size() > 1
+		rock.text = "Choose another crag"
+	elif id == CrashSite.BOT["id"]:
+		var other: Array = panel.bot_other_target()
+		rock.visible = not other.is_empty()
+		if rock.visible:
+			rock.text = "Send it to %s" % CrashSite.rock_name(other[0])
+			rock.tooltip_text = host.sim.get_bot_target_blocker(id, other[0], other[1])
+			rock.disabled = not rock.tooltip_text.is_empty()
+	else:
+		rock.hide()
+	if card.has("keep"):
+		card["keep"].select(nearest(KEEP_GAS if id == TENDER else KEEP_ROCK, float(orders["keep_kg"])))
+		for i in range(1, card["keep"].item_count):
+			card["keep"].set_item_disabled(i, (KEEP_GAS if id == TENDER else KEEP_ROCK)[i] > float(orders["stock_max_kg"]) + 1e-6)
+		card["then"].select(int(orders["stop_when_met"]))
+		card["then"].disabled = float(orders["keep_kg"]) <= 0.0
+	if card.has("leave"):
+		card["leave"].select(nearest(LEAVE, float(orders["probe_reserve_j"])))
+	var why: String = host.worker_view.blocker(id)
+	card["wheel"].disabled = not why.is_empty()
+	card["wheel"].tooltip_text = why
+
+## The orders in one sentence, as you would say them.
+static func summary(id: String, orders: Dictionary, rock: String) -> String:
+	var where := CrashSite.rock_name(rock) if not rock.is_empty() else "no rock yet"
+	var keep := float(orders["keep_kg"])
+	if id == CrashSite.SCOUT["id"]:
+		return "Orders: survey its next site and bring back a core."
+	if id == TENDER:
+		var gas := "until the jar is full" if keep <= 0.0 else "until %.1f kg of gas waits in the jar, then %s" % [keep, "stop" if orders["stop_when_met"] else "rest until you collect it"]
+		return "Orders: bake rock from %s %s. Now in the jar: %.2f kg." % [where, gas, float(orders["stock_kg"])]
+	var rocks := "until the cache is full" if keep <= 0.0 else "until the cache holds %.0f kg of it, then %s" % [keep, "stop" if orders["stop_when_met"] else "rest and top it up"]
+	return "Orders: mine %s %s. In the cache now: %.1f kg of it." % [where, rocks, float(orders["stock_kg"])]

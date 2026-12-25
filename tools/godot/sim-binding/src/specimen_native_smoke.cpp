@@ -1,5 +1,6 @@
 #define EVERWARD_SIM_TEST_HOOKS
 #include "../src/everward_sim_core.hpp"
+#include "../src/worker_orders_check.hpp"
 #include <fstream>
 #include <cassert>
 #include <cstdio>
@@ -2563,6 +2564,8 @@ int main() {
                         const auto kept=d.save_json(); SimCore again; assert(again.load_json(kept) && again.save_json()==kept);
                         std::printf("TENDER_DRY %s %s\n",dry.c_str(),d.tender()->status.c_str());
                     }
+                    check_tender_orders(s.save_json());
+                    check_tender_drive(s.save_json());
                     assert(!s.tender_rocks().empty() && s.tender_rocks()[0]==E && s.send_tender(E));
                     // The wreck goes away and lies dark. The tender works from sunlight alone.
                     b=deserialize_save_game(s.save_json());
@@ -3145,6 +3148,11 @@ int main() {
         assert(site.bot_target_blocker("crash-bot-01","crash-outcrop-a",outcrop_stop)=="Stop the mining bot and let it park empty first");
         assert(site.set_bot_working("crash-bot-01",false));
         for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(10*everward::simulation::SimulationClock::TicksPerSecond)); }
+        // Worker Orders and Worker Drive Mk I, on copies of this site.
+        if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) {
+            check_miner_orders(site.save_json(),"crash-bot-01");
+            check_worker_drive(site.save_json(),"crash-bot-01",bid);
+        }
         // Back to A once parked (empty after any unload on the way home).
         if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) assert(site.set_bot_target("crash-bot-01","crash-outcrop-a",outcrop_stop));
 

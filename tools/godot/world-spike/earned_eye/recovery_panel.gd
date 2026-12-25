@@ -2486,7 +2486,7 @@ func toggle_bot_target() -> void:
 		message="Mining bot target unchanged: "+refusal+"."
 	refresh()
 
-const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock"}
+const BOT_STATES := {"docked":"at its dock","to_outcrop":"driving to the outcrop","drilling":"drilling the outcrop","to_cache":"driving to the cache","unloading":"unloading into the cache","to_dock":"driving to its dock","retracing":"on its way back to its route"}
 
 func refresh_bot() -> void:
 	if bot_build_button==null:
@@ -2565,7 +2565,7 @@ func toggle_scout() -> void:
 func next_survey_site_open() -> bool:
 	return host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty()
 
-const SCOUT_STATES := {"docked":"at its dock","to_outcrop":"driving to the survey site","surveying":"surveying the site","to_cache":"driving to the cache","unloading":"unloading its core into the cache","to_dock":"driving to its dock"}
+const SCOUT_STATES := {"docked":"at its dock","to_outcrop":"driving to the survey site","surveying":"surveying the site","to_cache":"driving to the cache","unloading":"unloading its core into the cache","to_dock":"driving to its dock","retracing":"on its way back to its route"}
 
 func refresh_scout() -> void:
 	if scout_build_button==null:

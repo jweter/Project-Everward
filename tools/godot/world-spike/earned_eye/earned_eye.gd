@@ -52,6 +52,8 @@ const MirrorField = preload("res://earned_eye/mirror_field.gd")
 const LaunchGear = preload("res://earned_eye/launch_gear.gd")
 const DepartureView = preload("res://earned_eye/departure_view.gd")
 const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
+const WorkerView = preload("res://earned_eye/worker_view.gd")
+var worker_view: WorkerView     # the player at a worker's controls
 const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
@@ -73,6 +75,7 @@ var departure_view: Node3D
 var departing: Dictionary = {}
 var free_flight: FreeFlight   # the controls, once in orbit
 var flying_free: Dictionary = {}
+var drive_delta := 0.0
 var furnace_tender: Node3D
 var wreck_salvage: Node3D
 var tender_way:=PackedFloat64Array()
@@ -234,6 +237,11 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+	if worker_view!=null:
+		worker_view.sync(camera,drive_delta)
+		drive_delta=0.0
+		if worker_view.driving() and crash_ground!=null and crash_ground.grit!=null:
+			crash_ground.grit.follow(camera.global_position)
 
 ## Above the basin there is no dust to look through, and much farther to see.
 var ground_fog: Dictionary = {}
@@ -630,6 +638,9 @@ func _build_world() -> bool:
 		add_child(mirror_field)
 		launch_gear=LaunchGear.new()
 		add_child(launch_gear)
+		worker_view=WorkerView.new()
+		add_child(worker_view)
+		worker_view.mount(self)
 		departure_view=DepartureView.new()
 		free_flight=FreeFlight.new()
 		add_child(free_flight)
@@ -726,6 +737,9 @@ func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
+		drive_delta=delta
+		if worker_view!=null:
+			worker_view.steer()
 		if not flying_free.is_empty():
 			if terminal.menu.visible or not eye_online or departure_view.asking():
 				free_flight.let_go()
@@ -1218,6 +1232,10 @@ func hibernate() -> bool:
 	return ok
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and worker_view!=null and worker_view.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and worker_view.key(event.keycode,event.pressed):
+		if event.pressed:
+			_refresh()
+		return
 	if event is InputEventKey and not event.pressed and not flying_free.is_empty():
 		free_flight.key(event.keycode,false)
 		return
@@ -1242,6 +1260,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			if event.keycode == KEY_N:
 				route.cycle_local()
+				return
+			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
+				if not worker_view.next():
+					last_command=worker_view.blocker(worker_view.built()[0])+"."
+					route.survey_result=last_command
+				_refresh()
 				return
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
 				route.start_or_retry()
@@ -1445,6 +1469,10 @@ func _refresh() -> void:
 				action_feedback="Reading %s through the filters: %.0f%% done. Hold still." % [CrashSite.rock_name(recovery.light_rock["id"]),100.0*recovery.light_progress()]
 			elif drive_notice.is_empty() and not recovery.survey_result.is_empty():
 				action_feedback=recovery.survey_result
+	var at_worker: bool=worker_view!=null and worker_view.driving()
+	if at_worker:
+		phase=worker_view.phase()
+		action_feedback=worker_view.prompt()
 	if time_lapse.active:
 		action_feedback = time_lapse.text()
 	if interface_cues!=null:
@@ -1474,6 +1502,8 @@ func _refresh() -> void:
 				key_list.append_array([["N","next"],["G","acquire"],["V","switch view"]])
 			if float(power.get("drive_force_n",0.0))>0.0:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
+			if worker_view!=null and not worker_view.built().is_empty():
+				key_list.append(["Q","drive a worker"])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
@@ -1495,6 +1525,8 @@ func _refresh() -> void:
 		if interface_cues!=null and not basin:
 			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
 		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"]])
+		if at_worker:
+			key_list=worker_view.key_list()
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]
@@ -1502,6 +1534,6 @@ func _refresh() -> void:
 			key_list=[["Tab","onboard computer"]]
 			if not flying_free.is_empty():
 				key_list=[["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
-		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
+		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

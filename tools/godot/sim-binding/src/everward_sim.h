@@ -159,6 +159,15 @@ public:
     bool start_tender_build(int arm);
     bool send_tender(const String& outcrop);
     bool recall_tender();
+    // Worker Orders and Worker Drive Mk I (docs/WORKER_ORDERS_MK1.md).
+    Dictionary get_worker_orders(const String& id) const;
+    bool set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j);
+    String get_take_wheel_blocker(const String& id) const;
+    bool take_wheel(const String& id, double heading_deg);
+    bool steer_worker(int forward, int turn);
+    bool let_go_wheel();
+    Dictionary get_driven_worker() const;
+    bool work_here();
     Dictionary get_tool_work_pose(int arm, const String& body_id) const;
     Dictionary plan_arm_path(int64_t arm, double shoulder, double elbow, double wrist) const;
     Dictionary mine_deposit(const String& target_id);

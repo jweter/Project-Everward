@@ -27,6 +27,8 @@ var fix_it: VBoxContainer
 var expedition:=ExpeditionGuide.new(self)
 var refit:=RefitGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
+const WorkersPanel = preload("res://earned_eye/workers_panel.gd")
+var workers: VBoxContainer
 var saves: VBoxContainer
 var survival_buttons: HBoxContainer
 var cpu_button: Button
@@ -200,7 +202,7 @@ func mount(eye: Node) -> void:
 	layout = VBoxContainer.new()
 	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(layout)
-	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Saves"] if host.integrated_awakening else []):
+	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Workers", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
 		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
@@ -585,6 +587,9 @@ func mount(eye: Node) -> void:
 		content.add_child(fix_it)
 		fix_it.mount(self)
 		fix_it.hide()
+		workers = WorkersPanel.new()
+		content.add_child(workers)
+		workers.hide()
 		saves = SavePanel.new()
 		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(saves)
@@ -597,6 +602,11 @@ func mount(eye: Node) -> void:
 	layout.add_child(selected_label)
 	menu.show()
 	refresh()
+
+## The workers themselves are set up after this menu, so their screen waits until it is opened.
+func _mount_workers() -> void:
+	if workers.host == null:
+		workers.mount(host)
 
 ## F5 from anywhere, or the Recovery shortcut: the Saves tab with the name box ready.
 func open_saves() -> void:
@@ -772,7 +782,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module in ["Recovery", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
+	if not module in MODULES and not (module in ["Recovery", "Workers", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -781,9 +791,12 @@ func show_module(module: String) -> void:
 	active_module = module
 	material_filter_row.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Saves" and module != "Fix_It"
+	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
+		workers.visible = module == "Workers"
+		if module == "Workers":
+			_mount_workers()
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
@@ -1964,6 +1977,8 @@ func refresh_module() -> void:
 		refresh_research()
 	elif active_module == "Fix_It" and fix_it != null:
 		fix_it.refresh()
+	elif active_module == "Workers" and workers != null:
+		workers.refresh()
 	elif active_module == "Saves" and saves != null:
 		saves.refresh()
 	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:

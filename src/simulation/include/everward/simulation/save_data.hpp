@@ -11,6 +11,8 @@
 #include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/furnace_tender.hpp"
+#include "everward/simulation/worker_drive.hpp"
+#include "everward/simulation/worker_orders.hpp"
 #include "everward/simulation/salvage.hpp"
 #include "everward/simulation/hop_flight.hpp"
 #include "everward/simulation/flight_core.hpp"
@@ -147,6 +149,12 @@ struct WorkerBotSaveData {
     // surveyor has found it. Written only for surveyors.
     Vector3d site_m{};
     double site_radius_m{0.0};
+    WorkerOrders orders{};         // Worker Orders Mk I: written only when the player has given some
+    // Worker Drive Mk I: crumbs back to where the player took over, the corners of
+    // a route the player showed it, and how far along that route it stands.
+    WorkerTrail trail{};
+    std::vector<Vector3d> via_m{};
+    double route_s_m{0.0};
 };
 inline constexpr double kWorkerBotBatteryJ = 12000.0;
 inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found outcrop
@@ -157,7 +165,7 @@ inline constexpr double kWorkerBotRadiusM = 0.12;
 inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
     return s == "docked" || s == "to_outcrop" || s == "drilling" || s == "to_cache" || s == "unloading" || s == "to_dock" ||
-           s == "surveying";
+           s == "surveying" || s == "retracing";
 }
 
 // An intake receipt, earned by physical transport. Coordinates are native
@@ -531,6 +539,35 @@ namespace detail {
     out.y = value.require("y").as_double();
     out.z = value.require("z").as_double();
     return out;
+}
+
+inline JsonValue worker_orders_to_json(const WorkerOrders& o) {
+    JsonValue e = JsonValue::make_object();
+    e.set("keep_kg", JsonValue(o.keep_kg));
+    e.set("stop_when_met", JsonValue(o.stop_when_met));
+    e.set("probe_reserve_j", JsonValue(o.probe_reserve_j));
+    if (o.resting) e.set("resting", JsonValue(true));
+    return e;
+}
+inline JsonValue worker_way_to_json(const std::vector<Vector3d>& way) {
+    JsonValue out = JsonValue::make_array();
+    for (const auto& p : way) out.push_back(vector3d_to_json(p));
+    return out;
+}
+inline std::vector<Vector3d> worker_way_from_json(const JsonValue& e) {
+    std::vector<Vector3d> way;
+    for (const auto& p : e.as_array()) {
+        way.push_back(vector3d_from_json(p));
+        if (!std::isfinite(way.back().x) || !std::isfinite(way.back().y) || !std::isfinite(way.back().z)) throw std::runtime_error("invalid worker way");
+    }
+    if (way.empty() || way.size() > worker_trail_max) throw std::runtime_error("invalid worker way");
+    return way;
+}
+inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
+    WorkerOrders o{e.require("keep_kg").as_double(), e.require("stop_when_met").as_bool(), e.require("probe_reserve_j").as_double()};
+    if (const JsonValue* r = e.find("resting")) o.resting = r->as_bool();
+    if (!worker_orders_valid(o)) throw std::runtime_error("invalid worker orders");
+    return o;
 }
 
 // JsonValue numbers are doubles, which cannot represent every std::int64_t
@@ -1311,6 +1348,8 @@ namespace detail {
         e.set("cargo_kg", JsonValue(t.cargo_kg));
         e.set("job_ticks_left", detail::int64_to_json(t.job_ticks_left));
         e.set("status", JsonValue(t.status));
+        if (!worker_orders_default(t.orders)) e.set("orders", detail::worker_orders_to_json(t.orders));
+        if (!t.trail.empty()) e.set("trail_m", detail::worker_way_to_json(t.trail));
         object.set("furnace_tender_v1", std::move(e));
     }
     if (!data.salvage.empty()) {
@@ -1403,6 +1442,12 @@ namespace detail {
             if (b.kind == "surveyor") {
                 entry.set("site_m", detail::vector3d_to_json(b.site_m));
                 entry.set("site_radius_m", JsonValue(b.site_radius_m));
+            }
+            if (!worker_orders_default(b.orders)) entry.set("orders", detail::worker_orders_to_json(b.orders));
+            if (!b.trail.empty()) entry.set("trail_m", detail::worker_way_to_json(b.trail));
+            if (!b.via_m.empty()) {
+                entry.set("via_m", detail::worker_way_to_json(b.via_m));
+                entry.set("route_s_m", JsonValue(b.route_s_m));
             }
             bots.push_back(std::move(entry));
         }
@@ -1785,6 +1830,8 @@ namespace detail {
         t.cargo_kg = e->require("cargo_kg").as_double();
         t.job_ticks_left = detail::int64_from_json(e->require("job_ticks_left"));
         t.status = e->require("status").as_string();
+        if (const JsonValue* o = e->find("orders")) t.orders = detail::worker_orders_from_json(*o);
+        if (const JsonValue* w = e->find("trail_m")) t.trail = detail::worker_way_from_json(*w);
         if (!furnace_tender_valid(t, tender_sled_cargo_kg)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
     }
@@ -1945,6 +1992,18 @@ namespace detail {
                 b.site_m = detail::vector3d_from_json(entry.require("site_m"));
                 b.site_radius_m = entry.require("site_radius_m").as_double();
             }
+            if (const JsonValue* o = entry.find("orders")) b.orders = detail::worker_orders_from_json(*o);
+            if (surveyor && (b.orders.keep_kg != 0.0 || b.orders.stop_when_met)) throw std::runtime_error("invalid worker orders");
+            if (const JsonValue* w = entry.find("trail_m")) b.trail = detail::worker_way_from_json(*w);
+            if (const JsonValue* w = entry.find("via_m")) {
+                b.via_m = detail::worker_way_from_json(*w);
+                b.route_s_m = entry.require("route_s_m").as_double();
+                double length = worker_leg_m(b.dock_m, b.cache_point_m) + worker_leg_m(b.via_m.back(), b.outcrop_point_m) + worker_leg_m(b.cache_point_m, b.via_m.front());
+                for (std::size_t i = 1; i < b.via_m.size(); ++i) length += worker_leg_m(b.via_m[i - 1], b.via_m[i]);
+                if (surveyor || !std::isfinite(b.route_s_m) || b.route_s_m < 0.0 || b.route_s_m > length + 1e-6) throw std::runtime_error("invalid worker route");
+                for (const auto& p : b.via_m) if (p.z != b.dock_m.z) throw std::runtime_error("invalid worker route");
+            }
+            if (!worker_trail_valid(b.trail, b.dock_m.z) || (b.state == "retracing") != !b.trail.empty()) throw std::runtime_error("invalid worker trail");
             const auto finite = [](const Vector3d& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
             const auto dist = [](const Vector3d& p, const Vector3d& q) {
                 return std::sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
@@ -2925,14 +2984,16 @@ namespace detail {
             const auto& t=*data.furnace_tender;
             const auto hearth=body(kSunFurnaceId),dish=body(kSunFurnaceDishId),self=body(kFurnaceTenderId);
             const auto built=std::find_if(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="furnace";});
+            // Driven away by hand, it is its first crumb that lies on the route, and it stands near the last one.
             const auto off_leg=[&](const Vector3d& a,const Vector3d& b){
+                const auto at=t.trail.empty() ? self->center_m : t.trail.front();
                 const double dx=b.x-a.x,dy=b.y-a.y,ll=dx*dx+dy*dy;
-                const double u=ll<=0.0?0.0:std::clamp(((self->center_m.x-a.x)*dx+(self->center_m.y-a.y)*dy)/ll,0.0,1.0);
-                return std::hypot(self->center_m.x-a.x-u*dx,self->center_m.y-a.y-u*dy);
+                const double u=ll<=0.0?0.0:std::clamp(((at.x-a.x)*dx+(at.y-a.y)*dy)/ll,0.0,1.0);
+                return std::hypot(at.x-a.x-u*dx,at.y-a.y-u*dy);
             };
             bool ok=hearth!=end && dish!=end && built!=data.opening_structures.end() && built->built_tick<=t.built_tick &&
                 self->material_id==std::string("bot:")+kFurnaceTenderId && self->radius_m==furnace_tender_radius_m && self->sample_mass_kg==0.0 &&
-                self->center_m.z==furnace_tender_z_m;
+                self->center_m.z==furnace_tender_z_m && (t.trail.empty() || worker_leg_m(self->center_m,t.trail.back())<=3.0*worker_crumb_m);
             if (ok) {
                 const auto dock=furnace_tender_dock(hearth->center_m,dish->center_m);
                 ok=furnace_tender_leg_m(dock,t.dock_m)<=1e-9 && std::min(off_leg(t.dock_m,t.via_m),off_leg(t.via_m,t.stop_m))<=1e-6;

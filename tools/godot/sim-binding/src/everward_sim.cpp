@@ -144,6 +144,14 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_tender_build", "arm"), &EverwardSim::start_tender_build);
     ClassDB::bind_method(D_METHOD("send_tender", "outcrop"), &EverwardSim::send_tender);
     ClassDB::bind_method(D_METHOD("recall_tender"), &EverwardSim::recall_tender);
+    ClassDB::bind_method(D_METHOD("get_worker_orders", "id"), &EverwardSim::get_worker_orders);
+    ClassDB::bind_method(D_METHOD("set_worker_orders", "id", "keep_kg", "stop_when_met", "probe_reserve_j"), &EverwardSim::set_worker_orders);
+    ClassDB::bind_method(D_METHOD("get_take_wheel_blocker", "id"), &EverwardSim::get_take_wheel_blocker);
+    ClassDB::bind_method(D_METHOD("take_wheel", "id", "heading_deg"), &EverwardSim::take_wheel);
+    ClassDB::bind_method(D_METHOD("steer_worker", "forward", "turn"), &EverwardSim::steer_worker);
+    ClassDB::bind_method(D_METHOD("let_go_wheel"), &EverwardSim::let_go_wheel);
+    ClassDB::bind_method(D_METHOD("get_driven_worker"), &EverwardSim::get_driven_worker);
+    ClassDB::bind_method(D_METHOD("work_here"), &EverwardSim::work_here);
     ClassDB::bind_method(D_METHOD("get_tool_work_pose", "arm", "body_id"), &EverwardSim::get_tool_work_pose);
     ClassDB::bind_method(D_METHOD("get_outcrop_job"), &EverwardSim::get_outcrop_job);
     ClassDB::bind_method(D_METHOD("get_cache", "id"), &EverwardSim::get_cache);
@@ -600,6 +608,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     }
     const auto at=core_.body_center(kFurnaceTenderId).value_or(t->dock_m);
     d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    if (const auto& w=core_.driven_worker(); w && w->id==kFurnaceTenderId) d["held_heading_deg"]=w->heading_deg;
     d["rock"]=String::utf8(t->outcrop_id.c_str());
     d["state"]=String::utf8(t->state.c_str());
     d["working"]=t->working;
@@ -621,6 +630,51 @@ Array EverwardSim::get_tender_rocks() const {
 bool EverwardSim::start_tender_build(int arm) { return core_.start_tender_build(arm); }
 bool EverwardSim::send_tender(const String& outcrop) { return core_.send_tender(std::string(outcrop.utf8().get_data())); }
 bool EverwardSim::recall_tender() { return core_.recall_tender(); }
+Dictionary EverwardSim::get_worker_orders(const String& id) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const std::string who(id.utf8().get_data());
+    const bool tender=core_.tender() && who==kFurnaceTenderId;
+    const auto info=core_.bot_info(who);
+    if (!tender && !info.exists) return d;
+    const auto o=core_.worker_orders(who);
+    d["keep_kg"]=o.keep_kg;
+    d["stop_when_met"]=o.stop_when_met;
+    d["probe_reserve_j"]=o.probe_reserve_j;
+    d["resting"]=o.resting;
+    d["stock_kg"]=tender ? core_.tender_jar_kg() : core_.bot_stock_kg(who);
+    d["stock_max_kg"]=tender ? core_.tender_jar_max_kg() : core_.cache_capacity_kg();
+    d["can_keep"]=tender || info.bot.kind=="miner";
+    d["uses_probe"]=!tender;
+    return d;
+}
+bool EverwardSim::set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j) {
+    return core_.set_worker_orders(id.utf8().get_data(),{keep_kg,stop_when_met,probe_reserve_j});
+}
+String EverwardSim::get_take_wheel_blocker(const String& id) const { return String::utf8(core_.take_wheel_blocker(id.utf8().get_data()).c_str()); }
+bool EverwardSim::take_wheel(const String& id, double heading_deg) { return core_.take_wheel(id.utf8().get_data(),heading_deg); }
+bool EverwardSim::steer_worker(int forward, int turn) { return core_.steer_worker(forward,turn); }
+bool EverwardSim::let_go_wheel() { return core_.let_go_wheel(); }
+bool EverwardSim::work_here() { return core_.work_here(); }
+Dictionary EverwardSim::get_driven_worker() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& w=core_.driven_worker();
+    if (!w) return d;
+    const bool tender=w->id==kFurnaceTenderId;
+    const auto at=core_.body_center(w->id).value_or(Vector3d{});
+    d["id"]=String::utf8(w->id.c_str());
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["heading_deg"]=w->heading_deg;
+    d["speed_mps"]=w->speed_mps;
+    d["note"]=String::utf8(w->note.c_str());
+    d["home_m"]=core_.worker_way_home_m();
+    d["battery_j"]=tender ? core_.tender()->battery_j : core_.bot_info(w->id).bot.battery_j;
+    d["battery_max_j"]=tender ? furnace_tender_battery_j : everward::binding::SimCore::kBotBatteryJ;
+    d["rock"]=String::utf8(core_.worker_rock_here().c_str());
+    d["work_blocker"]=String::utf8(core_.work_here_blocker().c_str());
+    return d;
+}
 bool EverwardSim::start_basin_survey() { return core_.start_basin_survey(); }
 Dictionary EverwardSim::get_optical_lens() const {
     Dictionary d;

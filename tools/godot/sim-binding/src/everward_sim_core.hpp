@@ -1687,7 +1687,22 @@ public:
         // Two passes leave at kBotLeaveJ; each extra pass adds its energy
         // plus 400 J of drive margin.
         const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg);
-        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0);
+        return kBotLeaveJ + (passes - 2.0) * (kDrillPassJ + 400.0) + bot_far_j(b);
+    }
+
+    // Worker Drive Mk I: a route the player showed it can be far longer than the first ones.
+    // It keeps enough to come home and unload, and leaves with enough for the way there too.
+    static constexpr double kBotDriveJPerM = kBotDriveW / kBotSpeedMps;
+    [[nodiscard]] static double bot_haul_m(const WorkerBotSaveData& b) {
+        const auto ch = bot_chain(b);
+        return ch.length() - ch.cache_s;
+    }
+    [[nodiscard]] static double bot_home_j(const WorkerBotSaveData& b) {
+        return std::max(kBotTripReserveJ, bot_haul_m(b) * kBotDriveJPerM + kBotUnloadJ + 100.0);
+    }
+    [[nodiscard]] static double bot_far_j(const WorkerBotSaveData& b) {
+        if (bot_home_j(b) <= kBotTripReserveJ) return 0.0;  // the first routes keep their old rhythm
+        return std::max(0.0, 2.0 * bot_haul_m(b) * kBotDriveJPerM + kBotUnloadJ + 100.0 - kBotTripReserveJ);
     }
 
     struct BotInfo {
@@ -2113,7 +2128,179 @@ public:
         auto& b = bots_.at(id);
         b.outcrop_id = outcrop;
         b.outcrop_point_m = stop;
+        b.via_m.clear();
+        b.route_s_m = 0.0;
+        b.orders.resting = false;
         b.status = "Now assigned to " + outcrop + ".";
+        return true;
+    }
+
+    // Worker Orders Mk I (docs/WORKER_ORDERS_MK1.md): standing orders for one
+    // worker. They can change at any time; the worker acts on them at its next decision.
+    [[nodiscard]] WorkerOrders worker_orders(const std::string& id) const {
+        if (tender_ && id == kFurnaceTenderId) return tender_->orders;
+        const auto it = bots_.find(id);
+        return it == bots_.end() ? WorkerOrders{} : it->second.orders;
+    }
+    bool set_worker_orders(const std::string& id, const WorkerOrders& orders) {
+        if (!worker_orders_valid(orders)) return false;
+        if (tender_ && id == kFurnaceTenderId) {
+            // It runs on its own panel and never touches the probe's battery.
+            if (orders.probe_reserve_j != worker_probe_reserve_min_j) return false;
+            tender_->orders = orders;
+            return true;
+        }
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || (it->second.kind == "surveyor" && (orders.keep_kg > 0.0 || orders.stop_when_met))) return false;
+        it->second.orders = orders;
+        return true;
+    }
+    // Rock in the cache from the outcrop this miner works.
+    [[nodiscard]] double bot_stock_kg(const std::string& id) const {
+        const auto it = bots_.find(id);
+        return it == bots_.end() ? 0.0 : bot_stock_kg(it->second);
+    }
+    [[nodiscard]] double bot_stock_kg(const WorkerBotSaveData& b) const {
+        const auto c = caches_.find(b.cache_id);
+        if (c == caches_.end()) return 0.0;
+        const auto k = c->second.stored.find(bulk_key(b.outcrop_id));
+        return k == c->second.stored.end() ? 0.0 : k->second;
+    }
+    // A miner whose orders are met says so, and says when it will go out again.
+    void say_order_met(WorkerBotSaveData& b) const {
+        char text[160];
+        const double stock = bot_stock_kg(b);
+        if (b.orders.stop_when_met) std::snprintf(text, sizeof text, "Order met: %.1f kg in the cache. Work stopped.", stock);
+        else std::snprintf(text, sizeof text, "Order met: %.1f kg in the cache. It goes out again at %.1f kg.", stock, worker_order_again_kg(b.orders, bot_cargo_kg(b)));
+        b.status = text;
+    }
+
+    // Worker Drive Mk I: the player takes one worker's controls. Session-only:
+    // a save made meanwhile holds a worker on its way back to its route.
+    struct WorkerWheel { std::string id; double heading_deg{}; int forward{}, turn{}; double speed_mps{}; std::string note; };
+    [[nodiscard]] const std::optional<WorkerWheel>& driven_worker() const { return wheel_; }
+    [[nodiscard]] std::string worker_drive_note() const { return wheel_ ? wheel_->note : std::string{}; }
+    [[nodiscard]] std::string take_wheel_blocker(const std::string& id) const {
+        if (wheel_) return wheel_->id == id ? "You already have its controls" : "Let go of the other one first";
+        if (tender_ && id == kFurnaceTenderId) return tender_->state == "serving" ? "It is working the hearth: wait a moment" : "";
+        return bots_.contains(id) ? "" : "No such worker";
+    }
+    // Heading in degrees, from native +x towards +y.
+    bool take_wheel(const std::string& id, double heading_deg) {
+        if (!take_wheel_blocker(id).empty() || !std::isfinite(heading_deg)) return false;
+        const auto body = find_body(id);
+        if (!body) return false;
+        const auto grab = [&](std::string& state, std::string& status, std::int64_t& job, WorkerTrail& trail) {
+            job = 0;   // a pass or a survey under way is abandoned, as when it is told to stop
+            if (state != "retracing") trail = {body->center_m};
+            state = "retracing";
+            status = "You have its controls.";
+        };
+        if (tender_ && id == kFurnaceTenderId) grab(tender_->state, tender_->status, tender_->job_ticks_left, tender_->trail);
+        else { auto& b = bots_.at(id); grab(b.state, b.status, b.job_ticks_left, b.trail); }
+        wheel_ = WorkerWheel{id, heading_deg, 0, 0, 0.0, {}};
+        return true;
+    }
+    bool steer_worker(int forward, int turn) {
+        if (!wheel_) return false;
+        wheel_->forward = std::clamp(forward, -1, 1);
+        wheel_->turn = std::clamp(turn, -1, 1);
+        return true;
+    }
+    bool let_go_wheel() {
+        if (!wheel_) return false;
+        (wheel_->id == kFurnaceTenderId ? tender_->status : bots_.at(wheel_->id).status) = "On its way back.";
+        wheel_.reset();
+        return true;
+    }
+    // How far it has to drive to where the player took over.
+    [[nodiscard]] double worker_way_home_m() const {
+        if (!wheel_) return 0.0;
+        const auto body = find_body(wheel_->id);
+        return body ? worker_trail_m(wheel_->id == kFurnaceTenderId ? tender_->trail : bots_.at(wheel_->id).trail, body->center_m) : 0.0;
+    }
+    // The rock it stands beside, if any.
+    [[nodiscard]] std::string worker_rock_here() const {
+        if (!wheel_) return {};
+        const auto body = find_body(wheel_->id);
+        return body ? miner_outcrop_at(body->center_m) : std::string{};
+    }
+    // "Work here": a mining bot learns the way it was driven; the tender looks for its own.
+    [[nodiscard]] std::vector<Vector3d> shown_route() const {
+        const auto& b = bots_.at(wheel_->id);
+        std::vector<Vector3d> way{b.cache_point_m};
+        way.insert(way.end(), b.trail.begin(), b.trail.end());
+        way.push_back(find_body(b.body_id)->center_m);
+        return worker_route_pull(way, [&](const Vector3d& p, const Vector3d& q) { return worker_leg_clear(b.body_id, p, q); });
+    }
+    [[nodiscard]] std::string work_here_blocker() const {
+        if (!wheel_) return "Take a worker's controls first";
+        const auto rock = worker_rock_here();
+        if (rock.empty()) return "Drive up to a rock until it touches";
+        if (wheel_->id == kFurnaceTenderId) return tender_order_blocker(rock);
+        const auto& b = bots_.at(wheel_->id);
+        if (b.kind != "miner") return "It has no drill: only a mining bot or the tender can work rock";
+        if (deposits_.at(rock).deposit.remaining_kg <= 1e-9) return "This rock is worked out";
+        if (b.cargo_kg > 1e-9 && b.outcrop_id != rock) return "It still carries other rock. Let go and it takes that to the cache first";
+        const auto way = shown_route();
+        double haul = 0.0;
+        for (std::size_t i = 1; i < way.size(); ++i) {
+            if (!worker_leg_clear(b.body_id, way[i - 1], way[i])) return "The way from the cache is too tight for it to drive alone";
+            haul += worker_leg_m(way[i - 1], way[i]);
+        }
+        const double passes = std::round(bot_cargo_kg(b) / kDrillPassKg) * drill_pass_j(b.drill_bit_lot);
+        const double farthest = (kBotBatteryJ - passes - kBotUnloadJ - 1500.0) / (2.0 * kBotDriveJPerM);
+        if (haul > farthest) {
+            char text[128];
+            std::snprintf(text, sizeof text, "Too far from the cache: %.0f m, and its battery is good for %.0f m each way", haul, farthest);
+            return text;
+        }
+        return {};
+    }
+    bool work_here() {
+        if (!work_here_blocker().empty()) return false;
+        const auto rock = worker_rock_here();
+        if (wheel_->id == kFurnaceTenderId) {
+            const auto r = tender_route(rock);
+            // The crumbs lead back to its old route; from there on, to its dock, which every route starts from.
+            const auto old = bot_chain({tender_->dock_m, tender_->via_m, tender_->stop_m});
+            const double s0 = bot_chain_s(old, tender_->trail.front());
+            WorkerTrail home;
+            for (double s = 0.0; s < s0 - 1e-6; s += worker_crumb_m) home.push_back(bot_chain_point(old, s));
+            tender_->trail.insert(tender_->trail.begin(), home.begin(), home.end());
+            tender_->outcrop_id = rock; tender_->via_m = r.via; tender_->stop_m = r.stop;
+            tender_->working = true;
+            wheel_.reset();
+            tender_->status = "It knows the rock now. Going home for its first trip.";
+            return true;
+        }
+        auto way = shown_route();
+        auto& b = bots_.at(wheel_->id);
+        b.outcrop_id = rock;
+        b.outcrop_point_m = way.back();
+        b.via_m.assign(way.begin() + 1, way.end() - 1);
+        b.trail.clear();
+        b.route_s_m = b.via_m.empty() ? 0.0 : bot_chain(b).length();
+        b.orders.resting = false;
+        b.state = "to_outcrop";
+        b.working = true;
+        b.status = "It knows this rock now.";
+        wheel_.reset();
+        return true;
+    }
+    // Clear of every standing body. Other workers move, so they are not counted.
+    [[nodiscard]] bool worker_leg_clear(const std::string& self, const Vector3d& a, const Vector3d& b) const {
+        const int n = std::max(1, static_cast<int>(std::ceil(worker_leg_m(a, b) / 0.05)));
+        for (int i = 0; i <= n; ++i) {
+            const double u = static_cast<double>(i) / n;
+            const Vector3d p{a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z};
+            if (!worker_floor(p.x, p.y)) return false;
+            for (const auto& o : runtime_.static_bodies()) {
+                if (o.body_id == self || o.body_id == kFurnaceTenderId || bots_.contains(o.body_id)) continue;
+                const auto d = contact_subtract(p, o.center_m);
+                if (std::sqrt(contact_dot(d, d)) < o.radius_m + kBotRadiusM + 0.005) return false;
+            }
+        }
         return true;
     }
 
@@ -2124,12 +2311,16 @@ public:
         if (it == bots_.end()) return false;
         auto& b = it->second;
         if (b.working == working) return true;
+        if (working && b.kind == "miner" && b.cargo_kg <= 1e-9 && b.orders.stop_when_met && worker_order_met(b.orders, bot_stock_kg(b))) {
+            say_order_met(b);
+            return false;
+        }
         b.working = working;
         if (!working) {
             if (b.state == "drilling") { b.job_ticks_left = 0; b.status = "Stopped mid-pass; that pass's energy is spent."; }
             if (b.state == "surveying") { b.job_ticks_left = 0; b.status = "Survey abandoned; its energy is spent."; }
             if (b.state == "unloading") { b.job_ticks_left = 0; }
-            b.state = b.state == "docked" ? "docked" : "to_dock";
+            if (b.state != "docked" && b.state != "retracing") b.state = "to_dock";
             if (b.status.empty() || b.state == "to_dock") b.status = "Returning to dock.";
         } else {
             if (b.kind == "surveyor" && site_found(b) && b.cargo_kg <= 1e-9) {
@@ -2259,36 +2450,54 @@ private:
     std::string last_outcrop_result_;
     bool registering_outcrop_{false};
 
-    // Route chain dock(0) -> cache stop(L1) -> outcrop stop(L1+L2).
-    struct BotChain { Vector3d a, b, c; double l1, l2; };
+    // Route: dock (0), cache stop (cache_s), the corners of a route the player
+    // showed it, and the outcrop stop (length()).
+    struct BotChain {
+        std::vector<Vector3d> p; std::vector<double> l; double cache_s{};
+        [[nodiscard]] double length() const { double m = 0.0; for (const double x : l) m += x; return m; }
+    };
+    [[nodiscard]] static BotChain bot_chain(std::vector<Vector3d> points) {
+        BotChain ch{std::move(points), {}, 0.0};
+        for (std::size_t i = 1; i < ch.p.size(); ++i) {
+            const auto d = contact_subtract(ch.p[i], ch.p[i - 1]);
+            ch.l.push_back(std::sqrt(contact_dot(d, d)));
+        }
+        ch.cache_s = ch.l.front();
+        return ch;
+    }
     [[nodiscard]] static BotChain bot_chain(const WorkerBotSaveData& w) {
-        const auto len = [](const Vector3d& p, const Vector3d& q) {
-            const auto d = contact_subtract(q, p);
-            return std::sqrt(contact_dot(d, d));
-        };
-        return {w.dock_m, w.cache_point_m, w.outcrop_point_m, len(w.dock_m, w.cache_point_m), len(w.cache_point_m, w.outcrop_point_m)};
+        std::vector<Vector3d> points{w.dock_m, w.cache_point_m};
+        points.insert(points.end(), w.via_m.begin(), w.via_m.end());
+        points.push_back(w.outcrop_point_m);
+        return bot_chain(std::move(points));
     }
     [[nodiscard]] static double bot_chain_s(const BotChain& ch, const Vector3d& p) {
-        const auto project = [](const Vector3d& a, const Vector3d& b, double l, const Vector3d& q, double& dist) {
-            if (l <= 1e-12) { const auto d = contact_subtract(q, a); dist = std::sqrt(contact_dot(d, d)); return 0.0; }
+        double best = 0.0, best_dist = std::numeric_limits<double>::infinity(), from = 0.0;
+        for (std::size_t i = 0; i < ch.l.size(); ++i) {
+            const auto &a = ch.p[i], &b = ch.p[i + 1];
+            double t = 0.0;
             const auto ab = contact_subtract(b, a);
-            const double t = std::clamp(contact_dot(contact_subtract(q, a), ab) / (l * l), 0.0, 1.0);
+            if (ch.l[i] > 1e-12) t = std::clamp(contact_dot(contact_subtract(p, a), ab) / (ch.l[i] * ch.l[i]), 0.0, 1.0);
             const Vector3d on{a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t};
-            const auto d = contact_subtract(q, on);
-            dist = std::sqrt(contact_dot(d, d));
-            return t * l;
-        };
-        double d1 = 0.0, d2 = 0.0;
-        const double s1 = project(ch.a, ch.b, ch.l1, p, d1);
-        const double s2 = ch.l1 + project(ch.b, ch.c, ch.l2, p, d2);
-        return d1 <= d2 ? s1 : s2;
+            const auto d = contact_subtract(p, on);
+            if (const double dist = std::sqrt(contact_dot(d, d)); dist < best_dist) { best_dist = dist; best = from + t * ch.l[i]; }
+            from += ch.l[i];
+        }
+        return best;
     }
     [[nodiscard]] static Vector3d bot_chain_point(const BotChain& ch, double s) {
-        const auto lerp = [](const Vector3d& a, const Vector3d& b, double t) {
-            return Vector3d{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
-        };
-        if (s <= ch.l1) return ch.l1 <= 1e-12 ? ch.a : lerp(ch.a, ch.b, s / ch.l1);
-        return ch.l2 <= 1e-12 ? ch.c : lerp(ch.b, ch.c, std::min(1.0, (s - ch.l1) / ch.l2));
+        double from = 0.0;
+        for (std::size_t i = 0; i < ch.l.size(); ++i) {
+            const bool last = i + 1 == ch.l.size();
+            if (s <= from + ch.l[i] || last) {
+                if (ch.l[i] <= 1e-12) return last ? ch.p[i + 1] : ch.p[i];
+                const auto &a = ch.p[i], &b = ch.p[i + 1];
+                const double t = i == 0 ? (s - from) / ch.l[i] : std::min(1.0, (s - from) / ch.l[i]);
+                return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+            }
+            from += ch.l[i];
+        }
+        return ch.p.back();
     }
     void bot_decide(WorkerBotSaveData& b, const std::string& where) {
         char text[160];
@@ -2307,7 +2516,7 @@ private:
             return;
         }
         if (where == "outcrop") {
-            if (!b.working) { b.state = "to_dock"; return; }
+            if (!b.working || (b.cargo_kg <= 1e-9 && worker_order_met(b.orders, bot_stock_kg(b)))) { b.state = "to_dock"; return; }
             const auto d = deposits_.find(b.outcrop_id);
             if (d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9) {
                 b.status = "Outcrop exhausted; work stopped.";
@@ -2315,7 +2524,7 @@ private:
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
             }
-            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ) {
+            if (b.cargo_kg + kDrillPassKg <= bot_cargo_kg(b) + 1e-9 && b.battery_j >= drill_pass_j(b.drill_bit_lot) + bot_home_j(b)) {
                 b.battery_j -= drill_pass_j(b.drill_bit_lot);  // prepaid from the bot battery
                 b.state = "drilling";
                 b.job_ticks_left = drill_pass_ticks(b.drill_bit_lot);
@@ -2355,7 +2564,8 @@ private:
             if (b.working && site_found(b)) { b.working = false; b.status += " Survey complete; returning to dock."; }
             return;
         }
-        b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 ? "to_outcrop" : "to_dock";
+        if (b.working && worker_order_met(b.orders, bot_stock_kg(b))) { b.state = "to_dock"; return; }
+        b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 + bot_far_j(b) ? "to_outcrop" : "to_dock";
         if (b.state == "to_dock" && b.working) b.status = "Battery low; returning to charge.";
     }
     void advance_worker_bots() {
@@ -2363,6 +2573,11 @@ private:
         for (auto& [id, b] : bots_) {
             const auto body = find_body(id);
             if (!body) continue;
+            if (b.state == "retracing") {
+                if (wheel_ && wheel_->id == id) drive_worker(b.trail, b.battery_j, b.dock_m, bot_chain_s(bot_chain(b), b.trail.front()));
+                else retrace_worker(id, b.trail, b.battery_j, b.state, b.status);
+                continue;
+            }
             if (b.state == "drilling" || b.state == "unloading" || b.state == "surveying") {
                 b.job_ticks_left -= kFixedStepTicks;
                 if (b.job_ticks_left > 0) continue;
@@ -2404,17 +2619,26 @@ private:
                 if (!b.working) continue;
                 if (b.cargo_kg > 1e-9 && b.battery_j >= kBotTripReserveJ) { b.state = "to_cache"; b.status = "Taking its load to the cache."; continue; }
                 if (b.kind == "surveyor" && site_found(b)) { b.working = false; b.status = "Survey done: no other survey site in range."; continue; }
+                if (b.kind == "miner" && b.cargo_kg <= 1e-9 && worker_order_rest(b.orders, bot_stock_kg(b), bot_cargo_kg(b))) {
+                    if (b.orders.stop_when_met) b.working = false;
+                    say_order_met(b);
+                    continue;
+                }
                 if (b.battery_j >= (b.kind == "surveyor" ? kScoutLeaveJ : bot_leave_j(b))) {
                     b.state = "to_outcrop";
                     b.status = b.kind == "surveyor" ? "Driving to the survey site." : "Driving to the outcrop.";
                     continue;
                 }
                 const double probe_j = runtime_.snapshot().stored_energy_j;
-                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - kBotProbeReserveJ});
+                const double give = std::min({bot_charge_w() * dt, kBotBatteryJ - b.battery_j, probe_j - b.orders.probe_reserve_j});
                 if (give > 0.0) {
                     runtime_.consume_stored_energy_j(give);
                     b.battery_j += give;
                     b.status = "Charging from the probe at the dock.";
+                } else if (b.orders.probe_reserve_j > kBotProbeReserveJ) {
+                    char text[96];
+                    std::snprintf(text, sizeof text, "Waiting: its orders leave the probe %.0f kJ.", b.orders.probe_reserve_j / 1000.0);
+                    b.status = text;
                 } else {
                     b.status = "Waiting: the probe battery must stay above 20 kJ.";
                 }
@@ -2422,10 +2646,12 @@ private:
             }
             // Moving along the route.
             const auto ch = bot_chain(b);
-            const double target = b.state == "to_dock" ? 0.0 : b.state == "to_cache" ? ch.l1 : ch.l1 + ch.l2;
-            const double s0 = bot_chain_s(ch, body->center_m);
+            const double target = b.state == "to_dock" ? 0.0 : b.state == "to_cache" ? ch.cache_s : ch.length();
+            // A route the player showed it can cross itself, so there it remembers how far along it stands.
+            const double s0 = b.via_m.empty() ? bot_chain_s(ch, body->center_m) : b.route_s_m;
             if (std::abs(target - s0) <= 1e-6) {
                 runtime_.update_static_sphere_body_position(id, bot_chain_point(ch, target));
+                if (!b.via_m.empty()) b.route_s_m = target;
                 bot_decide(b, b.state == "to_dock" ? "dock" : b.state == "to_cache" ? "cache" : "outcrop");
                 continue;
             }
@@ -2436,8 +2662,70 @@ private:
             const auto next = bot_chain_point(ch, s1);
             if (auto r = bot_point_blocker(id, next); !r.empty()) { b.status = "Waiting: " + r + "."; continue; }
             b.battery_j -= drive_j;
+            if (!b.via_m.empty()) b.route_s_m = s1;
             runtime_.update_static_sphere_body_position(id, next);
         }
+    }
+
+    // One step of a worker with the player at the wheel. It lays crumbs, stops at anything solid,
+    // and always keeps enough in its battery to follow them home. home_s_m is the rest of the way, along its route.
+    void drive_worker(WorkerTrail& trail, double& battery_j, const Vector3d& dock, double home_s_m) {
+        auto& w = *wheel_;
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const bool tender = w.id == kFurnaceTenderId;
+        w.heading_deg = std::remainder(w.heading_deg + w.turn * worker_drive_turn_dps * dt, 360.0);
+        w.speed_mps = 0.0;
+        if (w.forward == 0) { if (w.turn != 0) w.note.clear(); return; }
+        const auto at = find_body(w.id)->center_m;
+        const double step = worker_drive_mps * dt * (w.forward > 0 ? 1.0 : -0.5), rad = w.heading_deg * std::numbers::pi / 180.0;
+        const Vector3d next{at.x + step * std::cos(rad), at.y + step * std::sin(rad), dock.z};
+        const double per_m = tender ? furnace_tender_drive_w / furnace_tender_speed_mps : kBotDriveJPerM;
+        const bool outward = worker_leg_m(next, trail.back()) > worker_leg_m(at, trail.back());
+        if (outward && battery_j - std::abs(step) * per_m < 1.1 * per_m * (worker_trail_m(trail, next) + home_s_m) + 20.0) {
+            w.note = "Its battery is only enough to get home. Let go and it drives back by itself.";
+            return;
+        }
+        if (outward && trail.size() >= worker_trail_max) { w.note = "It cannot remember a longer way than this."; return; }
+        if (!worker_floor(next.x, next.y)) {
+            w.note = next.y > 40.0 && next.x > -16.0 && next.x < 28.0 ? "The rift: far too wide for it." : "The ground is too rough for it that way.";
+            return;
+        }
+        if (const auto why = worker_step_blocker(w.id, at, next); !why.empty()) { w.note = why; return; }
+        battery_j -= std::abs(step) * per_m;
+        w.speed_mps = step / dt;
+        w.note.clear();
+        runtime_.update_static_sphere_body_position(w.id, next);
+        worker_trail_step(trail, next);
+    }
+    // What stops one step. Whatever it already touches, it may always back away from.
+    [[nodiscard]] std::string worker_step_blocker(const std::string& self, const Vector3d& at, const Vector3d& next) const {
+        const auto hits = [&](const Vector3d& o, double r) {
+            const auto a = contact_subtract(at, o), b = contact_subtract(next, o);
+            const double now = std::sqrt(contact_dot(a, a)), then = std::sqrt(contact_dot(b, b));
+            return then < r && then < now;
+        };
+        if (hits(runtime_.snapshot().position_m, 1.8)) return "Too close to the probe.";
+        for (const auto& o : runtime_.static_bodies()) {
+            if (o.body_id == self || !hits(o.center_m, o.radius_m + kBotRadiusM + 0.01)) continue;
+            return deposits_.contains(o.body_id) ? "It is up against the rock." : "Something is in the way.";
+        }
+        return {};
+    }
+    // Nobody at the wheel: back along the crumbs to its route, then on as before.
+    void retrace_worker(const std::string& id, WorkerTrail& trail, double& battery_j, std::string& state, std::string& status) {
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const double per_m = id == kFurnaceTenderId ? furnace_tender_drive_w / furnace_tender_speed_mps : kBotDriveJPerM;
+        const auto at = find_body(id)->center_m;
+        const double cost = worker_drive_mps * dt * per_m;
+        if (battery_j < cost) { status = "Battery empty; stopped on the way back."; return; }
+        auto left = trail;
+        const auto next = worker_trail_back(left, at, worker_drive_mps * dt);
+        if (const auto why = worker_step_blocker(id, at, next); !why.empty()) { status = "Waiting on the way back: something is in its way."; return; }
+        battery_j -= cost;
+        runtime_.update_static_sphere_body_position(id, next);
+        trail = std::move(left);
+        status = "On its way back.";
+        if (trail.empty()) state = "to_dock";
     }
 
     void finish_survey(WorkerBotSaveData& b) {
@@ -3486,7 +3774,7 @@ public:
         return {p.x+direction*distance_m*a.x,p.y+direction*distance_m*a.y,p.z};
     }
     // The rift crosses the whole basin: nothing drives over it.
-    [[nodiscard]] static double rift_bend(double x) {return 0.8*std::sin(0.23*x)+0.6*std::sin(0.091*x+1.3);}
+    [[nodiscard]] static double rift_bend(double x) {return basin_rift_bend(x);}
     [[nodiscard]] static bool beyond_rift(double x,double y) {return y>=kFarFloorM+rift_bend(x);}
     [[nodiscard]] static bool over_rift(double x,double y) {return y>kBasinRightM+rift_bend(x) && !beyond_rift(x,y);}
     [[nodiscard]] bool rift_crossed() const {
@@ -4390,12 +4678,18 @@ public:
         return best;
     }
     [[nodiscard]] std::string tender_rock_blocker(const std::string& outcrop) const {
+        if (const auto why=tender_order_blocker(outcrop); !why.empty()) return why;
+        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
+            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        return {};
+    }
+    // What stops it from working a rock at all, wherever it stands now.
+    [[nodiscard]] std::string tender_order_blocker(const std::string& outcrop) const {
         if (!tender_) return "Build the tender first";
         if (const auto r=tender_route(outcrop); !r.blocker.empty()) return r.blocker;
         if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out";
         if (const auto f=outcrop_measured_gas_fraction(outcrop); f && *f<propellant_min_fraction) return "It is known to be dry";
-        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
-            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        if (outcrop!=tender_->outcrop_id && tender_->cargo_kg>1e-9) return "The tender still holds rock from the last one";
         return {};
     }
     // Every crag it could work, nearest first.
@@ -4434,6 +4728,13 @@ public:
         const auto body=find_body(kFurnaceTenderId);
         if (!body) return;
         char text[200];
+        if (t.state=="retracing") {
+            // Its panel works out on the floor too.
+            t.battery_j=std::min(furnace_tender_battery_j,t.battery_j+furnace_tender_panel_w*awakening_irradiance_w_m2(runtime_.tick())/1000.0*dt);
+            if (wheel_ && wheel_->id==kFurnaceTenderId) drive_worker(t.trail,t.battery_j,t.dock_m,0.0);
+            else retrace_worker(kFurnaceTenderId,t.trail,t.battery_j,t.state,t.status);
+            return;
+        }
         if (t.job_ticks_left>0) {
             t.job_ticks_left=std::max<std::int64_t>(0,t.job_ticks_left-kFixedStepTicks);
             if (t.job_ticks_left>0) return;
@@ -4457,7 +4758,8 @@ public:
             // would keep the tender from every other crag.
             if (dry) t.cargo_kg=0.0;
             const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
-            const bool take=furnace_done(), put=(take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
+            const bool take=furnace_done(), met=tender_order_met();
+            const bool put=!met && (take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
             const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
             if (salvage_.melt() && t.cargo_kg+1e-9>=sun_furnace_min_load_kg) {t.status="Next load ready. Metal is melting in the hearth."; return;}
             if (full>tender_jar_max_kg()+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
@@ -4467,6 +4769,13 @@ public:
                 t.battery_j-=furnace_tender_service_j;
                 t.state="serving"; t.job_ticks_left=furnace_tender_service_ticks;
                 t.status="Working the hearth.";
+                return;
+            }
+            // Worker Orders Mk I: enough gas is waiting. What still bakes comes out first.
+            if (met && !furnace_load()) {
+                if (t.orders.stop_when_met) t.working=false;
+                std::snprintf(text,sizeof text,"Order met: %.2f kg of gas in the jar. %s",tender_jar_kg(),t.working ? "It bakes more once you collect it." : "Work stopped.");
+                t.status=text;
                 return;
             }
             const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
@@ -4483,8 +4792,8 @@ public:
             return;
         }
         // On the road.
-        const BotChain ch{t.dock_m,t.via_m,t.stop_m,furnace_tender_leg_m(t.dock_m,t.via_m),furnace_tender_leg_m(t.via_m,t.stop_m)};
-        const double target=t.state=="to_rock" ? ch.l1+ch.l2 : 0.0, at=bot_chain_s(ch,body->center_m);
+        const auto ch=bot_chain({t.dock_m,t.via_m,t.stop_m});
+        const double target=t.state=="to_rock" ? ch.length() : 0.0, at=bot_chain_s(ch,body->center_m);
         if (std::abs(target-at)<=1e-6) {
             runtime_.update_static_sphere_body_position(kFurnaceTenderId,bot_chain_point(ch,target));
             if (t.state=="to_dock") {t.state="docked"; if (!t.working) t.status="Parked at the furnace."; return;}
@@ -4508,6 +4817,7 @@ public:
         t.status=t.state=="to_rock" ? "On its way to the rock." : t.cargo_kg>1e-9 ? (std::snprintf(text,sizeof text,"Bringing back %.1f kg.",t.cargo_kg),text) : "Coming home.";
         runtime_.update_static_sphere_body_position(kFurnaceTenderId,next);
     }
+    [[nodiscard]] bool tender_order_met() const {return tender_ && worker_order_met(tender_->orders,tender_jar_kg());}
     void tender_at_rock() {
         auto& t=*tender_;
         const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
@@ -4530,6 +4840,7 @@ public:
         if (furnace_load() || salvage_.melt() || t.cargo_kg+1e-9<sun_furnace_min_load_kg) return;
         const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
         if (f && *f<propellant_min_fraction) return;
+        if (tender_order_met()) return;   // the load it just took out was enough
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
         t.cargo_kg=0.0;
     }
@@ -4551,6 +4862,7 @@ public:
         flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
         if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
     }
+    std::optional<WorkerWheel> wheel_{};      // the player at a worker's controls; session-only
     std::optional<DepartureFlight> departure_{};
     std::optional<FlightState> free_flight_{};
     FlightCommand flight_command_{};
@@ -5944,6 +6256,7 @@ private:
         runtime_.set_above_night(false);
             last_hop_result_.clear();
             bots_.clear();
+            wheel_.reset();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
             pending_bot_.reset();
             universe_seed_ = loaded.universe_seed;
