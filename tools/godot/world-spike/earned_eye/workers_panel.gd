@@ -169,6 +169,7 @@ func _works_card() -> Dictionary:
 	card["send"] = _button(row, survey)
 	card["freighter"] = _button(row, make.bind("freighter"))
 	card["engine"] = _button(row, make.bind("engine"))
+	card["where"] = _button(row, where_to)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
 	card["routes"] = []
 	for i in range(2):
@@ -224,6 +225,11 @@ func _show_freight(info: Dictionary) -> void:
 	works["freighter"].disabled = not String(info["freighter_blocker"]).is_empty()
 	works["freighter"].tooltip_text = String(info["freighter_blocker"])
 
+## The list of places is over the view, so this screen makes way for it.
+func where_to() -> void:
+	host.terminal.menu.hide()
+	host.where_to()
+
 func dig_for(what: String) -> void:
 	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
 	refresh()
@@ -257,6 +263,10 @@ func _show_works() -> void:
 	works["send"].visible = not info["probes"].is_empty() and not info["all_seen"]
 	works["send"].text = "Stop the survey" if info["surveying"] else "Survey what is left"
 	works["dig"].select(DIG_FOR.find(String(info["order"])))
+	works["where"].text = "Go there yourself"
+	works["where"].visible = host.free_flight.can_voyage()
+	var way: Dictionary = host.sim.get_voyage() if host.sim.has_method("get_voyage") else {}
+	works["chart"].ship_at = int(way["at"]) if not way.is_empty() and not way["home"] and not way["under_way"] else -2
 	works["chart"].show_works(info)
 
 func _show_builder() -> void:

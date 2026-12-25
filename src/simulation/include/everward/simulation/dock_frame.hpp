@@ -1,6 +1,6 @@
 #pragma once
 // Space Dock Mk I (docs/SPACE_DOCK_MK1.md): where the dock stands on the rock, and what of it is solid.
-#include "everward/simulation/whole_flight.hpp"
+#include "everward/simulation/voyage_ground.hpp"
 
 namespace everward::simulation {
 // Where it stands: on the shoulder of the rock, its ring upright, open towards where the probe comes from.

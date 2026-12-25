@@ -135,7 +135,7 @@ jobs:
       - name: Verify the flight, the dock and what it makes in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in departure_view free_flight docking hauler whole_flight dock_works freight successor; do
+          for test in departure_view free_flight docking hauler whole_flight dock_works freight successor voyage; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
 

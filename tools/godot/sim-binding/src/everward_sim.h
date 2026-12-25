@@ -95,6 +95,12 @@ public:
     void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
+    PackedFloat32Array get_place_surface(int64_t place, PackedVector3Array ways) const;
+    Array get_place_lobes(int64_t place) const;
+    Dictionary get_voyage() const;
+    bool plot_voyage(int64_t to, Vector3 side);
+    bool forget_voyage();
+    bool call_relief();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

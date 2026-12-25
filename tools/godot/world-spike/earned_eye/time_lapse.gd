@@ -95,6 +95,8 @@ var surveying := false
 var seen := 0
 var growing := false      # the dock builds the first child
 var child_name := ""
+var voyaging := false     # the whole probe is on its way (docs/VOYAGE_MK1.md)
+var relief := false       # it waits for gas from the dock
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -117,6 +119,12 @@ func start() -> bool:
 		first_dig = float(hauler.get("iron_kg", 0.0)) < 1.0
 		making = ""
 		wanting = ""
+		var way: Dictionary = host.sim.get_voyage() if host.sim.has_method("get_voyage") else {}
+		voyaging = way.get("under_way", false)
+		relief = float(way.get("relief_s", 0.0)) > 0.0
+		if voyaging and _sight_in_s() <= 5.0:
+			host.last_command = "You are nearly there."
+			return false
 		surveying = false
 		freighting = false
 		growing = false
@@ -185,7 +193,14 @@ func _no_longer_wanting() -> bool:
 static func _loads(works: Dictionary) -> int:
 	return works["bodies"].reduce(func(sum, b): return sum + int(b["loads"]), 0)
 
+## Seconds until the place it is bound for comes into view.
+func _sight_in_s() -> float:
+	var way: Dictionary = host.sim.get_voyage()
+	return float(way["left_s"]) - float(way["seen_s"])
+
 func top_rate() -> float:
+	if voyaging or relief:
+		return HAUL_RATE
 	if digging or building or making != "" or wanting != "":
 		return DIG_RATE
 	if surveying or freighting or growing:
@@ -195,9 +210,20 @@ func top_rate() -> float:
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:
 	rate = minf(top_rate(), rate+(RATE-1.0)*delta/RAMP)
-	if not host.sim.advance_ticks(int(round(minf(delta, 0.1)*rate*1_000_000.0))):
+	var most := minf(delta, 0.1)*rate
+	if voyaging:      # never past the first sight of it
+		most = minf(most, maxf(_sight_in_s(), 0.02))
+	if not host.sim.advance_ticks(int(round(most*1_000_000.0))):
 		return false
 	var energy: float = host.sim.get_stored_energy_j()
+	if voyaging or relief:
+		if voyaging and _sight_in_s() <= 0.05:
+			stop("There it is.")
+		elif relief and float(host.sim.get_voyage()["relief_s"]) <= 0.0:
+			stop("The gas from your dock is on board.")
+		elif energy <= RESERVE_J:
+			stop("Time-lapse stopped: the battery is nearly empty. Hibernate until daylight.")
+		return true
 	if baking and not furnace_baking():
 		stop("The metal has melted: pour it at the furnace." if metal else "The furnace is done: the gas is ready to collect.")
 	elif tending and not tender_busy():

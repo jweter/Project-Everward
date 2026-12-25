@@ -6,6 +6,9 @@ const DockWorks := preload("res://earned_eye/dock_works.gd")
 const TALL := 300.0
 const SHADES := {"ahead":Color(0.62, 0.76, 0.86), "low":Color(0.60, 0.57, 0.53), "high":Color(0.72, 0.55, 0.42), "steep":Color(0.90, 0.80, 0.62)}
 var works: Dictionary = {}
+var names := true               # the list beside it
+var ship_at := -2                # where the whole probe is, and where it is bound; -2 when it is not told
+var ship_to := -2
 
 func _init() -> void:
 	custom_minimum_size = Vector2(300, TALL)
@@ -16,7 +19,7 @@ func show_works(info: Dictionary) -> void:
 	queue_redraw()
 
 func _middle() -> Vector2:
-	return Vector2(minf(size.x*0.34, 190.0), TALL*0.5)
+	return Vector2(minf(size.x*0.34, 190.0) if names else size.x*0.5, TALL*0.5)
 
 ## The dock is at the top; things ahead of it on the road lie clockwise.
 func spot(i: int) -> Vector2:
@@ -76,6 +79,13 @@ func _draw() -> void:
 	var top := spot(-1)
 	draw_rect(Rect2(top - Vector2(5, 5), Vector2(10, 10)), Look.INK, true)
 	draw_string(font, top + Vector2(-32, -12), "Your dock", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.INK)
+	if ship_at >= -1:
+		var ship := spot(ship_at)
+		if ship_to >= -1:
+			draw_dashed_line(ship, spot(ship_to), Look.GREEN, 1.5, 6.0)
+		draw_arc(ship, 14.0, 0, TAU, 32, Look.GREEN, 2.0, true)
+	if not names:
+		return
 	var x := c.x + 165.0
 	var y := 34.0
 	for i in range(works["bodies"].size()):

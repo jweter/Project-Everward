@@ -21,6 +21,7 @@ vec4 noise(vec3 p) {
 const GROUND := """
 uniform vec4 ice[2];
 uniform float size = 1.0;       // of the whole, against the rock beside the dock
+uniform vec3 shape = vec3(1.0); // how it is stretched, axis by axis
 uniform vec3 tint = vec3(1.0);
 uniform float bare = 0.0;       // a core laid open: metal, not stone
 varying vec3 at;
@@ -46,18 +47,28 @@ void fragment() {
 	float away = length(VERTEX)/size;
 	float close = 1.0 - smoothstep(30.0, 110.0, away), near = 1.0 - smoothstep(90.0, 420.0, away);
 	vec3 n = normalize(out_way);
-	vec4 broad = noise(at*0.11 + 3.0), lump = noise(at*0.42 + 11.0), rough = noise(at*1.35), grit = noise(at*5.2 + 5.0), sand = noise(at*19.0);
+	// Grain is not drawn out where the body is: q runs alike along every axis.
+	vec3 q = at*shape/size;
+	vec4 broad = noise(q*0.11 + 3.0), lump = noise(q*0.42 + 11.0), rough = noise(q*1.35), grit = noise(q*5.2 + 5.0), sand = noise(q*19.0);
 	// Dust lies where the ground is flat to the pull of the rock, and stone shows where it is not.
 	float flat_by = dot(n, normalize(at/vec3(33.0, 21.0, 17.0)/vec3(33.0, 21.0, 17.0)));
 	float dust = smoothstep(0.80, 0.97, flat_by + 0.16*(lump.x - 0.5) + 0.10*(rough.x - 0.5));
 	// No bowl is a clean circle: slumped sides, and knocks from later hits.
-	vec3 bent = at + (vec3(lump.x, noise(at*0.42 + 47.0).x, noise(at*0.42 + 83.0).x) - 0.5)*2.6 + (rough.yzw)*0.16;
+	vec3 bent = q + (vec3(lump.x, noise(q*0.42 + 47.0).x, noise(q*0.42 + 83.0).x) - 0.5)*2.6 + (rough.yzw)*0.16;
 	vec4 big = pits(bent, 9.0, 0.42)*0.8, small = pits(bent + 31.0, 2.6, 0.45)*0.75, tiny = pits(bent + 57.0, 0.9, 0.4)*0.7;
 	vec3 slope = lump.yzw*0.30 + rough.yzw*mix(0.46, 0.16, dust)*near + grit.yzw*mix(0.34, 0.14, dust)*near + sand.yzw*0.15*close;
 	slope -= big.xyz + small.xyz*near + tiny.xyz*close;
+	// A bigger body shows, close by, what a small one has no room for.
+	float more = smoothstep(1.2, 2.0, size);
+	vec3 m = at*shape;
+	float by_it = more*(1.0 - smoothstep(25.0, 110.0, length(VERTEX)));
+	vec4 gravel = noise(m*1.7 + 21.0), chips = noise(m.yzx*5.3 + m*2.1 + 13.0), dirt = noise(m.zxy*13.0 + m*5.0);
+	vec4 knocks = by_it > 0.0 ? pits(m + gravel.yzw*0.10 + 71.0, 2.2, 0.35)*0.7 : vec4(0.0);
+	slope += (gravel.yzw*0.30 + chips.wyz*0.22 + dirt.zwy*0.16 - knocks.xyz)*by_it;
+	n = normalize(n/shape);
 	slope -= n*dot(slope, n);
 	n = normalize(n - slope);
-	NORMAL = normalize((VIEW_MATRIX*MODEL_MATRIX*vec4(n, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX*MODEL_MATRIX*vec4(n/shape, 0.0)).xyz);
 	float iron = smoothstep(0.50, 0.68, broad.x*0.6 + lump.x*0.4);
 	vec3 stone = mix(vec3(0.082, 0.074, 0.068), vec3(0.170, 0.098, 0.058), iron);
 	stone *= 0.70 + 0.60*mix(0.5, rough.x*0.6 + grit.x*0.4, near);
@@ -69,13 +80,13 @@ void fragment() {
 		float d = acos(clamp(dot(normalize(at), ice[i].xyz), -1.0, 1.0))/ice[i].w;
 		float vein = smoothstep(1.02, 0.55, d + 0.75*(lump.x - 0.5) + 0.42*(rough.x - 0.5))*(1.0 - 0.55*dust*smoothstep(0.35, 0.65, broad.x + 0.3*rough.x));
 		// Dirty ice: bands of soot frozen into it, and clean only where it broke last.
-		float soot = smoothstep(0.30, 0.72, 0.5*noise(at*vec3(0.5, 2.6, 0.7) + rough.yzw*0.5).x + 0.3*rough.x + 0.2*grit.x);
+		float soot = smoothstep(0.30, 0.72, 0.5*noise(q*vec3(0.5, 2.6, 0.7) + rough.yzw*0.5).x + 0.3*rough.x + 0.2*grit.x);
 		c = mix(c, mix(vec3(0.075, 0.080, 0.084), vec3(0.215, 0.262, 0.295), soot)*(0.80 + 0.35*grit.x), vein*0.90);
 		shine = max(shine, vein);
 	}
-	c *= tint;
+	c *= tint*mix(1.0, 0.80 + 0.40*(gravel.x*0.3 + chips.x*0.4 + dirt.x*0.3), by_it);
 	// Old metal: long crystals across it, scoured bright on the ridges.
-	float grain = noise(at*vec3(0.35, 3.4, 5.5) + rough.yzw*0.25).x;
+	float grain = noise(q*vec3(0.35, 3.4, 5.5) + rough.yzw*0.25).x;
 	vec3 core = mix(vec3(0.060, 0.054, 0.052), vec3(0.235, 0.215, 0.200), smoothstep(0.35, 0.80, 0.55*grain + 0.45*rough.x));
 	float plate = bare*(1.0 - 0.80*dust*smoothstep(0.40, 0.70, lump.x));
 	ALBEDO = mix(c, core, plate);
@@ -169,6 +180,7 @@ func like(shape: Vector3, tint: Vector3, ice: float, bare: float) -> Node3D:
 		dress.set_shader_parameter("size", size)
 		dress.set_shader_parameter("tint", tint*(Vector3.ONE if bare < 0.5 else Vector3(0.9, 0.85, 0.8)))
 		if part is MeshInstance3D:
+			dress.set_shader_parameter("shape", shape)
 			dress.set_shader_parameter("bare", bare)
 			dress.set_shader_parameter("ice", ICE.map(func(i): return Vector4(i.x, i.y, i.z, maxf(i.w*ice, 0.0001))))
 		copy.material_override = dress

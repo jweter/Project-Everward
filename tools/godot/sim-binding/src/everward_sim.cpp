@@ -66,6 +66,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
+    ClassDB::bind_method(D_METHOD("get_place_surface","place","ways"),&EverwardSim::get_place_surface);
+    ClassDB::bind_method(D_METHOD("get_place_lobes","place"),&EverwardSim::get_place_lobes);
+    ClassDB::bind_method(D_METHOD("get_voyage"),&EverwardSim::get_voyage);
+    ClassDB::bind_method(D_METHOD("plot_voyage","to","side"),&EverwardSim::plot_voyage);
+    ClassDB::bind_method(D_METHOD("forget_voyage"),&EverwardSim::forget_voyage);
+    ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -2231,7 +2237,7 @@ Dictionary EverwardSim::get_flight() const {
         d["attitude"]=Quaternion(w.attitude[1],w.attitude[2],w.attitude[3],w.attitude[0]);
         d["pivot_m"]=three(w.position_m); d["stern_m"]=three(whole_stern_m(w)); d["stern_axis"]=Vector3(-nose[0],-nose[1],-nose[2]);
         d["stern_up"]=three(flight_to_world(w.attitude,{0.0,0.0,1.0}));
-        d["rock_m"]=three(rock_centre_m); d["rock_gap_m"]=rock_gap_m(w); d["rock_found"]=core_.rock_found();
+        d["rock_m"]=three(rock_centre_m); d["rock_gap_m"]=core_.voyage().under_way() ? 1e6 : place_gap_m(w,core_.voyage().at); d["rock_found"]=core_.place_found();
         d["rock_near_m"]=rock_reach_m;
     }
     d["docking"]=core_.docking(); d["latched"]=core_.latched(); d["docked"]=core_.docked();
@@ -2239,6 +2245,63 @@ Dictionary EverwardSim::get_flight() const {
     return d;
 }
 // How far the rock's ground is from its middle, along unit vectors in flight axes.
+PackedFloat32Array EverwardSim::get_place_surface(int64_t place, PackedVector3Array ways) const {
+    PackedFloat32Array out; out.resize(ways.size());
+    if (place<-1 || place>=static_cast<int64_t>(everward::simulation::orbit_bodies.size())) return out;
+    for (int64_t i=0;i<ways.size();++i) {const auto w=ways[i].normalized(); out.set(i,static_cast<float>(everward::simulation::ground_radius_m(static_cast<int>(place),{w.x,w.y,w.z})));}
+    return out;
+}
+// The lumps a place is made of: how the first rock is stretched, where it sits, and how it is turned.
+Array EverwardSim::get_place_lobes(int64_t place) const {
+    using namespace everward::simulation;
+    Array out;
+    if (place<-1 || place>=static_cast<int64_t>(orbit_bodies.size())) return out;
+    const auto three=[](const std::array<double,3>& v) {return Vector3(v[0],v[1],v[2]);};
+    const auto g=ground_of(static_cast<int>(place));
+    for (std::size_t i=0;i<g.count;++i) {
+        Dictionary d; d["stretch"]=three(g.lobes[i].stretch); d["middle_m"]=three(g.lobes[i].middle_m);
+        d["turn"]=Basis(three(lobe_axis(g.lobes[i],0)),three(lobe_axis(g.lobes[i],1)),three(lobe_axis(g.lobes[i],2)));
+        out.push_back(d);
+    }
+    return out;
+}
+// Where the whole probe is, where it is bound, and what every place would cost it.
+Dictionary EverwardSim::get_voyage() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.ship() || !core_.works().engine) return d;
+    const auto& v=core_.voyage();
+    const auto three=[](const std::array<double,3>& x) {return Vector3(x[0],x[1],x[2]);};
+    const double mps=core_.voyage_orbit_mps(),mass=core_.whole_dry_kg()+core_.inventory_kg(propellant_lot);
+    d["at"]=v.at; d["to"]=v.to; d["plotted"]=v.plotted(); d["under_way"]=v.under_way(); d["home"]=v.home();
+    d["left_s"]=v.left_s; d["brake_s"]=core_.voyage_brake_left_s(); d["road"]=three(v.road); d["side"]=three(v.side);
+    d["seen_s"]=core_.voyage_brake_left_s()+voyage_seen_s;
+    d["stranded"]=core_.stranded(); d["relief_s"]=v.relief_s; d["relief_kg"]=voyage_relief_kg;
+    d["heavy_aboard_kg"]=std::max(0.0,voyage_got(v).heavy-core_.works().hauled_heavy_kg);
+    if (v.plotted()) {
+        d["burn_mps"]=voyage_burn_mps(v.at,v.to,mps); d["way_s"]=voyage_way_s(v.at,v.to);
+        d["along_mps"]=voyage_along_mps(v,core_.ship()->velocity_mps); d["across_mps"]=voyage_across_mps(v,core_.ship()->velocity_mps);
+        d["true_share"]=voyage_true;
+    }
+    Array places;
+    int been=0;
+    for (int i=-1;i<static_cast<int>(orbit_bodies.size());++i) {
+        const auto b=voyage_place(i);
+        Dictionary q; q["place"]=i; q["id"]=String(std::string(b.id).c_str());
+        q["known"]=voyage_known(core_.works(),i); q["been"]=i<0 || v.been[static_cast<std::size_t>(i)];
+        if (i>=0 && v.been[static_cast<std::size_t>(i)]) ++been;
+        q["dug_kg"]=i<0 ? 0.0 : v.dug_kg[static_cast<std::size_t>(i)];
+        q["here"]=i==v.at && !v.under_way();
+        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass);}
+        q["blocker"]=String::utf8(core_.voyage_blocker(i).c_str());
+        places.push_back(q);
+    }
+    d["places"]=places; d["been"]=been;
+    return d;
+}
+bool EverwardSim::plot_voyage(int64_t to, Vector3 side) {return core_.plot_voyage(static_cast<int>(to),{side.x,side.y,side.z});}
+bool EverwardSim::forget_voyage() {return core_.forget_voyage();}
+bool EverwardSim::call_relief() {return core_.call_relief();}
 PackedFloat32Array EverwardSim::get_rock_surface(PackedVector3Array ways) const {
     PackedFloat32Array out; out.resize(ways.size());
     for (int64_t i=0;i<ways.size();++i) {const auto w=ways[i].normalized(); out.set(i,static_cast<float>(everward::simulation::rock_radius_m({w.x,w.y,w.z})));}

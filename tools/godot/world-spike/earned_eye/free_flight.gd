@@ -24,6 +24,7 @@ const AIM_RATE_RPS := 0.45       # asked for at the rim
 const AIM_EASE_RPS := 0.12       # the jets push fully when the turn is this far off
 const HAND_OVER_S := 4.0
 const TURN_LEAD_S := 0.8
+const WHOLE_TURN_DPS2 := 1.5     # how hard the jets turn both halves together, a little under what they do
 const ROCK_TRIP_KG := 30.0       # to the rock, with some to spare
 
 var held: Dictionary = {}
@@ -37,6 +38,9 @@ var hauling: Dictionary = {}      # get_hauler
 var building: Dictionary = {}     # get_dock
 var dock: Node3D                 # what the builder makes of the rock's iron
 var works: Dictionary = {}        # get_works
+var voyage: Dictionary = {}       # get_voyage, empty until the main engine is mended
+var ground: Node3D               # the place the ship is at, when that is not the first rock
+var ground_at := -1
 var child: Successor              # the one it makes that is not a tool
 var workers: Node3D              # what the finished dock makes
 var fire: MainEngine                # the main engine, once it is mended
@@ -196,13 +200,14 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	var along: Vector3 = axes*(info["stern_axis"] as Vector3)
 	aft.global_transform = Transform3D(Basis.looking_at(-along, axes*(info["stern_up"] as Vector3)), origin + axes*(info["stern_m"] as Vector3))
 	if rock != null:
-		rock.visible = whole()
+		rock.visible = whole() and not away()
 	if whole():
 		if rock == null:
 			rock = SpaceRock.new()
 			add_child(rock)
 			rock.build(marks.host.sim)
 		rock.global_transform = Transform3D(axes, origin + axes*(info["rock_m"] as Vector3))
+		_show_ground()
 		if String(hauling.get("cargo", "")) == "rock":
 			_dig_site()
 	hauler.follow(hauling, delta)
@@ -214,20 +219,77 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	marks.queue_redraw()
 	return origin + axes*(info["position_m"] as Vector3)
 
+## Where the whole probe is: -1 for the rock with the dock on it (docs/VOYAGE_MK1.md).
+func place() -> int:
+	return int(voyage.get("at", -1))
+
+func home() -> bool:
+	return bool(voyage.get("home", true))
+
+func away() -> bool:
+	return not home()
+
+func under_way() -> bool:
+	return bool(voyage.get("under_way", false))
+
+func plotted() -> bool:
+	return bool(voyage.get("plotted", false)) and not under_way()
+
+func stranded() -> bool:
+	return bool(voyage.get("stranded", false))
+
+## Where it is bound, or else where it is.
+func goal_place() -> int:
+	return int(voyage["to"]) if under_way() or plotted() else place()
+
+static func name_of(it: int) -> String:
+	return "the rock with your dock" if it < 0 else DockWorks.NAMES[DockWorks.LOOKS.keys()[it]]
+
+## The place it is bound for comes into view shortly before the engine brakes.
+func in_sight() -> bool:
+	return not under_way() or float(voyage["left_s"]) <= float(voyage["seen_s"])
+
+func _show_ground() -> void:
+	var there := goal_place() if under_way() else place()
+	if ground != null and ground_at != there:
+		ground.queue_free()
+		ground = null
+	if there >= 0 and ground == null:
+		ground = DockWorks.ground(marks.host.sim, rock, there, DockWorks.LOOKS.keys()[there])
+		ground_at = there
+		add_child(ground)
+	if ground != null:
+		ground.visible = in_sight()
+		ground.global_transform = Transform3D(axes, origin + axes*(info["rock_m"] as Vector3))
+	if under_way() and there < 0:
+		rock.visible = in_sight()
+
+## Where to stand off from a place: level with it, so that it hangs in the sky and not in front
+## of the moon, and a good part of the way round from the sun, where ground shows its shape.
+## At home, where the dock is in view.
+func stand_side(to: int) -> Vector3:
+	var light := (axes.inverse()*sun()).normalized()
+	if to < 0 and not building.is_empty():
+		return ((building["up"] as Vector3)*1.0 + (building["out"] as Vector3)*0.5 + light*0.7).normalized()
+	var level := Vector2(light.x, light.y)
+	var round := acos(clampf(cos(deg_to_rad(62.0))/maxf(level.length(), 0.001), 0.0, 1.0))
+	level = (level.normalized() if level.length() > 0.001 else Vector2.RIGHT).rotated(round)
+	return Vector3(level.x, level.y, -0.10).normalized()
+
 ## The ground nearest the ship, a little to the side the hauler lives on.
 func _dig_site() -> void:
 	if String(hauling["state"]) == "docked" or not digging:
 		var side := (info["position_m"] as Vector3) - (info["rock_m"] as Vector3) + axes.inverse()*(aft.global_basis*Vector3(-6.0, -5.0, 0.0))
 		dig_way = side.normalized()
 		digging = String(hauling["state"]) != "docked"
-	var deep: PackedFloat32Array = marks.host.sim.get_rock_surface(PackedVector3Array([dig_way]))
+	var deep: PackedFloat32Array = marks.host.sim.get_place_surface(place(), PackedVector3Array([dig_way]))
 	var up := axes*dig_way
 	var level := up.cross(aft.global_basis.x).normalized()
 	var there := Transform3D(Basis(up.cross(level), up, level), rock.global_position + up*(deep[0] + 0.55))
 	hauler.site = aft.global_transform.affine_inverse()*there
 
 func _show_dock(delta: float) -> void:
-	if building.is_empty() or float(building["print_share"]) <= 0.0:
+	if building.is_empty() or float(building["print_share"]) <= 0.0 or away():
 		if dock != null:
 			dock.hide()
 		return
@@ -245,7 +307,7 @@ func _show_dock(delta: float) -> void:
 	dock.follow(building, place.affine_inverse()*(aft.global_transform*WORKSHOP), delta)
 
 func _show_works(delta: float) -> void:
-	if works.is_empty():
+	if works.is_empty() or away():
 		known = []
 		dug = -1
 		from_foot = false
@@ -277,6 +339,10 @@ func heir() -> Dictionary:
 	return works.get("child", {})
 
 func _show_child(delta: float) -> void:
+	if away():
+		if child != null:
+			child.hide()
+		return
 	if child == null:
 		if not heir().get("begun", false):
 			return
@@ -291,7 +357,7 @@ func _show_child(delta: float) -> void:
 	marks.queue_redraw()
 
 func child_view() -> bool:
-	return child != null and child.viewing()
+	return child != null and home() and child.viewing()
 
 func child_eye() -> Transform3D:
 	return child.eye(ship_middle())
@@ -374,6 +440,8 @@ func far_eye() -> Transform3D:
 
 ## What the dock should make next, or "send" when a survey probe waits for its order.
 func next_work() -> String:
+	if away() or plotted():
+		return ""
 	if works.is_empty() or String(works["making"]) != "":
 		return ""
 	if int(works["diggers"]) == 0 and works["probes"].is_empty():
@@ -411,6 +479,8 @@ func work_blocker() -> String:
 
 ## Time can be let go for this.
 func works_wait() -> bool:
+	if away():
+		return under_way() and not in_sight() or float(voyage["relief_s"]) > 0.0
 	if heir().get("begun", false) and not heir()["whole"] and next_work() != "haul":
 		return true
 	return not works.is_empty() and (String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "")
@@ -564,15 +634,23 @@ func stern_eye() -> Transform3D:
 
 ## Where the player is bound, from the probe, in flight axes: the torn end of the stern, then the rock.
 func to_goal() -> Vector3:
+	if plotted():
+		return (voyage["road"] as Vector3)*1000.0
 	return (info["rock_m"] as Vector3) - (info["pivot_m"] as Vector3) if whole() else to_break()
+
+## Half the width of the place, for the bracket round it.
+func half_across() -> float:
+	return 30.0 if goal_place() < 0 or works.is_empty() else 0.5*float(works["bodies"][goal_place()]["across_m"])
 
 ## Clear space to it.
 func gap() -> float:
+	if under_way():
+		return maxf(to_goal().length() - 33.0, 0.0)
 	return float(info["rock_gap_m"]) if whole() else float(info["stern_gap_m"])
 
 ## Beside the rock and as good as still: near enough for the hauler to work it.
 func at_rock() -> bool:
-	return arrived() and gap() < 36.0 and speed() < 0.5
+	return arrived() and not plotted() and not under_way() and gap() < 36.0 and speed() < 0.5
 
 func arrived() -> bool:
 	return bool(info.get("rock_found" if whole() else "stern_found", false))
@@ -604,7 +682,7 @@ func stopping_m() -> float:
 func prompt() -> String:
 	if far_view():
 		return workers.line()
-	if docked() and (not whole() or held_still()):
+	if docked() and (not whole() or held_still() and not under_way()):
 		if welding():
 			return "Welding the break, %.0f%% done" % (100.0*float(hauling["weld_share"]))
 		var lines: Array = [hauler_line(hauling)] if bool(hauling.get("ordered", false)) or whole() and hauling["state"] != "docked" else []
@@ -620,10 +698,17 @@ func prompt() -> String:
 		return "Joined to your stern.   %.0f kg of gas on board%s" % [float(info["gas_kg"]), ",   %.0f kg still coming over" % left if left > 0.5 else ""]
 	if latched() and not whole():
 		return "The latches have hold."
+	if under_way():
+		var left := float(voyage["left_s"])
+		if left <= float(voyage["brake_s"]):
+			return "The engine brakes, %.1f m/s.   %.1f kg of gas" % [speed(), float(info["gas_kg"])]
+		return "On the way to %s, %s to go" % [name_of(goal_place()), DockWorks.span(left) if left > 120.0 else "%.0f s" % ceilf(left)]
+	if plotted():
+		return "The road to %s: %.1f of %.1f m/s   %.1f kg of gas" % [name_of(goal_place()), maxf(float(voyage["along_mps"]), 0.0), float(voyage["burn_mps"]), float(info["gas_kg"])]
 	var way := closing()
 	var going := "closing at %.1f m/s" % way if way > 0.05 else "falling behind at %.1f m/s" % -way if way < -0.05 else "holding still" if speed() < 0.05 else "passing at %.1f m/s" % speed()
 	if whole():
-		return "Rock %.0f m, %s   %.1f kg of gas" % [maxf(gap(), 0.0), going, float(info["gas_kg"])]
+		return "%s %.0f m, %s   %.1f kg of gas" % ["Rock" if home() else "Ground", maxf(gap(), 0.0), going, float(info["gas_kg"])]
 	var text := "Stern %.1f m, " if docking() else "Stern %.0f m, "
 	text = text % maxf(float(info["stern_gap_m"]), 0.0)
 	return text + going + "   %.1f kg of gas" % float(info["gas_kg"])
@@ -653,13 +738,15 @@ func flying_keys() -> Array:
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
 	if whole():
 		if held_still():
-			keys = [["T", "time-lapse"]]
+			keys = [["T", "time-lapse"]] if in_sight() == not under_way() else []
 			if hauling.get("ordered", false):
 				keys.append(["H", "call the hauler home"])
 			elif next_cargo() == "rock":
-				keys.append(["H", "mine the rock"])
+				keys.append(["H", "mine it"])
+		elif plotted():
+			pass
 		elif next_cargo() == "rock":
-			keys.append(["H", "mine the rock"])
+			keys.append(["H", "mine it"])
 		elif String(hauling.get("gas_blocker", "-")).is_empty():
 			keys.append(["H", "hauler for gas"])
 		if building.get("working", false):
@@ -670,7 +757,10 @@ func flying_keys() -> Array:
 			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine", "design":"design a second probe", "wake":"wake it", "release":"let it go"}[next_work()]])
 		if works_wait() and not held_still():
 			keys.append(["T", "time-lapse"])
-		keys.append(["L", next_eye_name()])
+		if can_voyage():
+			keys.append(["J", "where to"])
+		if home():
+			keys.append(["L", next_eye_name()])
 	return keys + [["B", "go back"], ["Tab", "onboard computer"]]
 
 ## One line on where the hauler is, and when it is back.
@@ -704,6 +794,10 @@ static func rock_line(h: Dictionary) -> String:
 		"loading", "below":
 			return "Hauler digging, %.0f of %.0f kg" % [float(h["hold_kg"]), float(h["hold_max_kg"])] + got
 	return "Hauler coming back with %.0f kg of rock" % float(h["hold_kg"]) + got
+
+## The main engine has burned, and nothing is on its way that would be left behind.
+func can_voyage() -> bool:
+	return mended() and not burn_waits() and not under_way()
 
 func can_build() -> bool:
 	return not building.is_empty() and not building["working"] and not building["done"] and String(building["blocker"]).is_empty()
@@ -740,6 +834,8 @@ func order() -> String:
 		return try_engine().left(1).to_upper() + try_engine().substr(1)
 	if whole() and at_rock():
 		return ""
+	if plotted():
+		return advice().left(1).to_upper() + advice().substr(1)
 	if latched() and not whole():
 		return "The latches draw you together"
 	if docking():
@@ -764,7 +860,45 @@ func advice() -> String:
 		_think()
 	return said
 
+## Onto the road: the nose along it, then the engine until the ship is fast enough.
+func _take_road() -> void:
+	var to := bearing(to_goal())
+	var rate: Vector3 = (info["rate_rps"] as Vector3)*rad_to_deg(1.0)
+	# How far each turn still carries it once it is told to stop.
+	var swing := Vector2(rate.z*absf(rate.z), -rate.y*absf(rate.y))/(2.0*WHOLE_TURN_DPS2)
+	var ahead := to - swing
+	var along := float(voyage["along_mps"])
+	var across := float(voyage["across_mps"])
+	var was := doing
+	doing = "push"
+	if float(info["gas_kg"]) <= 0.0:
+		doing = "empty"
+	elif speed() > 0.3 and was == "stop" or across > 1.5 and across > 0.8*float(voyage["true_share"])*maxf(along, 0.0) or along < -0.5:
+		doing = "stop"
+	elif absf(to.x) > (2.0 if was == "turn" else 5.0) and ahead.x*to.x > 0.0:
+		doing = "turn"
+	elif absf(to.y) > (2.0 if was == "tip" else 5.0) and ahead.y*to.y > 0.0:
+		doing = "tip"
+	elif Vector2(rate.y, rate.z).length() > (0.5 if was == "still" else 2.0):
+		doing = "still"
+	match doing:
+		"empty":
+			said = "press J and forget the road: the tank is empty"
+		"stop":
+			said = "hold Space to stop: the ship slides off the road"
+		"turn":
+			said = "hold %s to turn %s %.0f° onto the road" % ["A" if to.x > 0.0 else "D", "left" if to.x > 0.0 else "right", absf(to.x)]
+		"tip":
+			said = "hold the %s arrow to tip the nose %s %.0f° onto the road" % ["up" if to.y > 0.0 else "down", "up" if to.y > 0.0 else "down", absf(to.y)]
+		"still":
+			said = "let go: the turn stops by itself" if info["scheme"] == "flight-assist" else "hold %s to stop the turn" % (("D" if rate.z > 0.0 else "A") if absf(rate.z) > absf(rate.y) else "the up arrow" if rate.y > 0.0 else "the down arrow")
+		_:
+			said = "hold W: %.0f of %.0f m/s" % [maxf(along, 0.0), ceilf(float(voyage["burn_mps"]))]
+
 func _think() -> void:
+	if plotted():
+		_take_road()
+		return
 	var to := bearing(to_goal())
 	var way := closing()
 	# Speed that does not lead there, as the hull feels it: y to its left, z up.
@@ -848,16 +982,20 @@ class Marks extends Control:
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM YOUR STERN", COOL, 13)
 			_order(seen, middle)
 			return
-		if flight.moored() or flight.held_still():
+		if flight.moored() or flight.held_still() and not (flight.under_way() and flight.in_sight()):
 			return
-		var there: Node3D = flight.rock if flight.whole() else flight.aft
+		if flight.plotted():
+			_road(camera, area, scale, seen, middle)
+			_order(seen, middle)
+			return
+		var there: Node3D = flight.aft if not flight.whole() else flight.rock if flight.goal_place() < 0 else flight.ground
 		var at: Vector3 = there.global_position
 		var far := camera.global_position.distance_to(at)
-		var words := "%s  %.0f m" % ["ROCK" if flight.whole() else "YOUR STERN", maxf(flight.gap(), 0.0)]
+		var words := "%s  %.0f m" % ["YOUR STERN" if not flight.whole() else "ROCK" if flight.goal_place() < 0 else flight.name_of(flight.goal_place()).trim_prefix("the ").to_upper(), maxf(flight.gap(), 0.0)]
 		var behind := camera.is_position_behind(at)
 		var spot := area.position + camera.unproject_position(at)*scale if not behind else Vector2(-1, -1)
 		if not behind and seen.grow(-30.0).has_point(spot):
-			var half := maxf(area.size.y*0.5*(30.0 if flight.whole() else 3.6)/(far*tan(deg_to_rad(camera.fov)*0.5)), 14.0)
+			var half := maxf(area.size.y*0.5*(flight.half_across() if flight.whole() else 3.6)/(far*tan(deg_to_rad(camera.fov)*0.5)), 14.0)
 			# Up close the thing itself is plain to see.
 			if half < seen.size.y*0.22:
 				var leg := minf(half*0.35, 14.0)
@@ -869,13 +1007,7 @@ class Marks extends Control:
 				_words(spot - Vector2(0, half + 10.0), words, COOL, 13)
 		else:
 			var local := camera.global_basis.inverse()*(at - camera.global_position)
-			var flat := Vector2(local.x, -local.y)
-			var way := flat.normalized() if flat.length() > 0.01 else Vector2.RIGHT
-			var room := seen.size*0.5 - Vector2(40, 60)
-			var edge := seen.get_center() + way*minf(room.x/maxf(absf(way.x), 0.001), room.y/maxf(absf(way.y), 0.001))
-			var side := way.orthogonal()
-			draw_colored_polygon(PackedVector2Array([edge + way*18.0, edge - way*4.0 + side*11.0, edge - way*4.0 - side*11.0]), COOL)
-			_words(edge - way*Vector2(90, 34), words, COOL, 13)
+			_arrow(seen, Vector2(local.x, -local.y), words)
 		# Where it is really going, which is not always where it points.
 		if flight.speed() > 0.15:
 			var going: Vector3 = camera.global_position + (flight.axes*(flight.info["velocity_mps"] as Vector3)).normalized()*50.0
@@ -893,6 +1025,31 @@ class Marks extends Control:
 			draw_line(middle, tip, Color(COOL, 0.55), 1.5, true)
 			draw_circle(tip, 4.0, COOL)
 		_order(seen, middle)
+	## Where to point: three rings that open toward the player, and how fast it already goes.
+	func _road(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2, middle: Vector2) -> void:
+		var way: Vector3 = (flight.axes*(flight.voyage["road"] as Vector3)).normalized()
+		var at := camera.global_position + way*2000.0
+		var share := clampf(float(flight.voyage["along_mps"])/float(flight.voyage["burn_mps"]), 0.0, 1.0)
+		var words := "TO %s" % String(flight.name_of(flight.goal_place())).trim_prefix("the ").to_upper()
+		var spot := area.position + camera.unproject_position(at)*scale if not camera.is_position_behind(at) else Vector2(-1, -1)
+		if spot.x >= 0.0 and seen.grow(-30.0).has_point(spot):
+			for r in [16.0, 24.0, 34.0]:
+				draw_arc(spot, r, 0.0, TAU, 48, Color(COOL, 0.85 - r*0.018), 1.5, true)
+			if share > 0.0:
+				draw_arc(spot, 42.0, -PI*0.5, -PI*0.5 + TAU*share, 64, WARM, 3.0, true)
+			_words(spot - Vector2(0, 54.0), words, COOL, 13)
+		else:
+			var local := camera.global_basis.inverse()*way
+			_arrow(seen, Vector2(local.x, -local.y), words)
+		draw_line(middle - Vector2(7, 0), middle + Vector2(7, 0), Color(COOL, 0.45), 1.0, true)
+		draw_line(middle - Vector2(0, 7), middle + Vector2(0, 7), Color(COOL, 0.45), 1.0, true)
+	func _arrow(seen: Rect2, flat: Vector2, words: String) -> void:
+		var way := flat.normalized() if flat.length() > 0.01 else Vector2.RIGHT
+		var room := seen.size*0.5 - Vector2(40, 60)
+		var edge := seen.get_center() + way*minf(room.x/maxf(absf(way.x), 0.001), room.y/maxf(absf(way.y), 0.001))
+		var side := way.orthogonal()
+		draw_colored_polygon(PackedVector2Array([edge + way*18.0, edge - way*4.0 + side*11.0, edge - way*4.0 - side*11.0]), COOL)
+		_words(edge - way*Vector2(90, 34), words, COOL, 13)
 	func _order(seen: Rect2, middle: Vector2) -> void:
 		var order: String = flight.order()
 		if order != "" and flight.since > flight.HAND_OVER_S:

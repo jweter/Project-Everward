@@ -10,13 +10,13 @@ const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out her
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
 const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
-## How each differs from the rock beside the dock. lobes: stretch and place of each lump.
+## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
 const LOOKS := {
-	"ahead":{"lobes":[[Vector3(1.45, 1.95, 2.1), Vector3(-0.62, 0, 0)], [Vector3(1.15, 1.35, 1.45), Vector3(0.95, 0.12, 0.1)]], "tint":Vector3(1.75, 1.95, 2.15), "ice":3.6, "metal":0.0, "phase":74.0, "roll":0.6, "away":1.75},
-	"low":{"lobes":[[Vector3(0.66, 0.80, 0.70), Vector3.ZERO]], "tint":Vector3(0.95, 0.97, 1.0), "ice":0.0, "metal":0.0, "phase":82.0, "roll":2.3, "away":1.95},
-	"high":{"lobes":[[Vector3(4.3, 5.6, 6.0), Vector3.ZERO]], "tint":Vector3(1.15, 0.92, 0.78), "ice":0.8, "metal":0.0, "phase":88.0, "roll":-0.7, "away":1.55},
-	"steep":{"lobes":[[Vector3(1.20, 0.62, 0.50), Vector3.ZERO]], "tint":Vector3(1.0, 1.0, 1.0), "ice":0.0, "metal":1.0, "phase":66.0, "roll":1.4, "away":1.65}}
+	"ahead":{"tint":Vector3(1.05, 1.17, 1.29), "ice":3.6, "metal":0.0, "phase":74.0, "roll":0.6, "away":1.75},
+	"low":{"tint":Vector3(0.68, 0.69, 0.71), "ice":0.0, "metal":0.0, "phase":82.0, "roll":2.3, "away":1.95},
+	"high":{"tint":Vector3(0.66, 0.58, 0.52), "ice":0.8, "metal":0.0, "phase":88.0, "roll":-0.7, "away":1.55},
+	"steep":{"tint":Vector3(1.0, 1.0, 1.0), "ice":0.0, "metal":1.0, "phase":66.0, "roll":1.4, "away":1.65}}
 
 var info: Dictionary = {}                 # get_works
 var diggers: Array[Dictionary] = []
@@ -304,7 +304,7 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 		if diggers[i]["root"].visible:
 			_crawl(diggers[i], DIGGERS[i], sim, dock, rock, delta)
 	_leave(dock, building)
-	_visit(rock)
+	_visit(sim, rock)
 	if freighters == null:
 		freighters = Freighters.new()
 		add_child(freighters)
@@ -379,7 +379,18 @@ func _leave(dock: Node3D, building: Dictionary) -> void:
 	jet.visible = t > 0.5 and t < 60.0
 	jet.light_energy = 2.0 + 0.5*sin(clock*37.0)
 
-func _visit(rock: Node3D) -> void:
+## The ground of a place, in flight axes round its middle: the same lumps the hull touches.
+static func ground(sim: Object, rock: Node3D, place: int, id: String) -> Node3D:
+	var look: Dictionary = LOOKS[id]
+	var out := Node3D.new()
+	out.name = "Visited"
+	for lobe in sim.get_place_lobes(place):
+		var lump: Node3D = (rock as SpaceRock).like(lobe["stretch"], look["tint"], float(look["ice"]), float(look["metal"]))
+		lump.transform = Transform3D(lobe["turn"], lobe["middle_m"])
+		out.add_child(lump)
+	return out
+
+func _visit(ways_of: Object, rock: Node3D) -> void:
 	if not viewing():
 		if body != null:
 			body.hide()
@@ -392,14 +403,7 @@ func _visit(rock: Node3D) -> void:
 			body.queue_free()
 			held_on = null
 		body_id = b["id"]
-		body = Node3D.new()
-		body.name = "Visited"
-		for lobe in look["lobes"]:
-			var lump: Node3D = (rock as SpaceRock).like(lobe[0], look["tint"], float(look["ice"]), float(look["metal"]))
-			lump.position = lobe[1]*0.31*float(b["across_m"])
-			if body.get_child_count() > 0:      # not the same stone twice
-				lump.rotation = Vector3(2.0, 0.7, 1.1)
-			body.add_child(lump)
+		body = ground(ways_of, rock, int(info["probes"][looking]["at"]), body_id)
 		add_child(body)
 	if at_work == null:
 		at_work = _surveyor()

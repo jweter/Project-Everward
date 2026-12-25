@@ -14,6 +14,7 @@ render_mode cull_disabled;
 uniform float plain = 78.0;
 uniform float world_r = 90000.0;
 uniform vec4 basin = vec4(-352.0, -376.0, 392.0, 360.0);
+uniform vec2 run = vec2(0.0); // how far the ground has gone by since the ship reached orbit
 varying vec3 at;
 varying float far;
 float hash(vec2 p) { p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x); }
@@ -78,16 +79,16 @@ void vertex() {
 	// Close to the basin the plain dips behind the range that rings it.
 	vec2 past = max(basin.xy - w.xz, w.xz - basin.zw);
 	float out_by = max(past.x, past.y);
-	float near = smoothstep(10.0, 420.0, out_by);
-	w.y = mix(18.0, plain + land(w.xz)*smoothstep(0.0, 900.0, out_by), near) - r*r/(2.0*world_r);
+	float near = run == vec2(0.0) ? smoothstep(10.0, 420.0, out_by) : 1.0;
+	w.y = mix(18.0, plain + land(w.xz + run)*(run == vec2(0.0) ? smoothstep(0.0, 900.0, out_by) : 1.0), near) - r*r/(2.0*world_r);
 	at = w;
 	far = r;
 	VERTEX = (inverse(MODEL_MATRIX)*vec4(w, 1.0)).xyz;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
-	vec2 p = at.xz;
-	if (p.x > basin.x && p.x < basin.z && p.y > basin.y && p.y < basin.w) discard;
+	vec2 p = at.xz + run;
+	if (run == vec2(0.0) && p.x > basin.x && p.x < basin.z && p.y > basin.y && p.y < basin.w) discard;
 	float away = length(at - CAMERA_POSITION_WORLD);
 	vec4 big = craters(p, 5200.0, 0.55, 0.17);
 	vec4 mid = craters(p + 700.0, 1150.0, 0.50, 0.20)*(1.0 - smoothstep(16000.0, 40000.0, away));
@@ -115,6 +116,7 @@ var card: CanvasLayer
 var words: Label
 var back: Button
 var stay: Button
+var run := Vector2()             # how far the ground has gone by since then, in orbit
 var home := Vector3()            # where the wreck stood when it left
 var flying := false
 var seconds := 0.0
@@ -176,9 +178,10 @@ static func sun_time(left_at: float, at: float) -> float:
 	var p := fposmod(left_at + 300.0, 600.0) - 300.0
 	return minf(p + at*0.35, maxf(p, 100.0))
 
-## Metres over the ground track; it coasts on once the engine stops.
-func along(info: Dictionary) -> float:
-	return float(info["along_m"]) + maxf(0.0, float(info["seconds"]) - float(info["burn_s"]))*float(info["orbit_mps"])
+## Metres the ground has gone by below since the engine stopped, round and round the moon.
+func coast(info: Dictionary) -> float:
+	var orbit := TAU*(RADIUS + float(info["height_m"]))
+	return fposmod(maxf(0.0, float(info["seconds"]) - float(info["burn_s"]))*float(info["orbit_mps"]), orbit)
 
 ## 0 on the ground, 1 above the last of the dust.
 static func space(height: float) -> float:
@@ -220,8 +223,12 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 	burn = float(info["burn_s"])
 	var ahead := turn*Vector3.FORWARD
 	ahead = Vector3(ahead.x, 0, ahead.z).normalized()
-	var place := home + ahead*along(info) + Vector3.UP*float(info["height_m"])
+	# In orbit the ship is drawn where the engine stopped and the ground moves instead: thousands
+	# of kilometres out, single precision would shake the hull and the eye against each other.
+	var place := home + ahead*float(info["along_m"]) + Vector3.UP*float(info["height_m"])
 	planet.global_position = Vector3(place.x, 0, place.z)
+	run = Vector2(ahead.x, ahead.z)*coast(info)
+	(planet.material_override as ShaderMaterial).set_shader_parameter("run", run)
 	return place
 
 ## The jet under the hull, as hop_jet.gd wants it.
@@ -400,7 +407,7 @@ func _gone(child: Dictionary) -> void:
 	shown_gone = true
 	beside()
 	var task: String = {"look":"It will look, and it will tell you. What it says comes back no faster than light, and from farther off each time.", "dock":"Where it stops, there will be a dock like this one, and somebody will wake in it.", "spread":"It will make others, and they will not ask you what to be."}[child["task"]]
-	words.text = "%s is on its way.\n\n%s\n\nIt was built from a rock, a splinter of iron and buried ice, by something that woke up blind beside a wreck.\n\nYou are still here, and so is the dock." % [child["name"], task]
+	words.text = "%s is on its way.\n\n%s\n\nIt was built from a rock, a splinter of iron and buried ice, by something that woke up blind beside a wreck.\n\nYou are still here, and so is the dock. But your own engine burns too, and nothing says that you have to stay." % [child["name"], task]
 	show_card()
 
 ## The card leaves the middle free for what was found.

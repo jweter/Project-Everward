@@ -9,6 +9,7 @@ const DustAir = preload("res://earned_eye/dust_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
+const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
@@ -30,6 +31,7 @@ var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
 var successor_design: CanvasLayer
+var voyage_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -207,6 +209,7 @@ func sync_hull() -> void:
 		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
 		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
 			free_flight.works["child"]=sim.get_successor()
+		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
 		departing["child"]=free_flight.heir()
 		departing["child_met"]=free_flight.child_met()
 		departing["all_seen"]=free_flight.works.get("all_seen",false)
@@ -312,6 +315,9 @@ func leave_ground(space: float, leaving: bool) -> void:
 
 ## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
 func order_dock() -> bool:
+	if free_flight.away():
+		last_command="Your dock is far from here. The Workers screen still reaches it."
+		return false
 	var plan: Dictionary=sim.get_dock()
 	if plan.get("done",false) and sim.has_method("get_works"):
 		return work_dock(free_flight.next_work())
@@ -373,6 +379,15 @@ func work_dock(what: String) -> bool:
 			return false
 	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
 	return false
+
+## The list of places the whole probe can go (docs/VOYAGE_MK1.md).
+func where_to() -> bool:
+	if not free_flight.can_voyage():
+		last_command="You are on your way." if free_flight.under_way() else "Try the main engine first." if free_flight.mended() else "The small jets are too weak to go far: the main engine has to be mended."
+		return false
+	free_flight.let_go()
+	voyage_desk.open()
+	return true
 
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	if sim.send_hauler(cargo,keep_going):
@@ -571,6 +586,9 @@ func _mount_terminal() -> void:
 		successor_design = SuccessorDesign.new()
 		add_child(successor_design)
 		successor_design.mount(self)
+		voyage_desk = VoyageDesk.new()
+		add_child(voyage_desk)
+		voyage_desk.mount(self)
 		bug_report = BugReport.new()
 		add_child(bug_report)
 		bug_report.mount(self)
@@ -1406,6 +1424,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						free_flight.next_eye()
 					else:
 						free_flight.from_stern=not free_flight.from_stern
+				elif event.keycode==KEY_J:
+					where_to()
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
 				else:

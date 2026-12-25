@@ -425,6 +425,8 @@ func mine_as_told() -> void:
 	survey_as_told()
 	engine_as_told()
 	child_as_told()
+	if failures==0:
+		voyage_as_told()
 
 ## The dock makes a digger and a survey probe, and the probe looks at all that goes round the moon.
 func survey_as_told() -> void:
@@ -533,6 +535,54 @@ func child_as_told() -> void:
 		return
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
+
+## The whole ship goes to a place the survey found, mines it, and comes home, by the card alone.
+func voyage_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|J|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	var pressed:=""
+	var seconds:=0.0
+	var been:=-1
+	while seconds<3000.0:
+		if eye.departure_view.asking():
+			eye.departure_view.stay.pressed.emit()
+			settle(0.5)
+			continue
+		been=maxi(been,int(eye.sim.get_voyage()["at"]))
+		t.refresh()
+		if "as far as the story goes" in t.guidance.text:
+			break
+		var told:=words.search(t.guidance.text)
+		t.menu.hide()
+		if told==null:
+			settle(1.0)
+			seconds+=1.0
+			continue
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			seconds+=0.3
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		if eye.voyage_desk.visible:
+			for row in eye.voyage_desk.rows:
+				if row["box"].visible and not row["go"].disabled:
+					row["go"].pressed.emit()
+					break
+		settle(1.0)
+		seconds+=1.0
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	print("VOYAGED keys=%s place=%d seconds=%.0f"%[pressed,been,seconds])
+	var dug:=0.0
+	for place in eye.sim.get_voyage()["places"]:
+		dug+=float(place["dug_kg"])
+	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not "as far as the story goes" in t.guidance.text:
+		fail("doing what the card says never takes the ship out and home: "+t.guidance.text)
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told(goal:="stern_found") -> void:

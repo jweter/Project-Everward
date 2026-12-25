@@ -92,8 +92,10 @@ struct HaulerWorld {
     double t{}, dt{}, g{}, period_s{};        // t: seconds since the engine stopped in orbit
     double probe_gas_kg{}, jar_kg{}, plate_left_kg{}, probe_room_kg{};
     bool joined{};
+    double ice{rock_ice_share};               // of the rock it digs
+    bool elsewhere{};                         // that is not the first rock: whoever asks keeps the account
 };
-struct HaulerMoves { double gas_from_probe{}, gas_to_probe{}, gas_from_jar{}, plate_cut{}; };
+struct HaulerMoves { double gas_from_probe{}, gas_to_probe{}, gas_from_jar{}, plate_cut{}, rock_aboard{}; };
 
 inline double hauler_next_pass_s(double t, double period_s) { return std::ceil(t / period_s) * period_s; }
 
@@ -104,9 +106,9 @@ inline HaulerMoves hauler_step_v1(Hauler& h, const HaulerWorld& w) {
         if (h.hold_kg > 0.0) {   // unload before anything else
             if (h.cargo == "plates") { h.bay_plate_kg += h.hold_kg; h.hold_kg = 0.0; }
             else if (rock && w.joined) {   // ice to gas, iron to the store, dust overboard
-                const double kg = std::min(h.hold_kg, hauler_give_kgps * w.dt), gas = rock_ice_share * kg;
+                const double kg = std::min(h.hold_kg, hauler_give_kgps * w.dt), gas = w.ice * kg;
                 m.gas_to_probe = std::min(gas, std::max(0.0, w.probe_room_kg));
-                h.vented_kg += gas - m.gas_to_probe; h.rock_kg += kg; h.hold_kg = kg < h.hold_kg ? h.hold_kg - kg : 0.0;
+                h.vented_kg += gas - m.gas_to_probe; (w.elsewhere ? m.rock_aboard : h.rock_kg) += kg; h.hold_kg = kg < h.hold_kg ? h.hold_kg - kg : 0.0;
             }
             else if (!rock && w.joined) { m.gas_to_probe = std::clamp(std::min(h.hold_kg, hauler_give_kgps * w.dt), 0.0, std::max(0.0, w.probe_room_kg)); h.hold_kg -= m.gas_to_probe; }
             if (h.hold_kg > 0.0 && (rock || w.probe_room_kg > 0.0)) return m;

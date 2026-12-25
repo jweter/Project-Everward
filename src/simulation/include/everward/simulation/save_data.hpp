@@ -1432,7 +1432,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s));
                 c.set("successor", std::move(q));
             }
+            if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
             e.set("works", std::move(c));
+        }
+        if (const auto& v = o.voyage; v.any()) {
+            JsonValue c = JsonValue::make_object(), been = JsonValue::make_array(), dug = JsonValue::make_array();
+            c.set("at", detail::int64_to_json(v.at)); c.set("to", detail::int64_to_json(v.to)); c.set("left_s", JsonValue(v.left_s));
+            c.set("road", list(v.road)); c.set("side", list(v.side)); c.set("reached", JsonValue(v.reached)); c.set("relief_s", JsonValue(v.relief_s));
+            for (const bool b : v.been) been.push_back(JsonValue(b));
+            for (const double kg : v.dug_kg) dug.push_back(JsonValue(kg));
+            c.set("been", std::move(been)); c.set("dug_kg", std::move(dug));
+            e.set("voyage", std::move(c));
         }
         object.set("orbit_v1", std::move(e));
     }
@@ -2027,8 +2037,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     q->require("piece_s").as_double(), q->require("awake").as_bool(), q->require("gone_s").as_double()};
                 if (!w.child.begun()) throw std::runtime_error("invalid successor");
             }
+            if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
         }
-        if (!orbit_valid(o) || (o.ship && (rock_gap_m(*o.ship) < -1e-3 || dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3))) throw std::runtime_error("invalid orbit");
+        if (const JsonValue* c = e->find("voyage")) {
+            auto& v = o.voyage;
+            const auto place = [&](const char* key) {
+                const auto n = detail::int64_from_json(c->require(key));
+                if (n < voyage_nowhere || n >= static_cast<std::int64_t>(orbit_bodies.size())) throw std::runtime_error("invalid voyage");
+                return static_cast<int>(n);
+            };
+            v.at = place("at"); v.to = place("to"); v.left_s = c->require("left_s").as_double();
+            from(*c, "road", v.road); from(*c, "side", v.side); v.reached = c->require("reached").as_bool(); v.relief_s = c->require("relief_s").as_double();
+            const auto& been = c->require("been").as_array();
+            if (been.size() != v.been.size()) throw std::runtime_error("invalid voyage");
+            for (std::size_t i = 0; i < been.size(); ++i) v.been[i] = been[i].as_bool();
+            from(*c, "dug_kg", v.dug_kg);
+        }
+        if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
     if (const JsonValue* e = value.find("flyer_v1")) {
@@ -3181,7 +3206,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         // The hauler took gas from the jar and the probe; what it has not burned or brought is its own.
         if (data.orbit) {
             const auto& h=data.orbit->hauler;
-            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg-h.vented_kg;
+            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg+voyage_got(data.orbit->voyage).ice-h.vented_kg;
             captured+=data.orbit->dock.given_gas_kg-data.orbit->works.paid_gas_kg;
         }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
