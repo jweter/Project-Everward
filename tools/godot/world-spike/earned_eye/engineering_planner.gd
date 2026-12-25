@@ -103,6 +103,9 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 	for q in questions:
 		if q.get("id") != question_id:
 			continue
+		# A historical receipt cannot be restored by a setup toggle.
+		if q.get("state") == "blocked" and String(q.get("explanation", "")).strip_edges().to_lower() == "sample not in inventory":
+			return {}
 		found = true
 		requirements += "\nNative gate: " + String(q.get("explanation", "Unavailable"))
 		if question_id == "higher_load" and known_number(negative) and float(negative) >= 750.0:
