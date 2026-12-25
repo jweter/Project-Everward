@@ -91,6 +91,36 @@ jobs:
           Expand-Archive (Join-Path $env:RUNNER_TEMP 'package\Everward-windows.zip') $home2
           & ./tools/godot/package/check_windows_package.ps1 -Folder (Join-Path $home2 'Everward')
 
+      # No graphics card here, so Windows draws in software: this shows that the window opens and what a player sees
+      # first, not how fast it runs. A picture for a person to look at, not a pass or fail.
+      - name: Photograph the first screen
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'a player''s folder\Everward'
+          $log = Join-Path $env:RUNNER_TEMP 'window.log'
+          $run = Start-Process (Join-Path $folder 'Everward.exe') -PassThru -ArgumentList '--log-file', "`"$log`"", '--', '--graphics=low'
+          Start-Sleep 60
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size.Size)
+          $picture.Save((Join-Path $env:RUNNER_TEMP 'first-screen.png'))
+          Write-Host "Still running: $(!$run.HasExited)"
+          if (!$run.HasExited) { Stop-Process -Id $run.Id }
+          Get-Content $log
+
+      - name: Keep the picture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-screen
+          path: |
+            ${{ runner.temp }}/first-screen.png
+            ${{ runner.temp }}/window.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Keep the package
         uses: actions/upload-artifact@v4
         with:
