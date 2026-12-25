@@ -1,6 +1,7 @@
 extends RefCounted
 ## Deterministic checks for the synthesized machine sounds (audio plan A1).
 const Machine = preload("res://earned_eye/machine_sounds.gd")
+const Files = preload("res://earned_eye/sound_files.gd")
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -25,8 +26,8 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"machine sounds are 48 kHz mono 16-bit","ok":format_ok})
 	results.append({"name":"machine sounds are audible, never clip, and stay short","ok":bounded})
 	results.append({"name":"machine sounds render byte-identically every time","ok":repeat})
-	results.append({"name":"motor, heater, forming and drive loop; seat, release and thump are one-shots with smooth ends","ok":loops_ok})
-	var idle := {"arm_moving":false,"seated":"","process":"","driving":false,"burning":false}
+	results.append({"name":"heater, forming and drive loop; seat, release and thump are one-shots with smooth ends","ok":loops_ok})
+	var idle := {"arm_moving":false,"seated":"","process":"","driving":false,"burning":false,"arm_loaded":false,"great":false}
 	var quiet := Machine.events(idle, idle)
 	results.append({"name":"an idle probe makes no machine sound","ok":quiet["once"].is_empty() and not quiet["loops"].values().has(true)})
 	var seated := idle.duplicate()
@@ -40,16 +41,43 @@ static func verify() -> Array[Dictionary]:
 	moving["arm_moving"] = true
 	moving["driving"] = true
 	var m := Machine.events(idle, moving)
-	results.append({"name":"arm motion and a ground trial run their own loops; the drive starts with a thump","ok":m["loops"]["servo"] and m["loops"]["drive"] and m["once"] == ["thump"]})
+	results.append({"name":"arm motion and a ground trial run their own loops; the drive starts with a thump","ok":m["loops"]["arm"] and not m["loops"]["arm_heavy"] and m["loops"]["drive"] and m["once"] == ["thump"]})
+	moving["arm_loaded"] = true
+	var h2 := Machine.events(idle, moving)
+	results.append({"name":"an arm with a load in it strains instead","ok":h2["loops"]["arm_heavy"] and not h2["loops"]["arm"]})
 	var drilling := idle.duplicate()
 	drilling["process"] = "drill"
 	var d := Machine.events(idle, drilling)
-	results.append({"name":"a drill pass runs only the drill loop and stops with it","ok":d["loops"]["drill"] and not d["loops"]["work"] and not Machine.events(drilling, idle)["loops"]["drill"]})
+	results.append({"name":"a drill pass runs only the drill loop and stops with it","ok":d["loops"]["drill"] and not d["loops"]["work"] and not d["loops"]["cutter"] and not Machine.events(drilling, idle)["loops"]["drill"]})
 	var flying := idle.duplicate()
 	flying["burning"] = true
 	var f := Machine.events(idle, flying)
-	results.append({"name":"the jet roars while the thruster burns and stops with it","ok":f["loops"].get("jet", false) and f["once"] == ["thump"] and not Machine.events(flying, idle)["loops"]["jet"]})
-	var jet := Machine.samples("jet") if Machine.SPEC.has("jet") else PackedFloat32Array([0.0, 1.0])
-	results.append({"name":"the jet loop has no click at its seam","ok":absf(jet[0] - jet[jet.size() - 1]) < 0.03})
+	results.append({"name":"a small thruster hisses and stops with it","ok":f["loops"]["jets"] and not f["loops"]["engine"] and not Machine.events(flying, idle)["loops"]["jets"]})
+	flying["great"] = true
+	f = Machine.events(idle, flying)
+	results.append({"name":"the launch and the main engine roar instead","ok":f["loops"]["engine"] and not f["loops"]["jets"] and not Machine.events(flying, idle)["loops"]["engine"]})
+	var sawing := idle.duplicate()
+	sawing["process"] = "cut"
+	var c := Machine.events(idle, sawing)
+	results.append({"name":"sawing at arm's length is not a drill pass","ok":c["loops"]["cutter"] and not c["loops"]["drill"]})
+	var every := {}
+	for cue in Files.LOOPS:
+		every[cue] = true
+		for tail in ["start", "stop"]:
+			if Files.LOOPS[cue].has(tail):
+				every[Files.LOOPS[cue][tail]] = false
+	for alert in Files.ALERTS.values():
+		every[alert] = false
+	for piece in ["music_liftoff", "music_piano", "music_voices"]:
+		every[piece] = false
+	var there := true
+	for cue in every:
+		var made := Files.stream(cue, every[cue])
+		there = there and made.loop == every[cue] and made.get_length() > (4.0 if every[cue] else 0.4)
+	results.append({"name":"every sound file is there, and only the running machines repeat","ok":there and every.size() == 16})
+	var known := true
+	for loop in m["loops"]:
+		known = known and (Machine.SPEC.has(loop) or Files.LOOPS.has(loop))
+	results.append({"name":"every machine that can sound has a sound","ok":known})
 	results.append({"name":"no simulation reads as silence","ok":Machine.observe(null) == idle})
 	return results

@@ -45,7 +45,7 @@ name="Everward"
 platform="{platform}"
 runnable=true
 export_filter="all_resources"
-include_filter="*.surf,*.glb,build.txt"
+include_filter="*.surf,*.snd,*.glb,build.txt"
 exclude_filter=""
 script_export_mode=2
 [preset.0.options]
@@ -77,8 +77,9 @@ def assemble(project, library, platform, revision):
     for name in shipped_scripts(source):
         shutil.copy(source / name, project / "earned_eye")
         shutil.copy(source / (name + ".uid"), project / "earned_eye")
-    for path in source.glob("*.surf"):
-        shutil.copy(path, project / "earned_eye")
+    for kind in ("*.surf", "*.snd"):
+        for path in source.glob(kind):
+            shutil.copy(path, project / "earned_eye")
     shutil.copy(source / "awakening.tscn", project / "earned_eye")
     shutil.copy(SPIKE / "wreck_preview" / WRECK, project / "wreck_preview")
     (project / "wreck_preview" / (WRECK + ".import")).write_text(KEEP, encoding="utf-8")

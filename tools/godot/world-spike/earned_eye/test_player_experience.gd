@@ -293,8 +293,9 @@ func run() -> void:
 	var count: int=cues.played_count
 	eye._refresh()
 	check(cues.played_count==count,"no duplicate intake cue")
-	check(int(cues.machine_heard.get("servo",0))>0 and cues.machine_heard.get("heater",0)==0 and cues.machine_heard.get("drive",0)==0,"real arm motion played the motor sound, and nothing else ran: "+str(cues.machine_heard))
-	check(not cues.machine_players["servo"].playing,"motor sound stops when the arm is still")
+	check(int(cues.machine_heard.get("arm",0))>0 and int(cues.machine_heard.get("arm_heavy",0))>0 and cues.machine_heard.get("heater",0)==0 and cues.machine_heard.get("drive",0)==0,"real arm motion played the motor sound, light on the way out and straining on the way back, and nothing else ran: "+str(cues.machine_heard))
+	cues._process(1.0)
+	check(not cues.machine_players["arm"].playing and not cues.machine_players["arm_heavy"].playing,"motor sound stops when the arm is still")
 	Input.parse_input_event(mute_key)
 	await settle()
 	check(not cues.enabled and not cues.player.playing,"mute stops UI cue")

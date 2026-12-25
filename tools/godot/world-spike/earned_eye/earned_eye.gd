@@ -950,6 +950,8 @@ func step(delta: float) -> void:
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
 	_refresh()
+	if interface_cues!=null:
+		interface_cues.observe_flight(departing if ready_for_boot else {},free_flight.voyage if free_flight!=null else {},delta if is_finite(delta) else 0.0)
 	if departure_view!=null:
 		departure_view.show_dock=free_flight.look_at_dock
 		departure_view.ending(departing,self)
@@ -1725,7 +1727,7 @@ func _refresh() -> void:
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
-		interface_cues.observe_machine(sim if ready_for_boot else null)
+		interface_cues.observe_machine(sim if ready_for_boot else null,free_flight!=null and free_flight.fire!=null and free_flight.fire.strength>0.02)
 		terminal.reserve_strip.present(power, route.recharge_target_fraction)
 		if not power.is_empty() and power.critical:
 			telemetry = "%s  %.2f kJ | NET %+.1f W | Tab: computer" % [power.warning, energy / 1000.0, power.net_w]
@@ -1772,7 +1774,7 @@ func _refresh() -> void:
 		if not power.is_empty() and (not basin or not eye_online):
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
 		if interface_cues!=null and not basin:
-			key_list.append(["M","tones on" if interface_cues.enabled else "tones off"])
+			key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
 		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"]])
 		if at_worker:
 			key_list=worker_view.key_list()
@@ -1781,8 +1783,10 @@ func _refresh() -> void:
 			key_list=[["Any key","stop"]]
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
+			if interface_cues!=null:
+				key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
 			if not flying_free.is_empty():
 				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
-	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")
+	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: sound" if interface_cues!=null else "")
