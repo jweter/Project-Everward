@@ -2,12 +2,14 @@ extends Node
 ## Read-only presentation of native opening events. No sound by default.
 const Bank = preload("res://earned_eye/opening_tones.gd")
 const Machine = preload("res://earned_eye/machine_sounds.gd")
+const Files = preload("res://earned_eye/sound_files.gd")
+const Music = preload("res://earned_eye/music.gd")
 const MIX_PATH := "user://genesis_interface_v1.json"
 const DEFAULT_LEVEL := 3
 var enabled := false
 var interface_level := DEFAULT_LEVEL
 var alert_level := DEFAULT_LEVEL
-## Machine sounds (A1): arm motors, fixture, heater, forming and drive.
+## Machine sounds: arms, fixture, heater, drills, drive, engine and jets.
 ## Gated by the same master switch, so a fresh start stays silent.
 const MACHINE_DEFAULT := 2
 var machine_level := MACHINE_DEFAULT
@@ -19,6 +21,11 @@ var machine_played := 0
 ## it never replays a seat or drive change that the player did not just cause.
 var machine_resync := true
 var machine_picker: OptionButton
+var running: Dictionary = {}     # loop from a file: {power 0..1, on, held_s, db}
+const MUSIC_DEFAULT := 3
+var music_level := MUSIC_DEFAULT
+var music: Node
+var music_picker: OptionButton
 var preference_path := ""
 var save_failed := false
 var player: AudioStreamPlayer
@@ -42,6 +49,21 @@ func _ready() -> void:
 		p.stream = Machine.render(cue)
 		add_child(p)
 		machine_players[cue] = p
+	for cue in Files.LOOPS:
+		var p := AudioStreamPlayer.new()
+		p.stream = Files.stream(cue, true)
+		add_child(p)
+		machine_players[cue] = p
+		running[cue] = {"power":0.0, "on":false, "held_s":0.0, "db":0.0}
+		for tail in ["start", "stop"]:
+			var name: String = Files.LOOPS[cue].get(tail, "")
+			if not name.is_empty() and not machine_players.has(name):
+				var end := AudioStreamPlayer.new()
+				end.stream = Files.stream(name)
+				add_child(end)
+				machine_players[name] = end
+	music = Music.new()
+	add_child(music)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED and player != null:
@@ -60,6 +82,52 @@ func stop_machine() -> void:
 	machine_resync = true
 	for p in machine_players.values():
 		p.stop()
+	for r in running.values():
+		r["power"] = 0.0
+		r["on"] = false
+
+## Motors take a moment to come up to speed and to run out.
+func _process(delta: float) -> void:
+	for cue in running:
+		var r: Dictionary = running[cue]
+		var p: AudioStreamPlayer = machine_players[cue]
+		if not r["on"] and r["power"] <= 0.0:
+			if p.playing:      # switched on and off again within one frame
+				p.stop()
+			continue
+		var how: Dictionary = Files.LOOPS[cue]
+		r["power"] = move_toward(r["power"], 1.0 if r["on"] else 0.0, delta / float(how["up"] if r["on"] else how["down"]))
+		if r["on"]:
+			r["held_s"] += delta
+		if r["power"] <= 0.0:
+			p.stop()
+			continue
+		p.volume_db = float(r["db"]) + linear_to_db(r["power"])
+		p.pitch_scale = lerpf(how["low"], 1.0, r["power"])
+
+func switch_loop(cue: String, on: bool, db: float) -> void:
+	var r: Dictionary = running[cue]
+	var how: Dictionary = Files.LOOPS[cue]
+	r["db"] = db + float(how["db"])
+	if on == r["on"]:
+		return
+	r["on"] = on
+	if on:
+		r["held_s"] = 0.0
+		if not machine_players[cue].playing:
+			machine_players[cue].volume_db = -80.0
+			machine_players[cue].pitch_scale = how["low"]
+			machine_players[cue].play()
+			if how.has("start"):
+				play_tail(how["start"], r["db"])
+		machine_played += 1
+		machine_heard[cue] = int(machine_heard.get(cue, 0)) + 1
+	elif how.has("stop") and r["held_s"] >= Files.TAIL_AFTER_S:
+		play_tail(how["stop"], r["db"])
+
+func play_tail(name: String, db: float) -> void:
+	machine_players[name].volume_db = db
+	machine_players[name].play()
 
 # Preferences belong to the player, never to a campaign. Only the launched
 # scene attaches a real path. Automated fixtures can inject an isolated one.
@@ -71,19 +139,22 @@ func load_preferences(path: String) -> void:
 	interface_level = DEFAULT_LEVEL
 	alert_level = DEFAULT_LEVEL
 	machine_level = MACHINE_DEFAULT
+	music_level = MUSIC_DEFAULT
 	if FileAccess.file_exists(path):
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file != null and file.get_length() <= 1024:
 			var document := JSON.new()
 			var saved: Variant = document.data if document.parse(file.get_as_text()) == OK else null
-			# Version 1 predates machine sounds; version 2 adds their level.
+			# Version 2 added the machine level, version 3 the music.
 			if saved is Dictionary and saved.get("enabled") is bool and valid_level(saved.get("interface")) and valid_level(saved.get("alerts")) \
-					and (saved.get("version") == 1 or (saved.get("version") == 2 and valid_level(saved.get("machine")))):
+					and (saved.get("version") == 1 or (saved.get("version") in [2.0, 3.0] and valid_level(saved.get("machine")) and (saved.version == 2 or valid_level(saved.get("music"))))):
 				enabled = saved.enabled
 				interface_level = int(saved.interface)
 				alert_level = int(saved.alerts)
-				if saved.get("version") == 2:
+				if saved.version >= 2:
 					machine_level = int(saved.machine)
+				if saved.version >= 3:
+					music_level = int(saved.music)
 	sync_controls()
 
 static func valid_level(value: Variant) -> bool:
@@ -92,7 +163,7 @@ static func valid_level(value: Variant) -> bool:
 func save_preferences() -> void:
 	stop()
 	if not preference_path.is_empty():
-		var data := JSON.stringify({"version":2, "enabled":enabled, "interface":interface_level, "alerts":alert_level, "machine":machine_level})
+		var data := JSON.stringify({"version":3, "enabled":enabled, "interface":interface_level, "alerts":alert_level, "machine":machine_level, "music":music_level})
 		save_failed = not get_parent().write_checkpoint_file(preference_path, data)
 	sync_controls()
 
@@ -111,9 +182,12 @@ func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
 	interface_picker = add_level("Interface")
 	alert_picker = add_level("Power alerts")
 	machine_picker = add_level("Machine")
-	machine_picker.tooltip_text = "Machine sounds: arm motors, fixture, heater, forming and drive. The master switch controls every channel."
+	machine_picker.tooltip_text = "Machine sounds: arms, drills, fixture, heater, drive, engine and jets. The master switch controls every channel."
+	music_picker = add_level("Music")
+	music_picker.tooltip_text = "Music, from the launch on. The master switch controls every channel."
 	interface_picker.item_selected.connect(func(index: int): interface_level = index; save_preferences())
 	machine_picker.item_selected.connect(func(index: int): machine_level = index; save_preferences())
+	music_picker.item_selected.connect(func(index: int): music_level = index; save_preferences())
 	alert_picker.item_selected.connect(func(index: int): alert_level = index; save_preferences())
 	sync_controls()
 
@@ -124,7 +198,7 @@ func add_level(title: String) -> OptionButton:
 	var picker := OptionButton.new()
 	for choice in ["Muted", "25%", "50%", "75%", "100%"]:
 		picker.add_item(choice)
-	picker.tooltip_text = title + " volume. The master switch controls both channels."
+	picker.tooltip_text = title + " volume. The master switch controls every channel."
 	levels.add_child(picker)
 	return picker
 
@@ -132,11 +206,12 @@ func sync_controls() -> void:
 	if master == null:
 		return
 	master.set_pressed_no_signal(enabled)
-	master.text = ("Tones on [M]" if enabled else "Tones off [M]") + (" (unsaved)" if save_failed else "")
-	master.tooltip_text = "Optional interface tones and machine sounds. Adjust levels in Power. Text warnings stay on."
+	master.text = ("Sound on [M]" if enabled else "Sound off [M]") + (" (unsaved)" if save_failed else "")
+	master.tooltip_text = "Interface tones, machine sounds and music. Adjust levels in Power. Text warnings stay on."
 	interface_picker.select(interface_level)
 	alert_picker.select(alert_level)
 	machine_picker.select(machine_level)
+	music_picker.select(music_level)
 
 func observe(sim: Object, online: bool, blocked: bool, target: float) -> void:
 	if sim == null or not sim.has_method("poll_opening_cue"):
@@ -153,8 +228,10 @@ func observe(sim: Object, online: bool, blocked: bool, target: float) -> void:
 	event_count += 1
 	if delivery.gain <= 0.0 or not cues.has(last_event) or get_tree().paused:
 		return
-	player.stream = cues[last_event]
-	player.volume_db = -18.0 + linear_to_db(delivery.gain)
+	# The two that matter most have a voice of their own.
+	var alert: String = Files.ALERTS.get(last_event, "")
+	player.stream = cues[last_event] if alert.is_empty() else Files.stream(alert)
+	player.volume_db = (-18.0 if alert.is_empty() else -6.0) + linear_to_db(delivery.gain)
 	# A very small, repeatable detune keeps repeated actions from sounding identical.
 	player.pitch_scale = 1.0 + float(int(delivery.seed) % 9 - 4) * 0.001
 	player.play()
@@ -163,8 +240,8 @@ func observe(sim: Object, online: bool, blocked: bool, target: float) -> void:
 ## Machine sounds follow observed native state only: a motor sound plays only
 ## while an arm joint is actually moving, the heater only while a sealed cycle
 ## is heating, and so on. Nothing here changes the simulation.
-func observe_machine(sim: Object) -> void:
-	var now := Machine.observe(sim)
+func observe_machine(sim: Object, main_engine := false) -> void:
+	var now := Machine.observe(sim, main_engine)
 	var plan := Machine.events(now if machine_resync else machine_state, now)
 	machine_state = now
 	machine_resync = false
@@ -180,6 +257,9 @@ func observe_machine(sim: Object) -> void:
 		machine_played += 1
 		machine_heard[cue] = int(machine_heard.get(cue, 0)) + 1
 	for cue in plan["loops"]:
+		if running.has(cue):
+			switch_loop(cue, plan["loops"][cue], -4.0 + linear_to_db(gain))
+			continue
 		var p: AudioStreamPlayer = machine_players[cue]
 		if plan["loops"][cue]:
 			p.volume_db = db
@@ -189,3 +269,6 @@ func observe_machine(sim: Object) -> void:
 				machine_heard[cue] = int(machine_heard.get(cue, 0)) + 1
 		elif p.playing:
 			p.stop()
+
+func observe_flight(departure: Dictionary, voyage: Dictionary, delta: float) -> void:
+	music.follow(departure, voyage, 0.25 * music_level if enabled else 0.0, delta)

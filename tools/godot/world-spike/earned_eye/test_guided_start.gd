@@ -102,6 +102,7 @@ func drive_as_told(said: String) -> void:
 		fly_as_told()
 		return
 	if "press Space to launch" in said:
+		eye.interface_cues.enabled=true
 		press(KEY_SPACE,true)
 		settle(1.0)
 		if not bool(eye.sim.get_departure().get("flying",false)):
@@ -115,6 +116,9 @@ func drive_as_told(said: String) -> void:
 			eye.step(0.1)
 			if bool(eye.sim.get_departure().get("in_orbit",false)):
 				break
+		if int(eye.interface_cues.machine_heard.get("engine",0))==0 or eye.interface_cues.music.piece!="music_liftoff":
+			fail("the launch has no engine sound or no music")
+		eye.interface_cues.enabled=false
 	elif "press Space" in said:
 		# The first press may only fold the arms.
 		var gas: float=eye.sim.get_flight_readiness()["propellant_kg"]

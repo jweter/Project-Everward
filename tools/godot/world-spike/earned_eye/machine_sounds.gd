@@ -1,4 +1,5 @@
 extends RefCounted
+## The small ones; arms, drills, engine and jets are in sound_files.gd.
 ## Original machine sounds for the opening, synthesized in code (no samples).
 ## A1 in docs/GENERATIVE_AUDIO_PRODUCTION_PLAN.md: sparse mechanical feedback
 ## for real native actions only. One-shots are short; loops repeat seamlessly
@@ -8,15 +9,12 @@ extends RefCounted
 const RATE := 48000
 ## [length s, looping]
 const SPEC := {
-	"servo": [0.48, true],    # an arm joint is moving
 	"clunk": [0.30, false],   # a lot is seated in the fixture
 	"release": [0.22, false], # the fixture lets go
 	"heater": [0.50, true],   # a sealed heat/cool cycle is running
 	"work": [0.50, true],     # a fixture forming/test job is running
 	"drive": [0.50, true],    # a ground trial is moving the probe
 	"thump": [0.40, false],   # a drive pulse starts or the brake catches
-	"drill": [0.50, true],    # a drill pass is boring into the outcrop
-	"jet": [0.50, true],      # cold gas is leaving the thruster, felt through the hull
 }
 
 static func noise_source(seed: int) -> Callable:
@@ -33,24 +31,12 @@ static func samples(cue: String) -> PackedFloat32Array:
 	var rnd := noise_source(hash(cue) & 0xffff)
 	var lp := 0.0
 	var lp2 := 0.0
-	if cue == "jet":
-		# Run the filters through the same noise once first, so the loop closes.
-		for i in n:
-			lp += 0.10 * (rnd.call() - lp)
-			lp2 += 0.02 * (lp - lp2)
-		rnd = noise_source(hash(cue) & 0xffff)
 	for i in n:
 		var s := float(i) / RATE
 		var u := float(i) / n
 		var nz: float = rnd.call()
 		var v := 0.0
 		match cue:
-			"servo":
-				# Geared motor whine: 187.5 Hz fundamental with a 4 Hz wobble in level.
-				var f := TAU * 187.5 * s
-				lp += 0.08 * (nz - lp)
-				v = (0.5 * sin(f) + 0.22 * sin(2.0 * f) + 0.12 * sin(3.0 * f)) * (0.8 + 0.2 * sin(TAU * 4.1666667 * s)) + 0.35 * lp
-				v *= 0.30
 			"heater":
 				# Mains-like element hum and a faint hiss.
 				lp += 0.03 * (nz - lp)
@@ -67,19 +53,6 @@ static func samples(cue: String) -> PackedFloat32Array:
 				lp += 0.05 * (nz - lp)
 				v = lp * (0.6 + 0.4 * absf(sin(TAU * 6.0 * s))) * 2.0 + 0.18 * sin(TAU * 60.0 * s)
 				v *= 0.30
-			"drill":
-				# Drill motor whine at 300 Hz (six turns of a 50 rev/s spindle)
-				# over rock chatter pulsed at 12 Hz.
-				var f := TAU * 300.0 * s
-				lp += 0.20 * (nz - lp)
-				v = 0.30 * sin(f) + 0.12 * sin(2.0 * f) + lp * (0.5 + 0.5 * pow(absf(sin(TAU * 6.0 * s)), 4.0)) * 1.4
-				v *= 0.30
-			"jet":
-				# A deep rush with a flutter in the pipe. No air: it comes through the hull.
-				lp += 0.10 * (nz - lp)
-				lp2 += 0.02 * (lp - lp2)
-				v = 5.0 * lp2 + 0.45 * lp + 0.10 * sin(TAU * 48.0 * s) * (0.7 + 0.3 * sin(TAU * 10.0 * s))
-				v *= 0.42
 			"clunk":
 				var body := exp(-s * 26.0) * sin(TAU * (70.0 + 50.0 * exp(-s * 40.0)) * s)
 				var tick := exp(-s * 280.0) * nz
@@ -117,32 +90,41 @@ static func render(cue: String) -> AudioStreamWAV:
 	return stream
 
 ## What should sound, from two read-only observations of native state.
-## Each observation: {arm_moving: bool, seated: String, process: String
-## ("heat", "work", "drill" or ""), driving: bool, burning: bool}. Returns {"once": [...],
-## "loops": {servo, heater, work, drive, drill, jet}}.
+## Each observation: {arm_moving, arm_loaded: bool, seated: String, process: String
+## ("heat", "work", "drill", "cut" or ""), driving, burning, great: bool}. burning is
+## any thruster; great says it is the launch burn or the main engine. Returns
+## {"once": [...], "loops": {name: bool}} with the loops of SPEC and sound_files.gd.
 static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 	var once: Array[String] = []
 	var was_seated := String(before.get("seated", ""))
 	var is_seated := String(now.get("seated", ""))
 	if is_seated != was_seated:
 		once.append("clunk" if not is_seated.is_empty() else "release")
-	if bool(now.get("driving", false)) != bool(before.get("driving", false)) or bool(now.get("burning", false)) and not bool(before.get("burning", false)):
+	if bool(now.get("driving", false)) != bool(before.get("driving", false)):
 		once.append("thump")
 	var process := String(now.get("process", ""))
+	var moving := bool(now.get("arm_moving", false))
+	var loaded := bool(now.get("arm_loaded", false))
+	var burning := bool(now.get("burning", false))
+	var great := bool(now.get("great", false))
 	return {"once": once, "loops": {
-		"servo": bool(now.get("arm_moving", false)),
+		"arm": moving and not loaded,
+		"arm_heavy": moving and loaded,
 		"heater": process == "heat",
 		"work": process == "work",
 		"drive": bool(now.get("driving", false)),
 		"drill": process == "drill",
-		"jet": bool(now.get("burning", false)) or bool(now.get("hovering", false)),
+		"cutter": process == "cut",
+		"engine": burning and great,
+		"jets": burning and not great or bool(now.get("hovering", false)),
 	}}
 
 const HEAT_OPERATIONS := ["phase research", "refinement", "cast blank"]
 
 ## Reads the native state the cues describe. Missing methods read as idle.
-static func observe(sim: Object) -> Dictionary:
-	var o := {"arm_moving":false,"seated":"","process":"","driving":false,"burning":false}
+## main_engine: the mended engine at the stern is lit; the scene knows, native does not say.
+static func observe(sim: Object, main_engine := false) -> Dictionary:
+	var o := {"arm_moving":false,"arm_loaded":false,"seated":"","process":"","driving":false,"burning":false,"great":false}
 	if sim == null:
 		return o
 	if sim.has_method("get_arm_state"):
@@ -157,6 +139,8 @@ static func observe(sim: Object) -> Dictionary:
 				for j in angles.size():
 					moving = moving or absf(angles[j] - commanded[j]) > 0.002
 			o["arm_moving"] = o["arm_moving"] or moving
+			if moving and sim.has_method("get_held_specimen"):
+				o["arm_loaded"] = o["arm_loaded"] or not String(sim.get_held_specimen(arm)).is_empty()
 	if sim.has_method("get_hop"):
 		o["burning"] = bool(sim.get_hop().get("burning", false))
 	# At the flyer's controls you hear its jets.
@@ -165,10 +149,14 @@ static func observe(sim: Object) -> Dictionary:
 		o["hovering"] = craft.has("held_heading_deg") and float(craft["push_mps2"]) > 0.02
 	if sim.has_method("get_departure"):
 		var away: Dictionary = sim.get_departure()
-		o["burning"] = o["burning"] or bool(away.get("flying", false)) and not bool(away.get("in_orbit", false))
+		o["great"] = bool(away.get("flying", false)) and not bool(away.get("in_orbit", false))
+		o["burning"] = o["burning"] or o["great"]
 	if sim.has_method("get_flight"):
 		# The last whisper of the assist is too little to hear.
 		o["burning"] = o["burning"] or float(sim.get_flight().get("gas_kgps", 0.0)) > 0.05
+	if main_engine:
+		o["burning"] = true
+		o["great"] = true
 	if sim.has_method("get_campaign_crusher_lot"):
 		o["seated"] = String(sim.get_campaign_crusher_lot())
 	if sim.has_method("get_phase_cycle"):
@@ -179,12 +167,14 @@ static func observe(sim: Object) -> Dictionary:
 				o["process"] = "heat" if String(cycle.get("state", "")) in ["heating", "separating"] else ""
 			else:
 				o["process"] = "work"
-	# Mine slices: a drill pass has its own loop; cutting or grinding a bit is forming work.
+	# A drill pass bores deep; samples and wreckage are sawn at arm's length.
 	if sim.has_method("get_outcrop_job"):
 		var kind := String(sim.get_outcrop_job().get("kind", ""))
-		if kind in ["drill", "salvage"]:
+		if kind == "drill":
 			o["process"] = "drill"
-		elif kind in ["cut", "bit", "build", "store", "take", "station", "portion"]:
+		elif kind in ["cut", "salvage"]:
+			o["process"] = "cut"
+		elif kind in ["bit", "build", "store", "take", "station", "portion"]:
 			o["process"] = "work"
 	if sim.has_method("get_awakening_energy"):
 		o["driving"] = bool(sim.get_awakening_energy().get("ground_trial_active", false))

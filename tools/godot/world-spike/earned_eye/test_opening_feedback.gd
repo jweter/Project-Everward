@@ -73,11 +73,16 @@ func run() -> void:
 	restart.interface_cues.load_preferences(path)
 	var prefs = restart.interface_cues
 	cues.machine_picker.item_selected.emit(1)
+	cues.music_picker.item_selected.emit(2)
 	restart.interface_cues.load_preferences(path)
-	check(prefs.enabled and prefs.master.button_pressed and prefs.interface_picker.selected == 0 and prefs.alert_picker.selected == 2 and prefs.machine_level == 1 and prefs.machine_picker.selected == 1, "fresh scene reads saved choices, machine level included")
+	check(prefs.enabled and prefs.master.button_pressed and prefs.interface_picker.selected == 0 and prefs.alert_picker.selected == 2 and prefs.machine_level == 1 and prefs.machine_picker.selected == 1 and prefs.music_level == 2 and prefs.music_picker.selected == 2, "fresh scene reads saved choices, machine and music levels included")
 	check(eye.write_checkpoint_file(path, '{"version":1,"enabled":true,"interface":1,"alerts":2}'), "prepare a version 1 preference")
 	restart.interface_cues.load_preferences(path)
 	check(prefs.enabled and prefs.interface_level == 1 and prefs.machine_level == prefs.MACHINE_DEFAULT, "older preferences still load, machine sounds at the default level")
+	check(eye.write_checkpoint_file(path, '{"version":2,"enabled":true,"interface":1,"alerts":2,"machine":4}'), "prepare a version 2 preference")
+	restart.interface_cues.load_preferences(path)
+	check(prefs.enabled and prefs.machine_level == 4 and prefs.music_level == prefs.MUSIC_DEFAULT, "preferences from before the music still load, music at the default level")
+	prefs.interface_picker.item_selected.emit(0)
 	prefs.machine_picker.item_selected.emit(1)
 	restart.queue_free()
 	await process_frame
@@ -94,7 +99,7 @@ func run() -> void:
 	t.refresh()
 	var warning: Dictionary = cues.last_delivery
 	check(eye.survival_energy().critical and not eye.survival_energy().depleted, "critical reserve reached")
-	check(warning.name == "critical" and warning.bus == "essential_alerts" and warning.gain == 0.5 and cues.played_count == 1, "alert audible with confirmations muted")
+	check(warning.name == "critical" and warning.bus == "essential_alerts" and warning.gain == 0.5 and cues.played_count == 1 and cues.player.stream == cues.Files.stream("chime"), "the chime is heard with confirmations muted")
 	check(warning.tick == sim.get_tick() and warning.id.ends_with(str(warning.tick)), "native occurrence identity")
 	check(meter.caption.text.contains(warning.text) and eye.status.text.contains(warning.text), "same essential text in both views")
 	check(t.guidance_state().module == "Power" and sim.get_storage_used_kg() == 0.0, "critical precedes empty inventory guidance")
