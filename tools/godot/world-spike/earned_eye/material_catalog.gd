@@ -79,12 +79,15 @@ static func categories(record: Dictionary) -> Array[String]:
 		tags.append("Untested")
 	return tags
 
-## Cut samples, test portions and drilled rock from one outcrop are the same material.
+## Cut samples, test portions and drilled rock from one outcrop are the same material,
+## and so are the pieces that come loose where a specimen was taken.
 static func source_rock(record: Dictionary) -> String:
 	var source: String=String(record.get("source_body_id",""))
 	var cut:=source.find(":cut-")
 	if cut<0:
 		cut=source.find(":portion-")
+	if cut<0:
+		cut=source.find(":fresh-")
 	return source.substr(0,cut) if cut>=0 else source
 
 static func has_stock(record: Dictionary) -> bool:
