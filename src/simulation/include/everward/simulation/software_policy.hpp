@@ -359,6 +359,9 @@ public:
     }
 
     void consume_stored_energy_j(double joules) { core_.consume_stored_energy_j(joules); }
+    void set_above_night(bool above) noexcept { core_.set_above_night(above); }
+    [[nodiscard]] bool above_night() const noexcept { return core_.above_night(); }
+    [[nodiscard]] double awakening_light_w_m2() const noexcept { return core_.awakening_light_w_m2(); }
 
     void install_policy(SoftwarePolicy policy) {
         validate_policy(policy);

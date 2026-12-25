@@ -515,6 +515,9 @@ public:
         return runtime_.composition_estimate_for_target(target_id);
     }
     void consume_stored_energy_j(double joules) { runtime_.consume_stored_energy_j(joules); }
+    void set_above_night(bool above) noexcept { runtime_.set_above_night(above); }
+    [[nodiscard]] bool above_night() const noexcept { return runtime_.above_night(); }
+    [[nodiscard]] double awakening_light_w_m2() const noexcept { return runtime_.awakening_light_w_m2(); }
 
     void install_policy(SoftwarePolicy policy) { runtime_.install_policy(std::move(policy)); }
     void clear_policy() { runtime_.clear_policy(); }

@@ -9,6 +9,7 @@ extends SceneTree
 ##
 ## With -- --from-save=<file> it starts from that save instead of a new game, and
 ## checks only what is still ahead.
+const Machine := preload("res://earned_eye/machine_sounds.gd")
 const Scene = preload("res://earned_eye/awakening.tscn")
 const STEP_LIMIT := 1600
 const REPEATS := 6
@@ -27,7 +28,7 @@ var loads := 0
 ## Why time-lapses ended by themselves.
 var stops: Array[String] = []
 var quickest := 0.0
-const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit"]
+const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -37,6 +38,7 @@ func settle(seconds: float) -> void:
 		eye.step(0.1)
 	lowest_j=minf(lowest_j,float(eye.sim.get_stored_energy_j()))
 
+var light_asked:=false   # a launch that is ready in good light never waits for it
 func power(key: String) -> float:
 	return float(eye.survival_energy()[key])
 
@@ -79,6 +81,7 @@ func drive_as_told(said: String) -> void:
 		hold(KEY_W,func():
 			var at: PackedFloat64Array=eye.sim.get_position()
 			return Vector2(at[0]-from[0],at[1]-from[1]).length()>=metres-0.3,12.0)
+	light_asked=light_asked or "until the light is right" in said
 	if "press T" in said:
 		press(KEY_T,true)
 		for i in 900:
@@ -95,6 +98,9 @@ func drive_as_told(said: String) -> void:
 	if "press B" in said:
 		press(KEY_B,true)
 		settle(30.0)
+	if not eye.flying_free.is_empty():
+		fly_as_told()
+		return
 	if "press Space to launch" in said:
 		press(KEY_SPACE,true)
 		settle(1.0)
@@ -223,7 +229,8 @@ func note_milestones() -> void:
 		"launch nozzle":bool(r.cast_info("launch-nozzle").get("cast",false)),
 		"launch tank":bool(r.cast_info("launch-tank").get("cast",false)),
 		"launch gas":float(eye.sim.get_flight_readiness().get("propellant_kg",0.0))>150.0,
-		"orbit":bool(eye.sim.get_departure().get("in_orbit",false))}
+		"orbit":bool(eye.sim.get_departure().get("in_orbit",false)),
+		"the stern":bool(eye.flying_free.get("stern_found",false))}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -268,17 +275,57 @@ func come_back() -> void:
 		fail("a flight must not be saved")
 	eye.departure_view.stay.pressed.emit()
 	t.refresh()
-	if not "Space" in t.guidance.text or t.guidance_state()["module"]!="look":
+	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
 		fail("the card does not say how to come back: "+t.guidance.text)
 	t.menu.hide()
-	press(KEY_SPACE,true)
+	press(KEY_B,true)
 	if not eye.departure_view.card.visible or not eye.departure_view.back.visible:
-		fail("Space does not bring back the way home")
+		fail("B does not bring back the way home")
 		return
 	eye.departure_view.back.pressed.emit()
 	settle(1.0)
 	if bool(eye.sim.get_departure()["flying"]) or eye.departure_view.visible or not r.launch_ready():
 		fail("the save from before the launch does not stand ready to launch: "+r.launch_blocker())
+
+## Holds whatever key the view names, for as long as it names it, as a person would.
+func fly_as_told() -> void:
+	var words:=RegEx.create_from_string("[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	if "--resume" in OS.get_cmdline_user_args():
+		press(KEY_V,true)  # the other walk flies with the assist
+		eye.step(0.1)
+	var down:=0
+	var gas:=float(eye.flying_free["gas_kg"])
+	var hardest:=0.0
+	var heard:=false
+	var seconds:=0.0
+	while seconds<600.0 and not bool(eye.flying_free.get("stern_found",false)):
+		var told:=words.search(eye.free_flight.advice())
+		var code: int=keys[told.get_string(1)] if told!=null else 0
+		if code!=down:
+			if down!=0:
+				press(down as Key,false)
+			if code!=0:
+				press(code as Key,true)
+			down=code
+		eye.step(0.1)
+		seconds+=0.1
+		hardest=maxf(hardest,float(eye.flying_free["bump_mps"]))
+		heard=heard or Machine.observe(eye.sim)["burning"]
+	if down!=0:
+		press(down as Key,false)
+	press(KEY_SPACE,true)
+	settle(8.0)
+	press(KEY_SPACE,false)
+	settle(8.0)
+	hardest=maxf(hardest,float(eye.flying_free["bump_mps"]))
+	print("FLOWN seconds=%.0f gas=%.1f of %.1f knock=%.2f by %s"%[seconds,gas-float(eye.flying_free["gas_kg"]),gas,hardest,eye.flying_free["scheme_name"]])
+	if not bool(eye.flying_free.get("stern_found",false)):
+		fail("doing what the view says never reaches the stern: "+eye.free_flight.prompt())
+	if not heard or Machine.observe(eye.sim)["burning"]:
+		fail("the jets are not heard while they push, or heard at rest")
+	if hardest>0.6:
+		fail("doing what the view says rams the stern")
 
 func fail(what: String) -> void:
 	failures+=1
@@ -311,7 +358,7 @@ func run() -> void:
 			reached=before.duplicate()
 			asked="wider trays" in before
 			strayed="tender" in before
-	while failures==0 and steps<STEP_LIMIT and not "orbit" in reached:
+	while failures==0 and steps<STEP_LIMIT and not "the stern" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -365,7 +412,7 @@ func run() -> void:
 				fail("the detour did not leave the furnace behind")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	if "orbit" in reached:
+	if "the stern" in reached:
 		settle(10.0)
 		if eye.departure_view.card==null or not eye.departure_view.card.visible:
 			fail("nothing marks the end of the flight")
@@ -376,7 +423,7 @@ func run() -> void:
 		fail("milestones reached: "+", ".join(reached))
 	if before.is_empty() and not stops.has("There is enough gas in the jar to fly."):
 		fail("time ran on after there was enough gas: "+", ".join(stops))
-	if not stops.has("There is enough gas in the tank to launch.") or not stops.has("The light is right for the launch."):
+	if not stops.has("There is enough gas in the tank to launch.") or light_asked and not stops.has("The light is right for the launch."):
 		fail("time ran on past the launch: "+", ".join(stops))
 	if quickest<150.0:
 		fail("the long haul for the launch gas went at only %.0f times"%quickest)

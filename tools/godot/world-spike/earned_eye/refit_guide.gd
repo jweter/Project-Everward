@@ -168,12 +168,16 @@ func leave(p: Dictionary) -> Dictionary:
 	if away.is_empty() or not away["valid"]:
 		return {}
 	if away.get("in_orbit",false):
-		return t.look_step("You are in orbit, and this is as far as the game goes for now.","press Space to go back to the basin")
+		if t.host.flying_free.get("stern_found",false):
+			return t.look_step("You found the rest of the probe, and this is as far as the game goes for now.","press B to go back to the basin")
+		if t.host.flying_free.is_empty():
+			return t.look_step("You are in orbit.","watch")
+		return t.look_step("You are in orbit and the controls are yours. The rest of the probe drifts %.0f m away: come up beside the torn end and stop there."%t.host.free_flight.to_break().length(),t.host.free_flight.advice())
 	if away["flying"]:
 		return t.look_step("You are on your way up.","watch")
 	if t.host.time_lapse.too_dark() and not t.recovery.seam_found():
 		return daylight("The fan array is up and waits for the sun.")
-	var need:=float(away["gas_kg"])
+	var need:=float(away["load_kg"])
 	if not t.recovery.seam_found():
 		return find_ice(p,need)
 	var on_board:=float(away["gas_on_board_kg"])

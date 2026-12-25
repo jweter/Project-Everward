@@ -91,7 +91,7 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends in orbit ([Departure Mk I](DEPARTURE_MK1.md)). A second mining bot, reading rock by
+- The guided path ends in orbit, beside the rest of the probe ([Free Flight Mk I](FREE_FLIGHT_MK1.md)). A second mining bot, reading rock by
   its light and the open experiments are left to Engineering.
 - The last melts are mostly waiting: about 12 minutes at full time-lapse, during
   which the player is free to explore.

@@ -9,6 +9,7 @@
 // twice.) Every operation that can see bad input returns a failure instead of throwing into the engine.
 
 #include "everward/simulation/ascent.hpp"
+#include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/first_loop_controls.hpp"
 #include "everward/simulation/input_binding.hpp"
 #include "everward/simulation/compound_contact.hpp"
@@ -137,6 +138,8 @@ public:
         salvage_={};
         tender_.reset();
         departure_.reset();
+        free_flight_.reset();
+        runtime_.set_above_night(false);
         readings_.clear();
         upgrades_.clear();
         casting_ = false;
@@ -220,6 +223,7 @@ public:
                 advance_propellant_run();
                 advance_worker_bots();
                 advance_tender();
+                advance_free_flight();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -730,7 +734,7 @@ public:
         return runtime_.configure_awakening_energy();
     }
     [[nodiscard]] bool awakening_energy_active() const {return runtime_.snapshot().awakening_fragment_v1;}
-    [[nodiscard]] double awakening_irradiance() const {return awakening_energy_active()?awakening_irradiance_w_m2(tick()):0.0;}
+    [[nodiscard]] double awakening_irradiance() const {return awakening_energy_active()?runtime_.awakening_light_w_m2():0.0;}
     void fit_mark1_solar_arrays() {
         SolarArray dorsal = mark1_solar_array();
         dorsal.local_normal = {0.0, 0.0, 1.0};
@@ -770,7 +774,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick())+(collector_peak()+fan_peak())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick(),runtime_.above_night())+(collector_peak()+fan_peak())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
         return out;
     }
 
@@ -3386,8 +3390,10 @@ public:
         const auto r=installed_thruster();
         if (!r || !gravity_measured()) return {};
         const auto q=thrust_result(*r);
-        return q ? departure_plan_v1(runtime_.snapshot().mass_kg,q->thrust_n,q->mass_flow_kg_s,drop_gravity_estimate_mps2()) : AscentPlan{};
+        return q ? departure_plan_v1(runtime_.snapshot().mass_kg+flight_reserve_kg,q->thrust_n,q->mass_flow_kg_s,drop_gravity_estimate_mps2()) : AscentPlan{};
     }
+    // What has to be on board: the burn, and some to steer with in orbit.
+    [[nodiscard]] double departure_load_kg() const {const auto p=departure_plan(); return p.valid?p.gas_kg+flight_reserve_kg:0.0;}
     // Gas for the launch counts wherever it is: on board, or in the tank at the furnace.
     [[nodiscard]] double departure_gas_kg() const {return inventory_kg(propellant_lot)+tender_jar_kg();}
     [[nodiscard]] std::string departure_blocker() const {
@@ -3399,9 +3405,9 @@ public:
         if (!salvage_.parts.contains("launch-nozzle")) return "Cast the launch nozzle first";
         const auto p=departure_plan();
         if (!p.valid) return "The thruster cannot carry the wreck to orbit";
-        if (inventory_kg(propellant_lot)+1e-9<p.gas_kg) {
+        if (inventory_kg(propellant_lot)+1e-9<departure_load_kg()) {
             char b[160]; std::snprintf(b,sizeof b,"The launch takes %.0f kg of gas; %.0f kg is on board and %.0f kg waits at the furnace",
-                std::ceil(p.gas_kg),std::floor(inventory_kg(propellant_lot)),std::floor(tender_jar_kg()));
+                std::ceil(departure_load_kg()),std::floor(inventory_kg(propellant_lot)),std::floor(tender_jar_kg()));
             return b;
         }
         for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
@@ -3425,6 +3431,19 @@ public:
         return true;
     }
     struct DepartureFlight {AscentPlan plan{}; std::int64_t start_tick{};};
+    // Free flight Mk I (docs/FREE_FLIGHT_MK1.md): once in orbit the player steers. Positions are
+    // metres from where the engine stopped, in a frame that goes round with the probe.
+    [[nodiscard]] const std::optional<FlightState>& free_flight() const {return free_flight_;}
+    [[nodiscard]] const FlightScheme& flight_scheme() const {return flight_schemes[flight_scheme_];}
+    [[nodiscard]] const FlightCommand& flight_command() const {return flight_command_;}
+    [[nodiscard]] bool stern_found() const {return stern_found_;}
+    [[nodiscard]] double flight_gas_kgps() const {return flight_gas_kgps_;}
+    [[nodiscard]] double stern_bump_mps() const {return stern_bump_mps_;}
+    void set_flight_command(const FlightCommand& c) {flight_command_=c;}
+    bool set_flight_scheme(std::string_view id) {
+        for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
+        return false;
+    }
     [[nodiscard]] const std::optional<DepartureFlight>& departure() const {return departure_;}
     [[nodiscard]] double departure_seconds() const {
         return departure_ ? static_cast<double>(runtime_.tick()-departure_->start_tick)/SimulationClock::TicksPerSecond : 0.0;
@@ -4514,7 +4533,31 @@ public:
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
         t.cargo_kg=0.0;
     }
+    void advance_free_flight() {
+        if (!departure_ || !departure_state().in_orbit) return;
+        if (!free_flight_) {
+            free_flight_=FlightState{};
+            runtime_.set_above_night(true);
+            free_flight_->gas_kg=inventory_kg(propellant_lot);
+            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0; stern_found_=false;
+        }
+        const auto& s=runtime_.snapshot();
+        const double before=free_flight_->gas_kg;
+        // The flight computer needs its processor; without it the probe drifts.
+        free_flight_=flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
+            s.computation_operational?flight_scheme():flight_schemes[0],s.mass_kg);   // mass_kg leaves cargo out
+        if (const double hit=stern_contact_v1(*free_flight_); hit>0.0) stern_bump_mps_=hit;
+        if (stern_reached(*free_flight_)) stern_found_=true;
+        flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
+        if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
+    }
     std::optional<DepartureFlight> departure_{};
+    std::optional<FlightState> free_flight_{};
+    FlightCommand flight_command_{};
+    double flight_gas_kgps_{};  // what the jets take right now
+    double stern_bump_mps_{};   // the last touch
+    bool stern_found_{};
+    std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
@@ -5897,6 +5940,8 @@ private:
             hops_ = data.hop_flights;
             hop_.reset();
             departure_.reset();
+            free_flight_.reset();
+        runtime_.set_above_night(false);
             last_hop_result_.clear();
             bots_.clear();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;

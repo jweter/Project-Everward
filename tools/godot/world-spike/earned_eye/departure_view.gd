@@ -225,19 +225,40 @@ func gaze(level: Vector3, eye_at: Vector3) -> Basis:
 
 func prompt(info: Dictionary) -> String:
 	if bool(info["in_orbit"]):
-		return "In orbit. %.1f km up at %.0f m/s, engine off" % [float(info["height_m"])/1000.0, float(info["speed_mps"])]
+		return "In orbit, %.1f km up at %.0f m/s. The controls are yours" % [float(info["height_m"])/1000.0, float(info["speed_mps"])]
 	var fast := rate(seconds, burn)
 	return "%s up   %.0f of %.0f m/s   %.0f s of burn left%s" % ["%.0f m" % float(info["height_m"]) if float(info["height_m"]) < 1000.0 else "%.1f km" % (float(info["height_m"])/1000.0), float(info["speed_mps"]), float(info["orbit_mps"]), maxf(burn - seconds, 0.0), "   shown %.0f times faster" % fast if fast > 1.5 else ""]
 
 ## Once in orbit for a few seconds: what was done, and the way back.
+var place: CenterContainer
+var found_at := -1.0
+
 func ending(info: Dictionary, host: Node) -> void:
-	if not bool(info.get("in_orbit", false)) or seconds < burn + 7.0 or shown_card:
+	if not bool(info.get("in_orbit", false)):
 		return
-	shown_card = true
 	if card == null:
 		_card(host)
-	words.text = "You left the crash site.\n\nYou woke blind in a wreck. You found rock by touch, made eyes, wheels and an engine out of it, and cut your own hull into mirrors to catch the sun. Now it all flies: %.1f km up, %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThis is as far as the game goes for now." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
+		words.text = "You are in orbit, and the controls are yours.\n\nThe rest of the probe drifts ahead of you. You can also go back to the basin, to the moment before the launch."
+	if shown_card or not bool(info.get("found", false)):
+		return
+	# Time to stop, and to see what this is, before anything is said about it.
+	if found_at < 0.0:
+		found_at = seconds
+	if seconds < found_at + (5.0 if bool(info.get("still", true)) else 20.0):
+		return
+	beside()
+	shown_card = true
+	words.text = "This is you.\n\nThe lugs at your stern were torn out of these. When you fell, the rest of the probe stayed up: storage, tanks, instruments, the great fans, the engine. It has been going round over your head all the time you were digging.\n\nOne lamp still blinks beside the break. You came up to it %.1f km high at %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThis is as far as the game goes for now." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
 	show_card()
+
+## The card leaves the middle free for what was found.
+func beside() -> void:
+	place.anchor_left = 0.56
+	place.anchor_bottom = 0.86
+	(place.get_child(0) as Control).custom_minimum_size.x = 480
+
+func asking() -> bool:
+	return card != null and card.visible
 
 func show_card() -> void:
 	if card == null:
@@ -252,6 +273,7 @@ func _card(host: Node) -> void:
 	add_child(card)
 	# In the black above the horizon, so the world stays in view.
 	var middle := CenterContainer.new()
+	place = middle
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	middle.anchor_bottom = 0.56
 	card.add_child(middle)

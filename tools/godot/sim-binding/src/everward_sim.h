@@ -70,6 +70,9 @@ public:
     bool stop_bulk_degas();
     Dictionary get_departure() const;
     bool start_departure();
+    Dictionary get_flight() const;
+    bool fly(const Vector3& push,const Vector3& turn,bool brake);
+    bool set_flight_scheme(const String& id);
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

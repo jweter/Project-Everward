@@ -955,6 +955,8 @@ int main() {
                                             assert(plan.valid && plan.gas_kg>200.0 && plan.gas_kg<launch_tank_kg);
                                             assert(go.departure_blocker().starts_with("The launch takes ") && !go.start_departure());
                                             go.test_only_add_propellant_kg(plan.gas_kg);
+                                            assert(!go.departure_blocker().empty());   // that is the burn; steering in orbit needs some too
+                                            go.test_only_add_propellant_kg(flight_reserve_kg);
                                             if (go.arm_info(0).tool_attached) assert(go.detach_tool(0));
                                             if (go.arm_info(0).deployment_fraction!=0) {
                                                 assert(go.departure_blocker()=="Stow both arms");
@@ -969,6 +971,23 @@ int main() {
                                             assert(go.advance_ticks(static_cast<std::int64_t>(plan.burn_s*0.5e6)) && !go.departure_state().in_orbit && go.departure_state().height_m>ascent_rim_m);
                                             assert(go.advance_ticks(static_cast<std::int64_t>(plan.burn_s*0.5e6)+2000000) && go.departure_state().in_orbit);
                                             assert(std::abs(go.departure_state().speed_mps-plan.orbit_mps)<1e-9);
+                                            // In orbit the controls are the player's (docs/FREE_FLIGHT_MK1.md), on the gas the launch left.
+                                            assert(go.free_flight() && std::abs(go.free_flight()->gas_kg-(tank-plan.gas_kg))<1e-9);
+                                            assert(go.set_flight_scheme("six-degrees") && !go.set_flight_scheme("teleport") && go.flight_scheme().id=="six-degrees");
+                                            FlightCommand ahead; ahead.push[0]=1.0;
+                                            go.set_flight_command(ahead); assert(go.advance_ticks(5000000));
+                                            assert(go.flight_gas_kgps()>0.5);
+                                            const auto pushed=*go.free_flight(); if (!(pushed.velocity_mps[0]>1.0 && pushed.gas_kg<tank-plan.gas_kg)) {std::fprintf(stderr,"FLIGHT v=%.3f gas=%.2f of %.2f\n",pushed.velocity_mps[0],pushed.gas_kg,tank-plan.gas_kg); std::abort();}
+                                            assert(std::abs(go.inventory_kg("propellant:gas")-pushed.gas_kg)<1e-9);
+                                            go.set_flight_command({}); assert(go.advance_ticks(10000000) && go.free_flight()->velocity_mps==pushed.velocity_mps && go.flight_gas_kgps()==0.0);
+                                            FlightCommand stop; stop.brake=true;
+                                            go.set_flight_command(stop); assert(go.advance_ticks(20000000) && std::abs(go.free_flight()->velocity_mps[0])<0.01);
+                                            // The sun does not set up here: a whole day of the ground's clock.
+                                            for (int i=0;i<30;++i) {
+                                                assert(go.advance_ticks(20000000));
+                                                assert(go.awakening_irradiance()==1000.0 && go.solar_readout().generation_w>=go.fan_peak());
+                                            }
+                                            assert(go.save_json().empty());
                                             // The basin is still there in the save from before the launch.
                                             assert(go.load_json(fitted) && !go.departure() && go.save_json()==fitted);
                                             std::printf("DEPARTURE_NATIVE_PASS gas=%.0f kg burn=%.0f s orbit=%.0f m/s\n",plan.gas_kg,plan.burn_s,plan.orbit_mps);

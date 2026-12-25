@@ -160,6 +160,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_departure_view.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_free_flight.gd
           # The two walks from a new game to orbit take the longest by far. They run
           # beside the tests below, each with its own save folder, and are collected
           # at the end of this step.

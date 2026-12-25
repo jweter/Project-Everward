@@ -43,6 +43,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("stop_bulk_degas"),&EverwardSim::stop_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_departure"),&EverwardSim::get_departure);
     ClassDB::bind_method(D_METHOD("start_departure"),&EverwardSim::start_departure);
+    ClassDB::bind_method(D_METHOD("get_flight"),&EverwardSim::get_flight);
+    ClassDB::bind_method(D_METHOD("fly","push","turn","brake"),&EverwardSim::fly);
+    ClassDB::bind_method(D_METHOD("set_flight_scheme","id"),&EverwardSim::set_flight_scheme);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -1940,6 +1943,31 @@ bool EverwardSim::start_bulk_degas(const String& outcrop) { return core_.start_b
 bool EverwardSim::stop_bulk_degas() { return core_.stop_bulk_degas(); }
 // Flight Recovery Mk I slice 5B: the guided hop.
 bool EverwardSim::start_departure() { return core_.start_departure(); }
+// Free flight Mk I (docs/FREE_FLIGHT_MK1.md). Vectors are x forward, y left, z up; turns are roll, pitch, yaw.
+bool EverwardSim::fly(const Vector3& push,const Vector3& turn,bool brake) {
+    if (!core_.free_flight()) return false;
+    everward::simulation::FlightCommand c;
+    c.push={push.x,push.y,push.z}; c.turn={turn.x,turn.y,turn.z}; c.brake=brake;
+    core_.set_flight_command(c);
+    return true;
+}
+bool EverwardSim::set_flight_scheme(const String& id) { return core_.set_flight_scheme(id.utf8().get_data()); }
+Dictionary EverwardSim::get_flight() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.free_flight()) return d;
+    const auto& f=*core_.free_flight();
+    const auto three=[](const std::array<double,3>& v) {return Vector3(v[0],v[1],v[2]);};
+    d["position_m"]=three(f.position_m); d["velocity_mps"]=three(f.velocity_mps); d["rate_rps"]=three(f.rate_rps);
+    d["attitude"]=Quaternion(f.attitude[1],f.attitude[2],f.attitude[3],f.attitude[0]);
+    d["gas_kg"]=f.gas_kg;
+    const auto& k=core_.flight_scheme();
+    d["scheme"]=String(std::string(k.id).c_str()); d["scheme_name"]=String(std::string(k.name).c_str());
+    d["stern_m"]=three(stern_centre_m); d["stern_axis"]=three(stern_axis); d["stern_half_length_m"]=stern_half_length_m;
+    d["stern_gap_m"]=stern_gap_m(f); d["stern_found"]=core_.stern_found(); d["bump_mps"]=core_.stern_bump_mps();
+    d["gas_kgps"]=core_.flight_gas_kgps();
+    return d;
+}
 // What the launch still lacks, and where the wreck is while it flies.
 Dictionary EverwardSim::get_departure() const {
     Dictionary d;
@@ -1948,6 +1976,7 @@ Dictionary EverwardSim::get_departure() const {
     const auto p=flying?core_.departure()->plan:core_.departure_plan();
     d["blocker"]=String::utf8(core_.departure_blocker().c_str());
     d["valid"]=p.valid; d["gas_kg"]=p.gas_kg; d["burn_s"]=p.burn_s; d["orbit_mps"]=p.orbit_mps;
+    d["load_kg"]=core_.departure_load_kg();   // the burn, and some to steer with
     d["gas_on_board_kg"]=core_.inventory_kg("propellant:gas"); d["gas_at_furnace_kg"]=core_.tender_jar_kg();
     d["flying"]=flying;
     if (flying) {

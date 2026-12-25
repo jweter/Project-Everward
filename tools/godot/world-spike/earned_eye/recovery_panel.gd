@@ -770,9 +770,9 @@ func launch_ready() -> bool:
 func basin_prompt() -> String:
 	var away:=departure_info()
 	if away.get("flying",false):
-		return host.departure_view.prompt(away)
+		return host.free_flight.prompt() if not host.flying_free.is_empty() and host.free_flight.since>4.0 else host.departure_view.prompt(away)
 	if launch_ready():
-		return "Space: launch. %.0f kg of gas, %.0f s of burn, one way" % [float(away["gas_kg"]),float(away["burn_s"])]
+		return "Space: launch. %.0f kg of gas, %.0f s of burn, one way" % [float(away["load_kg"]),float(away["burn_s"])]
 	if away.get("valid",false) and String(away["blocker"]) in ["","Stow both arms"] and off_spine():
 		return launch_blocker()+". T: speed up time"
 	var rift:=rift_prompt()
@@ -1584,7 +1584,7 @@ func launch_text() -> String:
 	if away.is_empty() or not away["valid"] or not seam_found():
 		return ""
 	var have:=float(away["gas_on_board_kg"])+float(away["gas_at_furnace_kg"])
-	var parts: Array=["%.0f of %.0f kg of gas" % [minf(floorf(have),ceilf(float(away["gas_kg"]))),ceilf(float(away["gas_kg"]))]]
+	var parts: Array=["%.0f of %.0f kg of gas" % [minf(floorf(have),ceilf(float(away["load_kg"]))),ceilf(float(away["load_kg"]))]]
 	for id in ["launch-nozzle","launch-tank"]:
 		parts.append(String(cast_info(id)["name"]).to_lower()+(" ready" if cast_info(id)["cast"] else " missing"))
 	return "LAUNCH: %s." % ", ".join(parts)
