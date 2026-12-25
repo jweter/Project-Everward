@@ -93,6 +93,8 @@ var freighting := false     # a freighter is on its way
 var loads_home := 0
 var surveying := false
 var seen := 0
+var growing := false      # the dock builds the first child
+var child_name := ""
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -117,6 +119,7 @@ func start() -> bool:
 		wanting = ""
 		surveying = false
 		freighting = false
+		growing = false
 		if plan.get("done", false) and host.sim.has_method("get_works"):
 			var works: Dictionary = host.sim.get_works()
 			making = works["making"]
@@ -125,6 +128,9 @@ func start() -> bool:
 			seen = int(works["seen"])
 			loads_home = _loads(works)
 			freighting = works["freighters"].any(func(f): return int(f["bound"]) >= 0 or f["leg"] != "home")
+			var child: Dictionary = host.sim.get_successor() if host.sim.has_method("get_successor") else {}
+			growing = child.get("begun", false) and not child["whole"]
+			child_name = String(child.get("name", ""))
 			host.sim.keep_station(true)
 		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
 		loads = host.sim.get_power_allocations()
@@ -173,13 +179,16 @@ func stop(why: String) -> void:
 	restore()
 	host.last_command = why
 
+func _no_longer_wanting() -> bool:
+	return String((host.sim.get_successor() if wanting == "wake" else host.sim.get_works())[wanting + "_blocker"]).is_empty()
+
 static func _loads(works: Dictionary) -> int:
 	return works["bodies"].reduce(func(sum, b): return sum + int(b["loads"]), 0)
 
 func top_rate() -> float:
 	if digging or building or making != "" or wanting != "":
 		return DIG_RATE
-	if surveying or freighting:
+	if surveying or freighting or growing:
 		return HAUL_RATE
 	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
 
@@ -208,10 +217,12 @@ func step(delta: float) -> bool:
 	elif making != "" and String(host.sim.get_works()["making"]) == "":
 		stop({"digger":"The digger is made, and crawls off to work.", "survey":"The survey probe is made. It hangs in the ring and waits for its orders.",
 			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended."}[making])
-	elif freighting and _loads(host.sim.get_works()) > loads_home:
+	elif growing and bool(host.sim.get_successor()["whole"]):
+		stop("%s is whole." % child_name)
+	elif freighting and not growing and _loads(host.sim.get_works()) > loads_home:
 		stop("A freighter is back with its load.")
-	elif wanting != "" and String(host.sim.get_works()[wanting + "_blocker"]).is_empty():
-		stop("There is enough for "+host.free_flight.DockWorks.MADE[wanting]+".")
+	elif wanting != "" and _no_longer_wanting():
+		stop("There is enough for "+host.free_flight.DockWorks.MADE.get(wanting,child_name)+".")
 	elif hauling and not bool(host.sim.get_hauler().get("ordered", false)):
 		stop("The hauler is back.")
 	elif building and bool(host.sim.get_dock()["done"]):

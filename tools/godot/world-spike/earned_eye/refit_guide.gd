@@ -226,9 +226,9 @@ func joined(up: Node) -> Dictionary:
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
 	if up.works.get("engine",false):
-		if up.lit_s<1.5 and not up.held_still():
+		if up.burn_waits() and not up.held_still():
 			return t.look_step("Your main engine is mended. It has been cold since before you woke.",up.try_engine())
-		return t.look_step("Your own engine burns again, and there are farther places than this moon. This is as far as the game goes for now.","fly where you like, give the dock and its freighters more orders on the Workers screen, or press B to go back to the basin")
+		return for_child(up)
 	if up.works.get("surveying",false) and not up.works.get("all_seen",false):
 		return t.look_step(up.DockWorks.doing(up.works)+".","press T to let time pass")
 	if not up.arrived():
@@ -242,6 +242,32 @@ func at_large(up: Node, h: Dictionary) -> Dictionary:
 			return t.look_step("%.0f kg of iron lies in your bays. A builder takes %.0f kg."%[float(h["iron_kg"]),float(up.building["builder_iron_kg"])],"press H to mine more")
 		return t.look_step("The rock is right beside you. The hauler can dig %.0f kg of it at a time: ice for gas, iron to build with."%float(h["hold_max_kg"]),"press H to mine it")
 	return t.look_step("The rock is %.0f m away, too far for the hauler to work it."%maxf(up.gap(),0.0),up.advice())
+
+## The first child: designed, built, woken and let go (docs/FIRST_SUCCESSOR_MK1.md).
+func for_child(up: Node) -> Dictionary:
+	var c: Dictionary=up.heir()
+	var called:=String(c.get("name",""))
+	if c.get("gone",false):
+		return t.look_step("%s is on its way, and on its own. This is as far as the game goes for now."%called,"fly where you like, give the dock and its freighters more orders on the Workers screen, or press B to go back to the basin")
+	if up.child_view():
+		return t.look_step("%s opens its eye."%called,"look")
+	match up.next_work():
+		"design":
+			return t.look_step("Your own engine burns again, and there are farther places than this moon. You need not go to all of them yourself: the ring of the dock is wide enough for a second probe.","press G to design it")
+		"haul":
+			return t.look_step("%s still needs %.0f kg of heavy metal, and the freighter rests."%[called,float(c["heavy_left_kg"])-float(up.works["heavy_kg"])],"press G to send it to the iron splinter")
+		"wake":
+			if not String(c["wake_blocker"]).is_empty():
+				return t.look_step("%s is whole. It leaves with a full tank, %.0f kg of gas."%[called,float(c["gas_kg"])],"press T to let the dock dig the ice")
+			if not up.at_rock():
+				return t.look_step("%s is whole, and nobody has woken it. Be there when it opens its eye."%called,"hold Space to stop beside the rock" if up.gap()<36.0 else up.advice())
+			return t.look_step("%s hangs in the ring, whole and dark. Nobody has woken it yet."%called,"press G to wake it")
+		"release":
+			return t.look_step("%s is awake, and knows what you told it. The arms of the dock still hold it."%called,"press G to let it go")
+	if c["awake"]:
+		return t.look_step("%s is awake."%called,"look")
+	var doing: String=up.DockWorks.doing(up.works)
+	return t.look_step((doing if doing!="" else String(c["waits_for"]))+".","press T to let time pass")
 
 ## The dock makes workers of its own: a digger, then a survey probe (docs/DOCK_WORKS_MK1.md).
 func at_works(up: Node) -> Dictionary:

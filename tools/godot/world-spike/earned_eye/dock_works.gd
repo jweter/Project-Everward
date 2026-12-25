@@ -78,6 +78,9 @@ func line() -> String:
 static func doing(w: Dictionary) -> String:
 	if w["making"] != "":
 		return "The dock makes %s, %.0f%%" % [MADE[w["making"]], 100.0*float(w["make_share"])]
+	var c: Dictionary = w.get("child", {})
+	if c.get("begun", false) and not c["whole"] and float(c["piece_share"]) > 0.0:
+		return "The dock builds %s, piece %d of %d, %.0f%%" % [c["name"], int(c["pieces"]) + 1, int(c["pieces_all"]), 100.0*float(c["piece_share"])]
 	var least := INF
 	for p in w["probes"]:
 		if int(p["to"]) >= 0:

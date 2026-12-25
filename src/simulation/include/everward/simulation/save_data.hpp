@@ -1425,6 +1425,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 for (const auto n : w.trips) trips.push_back(detail::int64_to_json(n));
                 c.set("freighters", std::move(ships)); c.set("trips", std::move(trips)); c.set("engine", JsonValue(w.engine));
             }
+            if (const auto& n = w.child; n.begun()) {
+                JsonValue q = JsonValue::make_object();
+                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
+                q.set("pieces", detail::int64_to_json(n.pieces)); q.set("piece_s", JsonValue(n.piece_s));
+                q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s));
+                c.set("successor", std::move(q));
+            }
             e.set("works", std::move(c));
         }
         object.set("orbit_v1", std::move(e));
@@ -2014,6 +2021,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if (trips.size() != w.trips.size()) throw std::runtime_error("invalid dock works");
                 for (std::size_t i = 0; i < trips.size(); ++i) w.trips[i] = detail::int64_from_json(trips[i]);
                 w.engine = c->require("engine").as_bool();
+            }
+            if (const JsonValue* q = c->find("successor")) {
+                w.child = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), small(q->require("pieces")),
+                    q->require("piece_s").as_double(), q->require("awake").as_bool(), q->require("gone_s").as_double()};
+                if (!w.child.begun()) throw std::runtime_error("invalid successor");
             }
         }
         if (!orbit_valid(o) || (o.ship && (rock_gap_m(*o.ship) < -1e-3 || dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3))) throw std::runtime_error("invalid orbit");
@@ -3522,6 +3534,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
             const double most=w.dig_kgps(dock_dig_kgps)*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
+            if (w.child.pieces*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
             const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;

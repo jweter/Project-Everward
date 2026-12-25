@@ -259,6 +259,8 @@ var shown_seen := false
 var seen_at := -1.0
 var shown_lit := false
 var lit_at := -1.0
+var shown_awake := false
+var shown_gone := false
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -276,6 +278,8 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_dock = bool(info.get("dock_done", false))
 		shown_seen = bool(info.get("all_seen", false))
 		shown_lit = bool(info.get("engine", false))
+		shown_awake = bool(info.get("child", {}).get("awake", false))
+		shown_gone = bool(info.get("child", {}).get("gone", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
@@ -293,6 +297,13 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if bool(info.get("lit", false)) and not shown_lit:
 		_lit()
+		return
+	var child: Dictionary = info.get("child", {})
+	if bool(info.get("child_met", false)) and not shown_awake:
+		_awake(child)
+		return
+	if bool(child.get("gone", false)) and float(child["gone_s"]) > 62.0 and not shown_gone:
+		_gone(child)
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -374,6 +385,22 @@ func _lit() -> void:
 	shown_lit = true
 	beside()
 	words.text = "That was your own engine.\n\nIt has been cold since before you woke. A probe you made found the metal, a freighter you made went for it, and a dock you made put it where the old throat had burned away.\n\nIt pushes four times as hard as the small jets, and gets half as much again out of every kilogram of gas.\n\nThere are farther places than this moon."
+	show_card()
+
+## What it says first depends on what it was given, and what it was told.
+func _awake(child: Dictionary) -> void:
+	shown_awake = true
+	beside()
+	var first: String = {"engine":"I could be a long way from here by now.", "eye":"You are warmer than the rock. I can see where you were mended.", "hold":"There is a lot of room in me. What is it for?"}[child["better"]]
+	var told: String = {"look":"Look, you said. I am looking.", "dock":"A dock, you said. I know how you built this one.", "spread":"Others, you said. I have some ideas about them."}[child["task"]]
+	words.text = "%s is awake.\n\nThe first thing it saw was you.\n\n\"%s\"\n\n\"%s\"\n\nIt knows all you know up to this minute, and nothing you will learn after it. You made diggers and freighters, and they do what they are told. This is not one of those." % [child["name"], first, told]
+	show_card()
+
+func _gone(child: Dictionary) -> void:
+	shown_gone = true
+	beside()
+	var task: String = {"look":"It will look, and it will tell you. What it says comes back no faster than light, and from farther off each time.", "dock":"Where it stops, there will be a dock like this one, and somebody will wake in it.", "spread":"It will make others, and they will not ask you what to be."}[child["task"]]
+	words.text = "%s is on its way.\n\n%s\n\nIt was built from a rock, a splinter of iron and buried ice, by something that woke up blind beside a wreck.\n\nYou are still here, and so is the dock." % [child["name"], task]
 	show_card()
 
 ## The card leaves the middle free for what was found.

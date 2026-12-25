@@ -86,6 +86,11 @@ public:
     bool make_at_dock(const String& what);
     bool order_digging(const String& what);
     bool order_freight(int which, int body);
+    godot::Dictionary get_successor() const;
+    godot::Dictionary get_successor_form(const godot::String& better) const;
+    bool design_successor(const godot::String& better, const godot::String& task, const godot::String& name);
+    bool wake_successor();
+    bool release_successor();
     bool order_survey(bool on);
     void keep_station(bool on);
     bool start_weld();

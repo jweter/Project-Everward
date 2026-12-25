@@ -48,4 +48,4 @@ mended with metal nobody fetched, or when a freighter is bound for a place nobod
 
 - A trip cannot be watched from start to end: a freighter is seen leaving, at work and coming home.
 - Freighters cannot be steered by hand, and bodies do not run out.
-- The probe itself still has nowhere farther to go. That is the next step.
+- The probe itself still has nowhere farther to go. Somebody else does: docs/FIRST_SUCCESSOR_MK1.md.

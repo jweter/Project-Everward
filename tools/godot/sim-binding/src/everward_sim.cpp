@@ -58,6 +58,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("order_digging","what"),&EverwardSim::order_digging);
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
+    ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
+    ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
+    ClassDB::bind_method(D_METHOD("design_successor","better","task","name"),&EverwardSim::design_successor);
+    ClassDB::bind_method(D_METHOD("wake_successor"),&EverwardSim::wake_successor);
+    ClassDB::bind_method(D_METHOD("release_successor"),&EverwardSim::release_successor);
     ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
@@ -2107,6 +2112,36 @@ Dictionary EverwardSim::get_dock() const {
 bool EverwardSim::make_at_dock(const String& what) { return core_.make_at_dock(what.utf8().get_data()); }
 bool EverwardSim::order_digging(const String& what) { return core_.order_digging(what.utf8().get_data()); }
 bool EverwardSim::order_freight(int which, int body) { return core_.order_freight(which, body); }
+bool EverwardSim::design_successor(const String& better, const String& task, const String& name) {
+    return core_.design_successor(better.utf8().get_data(), task.utf8().get_data(), name.utf8().get_data());
+}
+bool EverwardSim::wake_successor() { return core_.wake_successor(); }
+bool EverwardSim::release_successor() { return core_.release_successor(); }
+// Empty until the main engine is mended.
+Dictionary EverwardSim::get_successor() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& w = core_.works();
+    if (!core_.dock().done() || !w.engine) return d;
+    const auto& c = w.child;
+    d["blocker"] = String::utf8(successor_blocker(w).c_str());
+    d["begun"] = c.begun(); d["better"] = String(c.better.c_str()); d["task"] = String(c.task.c_str()); d["name"] = String::utf8(c.name.c_str());
+    d["pieces"] = c.pieces; d["pieces_all"] = successor_pieces; d["piece_share"] = c.piece_s / successor_piece_s; d["piece_all_s"] = successor_piece_s;
+    d["whole"] = c.whole(); d["awake"] = c.awake; d["gone"] = c.gone_s >= 0.0; d["gone_s"] = std::max(0.0, c.gone_s);
+    d["own_reach_mps"] = core_.ship_craft().exhaust_mps * std::log(1.0 + launch_tank_kg / core_.whole_dry_kg());
+    d["waits_for"] = String::utf8(core_.successor_waits_for().c_str()); d["wake_blocker"] = String::utf8(core_.wake_blocker().c_str());
+    d["iron_kg"] = successor_pieces * successor_piece_iron_kg; d["heavy_kg"] = successor_pieces * successor_piece_heavy_kg; d["gas_kg"] = successor_gas_kg;
+    d["heavy_left_kg"] = (successor_pieces - c.paid_pieces()) * successor_piece_heavy_kg; d["name_most"] = static_cast<int64_t>(successor_name_most);
+    return d;
+}
+// What one would be able to do; "" is its maker's own engine, eye and hold in a new body.
+Dictionary EverwardSim::get_successor_form(const String& better) const {
+    using namespace everward::simulation;
+    const auto f = successor_form(better.utf8().get_data());
+    Dictionary d;
+    d["exhaust_mps"] = f.exhaust_mps; d["sight"] = f.sight; d["hold"] = f.hold; d["reach_mps"] = successor_reach_mps(f); d["dry_kg"] = successor_dry_kg;
+    return d;
+}
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
 void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
 // Empty until the dock stands. What has not been visited is known only by its road.

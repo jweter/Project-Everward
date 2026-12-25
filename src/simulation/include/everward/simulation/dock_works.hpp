@@ -5,6 +5,7 @@
 // that go out to the lights nobody has looked at yet and stay there as eyes. Freighters then
 // fetch what is worth having out there (docs/FREIGHT_MK1.md): the metal that mends the main engine.
 #include "everward/simulation/space_dock.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -57,6 +58,37 @@ struct Freighter {
     int body{-1};                    // where this trip goes
     double left_s{};                 // of this leg
 };
+// The first child (docs/FIRST_SUCCESSOR_MK1.md; what is done with it is in first_successor.hpp).
+inline constexpr int successor_pieces = 6;
+inline constexpr double successor_piece_iron_kg = 150.0, successor_piece_heavy_kg = 12.0, successor_piece_s = 480.0;
+inline constexpr double successor_gas_kg = 200.0;
+inline constexpr std::size_t successor_name_most = 16;
+inline constexpr std::array<std::string_view, 3> successor_betters{{"engine", "eye", "hold"}};
+inline constexpr std::array<std::string_view, 3> successor_tasks{{"look", "dock", "spread"}};
+struct Successor {
+    std::string better, task, name;  // its maker's three choices; all empty until it is designed
+    int pieces{};                    // welded together
+    double piece_s{};                // into the piece being made
+    bool awake{};
+    double gone_s{-1.0};             // since it left; below zero while it is here
+    [[nodiscard]] bool begun() const { return !name.empty(); }
+    [[nodiscard]] bool whole() const { return pieces >= successor_pieces; }
+    [[nodiscard]] int paid_pieces() const { return pieces + (piece_s > 0.0 ? 1 : 0); }
+};
+// Letters, digits, spaces, hyphens and full stops, and not only spaces.
+inline bool successor_name_ok(std::string_view name) {
+    if (name.empty() || name.size() > successor_name_most || name.front() == ' ' || name.back() == ' ') return false;
+    return std::all_of(name.begin(), name.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.'; });
+}
+inline bool successor_valid(const Successor& c) {
+    if (!std::isfinite(c.piece_s) || !std::isfinite(c.gone_s)) return false;
+    if (!c.begun()) return c.better.empty() && c.task.empty() && c.pieces == 0 && c.piece_s == 0.0 && !c.awake && c.gone_s == -1.0;
+    if (!successor_name_ok(c.name) || std::find(successor_betters.begin(), successor_betters.end(), c.better) == successor_betters.end()
+        || std::find(successor_tasks.begin(), successor_tasks.end(), c.task) == successor_tasks.end()) return false;
+    if (c.pieces < 0 || c.pieces > successor_pieces || c.piece_s < 0.0 || c.piece_s >= successor_piece_s || (c.whole() && c.piece_s > 0.0)) return false;
+    return (!c.awake || c.whole()) && (c.gone_s == -1.0 || (c.gone_s >= 0.0 && c.awake));
+}
+
 struct DockWorks {
     std::string making;              // "", "digger", "survey", "freighter" or "engine"
     double make_s{};
@@ -68,15 +100,18 @@ struct DockWorks {
     std::vector<Freighter> freighters;
     std::array<std::int64_t, 4> trips{};    // loads brought home from each body
     bool engine{};                   // the main engine is mended
+    Successor child;
     double paid_iron_kg{}, paid_gas_kg{};   // of what it cost, from the probe; the rest came from the dock's stores
     [[nodiscard]] double cost_iron_kg() const {
         return digger_iron_kg * (diggers + (making == "digger")) + survey_iron_kg * (static_cast<double>(probes.size()) + (making == "survey"))
-             + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0);
+             + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
+             + successor_piece_iron_kg * child.paid_pieces();
     }
-    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")); }
-    // Heavy metal at the dock: what came, less what the engine took.
+    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0); }
+    // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = engine || making == "engine" ? -engine_heavy_kg : 0.0;
+        kg -= successor_piece_heavy_kg * child.paid_pieces();
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
     }
@@ -104,6 +139,7 @@ inline bool freight_valid(const DockWorks& w) {
 }
 inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w.making) <= 0.0) return false;
+    if (!successor_valid(w.child) || (w.child.begun() && !w.engine)) return false;
     if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w)) return false;
     if (w.diggers < 0 || w.diggers + (w.making == "digger") > digger_most || w.probes.size() + (w.making == "survey") > survey_most || w.order >= dig_orders.size()) return false;
     if (!std::isfinite(w.paid_iron_kg) || w.paid_iron_kg < 0.0 || w.paid_iron_kg > w.cost_iron_kg() + 1e-9) return false;

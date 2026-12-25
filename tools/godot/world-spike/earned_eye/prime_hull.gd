@@ -242,6 +242,8 @@ static func on(angle: float, r: float, z: float) -> Vector3:
 static func lie(angle: float) -> Basis:
 	return Basis(Vector3(sin(angle), -cos(angle), 0), Vector3(cos(angle), sin(angle), 0), Vector3.BACK)
 
+var fresh := false           # never fell: nothing is torn or missing (successor.gd)
+
 func build() -> void:
 	name = "PrimeHull"
 	position.x = AXIS_X
@@ -322,14 +324,14 @@ func _plates(plates: Kit, tiles: Kit, brass: Kit, rng: RandomNumberGenerator) ->
 		var z0 := -0.266 + 0.2145*row
 		for i in range(18):
 			var a := TAU*(i + 0.5*(row % 2))/18.0
-			if torn(a + TAU/36.0, z0 + 0.107):
+			if not fresh and torn(a + TAU/36.0, z0 + 0.107):
 				continue
 			var lift := rng.randf_range(-0.004, 0.0)
 			tiles.plate(DRUM, R - 0.006 + lift, a + 0.006, a + TAU/18.0 - 0.006, z0 + 0.004, z0 + 0.2105, rng.randf(), 0.006)
 	# Aft: only some of the plates came down with her.
 	for i in range(12):
 		var a := TAU*(i + 0.5)/12.0
-		if i in [2, 6, 9, 10]:
+		if not fresh and i in [2, 6, 9, 10]:
 			continue
 		plates.plate(DRUM, R - 0.006, a + gap, a + TAU/12.0 - gap, 0.592, 0.896, rng.randf_range(0.2, 0.85))
 		_corner_bolts(brass, a + gap, a + TAU/12.0 - gap, 0.592, 0.896, R - 0.006)

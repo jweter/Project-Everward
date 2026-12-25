@@ -23,6 +23,7 @@
 #include "everward/simulation/material_research_questions.hpp"
 #include "everward/simulation/mining_staging.hpp"
 #include "everward/simulation/save_data.hpp"
+#include "everward/simulation/first_successor.hpp"
 
 #include <algorithm>
 #include <array>
@@ -4265,7 +4266,24 @@ public:
     }
     // Freight Mk I (docs/FREIGHT_MK1.md): there and back between the dock and a place that was visited.
     bool order_freight(int which,int body) {return which>=0 && freight_order(works_,static_cast<std::size_t>(which),body);}
+    // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md): designed, built by the dock, woken, let go.
+    [[nodiscard]] double own_iron_kg() const {return beside_rock() ? std::max(0.0,iron_kg()) : 0.0;}
+    [[nodiscard]] double own_gas_kg() const {return beside_rock() ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0;}
+    bool design_successor(std::string_view better,std::string_view task,std::string_view name) {return dock_.done() && successor_begin(works_,better,task,name);}
+    [[nodiscard]] std::string successor_waits_for() const {return successor_wait(works_,dock_,own_iron_kg());}
+    [[nodiscard]] std::string wake_blocker() const {return successor_wake_blocker(works_,dock_,own_gas_kg());}
+    bool wake_successor() {
+        const auto woke=successor_wake(works_,dock_,own_gas_kg());
+        if (woke.gas_kg>0.0) {
+            runtime_.consume_stored_material_kg(propellant_lot,std::min(woke.gas_kg,inventory_kg(propellant_lot)));
+            free_flight_->gas_kg=inventory_kg(propellant_lot);
+        }
+        return woke.ok;
+    }
+    bool release_successor() {return successor_release(works_);}
     [[nodiscard]] const FlightCraft& ship_craft() const {return works_.engine ? whole_craft_mended : whole_craft;}
+    // Welded and empty.
+    [[nodiscard]] double whole_dry_kg() const {return runtime_.snapshot().mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;}
     void keep_station(bool on) {station_=on && ship_.has_value();}
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
@@ -5398,7 +5416,7 @@ public:
             const double had=dock_.given_gas_kg,made=dock_.print_s;
             dock_build_v1(dock_,{dt,iron_kg(),launch_tank_kg-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 works_.dig_kgps(dock_dig_kgps),dig_orders[works_.order].ice,dig_orders[works_.order].iron,freight_keep_gas_kg(works_)});
-            if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt);}
+            if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
@@ -5463,7 +5481,7 @@ public:
         if (!ship_) {ship_=whole_home(tank); flight_command_={};}
         ship_->gas_kg=tank;
         const auto& s=runtime_.snapshot();
-        const double dry=s.mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;
+        const double dry=whole_dry_kg();
         // Holding still for the hauler is the one thing that goes on while the rest of it sleeps.
         const FlightCommand still{{},{},true};
         ship_=ship_held() ? hauler_.cargo=="rock" || (!hauler_.ordered && hauler_.state=="docked") ? flight_step_v1(*ship_,still,flight_schemes[1],dry,nullptr,whole_craft) : whole_level_step_v1(*ship_,dry) : flight_step_v1(*ship_,s.computation_operational?flight_command_:FlightCommand{},

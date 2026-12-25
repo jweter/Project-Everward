@@ -424,6 +424,7 @@ func mine_as_told() -> void:
 	settle(1.0)
 	survey_as_told()
 	engine_as_told()
+	child_as_told()
 
 ## The dock makes a digger and a survey probe, and the probe looks at all that goes round the moon.
 func survey_as_told() -> void:
@@ -483,6 +484,52 @@ func engine_as_told() -> void:
 	print("BURNED keys=%s lit=%.1f"%[pressed,eye.free_flight.lit_s])
 	if eye.free_flight.lit_s<1.5 or not eye.departure_view.asking():
 		fail("doing what the card says never burns the main engine: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+
+## The first child, from its design to its leaving, and back to the rock where the card says so.
+func child_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"H":KEY_H,"G":KEY_G,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	var pressed:=""
+	var seconds:=0.0
+	while seconds<3000.0 and not bool(eye.sim.get_successor().get("gone",false)):
+		if eye.departure_view.asking():
+			eye.departure_view.stay.pressed.emit()
+			settle(0.5)
+			continue
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		t.menu.hide()
+		if told==null:
+			settle(1.0)
+			seconds+=1.0
+			continue
+		if told.get_string(2)!="":
+			press(keys[told.get_string(2)] as Key,true)
+			settle(0.3)
+			press(keys[told.get_string(2)] as Key,false)
+			seconds+=0.3
+			continue
+		pressed+=told.get_string(1)
+		press(keys[told.get_string(1)] as Key,true)
+		if eye.successor_design.visible:
+			eye.successor_design.pick("better","engine")
+			eye.successor_design.pick("task","spread")
+			eye.successor_design.name_box.text="Second"
+			eye.successor_design.refresh()
+			eye.successor_design.begin_button.pressed.emit()
+		settle(1.0)
+		seconds+=1.0
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(80.0)
+	print("CHILD keys=%s seconds=%.0f"%[pressed,seconds])
+	if not bool(eye.sim.get_successor().get("gone",false)) or not eye.departure_view.asking():
+		fail("doing what the card says never sends the first child on its way: "+t.guidance.text)
 		return
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)

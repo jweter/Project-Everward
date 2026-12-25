@@ -8,6 +8,7 @@ const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
+const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
@@ -28,6 +29,7 @@ var status: Label
 var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
+var successor_design: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -203,6 +205,10 @@ func sync_hull() -> void:
 		free_flight.building=sim.get_dock() if not flying_free.is_empty() and sim.has_method("get_dock") else {}
 		departing["dock_done"]=free_flight.building.get("done",false)
 		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
+		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
+			free_flight.works["child"]=sim.get_successor()
+		departing["child"]=free_flight.heir()
+		departing["child_met"]=free_flight.child_met()
 		departing["all_seen"]=free_flight.works.get("all_seen",false)
 		departing["engine"]=free_flight.works.get("engine",false)
 		departing["lit"]=free_flight.lit_s>1.5 and free_flight.fire.strength<=0.0
@@ -253,6 +259,8 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.foot_eye()
 			if free_flight.far_view():
 				camera.global_transform=free_flight.far_eye()
+			if free_flight.child_view():
+				camera.global_transform=free_flight.child_eye()
 		camera.fov=free_flight.eye_fov(82.0) if not flying_free.is_empty() else 82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -342,6 +350,26 @@ func work_dock(what: String) -> bool:
 				last_command="The dock makes "+free_flight.DockWorks.MADE[what]+"."
 				return true
 			last_command=String(plan[what+"_blocker"])+"."
+			return false
+		"design":
+			free_flight.let_go()
+			successor_design.open()
+			return true
+		"wake":
+			if not free_flight.at_rock():
+				last_command="Be beside it when it wakes: fly back to the rock."
+				return false
+			if sim.wake_successor():
+				last_command=""
+				return true
+			last_command=String(plan["child"]["wake_blocker"] if plan.has("child") else sim.get_successor()["wake_blocker"])+"."
+			return false
+		"release":
+			var who:=String(sim.get_successor()["name"])
+			if sim.release_successor():
+				free_flight.look_at_dock()
+				last_command="The arms of the dock let go of %s."%who
+				return true
 			return false
 	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
 	return false
@@ -540,6 +568,9 @@ func _mount_terminal() -> void:
 		add_child(photo_mode)
 		photo_mode.mount(self)
 		# Last, so F6 reaches it before anything else that listens for keys.
+		successor_design = SuccessorDesign.new()
+		add_child(successor_design)
+		successor_design.mount(self)
 		bug_report = BugReport.new()
 		add_child(bug_report)
 		bug_report.mount(self)
@@ -1616,6 +1647,8 @@ func _refresh() -> void:
 			free_flight.marks.visible=eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()
 	if hud!=null:
+		if not flying_free.is_empty():
+			status_panel.visible=not terminal.menu.visible and not free_flight.child_view()   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
 		var key_list: Array=[]

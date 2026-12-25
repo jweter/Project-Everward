@@ -94,7 +94,7 @@ func run() -> void:
 	check(eye.departure_view.asking() and "engine" in eye.departure_view.words.text, "a first burn is worth a word")
 	if eye.departure_view.asking():
 		eye.departure_view.stay.pressed.emit()
-	check("as far as the game goes" in next() and "press B" in next(), "the card says where the road ends for now: " + eye.terminal.guidance.text)
+	check("press G to design" in next(), "the card says what comes after the engine: " + eye.terminal.guidance.text)
 
 	eye.terminal.show_module("Workers")
 	eye.terminal.workers.refresh()
