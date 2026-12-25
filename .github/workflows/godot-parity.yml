@@ -69,11 +69,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hardware-fixtures"
           EVERWARD_RIFT_SAVE="$RUNNER_TEMP/hardware-fixtures/rift.json" EVERWARD_COLOUR_SAVE="$RUNNER_TEMP/hardware-fixtures/colour.json" ./specimen_native_smoke
 
-      - name: Verify docking and saving in orbit natively
-        run: |
-          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
-          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
-
       - name: Verify specimen commands through Godot
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/specimen_native_smoke.gd"
 
@@ -88,45 +83,61 @@ jobs:
         run: |
           test_project="$RUNNER_TEMP/earned-eye"
           godot="./Godot_v${GODOT_VERSION}_linux.x86_64"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_departure_view.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_free_flight.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_docking.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_hauler.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_whole_flight.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_dock_works.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_freight.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_installed_hardware.gd -- "--hardware-fixture-dir=$RUNNER_TEMP/hardware-fixtures"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_research_terminal.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
-          "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
-          "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
+          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
+
+  # Everything after the launch, from saved games: too much to share a job with what comes before it.
+  orbit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Verify docking and saving in orbit natively
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
+          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
+
+      - name: Verify the flight, the dock and what it makes in the game
+        run: |
+          # A script error leaves Godot running, so each test has a limit.
+          for test in departure_view free_flight docking hauler whole_flight dock_works freight; do
+            timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
+          done
 
   # A whole game played from the blind start to orbit, by the NEXT card alone. Each walk takes
   # about half an hour, too long to share a job with everything above.
