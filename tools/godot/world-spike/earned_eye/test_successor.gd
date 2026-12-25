@@ -106,6 +106,8 @@ func run() -> void:
 			continue
 		pressed += told.get_string(1)
 		press(codes[told.get_string(1)])
+		if eye.waking_desk.visible:
+			eye.waking_desk.wake_button.pressed.emit()
 		wait(0.3)
 		for i in range(6000):
 			if not eye.time_lapse.active:

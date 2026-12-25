@@ -516,6 +516,8 @@ func child_as_told() -> void:
 			continue
 		pressed+=told.get_string(1)
 		press(keys[told.get_string(1)] as Key,true)
+		if eye.waking_desk.visible:
+			eye.waking_desk.wake_button.pressed.emit()
 		if eye.successor_design.visible:
 			eye.successor_design.pick("better","engine")
 			eye.successor_design.pick("task","spread")

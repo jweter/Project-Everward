@@ -17,6 +17,7 @@ var host: Node
 var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
+var old_body: Dictionary = {}  # the one the player has left
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var builder: Dictionary = {}
 var works: Dictionary = {}     # what the finished dock makes
@@ -34,6 +35,7 @@ func mount(eye: Node) -> void:
 	intro = _line(self)
 	status = _line(self)
 	works = _works_card()
+	old_body = _old_body_card()
 	hauler = _hauler_card()
 	builder = _builder_card()
 	team = _team_card()
@@ -129,6 +131,35 @@ func _show_hauler() -> void:
 		hauler[key].disabled = not why.is_empty()
 		hauler[key].tooltip_text = why
 	hauler["again"].visible = not out
+
+func _old_body_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "YOUR OLD BODY"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside)}
+	card["go"] = _button(inside, order_old_body)
+	box.hide()
+	return card
+
+func order_old_body() -> void:
+	var digs: bool = not host.sim.get_legacy()["digs"]
+	host.sim.order_legacy(digs)
+	message = "It digs for the dock again." if digs else "It rests."
+	refresh()
+
+func _show_old_body() -> void:
+	var info: Dictionary = host.sim.get_legacy() if host.sim.has_method("get_legacy") else {}
+	old_body["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	old_body["doing"].text = "Nobody is in it, and it stays beside the dock. " + ("Its lander brings the dock %.0f kg of rock an hour." % (float(info["dig_kgps"])*3600.0) if info["digs"] else "It rests.")
+	old_body["go"].text = "Let it rest" if info["digs"] else "Let it dig for the dock"
 
 func _builder_card() -> Dictionary:
 	var box := PanelContainer.new()
@@ -448,6 +479,7 @@ func refresh() -> void:
 	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	status.text = message
 	status.visible = not message.is_empty()
+	_show_old_body()
 	_show_hauler()
 	_show_builder()
 	_show_works()

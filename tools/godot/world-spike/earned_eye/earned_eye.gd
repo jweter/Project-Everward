@@ -10,6 +10,7 @@ const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
+const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const SENSOR_W := 50.0
@@ -32,6 +33,7 @@ var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
+var waking_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -210,7 +212,10 @@ func sync_hull() -> void:
 		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
 			free_flight.works["child"]=sim.get_successor()
 		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
+		free_flight.legacy=sim.get_legacy() if free_flight.works.get("engine",false) and sim.has_method("get_legacy") else {}
 		departing["child"]=free_flight.heir()
+		departing["legacy"]=free_flight.legacy if free_flight.arriving<=FreeFlight.TURN_BACK_S else {}
+		free_flight.told=departure_view.shown_moved and not departure_view.asking()
 		departing["child_met"]=free_flight.child_met()
 		departing["all_seen"]=free_flight.works.get("all_seen",false)
 		departing["engine"]=free_flight.works.get("engine",false)
@@ -230,6 +235,13 @@ func sync_hull() -> void:
 	var ground_turn:=turn
 	if not flying_free.is_empty():
 		turn=free_flight.hull()
+	var moved: bool=not flying_free.is_empty() and free_flight.moved()
+	if moved:     # the wreck stays where the player left it
+		turn=free_flight.old_front().basis
+		offset=free_flight.old_front().origin
+	wreck_model.visible=not (moved and free_flight.away())
+	if native_arm!=null:
+		native_arm.visible=wreck_model.visible
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
 	if hull_detail!=null:
 		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
@@ -247,8 +259,10 @@ func sync_hull() -> void:
 		camera.global_basis=departure_view.gaze(Vector3(level.x,0,level.z).normalized(),camera.global_position)
 		if not flying_free.is_empty():
 			camera.global_basis=free_flight.gaze(camera.global_basis)
+			if moved:
+				camera.global_transform=free_flight.own_eye(camera.global_basis)
 			# The card that says so leaves the whole probe in the picture.
-			if not free_flight.docked():
+			if not free_flight.docked() or moved:
 				free_flight.admired=0.0
 			elif departure_view.asking() or not departure_view.shown_whole and not departure_view.resumed:
 				free_flight.admired=move_toward(free_flight.admired,1.0,maxf(free_flight.passed,0.001)*0.5)
@@ -361,10 +375,14 @@ func work_dock(what: String) -> bool:
 			free_flight.let_go()
 			successor_design.open()
 			return true
-		"wake":
+		"wake","choose":
 			if not free_flight.at_rock():
 				last_command="Be beside it when it wakes: fly back to the rock."
 				return false
+			if what=="choose" and String(sim.get_successor()["wake_blocker"]).is_empty():
+				free_flight.let_go()
+				waking_desk.open()
+				return true
 			if sim.wake_successor():
 				last_command=""
 				return true
@@ -379,6 +397,24 @@ func work_dock(what: String) -> bool:
 			return false
 	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
 	return false
+
+## Into the body in the ring (docs/CHANGE_OF_BODY_MK1.md). The game is saved first: there is no way back.
+func move_in() -> bool:
+	var why:=String(sim.get_successor()["body_blocker"])
+	if not why.is_empty():
+		last_command=why+"."
+		return false
+	if String(terminal.saves.library.save("Just before the new body")).is_empty():
+		last_command="You stay where you are: the save before it could not be written."
+		return false
+	free_flight.let_go()
+	free_flight.moving_in=true
+	if not sim.move_in():
+		free_flight.moving_in=false
+		last_command="The move was refused."
+		return false
+	last_command=""
+	return true
 
 ## The list of places the whole probe can go (docs/VOYAGE_MK1.md).
 func where_to() -> bool:
@@ -589,6 +625,9 @@ func _mount_terminal() -> void:
 		voyage_desk = VoyageDesk.new()
 		add_child(voyage_desk)
 		voyage_desk.mount(self)
+		waking_desk = WakingDesk.new()
+		add_child(waking_desk)
+		waking_desk.mount(self)
 		bug_report = BugReport.new()
 		add_child(bug_report)
 		bug_report.mount(self)
@@ -1424,6 +1463,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						free_flight.next_eye()
 					else:
 						free_flight.from_stern=not free_flight.from_stern
+				elif event.keycode==KEY_X and free_flight.sharp() and free_flight.own_view():
+					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
 				elif event.keycode==KEY_V:

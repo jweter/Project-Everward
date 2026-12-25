@@ -249,10 +249,14 @@ func at_large(up: Node, h: Dictionary) -> Dictionary:
 func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press H to call the hauler home" if h["keep_going"] else "press T to let time pass")
+	if int(up.voyage["been"])==0 and up.moved():
+		return t.look_step("Your new body has a sound engine and a full tank. The other places round this moon you have only seen through your survey probes.","press J to choose where to go")
 	if int(up.voyage["been"])==0:
 		return t.look_step("%s is on its way, and on its own. Your engine burns as well as its own does, and so far you have only seen the other places through your survey probes."%called,"press J to choose where to go")
 	if not up.arrived():
 		return t.look_step("Home. Your dock takes the metal you brought once you hold still beside it.",up.advice())
+	if up.moved() and called.is_empty():
+		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
 	return t.look_step("You went there yourself, and came home with what you dug. This is as far as the story goes for now.","press J to go somewhere else, or press B to go back to the basin. The dock takes more orders on the Workers screen")
 
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
@@ -283,7 +287,11 @@ func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 func for_child(up: Node, h: Dictionary) -> Dictionary:
 	var c: Dictionary=up.heir()
 	var called:=String(c.get("name",""))
-	if c.get("gone",false):
+	if up.arriving>0.0:
+		return t.look_step("Your new eye opens.","look")
+	if up.in_ring:
+		return t.look_step("You hang in the ring of the dock, in a body nobody has flown before.",up.leave_ring())
+	if c.get("gone",false) or up.moved() and not c.get("begun",false):
 		return go_yourself(up,h,called)
 	if up.child_view():
 		return t.look_step("%s opens its eye."%called,"look")
@@ -292,12 +300,12 @@ func for_child(up: Node, h: Dictionary) -> Dictionary:
 			return t.look_step("Your own engine burns again, and there are farther places than this moon. You need not go to all of them yourself: the ring of the dock is wide enough for a second probe.","press G to design it")
 		"haul":
 			return t.look_step("%s still needs %.0f kg of heavy metal, and the freighter rests."%[called,float(c["heavy_left_kg"])-float(up.works["heavy_kg"])],"press G to send it to the iron splinter")
-		"wake":
+		"wake","choose":
 			if not String(c["wake_blocker"]).is_empty():
 				return t.look_step("%s is whole. It leaves with a full tank, %.0f kg of gas."%[called,float(c["gas_kg"])],"press T to let the dock dig the ice")
 			if not up.at_rock():
 				return t.look_step("%s is whole, and nobody has woken it. Be there when it opens its eye."%called,"hold Space to stop beside the rock" if up.gap()<36.0 else up.advice())
-			return t.look_step("%s hangs in the ring, whole and dark. Nobody has woken it yet."%called,"press G to wake it")
+			return t.look_step("%s hangs in the ring, whole and dark. Nobody has woken it yet."%called,"press G to wake it" if up.moved() else "press G to wake it, or to move into it yourself")
 		"release":
 			return t.look_step("%s is awake, and knows what you told it. The arms of the dock still hold it."%called,"press G to let it go")
 	if c["awake"]:

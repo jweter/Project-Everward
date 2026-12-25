@@ -352,6 +352,20 @@ func _hold(ring_m: float) -> void:
 		node.material_override = iron
 		arm.add_child(node)
 
+## All of it at once, awake: the body the player has moved into (docs/CHANGE_OF_BODY_MK1.md).
+func wear(better: String) -> void:
+	info = {"better":better}
+	_build()
+	for piece in parts:
+		for node in piece:
+			node.show()
+	arc.hide()
+	iris.set_shader_parameter("awake", 1.0)
+	bulbs.emission_energy_multiplier = 14.0
+	for lamp in lamps:
+		lamp.light_energy = 0.55
+	_open_fans(1.0)
+
 # ------------------------------------------------------------------------- showing
 
 ## Where it is and how it is turned, in the dock's axes, seconds after it was let go.

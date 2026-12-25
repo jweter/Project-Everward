@@ -212,6 +212,7 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		seen_at = -1.0
 		shown_lit = false
 		lit_at = -1.0
+		shown_moved = false
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -268,6 +269,7 @@ var shown_lit := false
 var lit_at := -1.0
 var shown_awake := false
 var shown_gone := false
+var shown_moved := false
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -287,6 +289,7 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_lit = bool(info.get("engine", false))
 		shown_awake = bool(info.get("child", {}).get("awake", false))
 		shown_gone = bool(info.get("child", {}).get("gone", false))
+		shown_moved = not info.get("legacy", {}).is_empty()
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
@@ -304,6 +307,9 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if bool(info.get("lit", false)) and not shown_lit:
 		_lit()
+		return
+	if not info.get("legacy", {}).is_empty() and not shown_moved:
+		_moved(info["legacy"])
 		return
 	var child: Dictionary = info.get("child", {})
 	if bool(info.get("child_met", false)) and not shown_awake:
@@ -401,6 +407,13 @@ func _awake(child: Dictionary) -> void:
 	var first: String = {"engine":"I could be a long way from here by now.", "eye":"You are warmer than the rock. I can see where you were mended.", "hold":"There is a lot of room in me. What is it for?"}[child["better"]]
 	var told: String = {"look":"Look, you said. I am looking.", "dock":"A dock, you said. I know how you built this one.", "spread":"Others, you said. I have some ideas about them."}[child["task"]]
 	words.text = "%s is awake.\n\nThe first thing it saw was you.\n\n\"%s\"\n\n\"%s\"\n\nIt knows all you know up to this minute, and nothing you will learn after it. You made diggers and freighters, and they do what they are told. This is not one of those." % [child["name"], first, told]
+	show_card()
+
+## Out of the new eye, at the body it left.
+func _moved(old: Dictionary) -> void:
+	shown_moved = true
+	beside()
+	words.text = "This is you now.\n\nThat was you, over there. It woke blind in a crater with one working arm, and everything since then began in it.\n\nNobody is in it any more. It does what it is told and digs for your dock. The Workers screen has its orders.\n\nYou called this body %s before you knew that it would be you. There is no way back." % old["name"]
 	show_card()
 
 func _gone(child: Dictionary) -> void:
