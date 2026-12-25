@@ -125,8 +125,60 @@ func run() -> void:
 	wait(2.0)
 	press(KEY_A, false)
 	check(flight.spinning() > 0.2 or flight.speed() > 0.01, "the probe answers again")
+	press(KEY_SPACE)
+	wait(4.0)
+	press(KEY_SPACE, false)
+
+	# The first thing it builds: a dock, by a builder it makes itself (docs/SPACE_DOCK_MK1.md).
+	var pressed := ""
+	var key_words := RegEx.create_from_string("press (H|G|T)\\b")
+	var seen_builder := {}
+	var most_arcs := 0
+	for turn in range(40):
+		if bool(sim.get_dock()["done"]):
+			break
+		var told := key_words.search(next())
+		if told == null:
+			break
+		pressed += told.get_string(1)
+		eye.terminal.menu.hide()
+		press({"H":KEY_H, "G":KEY_G, "T":KEY_T}[told.get_string(1)])
+		wait(0.5)
+		for i in range(4000):
+			if not eye.time_lapse.active:
+				break
+			wait(0.1)
+			seen_builder[flight.builder_line(flight.building).get_slice(",", 0).get_slice(" piece", 0)] = true
+			if flight.dock != null and flight.dock.visible:
+				var standing := 0
+				for piece in flight.dock.pieces:
+					standing += int(piece.all(func(part): return part.visible))
+				most_arcs = maxi(most_arcs, standing)
+				check(standing >= int(sim.get_dock()["pieces"]), "what is welded is drawn")
+	print("DOCK_BUILT keys=%s pieces=%d" % [pressed, int(sim.get_dock()["pieces"])])
+	check(bool(sim.get_dock()["done"]), "doing what the card says builds the dock: " + eye.terminal.guidance.text)
+	check("G" in pressed and seen_builder.size() >= 4, "the builder was made, flew over and welded: %s" % [seen_builder.keys()])
+	wait(6.0)
+	check(flight.rock_view() and eye.camera.global_position.distance_to(flight.rock_eye().origin) < 0.1, "the eye on the rock looks on")
+	check(most_arcs == 8 and eye.departure_view.asking() and "stands" in eye.departure_view.words.text, "all of it is there, and that is worth a word")
+	if eye.departure_view.asking():
+		eye.departure_view.stay.pressed.emit()
+	wait(1.0)
+	if sim.get_hauler()["ordered"]:
+		check("press H" in next(), "the card says the hauler can rest: " + eye.terminal.guidance.text)
+		eye.terminal.menu.hide()
+		press(KEY_H)
+		until(func(): return not sim.get_hauler()["ordered"])
+	wait(1.0)
+	check(not flight.held_still(), "and the probe is free to go")
+	press(KEY_L)
+	wait(0.2)
+	check(not flight.rock_view() and not flight.stern_view(), "L brings your own eye back")
+	check("dock stands" in next(), "the card looks back on it: " + eye.terminal.guidance.text)
+
 	eye.terminal.show_module("Workers")
 	eye.terminal.workers.refresh()
+	check(eye.terminal.workers.builder["box"].visible and "8 of 8" in eye.terminal.workers.builder["doing"].text, "the Workers screen has the builder")
 	check(eye.terminal.workers.hauler["rock"].visible and not eye.terminal.workers.hauler["rock"].disabled, "the Workers screen can send it too")
 	check(sim.load_json(saved) and sim.get_hauler()["state"] == "loading", "a save with the hauler on the rock loads")
 	eye.queue_free()

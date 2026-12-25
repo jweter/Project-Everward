@@ -5,6 +5,7 @@ extends Node3D
 const AftHull := preload("res://earned_eye/aft_hull.gd")
 const Hauler := preload("res://earned_eye/hauler.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
+const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
 
 ## Which axis a key asks for: [push or turn, axis, sign]. Body axes: x forward, y left, z up.
@@ -26,6 +27,8 @@ var origin := Vector3()          # where flight position 0 is drawn
 var aft: Node3D
 var hauler: Node3D               # the stern's cargo lander
 var hauling: Dictionary = {}      # get_hauler
+var building: Dictionary = {}     # get_dock
+var dock: Node3D                 # what the builder makes of the rock's iron
 var rock: Node3D                 # what the whole probe can fly to
 var straps: Array[MeshInstance3D] = []   # hull plates over the break, once welded
 var arc: OmniLight3D
@@ -36,9 +39,14 @@ var doing := ""
 var since := 0.0                 # seconds the player has had the controls
 var digging := false             # the hauler has a place to dig, and keeps it for the trip
 var dig_way := Vector3.UP
+var watch_dock := false           # the picture goes over there once there is something to see
+var from_rock := false            # through the eye the builder sets up beside the dock
 var from_stern := false          # joined: the player looks through the other half's eye
 var passed := 0.0                # seconds since the last picture
 var admired := 0.0               # 0..1: the joined probe moves aside for the card
+const ROCK_EYE := Vector3(-7.5, -2.0, -11.5)
+const ROCK_EYE_TO := Vector3(0.6, -1.2, 0.0)
+const WORKSHOP := Vector3(1.15, -1.2, -1.2)         # under the stern, on the other side from the hauler
 const STERN_EYE := Vector3(-2.35, 1.30, -2.10)     # on the stern: out to port, above the break
 
 func _init() -> void:
@@ -103,6 +111,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			info = {}
 			since = 0.0
 			from_stern = false
+			from_rock = false
 			admired = 0.0
 			said = ""
 			doing = ""
@@ -138,6 +147,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 		if String(hauling.get("cargo", "")) == "rock":
 			_dig_site()
 	hauler.follow(hauling, delta)
+	_show_dock(delta)
 	_show_weld()
 	marks.queue_redraw()
 	return origin + axes*(info["position_m"] as Vector3)
@@ -153,6 +163,24 @@ func _dig_site() -> void:
 	var level := up.cross(aft.global_basis.x).normalized()
 	var there := Transform3D(Basis(up.cross(level), up, level), rock.global_position + up*(deep[0] + 0.55))
 	hauler.site = aft.global_transform.affine_inverse()*there
+
+func _show_dock(delta: float) -> void:
+	if building.is_empty() or float(building["print_share"]) <= 0.0:
+		if dock != null:
+			dock.hide()
+		return
+	var place := Transform3D(axes*Basis(building["side"], building["up"], building["out"]), origin + axes*(building["base_m"] as Vector3))
+	if dock == null:
+		dock = SpaceDock.new()
+		dock.info = building
+		add_child(dock)
+	dock.show()
+	if watch_dock and building["builder"]:
+		watch_dock = false
+		from_rock = true
+		from_stern = false
+	dock.global_transform = place
+	dock.follow(building, place.affine_inverse()*(aft.global_transform*WORKSHOP), delta)
 
 ## Eight straps cut from the old hull, laid round the break.
 func _weld() -> void:
@@ -236,6 +264,37 @@ func moored() -> bool:
 func stern_view() -> bool:
 	return docking() or latched() and not docked() or docked() and (from_stern or admired > 0.0 or welding() or hauler.watched() > 0.0)
 
+## There is an eye on the rock from the builder's first trip on.
+func has_rock_eye() -> bool:
+	return dock != null and dock.visible
+
+func look_at_dock() -> void:
+	from_rock = true
+
+func rock_view() -> bool:
+	return from_rock and has_rock_eye()
+
+## Behind the ring, a little below its middle: the dock, and the probe beyond it.
+func rock_eye() -> Transform3D:
+	var up := float(building["ring_up_m"])
+	var sway := Vector3(sin(since*0.05)*0.5, sin(since*0.037)*0.25, 0.0)
+	var at: Vector3 = dock.global_transform*(ROCK_EYE + Vector3(0, up, 0) + sway)
+	return Transform3D(Basis.looking_at(dock.global_transform*(ROCK_EYE_TO + Vector3(0, up, 0)) - at, dock.global_basis.y), at)
+
+## Your own eye, the stern's, the one on the rock, and round again.
+func next_eye() -> void:
+	watch_dock = false
+	if from_rock:
+		from_rock = false
+	elif from_stern:
+		from_stern = false
+		from_rock = has_rock_eye()
+	else:
+		from_stern = true
+
+func next_eye_name() -> String:
+	return "your own eye" if from_rock or from_stern and not has_rock_eye() else "the eye on the rock" if from_stern else "your stern's eye"
+
 func stern_eye() -> Transform3D:
 	var at: Vector3 = aft.global_transform*STERN_EYE
 	var toward: Vector3 = aft.global_transform*Vector3(0.0, -0.05, lerpf(-4.35, -2.75, admired)) - at
@@ -288,8 +347,13 @@ func prompt() -> String:
 	if docked() and (not whole() or held_still()):
 		if welding():
 			return "Welding the break, %.0f%% done" % (100.0*float(hauling["weld_share"]))
-		if bool(hauling.get("ordered", false)):
-			return hauler_line(hauling)
+		var lines: Array = [hauler_line(hauling)] if bool(hauling.get("ordered", false)) or whole() and hauling["state"] != "docked" else []
+		if building.get("working", false):
+			if not lines.is_empty():      # the builder's line is the one that tells of iron
+				lines[0] = String(lines[0]).get_slice("   ", 0)
+			lines.append(builder_line(building))
+		if not lines.is_empty():
+			return "    ".join(lines)
 		var left := float(info["stern_gas_kg"])
 		return "Joined to your stern.   %.0f kg of gas on board%s" % [float(info["gas_kg"]), ",   %.0f kg still coming over" % left if left > 0.5 else ""]
 	if latched() and not whole():
@@ -328,13 +392,19 @@ func flying_keys() -> Array:
 	if whole():
 		if held_still():
 			keys = [["T", "time-lapse"]]
-			if hauling.get("keep_going", false) or hauling["state"] == "docked":
+			if hauling.get("ordered", false):
 				keys.append(["H", "call the hauler home"])
+			elif next_cargo() == "rock":
+				keys.append(["H", "mine the rock"])
 		elif next_cargo() == "rock":
 			keys.append(["H", "mine the rock"])
 		elif String(hauling.get("gas_blocker", "-")).is_empty():
 			keys.append(["H", "hauler for gas"])
-		keys.append(["L", "your own eye" if from_stern else "your stern's eye"])
+		if building.get("working", false):
+			keys.append(["G", "stop building"])
+		elif can_build():
+			keys.append(["G", "make a builder" if not building["builder"] else "go on building"])
+		keys.append(["L", next_eye_name()])
 	return keys + [["B", "go back"], ["Tab", "onboard computer"]]
 
 ## One line on where the hauler is, and when it is back.
@@ -368,6 +438,30 @@ static func rock_line(h: Dictionary) -> String:
 		"loading", "below":
 			return "Hauler digging, %.0f of %.0f kg" % [float(h["hold_kg"]), float(h["hold_max_kg"])] + got
 	return "Hauler coming back with %.0f kg of rock" % float(h["hold_kg"]) + got
+
+func can_build() -> bool:
+	return not building.is_empty() and not building["working"] and not building["done"] and String(building["blocker"]).is_empty()
+
+## The builder has nothing to weld and nobody fetches it any.
+func builder_starved() -> bool:
+	return building.get("working", false) and not String(building["blocker"]).is_empty() and not hauling.get("ordered", false)
+
+static func builder_line(d: Dictionary) -> String:
+	if d["done"]:
+		return "The dock is finished"
+	if not d["builder"]:
+		if float(d["print_share"]) <= 0.0:
+			return "Builder waits for iron"
+		return "Making a builder, %.0f%%" % (100.0*float(d["print_share"]))
+	var which := "piece %d of %d" % [int(d["pieces"]) + 1, int(d["pieces_all"])]
+	var t := float(d["piece_s"])
+	if t <= 0.0:
+		return "Builder waits for iron, %.0f of %.0f kg" % [maxf(float(d["iron_kg"]), 0.0), float(d["piece_kg"])]
+	if t < float(d["way_s"]):
+		return "Builder taking %s over" % which
+	if t < float(d["way_s"]) + float(d["weld_s"]):
+		return "Builder welding %s, %.0f%%" % [which, 100.0*(t - float(d["way_s"]))/float(d["weld_s"])]
+	return "Builder coming back for the next piece"
 
 static func settled(flight: Dictionary) -> bool:
 	return not flight.is_empty() and (flight["velocity_mps"] as Vector3).length() < 0.06
@@ -467,6 +561,9 @@ class Marks extends Control:
 		var scale := area.size/Vector2(host.feed.size)
 		var seen := area.intersection(Rect2(Vector2.ZERO, size - Vector2(0, 96)))
 		var middle := area.get_center()
+		if flight.rock_view():
+			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE ROCK", COOL, 13)
+			return
 		if flight.stern_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM YOUR STERN", COOL, 13)
 			_order(seen, middle)

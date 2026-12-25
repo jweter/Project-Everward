@@ -203,6 +203,8 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		weld_at = -1.0
 		shown_rock = false
 		rock_at = -1.0
+		shown_dock = false
+		dock_at = -1.0
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -246,6 +248,9 @@ var shown_weld := false
 var weld_at := -1.0
 var shown_rock := false
 var rock_at := -1.0
+var shown_dock := false
+var show_dock := Callable()      # turns the picture to it
+var dock_at := -1.0
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -260,6 +265,7 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_whole = bool(info.get("docked", false))
 		shown_weld = bool(info.get("welded", false))
 		shown_rock = bool(info.get("rock_found", false))
+		shown_dock = bool(info.get("dock_done", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
@@ -268,6 +274,9 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if bool(info.get("at_rock", false)) and not shown_rock:
 		_rock()
+		return
+	if bool(info.get("dock_done", false)) and not shown_dock:
+		_dock()
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -314,6 +323,19 @@ func _rock() -> void:
 	shown_rock = true
 	beside()
 	words.text = "Nobody has ever been here.\n\nA hundred thousand tons of clay, ice and iron, going round this moon since before you were built. All you ever dug out of the basin would not fill one of its craters.\n\nPress H and the hauler starts digging. The ice becomes gas for you, and the iron stays in your bays, for whatever you decide to build."
+	show_card()
+
+## The first thing it has made that is not a part of itself.
+func _dock() -> void:
+	if dock_at < 0.0:
+		dock_at = seconds
+	if seconds < dock_at + 1.5:
+		return
+	shown_dock = true
+	if show_dock.is_valid():
+		show_dock.call()
+	beside()
+	words.text = "It stands.\n\nYou woke blind in a crater with one working arm. Now there is a gate of new iron on a rock nobody had ever touched, and none of it was yours to begin with.\n\nThe dock digs by itself from here on. Whenever you hold still beside it, its gas and its iron come over to you.\n\nOne day there will be others who need a place to come home to."
 	show_card()
 
 ## The card leaves the middle free for what was found.

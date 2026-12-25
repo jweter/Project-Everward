@@ -1,9 +1,10 @@
 // Docking, hauling and life in orbit, on a game that was really played there
-// (docs/WHOLE_AGAIN_MK1.md, docs/HAULER_MK1.md, docs/WHOLE_FLIGHT_MK1.md).
+// (docs/WHOLE_AGAIN_MK1.md, docs/HAULER_MK1.md, docs/WHOLE_FLIGHT_MK1.md, docs/SPACE_DOCK_MK1.md).
 // Usage: docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
 #include "docking_check.hpp"
 #include "hauler_check.hpp"
 #include "whole_flight_check.hpp"
+#include "space_dock_check.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -15,5 +16,5 @@ int main(int count, char** words) {
     const std::string save{std::istreambuf_iterator<char>(file), {}};
     everward::binding::SimCore played;
     assert(played.load_json(save));
-    check_whole_flight(check_hauler(check_docking(played.save_json())));
+    check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))));
 }

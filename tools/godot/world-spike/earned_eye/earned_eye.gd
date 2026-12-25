@@ -200,6 +200,8 @@ func sync_hull() -> void:
 		departing["found"]=flying_free.get("stern_found",false)
 		departing["still"]=free_flight.settled(flying_free)
 		free_flight.hauling=sim.get_hauler() if not flying_free.is_empty() and sim.has_method("get_hauler") else {}
+		free_flight.building=sim.get_dock() if not flying_free.is_empty() and sim.has_method("get_dock") else {}
+		departing["dock_done"]=free_flight.building.get("done",false)
 		departing["welded"]=free_flight.hauling.get("welded",false)
 		departing["at_rock"]=free_flight.whole() and free_flight.at_rock()
 		for key in ["docking","docked","stern_fan_w"]:
@@ -240,6 +242,8 @@ func sync_hull() -> void:
 				free_flight.admired=0.0
 			if free_flight.stern_view():
 				camera.global_transform=free_flight.stern_eye()
+			if free_flight.rock_view():
+				camera.global_transform=free_flight.rock_eye()
 		camera.fov=82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -290,6 +294,20 @@ func leave_ground(space: float, leaving: bool) -> void:
 	opening_sky.rise(space)
 
 ## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
+func order_dock() -> bool:
+	var plan: Dictionary=sim.get_dock()
+	if plan.is_empty():
+		last_command="There is nothing to build from yet: fly to the rock."
+		return false
+	var begin: bool=not plan["working"]
+	if sim.order_dock(begin):
+		free_flight.let_go()
+		free_flight.watch_dock=begin
+		last_command=("The builder goes on with the dock." if plan["builder"] else "The stern's workshop makes a builder.") if begin else "The builder finishes the piece it has and stops."
+		return true
+	last_command=String(plan["blocker"])+"."
+	return false
+
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	if sim.send_hauler(cargo,keep_going):
 		last_command="The hauler goes for %s."%{"plates":"hull plates","gas":"gas","rock":"ice and iron, and goes on until you call it home"}[cargo]
@@ -784,6 +802,7 @@ func step(delta: float) -> void:
 		settle_drive()
 	_refresh()
 	if departure_view!=null:
+		departure_view.show_dock=free_flight.look_at_dock
 		departure_view.ending(departing,self)
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
@@ -1291,6 +1310,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					elif not sim.undock() and not sim.start_docking():
 						last_command=("The break is welded: you are one probe." if free_flight.hauling.get("welded",false) else String(free_flight.hauling.get("weld_blocker","")) if free_flight.welding() else String(flying_free["dock_blocker"]))+("." if not free_flight.hauling.get("welded",false) else "")
 					free_flight.let_go()
+				elif event.keycode==KEY_G:
+					order_dock()
 				elif event.keycode==KEY_H and free_flight.docked():
 					if free_flight.hauling.get("ordered",false) and free_flight.hauling["cargo"]=="rock":
 						sim.recall_hauler()
@@ -1300,7 +1321,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				elif event.keycode==KEY_T and free_flight.docked() and (free_flight.moored() or free_flight.held_still()):
 					time_lapse.start()
 				elif event.keycode==KEY_Q and free_flight.moored() or event.keycode==KEY_L and free_flight.whole():
-					free_flight.from_stern=not free_flight.from_stern
+					if free_flight.whole():
+						free_flight.next_eye()
+					else:
+						free_flight.from_stern=not free_flight.from_stern
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
 				else:

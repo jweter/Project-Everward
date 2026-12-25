@@ -51,6 +51,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_hauler"),&EverwardSim::get_hauler);
     ClassDB::bind_method(D_METHOD("send_hauler","cargo","keep_going"),&EverwardSim::send_hauler);
     ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
+    ClassDB::bind_method(D_METHOD("get_dock"),&EverwardSim::get_dock);
+    ClassDB::bind_method(D_METHOD("order_dock","on"),&EverwardSim::order_dock);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
@@ -2079,6 +2081,23 @@ bool EverwardSim::start_docking() { return core_.start_docking(); }
 bool EverwardSim::undock() { return core_.undock(); }
 bool EverwardSim::send_hauler(const String& cargo, bool keep_going) { return core_.send_hauler(cargo.utf8().get_data(), keep_going); }
 void EverwardSim::recall_hauler() { core_.recall_hauler(); }
+bool EverwardSim::order_dock(bool on) { return core_.order_dock(on); }
+// Empty until the rock is found. Directions and places are in flight axes.
+Dictionary EverwardSim::get_dock() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.ship() || !core_.rock_found()) return d;
+    const auto& k = core_.dock(); const auto f = dock_frame();
+    const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
+    d["working"] = k.working; d["builder"] = k.builder(); d["done"] = k.done(); d["pieces"] = k.pieces; d["pieces_all"] = dock_pieces;
+    d["print_share"] = k.print_s / builder_print_s; d["piece_s"] = k.piece_s; d["way_s"] = dock_way_s; d["weld_s"] = dock_weld_s;
+    d["standing"] = dock_standing(k); d["iron_kg"] = core_.iron_kg(); d["builder_iron_kg"] = builder_iron_kg; d["piece_kg"] = dock_piece_kg;
+    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = dock_gas_room_kg; d["store_iron_max_kg"] = dock_iron_room_kg;
+    d["beside"] = core_.beside_rock(); d["blocker"] = String::utf8(core_.dock_build_blocker().c_str());
+    d["base_m"] = three(f.base); d["up"] = three(f.up); d["out"] = three(f.out); d["side"] = three(f.side);
+    d["ring_up_m"] = dock_ring_up_m; d["ring_m"] = dock_ring_m;
+    return d;
+}
 bool EverwardSim::start_weld() { return core_.start_weld(); }
 // The hauler and the weld (docs/HAULER_MK1.md). Empty until the probe has been joined to its stern.
 Dictionary EverwardSim::get_hauler() const {

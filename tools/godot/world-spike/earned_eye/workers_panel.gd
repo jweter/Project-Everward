@@ -15,6 +15,7 @@ var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
+var builder: Dictionary = {}
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
@@ -29,6 +30,7 @@ func mount(eye: Node) -> void:
 	intro = _line(self)
 	status = _line(self)
 	hauler = _hauler_card()
+	builder = _builder_card()
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
@@ -122,6 +124,40 @@ func _show_hauler() -> void:
 		hauler[key].disabled = not why.is_empty()
 		hauler[key].tooltip_text = why
 	hauler["again"].visible = not out
+
+func _builder_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "BUILDER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	card["go"] = _button(inside, build)
+	box.hide()
+	return card
+
+func build() -> void:
+	host.order_dock()
+	message = host.last_command
+	refresh()
+
+func _show_builder() -> void:
+	var info: Dictionary = host.sim.get_dock() if host.sim.has_method("get_dock") else {}
+	builder["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var busy := bool(info["working"]) or float(info["piece_s"]) > 0.0
+	builder["doing"].text = (host.free_flight.builder_line(info) if busy or info["done"] else "Not made yet." if not info["builder"] else "At rest in the stern's workshop.") + "\nThe dock stands at %d of %d pieces." % [int(info["pieces"]), int(info["pieces_all"])]
+	builder["orders"].text = "In the dock's stores: %.0f of %.0f kg of gas, %.0f of %.0f kg of iron. They come over to you when you hold still beside it." % [float(info["store_gas_kg"]), float(info["store_gas_max_kg"]), float(info["store_iron_kg"]), float(info["store_iron_max_kg"])] if info["done"] else "It takes %.0f kg of iron to make, and each piece of the dock %.0f kg. You have %.0f kg." % [float(info["builder_iron_kg"]), float(info["piece_kg"]), maxf(float(info["iron_kg"]), 0.0)]
+	builder["go"].visible = not info["done"]
+	builder["go"].text = "Stop after this piece" if info["working"] else "Build the dock" if info["builder"] else "Make a builder"
+	var why := "" if info["working"] else String(info["blocker"])
+	builder["go"].disabled = not why.is_empty()
+	builder["go"].tooltip_text = why
 
 func _team_card() -> Dictionary:
 	var box := PanelContainer.new()
@@ -289,6 +325,7 @@ func refresh() -> void:
 	status.text = message
 	status.visible = not message.is_empty()
 	_show_hauler()
+	_show_builder()
 	_show_team(there)
 	for id in cards:
 		cards[id]["box"].visible = id in there

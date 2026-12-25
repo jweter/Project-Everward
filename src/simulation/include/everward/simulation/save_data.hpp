@@ -1,6 +1,6 @@
 #pragma once
 #include "everward/simulation/docking.hpp"
-#include "everward/simulation/whole_flight.hpp"
+#include "everward/simulation/dock_frame.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
@@ -1392,6 +1392,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             c.set("rock_found", JsonValue(o.rock_found));
             e.set("ship", std::move(c));
         }
+        if (const auto& k = o.dock; k.working || k.print_s > 0.0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("working", JsonValue(k.working)); c.set("print_s", JsonValue(k.print_s));
+            c.set("pieces", detail::int64_to_json(k.pieces)); c.set("piece_s", JsonValue(k.piece_s));
+            c.set("gas_kg", JsonValue(k.gas_kg)); c.set("iron_kg", JsonValue(k.iron_kg));
+            c.set("given_gas_kg", JsonValue(k.given_gas_kg)); c.set("given_iron_kg", JsonValue(k.given_iron_kg));
+            e.set("dock", std::move(c));
+        }
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -1947,7 +1955,16 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             s.gas_kg = o.flight.gas_kg;
             o.rock_found = c->require("rock_found").as_bool();
         }
-        if (!orbit_valid(o) || (o.ship && rock_gap_m(*o.ship) < -1e-3)) throw std::runtime_error("invalid orbit");
+        if (const JsonValue* c = e->find("dock")) {
+            auto& k = o.dock;
+            k.working = c->require("working").as_bool(); k.print_s = c->require("print_s").as_double();
+            const auto pieces = detail::int64_from_json(c->require("pieces"));
+            if (pieces < 0 || pieces > dock_pieces) throw std::runtime_error("invalid dock");
+            k.pieces = static_cast<int>(pieces); k.piece_s = c->require("piece_s").as_double();
+            k.gas_kg = c->require("gas_kg").as_double(); k.iron_kg = c->require("iron_kg").as_double();
+            k.given_gas_kg = c->require("given_gas_kg").as_double(); k.given_iron_kg = c->require("given_iron_kg").as_double();
+        }
+        if (!orbit_valid(o) || (o.ship && (rock_gap_m(*o.ship) < -1e-3 || dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
     if (const JsonValue* e = value.find("flyer_v1")) {
@@ -3101,6 +3118,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (data.orbit) {
             const auto& h=data.orbit->hauler;
             captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg-h.vented_kg;
+            captured+=data.orbit->dock.given_gas_kg;
         }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
@@ -3446,6 +3464,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         for (const auto& l : probe.furnace_loads)
             if (l.load_tick > save.simulation_tick || l.taken_tick > save.simulation_tick || l.collected_tick > save.simulation_tick) throw std::runtime_error("future furnace load");
         if (probe.orbit && probe.orbit->launch_tick+static_cast<std::int64_t>(probe.orbit->burn_s*SimulationClock::TicksPerSecond) > save.simulation_tick) throw std::runtime_error("in orbit before the launch was over");
+        if (probe.orbit) {   // a finished dock digs no faster than it can
+            const auto& k=probe.orbit->dock;
+            const double most=dock_dig_kgps*static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
+            if (k.gas_kg+k.given_gas_kg>rock_ice_share*most+1e-6 || k.iron_kg+k.given_iron_kg>rock_iron_share*most+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+        }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)
             if (m.load_tick > save.simulation_tick || m.taken_tick > save.simulation_tick) throw std::runtime_error("future metal");

@@ -41,11 +41,11 @@ than its trips could bring, or when its gas is more than the ice held.
 - `whole_flight_tests.cpp`, `hauler_tests.cpp`: the craft, the rock and the loads.
 - `docking_native_smoke.cpp`: weld, flight, mining, saves half-way and forged saves.
 - `test_whole_flight.gd`: flown and mined by the words on screen; the hauler stands on the ground.
-- `test_guided_start.gd`: from the weld to the first iron by the card's words alone.
+- `test_guided_start.gd`: from the weld to the rock and on by the card's words alone.
 
 ## Known limits
 
-- One rock, and the iron has no use yet.
+- One rock. What the iron builds came with [Space Dock Mk I](SPACE_DOCK_MK1.md).
 - The orbit is not simulated for the rock: it keeps its place beside the probe's road.
 - The rock does not turn.
 - Going back to the basin with B still loads the save from before the launch.

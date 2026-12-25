@@ -80,6 +80,8 @@ public:
     Dictionary get_hauler() const;
     bool send_hauler(const String& cargo, bool keep_going);
     void recall_hauler();
+    Dictionary get_dock() const;
+    bool order_dock(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
     Dictionary get_hop() const;

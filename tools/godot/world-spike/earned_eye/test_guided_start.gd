@@ -361,7 +361,7 @@ func weld_as_told() -> void:
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
 
-## One hull again: to the rock by the words in the view, then the keys on the card until iron is in.
+## One hull again: to the rock by the words in the view, then the keys on the card until the first dock stands.
 func mine_as_told() -> void:
 	t.refresh()
 	if not "rock" in t.guidance.text:
@@ -375,28 +375,47 @@ func mine_as_told() -> void:
 		return
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
-	var words:=RegEx.create_from_string("press (H|T)\\b")
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
 	var pressed: Array[String]=[]
-	for turn in range(20):
-		if float(eye.sim.get_hauler()["iron_kg"])>=20.0:
+	var halfway:=false
+	for turn in range(40):
+		if bool(eye.sim.get_dock()["done"]):
 			break
 		t.refresh()
 		var told:=words.search(t.guidance.text)
 		if told==null:
-			fail("the card does not say how to mine the rock: "+t.guidance.text)
+			fail("the card does not say how to mine the rock and build from it: "+t.guidance.text)
 			return
 		pressed.append(told.get_string(1))
 		t.menu.hide()
-		press({"H":KEY_H,"T":KEY_T}[told.get_string(1)] as Key,true)
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
 		settle(1.0)
 		var waited:=0.0
-		while eye.time_lapse.active and waited<300.0:
+		while eye.time_lapse.active and waited<600.0:
 			eye.step(0.1)
 			waited+=0.1
-	print("MINED keys=%s iron=%.0f"%["".join(pressed),float(eye.sim.get_hauler()["iron_kg"])])
-	if float(eye.sim.get_hauler()["iron_kg"])<20.0:
-		fail("doing what the card says never brings iron: "+t.guidance.text)
+			if "--resume" in OS.get_cmdline_user_args() and not halfway and int(eye.sim.get_dock()["pieces"])==3 and float(eye.sim.get_dock()["piece_s"])>60.0:
+				halfway=true
+				eye.time_lapse.stop("")
+				var begun: String=eye.capture_opening_checkpoint()
+				if begun.is_empty() or not eye.restore_opening_checkpoint(begun) or int(eye.sim.get_dock()["pieces"])!=3:
+					fail("a dock half built does not survive a save: "+eye.opening_checkpoint_blocker())
+					return
+				loads+=1
+				eye.route_optical_power(true)
+				settle(1.0)
+	settle(8.0)
+	print("BUILT keys=%s pieces=%d loads_of_rock=%d"%["".join(pressed),int(eye.sim.get_dock()["pieces"]),int(eye.sim.get_hauler()["trips"])-1])
+	if not bool(eye.sim.get_dock()["done"]) or not eye.departure_view.asking():
+		fail("doing what the card says never builds the dock: "+t.guidance.text)
 		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
+	t.refresh()
+	if not "press H" in t.guidance.text:
+		fail("the card does not say the hauler can rest: "+t.guidance.text)
+		return
+	t.menu.hide()
 	press(KEY_H,true)
 	for i in range(9000):
 		if not eye.sim.get_hauler()["ordered"]:

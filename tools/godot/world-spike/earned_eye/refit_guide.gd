@@ -200,6 +200,16 @@ func joined(up: Node) -> Dictionary:
 		return t.look_step("You are whole again.","watch")
 	if up.welding():
 		return t.look_step("Hull plates go over the break, one after the other.","watch, or press T to let time pass")
+	if up.whole() and up.can_build() and not up.building["builder"]:
+		return t.look_step("There is iron enough for the first machine you have ever made up here: a builder. It will weld a dock onto the rock, piece by piece.","press G to make it")
+	if up.whole() and up.can_build():
+		return t.look_step("The dock stands at %d of %d pieces, and there is iron for the next one."%[int(up.building["pieces"]),int(up.building["pieces_all"])],"press G to go on building")
+	if up.builder_starved():
+		return t.look_step("The builder is out of iron. The dock stands at %d of %d pieces."%[int(up.building["pieces"]),int(up.building["pieces_all"])],"press H to send the hauler for more")
+	if up.building.get("working",false):
+		return t.look_step((up.hauler_line(h)+". " if h["ordered"] else "")+up.builder_line(up.building)+".","press T to let time pass" if h["ordered"] else "press H to keep iron coming")
+	if h["ordered"] and up.building.get("done",false):
+		return t.look_step("The dock is finished and digs by itself.","press H to call the hauler home")
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
 	if h["welded"]:
@@ -217,8 +227,10 @@ func at_large(up: Node, h: Dictionary) -> Dictionary:
 			return t.look_step("All of you can fly now, but %.0f kg of gas is little for the way to the rock and back."%float(up.info["gas_kg"]),"press H to send the hauler for gas")
 		return t.look_step("One hull again. A rock with ice and iron in it goes round with you, %.0f m away."%maxf(up.gap(),0.0),up.advice())
 	if String(h["rock_blocker"]).is_empty():
+		if up.building.get("done",false):
+			return t.look_step("Your first dock stands on the rock, and digs gas and iron for you. This is as far as the game goes for now.","fly where you like, or press B to go back to the basin")
 		if float(h["iron_kg"])>0.0:
-			return t.look_step("%.0f kg of iron lies in your bays, and the rock has far more than you can use yet. This is as far as the game goes for now."%float(h["iron_kg"]),"press H to mine more, or press B to go back to the basin")
+			return t.look_step("%.0f kg of iron lies in your bays. A builder takes %.0f kg."%[float(h["iron_kg"]),float(up.building["builder_iron_kg"])],"press H to mine more")
 		return t.look_step("The rock is right beside you. The hauler can dig %.0f kg of it at a time: ice for gas, iron to build with."%float(h["hold_max_kg"]),"press H to mine it")
 	return t.look_step("The rock is %.0f m away, too far for the hauler to work it."%maxf(up.gap(),0.0),up.advice())
 
