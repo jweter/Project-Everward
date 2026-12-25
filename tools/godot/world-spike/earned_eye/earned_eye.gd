@@ -46,6 +46,8 @@ var waking_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
+## The circuits Hibernate turned off, for the button that turns them back on.
+var loads_before_sleep := PackedFloat64Array()
 var hop_jet: HopJet
 var frame_delta := 0.0
 var status_panel: PanelContainer
@@ -1373,6 +1375,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
 	fan_known=-1
+	loads_before_sleep=PackedFloat64Array()
 	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
 	# a stuck arm or a dead battery must never lock the player out of a save.
 	if not opening_available() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
@@ -1492,6 +1495,8 @@ func hibernate() -> bool:
 	var ok := true
 	if sim.has_method("stop_ground_trial") and survival_energy().get("ground_trial_active",false):
 		sim.stop_ground_trial()
+	if float(survival_energy()["load_w"])>0.0:
+		loads_before_sleep=sim.get_power_allocations()
 	for circuit in [0,3,2]:
 		if not sim.allocate_power(circuit,0.0):
 			ok = false

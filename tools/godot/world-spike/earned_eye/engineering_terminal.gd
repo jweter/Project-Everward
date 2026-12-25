@@ -4,6 +4,7 @@ const Readiness = preload("res://earned_eye/research_readiness.gd")
 const Unlock = preload("res://earned_eye/unlock_notices.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
+const PowerScreen = preload("res://earned_eye/power_screen.gd")
 const MaterialBrowser = preload("res://earned_eye/material_browser.gd")
 const ProjectBrowser = preload("res://earned_eye/project_browser.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
@@ -130,6 +131,7 @@ const Readout = preload("res://earned_eye/readout.gd")
 const GuidanceCard = preload("res://earned_eye/guidance_card.gd")
 ## Styled view of data_label, which keeps the plain report text.
 var data_view: VBoxContainer
+var power_screen: PowerScreen
 var guidance_card: PanelContainer
 const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
 var reserve_strip: HBoxContainer
@@ -331,6 +333,9 @@ func mount(eye: Node) -> void:
 	data_view = Readout.new()
 	data_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	data_scroll.add_child(data_view)
+	power_screen=PowerScreen.new(host)
+	power_screen.hide()
+	content.add_child(power_screen)
 	data_scroll.hide()
 	if host.integrated_awakening:
 		survival_buttons = HBoxContainer.new()
@@ -425,10 +430,11 @@ func mount(eye: Node) -> void:
 			header.move_child(close, -1)
 			# Controls first: they were below the fold under the report.
 			content.move_child(survival_buttons, 0)
-			content.move_child(mobility_buttons, 1)
-			content.move_child(turn_buttons, 2)
-			content.move_child(hop_row, 3)
-			content.move_child(host.interface_cues.levels, 4)
+			content.move_child(power_screen, 1)
+			content.move_child(mobility_buttons, 2)
+			content.move_child(turn_buttons, 3)
+			content.move_child(hop_row, 4)
+			content.move_child(host.interface_cues.levels, 5)
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
@@ -898,6 +904,7 @@ func show_module(module: String) -> void:
 		observed_specimen_lot=""
 	active_module = module
 	material_browser.visible=module=="Materials"
+	power_screen.hide()
 	engineering_body.visible = module == "Engineering"
 	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
@@ -2173,7 +2180,10 @@ func refresh_module() -> void:
 		if active_module=="Materials":
 			present_materials(latest_snapshot)
 		else:
-			data_view.present(data_label.text)
+			var power: Dictionary=latest_snapshot.get("survival_energy",{}) if active_module=="Power" else {}
+			power_screen.present(power)
+			# The screen shows the budget; below it stays what the drive reports.
+			data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
 
 func present_materials(s: Dictionary) -> void:
 	var physical: Array=s.get("campaign_research",[]).filter(func(r): return r.get("provenance")=="physical intake receipt")

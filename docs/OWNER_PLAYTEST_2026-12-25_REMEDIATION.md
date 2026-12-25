@@ -53,8 +53,8 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | E1 | Materials need a sortable table, filters and comparison | Fixed in slice 4 |
 | E2 | Each experiment needs a readable, permanent report | Fixed in slice 4 |
 | E3 | Warn before a test uses the last untreated material | Fixed in slice 4 |
-| F1 | Say what every circuit draws and every collector gives | Open, slice 5 |
-| F2 | Wait for sunlight; recharge to a target | Open, slice 5 |
+| F1 | Say what every circuit draws and every collector gives | Fixed in slice 5 |
+| F2 | Wait for sunlight; recharge to a target | Fixed in slice 5 |
 | F3 | A map with what was found and where | Open, slice 5 |
 | F4 | A different picture for each kind of test | Open, slice 5 |
 | G1 | Fragment separation is marked "not in this build" | Open, slice 6 |
@@ -107,3 +107,12 @@ blocks which specimen, and a dry trial measures an order before anything is used
   specimen is pointed out before any of them runs.
 - `lab_reports.gd` stores nothing. It reads the simulation's own research log, which
   is already saved, so tests done before this change get their reports too.
+
+## Evidence for slice 5 (power)
+
+- `test_power_screen.gd`: the forecast is compared with what the simulation then does
+  over more than 200 s of day and night; sleeping until light and until a target,
+  waking with the same circuits on; a moving arm is refused and nothing changes.
+- The screen explains the numbers in the reports: all circuits on use 100 W, while the
+  surviving fragment gives 50 W only in full light and 12.5 W averaged over a day.
+  One earned collector adds 1.4 W at most, so storage alone never closes the gap.
