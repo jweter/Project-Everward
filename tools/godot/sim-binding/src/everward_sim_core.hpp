@@ -1178,7 +1178,7 @@ public:
         out.cutting = outcrop_cut_ && outcrop_cut_->outcrop == id && outcrop_cut_->kind == OutcropJobKind::Cut;
         out.drilling = outcrop_cut_ && outcrop_cut_->outcrop == id && outcrop_cut_->kind == OutcropJobKind::Drill;
         out.cut_remaining_s = out.cutting || out.drilling ?
-            static_cast<double>(outcrop_cut_->ticks_left) / SimulationClock::TicksPerSecond : 0.0;
+            arm_job_seconds(outcrop_cut_->ticks_left) : 0.0;
         out.tool_gap_m = outcrop_tool_gap(id, 0).value_or(-1.0);
         return out;
     }
@@ -1962,8 +1962,23 @@ public:
         // crystal that can place the image finely enough to fill in detail.
         {"scan-mirror", 1.0, 3500.0, 120 * SimulationClock::TicksPerSecond, "hard"},
         {"fine-scan", 1.0, 5000.0, 150 * SimulationClock::TicksPerSecond, "crystal"},
+        // Fix_It slice 2: pressed hard-rock bearings free the seized starboard
+        // arm. It braces the wreck against the rock, so the port arm's tool can
+        // press harder: the same work and energy, in two thirds of the time.
+        {"starboard-arm", 2.0, 4000.0, 120 * SimulationClock::TicksPerSecond, "hard"},
     };
     static constexpr double kWideTrayKg = kWorkerBotWideTrayKg;
+    static constexpr std::int64_t kBracedStepTicks = kFixedStepTicks * 3 / 2;
+    [[nodiscard]] bool starboard_arm_repaired() const { return upgrades_.contains("starboard-arm"); }
+    // Job progress made in one fixed step; bots work on their own clock.
+    [[nodiscard]] std::int64_t arm_job_step_ticks() const {
+        return starboard_arm_repaired() ? kBracedStepTicks : kFixedStepTicks;
+    }
+    // Simulated seconds an arm job of this much work takes now.
+    [[nodiscard]] double arm_job_seconds(std::int64_t work_ticks) const {
+        return static_cast<double>(work_ticks) / SimulationClock::TicksPerSecond *
+            static_cast<double>(kFixedStepTicks) / static_cast<double>(arm_job_step_ticks());
+    }
     static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
     static constexpr double kInsulatedChargeW = 80.0;
     [[nodiscard]] double bot_charge_w() const { return upgrades_.contains("insulated-lead") ? kInsulatedChargeW : kBotChargeW; }
@@ -2089,6 +2104,7 @@ public:
             if (bit.empty()) return "Fit a drill bit to the probe, or park the mining bot, first";
             if (upgrades_.contains("hard-faced-bit:" + bit)) return "That drill bit is already hard-faced";
         }
+        if (what == "starboard-arm" && starboard_arm_repaired()) return "The starboard arm is already repaired";
         if (what == "cache-wall") {
             if (caches_.empty()) return "Build the storage cache first";
             if (upgrades_.contains("cache-wall")) return "The cache wall is already raised";
@@ -2607,7 +2623,7 @@ public:
         return {};
     }
     [[nodiscard]] double outcrop_job_remaining_s() const {
-        return outcrop_cut_ ? static_cast<double>(outcrop_cut_->ticks_left) / SimulationClock::TicksPerSecond : 0.0;
+        return outcrop_cut_ ? arm_job_seconds(outcrop_cut_->ticks_left) : 0.0;
     }
 
     bool cancel_outcrop_cut() {
@@ -3201,6 +3217,9 @@ private:
             else if (what == "insulated-lead")
                 std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
                               r->rock_kg, label.c_str(), kInsulatedChargeW);
+            else if (what == "starboard-arm")
+                std::snprintf(text, sizeof text, "Starboard arm repaired with %.1f kg of %s rock bearings: it braces the wreck, so arm jobs take a third less time.",
+                              r->rock_kg, label.c_str());
             else
                 std::snprintf(text, sizeof text, "Cache wall raised with %.1f kg of %s rock blocks: the cache now holds %.0f kg.",
                               r->rock_kg, label.c_str(), cache_capacity_kg());
@@ -3391,7 +3410,7 @@ private:
                 outcrop_cut_.reset();
                 return;
             }
-            c.ticks_left -= kFixedStepTicks;
+            c.ticks_left -= arm_job_step_ticks();
             if (c.ticks_left > 0) return;
             const double kg = inventory_kg(c.outcrop);
             runtime_.consume_stored_material_kg(c.outcrop, kg);
@@ -3450,7 +3469,7 @@ private:
             outcrop_cut_.reset();
             return;
         }
-        c.ticks_left -= kFixedStepTicks;
+        c.ticks_left -= arm_job_step_ticks();
         if (c.ticks_left > 0) return;
         if (metal_job) {
             finish_metal_job(c);

@@ -149,6 +149,9 @@ static func read(host: Object) -> Dictionary:
 			var wheels := "road-wheels" in cast
 			out["wheels"] = [HAVE if wheels else PART, "A ground drive that pushes with %.0f N%s. Top speed on open floor is %.2f m/s." % [force, ", on cast road wheels" if wheels else "", speed],
 				"Nothing. It is as fast as it gets for now." if wheels else "Cast road wheels from the wreck's metal."+stops.get("road-wheels", ""), 2 if wheels else 1]
+	var brace: Object = host.get("brace_arm")
+	if brace != null and brace.repaired(sim):
+		out["arms"] = [PART, "Two arms of four. One works; the other, on new stone bearings, braces the wreck so the work goes faster.", "The other two cannot be rebuilt yet.", 1]
 	var bit := String(sim.get_fitted_drill_bit()) if sim.has_method("get_fitted_drill_bit") else ""
 	var arm: Object = host.get("native_arm")
 	var xrf: Dictionary = arm.get("xrf_receipt") if arm != null else {}
@@ -379,17 +382,21 @@ func _dish() -> void:
 	canvas.draw_polyline(bowl, tone[0], 1.4, true)
 	canvas.draw_line(_at(3.12, 2.42), _at(2.95, 3.15), tone[0], 1.0, true)
 
+func counts_arms() -> bool:
+	return int(states.get("arms", [LATER, "", "", 0])[3]) > 0
+
 func _arms() -> void:
 	var tone := _tone("arms")
 	var spare := Look.LINE.lightened(0.12)
-	var first := true
+	var built := 2 if counts_arms() else 1
+	var index := 0
 	for way in [[[2.7, -0.95], [2.1, -1.8], [1.9, -2.9], [1.5, -3.2]], [[3.3, -1.0], [3.7, -2.0], [3.2, -3.0], [2.9, -3.4]], [[2.6, 0.95], [1.9, 1.5], [0.9, 1.7], [0.5, 1.5]], [[3.4, 1.0], [4.0, 1.7], [4.7, 1.9], [5.0, 1.7]]]:
-		var line: Color = tone[0] if first or states.get("arms", [LATER])[0] == HAVE else spare
+		var line: Color = tone[0] if index < built or states.get("arms", [LATER])[0] == HAVE else spare
 		for i in range(way.size() - 1):
 			canvas.draw_line(_at(way[i][0], way[i][1]), _at(way[i + 1][0], way[i + 1][1]), line, 3.0 if i < 2 else 1.6, true)
 		for i in range(way.size() - 1):
 			canvas.draw_circle(_at(way[i][0], way[i][1]), 3.0, line)
-		first = false
+		index += 1
 
 const BANDS := {"red":Color("e0604f"), "green":Color("6fbf73"), "blue":Color("5c8fe0")}
 func _filters() -> void:

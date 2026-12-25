@@ -12,7 +12,8 @@ First eye, first specimen, solar collector, ground drive, the ramp and basin,
 a survey that finds new rock, the way home, a specimen hard enough for a drill
 bit, the storage cache, the research station and the mining bot at work. Then
 the fabricator, the survey bot, proving a rock hard, and the first three
-fabricator upgrades: cache wall, hard-faced bit and wider bot trays. After
+fabricator upgrades: cache wall, hard-faced bit, wider bot trays and the
+repaired starboard arm. After
 those, a lens for the eye and a scan mirror behind it, a thruster strong enough to lift the wreck, and the
 gas for the first hop. After the first flight it leads out into the basin: a
 second drill bit, clear crystal for the eye's fine stage, green and blue glass,

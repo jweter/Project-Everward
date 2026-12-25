@@ -3786,6 +3786,31 @@ int main() {
             std::printf("SCAN_MIRROR_NATIVE_PASS lens=%.0f mirror=%.0f fine=1920 survey_m=%.0f\n",lens,3*lens,site.survey_range_m());
             assert(site.load_json(keep.save_json()));
         }
+        // Fix_It slice 2: hard-rock bearings free the seized starboard arm,
+        // and every arm job then takes two thirds of the time.
+        {
+            follow(75,40,60);
+            recharge(20000.0);
+            const auto rock=site.station_info("crash-station-a").rock_cache_kg.at(cid)>=2.0 ? cid : bid;
+            const auto blk=site.fabricate_blocker(0,"crash-fab-a","starboard-arm",rock);
+            if (!blk.empty()) { std::fprintf(stderr,"ARM BLOCKER %s\n",blk.c_str()); std::abort(); }
+            const double before=site.station_info("crash-station-a").rock_cache_kg.at(rock);
+            assert(!site.starboard_arm_repaired() && std::abs(site.arm_job_seconds(SimCore::kDrillPassTicks)-60.0)<1e-9);
+            assert(site.start_fabricate(0,"crash-fab-a","starboard-arm",rock) && site.advance_ticks(120*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+            assert(site.starboard_arm_repaired());
+            const auto left=site.station_info("crash-station-a").rock_cache_kg;
+            assert(std::abs((left.contains(rock) ? left.at(rock) : 0.0)-(before-2.0))<1e-9);
+            assert(site.fabricate_blocker(0,"crash-fab-a","starboard-arm",rock)=="The starboard arm is already repaired");
+            assert(std::abs(site.arm_job_seconds(SimCore::kDrillPassTicks)-40.0)<0.01);
+            const auto fixed=site.save_json();
+            SimCore check3;
+            assert(!fixed.empty() && check3.load_json(fixed) && check3.save_json()==fixed && check3.starboard_arm_repaired());
+            // Forged: a repaired arm with no fabricator is refused.
+            auto fa=deserialize_save_game(fixed);
+            std::erase_if(fa.probes[0].opening_structures,[](const auto& st){return st.kind=="fabricator";});
+            assert(!check3.load_json(serialize_save_game(fa)));
+            std::printf("STARBOARD_ARM_NATIVE_PASS drill_pass_s=%.1f\n",site.arm_job_seconds(SimCore::kDrillPassTicks));
+        }
         const auto c_found=site.save_json();
         SimCore fourteenth;
         assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
@@ -3797,5 +3822,5 @@ int main() {
         std::printf("MINER_B_NATIVE_PASS b_extracted=%.2f\n",site.outcrop_info(bid).extracted_kg);
         std::printf("SCOUT_NATIVE_PASS site=%s remaining=%.2f cache_kg=%.2f\n",bid.c_str(),binfo2.remaining_kg,site.cache_info("crash-cache-a").stored_kg);
     }
-    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass wide_tray=pass");
+    std::puts("SPECIMEN_NATIVE_PASS both_arms=2 mass=0.42 save_roundtrip=pass starboard_arm=pass crush=pass journal_checkpoint=pass provenance=pass campaign_optics=pass campaign_crush=pass electrical=pass thermal=pass phase=pass casting=pass refinement=pass tray=pass electrical_component=pass outcrop_cut=pass outcrop_drill=pass storage_cache=pass research_station=pass mining_bot=pass survey_bot=pass miner_retarget=pass fabricator=pass outcrop_c=pass insulated_lead=pass second_miner=pass wide_tray=pass");
 }

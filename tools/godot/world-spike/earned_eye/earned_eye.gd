@@ -82,6 +82,8 @@ var fan_known := -1      # -1 until a game is running, then whether its fan arra
 var crash_ground: Node3D
 const NativeArmVisual=preload("res://earned_eye/native_arm_visual.gd")
 var native_arm: Node3D
+const BraceArmVisual=preload("res://earned_eye/brace_arm_visual.gd")
+var brace_arm: Node3D
 var initial_optical_position: Vector3
 var initial_hull_basis: Basis
 ## Answer to the last drive or turn order, kept on the optical view until another key.
@@ -262,6 +264,8 @@ func sync_hull() -> void:
 			own.visible=not sweeping
 	if native_arm!=null:
 		native_arm.visible=wreck_model.visible
+	if brace_arm!=null and not wreck_model.visible:
+		brace_arm.hide()
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
 	if hull_detail!=null:
 		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
@@ -856,6 +860,11 @@ func _build_world() -> bool:
 		if not native_arm.mount(wreck):
 			return false
 		Surfaces.shrink=preset_settings["surfaces"]
+		brace_arm=BraceArmVisual.new()
+		brace_arm.name="StarboardBraceArm"
+		add_child(brace_arm)
+		if not brace_arm.mount(wreck):
+			return false
 		crash_site=CrashSite.new()
 		crash_site.name="OpeningCrashSite"
 		add_child(crash_site)
@@ -1756,6 +1765,8 @@ func _refresh() -> void:
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
+	if brace_arm!=null:
+		brace_arm.sync(sim if ready_for_boot else null,eye_online)
 	var colour := feed_colour(lens, moving)
 	var phase := OpticalFeed.phase_label(lens, colour, moving) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:

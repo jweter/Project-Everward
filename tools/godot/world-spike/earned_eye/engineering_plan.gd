@@ -644,7 +644,7 @@ static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 	return [
 		step("Restore optics", "Engineering • Optical head recovery", DONE if online else NEXT, "Arm commands need a working view.", {} if online else {"project":"optics"}),
 		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {}),
-		step("Repair or replace the damaged arm", "—", FUTURE, "No actuator repair recipe exists yet."),
+		arm_repair_step(s),
 	]
 
 static func vibration_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
@@ -674,6 +674,21 @@ static func vibration_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]
 		tap = acquire_step(s, true, "Tap tests need an intact specimen in storage (not melted or fractured).")
 	steps.append(tap)
 	return steps
+
+## The seized starboard arm is a fabricator recipe. The note says what is still
+## missing; Fix_It lists the builds that lead there.
+static func arm_repair_step(s: Dictionary) -> Dictionary:
+	var title := "Repair or replace the damaged arm"
+	var arm: Dictionary = s.get("arm_repair", {})
+	if arm.is_empty():
+		return step(title, "—", FUTURE, "This probe has no fabricator recipe for it.")
+	if bool(arm.get("repaired", false)):
+		return step(title, "Recovery", DONE)
+	var blocker := String(arm.get("blocker", ""))
+	var note := "New hard-rock bearings free the seized starboard arm. It then braces the wreck, and every arm job takes a third less time."
+	if records(s).is_empty() or not bool(s.get("eye_online", false)):
+		return step(title, "Recovery", TODO, note)
+	return step(title, "Recovery", NEXT if blocker.is_empty() else BLOCKED, note if blocker.is_empty() else "Blocked: " + blocker + "\n" + note, {"module":"Recovery"})
 
 static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var state := String(item.get("state",""))

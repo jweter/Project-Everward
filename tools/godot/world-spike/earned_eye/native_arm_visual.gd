@@ -5,6 +5,7 @@ extends Node3D
 const PrimeArm=preload("res://earned_eye/prime_arm.gd")
 ## Where the mount meets the hull, in the wreck's frame.
 const HULL_MOUNT := Vector3(-0.500,-0.455,-0.930)
+var hull_mount := HULL_MOUNT   # the brace arm mirrors it
 const SHOULDER := Vector3(-1.05,-0.92,-1.20)   # the native port shoulder, same frame
 ## Part frames: modelled along Z, held by nodes whose length runs along Y or X.
 const ALONG_Y := Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP)
@@ -191,7 +192,7 @@ const ROLL_STOWED := 8.0     # ManipulatorArmLayoutMeters
 const ROLL_DEPLOYED := 24.0
 func turn_hinges(deployment: float) -> void:
 	var probe:=body.global_transform
-	var at: Array=[probe*HULL_MOUNT]+joints.map(func(j): return j.global_position)
+	var at: Array=[probe*hull_mount]+joints.map(func(j): return j.global_position)
 	var plane:=Vector3.ZERO
 	for i in range(3):
 		var before: Vector3=(at[i+1]-at[i]).normalized()

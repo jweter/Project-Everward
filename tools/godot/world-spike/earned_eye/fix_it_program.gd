@@ -45,6 +45,7 @@ const RECIPES := {
 	"hard-faced-bit":{"title":"Hard-face the drill bit","limit":"Every drill pass with a plain bit costs 1500 J and 60 s.","gain":"A pass costs 900 J and 36 s: 40% less energy and time.","trade":"The upgrade belongs to that one bit, and the miner must be parked.","control":"fab_bit_button","saves_charge":true},
 	"insulated-lead":{"title":"Insulate the charging lead","limit":"The bots charge slowly from the probe.","gain":"Bots charge at twice the power.","trade":"The probe's reserve falls faster while a bot charges.","control":"fab_lead_button","saves_charge":true},
 	"wide-tray":{"title":"Widen the bot cargo trays","limit":"Each trip brings 1 kg of rock.","gain":"A trip brings 1.5 kg.","trade":"The rock used is gone.","control":"fab_tray_button"},
+	"starboard-arm":{"title":"Repair the damaged arm","limit":"The starboard arm is seized, so nothing braces the wreck and the port arm has to press gently.","gain":"Every arm job takes a third less time for the same energy.","trade":"The rock becomes bearings, and the arm braces the wreck: it does not carry a second tool.","control":"fab_arm_button"},
 	"scan-mirror":{"title":"Give the eye a scan mirror","limit":"The new lens is sharper than the few pixels behind it.","gain":"Every picture has three times the detail across.","trade":"Pictures are only half as sharp while driving.","control":"fab_eye_buttons:scan-mirror"},
 	"fine-scan":{"title":"Give the eye a fine stage","limit":"The scan mirror moves in coarse steps.","gain":"The eye reaches its full sharpness.","trade":"It takes a clear crystal, and pictures soften while driving.","control":"fab_eye_buttons:fine-scan"},
 }
@@ -72,7 +73,7 @@ func sample(sim: Object) -> void:
 	if gap>=0.0 and gap<SAMPLE_S:
 		return
 	last_tick=tick
-	for id in [CrashSite.BOT["id"],CrashSite.SCOUT["id"]]:
+	for id in [CrashSite.BOT["id"],CrashSite.BOT2["id"],CrashSite.SCOUT["id"]]:
 		var bot: Dictionary=sim.get_bot(id)
 		if bot.is_empty():
 			continue
@@ -128,6 +129,7 @@ func facts(terminal: Node) -> Dictionary:
 	f["cache"]=sim.get_cache(CrashSite.CACHE["id"])
 	f["station"]=sim.get_station(CrashSite.STATION["id"])
 	f["miner"]=sim.get_bot(CrashSite.BOT["id"])
+	f["miner2"]=sim.get_bot(CrashSite.BOT2["id"])
 	f["scout"]=sim.get_bot(CrashSite.SCOUT["id"])
 	f["fab"]=sim.get_fabricator(CrashSite.FAB["id"])
 	f["outcrops"]={}
@@ -139,7 +141,7 @@ func facts(terminal: Node) -> Dictionary:
 	if panel!=null:
 		f["blockers"]={
 			"drill":panel.drill_request_blocker(),"cache":panel.cache_request_blocker("build"),"store":panel.cache_request_blocker("store"),
-			"station":panel.station_request_blocker("station"),"miner":panel.station_request_blocker("bot"),"scout":panel.station_request_blocker("scout"),
+			"station":panel.station_request_blocker("station"),"miner":panel.station_request_blocker("bot"),"miner2":panel.station_request_blocker("bot2"),"scout":panel.station_request_blocker("scout"),
 			"portion":panel.station_request_blocker("portion"),"fabricator":panel.fab_request_blocker("fabricator","")}
 		for recipe in f["fab"].get("recipes",{}):
 			f["blockers"][recipe]=panel.fab_request_blocker("fabricate",recipe)
@@ -290,6 +292,9 @@ static func build_findings(f: Dictionary, block: Dictionary, out: Array[Dictiona
 	if f["miner"].is_empty():
 		out.append(finding("miner",NEXT,"Build the mining bot","Each drill pass ties up the probe's arm.","Drilling and hauling can run while the probe does something else.","Rock arrives in the cache without the arm.",
 			with_cost("miner",{"needs":"Rock in the cache and a fitted drill bit.","blocker":block.get("miner",""),"control":"bot_build_button","trade":"The bot keeps the probe's drill bit and charges from the probe.","alternatives":"Keep drilling with the arm.","boost":10})))
+	elif f.get("miner2",{}).is_empty() and f["outcrops"].has(CrashSite.SCOUT["next_site"]["id"]):
+		out.append(finding("miner2",IMPROVE,"Build the second mining bot","One miner works one outcrop at a time.","Outcrop C is known and has room for another miner.","Two outcrops, or both sides of C, worked at once.",
+			with_cost("miner",{"needs":"Rock in the cache and a second fitted drill bit.","blocker":block.get("miner2",""),"control":"bot2_build_button","trade":"Two miners share the charge the probe can give."})))
 	if f["scout"].is_empty():
 		out.append(finding("scout",NEXT if not f["miner"].is_empty() else IMPROVE,"Build the survey bot","Only rock within reach of the arm is known.","Upgrades need rock that is proven hard.","Finds rock beyond the arm's reach and brings back a core.",
 			with_cost("scout",{"needs":"Rock in the cache.","blocker":block.get("scout",""),"control":"scout_build_button","trade":"Charges from the probe."})))
@@ -313,6 +318,10 @@ static func bot_findings(f: Dictionary, out: Array[Dictionary]) -> void:
 	elif not bool(miner["working"]):
 		out.append(finding("miner-idle",IMPROVE,"The mining bot is parked","It is not bringing in rock.","The cache has room for %.1f kg."%room,"About 1 kg a trip without using the arm.",
 			{"control":"bot_work_button","trade":"It charges from the probe while it works."}))
+	var second: Dictionary=f.get("miner2",{})
+	if room>=1.0 and not second.is_empty() and not bool(second["working"]):
+		out.append(finding("miner2-idle",IMPROVE,"The second mining bot is parked","It is not bringing in rock.","The cache has room for %.1f kg."%room,"More rock without using the arm.",
+			{"control":"bot2_work_button","trade":"It charges from the probe while it works."}))
 	var row: Dictionary=f["watched"].get(CrashSite.BOT["id"],{})
 	if row.is_empty() or row["total"]<600.0:
 		return
@@ -332,15 +341,25 @@ static func bot_findings(f: Dictionary, out: Array[Dictionary]) -> void:
 			"More of its time goes on drilling.",{"module":"Power" if starved else "Recovery","needs":"Choose one of the ways below.","alternatives":sentence(ways),"trade":"Each way costs rock, energy or view."}))
 	if level(f)>=6 and row["kg"]>0.0 and f["outcrops"].has(rock):
 		var left: float=float(f["outcrops"][rock]["remaining_kg"])
-		var hours: float=left/(row["kg"]/row["total"])/3600.0
+		var rate: float=row["kg"]/row["total"]
+		var other: Dictionary=f["watched"].get(CrashSite.BOT2["id"],{})
+		if not other.is_empty() and other["rock"]==rock and other["total"]>=600.0 and bool(second.get("working",false)):
+			rate+=other["kg"]/other["total"]
+		var hours: float=left/rate/3600.0
 		out.append(finding("depletion",LIMITING if left<5.0 else WATCH,"%s has %.1f kg left"%[rock_name(rock).capitalize(),left],"An outcrop does not refill.",
 			"At the rate watched so far it lasts about %.1f simulated hours."%hours,"Time to move the miner before it runs dry.",
 			{"control":"bot_target_button","needs":"Another known outcrop.","trade":"A farther outcrop means longer trips."}))
 
 ## A working miner's bit is not offered for facing, so ask the upgrade list.
 static func bit_faced(f: Dictionary) -> bool:
-	var bit: String=String(f["miner"].get("drill_bit_lot","")) if not f["miner"].is_empty() else String(f["bit"])
-	return not bit.is_empty() and Array(f["fab"].get("upgrades",PackedStringArray())).has("hard-faced-bit:"+bit)
+	var bits: Array[String]=[]
+	for key in ["miner","miner2"]:
+		if not f.get(key,{}).is_empty():
+			bits.append(String(f[key].get("drill_bit_lot","")))
+	if bits.is_empty():
+		bits.append(String(f["bit"]))
+	var done: Array=Array(f["fab"].get("upgrades",PackedStringArray()))
+	return bits.all(func(bit): return not bit.is_empty() and done.has("hard-faced-bit:"+bit))
 
 static func sentence(ways: Array[String]) -> String:
 	var text: String="; ".join(ways)
@@ -354,7 +373,7 @@ static func upgrade_findings(f: Dictionary, block: Dictionary, out: Array[Dictio
 		out.append(finding("prove-hard",NEXT,"Prove a rock hard","The fabricator has no rock it can trust.","It only works rock that survived the 750 N crush.","Opens every fabricator upgrade.",
 			{"material":"0.1 kg test portion","needs":"Prepare a portion, bank it, then crush it at 750 N in Research.","blocker":block.get("portion",""),"control":"portion_button","alternatives":"Survey for harder rock if this one fractures."}))
 		return
-	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"wide-tray":bool(fab.get("wide_tray",false)),
+	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"starboard-arm":bool(fab.get("starboard_arm",false)),"wide-tray":bool(fab.get("wide_tray",false)),
 		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false))}
 	for recipe in fab.get("recipes",{}):
 		if bool(done.get(recipe,false)):
@@ -396,7 +415,7 @@ static func version_text(f: Dictionary) -> String:
 ## What has been built, oldest first, from native build times. Survives saves.
 static func history_text(f: Dictionary) -> String:
 	var rows: Array=[]
-	for pair in [["cache","Storage cache built"],["station","Research station built"],["miner","Mining bot built"],["scout","Survey bot built"],["fab","Fabricator built"]]:
+	for pair in [["cache","Storage cache built"],["station","Research station built"],["miner","Mining bot built"],["miner2","Second mining bot built"],["scout","Survey bot built"],["fab","Fabricator built"]]:
 		var info: Dictionary=f.get(pair[0],{})
 		if info.is_empty() or (pair[0]=="fab" and not bool(info.get("exists",false))):
 			continue
@@ -416,12 +435,12 @@ static func watch_text(f: Dictionary) -> String:
 	if level(f)<5:
 		return ""
 	var lines: Array[String]=["BOTS AT WORK (watched this session)"]
-	for pair in [[CrashSite.BOT["id"],"Mining bot"],[CrashSite.SCOUT["id"],"Survey bot"]]:
+	for pair in [[CrashSite.BOT["id"],"Mining bot"],[CrashSite.BOT2["id"],"Second mining bot"],[CrashSite.SCOUT["id"],"Survey bot"]]:
 		var row: Dictionary=f["watched"].get(pair[0],{})
 		if row.is_empty() or row["total"]<60.0:
 			continue
 		var t: float=row["total"]
-		lines.append("%s, %.0f min: charging %.0f%%, travelling %.0f%%, %s %.0f%%, unloading %.0f%%."%[pair[1],t/60.0,100.0*row["charging"]/t,100.0*row["moving"]/t,"drilling" if pair[0]==CrashSite.BOT["id"] else "surveying",100.0*row["working"]/t,100.0*row["unloading"]/t])
+		lines.append("%s, %.0f min: charging %.0f%%, travelling %.0f%%, %s %.0f%%, unloading %.0f%%."%[pair[1],t/60.0,100.0*row["charging"]/t,100.0*row["moving"]/t,"surveying" if pair[0]==CrashSite.SCOUT["id"] else "drilling",100.0*row["working"]/t,100.0*row["unloading"]/t])
 	if lines.size()==1:
 		lines.append("Not enough watched work yet.")
 	return "\n".join(lines)

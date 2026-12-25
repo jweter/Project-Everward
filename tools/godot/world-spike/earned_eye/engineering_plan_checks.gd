@@ -326,7 +326,13 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"rock that would not melt is never a lens candidate","ok":Plan.lens_dead(dead) and Plan.lens_lot(dead_s).get("lot") == "lot-06"})
 	# Arm and vibration sensor never pretend an unimplemented recipe is reachable.
 	var arm := Plan.for_item(item(Planner.recommend(stocked), "arm"), stocked)
-	results.append({"name":"manipulator plan credits the recovered specimen and marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})
+	results.append({"name":"without the recipe the manipulator plan marks repair as future","ok":states(arm) == [Plan.DONE, Plan.DONE, Plan.FUTURE]})
+	for row in [[{"repaired":false,"blocker":"Build the fabricator first."},Plan.BLOCKED],[{"repaired":false,"blocker":""},Plan.NEXT],[{"repaired":true,"blocker":""},Plan.DONE]]:
+		var repair := stocked.duplicate(true)
+		repair["arm_repair"] = row[0]
+		var arm_item := item(Planner.recommend(repair), "arm")
+		var arm_repair := Plan.for_item(arm_item, repair)
+		results.append({"name":"arm repair step is %s for %s" % [row[1], str(row[0])],"ok":states(arm_repair) == [Plan.DONE, Plan.DONE, row[1]] and (arm_repair["next"].is_empty() if row[1] == Plan.DONE else arm_repair["next"].get("module") == "Recovery") and (arm_item["state"] == "OPERATING") == bool(row[0]["repaired"])})
 	var acoustic := Plan.for_item(item(Planner.recommend(stocked), "acoustics"), stocked)
 	results.append({"name":"vibration sensor plan: conductor, build the sensor, then tap tests","ok":acoustic["total"] == 3 and acoustic["steps"][1]["title"] == "Build the vibration sensor (tap test)" and acoustic["steps"][2]["title"] == "Tap-test an intact specimen"})
 	var vib_s := stocked.duplicate(true)

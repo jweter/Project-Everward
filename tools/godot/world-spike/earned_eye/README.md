@@ -258,6 +258,17 @@ The program has a version, 0.1 Survive to 0.7 Improve. Each version is earned by
 
 Logic: `fix_it_program.gd`; screen: `fix_it_panel.gd`; pure checks: `fix_it_checks.gd`. `test_outcrop_mining.gd` plays it through the real campaign at eight points. New fabricator recipes get advice from their native cost without a change here; add words in `RECIPES` to explain them better.
 
+## The evolving Fix_It program, slice 2: repair the damaged arm (Dec 25)
+Engineering's **Repair or replace the damaged arm** is now a real step. The fabricator recipe **Repair starboard arm** (`starboard-arm`: 2.0 kg of proven-hard cache rock, 4000 J, 120 s), presses new bearings for the seized starboard arm.
+
+The repaired arm plants its foot on the rock and braces the wreck while the port arm works, so the tool can press harder. Every arm job (cut, drill, grind, build, store, portion, fabricate, and the furnace, tender, salvage and casting jobs) then does the same work for the same energy in two thirds of the time. Worker bots keep their own pace. The starboard arm does not carry a tool or a sample in the opening.
+
+Save data: `opening_upgrades` accepts `"starboard-arm"`. A save is refused when it appears without a fabricator or without rock proven hard. Older saves load with the arm still seized.
+
+Native: `arm_job_seconds`, `arm_job_step_ticks`; `get_fabricator` adds `starboard_arm` and `arm_job_time_factor`, and all reported arm job times include the brace. Visual: `brace_arm_visual.gd` (the port arm's parts mirrored, with a foot; folded at the native starboard joints while idle, planted during a job, no collision). Tests: `arm_checks` in `test_outcrop_mining.gd`, `starboard_arm=pass` in `specimen_native_smoke.cpp`, and the plan states in `engineering_plan_checks.gd`.
+
+The NEXT card offers it after the wider trays, from Fix_It's upgrade list. In orbit the card offers no fabricator upgrades, because the fabricator stays on the ground.
+
 ## Graphics pass 3 and interface redesign (Dec 22, owner: "beautiful scenes", "shaders and shadows and light rays")
 
 Presentation only: no simulation, save, collision or native-coordinate change.
