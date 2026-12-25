@@ -25,6 +25,7 @@ var next_source: Button
 var plot: Control
 const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
 const Jose = preload("res://earned_eye/jose_ground.gd")
+const FixIt = preload("res://earned_eye/fix_it_program.gd")
 ## José Take the Wheel: places the probe has been, by native X (y=z=0 track).
 const JOSE_PLACES := [
 	{"name":"Crash site (specimens 01–10)","x":0.0},
@@ -258,7 +259,8 @@ func mount(eye: Node) -> void:
 	commands.add_child(drill_button)
 	keep_drilling=CheckBox.new()
 	keep_drilling.text="Keep drilling"
-	keep_drilling.tooltip_text="Start the next drill pass as soon as one finishes, while energy and storage allow."
+	keep_drilling.tooltip_text="One press drills pass after pass. It stops at the amount on the button, or when the battery falls to a quarter."
+	keep_drilling.button_pressed=true
 	commands.add_child(keep_drilling)
 	bit_button=Button.new()
 	bit_button.text="Grind drill bit"
@@ -2240,10 +2242,17 @@ func advance_cut(arm: Dictionary) -> bool:
 			return true
 		if cut_job=="drill":
 			# Keep drilling: the next pass starts only if the native gate allows it now.
-			if keep_drilling.button_pressed and result.begins_with("Drill pass complete") and host.sim.get_drill_blocker(0,work_outcrop()["id"]).is_empty():
-				begin_drill_pass()
-				message=result+" Next pass started."
-				return true
+			if keep_drilling.button_pressed and result.begins_with("Drill pass complete"):
+				var drilled:=float(info.get("drilled_kg",0.0))-drill_from_kg
+				var short: bool=drilled+1e-6<drill_goal_kg
+				var charged: bool=host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j()
+				if short and charged and host.sim.get_drill_blocker(0,work_outcrop()["id"]).is_empty():
+					begin_drill_pass()
+					message="Drilled %.1f of %.1f kg. The next pass has started by itself."%[drilled,drill_goal_kg]
+					return true
+				result+=" Drilled %.1f of %.1f kg."%[drilled,drill_goal_kg]
+				if short and not charged:
+					result+=" The battery is down to a quarter: recharge, then press Drill again."
 			state="idle"
 			message=result
 			refresh()
@@ -2277,6 +2286,33 @@ func drill_request_blocker() -> String:
 		return "Needs %.0f J stored; recharge first." % float(outcrop_info().get("drill_energy_j",1500.0))
 	return ""
 
+## The share of a full battery at which drilling stops by itself.
+const DRILL_FLOOR := 0.25
+var drill_goal_kg := 0.0
+var drill_from_kg := 0.0
+
+## How much rock is wanted now and what for. An outcrop holds 40 kg, but nobody
+## has to drill it out: a building needs a few kilograms, and then a bot digs.
+func drill_need() -> Dictionary:
+	if on_floor() or at_destination():
+		return {"kg":2.5,"why":"a load to take home"}
+	var stored:=float(cache_info().get("stored_kg",0.0))
+	var held:=bulk_in_probe_kg()
+	for need in [[cache_info().is_empty(),FixIt.BUILD["cache"]["kg"],0.0,"the storage cache"],[station_info().is_empty(),FixIt.BUILD["station"]["kg"],stored,"the research station"],[bot_info().is_empty(),FixIt.BUILD["miner"]["kg"],stored,"the mining bot"]]:
+		if need[0]:
+			var short: float=float(need[1])-float(need[2])-held
+			return {"kg":maxf(0.5,short),"why":need[3],"total":need[1],"enough":short<=1e-6}
+	return {"kg":2.0,"why":"the cache"}
+
+## How far the running drill job has come, for the card.
+func drill_progress() -> String:
+	if state!="cutting" or cut_job!="drill" or not keep_drilling.button_pressed:
+		return ""
+	return "Drilled %.1f of %.1f kg. The drill carries on by itself."%[maxf(0.0,float(outcrop_info().get("drilled_kg",0.0))-drill_from_kg),drill_goal_kg]
+
+func drill_passes(kg: float) -> int:
+	return ceili(kg/maxf(0.01,float(outcrop_info().get("drill_pass_kg",0.5)))-1e-6)
+
 func start_outcrop_drill() -> void:
 	var refusal:=drill_request_blocker()
 	if not refusal.is_empty():
@@ -2286,6 +2322,8 @@ func start_outcrop_drill() -> void:
 	paused=false
 	cut_job="drill"
 	state="cut_deploy"
+	drill_goal_kg=float(drill_need()["kg"])
+	drill_from_kg=float(outcrop_info().get("drilled_kg",0.0))
 	message="Drilling requested: deploy the port arm, fit the drill-tipped tool and move it to the face."
 	refresh()
 
@@ -3204,7 +3242,9 @@ func refresh_outcrop() -> void:
 	drill_button.disabled=not drill_refusal.is_empty() or state=="blocked"
 	drill_button.tooltip_text=drill_refusal
 	if not info.is_empty():
-		drill_button.text="Drill outcrop (%.0f J, %.0f s, %.1f kg)" % [float(info.get("drill_energy_j",0.0)),float(info.get("drill_seconds",0.0)),float(info.get("drill_pass_kg",0.0))]
+		var need:=drill_need()
+		var passes:=drill_passes(float(need["kg"])) if keep_drilling.button_pressed else 1
+		drill_button.text="Drill %.1f kg (%d × %.0f J)" % [float(need["kg"]),passes,float(info.get("drill_energy_j",0.0))] if keep_drilling.button_pressed else "Drill outcrop once (%.0f J, %.0f s, %.1f kg)" % [float(info.get("drill_energy_j",0.0)),float(info.get("drill_seconds",0.0)),float(info.get("drill_pass_kg",0.0))]
 	var candidate:=drill_bit_candidate() if bit.is_empty() and job.is_empty() else {"lot":"","reason":"A drill bit is fitted." if not bit.is_empty() else "A job is running."}
 	bit_button.visible=bit.is_empty()
 	bit_button.disabled=String(candidate["lot"]).is_empty() or not optical_online()
@@ -3218,10 +3258,13 @@ func refresh_outcrop() -> void:
 	if info.is_empty() or not optical_online():
 		outcrop_status.text="OUTCROP: telemetry withheld while the optical feed is offline." if not info.is_empty() else ""
 		return
-	var text:=(CrashSite.rock_name(floor_rock()["id"]).to_upper()+" (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
+	var text:=(CrashSite.rock_name(floor_rock()["id"]).to_upper()+" (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"holds %.2f kg of rock, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
 	if not on_floor() and not at_destination():
-		text+="\nOne cut is one whole specimen for tests. A handful is plenty: there is no need to empty the outcrop. A drill bit takes far more rock per pass when you want bulk."
+		text+="\nOne cut is one whole specimen for tests. A handful is plenty: there is no need to empty the outcrop."
+		var need:=drill_need()
+		if need.has("total"):
+			text+="\nNEEDED: %.1f kg for %s%s. A drill bit brings in 0.5 kg a pass and carries on by itself; later a mining bot does the digging." % [float(need["total"]),need["why"],", and you have it" if need["enough"] else ", %.1f kg still to drill"%float(need["kg"])]
 	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
 	if String(job.get("kind",""))=="bit":
 		text+="\nGrinding drill bit: %.1f s left. Stop forfeits the prepaid energy; the lot is kept." % float(job.get("remaining_s",0.0))
