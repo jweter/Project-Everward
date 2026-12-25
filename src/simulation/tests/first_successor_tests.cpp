@@ -5,6 +5,9 @@
 #include <cstdio>
 using namespace everward::simulation;
 
+// Sums of kilograms differ in the last digit from one compiler to the next.
+static bool near(double a, double b) {return std::abs(a - b) < 1e-9;}
+
 int main() {
     // A dock that has fetched enough heavy metal, with an engine mended.
     DockWorks w; SpaceDock d;
@@ -24,7 +27,8 @@ int main() {
     d.iron_kg = successor_piece_iron_kg - 1.0;
     assert(!successor_wait(w, d, 0.0).empty() && successor_step_v1(w, d, 0.0, 1.0) == 0.0 && w.child.piece_s == 0.0);
     assert(successor_wait(w, d, 1.0).empty() && std::abs(successor_step_v1(w, d, 5.0, 1.0) - 1.0) < 1e-9);
-    assert(d.iron_kg == 0.0 && w.paid_iron_kg == 1.0 && w.child.piece_s == 1.0 && w.heavy_kg() == 72.0 - successor_piece_heavy_kg && works_valid(w));
+    assert(near(d.iron_kg, 0.0)); assert(near(w.paid_iron_kg, 1.0)); assert(near(w.child.piece_s, 1.0));
+    assert(near(w.heavy_kg(), 72.0 - successor_piece_heavy_kg)); assert(works_valid(w));
     // What is begun is finished without more, and then it waits.
     double t = 1.0;
     while (w.child.pieces == 0) {successor_step_v1(w, d, 0.0, 1.0); t += 1.0; assert(works_valid(w) && t < 1e5);}
@@ -33,7 +37,7 @@ int main() {
     // Nobody wakes half a probe.
     assert(!successor_wake_blocker(w, d, 1e3).empty() && !successor_wake(w, d, 1e3).ok);
     while (!w.child.whole()) {d.iron_kg = 600.0; successor_step_v1(w, d, 0.0, 10.0); assert(works_valid(w));}
-    assert(w.heavy_kg() == 0.0 && !w.child.awake);
+    assert(near(w.heavy_kg(), 0.0) && !w.child.awake);
     for (int i = 0; i < 1000; ++i) successor_step_v1(w, d, 0.0, 10.0);
     assert(!w.child.awake && w.child.pieces == successor_pieces);
     // It leaves with a full tank, and only once it is awake.
