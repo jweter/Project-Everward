@@ -51,4 +51,4 @@ before it is whole.
 ## Known limits
 
 - There can be only one, and nothing is heard from it afterwards.
-- The player cannot move into it. Changing bodies is a later step.
+- Once awake it cannot be moved into. Before that it can: `CHANGE_OF_BODY_MK1.md`.

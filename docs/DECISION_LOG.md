@@ -270,6 +270,20 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Supersedes / superseded by:** —
 
+## ADR-0017 — Moving into a new body is a transfer, once, before anybody is in it (2026-12-25)
+
+**Status:** PROPOSED (agent's design choice, built and waiting for the owner's word)
+
+**Question / context:** The roadmap and glossary name two ways to start a successor: consciousness transfer, where the player's continuity moves into the new body, and independent-child instantiation. First Successor Mk I built only the second. What happens to the player, to the old body and to a probe that is already awake has to be settled before the first can be played.
+
+**Options:** a copy (two of the player); a transfer that can be undone at will; a one-way transfer into any probe; a one-way transfer only into a body nobody has woken.
+
+**Decision:** The last. The player moves, and is not copied. An awake probe is somebody and cannot be moved into. The old body has nobody in it and works on as a legacy machine under instructions, as the glossary says. In Mk I it happens once and there is no way back; the game saves first and says so.
+
+**Consequences:** The choice is made while the second probe hangs whole and dark in the dock, on one screen with both sides written out. Saves gain an optional new body and an optional old one. Moving more than once, or into larger ships, needs only the limit lifted, not the rule about who is in a body changed.
+
+**Supersedes / superseded by:** —
+
 ## ADR template
 
 Copy this section for future decisions:
