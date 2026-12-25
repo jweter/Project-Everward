@@ -8,7 +8,7 @@ inline std::string check_change_of_body(const std::string& mended, const char* b
     const auto run = [](SimCore& s, auto done, int most) {int n = 0; while (!done() && n < most) {assert(s.advance_ticks(20000000)); ++n;} assert(done());};
     SimCore s; assert(s.load_json(mended));
     s.keep_station(true);
-    assert(!s.move_in() && !s.order_legacy(true) && !s.legacy() && mended.find("\"legacy\"") == std::string::npos);
+    assert(!s.move_in() && !s.switch_body() && !s.order_legacy(true) && !s.legacy() && mended.find("\"legacy\"") == std::string::npos);
     assert(s.design_successor(better, "look", "Ada") && s.order_freight(0, 3));
     run(s, [&] {return s.works().child.whole();}, 12000);
     run(s, [&] {return s.body_blocker().empty();}, 4000);
@@ -34,6 +34,8 @@ inline std::string check_change_of_body(const std::string& mended, const char* b
     SimCore a, b; assert(a.load_json(moved) && b.load_json(moved));
     assert(a.advance_ticks(600000000)); for (int i = 0; i < 600; ++i) assert(b.advance_ticks(1000000));
     assert(a.save_json() == b.save_json());
+    // Not out of the ring: the next one is to hang there.
+    assert(!s.switch_blocker().empty() && !s.switch_body());
     // Out of the ring under its own power, and never through the old one.
     s.keep_station(false);
     const auto out = dock_frame().out;
@@ -44,6 +46,34 @@ inline std::string check_change_of_body(const std::string& mended, const char* b
     double way = 0.0; for (std::size_t k = 0; k < 3; ++k) way += (s.ship()->position_m[k] - body_in_ring(0.0).position_m[k]) * out[k];
     assert(way > 12.0);
     twice(s.save_json());
+    // Back into the old one, and into the new one again, as often as the player likes.
+    s.set_flight_command({{}, {}, true}); s.keep_station(true); assert(s.advance_ticks(20000000));
+    {
+        SimCore c; assert(c.load_json(s.save_json()));
+        const auto here = *c.ship(), there = c.legacy()->at; const double left = c.legacy()->gas_kg;
+        assert(c.in_new_body() && c.switch_body() && !c.in_new_body());
+        assert(c.ship()->position_m == there.position_m && c.legacy()->at.position_m == here.position_m);
+        assert(std::abs(c.ship()->gas_kg - left) < 1e-9 && std::abs(c.legacy()->gas_kg - here.gas_kg) < 1e-9);
+        assert(std::abs(c.whole_dry_kg() - dry) < 1e-6 && c.ship_tank_kg() == launch_tank_kg && c.rock_hold_kg() == hauler_hold_kg);
+        const std::string back = c.save_json(); twice(back);
+        {
+            SimCore a, b; assert(a.load_json(back) && b.load_json(back));
+            assert(a.advance_ticks(600000000)); for (int i = 0; i < 600; ++i) assert(b.advance_ticks(1000000));
+            assert(a.save_json() == b.save_json());
+        }
+        // It flies as it always did, and the empty one keeps still and in the way.
+        c.set_flight_command({{1.0, 0.0, 0.0}, {}, false}); assert(c.advance_ticks(1000000) && !flight_still(*c.ship()) && !c.switch_body());
+        assert(c.legacy()->at.position_m == here.position_m);
+        c.set_flight_command({{}, {}, true}); assert(c.advance_ticks(20000000));
+        const double all_now = c.ship()->gas_kg + c.legacy()->gas_kg;
+        assert(c.switch_body() && c.in_new_body() && std::abs(c.ship()->gas_kg + c.legacy()->gas_kg - all_now) < 1e-9);
+        assert(c.ship()->position_m == here.position_m && c.whole_dry_kg() < 0.5 * dry); twice(c.save_json());
+        // Not with the hauler away, and not on the road.
+        assert(c.switch_body() && c.send_hauler("rock", false) && !c.switch_body());
+        // Forged: more gas in the small tank than fits.
+        auto f = deserialize_save_game(back); f.probes[0].orbit->legacy->gas_kg = successor_gas_kg + 5.0;
+        SimCore bad; assert(!bad.load_json(serialize_save_game(f)));
+    }
     // Its lander works the rock, a full hold at a time.
     s.set_flight_command({{}, {}, true}); s.keep_station(true); assert(s.advance_ticks(20000000));
     if (s.beside_ground()) {

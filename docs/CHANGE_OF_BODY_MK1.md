@@ -1,7 +1,7 @@
 # Change of Body Mk I (design note)
 
 Status: **built.** Not yet tried by a person or on a real graphics card. The rule about identity is
-ADR-0017 in `DECISION_LOG.md`, proposed and open for the owner to change.
+ADR-0017 in `DECISION_LOG.md`. The owner asked for free switching on 2026-12-25.
 
 The second probe hangs in the ring of the dock, whole and dark. Until now the only thing to do was to
 wake it, and then it was somebody else. The player can also move into it.
@@ -22,8 +22,12 @@ All numbers are a versioned gameplay balance proposal (v1).
   - *What it carries*: its hauler digs 120 kg at a time instead of 60.
 - The old body stays where it was left. Its lander digs for the dock, or rests, as told on the
   Workers screen. It is solid, and nobody is in it.
-- There is no way back, and it happens once. The ring is free again; the next probe in it can only
-  be woken.
+- Once out of the ring, **N** takes the player from one body to the other, as often as they like. So
+  does the button on the Workers screen. It goes dark for a moment and the other eye opens. Each body
+  keeps its place, its gas, its engine and its hauler's hold. The one nobody is in works for the dock.
+- It needs both bodies at the dock's rock, the one being left almost still and out of the ring, no
+  road drawn and the hauler home. The game says which of these is missing.
+- There is one new body. The ring is free again; the next probe in it can only be woken.
 
 ## Rules (`change_of_body.hpp`)
 
@@ -31,12 +35,12 @@ All numbers are a versioned gameplay balance proposal (v1).
 - A probe that is awake cannot be moved into. It is somebody.
 - The new body weighs 972 kg empty and holds 200 kg of gas. Its main engine gives 6000 N, its spin
   torque is 800 Nm.
-- The old body keeps its gas and digs 0.2 kg of rock a second for the dock.
+- The body nobody is in keeps its gas and digs 0.2 kg of rock a second for the dock.
 - Voyages, their gas and the hauler's load are worked out for the body the player is in.
 
 ## Saving
 
-`works` in `orbit_v1` has gained an optional `body`, and `orbit_v1` an optional `legacy`. Older saves
+`works` in `orbit_v1` has gained an optional `body`, and `orbit_v1` an optional `legacy`: the body nobody is in. Its optional `first` says that the player is back in the old one and this is the new one. Older saves
 load unchanged. A save is refused when it has one without the other, when the old body lies inside
 the rock or the new one, or when the gas on board and left behind is more than was ever fetched.
 
@@ -50,6 +54,10 @@ the rock or the new one, or when the gas on board and left behind is more than w
 
 ## Known limits
 
-- The Hardware screen still draws the old wreck, and its arm belongs to the old body.
+- The arm belongs to the old body. The Hardware screen draws the body the player is in; the small
+  picture under it is always the old one.
+- Nobody can change bodies over a distance: with one of them away on a voyage it has to come home first.
 - Battery and solar figures are carried over; the new body has none of its own yet.
-- The old body cannot be sent on voyages, and its lander's trips are drawn, not simulated one by one.
+- The body nobody is in cannot be sent on voyages, and its lander's trips are drawn, not simulated one by one.
+- A probe let go from the ring flies straight out at first, and is drawn passing through a body parked right in
+  front of it.

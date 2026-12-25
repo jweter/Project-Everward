@@ -1450,6 +1450,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             JsonValue c = JsonValue::make_object();
             c.set("position_m", list(o.legacy->at.position_m)); c.set("attitude", list(o.legacy->at.attitude));
             c.set("gas_kg", JsonValue(o.legacy->gas_kg)); c.set("digs", JsonValue(o.legacy->digs));
+            if (o.legacy->first) c.set("first", JsonValue(true));
             e.set("legacy", std::move(c));
         }
         if (const auto& v = o.voyage; v.any()) {
@@ -2070,6 +2071,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             auto& l = o.legacy.emplace();
             from(*c, "position_m", l.at.position_m); from(*c, "attitude", l.at.attitude);
             l.gas_kg = c->require("gas_kg").as_double(); l.digs = c->require("digs").as_bool();
+            if (const JsonValue* f = c->find("first")) l.first = f->as_bool();
         }
         if (const JsonValue* c = e->find("voyage")) {
             auto& v = o.voyage;

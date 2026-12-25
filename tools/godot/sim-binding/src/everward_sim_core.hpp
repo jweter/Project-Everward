@@ -4332,14 +4332,37 @@ public:
         flight_command_={};
         return true;
     }
+    // And from then on between the two, as often as the player likes.
+    [[nodiscard]] bool in_new_body() const {return legacy_ && !legacy_->first;}
+    [[nodiscard]] std::string switch_blocker() const {
+        if (!legacy_) return "You have only the one body";
+        if (!ship_ || !voyage_.home()) return "Fly home first";
+        if (voyage_.plotted()) return "Forget the road first";
+        if (!slow_enough_to_leave(*ship_)) return "Hold still first";
+        if (in_ring(*ship_)) return "Fly out of the ring first";
+        if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
+        return {};
+    }
+    bool switch_body() {
+        if (!switch_blocker().empty()) return false;
+        const double tank=inventory_kg(propellant_lot), other=legacy_->gas_kg;
+        std::swap(*ship_,legacy_->at);
+        legacy_->at.velocity_mps=legacy_->at.rate_rps={}; legacy_->at.gas_kg=0.0;
+        legacy_->gas_kg=tank; legacy_->first=!legacy_->first;
+        if (tank>other) runtime_.consume_stored_material_kg(propellant_lot,tank-other);
+        else runtime_.add_stored_material_kg(other-tank,propellant_lot);
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+        flight_command_={}; digger_.reset();
+        return true;
+    }
     bool order_legacy(bool digs) {
         if (!legacy_) return false;
         legacy_->digs=digs;
         return true;
     }
     // Of the body the player is in.
-    [[nodiscard]] double ship_tank_kg() const {return legacy_ ? successor_gas_kg : launch_tank_kg;}
-    [[nodiscard]] double rock_hold_kg() const {return legacy_ ? body_rock_hold_kg(works_.body.better) : hauler_hold_kg;}
+    [[nodiscard]] double ship_tank_kg() const {return in_new_body() ? successor_gas_kg : launch_tank_kg;}
+    [[nodiscard]] double rock_hold_kg() const {return in_new_body() ? body_rock_hold_kg(works_.body.better) : hauler_hold_kg;}
     // Voyage Mk I (docs/VOYAGE_MK1.md): the whole probe goes to what its survey probes found.
     [[nodiscard]] const Voyage& voyage() const {return voyage_;}
     [[nodiscard]] double voyage_orbit_mps() const {return departure_ ? departure_->plan.orbit_mps : 0.0;}
@@ -4376,9 +4399,9 @@ public:
         voyage_.relief_s=survey_way_s(-1,voyage_.at);
         return true;
     }
-    [[nodiscard]] FlightCraft ship_craft() const {return legacy_ ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
+    [[nodiscard]] FlightCraft ship_craft() const {return in_new_body() ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
     // Welded and empty.
-    [[nodiscard]] double whole_dry_kg() const {return legacy_ ? successor_dry_kg : runtime_.snapshot().mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;}
+    [[nodiscard]] double whole_dry_kg() const {return in_new_body() ? successor_dry_kg : runtime_.snapshot().mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;}
     void keep_station(bool on) {station_=on && ship_.has_value();}
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
@@ -5566,7 +5589,7 @@ public:
             if (!docked()) return;
             // Joined, the stern's fans feed the bus and its tanks fill the probe's.
             runtime_.set_stern_fan_w(stern_fan_peak_w);
-            const double give=legacy_ ? 0.0 : std::clamp(std::min(stern_gas_kgps*flight_step_s,launch_tank_kg-inventory_kg(propellant_lot)),0.0,stern_gas_kg_);
+            const double give=in_new_body() ? 0.0 : std::clamp(std::min(stern_gas_kgps*flight_step_s,launch_tank_kg-inventory_kg(propellant_lot)),0.0,stern_gas_kg_);
             if (give>0.0) {
                 runtime_.add_stored_material_kg(give,propellant_lot);
                 stern_gas_kg_-=give;
@@ -5627,7 +5650,7 @@ public:
     double stern_bump_mps_{};   // the last touch
     bool stern_found_{};
     bool docking_{}, latched_{};
-    std::optional<LegacyBody> legacy_{};   // the old body, once the player moved out of it
+    std::optional<LegacyBody> legacy_{};   // the body the player is not in, once there are two
     std::optional<DiggerWheel> digger_;
     Hauler hauler_{};
     double weld_s_{};

@@ -139,6 +139,9 @@ func in_orbit(host: Node, plan: Control) -> void:
 			check(not text.contains("crash") and not text.contains("wreck") and not text.contains("Cast ") and not text.contains("ore-02"), "in the new body %s is not the old one's: %s" % [id, text])
 		plan.choose(better[1])
 		check(plan.states[better[1]][0] == ProbePlan.HAVE and said(plan).contains("better"), "what Ada was built to do better is told: " + said(plan))
+	host.sim.legacy = {"name":"Ada", "better":"eye", "first":true}
+	plan.present(host)
+	check(plan.states["drive"][1].contains("mended"), "back in the old body, the old one is drawn: " + plan.states["drive"][1])
 	host.sim.orbit = {}
 	host.sim.works = {}
 	host.sim.legacy = {}

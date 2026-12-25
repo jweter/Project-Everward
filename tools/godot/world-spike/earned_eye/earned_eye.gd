@@ -398,7 +398,7 @@ func work_dock(what: String) -> bool:
 	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
 	return false
 
-## Into the body in the ring (docs/CHANGE_OF_BODY_MK1.md). The game is saved first: there is no way back.
+## Into the body in the ring (docs/CHANGE_OF_BODY_MK1.md). The game is saved first: it cannot be woken after that.
 func move_in() -> bool:
 	var why:=String(sim.get_successor()["body_blocker"])
 	if not why.is_empty():
@@ -414,6 +414,25 @@ func move_in() -> bool:
 		last_command="The move was refused."
 		return false
 	last_command=""
+	return true
+
+## From one body into the other, as often as the player likes.
+func change_body() -> bool:
+	var two: Dictionary=sim.get_legacy() if sim.has_method("get_legacy") else {}
+	if two.is_empty():
+		last_command="You have only the one body."
+		return false
+	if not String(two["switch_blocker"]).is_empty():
+		last_command=String(two["switch_blocker"])+"."
+		return false
+	free_flight.let_go()
+	free_flight.moving_in=true
+	if not sim.switch_body():
+		free_flight.moving_in=false
+		last_command="The change was refused."
+		return false
+	terminal.hardware_view.forget_news()
+	last_command="You are in %s."%("your old body" if not two["first"] else String(two["name"]))
 	return true
 
 ## The list of places the whole probe can go (docs/VOYAGE_MK1.md).
@@ -1474,6 +1493,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
+				elif event.keycode==KEY_N and free_flight.skin!=null:
+					change_body()
 				elif event.keycode==KEY_F and free_flight.foot_view():
 					last_command=free_flight.take_digger()
 				elif event.keycode==KEY_V:

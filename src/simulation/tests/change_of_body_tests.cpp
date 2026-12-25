@@ -73,4 +73,13 @@ int main() {
         assert(!works_valid(b));
     }
     std::printf("CHANGE_OF_BODY_UNIT_OK the new one weighs %.0f kg empty\n", successor_dry_kg);
+    {   // Leaving one for the other: almost still, and out of the ring.
+        FlightState s = body_in_ring(100.0);
+        assert(in_ring(s) && slow_enough_to_leave(s));
+        const auto out = dock_frame().out;
+        for (std::size_t i = 0; i < 3; ++i) s.position_m[i] += 13.0 * out[i];
+        assert(!in_ring(s));
+        s.velocity_mps = {0.2, 0.0, 0.0}; assert(!slow_enough_to_leave(s));
+        s.velocity_mps = {}; s.rate_rps = {0.0, 0.1, 0.0}; assert(!slow_enough_to_leave(s));
+    }
 }

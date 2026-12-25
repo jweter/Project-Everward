@@ -71,6 +71,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("release_successor"),&EverwardSim::release_successor);
     ClassDB::bind_method(D_METHOD("move_in"),&EverwardSim::move_in);
     ClassDB::bind_method(D_METHOD("order_legacy","digs"),&EverwardSim::order_legacy);
+    ClassDB::bind_method(D_METHOD("switch_body"),&EverwardSim::switch_body);
     ClassDB::bind_method(D_METHOD("get_legacy"),&EverwardSim::get_legacy);
     ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
@@ -2163,7 +2164,8 @@ bool EverwardSim::wake_successor() { return core_.wake_successor(); }
 bool EverwardSim::release_successor() { return core_.release_successor(); }
 bool EverwardSim::move_in() { return core_.move_in(); }
 bool EverwardSim::order_legacy(bool digs) { return core_.order_legacy(digs); }
-// The body the player moved out of, and what the new one is. Empty before that.
+bool EverwardSim::switch_body() { return core_.switch_body(); }
+// The body the player is not in, and what the new one is. Empty before that.
 Dictionary EverwardSim::get_legacy() const {
     using namespace everward::simulation;
     Dictionary d;
@@ -2171,6 +2173,7 @@ Dictionary EverwardSim::get_legacy() const {
     const auto& l = *core_.legacy(); const auto& b = core_.works().body;
     const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
     d["name"] = String::utf8(b.name.c_str()); d["better"] = String(b.better.c_str());
+    d["first"] = l.first; d["switch_blocker"] = String(core_.switch_blocker().c_str());
     d["digs"] = l.digs; d["dig_kgps"] = legacy_dig_kgps; d["gas_kg"] = l.gas_kg;
     d["position_m"] = three(whole_front_m(l.at)); d["stern_m"] = three(whole_stern_m(l.at));
     d["attitude"] = Quaternion(l.at.attitude[1], l.at.attitude[2], l.at.attitude[3], l.at.attitude[0]);

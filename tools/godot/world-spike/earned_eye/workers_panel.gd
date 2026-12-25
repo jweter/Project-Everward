@@ -142,7 +142,8 @@ func _old_body_card() -> Dictionary:
 	title.theme_type_variation = "HeadingLabel"
 	title.text = "YOUR OLD BODY"
 	inside.add_child(title)
-	var card := {"box":box, "doing":_line(inside)}
+	var card := {"box":box, "title":title, "doing":_line(inside)}
+	card["move"] = _button(inside, change_body)
 	card["go"] = _button(inside, order_old_body)
 	box.hide()
 	return card
@@ -153,11 +154,22 @@ func order_old_body() -> void:
 	message = "It digs for the dock again." if digs else "It rests."
 	refresh()
 
+func change_body() -> void:
+	host.change_body()
+	message = host.last_command
+	refresh()
+
 func _show_old_body() -> void:
 	var info: Dictionary = host.sim.get_legacy() if host.sim.has_method("get_legacy") else {}
 	old_body["box"].visible = not info.is_empty()
 	if info.is_empty():
 		return
+	var who := String(info["name"]) if info["first"] else "your old body"
+	old_body["title"].text = who.to_upper() if not info["first"] else who
+	var why := String(info["switch_blocker"])
+	old_body["move"].text = "Move into " + who
+	old_body["move"].disabled = not why.is_empty()
+	old_body["move"].tooltip_text = why
 	old_body["doing"].text = "Nobody is in it, and it stays beside the dock. " + ("Its lander brings the dock %.0f kg of rock an hour." % (float(info["dig_kgps"])*3600.0) if info["digs"] else "It rests.")
 	old_body["go"].text = "Let it rest" if info["digs"] else "Let it dig for the dock"
 

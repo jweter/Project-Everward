@@ -100,6 +100,7 @@ public:
     bool release_successor();
     bool move_in();
     bool order_legacy(bool digs);
+    bool switch_body();
     Dictionary get_legacy() const;
     bool order_survey(bool on);
     void keep_station(bool on);

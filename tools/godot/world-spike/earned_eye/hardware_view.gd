@@ -353,7 +353,7 @@ func draw_callouts() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var area := overlay.size
-	overlay.draw_string(font, Vector2(12, 20), "Your old body, seen from behind" if host.sim != null and host.sim.has_method("get_legacy") and not host.sim.get_legacy().is_empty() else "Rear of the wreck, seen from behind", HORIZONTAL_ALIGNMENT_LEFT, -1, Look.BODY, Look.INK)
+	overlay.draw_string(font, Vector2(12, 20), "Your old body, seen from behind" if host.sim != null and host.sim.has_method("get_legacy") and not host.sim.get_legacy().get("first", true) else "Rear of the wreck, seen from behind", HORIZONTAL_ALIGNMENT_LEFT, -1, Look.BODY, Look.INK)
 	overlay.draw_string(font, Vector2(12, 38), "Engineering reconstruction, not a camera", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.MUTED)
 	overlay.draw_string(font, Vector2(12, area.y - 10), "Port side", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.MUTED)
 	overlay.draw_string(font, Vector2(area.x - 92, area.y - 10), "Starboard side", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Look.MUTED)

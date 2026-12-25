@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Whole and dark in the ring (docs/CHANGE_OF_BODY_MK1.md): wake it, and it is somebody else, or
-## move into it. Neither can be taken back, so nothing is chosen beforehand.
+## move into it. Which of the two it was cannot be taken back, so nothing is chosen beforehand.
 const Look := preload("res://earned_eye/interface_theme.gd")
 
 var host: Node
@@ -87,7 +87,7 @@ func refresh() -> void:
 	heading.text = "NOBODY IS IN IT YET"
 	others.text = "Wake %s, and it is somebody else. It starts with what you know today, does first what you told it, and goes its own way.\n\nYou stay in the body you have." % who
 	wake_button.text = "Wake %s" % who
-	mine.text = "Or move into it yourself. It weighs %.0f kg, a third of what you weigh now, and %s Its tank holds %.0f kg of gas.\n\nYour old body stays here and works for the dock. There is no way back into it." % [float(form["dry_kg"]),
+	mine.text = "Or move into it yourself. It weighs %.0f kg, a third of what you weigh now, and %s Its tank holds %.0f kg of gas.\n\nYour old body stays here and works for the dock. You can change back whenever the two are together." % [float(form["dry_kg"]),
 		{"engine":"its engine goes farther on the same gas.", "eye":"its eye can look closer.", "hold":"its hauler carries twice as much."}[c["better"]], float(c["gas_kg"])]
 	move_button.text = "Move into %s" % who
 	wake_button.disabled = not String(c["wake_blocker"]).is_empty()

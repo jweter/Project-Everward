@@ -413,7 +413,7 @@ func _awake(child: Dictionary) -> void:
 func _moved(old: Dictionary) -> void:
 	shown_moved = true
 	beside()
-	words.text = "This is you now.\n\nThat was you, over there. It woke blind in a crater with one working arm, and everything since then began in it.\n\nNobody is in it any more. It does what it is told and digs for your dock. The Workers screen has its orders.\n\nYou called this body %s before you knew that it would be you. There is no way back." % old["name"]
+	words.text = "This is you now.\n\nThat was you, over there. It woke blind in a crater with one working arm, and everything since then began in it.\n\nNobody is in it now. It does what it is told and digs for your dock. The Workers screen has its orders.\n\nYou called this body %s before you knew that it would be you. Both are yours. Once you are out of the ring, N takes you from one to the other." % old["name"]
 	show_card()
 
 func _gone(child: Dictionary) -> void:

@@ -121,6 +121,7 @@ struct LegacyBody {
     FlightState at{};
     double gas_kg{};                  // what was in its tank, and still is
     bool digs{true};                  // its instructions: dig for the dock, or rest
+    bool first{false};                // the player is back in the first body, and this is the new one
     [[nodiscard]] double dig_kgps() const { return digs ? legacy_dig_kgps : 0.0; }
 };
 
@@ -139,7 +140,7 @@ struct OrbitStay {
     SpaceDock dock{};
     DockWorks works{};            // what the finished dock makes (dock_works.hpp)
     Voyage voyage{};              // where the whole probe is, and where it is bound (voyage.hpp)
-    std::optional<LegacyBody> legacy{};   // there once the player has moved; `ship` is the new body then
+    std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
     [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
@@ -183,7 +184,7 @@ inline bool orbit_valid(const OrbitStay& o) {
         const auto& l = *o.legacy; double n = 0.0;
         for (const double x : l.at.position_m) if (!std::isfinite(x) || std::abs(x) > 1e5) return false;
         for (const double x : l.at.attitude) {if (!std::isfinite(x)) return false; n += x * x;}
-        if (std::abs(n - 1.0) > 1e-6 || !std::isfinite(l.gas_kg) || l.gas_kg < 0.0 || l.gas_kg > launch_tank_kg + 1e-6 || o.ship->gas_kg > successor_gas_kg + 1e-6) return false;
+        if (std::abs(n - 1.0) > 1e-6 || !std::isfinite(l.gas_kg) || l.gas_kg < 0.0 || l.gas_kg > (l.first ? successor_gas_kg : launch_tank_kg) + 1e-6 || o.ship->gas_kg > (l.first ? launch_tank_kg : successor_gas_kg) + 1e-6) return false;
     }
     return o.latched || o.stern_found || o.stern_gas_kg == stern_gas_full_kg;
 }

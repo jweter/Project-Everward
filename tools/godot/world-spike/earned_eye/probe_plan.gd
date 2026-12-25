@@ -169,7 +169,7 @@ static func read(host: Object) -> Dictionary:
 	if bool(orbit.get("docked", false)) or bool(orbit.get("whole", false)):
 		_aft(out, orbit, sim.get_works() if sim.has_method("get_works") else {})
 	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}
-	if not old.is_empty():
+	if not old.is_empty() and not old.get("first", false):
 		_new_body(out, old)
 	return out
 

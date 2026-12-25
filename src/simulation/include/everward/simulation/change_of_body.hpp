@@ -4,7 +4,7 @@
 // A second probe hangs in the ring of the dock, whole and dark. Wake it, and it is somebody else
 // (first_successor.hpp). Or move into it: then it is the player who opens its eye, in a body that
 // is lighter, holds less gas and does one thing better. The old body stays behind as a machine
-// that does what it was told, and there is no way back.
+// that does what it was told, and the player can change between the two from then on.
 #include "everward/simulation/dock_frame.hpp"
 #include "everward/simulation/first_successor.hpp"
 
@@ -47,6 +47,18 @@ inline FlightState body_in_ring(double gas_kg) {
     for (auto& q : s.attitude) q /= std::sqrt(n);
     s.gas_kg = gas_kg;
     return s;
+}
+
+// Slow enough to be left: its own jets stop the rest.
+inline bool slow_enough_to_leave(const FlightState& s) {
+    return std::hypot(s.velocity_mps[0], s.velocity_mps[1], s.velocity_mps[2]) < 0.15 && std::hypot(s.rate_rps[0], s.rate_rps[1], s.rate_rps[2]) < 0.05;
+}
+// Still in the ring, where the next one is to hang.
+inline bool in_ring(const FlightState& s) {
+    const auto o = dock_frame();
+    double far = 0.0;
+    for (std::size_t i = 0; i < 3; ++i) far += std::pow(s.position_m[i] - o.base[i] - o.up[i] * dock_ring_up_m, 2);
+    return far < 144.0;
 }
 
 inline constexpr double hull_core_m = dock_centres_m + 1.0 + stern_half_length_m - stern_radius_m;   // of the capsule in rock_touch
