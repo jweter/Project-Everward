@@ -1,0 +1,27 @@
+EVERWARD
+
+To play
+  Double-click "Everward" in this folder (on some computers it shows as "Everward.exe").
+  Keep all the files in this folder together, or the game will not start.
+
+If Windows shows a blue box that says "Windows protected your PC"
+  Windows shows this for programs it has not seen before.
+  Only continue if you got this folder from someone you trust.
+  Click "More info", then "Run anyway".
+
+If the game is slow or jerky
+  Close it and double-click "Everward (low graphics)" instead.
+
+First steps
+  The game starts dark. You are a damaged probe waking up blind.
+  Look for the card marked NEXT. It always tells you what to do.
+  F5   save or load your game
+  F6   report a problem or a place where you got stuck
+  F11  full screen on or off
+
+Your problem reports
+  They are in your Documents folder, in "Everward bug reports".
+  Nothing is sent anywhere on its own.
+
+To remove the game
+  Delete this folder.
