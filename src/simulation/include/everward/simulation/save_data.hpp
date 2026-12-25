@@ -1371,6 +1371,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("scheme", JsonValue(std::string(flight_schemes[o.scheme].id)));
         e.set("stern_found", JsonValue(o.stern_found)); e.set("latched", JsonValue(o.latched));
         e.set("stern_gas_kg", JsonValue(o.stern_gas_kg));
+        const auto& h = o.hauler;
+        if (h.ordered || h.trips > 0 || h.state != "docked" || h.gas_kg > 0.0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("state", JsonValue(h.state)); c.set("cargo", JsonValue(h.cargo));
+            c.set("ordered", JsonValue(h.ordered)); c.set("keep_going", JsonValue(h.keep_going));
+            c.set("gas_kg", JsonValue(h.gas_kg)); c.set("hold_kg", JsonValue(h.hold_kg)); c.set("bay_plate_kg", JsonValue(h.bay_plate_kg));
+            c.set("jar_drawn_kg", JsonValue(h.jar_drawn_kg)); c.set("burned_kg", JsonValue(h.burned_kg));
+            c.set("arrive_s", JsonValue(h.arrive_s)); c.set("trips", detail::int64_to_json(h.trips));
+            e.set("hauler", std::move(c));
+        }
+        if (o.weld_s > 0.0) e.set("weld_s", JsonValue(o.weld_s));
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -1907,6 +1918,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         for (std::size_t i = 0; i < flight_schemes.size(); ++i) if (flight_schemes[i].id == scheme) o.scheme = i;
         o.stern_found = e->require("stern_found").as_bool(); o.latched = e->require("latched").as_bool();
         o.stern_gas_kg = e->require("stern_gas_kg").as_double();
+        if (const JsonValue* c = e->find("hauler")) {
+            auto& h = o.hauler;
+            h.state = c->require("state").as_string(); h.cargo = c->require("cargo").as_string();
+            h.ordered = c->require("ordered").as_bool(); h.keep_going = c->require("keep_going").as_bool();
+            h.gas_kg = c->require("gas_kg").as_double(); h.hold_kg = c->require("hold_kg").as_double(); h.bay_plate_kg = c->require("bay_plate_kg").as_double();
+            h.jar_drawn_kg = c->require("jar_drawn_kg").as_double(); h.burned_kg = c->require("burned_kg").as_double();
+            h.arrive_s = c->require("arrive_s").as_double(); h.trips = detail::int64_from_json(c->require("trips"));
+        }
+        if (const JsonValue* w = e->find("weld_s")) o.weld_s = w->as_double();
         if (!orbit_valid(o)) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
@@ -3057,6 +3077,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         for (const auto& l : data.furnace_loads) if (sun_furnace_gas_on_board(l)) captured+=sun_furnace_gas_kg(l);
         for (const auto& h : data.hop_flights) captured-=h.gas_kg;
         if (data.orbit) captured+=stern_gas_full_kg-data.orbit->stern_gas_kg-data.orbit->burn_gas_kg;
+        // The hauler took gas from the jar and the probe; what it has not burned or brought is its own.
+        if (data.orbit) {
+            const auto& h=data.orbit->hauler;
+            captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0);
+        }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
@@ -3128,7 +3153,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         // The flyer is cast from metal, and burns only gas the jar really held.
         const auto craft=body(kFlyerId);
         if ((craft!=end)!=data.flyer.has_value() || data.flyer.has_value()!=data.salvage.parts.contains("flyer")) throw std::runtime_error("flyer without its body or its casting");
-        const double drawn=data.flyer ? data.flyer->jar_drawn_kg : 0.0;
+        const double drawn=(data.flyer ? data.flyer->jar_drawn_kg : 0.0)+(data.orbit ? data.orbit->hauler.jar_drawn_kg : 0.0);
         if (data.flyer) {
             const auto hearth=body(kSunFurnaceId);
             const auto& f=*data.flyer;
@@ -3138,6 +3163,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 craft->center_m.z<f.pad_m.z-1e-9 || craft->center_m.z>flyer_ceiling_z_m+2.0) throw std::runtime_error("flyer out of place");
             if (drawn>furnace_jar_kg(data.furnace_loads)+1e-9) throw std::runtime_error("flyer burned gas that was never made");
         }
+        if (drawn>furnace_jar_kg(data.furnace_loads)+1e-9) throw std::runtime_error("the hauler took gas that was never made");
         if (furnace_jar_kg(data.furnace_loads)-drawn>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
     }
     // Furnace loads need a furnace built first and rock its outcrop really gave
@@ -3184,10 +3210,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (tick<built->built_tick || poured < -1e-9) throw std::runtime_error("cast part without its metal");
         }
         if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
-        if (sv.scrap_kg() < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
+        const double plates=data.orbit ? orbit_plate_kg(*data.orbit) : 0.0;
+        if (sv.scrap_kg()-plates < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;
-            const double most=lot==salvage_scrap_lot ? sv.scrap_kg() : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
+            const double most=lot==salvage_scrap_lot ? sv.scrap_kg()-plates : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
             if (!std::isfinite(mass) || mass<0.0 || mass>most+1e-9) throw std::runtime_error("scrap or metal nobody cut");
         }
     }

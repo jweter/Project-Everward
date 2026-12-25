@@ -3,6 +3,8 @@ extends Node3D
 ## probe's own eye, the other half of the probe to fly to, and marks for where it is and
 ## where the probe is really going. Native does the flying; this only asks and shows.
 const AftHull := preload("res://earned_eye/aft_hull.gd")
+const Hauler := preload("res://earned_eye/hauler.gd")
+const Prime := preload("res://earned_eye/prime_hull.gd")
 
 ## Which axis a key asks for: [push or turn, axis, sign]. Body axes: x forward, y left, z up.
 const KEYS := {
@@ -20,6 +22,11 @@ var info: Dictionary = {}
 var axes := Basis.IDENTITY       # flight axes in the world: ahead, left, up
 var origin := Vector3()          # where flight position 0 is drawn
 var aft: Node3D
+var hauler: Node3D               # the stern's cargo lander
+var hauling: Dictionary = {}      # get_hauler
+var straps: Array[MeshInstance3D] = []   # hull plates over the break, once welded
+var arc: OmniLight3D
+var spark: MeshInstance3D
 var marks: Control
 var said := ""                   # what to do now, and which kind of thing it is
 var doing := ""
@@ -101,6 +108,9 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	if aft == null:
 		aft = AftHull.new()
 		add_child(aft)
+		hauler = Hauler.new()
+		aft.add_child(hauler)
+		_weld()
 	if info.is_empty():
 		axes = axes_for(ahead)
 		show()
@@ -112,8 +122,60 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	origin = at
 	var along: Vector3 = axes*(info["stern_axis"] as Vector3)
 	aft.global_transform = Transform3D(Basis.looking_at(-along, Vector3.UP), origin + axes*(info["stern_m"] as Vector3))
+	hauler.follow(hauling, delta)
+	_show_weld()
 	marks.queue_redraw()
 	return origin + axes*(info["position_m"] as Vector3)
+
+## Eight straps cut from the old hull, laid round the break.
+func _weld() -> void:
+	var skin := Prime.blasted()
+	for i in range(8):
+		var a := TAU*(i + 0.5)/8.0
+		var kit := Prime.Kit.new()
+		kit.plate(Prime.R - 0.004, Prime.R + 0.016, a - 0.31, a + 0.31, -4.12, -3.30, 0.25 + 0.09*(i % 5), 0.012)
+		for z in [-4.05, -3.92, -3.52, -3.38]:
+			for b in [a - 0.24, a, a + 0.24]:
+				kit.bolt(Prime.on(b, Prime.R + 0.016, z), Prime.on(b, 1.0, 0.0), 0.013, 0.008)
+		var strap := MeshInstance3D.new()
+		strap.name = "Strap%d" % i
+		strap.mesh = kit.done()
+		strap.material_override = skin
+		strap.hide()
+		aft.add_child(strap)
+		straps.append(strap)
+	arc = OmniLight3D.new()
+	arc.light_color = Color(0.72, 0.84, 1.0)
+	arc.omni_range = 3.5
+	arc.hide()
+	aft.add_child(arc)
+	spark = MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.016
+	ball.height = 0.032
+	spark.mesh = ball
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(0.9, 0.95, 1.0)
+	glow.emission_enabled = true
+	glow.emission = Color(0.8, 0.9, 1.0)
+	glow.emission_energy_multiplier = 30.0
+	spark.material_override = glow
+	arc.add_child(spark)
+
+func welding() -> bool:
+	return float(hauling.get("weld_share", 0.0)) > 0.0 and not bool(hauling.get("welded", false))
+
+func _show_weld() -> void:
+	var share := float(hauling.get("weld_share", 0.0))*8.0
+	for i in range(8):
+		straps[i].visible = share > float(i)
+	arc.visible = welding()
+	if arc.visible:
+		# Round the edge of the strap it is on; an arc never burns steadily.
+		var a := TAU*(floorf(share) + 0.5)/8.0 + 0.62*(absf(fposmod(share*4.0, 2.0) - 1.0) - 0.5)
+		arc.position = Prime.on(a, Prime.R + 0.05, -4.12 if fposmod(share*2.0, 1.0) < 0.5 else -3.30)
+		arc.light_energy = 2.0 + 2.2*absf(sin(since*61.0)*sin(since*23.0))
 
 ## The eye goes on looking where the launch left it, then settles on the way the hull points.
 func gaze(before: Basis) -> Basis:
@@ -133,11 +195,16 @@ func docked() -> bool:
 ## While the halves come together the picture is the stern's: it has an eye of its own, and
 ## the probe comes in backwards. Joined, the player picks.
 func stern_view() -> bool:
-	return docking() or latched() and not docked() or docked() and (from_stern or admired > 0.0)
+	return docking() or latched() and not docked() or docked() and (from_stern or admired > 0.0 or welding() or hauler.watched() > 0.0)
 
 func stern_eye() -> Transform3D:
 	var at: Vector3 = aft.global_transform*STERN_EYE
-	return Transform3D(Basis.looking_at(aft.global_transform*Vector3(0.0, -0.05, lerpf(-4.35, -2.75, admired)) - at, aft.global_basis.y), at)
+	var toward: Vector3 = aft.global_transform*Vector3(0.0, -0.05, lerpf(-4.35, -2.75, admired)) - at
+	var still := Basis.looking_at(toward, aft.global_basis.y)
+	if hauler.watched() > 0.0:
+		var after := Basis.looking_at(hauler.body.global_position - at, aft.global_basis.y)
+		still = Basis(still.get_rotation_quaternion().slerp(after.get_rotation_quaternion(), hauler.watched()))
+	return Transform3D(still, at)
 
 ## The torn end of the stern, from the probe, in flight axes.
 func to_break() -> Vector3:
@@ -165,6 +232,10 @@ func stopping_m() -> float:
 ## The readings, for the line under the picture.
 func prompt() -> String:
 	if docked():
+		if welding():
+			return "Welding the break, %.0f%% done" % (100.0*float(hauling["weld_share"]))
+		if bool(hauling.get("ordered", false)):
+			return hauler_line(hauling)
 		var left := float(info["stern_gas_kg"])
 		return "Joined to your stern.   %.0f kg of gas on board%s" % [float(info["gas_kg"]), ",   %.0f kg still coming over" % left if left > 0.5 else ""]
 	if latched():
@@ -174,6 +245,43 @@ func prompt() -> String:
 	text = text % maxf(float(info["stern_gap_m"]), 0.0)
 	text += "closing at %.1f m/s" % way if way > 0.05 else "falling behind at %.1f m/s" % -way if way < -0.05 else "holding still" if speed() < 0.05 else "passing at %.1f m/s" % speed()
 	return text + "   %.1f kg of gas" % float(info["gas_kg"])
+
+## What H sends the hauler for: plates until the break is welded, then gas.
+func next_cargo() -> String:
+	return "plates" if float(hauling.get("weld_share", 0.0)) <= 0.0 and float(hauling.get("bay_plate_kg", 0.0)) + 1e-6 < float(hauling.get("weld_plate_kg", 60.0)) else "gas"
+
+func can_weld() -> bool:
+	return String(hauling.get("weld_blocker", "-")).is_empty()
+
+func joined_keys() -> Array:
+	var keys: Array = [["Q", "your own eye" if from_stern else "your stern's eye"]]
+	if can_weld():
+		keys.append(["G", "weld the break"])
+	elif float(hauling.get("weld_share", 0.0)) <= 0.0:
+		keys.append(["G", "let go"])
+	if not hauling.is_empty() and not bool(hauling["ordered"]):
+		keys.append(["H", "hauler for hull plates" if next_cargo() == "plates" else "hauler for gas"])
+	keys.append_array([["T", "time-lapse"], ["B", "go back"], ["Tab", "onboard computer"]])
+	return keys
+
+## One line on where the hauler is, and when it is back.
+static func hauler_line(h: Dictionary) -> String:
+	var load_words := "hull plates" if h["cargo"] == "plates" else "gas"
+	var home := "back in about %.0f min" % ceilf(float(h["home_in_s"])/60.0)
+	match String(h["state"]):
+		"docked":
+			if float(h["hold_kg"]) > 0.0:
+				return "Hauler home, unloading %.0f kg of %s" % [float(h["hold_kg"]), load_words]
+			if float(h["gas_kg"]) < float(h["tank_kg"]) - 0.01:
+				return "Hauler filling its tank, %.0f of %.0f kg" % [float(h["gas_kg"]), float(h["tank_kg"])]
+			return "Hauler ready. It leaves when the basin comes round, %s" % home
+		"down":
+			return "Hauler on its way down, %s" % home
+		"loading":
+			return "Hauler in the basin, loading %s: %.0f of %.0f kg, %s" % [load_words, float(h["hold_kg"]), float(h["hold_max_kg"]), home]
+		"below":
+			return "Hauler loaded with %.0f kg of %s. It waits for you to pass over, %s" % [float(h["hold_kg"]), load_words, home]
+	return "Hauler coming up with %.0f kg of %s, %s" % [float(h["hold_kg"]), load_words, home]
 
 static func settled(flight: Dictionary) -> bool:
 	return not flight.is_empty() and (flight["velocity_mps"] as Vector3).length() < 0.06

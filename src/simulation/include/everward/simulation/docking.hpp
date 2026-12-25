@@ -6,6 +6,7 @@
 // or by the flight computer it is the same flight on the same gas. Then latches draw the
 // halves together and hold them.
 #include "everward/simulation/free_flight.hpp"
+#include "everward/simulation/hauler.hpp"
 #include <cstdint>
 
 namespace everward::simulation {
@@ -20,6 +21,9 @@ inline constexpr double undock_mps = 0.25;
 // What the stern brings: the fan petals it still has, and the gas left in its tanks.
 inline constexpr double stern_fan_peak_w = 160.0;
 inline constexpr double stern_gas_full_kg = 90.0, stern_gas_kgps = 3.0;
+
+// The weld: hull plates laid over the break as straps, run on by current from the bus.
+inline constexpr double weld_plate_kg = 60.0, weld_total_s = 300.0, weld_w = 100.0;
 
 inline double stern_break_m(std::size_t i) { return stern_centre_m[i] - stern_axis[i] * stern_half_length_m; }
 
@@ -112,7 +116,13 @@ struct OrbitStay {
     std::size_t scheme{1};
     bool stern_found{}, latched{};
     double stern_gas_kg{stern_gas_full_kg};
+    Hauler hauler{};
+    double weld_s{};              // seconds of welding done; 0 before it began
 };
+// Hull plates that left the basin: in the hauler, in the bay, or welded on.
+inline double orbit_plate_kg(const OrbitStay& o) {
+    return (o.hauler.cargo == "plates" ? o.hauler.hold_kg : 0.0) + o.hauler.bay_plate_kg + (o.weld_s > 0.0 ? weld_plate_kg : 0.0);
+}
 inline bool orbit_valid(const OrbitStay& o) {
     double q = 0.0;
     for (const auto& v : {o.flight.position_m, o.flight.velocity_mps, o.flight.rate_rps}) for (const double x : v) if (!std::isfinite(x) || std::abs(x) > 1e7) return false;
@@ -124,6 +134,9 @@ inline bool orbit_valid(const OrbitStay& o) {
         const auto d = dock_offset(o.flight);
         if (!o.stern_found || d.off_line_m > dock_off_line_m + 1e-6 || d.along_m > -(dock_centres_m - stern_half_length_m) + 1e-6 || d.along_m < -2.0 || dock_facing(o.flight) < 0.95) return false;
     } else if (stern_gap_m(o.flight) < -1e-6 || o.flight.gas_kg < 0.0) return false;
+    if (!hauler_valid(o.hauler) || !std::isfinite(o.weld_s) || o.weld_s < 0.0 || o.weld_s > weld_total_s) return false;
+    // Only the joined probe sends the hauler off or welds. Welded, it stays joined.
+    if (o.weld_s > 0.0 && !o.latched) return false;
     return o.latched || o.stern_found || o.stern_gas_kg == stern_gas_full_kg;
 }
 }  // namespace everward::simulation

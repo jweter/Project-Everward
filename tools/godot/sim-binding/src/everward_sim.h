@@ -75,6 +75,10 @@ public:
     bool set_flight_scheme(const String& id);
     bool start_docking();
     bool undock();
+    Dictionary get_hauler() const;
+    bool send_hauler(const String& cargo, bool keep_going);
+    void recall_hauler();
+    bool start_weld();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

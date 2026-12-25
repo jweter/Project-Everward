@@ -140,7 +140,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -228,6 +228,7 @@ public:
                 advance_tender();
                 advance_flyer();
                 advance_free_flight();
+                advance_hauler();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
                 consume_events();
@@ -4141,9 +4142,65 @@ public:
         flight_command_={};
         return docking_=true;
     }
-    // Only once the latches are home: half closed they would tear.
+    // Hauler Mk I (docs/HAULER_MK1.md): the stern's cargo lander, and the plates that weld the break.
+    [[nodiscard]] const Hauler& hauler() const {return hauler_;}
+    [[nodiscard]] double orbit_seconds() const {return departure_ && free_flight_ ? departure_seconds()-departure_->plan.burn_s : 0.0;}
+    [[nodiscard]] double hauler_gravity() const {return drop_gravity_estimate_mps2();}
+    [[nodiscard]] double hauler_pass_in_s() const {
+        const double t=orbit_seconds();
+        return departure_ ? hauler_next_pass_s(t,hauler_period_s(departure_->plan.orbit_mps))-t : 0.0;
+    }
+    // About how long until it is back with what it was sent for.
+    [[nodiscard]] double hauler_home_in_s() const {
+        if (!departure_ || !hauler_.ordered) return 0.0;
+        const double t=orbit_seconds(),round=hauler_period_s(departure_->plan.orbit_mps);
+        if (hauler_.state=="up") return std::max(0.0,hauler_.arrive_s-t);
+        if (hauler_.state=="loading" || hauler_.state=="below") return hauler_pass_in_s()+hauler_way_s;
+        if (hauler_.state=="down") return std::max(0.0,hauler_.arrive_s-t)+round+hauler_way_s;
+        const double ready=t+(hauler_tank_kg-hauler_.gas_kg)/hauler_fill_kgps+hauler_way_s;
+        return hauler_next_pass_s(ready,round)-t+round+hauler_way_s;
+    }
+    [[nodiscard]] double hull_plate_left_kg() const {
+        double kg=0.0;
+        for (const auto& b:runtime_.static_bodies()) if (const auto id=salvage_section_of(b.body_id); !id.empty()) kg+=salvage_.left_kg(id);
+        return kg;
+    }
+    [[nodiscard]] std::string hauler_blocker(std::string_view cargo) const {
+        // What the stern still pumps over is as good as on board.
+        if (const auto why=everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot)+(docked() ? stern_gas_kg_ : 0.0),docked()); !why.empty()) return why;
+        if (cargo=="gas" && tender_jar_kg()<hauler_jar_worth_kg)
+            return "The jar in the basin holds "+std::to_string(static_cast<int>(tender_jar_kg()))+" kg of gas, and a trip pays from "+std::to_string(static_cast<int>(hauler_jar_worth_kg))+" kg";
+        if (cargo=="plates" && hull_plate_left_kg()<hauler_worth_kg) return "There is no hull left in the basin to cut";
+        return {};
+    }
+    bool send_hauler(std::string_view cargo,bool keep_going) {
+        if ((cargo!="plates" && cargo!="gas") || !hauler_blocker(cargo).empty() || hauler_.hold_kg>0.0) return false;
+        hauler_.cargo=cargo; hauler_.ordered=true; hauler_.keep_going=keep_going; hauler_.arrive_s=-1.0;
+        return true;
+    }
+    // On a trip it finishes that one. Still filling, it stays.
+    void recall_hauler() {
+        hauler_.keep_going=false;
+        if (hauler_.state=="docked" && hauler_.hold_kg<=0.0) hauler_.ordered=false;
+    }
+    [[nodiscard]] bool welded() const {return weld_s_>=weld_total_s;}
+    [[nodiscard]] double weld_share() const {return weld_s_/weld_total_s;}
+    [[nodiscard]] std::string weld_blocker() const {
+        if (!docked()) return "Join the probe to its stern first";
+        if (welded()) return "The break is welded";
+        if (weld_s_>0.0) return "The weld is running";
+        if (hauler_.bay_plate_kg+1e-9<weld_plate_kg) return "It takes "+std::to_string(static_cast<int>(weld_plate_kg))+" kg of hull plates: send the hauler for them";
+        return {};
+    }
+    bool start_weld() {
+        if (!weld_blocker().empty()) return false;
+        hauler_.bay_plate_kg=std::max(0.0,hauler_.bay_plate_kg-weld_plate_kg);
+        weld_s_=flight_step_s;
+        return true;
+    }
+    // Only once the latches are home: half closed they would tear. A weld holds for good.
     bool undock() {
-        if (!docked()) return false;
+        if (!docked() || weld_s_>0.0) return false;
         free_flight_=undock_state(*free_flight_);
         latched_=false;
         runtime_.set_stern_fan_w(0.0);
@@ -5003,7 +5060,7 @@ public:
     static constexpr double kTenderBuildJ=3000.0;
     static constexpr std::int64_t kTenderBuildTicks=90*SimulationClock::TicksPerSecond;
     [[nodiscard]] const std::optional<FurnaceTender>& tender() const {return tender_;}
-    [[nodiscard]] double tender_jar_kg() const {return std::max(0.0,furnace_jar_kg(furnace_loads_)-(flyer_ ? flyer_->jar_drawn_kg : 0.0));}
+    [[nodiscard]] double tender_jar_kg() const {return std::max(0.0,furnace_jar_kg(furnace_loads_)-(flyer_ ? flyer_->jar_drawn_kg : 0.0)-(free_flight_ ? hauler_.jar_drawn_kg : 0.0));}
     [[nodiscard]] Vector3d tender_dock() const {
         const auto h=find_body(kSunFurnaceId),d=find_body(kSunFurnaceDishId);
         return h && d ? furnace_tender_dock(h->center_m,d->center_m) : Vector3d{};
@@ -5269,6 +5326,29 @@ public:
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
         t.cargo_kg=0.0;
     }
+    void advance_hauler() {
+        if (!free_flight_) return;
+        const double dt=static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond;
+        if (weld_s_>0.0 && !welded() && runtime_.snapshot().stored_energy_j>weld_w*dt+1000.0) {
+            runtime_.consume_stored_energy_j(weld_w*dt);
+            weld_s_=std::min(weld_total_s,weld_s_+dt);
+        }
+        if (!hauler_.ordered && hauler_.state=="docked" && hauler_.hold_kg<=0.0) return;
+        const double tank=inventory_kg(propellant_lot);
+        const auto m=hauler_step_v1(hauler_,{orbit_seconds(),dt,hauler_gravity(),hauler_period_s(departure_->plan.orbit_mps),
+            tank,tender_jar_kg(),hauler_.state=="loading" ? hull_plate_left_kg() : 0.0,launch_tank_kg-tank,docked()});
+        if (m.gas_from_probe>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(m.gas_from_probe,tank));
+        if (m.gas_to_probe>0.0) runtime_.add_stored_material_kg(m.gas_to_probe,propellant_lot);
+        if (m.gas_from_probe>0.0 || m.gas_to_probe>0.0) free_flight_->gas_kg=inventory_kg(propellant_lot);
+        for (double cut=m.plate_cut; cut>1e-12;) {   // off the biggest piece first
+            std::string most;
+            for (const auto& b:runtime_.static_bodies()) for (const auto& sec:strip_sections)
+                if (b.body_id==salvage_body_id(sec.id) && salvage_.left_kg(sec.id)>0.0 && (most.empty() || salvage_.left_kg(sec.id)>salvage_.left_kg(most))) most=sec.id;
+            if (most.empty()) break;
+            const double kg=std::min(cut,salvage_.left_kg(most));
+            salvage_.taken_kg[most]+=kg; cut-=kg;
+        }
+    }
     void advance_free_flight() {
         if (!departure_ || !departure_state().in_orbit) return;
         if (!free_flight_) {
@@ -5276,7 +5356,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -5313,6 +5393,8 @@ public:
     double stern_bump_mps_{};   // the last touch
     bool stern_found_{};
     bool docking_{}, latched_{};
+    Hauler hauler_{};
+    double weld_s_{};
     double stern_gas_kg_{stern_gas_full_kg};
     std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
@@ -6567,7 +6649,7 @@ private:
         if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
         if (departure_ && free_flight_)
             data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
-                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_};
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
@@ -6714,12 +6796,12 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
                 free_flight_=o.flight; flight_scheme_=o.scheme;
-                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s;
             }
             runtime_.set_above_night(free_flight_.has_value());
             runtime_.set_stern_fan_w(docked() ? stern_fan_peak_w : 0.0);

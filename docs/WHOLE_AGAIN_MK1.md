@@ -40,10 +40,10 @@ the stern, or latched to nothing.
 - `docking_tests.cpp`: 170 starts round the break, five ways of facing each; hands-on limits; latches.
 - `docking_native_smoke.cpp`, on the played `orbit_save.json`: taking the controls back, joining, power, gas, letting go, saves and forged saves.
 - `test_docking.gd`: the keys, the view, the words and a save, from a game saved beside the stern (`orbit_save.json`).
-- `test_guided_start.gd`: from a new game to the joined probe, by the words alone.
+- `test_guided_start.gd`: from a new game to the joined and welded probe, by the words alone.
 
 ## Known limits
 
 - The whole probe does not fly yet: joined, it holds still.
-- The break is not welded, and the stern's instruments and engine do nothing yet.
-- The basin's workers go on below, but nothing they make gets up here yet.
+- The stern's instruments and engine do nothing yet.
+- Welding the break, and bringing goods up from the basin, came with [Hauler Mk I](HAULER_MK1.md).

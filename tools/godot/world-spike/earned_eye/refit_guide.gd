@@ -170,7 +170,7 @@ func leave(p: Dictionary) -> Dictionary:
 	if away.get("in_orbit",false):
 		var up=t.host.free_flight
 		if up.docked():
-			return t.look_step("You are whole again, and this is as far as the game goes for now. It can be saved up here.","press B to go back to the basin")
+			return joined(up)
 		if up.docking() or up.latched():
 			return t.look_step("The flight computer joins you to your stern.","watch")
 		if up.can_dock():
@@ -192,6 +192,23 @@ func leave(p: Dictionary) -> Dictionary:
 	if on_board+1e-6<need:
 		return launch_gas(p,why,need,on_board,float(away["gas_at_furnace_kg"]))
 	return lift_off(p,need)
+
+## Joined to the stern: the hauler, the weld, and gas for whatever comes next (docs/HAULER_MK1.md).
+func joined(up: Node) -> Dictionary:
+	var h: Dictionary=up.hauling
+	if h.is_empty():
+		return t.look_step("You are whole again.","watch")
+	if up.welding():
+		return t.look_step("Hull plates go over the break, one after the other.","watch, or press T to let time pass")
+	if h["ordered"]:
+		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
+	if h["welded"]:
+		return t.look_step("Your two halves are one hull, and this is as far as the game goes for now."+(" The hauler can bring gas up." if String(h["gas_blocker"]).is_empty() else ""),("press H to send it, or " if String(h["gas_blocker"]).is_empty() else "press ")+"B to go back to the basin")
+	if up.can_weld():
+		return t.look_step("The plates are in the bay, enough to close the break for good.","press G to weld it")
+	if String(h["blocker"]).is_empty():
+		return t.look_step("Only latches hold your two halves together. The hauler in your stern can fetch %.0f kg of hull plates from the basin to weld them."%float(h["weld_plate_kg"]),"press H to send it")
+	return t.look_step("Only latches hold your two halves together. The hauler could fetch plates to weld them, but: "+String(h["blocker"]).left(1).to_lower()+String(h["blocker"]).substr(1)+".","press B to go back to the basin, just before the launch")
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:
 	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)

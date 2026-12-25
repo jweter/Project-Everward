@@ -48,6 +48,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_flight_scheme","id"),&EverwardSim::set_flight_scheme);
     ClassDB::bind_method(D_METHOD("start_docking"),&EverwardSim::start_docking);
     ClassDB::bind_method(D_METHOD("undock"),&EverwardSim::undock);
+    ClassDB::bind_method(D_METHOD("get_hauler"),&EverwardSim::get_hauler);
+    ClassDB::bind_method(D_METHOD("send_hauler","cargo","keep_going"),&EverwardSim::send_hauler);
+    ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
+    ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -2072,6 +2076,28 @@ bool EverwardSim::fly(const Vector3& push,const Vector3& turn,bool brake) {
 bool EverwardSim::set_flight_scheme(const String& id) { return core_.set_flight_scheme(id.utf8().get_data()); }
 bool EverwardSim::start_docking() { return core_.start_docking(); }
 bool EverwardSim::undock() { return core_.undock(); }
+bool EverwardSim::send_hauler(const String& cargo, bool keep_going) { return core_.send_hauler(cargo.utf8().get_data(), keep_going); }
+void EverwardSim::recall_hauler() { core_.recall_hauler(); }
+bool EverwardSim::start_weld() { return core_.start_weld(); }
+// The hauler and the weld (docs/HAULER_MK1.md). Empty until the probe has been joined to its stern.
+Dictionary EverwardSim::get_hauler() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.free_flight() || (!core_.docked() && core_.hauler().trips == 0 && !core_.hauler().ordered)) return d;
+    const auto& h = core_.hauler();
+    d["state"] = String(h.state.c_str()); d["cargo"] = String(h.cargo.c_str());
+    d["ordered"] = h.ordered; d["keep_going"] = h.keep_going; d["trips"] = h.trips;
+    d["gas_kg"] = h.gas_kg; d["tank_kg"] = hauler_tank_kg; d["hold_kg"] = h.hold_kg; d["hold_max_kg"] = hauler_hold_kg;
+    d["bay_plate_kg"] = h.bay_plate_kg; d["jar_kg"] = core_.tender_jar_kg(); d["hull_left_kg"] = core_.hull_plate_left_kg();
+    const bool moving = h.state == "down" || h.state == "up";
+    d["leg_left_s"] = moving ? std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
+    d["leg_s"] = moving ? hauler_way_s - std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
+    d["home_in_s"] = core_.hauler_home_in_s();
+    d["blocker"] = String::utf8(core_.hauler_blocker("plates").c_str()); d["gas_blocker"] = String::utf8(core_.hauler_blocker("gas").c_str());
+    d["weld_share"] = core_.weld_share(); d["welded"] = core_.welded();
+    d["weld_blocker"] = String::utf8(core_.weld_blocker().c_str()); d["weld_plate_kg"] = weld_plate_kg;
+    return d;
+}
 Dictionary EverwardSim::get_flight() const {
     using namespace everward::simulation;
     Dictionary d;

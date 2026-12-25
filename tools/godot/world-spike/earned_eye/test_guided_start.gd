@@ -280,8 +280,12 @@ func come_back() -> void:
 	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
 		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
 		return
+	loads+=1
 	eye.route_optical_power(true)
 	settle(1.0)
+	weld_as_told()
+	if failures>0:
+		return
 	t.refresh()
 	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
 		fail("the card does not say how to come back: "+t.guidance.text)
@@ -313,6 +317,46 @@ func join_as_told() -> void:
 		fail("G does not join the halves: "+eye.free_flight.prompt()+" "+String(eye.flying_free["dock_blocker"]))
 		return
 	eye.departure_view.stay.pressed.emit()
+
+## Hauler, plates, weld: one key at a time, whichever the card asks for.
+func weld_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
+	var pressed: Array[String]=[]
+	var halfway:=false
+	for turn in range(60):
+		if bool(eye.sim.get_hauler()["welded"]):
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say how to close the break: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<900.0:
+			eye.step(0.1)
+			waited+=0.1
+			# The player may stop for the night while it is down there.
+			if "--resume" in OS.get_cmdline_user_args() and not halfway and String(eye.sim.get_hauler()["state"])!="docked":
+				halfway=true
+				eye.time_lapse.stop("")
+				var down: String=eye.capture_opening_checkpoint()
+				if down.is_empty() or not eye.restore_opening_checkpoint(down) or String(eye.sim.get_hauler()["state"])=="docked":
+					fail("a hauler on its way does not survive a save: "+eye.opening_checkpoint_blocker())
+					return
+				loads+=1
+				eye.route_optical_power(true)
+				settle(1.0)
+	settle(6.0)
+	print("WELDED keys=%s trips=%d"%["".join(pressed),int(eye.sim.get_hauler()["trips"])])
+	if not bool(eye.sim.get_hauler()["welded"]) or not eye.departure_view.asking():
+		fail("doing what the card says never closes the break: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told() -> void:
@@ -455,7 +499,7 @@ func run() -> void:
 		fail("time ran on past the launch: "+", ".join(stops))
 	if quickest<150.0:
 		fail("the long haul for the launch gas went at only %.0f times"%quickest)
-	if resuming and loads<LOADS_WANTED:
+	if resuming and loads<(LOADS_WANTED if before.is_empty() else 1):
 		fail("only %d saves were loaded"%loads)
 	if lowest_j<=1.0:
 		fail("following the card ran the battery flat")

@@ -32,6 +32,9 @@ var for_launch := false
 var scout_out := false
 var bot_returning := false
 var bot_unloading := false
+## In orbit: the hauler's trip, or the weld (docs/HAULER_MK1.md).
+var hauling := false
+var welding := false
 
 func setup(owner: Node) -> void:
 	host = owner
@@ -88,6 +91,9 @@ func start() -> bool:
 		bot_unloading = advice.get("bot_unloading", false)
 		wants_light = advice.get("for_light", false)
 		for_launch = advice.get("for_launch", false)
+		var hauler: Dictionary = host.sim.get_hauler() if host.sim.has_method("get_hauler") else {}
+		hauling = hauler.get("ordered", false)
+		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
 		why = host.terminal.recovery.recharge_blocker()
@@ -153,6 +159,10 @@ func step(delta: float) -> bool:
 		stop("It is light again.")
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:
 		stop("The mining bot has brought enough rock.")
+	elif welding and bool(host.sim.get_hauler().get("welded", false)):
+		stop("The break is welded.")
+	elif hauling and not bool(host.sim.get_hauler().get("ordered", false)):
+		stop("The hauler is back.")
 	elif scout_out and not host.terminal.recovery.scout_info().get("working", false):
 		stop("The survey bot is back.")
 	elif bot_returning and String(host.terminal.recovery.bot_info().get("state", "")) == "docked":

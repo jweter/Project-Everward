@@ -199,6 +199,8 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		shown_whole = false
 		found_at = -1.0
 		whole_at = -1.0
+		shown_weld = false
+		weld_at = -1.0
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -238,6 +240,8 @@ var place: CenterContainer
 var found_at := -1.0
 var shown_whole := false
 var whole_at := -1.0
+var shown_weld := false
+var weld_at := -1.0
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -250,8 +254,12 @@ func ending(info: Dictionary, host: Node) -> void:
 		resumed = false
 		shown_card = bool(info.get("found", false))
 		shown_whole = bool(info.get("docked", false))
+		shown_weld = bool(info.get("welded", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
+		return
+	if bool(info.get("welded", false)) and not shown_weld:
+		_welded()
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -275,7 +283,18 @@ func _whole(info: Dictionary) -> void:
 	shown_card = true
 	shown_whole = true
 	beside()
-	words.text = "You are whole again.\n\nEight lugs, eight latches, and for the first time since the fall there is something behind you. The fans of your stern give %.0f W, and the last of the gas in its tanks is coming over to you.\n\nIt has an eye of its own. Press Q to look through it, G to let go and fly.\n\nThe game can be saved up here now. This is as far as it goes for now." % float(info["stern_fan_w"])
+	words.text = "You are whole again.\n\nEight lugs, eight latches, and for the first time since the fall there is something behind you. The fans of your stern give %.0f W, and the last of the gas in its tanks is coming over to you.\n\nIt has an eye of its own. Press Q to look through it.\n\nOnly latches hold the break, though. In the bay of your stern sits a cargo hauler, whole, with dry tanks. The hull you left in the basin would do for a patch: press H and it goes down for plates." % float(info["stern_fan_w"])
+	show_card()
+
+## Not just held together: one hull.
+func _welded() -> void:
+	if weld_at < 0.0:
+		weld_at = seconds
+	if seconds < weld_at + 1.5:
+		return
+	shown_weld = true
+	beside()
+	words.text = "One hull again.\n\nThe skin you tore off to survive holds your two halves together. Nothing on you is as old, and nothing holds better.\n\nThe hauler stays with you. Press H and it fetches gas: the tender goes on baking ice down there for as long as you let it.\n\nThis is as far as it goes for now."
 	show_card()
 
 ## The card leaves the middle free for what was found.

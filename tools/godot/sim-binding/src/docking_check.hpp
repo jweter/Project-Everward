@@ -8,7 +8,8 @@
 #include <cstdio>
 #include <string>
 
-inline void check_docking(const std::string& beside) {
+// Returns the game with both halves joined.
+inline std::string check_docking(const std::string& beside) {
     using namespace everward::simulation;
     using everward::binding::SimCore;
     const auto twice = [](const std::string& j) {
@@ -78,4 +79,5 @@ inline void check_docking(const std::string& beside) {
         SimCore bad; if (bad.load_json(j)) {std::fprintf(stderr, "DOCKING forged %d was accepted\n", k); std::abort();}
     }
     std::printf("DOCKING_NATIVE_PASS joined after %d s, %.0f kg of gas on board\n", seconds, before);
+    return whole;
 }

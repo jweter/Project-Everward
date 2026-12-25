@@ -14,6 +14,7 @@ var host: Node
 var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
+var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
@@ -27,6 +28,7 @@ func mount(eye: Node) -> void:
 	add_child(heading)
 	intro = _line(self)
 	status = _line(self)
+	hauler = _hauler_card()
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
@@ -68,6 +70,55 @@ func _card(id: String) -> Dictionary:
 		card["leave"] = _choice(inside, "Leave in your battery", LEAVE.map(func(j): return "At least %.0f kJ" % (j/1000.0)), func(_i): give(id))
 	box.hide()
 	return card
+
+func _hauler_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "HAULER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["gas"] = _button(row, haul.bind("gas"))
+	card["plates"] = _button(row, haul.bind("plates"))
+	card["again"] = CheckBox.new()
+	card["again"].text = "Keep going until there is too little to fetch"
+	inside.add_child(card["again"])
+	box.hide()
+	return card
+
+## The same button sends it and calls it off.
+func haul(cargo: String) -> void:
+	if host.sim.get_hauler()["ordered"]:
+		host.sim.recall_hauler()
+		message = "The hauler stays." if not host.sim.get_hauler()["ordered"] else "The hauler comes home and stays."
+	else:
+		host.send_hauler(cargo, hauler["again"].button_pressed)
+		message = host.last_command
+	refresh()
+
+func _show_hauler() -> void:
+	var info: Dictionary = host.sim.get_hauler() if host.sim.has_method("get_hauler") else {}
+	hauler["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var out := bool(info["ordered"])
+	hauler["doing"].text = (host.free_flight.hauler_line(info) if out else "In the bay of your stern.") + "\nTank %.0f of %.0f kg. Trips so far: %d." % [float(info["gas_kg"]), float(info["tank_kg"]), int(info["trips"])]
+	hauler["orders"].text = "It goes down when the basin passes below, once in an hour and a half, and brings up to %.0f kg. The furnace jar holds %.0f kg of gas; %.0f kg of old hull is left. A trip burns about 35 kg of gas, and it fills up from the jar first." % [float(info["hold_max_kg"]), float(info["jar_kg"]), float(info["hull_left_kg"])]
+	hauler["plates"].visible = not out and float(info["weld_share"]) <= 0.0
+	hauler["plates"].text = "Send it for hull plates"
+	hauler["gas"].text = ("Call it off" if info["state"] == "docked" else "Make this the last trip") if out else "Send it for gas"
+	for key in ["gas", "plates"]:
+		var why := "" if out else String(info["gas_blocker" if key == "gas" else "blocker"])
+		hauler[key].disabled = not why.is_empty()
+		hauler[key].tooltip_text = why
+	hauler["again"].visible = not out
 
 func _team_card() -> Dictionary:
 	var box := PanelContainer.new()
@@ -234,6 +285,7 @@ func refresh() -> void:
 	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	status.text = message
 	status.visible = not message.is_empty()
+	_show_hauler()
 	_show_team(there)
 	for id in cards:
 		cards[id]["box"].visible = id in there
