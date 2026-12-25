@@ -84,6 +84,16 @@ func run() -> void:
 	wait(8.0)
 	press(KEY_SPACE, false)
 	wait(1.0)
+	# A big stone is closed and faces outward: seen from inside it would look like a hole.
+	var rng := RandomNumberGenerator.new()
+	var block: Array = eye.free_flight.SpaceRock.boulder(eye.free_flight.SpaceRock.blows(rng), 0).surface_get_arrays(0)
+	var corners: PackedVector3Array = block[Mesh.ARRAY_VERTEX]
+	var order: PackedInt32Array = block[Mesh.ARRAY_INDEX]
+	var inward := 0
+	for t in range(0, order.size(), 3):
+		var one := corners[order[t]]
+		inward += int((corners[order[t + 1]] - one).cross(corners[order[t + 2]] - one).dot(one) > 0.0)
+	check(order.size() > 3000 and inward == 0, "the boulders face outward: %d of %d do not" % [inward, order.size()/3])
 	print("WHOLE_FLOWN seconds=%.0f gas=%.1f of %.1f gap=%.1f" % [seconds, gas - float(eye.flying_free["gas_kg"]), gas, flight.gap()])
 	check(bool(eye.flying_free["rock_found"]), "the words lead to the rock: " + flight.prompt())
 	check(flight.at_rock(), "and stop beside it: " + flight.prompt())

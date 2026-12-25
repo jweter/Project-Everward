@@ -4,6 +4,8 @@ extends Node3D
 ## and colour are only dress. Stands in flight axes: x ahead, y left, z up.
 const FACE := 88               # squares along each side of the six
 const STONES := 5400
+const BIG_M := 0.6              # from here on a stone is worn round and shows its own ground
+const BIG_FACE := 18
 ## Where a young hit broke through to clean ice, and how wide (two of rock_bowls in whole_flight.hpp).
 const ICE: Array[Vector4] = [Vector4(0.2673, 0.5345, 0.8018, 0.47), Vector4(0.0, 0.96, -0.28, 0.24)]
 const NOISE := """float hash(vec3 p) { p = fract(p*vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y)*p.z); }
@@ -99,20 +101,35 @@ const STONE := """
 varying vec3 at;
 varying vec3 way;
 varying vec3 seat;
+varying vec3 up;                // away from the middle of the rock
+varying float reach;            // how big it is
 uniform float size = 1.0;
 uniform vec3 tint = vec3(1.0);
-void vertex() { at = (MODEL_MATRIX*vec4(VERTEX, 0.0)).xyz; way = normalize((MODEL_MATRIX*vec4(NORMAL, 0.0)).xyz); seat = NODE_POSITION_WORLD*0.0 + INSTANCE_CUSTOM.xyz; }
+void vertex() { at = (MODEL_MATRIX*vec4(VERTEX, 0.0)).xyz; way = normalize((MODEL_MATRIX*vec4(NORMAL, 0.0)).xyz); seat = NODE_POSITION_WORLD*0.0 + INSTANCE_CUSTOM.xyz;
+	up = normalize((MODEL_MATRIX*vec4(COLOR.xyz*2.0 - 1.0, 0.0)).xyz); reach = length(MODEL_MATRIX[0].xyz); }
 void fragment() {
 	float close = 1.0 - smoothstep(20.0, 90.0, length(VERTEX)/size);
 	vec3 p = at/size + seat*40.0;
 	vec4 lump = noise(p*1.3), rough = noise(p*4.1 + 7.0), grit = noise(p*15.0 + 3.0);
 	vec3 slope = lump.yzw*0.42 + rough.yzw*0.34 + grit.yzw*0.20*close;
+	// Up to a big one there is room for cracks and crumbs.
+	float big = smoothstep(0.45, 0.75, reach)*(1.0 - smoothstep(14.0, 60.0, length(VERTEX)));
+	vec4 crumb = noise(p*38.0 + 9.0), split = noise(p*vec3(2.2, 7.5, 2.6) + rough.yzw*0.3 + 17.0);
+	float crack = big*smoothstep(0.075, 0.0, abs(split.x - 0.5))*smoothstep(0.35, 0.6, rough.x);
+	slope += (crumb.yzw*0.26 + noise(p*9.0 + 27.0).yzw*0.24 + split.yzw*crack*0.9)*big;
 	vec3 n = normalize(way);
 	slope -= n*dot(slope, n);
-	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(n - slope), 0.0)).xyz);
+	n = normalize(n - slope);
+	NORMAL = normalize((VIEW_MATRIX*vec4(n, 0.0)).xyz);
 	vec3 c = mix(vec3(0.088, 0.080, 0.074), vec3(0.165, 0.100, 0.062), smoothstep(0.35, 0.75, seat.x + 0.5*(lump.x - 0.5)));
 	c *= 0.62 + 0.76*(rough.x*0.6 + grit.x*0.4);
-	ALBEDO = mix(c, vec3(0.165, 0.145, 0.126), 0.55*smoothstep(0.55, 0.75, lump.x))*tint;
+	c = mix(c, vec3(0.165, 0.145, 0.126), 0.55*smoothstep(0.55, 0.75, lump.x));
+	c *= (1.0 - 0.55*crack)*mix(1.0, 0.72 + 0.56*crumb.x, big);
+	// Dust stays on what lies flat, and banks up against the foot.
+	float lies = smoothstep(0.62, 0.92, dot(n, up) + 0.30*(rough.x - 0.5));
+	float foot = 1.0 - smoothstep(0.0, 0.34, dot(at, up)/reach - 0.25 + 0.30*(lump.x - 0.5) + 0.12*(rough.x - 0.5));
+	vec3 powder = vec3(0.180, 0.143, 0.114)*(0.80 + 0.40*grit.x);
+	ALBEDO = mix(c, powder, clamp(max(lies*0.75, foot*0.90), 0.0, 1.0))*tint;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.12;
 }
@@ -214,32 +231,92 @@ func _stones(sim: Object) -> void:
 	var kinds := 6
 	var dress := _shaded(STONE)
 	for kind in range(kinds):
-		var field := MultiMesh.new()
-		field.transform_format = MultiMesh.TRANSFORM_3D
-		field.use_custom_data = true
-		field.mesh = stone(rng)
-		field.instance_count = STONES/kinds
-		for i in range(field.instance_count):
-			var k := kind*field.instance_count + i
+		var cuts := blows(rng)
+		var small: Array = []
+		var big: Array = []
+		for i in range(STONES/kinds):
+			var k := kind*(STONES/kinds) + i
 			var size := minf(0.075/pow(rng.randf_range(0.004, 1.0), 0.62), 1.7)
-			field.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf()))
+			var custom := Color(rng.randf(), rng.randf(), rng.randf())
 			var turn := Basis(Quaternion(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf()*TAU))
 			var shape := Vector3(rng.randf_range(0.75, 1.25), rng.randf_range(0.65, 1.0), rng.randf_range(0.75, 1.25))*size
-			field.set_instance_transform(i, Transform3D(turn*Basis.from_scale(shape), ways[k]*(radii[k] - 0.25*size)))
-		var node := MultiMeshInstance3D.new()
-		node.name = "Stones%d" % kind
-		node.multimesh = field
-		node.material_override = dress
-		add_child(node)
+			var stands := Transform3D(turn*Basis.from_scale(shape), ways[k]*(radii[k] - 0.25*size))
+			(big if size >= BIG_M else small).append([stands, custom, (stands.basis.inverse()*ways[k]).normalized()])
+		_scatter("Stones%d" % kind, stone(cuts), small, dress)
+		_scatter("Boulders%d" % kind, boulder(cuts, kind), big, dress)
 
-## A broken block: what some forty flat cuts leave, each face whole so that no edge is ragged.
-static func stone(rng: RandomNumberGenerator) -> ArrayMesh:
+func _scatter(called: String, mesh: Mesh, which: Array, dress: Material) -> void:
+	var field := MultiMesh.new()
+	field.transform_format = MultiMesh.TRANSFORM_3D
+	field.use_custom_data = true
+	field.use_colors = true       # which way is up, in its own axes
+	field.mesh = mesh
+	field.instance_count = which.size()
+	for i in range(which.size()):
+		var up: Vector3 = which[i][2]
+		field.set_instance_transform(i, which[i][0])
+		field.set_instance_custom_data(i, which[i][1])
+		field.set_instance_color(i, Color(up.x*0.5 + 0.5, up.y*0.5 + 0.5, up.z*0.5 + 0.5))
+	var node := MultiMeshInstance3D.new()
+	node.name = called
+	node.multimesh = field
+	node.material_override = dress
+	add_child(node)
+
+## Some forty flat cuts.
+static func blows(rng: RandomNumberGenerator) -> Array[Plane]:
 	var cuts: Array[Plane] = []
 	for i in range(34):
 		cuts.append(Plane(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf_range(0.70, 0.97)))
 	for way in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
 		cuts.append(Plane(way, 1.0))
 		cuts.append(Plane(-way, 1.0))
+	return cuts
+
+## The same block after a very long time: its edges worn off, and bites out of it.
+static func boulder(cuts: Array[Plane], kind: int) -> ArrayMesh:
+	var lumps := FastNoiseLite.new()
+	lumps.seed = 90 + kind
+	lumps.frequency = 1.1
+	lumps.fractal_octaves = 4
+	var far := func(way: Vector3) -> float:
+		# A soft smallest of the distances to all cuts.
+		var sum := 0.0
+		for cut in cuts:
+			var toward := way.dot(cut.normal)
+			if toward > 0.05:
+				sum += pow(toward/cut.d, 26.0)
+		var out := pow(sum, -1.0/26.0)
+		var at := way*out
+		return out*(1.0 + 0.10*lumps.get_noise_3dv(at) - 0.16*smoothstep(0.12, 0.34, lumps.get_noise_3dv(at*0.8 + Vector3.ONE*9.0)))
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for face in range(6):
+		for j in range(BIG_FACE + 1):
+			for i in range(BIG_FACE + 1):
+				var way := _way(face, 2.0*i/BIG_FACE - 1.0, 2.0*j/BIG_FACE - 1.0)
+				var a := way.cross(Vector3.RIGHT if absf(way.x) < 0.7 else Vector3.UP).normalized()
+				var here: Vector3 = way*far.call(way)
+				var one := (way + a*0.04).normalized()
+				var two := (way + way.cross(a)*0.04).normalized()
+				var n: Vector3 = (one*far.call(one) - here).cross(two*far.call(two) - here).normalized()
+				tool.set_normal(n if n.dot(way) > 0.0 else -n)
+				tool.add_vertex(here)
+	for face in range(6):
+		for j in range(BIG_FACE):
+			for i in range(BIG_FACE):
+				var k := face*(BIG_FACE + 1)*(BIG_FACE + 1) + j*(BIG_FACE + 1) + i
+				for t in ([k, k + 1, k + BIG_FACE + 1, k + 1, k + BIG_FACE + 2, k + BIG_FACE + 1] if outward(face) else [k + 1, k, k + BIG_FACE + 1, k + BIG_FACE + 2, k + 1, k + BIG_FACE + 1]):
+					tool.add_index(t)
+	return tool.commit()
+
+## Whether the squares of a side already run the way Godot's fronts do, clockwise.
+static func outward(face: int) -> bool:
+	var a := _way(face, 0.0, 0.0)
+	return (_way(face, 0.1, 0.0) - a).cross(_way(face, 0.0, 0.1) - a).dot(a) < 0.0
+
+## A broken block: each face of what the cuts leave is whole, so that no edge is ragged.
+static func stone(cuts: Array[Plane]) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for cut in cuts:

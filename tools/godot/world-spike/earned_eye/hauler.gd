@@ -83,7 +83,7 @@ func _ore() -> void:
 	var field := MultiMesh.new()
 	field.transform_format = MultiMesh.TRANSFORM_3D
 	field.use_colors = true
-	field.mesh = SpaceRock.stone(rng)
+	field.mesh = SpaceRock.stone(SpaceRock.blows(rng))
 	field.instance_count = 46
 	for i in range(46):
 		var size := rng.randf_range(0.035, 0.085)
