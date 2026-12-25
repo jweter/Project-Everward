@@ -85,6 +85,10 @@ void fragment() {
 	gravel.n=mix(vec4(0.5,0.5,gravel.n.b,1.0),gravel.n,mix(0.10,1.0,flat_on));
 	Layer sand=patched(sand_colour,sand_normal,wp.xz,0.333,local-0.5);
 	sand.n.rg=mix(sand.n.rg,vec2(0.5),0.8*smoothstep(14.0,60.0,away));
+	// Sinuous metre-scale crests over the fine sand texture; fade before aliasing.
+	float crest=dot(wp.xz,vec2(1.68,1.26))+4.0*macro+0.65*local;
+	float resolved=1.0-smoothstep(0.65,2.5,fwidth(crest));
+	sand.c.rgb*=1.0+0.085*resolved*(1.0-far)*sin(crest);
 	float drift=smoothstep(0.40,0.64,macro*0.55+broad*0.35+0.22*mask.g+0.10*(local-0.5)-0.18*mask.r);
 	drift=smoothstep(0.30,0.70,drift+0.45*(sand.c.a-gravel.c.a));
 	vec4 c=mix(gravel.c,sand.c,drift); vec4 m=mix(gravel.n,sand.n,drift);
