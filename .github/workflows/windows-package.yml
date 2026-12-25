@@ -41,7 +41,7 @@ jobs:
 
       - name: Restore godot-cpp build
         id: godot-cpp-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: C:\gc
           key: godot-cpp-${{ env.GODOT_CPP_COMMIT }}-windows-template_release-exceptions
@@ -59,6 +59,14 @@ jobs:
         working-directory: tools/godot/sim-binding
         run: scons -j"$(nproc)" godot_cpp=C:/gc platform=windows target=template_release disable_exceptions=no
 
+      # Straight away, so a later failure does not cost the long build again.
+      - name: Save godot-cpp build
+        if: steps.godot-cpp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\gc
+          key: godot-cpp-${{ env.GODOT_CPP_COMMIT }}-windows-template_release-exceptions
+
       - name: Fetch and verify Godot and its export templates
         run: |
           base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
@@ -71,10 +79,17 @@ jobs:
           for asset in "$program" "$templates"; do
             grep " ${asset}\$" SHA512-SUMS.txt | tr -d '\r' | sha512sum -c -
           done
-          unzip -q "$program" -d godot
-          store="$(cygpath "$APPDATA")/Godot/export_templates/${GODOT_VERSION/-/.}"
+          python -m zipfile -e "$program" godot
+          store="$(cygpath -m "$APPDATA")/Godot/export_templates/${GODOT_VERSION/-/.}"
           mkdir -p "$store"
-          unzip -qj "$templates" 'templates/version.txt' 'templates/windows_release_x86_64*' -d "$store"
+          python - "$templates" "$store" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(sys.argv[1]) as templates:
+              for name in templates.namelist():
+                  if name == "templates/version.txt" or name.startswith("templates/windows_release_x86_64"):
+                      (Path(sys.argv[2]) / Path(name).name).write_bytes(templates.read(name))
+          PY
 
       - name: Build the package
         run: |
