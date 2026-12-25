@@ -61,7 +61,9 @@ not before. The same screen has a line with what the launch still lacks.
 - A launch is only offered between mid-morning and early afternoon. The drawn sun is
   slowed in flight, so there is light all the way up.
 - It is one way and never part of a save. The game writes "Just before the
-  launch" by itself, and the last card loads it. **Space** brings that card back.
+  launch" by itself, and the last card loads it. **B** brings that card up.
+- In orbit the player takes the controls: [Free Flight Mk I](FREE_FLIGHT_MK1.md).
+  A launch carries 40 kg of gas for that on top of the burn.
 - `departure_view.gd` draws it from the native state (`departure_state_v1`). The
   picture never feeds back into the simulation.
 
@@ -78,8 +80,7 @@ not before. The same screen has a line with what the launch still lacks.
 ## Limits and open points
 
 - A furnace built beyond the rift cannot reach the seam. There is foil for one.
-- In flight the Solar reading follows the simulation's own clock, not the slowed sun.
-- What the player finds in orbit (roadmap Phase 3).
+- On the way up the Solar reading follows the simulation's own clock, not the slowed sun.
 
 ## Tests
 

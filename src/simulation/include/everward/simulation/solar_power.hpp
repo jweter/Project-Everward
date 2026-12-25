@@ -76,12 +76,13 @@ inline constexpr double kAwakeningFragmentAreaM2=0.5;
 inline constexpr double kAwakeningFragmentEfficiency=0.20;
 inline constexpr double kAwakeningFragmentIntegrity=0.50;
 inline constexpr std::int64_t kAwakeningLightPeriodTicks=600000000;
-inline double awakening_irradiance_w_m2(std::int64_t tick) noexcept {
+inline double awakening_irradiance_w_m2(std::int64_t tick, bool above_night = false) noexcept {
+    if (above_night) return 1000.0;
     const double phase=static_cast<double>(tick%kAwakeningLightPeriodTicks)/1000000.0;
     return 1000.0*std::max(0.0,1.0-std::min(phase,600.0-phase)/150.0);
 }
-inline double awakening_fragment_w(std::int64_t tick) noexcept {
-    return awakening_irradiance_w_m2(tick)*kAwakeningFragmentAreaM2*kAwakeningFragmentEfficiency*kAwakeningFragmentIntegrity;
+inline double awakening_fragment_w(std::int64_t tick, bool above_night = false) noexcept {
+    return awakening_irradiance_w_m2(tick, above_night)*kAwakeningFragmentAreaM2*kAwakeningFragmentEfficiency*kAwakeningFragmentIntegrity;
 }
 
 [[nodiscard]] inline SolarArray mark1_solar_array() noexcept {

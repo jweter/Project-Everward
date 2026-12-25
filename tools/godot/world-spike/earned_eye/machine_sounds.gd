@@ -162,6 +162,9 @@ static func observe(sim: Object) -> Dictionary:
 	if sim.has_method("get_departure"):
 		var away: Dictionary = sim.get_departure()
 		o["burning"] = o["burning"] or bool(away.get("flying", false)) and not bool(away.get("in_orbit", false))
+	if sim.has_method("get_flight"):
+		# The last whisper of the assist is too little to hear.
+		o["burning"] = o["burning"] or float(sim.get_flight().get("gas_kgps", 0.0)) > 0.05
 	if sim.has_method("get_campaign_crusher_lot"):
 		o["seated"] = String(sim.get_campaign_crusher_lot())
 	if sim.has_method("get_phase_cycle"):

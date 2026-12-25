@@ -71,6 +71,8 @@ var mirror_field: Node3D
 var launch_gear: Node3D
 var departure_view: Node3D
 var departing: Dictionary = {}
+var free_flight: FreeFlight   # the controls, once in orbit
+var flying_free: Dictionary = {}
 var furnace_tender: Node3D
 var wreck_salvage: Node3D
 var tender_way:=PackedFloat64Array()
@@ -80,6 +82,7 @@ var opening_sky: RefCounted
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
 const TimeLapse = preload("res://earned_eye/time_lapse.gd")
 const HopJet = preload("res://earned_eye/hop_jet.gd")
+const FreeFlight = preload("res://earned_eye/free_flight.gd")
 const TrackMarks = preload("res://earned_eye/track_marks.gd")
 var graphics_preset := VisualQuality.DEFAULT
 var ready_for_boot := false
@@ -188,12 +191,19 @@ func sync_hull() -> void:
 	var leaving: bool=departing.get("flying",false)
 	if departure_view!=null:
 		offset=departure_view.sync(departing,offset,turn)
+		flying_free=sim.get_flight() if leaving and sim.has_method("get_flight") else {}
+		departing["found"]=flying_free.get("stern_found",false)
+		departing["still"]=free_flight.settled(flying_free)
+		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
 		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving)
 	if hop_jet!=null and sim.has_method("get_hop"):
 		hop_jet.sync(departure_view.burning(departing) if leaving else sim.get_hop(),frame_delta,offset,turn)
 		frame_delta=0.0
 		# The hull leans into a hop and back to stop; native keeps it level.
 		turn=turn*Basis(Vector3.RIGHT,deg_to_rad(hop_jet.pitch()))
+	var ground_turn:=turn
+	if not flying_free.is_empty():
+		turn=free_flight.hull()
 	wreck_model.transform=Transform3D(turn*initial_hull_basis,offset)
 	if hull_detail!=null:
 		var driving: bool=installed_hardware!=null and installed_hardware.installed.has("drive")
@@ -207,8 +217,10 @@ func sync_hull() -> void:
 	if crash_ground!=null and crash_ground.grit!=null and not leaving:
 		crash_ground.grit.follow(camera.global_position)
 	if leaving:
-		var level:=turn*optical_axis
+		var level:=ground_turn*optical_axis
 		camera.global_basis=departure_view.gaze(Vector3(level.x,0,level.z).normalized(),camera.global_position)
+		if not flying_free.is_empty():
+			camera.global_basis=free_flight.gaze(camera.global_basis)
 		camera.fov=82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -619,6 +631,10 @@ func _build_world() -> bool:
 		launch_gear=LaunchGear.new()
 		add_child(launch_gear)
 		departure_view=DepartureView.new()
+		free_flight=FreeFlight.new()
+		add_child(free_flight)
+		free_flight.mount(self,image.get_parent())
+		free_flight.marks.get_parent().move_child(free_flight.marks,markers.get_index()+1)
 		add_child(departure_view)
 		furnace_tender=FurnaceTender.new()
 		add_child(furnace_tender)
@@ -710,6 +726,10 @@ func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
+		if not flying_free.is_empty():
+			if terminal.menu.visible or not eye_online or departure_view.asking():
+				free_flight.let_go()
+			free_flight.steer(sim)
 		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
@@ -1198,6 +1218,9 @@ func hibernate() -> bool:
 	return ok
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.pressed and not flying_free.is_empty():
+		free_flight.key(event.keycode,false)
+		return
 	if event is InputEventKey and not event.pressed and event.keycode in held_drive:
 		released_drive.append(event.keycode)
 		return
@@ -1208,6 +1231,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		if integrated_awakening and not research_demo and eye_online and not terminal.menu.visible:
 			var route = terminal.recovery
+			if not flying_free.is_empty():
+				if event.keycode==KEY_B:
+					departure_view.show_card()
+				elif event.keycode==KEY_V:
+					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
+				else:
+					free_flight.key(event.keycode,true)
+				_refresh()
+				return
 			if event.keycode == KEY_N:
 				route.cycle_local()
 				return
@@ -1225,8 +1257,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_refresh()
 				return
 			if departing.get("flying",false):
-				if event.keycode==KEY_SPACE and departing["in_orbit"]:
-					departure_view.show_card()
 				return
 			if event.keycode == KEY_SPACE:
 				if route.launch_ready():
@@ -1356,7 +1386,10 @@ func _refresh() -> void:
 				world_sun.rotation = VisualQuality.sun_rotation(sky_seconds)
 				world_sun.light_color = VisualQuality.sun_colour(light_fraction)
 		if ground_bounce != null:
-			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
+			# From orbit the lit ground fills half the sky, and metal mirrors it.
+			var high := DepartureView.space(float(departing.get("height_m",0.0))) if departing.get("flying",false) else 0.0
+			ground_bounce.light_energy = lerpf(VisualQuality.BOUNCE_ENERGY,1.1,high)*light_fraction
+			ground_bounce.light_specular = 0.9*high
 			ground_bounce.rotation.y = world_sun.rotation.y+PI
 		if night_sky_light != null:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
@@ -1379,7 +1412,7 @@ func _refresh() -> void:
 	var phase := OpticalFeed.phase_label(lens, colour, moving) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
-		if float(power.get("drive_force_n",0.0))>0.0:
+		if float(power.get("drive_force_n",0.0))>0.0 and not departing.get("flying",false):
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
 			if power.get("off_spine",false) and not departing.get("flying",false):
 				phase += " // "+ramp_hint()
@@ -1427,6 +1460,9 @@ func _refresh() -> void:
 	if markers!=null:
 		markers.refresh()
 		markers.visible=not departing.get("flying",false)
+		if not flying_free.is_empty():
+			free_flight.marks.visible=eye_online and not terminal.menu.visible and not departure_view.asking()
+			free_flight.marks.queue_redraw()
 	if hud!=null:
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
@@ -1464,8 +1500,8 @@ func _refresh() -> void:
 			key_list=[["Any key","stop"]]
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
-			if departing.get("in_orbit",false):
-				key_list.push_front(["Space","go back"])
+			if not flying_free.is_empty():
+				key_list=[["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")
