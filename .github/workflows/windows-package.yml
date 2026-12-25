@@ -1,0 +1,146 @@
+name: Windows package
+
+# Builds the copy of Everward that a player can unpack and double-click, with no Godot, git or installer, and starts it
+# on a clean Windows machine. The zip is this run's artifact; nothing is released from here.
+
+on:
+  pull_request:
+    paths:
+      - "tools/godot/package/**"
+      - ".github/workflows/windows-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2-stable"
+  # the same godot-cpp commit as godot-parity.yml
+  GODOT_CPP_COMMIT: "27d9dd23c83871e0619fca5dc2cddfbfd69e926a"
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        run: python -m pip install "scons==4.9.1"
+
+      - name: Restore godot-cpp build
+        id: godot-cpp-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: C:\gc
+          key: godot-cpp-${{ env.GODOT_CPP_COMMIT }}-windows-template_release-exceptions
+
+      - name: Fetch godot-cpp at the pinned commit
+        if: steps.godot-cpp-cache.outputs.cache-hit != 'true'
+        run: |
+          git init /c/gc
+          git -C /c/gc remote add origin https://github.com/godotengine/godot-cpp.git
+          git -C /c/gc fetch --depth 1 origin "$GODOT_CPP_COMMIT"
+          git -C /c/gc checkout --detach FETCH_HEAD
+          test "$(git -C /c/gc rev-parse HEAD)" = "$GODOT_CPP_COMMIT"
+
+      - name: Build the EverwardSim library
+        working-directory: tools/godot/sim-binding
+        run: scons -j"$(nproc)" godot_cpp=C:/gc platform=windows target=template_release disable_exceptions=no
+
+      # Straight away, so a later failure does not cost the long build again.
+      - name: Save godot-cpp build
+        if: steps.godot-cpp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: C:\gc
+          key: godot-cpp-${{ env.GODOT_CPP_COMMIT }}-windows-template_release-exceptions
+
+      - name: Fetch and verify Godot and its export templates
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
+          program="Godot_v${GODOT_VERSION}_win64.exe.zip"
+          templates="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          for asset in SHA512-SUMS.txt "$program" "$templates"; do
+            curl -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 600 -o "$RUNNER_TEMP/$asset" "$base/$asset"
+          done
+          cd "$RUNNER_TEMP"
+          for asset in "$program" "$templates"; do
+            grep " ${asset}\$" SHA512-SUMS.txt | tr -d '\r' | sha512sum -c -
+          done
+          python -m zipfile -e "$program" godot
+          store="$(cygpath -m "$APPDATA")/Godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$store"
+          python - "$templates" "$store" <<'PY'
+          import sys, zipfile
+          from pathlib import Path
+          with zipfile.ZipFile(sys.argv[1]) as templates:
+              for name in templates.namelist():
+                  if name == "templates/version.txt" or name.startswith("templates/windows_release_x86_64"):
+                      (Path(sys.argv[2]) / Path(name).name).write_bytes(templates.read(name))
+          PY
+
+      - name: Build the package
+        run: |
+          python tools/godot/package/make_package.py \
+            --godot "$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_win64_console.exe" \
+            --library tools/godot/sim-binding/project/bin/everward_sim.windows.template_release.x86_64.dll \
+            --revision "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --out "$RUNNER_TEMP/package"
+
+      - name: Unpack it as a player would and start the real game
+        shell: powershell
+        run: |
+          $home2 = Join-Path $env:RUNNER_TEMP 'a player''s folder'
+          Expand-Archive (Join-Path $env:RUNNER_TEMP 'package\Everward-windows.zip') $home2
+          & ./tools/godot/package/check_windows_package.ps1 -Folder (Join-Path $home2 'Everward')
+
+      # No graphics card here, so Windows draws in software: this shows that the window opens and what a player sees
+      # first, not how fast it runs. A picture for a person to look at, not a pass or fail.
+      - name: Photograph the first screen
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'a player''s folder\Everward'
+          $log = Join-Path $env:RUNNER_TEMP 'window.log'
+          $run = Start-Process (Join-Path $folder 'Everward.exe') -PassThru -ArgumentList '--log-file', "`"$log`"", '--', '--graphics=low'
+          Start-Sleep 60
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size.Size)
+          $picture.Save((Join-Path $env:RUNNER_TEMP 'first-screen.png'))
+          Write-Host "Still running: $(!$run.HasExited)"
+          if (!$run.HasExited) { Stop-Process -Id $run.Id }
+          Get-Content $log
+
+      - name: Keep the picture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-screen
+          path: |
+            ${{ runner.temp }}/first-screen.png
+            ${{ runner.temp }}/window.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Everward-windows
+          path: ${{ runner.temp }}/package/Everward-windows.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

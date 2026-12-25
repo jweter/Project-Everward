@@ -745,7 +745,8 @@ func feed_colour(lens: Dictionary, moving: bool) -> Dictionary:
 func _build_world() -> bool:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
-	if doc.append_from_file(ProjectSettings.globalize_path(WRECK), state) != OK:
+	# By its project path: in a packaged copy the file lives inside the game's own archive.
+	if doc.append_from_file(WRECK, state) != OK:
 		return false
 	var wreck := doc.generate_scene(state)
 	if wreck == null:

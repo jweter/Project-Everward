@@ -238,8 +238,10 @@ func log_tail() -> String:
 			text = text.replace(home, "~").replace(home.replace("\\", "/"), "~")
 	return text
 
-## The exact source being played, when it runs from a checkout.
-func revision() -> String:
+## The exact source being played: a packaged copy carries it in a file, a checkout is asked.
+func revision(stamp := "res://build.txt") -> String:
+	if FileAccess.file_exists(stamp):
+		return FileAccess.get_file_as_string(stamp).strip_edges()
 	var source := ProjectSettings.globalize_path("res://")
 	var output := []
 	if source.is_empty() or OS.execute("git", ["-C", source, "rev-parse", "HEAD"], output) != 0:

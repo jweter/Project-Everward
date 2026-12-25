@@ -118,6 +118,13 @@ func run() -> void:
 	check(third.get("save_loads") == false and not String(third.get("save_blocker")).is_empty() and filed(3).has("save.json"), "mid-job reports keep the raw state and say so")
 	eye.terminal.recovery.state = "idle"
 
+	# A packaged copy has no checkout: it names the source it was built from.
+	var stamp := FileAccess.open(dir.path_join("build.txt"), FileAccess.WRITE)
+	stamp.store_string("abc123\n")
+	stamp.close()
+	check(reports.revision(dir.path_join("build.txt")) == "abc123", "a packaged copy reports the source it was built from")
+	DirAccess.remove_absolute(dir.path_join("build.txt"))
+
 	# Nowhere to write: say so and keep the words.
 	var file := FileAccess.open(dir.path_join("plain-file"), FileAccess.WRITE)
 	file.close()
