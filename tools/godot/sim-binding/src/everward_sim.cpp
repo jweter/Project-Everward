@@ -145,6 +145,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("send_tender", "outcrop"), &EverwardSim::send_tender);
     ClassDB::bind_method(D_METHOD("recall_tender"), &EverwardSim::recall_tender);
     ClassDB::bind_method(D_METHOD("get_worker_orders", "id"), &EverwardSim::get_worker_orders);
+    ClassDB::bind_method(D_METHOD("get_team"), &EverwardSim::get_team);
+    ClassDB::bind_method(D_METHOD("set_team_member", "id", "on"), &EverwardSim::set_team_member);
+    ClassDB::bind_method(D_METHOD("set_team_want", "rock", "kg"), &EverwardSim::set_team_want);
+    ClassDB::bind_method(D_METHOD("set_team_working", "on"), &EverwardSim::set_team_working);
+    ClassDB::bind_method(D_METHOD("teach_team", "rock", "stop"), &EverwardSim::teach_team);
     ClassDB::bind_method(D_METHOD("set_worker_orders", "id", "keep_kg", "stop_when_met", "probe_reserve_j"), &EverwardSim::set_worker_orders);
     ClassDB::bind_method(D_METHOD("get_take_wheel_blocker", "id"), &EverwardSim::get_take_wheel_blocker);
     ClassDB::bind_method(D_METHOD("take_wheel", "id", "heading_deg"), &EverwardSim::take_wheel);
@@ -647,6 +652,30 @@ Dictionary EverwardSim::get_worker_orders(const String& id) const {
     d["can_keep"]=tender || info.bot.kind=="miner";
     d["uses_probe"]=!tender;
     return d;
+}
+Dictionary EverwardSim::get_team() const {
+    const auto& t=core_.team();
+    Dictionary d;
+    d["working"]=t.working;
+    PackedStringArray members;
+    for (const auto& id:t.members) members.push_back(String::utf8(id.c_str()));
+    d["members"]=members;
+    Dictionary want,stock;
+    for (const auto& [id,kg]:t.want) want[String::utf8(id.c_str())]=kg;
+    PackedStringArray known;
+    for (const auto& [id,ways]:t.routes) {
+        known.push_back(String::utf8(id.c_str()));
+        stock[String::utf8(id.c_str())]=core_.team_stock_kg(id);
+    }
+    d["want"]=want; d["known"]=known; d["stock"]=stock;
+    d["blocker"]=String::utf8(core_.team_work_blocker().c_str());
+    return d;
+}
+bool EverwardSim::set_team_member(const String& id, bool on) { return core_.set_team_member(id.utf8().get_data(),on); }
+bool EverwardSim::set_team_want(const String& rock, double kg) { return core_.set_team_want(rock.utf8().get_data(),kg); }
+bool EverwardSim::set_team_working(bool on) { return core_.set_team_working(on); }
+bool EverwardSim::teach_team(const String& rock, const PackedFloat64Array& stop) {
+    return stop.size()==3 && core_.teach_team(rock.utf8().get_data(),{stop[0],stop[1],stop[2]});
 }
 bool EverwardSim::set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j) {
     return core_.set_worker_orders(id.utf8().get_data(),{keep_kg,stop_when_met,probe_reserve_j});

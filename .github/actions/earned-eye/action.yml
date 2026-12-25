@@ -74,7 +74,7 @@ runs:
       run: |
         test_project="$RUNNER_TEMP/earned-eye"
         mkdir -p "$test_project"/{bin,earned_eye,wreck_preview}
-        cp tools/godot/world-spike/earned_eye/*.gd tools/godot/world-spike/earned_eye/*.tscn tools/godot/world-spike/earned_eye/*.surf tools/godot/world-spike/earned_eye/workers_save.json "$test_project/earned_eye/"
+        cp tools/godot/world-spike/earned_eye/*.gd tools/godot/world-spike/earned_eye/*.tscn tools/godot/world-spike/earned_eye/*.surf tools/godot/world-spike/earned_eye/workers_save.json tools/godot/world-spike/earned_eye/team_save.json "$test_project/earned_eye/"
         cp tools/godot/world-spike/evidence.gd "$test_project/"
         cp tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb "$test_project/wreck_preview/"
         cp tools/godot/sim-binding/project/everward_sim.gdextension "$test_project/"

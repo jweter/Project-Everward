@@ -3437,6 +3437,7 @@ int main() {
             assert(site.set_bot_working("crash-bot-01",false) && site.set_bot_working("crash-bot-02",false));
             for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked" || site.bot_info("crash-bot-02").bot.state!="docked"; ++guard) { assert(guard<600); assert(site.advance_ticks(1000000)); }
             const auto parked=site.save_json();
+            check_mining_team(parked,cid,bid,{5.45,-3.40,-3.65});
             assert(!parked.empty() && check2.load_json(parked) && check2.save_json()==parked);
             // Forged: two miners on one bit are refused.
             auto f2=deserialize_save_game(parked);

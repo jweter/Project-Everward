@@ -3,6 +3,7 @@ extends VBoxContainer
 ## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const TENDER := "basin-tender"
+const MINERS := ["crash-bot-01", "crash-bot-02"]
 const KEEP_ROCK := [0.0, 2.0, 5.0, 10.0, 20.0, 30.0]
 const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
 const LEAVE := [20000.0, 40000.0, 60000.0, 80000.0]
@@ -10,6 +11,7 @@ const LEAVE := [20000.0, 40000.0, 60000.0, 80000.0]
 var host: Node
 var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
+var team: Dictionary = {}      # the mining team's controls
 var message := ""
 var status: Label
 
@@ -22,6 +24,7 @@ func mount(eye: Node) -> void:
 	add_child(heading)
 	intro = _line(self)
 	status = _line(self)
+	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
 
@@ -58,6 +61,80 @@ func _card(id: String) -> Dictionary:
 	box.hide()
 	return card
 
+func _team_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "MINING TEAM"
+	inside.add_child(title)
+	var card := {"box":box, "why":_line(inside), "members":{}, "wants":{}}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 12)
+	inside.add_child(row)
+	card["work"] = _button(row, toggle_team)
+	for id in MINERS:
+		var member := CheckBox.new()
+		member.text = String(host.worker_view.NAMES[id])
+		member.toggled.connect(join_team.bind(id))
+		row.add_child(member)
+		card["members"][id] = member
+	card["list"] = VBoxContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func join_team(on: bool, id: String) -> void:
+	if (id in host.sim.get_team()["members"]) == on:
+		return
+	# The team starts out knowing every stop the player has already used.
+	for stop in host.terminal.recovery.miner_stops():
+		host.sim.teach_team(stop[0], stop[1])
+	host.sim.set_team_member(id, on)
+	message = "The %s %s the mining team." % [String(host.worker_view.NAMES[id]).to_lower(), "is on" if on else "has left"]
+	refresh()
+
+func want_rock(at: int, rock: String) -> void:
+	host.sim.set_team_want(rock, KEEP_ROCK[at])
+	message = ""
+	refresh()
+
+func toggle_team() -> void:
+	var on := not bool(host.sim.get_team()["working"])
+	message = ("The team is on its way." if on else "The team stops and drives home.") if host.sim.set_team_working(on) else "The team could not start."
+	refresh()
+
+func _show_team(there: Array) -> void:
+	var state: Dictionary = host.sim.get_team()
+	var miners := MINERS.filter(func(id): return id in there)
+	team["box"].visible = not miners.is_empty()
+	if miners.is_empty():
+		return
+	for id in MINERS:
+		team["members"][id].visible = id in miners
+		team["members"][id].set_pressed_no_signal(id in state["members"])
+	var rocks := {}
+	for stop in host.terminal.recovery.miner_stops():
+		rocks[stop[0]] = true
+	for id in state["known"]:
+		rocks[id] = true
+	for rock in rocks:
+		if not team["wants"].has(rock):
+			var pick := _choice(team["list"], "", KEEP_ROCK.map(func(kg): return "None" if kg <= 0.0 else "Keep %.0f kg" % kg), want_rock.bind(rock))
+			team["wants"][rock] = {"pick":pick, "name":pick.get_parent().get_child(0)}
+	for rock in team["wants"]:
+		var line: Dictionary = team["wants"][rock]
+		line["pick"].get_parent().visible = rocks.has(rock)
+		line["pick"].select(nearest(KEEP_ROCK, float(state["want"].get(rock, 0.0))))
+		line["name"].text = "%s, %s" % [CrashSite.rock_name(rock).capitalize(), "used up" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
+	var on := bool(state["working"])
+	team["work"].text = "Stop the project" if on else "Start the project"
+	team["work"].disabled = not on and not String(state["blocker"]).is_empty()
+	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up. Drive one of them to a new rock and press F there, and they all know the way." + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
+
 func _button(row: Node, action: Callable) -> Button:
 	var button := Button.new()
 	button.pressed.connect(action)
@@ -69,7 +146,7 @@ func _choice(parent: Node, caption: String, lines: Array, changed: Callable) -> 
 	parent.add_child(row)
 	var label := Label.new()
 	label.text = caption
-	label.custom_minimum_size.x = 190
+	label.custom_minimum_size.x = 220
 	row.add_child(label)
 	var pick := OptionButton.new()
 	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -144,6 +221,7 @@ func refresh() -> void:
 	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	status.text = message
 	status.visible = not message.is_empty()
+	_show_team(there)
 	for id in cards:
 		cards[id]["box"].visible = id in there
 		if id in there:
@@ -161,6 +239,15 @@ func _show(id: String, card: Dictionary) -> void:
 	if not working and id != TENDER and String(info["status"]).contains("exhausted"):
 		card["doing"].text += "\nThis rock is used up. Send it to another one, or take its controls and show it one."
 	card["orders"].text = summary(id, orders, String(info["rock"] if id == TENDER else info["outcrop_id"]))
+	# On the team, the list and the team's own button stand in for these.
+	var squad: Dictionary = host.sim.get_team()
+	var teamed: bool = id in squad["members"] and bool(squad["working"])
+	card["work"].visible = not teamed
+	for row in ["keep", "then"]:
+		if card.has(row):
+			card[row].get_parent().visible = not teamed
+	if teamed:
+		card["orders"].text = "On the mining team, now at %s." % CrashSite.rock_name(String(info["outcrop_id"]))
 	var work: Button = card["work"]
 	work.text = "Stop work" if working else "Start work"
 	work.disabled = false
@@ -175,7 +262,7 @@ func _show(id: String, card: Dictionary) -> void:
 		rock.text = "Choose another crag"
 	elif id == CrashSite.BOT["id"]:
 		var other: Array = panel.bot_other_target()
-		rock.visible = not other.is_empty()
+		rock.visible = not other.is_empty() and not teamed
 		if rock.visible:
 			rock.text = "Send it to %s" % CrashSite.rock_name(other[0])
 			rock.tooltip_text = host.sim.get_bot_target_blocker(id, other[0], other[1])

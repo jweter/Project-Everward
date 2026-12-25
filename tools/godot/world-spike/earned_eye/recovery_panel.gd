@@ -2459,14 +2459,19 @@ func toggle_bot_work() -> void:
 
 ## The next known outcrop the mining bot could work (A -> B -> C -> A),
 ## with its stop there.
-func bot_other_target() -> Array:
-	var info:=bot_info()
-	if info.is_empty():
-		return []
+## The outcrops found so far up on the ledge, each with the first bot's stop beside it.
+func miner_stops() -> Array:
 	var known: Array=[[CrashSite.OUTCROP["id"],PackedFloat64Array(CrashSite.BOT["route"].slice(6,9))]]
 	for pair in [[CrashSite.SCOUT["site"]["id"],CrashSite.BOT["b_stop"]],[CrashSite.SCOUT["next_site"]["id"],CrashSite.BOT["c_stop"]]]:
 		if not host.sim.get_outcrop(pair[0]).is_empty():
 			known.append([pair[0],PackedFloat64Array(pair[1])])
+	return known
+
+func bot_other_target() -> Array:
+	var info:=bot_info()
+	if info.is_empty():
+		return []
+	var known:=miner_stops()
 	if known.size()<2:
 		return []
 	var at:=0

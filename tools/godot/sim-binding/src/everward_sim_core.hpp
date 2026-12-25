@@ -131,7 +131,7 @@ public:
         last_outcrop_result_.clear();
         caches_.clear();
         stations_.clear();
-        bots_.clear();
+        bots_.clear(); team_ = {};
         fabricators_.clear();
         furnace_built_.reset();
         furnace_loads_.clear();
@@ -2132,6 +2132,7 @@ public:
         b.route_s_m = 0.0;
         b.orders.resting = false;
         b.status = "Now assigned to " + outcrop + ".";
+        team_learn(team_, outcrop, {stop});
         return true;
     }
 
@@ -2285,9 +2286,60 @@ public:
         b.state = "to_outcrop";
         b.working = true;
         b.status = "It knows this rock now.";
+        team_learn(team_, rock, {way.begin() + 1, way.end()});
         wheel_.reset();
         return true;
     }
+    // Worker Teams Mk I (docs/WORKER_TEAMS_MK1.md): miners that share one stock list.
+    [[nodiscard]] const WorkerTeam& team() const { return team_; }
+    bool set_team_member(const std::string& id, bool on) {
+        const auto it = bots_.find(id);
+        if (it == bots_.end() || it->second.kind != "miner") return false;
+        if (!on) {
+            if (team_.members.erase(id) && team_.working) set_bot_working(id, false);
+            return true;
+        }
+        for (const auto& [bid, b] : bots_) if (b.kind == "miner") team_learn(team_, b.outcrop_id, bot_way(b));
+        team_.members.insert(id);
+        if (team_.working) set_bot_working(id, true);
+        return true;
+    }
+    bool set_team_want(const std::string& rock, double kg) {
+        const auto d = deposits_.find(rock);
+        if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return false;
+        if (!std::isfinite(kg) || kg < 0.0 || kg > team_want_max_kg) return false;
+        if (kg <= 1e-9) team_.want.erase(rock); else team_.want[rock] = kg;
+        team_.full.erase(rock);
+        return true;
+    }
+    [[nodiscard]] std::string team_work_blocker() const {
+        if (team_.members.empty()) return "Nobody is on the team";
+        if (team_.want.empty()) return "Say how much of which rock to keep";
+        return {};
+    }
+    bool set_team_working(bool on) {
+        if (on && !team_work_blocker().empty()) return false;
+        team_.working = on;
+        for (const auto& id : team_.members) set_bot_working(id, on);
+        return true;
+    }
+    // A stop the player knows of, for any miner that can get there.
+    bool teach_team(const std::string& rock, const Vector3d& stop) {
+        const auto d = deposits_.find(rock);
+        const auto body = find_body(rock);
+        if (d == deposits_.end() || !body || !is_outcrop_material(d->second.deposit.material_id)) return false;
+        const auto delta = contact_subtract(stop, body->center_m);
+        const double gap = std::sqrt(contact_dot(delta, delta)) - body->radius_m - kBotRadiusM;
+        if (!(gap >= 0.0 && gap <= 0.10)) return false;
+        team_learn(team_, rock, {stop});
+        return true;
+    }
+    [[nodiscard]] double team_stock_kg(const std::string& rock) const {
+        double kg = 0.0;
+        for (const auto& [id, c] : caches_) if (const auto k = c.stored.find(bulk_key(rock)); k != c.stored.end()) kg += k->second;
+        return kg;
+    }
+
     // Clear of every standing body. Other workers move, so they are not counted.
     [[nodiscard]] bool worker_leg_clear(const std::string& self, const Vector3d& a, const Vector3d& b) const {
         const int n = std::max(1, static_cast<int>(std::ceil(worker_leg_m(a, b) / 0.05)));
@@ -2406,6 +2458,7 @@ private:
     std::map<std::string, OpeningCache> caches_;
     std::map<std::string, std::int64_t> stations_;  // mine slice 4: id -> built tick
     std::map<std::string, WorkerBotSaveData> bots_;  // mine slice 5
+    WorkerTeam team_{};
     std::optional<WorkerBotSaveData> pending_bot_;   // route of the bot being assembled
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
@@ -2516,9 +2569,14 @@ private:
             return;
         }
         if (where == "outcrop") {
-            if (!b.working || (b.cargo_kg <= 1e-9 && worker_order_met(b.orders, bot_stock_kg(b)))) { b.state = "to_dock"; return; }
+            if (!b.working || (b.cargo_kg <= 1e-9 && miner_done(b))) { b.state = "to_dock"; return; }
             const auto d = deposits_.find(b.outcrop_id);
             if (d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9) {
+                if (on_team(b)) {
+                    b.status = "This rock is used up. The team moves on.";
+                    b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
+                    return;
+                }
                 b.status = "Outcrop exhausted; work stopped.";
                 b.working = b.cargo_kg > 1e-9;
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
@@ -2564,9 +2622,137 @@ private:
             if (b.working && site_found(b)) { b.working = false; b.status += " Survey complete; returning to dock."; }
             return;
         }
-        if (b.working && worker_order_met(b.orders, bot_stock_kg(b))) { b.state = "to_dock"; return; }
+        if (b.working && miner_done(b)) { b.state = "to_dock"; return; }
         b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 + bot_far_j(b) ? "to_outcrop" : "to_dock";
         if (b.state == "to_dock" && b.working) b.status = "Battery low; returning to charge.";
+    }
+    // A teammate goes by the stock list; its own keep order waits until it leaves the team.
+    [[nodiscard]] bool on_team(const WorkerBotSaveData& b) const { return team_.working && team_.members.contains(b.body_id); }
+    [[nodiscard]] bool miner_done(const WorkerBotSaveData& b) const {
+        if (!on_team(b)) return worker_order_met(b.orders, bot_stock_kg(b));
+        const auto w = team_.want.find(b.outcrop_id);
+        const auto d = deposits_.find(b.outcrop_id);
+        return w == team_.want.end() || d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9 || team_stock_kg(b.outcrop_id) >= w->second - 1e-9;
+    }
+    [[nodiscard]] static std::vector<Vector3d> bot_way(const WorkerBotSaveData& b) {
+        auto way = b.via_m;
+        way.push_back(b.outcrop_point_m);
+        return way;
+    }
+    // Clear of every standing body, and of the others' docks: they may be parked there.
+    [[nodiscard]] bool team_leg_clear(const WorkerBotSaveData& b, const Vector3d& from, const Vector3d& to) const {
+        const double l2 = std::max(1e-12, (to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y));
+        for (const auto& [id, o] : bots_) {
+            if (id == b.body_id) continue;
+            const double u = std::clamp(((o.dock_m.x - from.x) * (to.x - from.x) + (o.dock_m.y - from.y) * (to.y - from.y)) / l2, 0.0, 1.0);
+            const Vector3d on{from.x + u * (to.x - from.x), from.y + u * (to.y - from.y), from.z};
+            if (worker_leg_m(o.dock_m, on) < 2.0 * kBotRadiusM + 0.02) return false;
+        }
+        return worker_leg_clear(b.body_id, from, to);
+    }
+    // Straight there, or round one corner. Empty when neither is clear.
+    [[nodiscard]] std::vector<Vector3d> team_leg(const WorkerBotSaveData& b, const Vector3d& from, const Vector3d& to) const {
+        if (team_leg_clear(b, from, to)) return {to};
+        const double l = worker_leg_m(from, to);
+        if (l < 1e-6) return {};
+        std::vector<Vector3d> best;
+        double best_m = std::numeric_limits<double>::infinity();
+        for (const double u : {0.2, 0.35, 0.5, 0.65, 0.8}) for (const double side : {0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3}) {
+            const Vector3d c{from.x + u * (to.x - from.x) - side * (to.y - from.y) / l, from.y + u * (to.y - from.y) + side * (to.x - from.x) / l, from.z};
+            const double m = worker_leg_m(from, c) + worker_leg_m(c, to);
+            if (m < best_m && team_leg_clear(b, from, c) && team_leg_clear(b, c, to)) { best = {c, to}; best_m = m; }
+        }
+        return best;
+    }
+    // The shortest way to this rock that ends at a free stop, is clear, and is within its battery.
+    [[nodiscard]] std::vector<Vector3d> team_way(const WorkerBotSaveData& b, const std::string& rock) const {
+        const auto known = team_.routes.find(rock);
+        if (known == team_.routes.end()) return {};
+        std::vector<Vector3d> best;
+        double best_m = std::numeric_limits<double>::infinity();
+        for (const auto& r : known->second) {
+            bool good = true;
+            for (const auto& [id, o] : bots_)
+                if (id != b.body_id && o.working && o.kind == "miner" && worker_leg_m(o.outcrop_point_m, r.way.back()) < 2.0 * kBotRadiusM + 0.01) good = false;
+            std::vector<Vector3d> way;
+            Vector3d from = b.cache_point_m;
+            double haul = 0.0;
+            for (const auto& p : r.way) {
+                const auto leg = good ? team_leg(b, from, p) : std::vector<Vector3d>{};
+                if (leg.empty()) { good = false; break; }
+                for (const auto& q : leg) { haul += worker_leg_m(from, q); from = q; way.push_back(q); }
+            }
+            if (!good || haul >= best_m || way.size() > team_route_points_max) continue;
+            auto trial = b;
+            trial.via_m.assign(way.begin(), way.end() - 1);
+            trial.outcrop_point_m = way.back();
+            if (bot_leave_j(trial) <= kBotBatteryJ) { best = way; best_m = haul; }
+        }
+        return best;
+    }
+    // Parked and empty: take the rock the team is furthest short of. False when there is nothing to do.
+    bool team_assign(WorkerBotSaveData& b) {
+        std::vector<TeamRock> rocks;
+        bool short_of = false, in_hand = false;
+        for (const auto& [rock, kg] : team_.want) {
+            const auto d = deposits_.find(rock);
+            TeamRock r{rock, kg, team_stock_kg(rock), d == deposits_.end() ? 0.0 : d->second.deposit.remaining_kg, 0};
+            for (const auto& id : team_.members) if (id != b.body_id && bots_.at(id).working && bots_.at(id).outcrop_id == rock) ++r.mates;
+            const bool lacks_load = team_wants(r, bot_cargo_kg(b));   // before "filling" is known
+            if (lacks_load) team_.full.erase(rock);
+            else if (r.stock_kg >= kg - 1e-6) team_.full.insert(rock);
+            r.filling = !team_.full.contains(rock);
+            short_of = short_of || (r.filling && r.stock_kg < kg - 1e-6);
+            if (!team_wants(r, bot_cargo_kg(b))) continue;
+            if (!team_way(b, rock).empty()) rocks.push_back(std::move(r));
+            else in_hand = in_hand || r.mates > 0;
+        }
+        const auto rock = team_next_rock(rocks);
+        if (rock.empty()) {
+            b.status = in_hand ? "Its teammate has the only place left to dig." : short_of ? "Nothing for it to do: no rock on the team's list is left within its reach." : "The team's stores are full. It goes out again when some is used.";
+            return false;
+        }
+        if (rock != b.outcrop_id) {
+            const auto way = team_way(b, rock);
+            b.outcrop_id = rock;
+            b.outcrop_point_m = way.back();
+            b.via_m.assign(way.begin(), way.end() - 1);
+            b.route_s_m = 0.0;
+        }
+        return true;
+    }
+    // Two workers nose to nose would wait for each other for ever. The one later in the alphabet
+    // backs up the way it came until the other is past.
+    [[nodiscard]] static bool bot_on_the_move(const WorkerBotSaveData& b) { return b.state == "to_dock" || b.state == "to_cache" || b.state == "to_outcrop"; }
+    // How near the other one's next step comes to me.
+    [[nodiscard]] double bot_next_gap(const std::string& other, const Vector3d& me) const {
+        const auto& o = bots_.at(other);
+        const auto ch = bot_chain(o);
+        const double s = o.via_m.empty() ? bot_chain_s(ch, find_body(other)->center_m) : o.route_s_m;
+        const double to = o.state == "to_dock" ? 0.0 : o.state == "to_cache" ? ch.cache_s : ch.length();
+        const double step = kBotSpeedMps * static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        return worker_leg_m(bot_chain_point(ch, s + std::clamp(to - s, -step, step)), me);
+    }
+    // It is blocked: is this a standoff, and is it the one to give way?
+    void bot_yield(const std::string& id, WorkerBotSaveData& b) const {
+        const auto me = find_body(id)->center_m;
+        for (const auto& [oid, o] : bots_)
+            if (oid < id && bot_on_the_move(o) && bot_next_gap(oid, me) < 2.0 * kBotRadiusM + 0.01) { b.giving_way_to = oid; return; }
+    }
+    // Giving way: back up while the other needs the room. True while it does.
+    bool bot_gives_way(const std::string& id, WorkerBotSaveData& b, const BotChain& ch, double s, bool outward) {
+        const auto o = bots_.find(b.giving_way_to);
+        const auto me = find_body(id)->center_m;
+        if (o == bots_.end() || !bot_on_the_move(o->second) || bot_next_gap(b.giving_way_to, me) >= 2.0 * kBotRadiusM + 0.06) { b.giving_way_to.clear(); return false; }
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const double s1 = std::clamp(s + (outward ? -1.0 : 1.0) * kBotSpeedMps * dt, 0.0, ch.length());
+        const auto next = bot_chain_point(ch, s1);
+        b.status = "Giving way to " + b.giving_way_to + ".";
+        if (b.battery_j < kBotDriveW * dt || !bot_point_blocker(id, next).empty()) return true;
+        b.battery_j -= kBotDriveW * dt;
+        if (!b.via_m.empty()) b.route_s_m = s1;
+        runtime_.update_static_sphere_body_position(id, next);
+        return true;
     }
     void advance_worker_bots() {
         const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
@@ -2619,7 +2805,9 @@ private:
                 if (!b.working) continue;
                 if (b.cargo_kg > 1e-9 && b.battery_j >= kBotTripReserveJ) { b.state = "to_cache"; b.status = "Taking its load to the cache."; continue; }
                 if (b.kind == "surveyor" && site_found(b)) { b.working = false; b.status = "Survey done: no other survey site in range."; continue; }
-                if (b.kind == "miner" && b.cargo_kg <= 1e-9 && worker_order_rest(b.orders, bot_stock_kg(b), bot_cargo_kg(b))) {
+                if (on_team(b)) {
+                    if (b.cargo_kg <= 1e-9 && !team_assign(b)) continue;
+                } else if (b.kind == "miner" && b.cargo_kg <= 1e-9 && worker_order_rest(b.orders, bot_stock_kg(b), bot_cargo_kg(b))) {
                     if (b.orders.stop_when_met) b.working = false;
                     say_order_met(b);
                     continue;
@@ -2655,12 +2843,17 @@ private:
                 bot_decide(b, b.state == "to_dock" ? "dock" : b.state == "to_cache" ? "cache" : "outcrop");
                 continue;
             }
+            if (!b.giving_way_to.empty() && bot_gives_way(id, b, ch, s0, target > s0)) continue;
             const double drive_j = kBotDriveW * dt;
             if (b.battery_j < drive_j) { b.status = "Battery empty; stopped on the route."; continue; }
             const double step = std::min(kBotSpeedMps * dt, std::abs(target - s0));
             const double s1 = s0 + (target > s0 ? step : -step);
             const auto next = bot_chain_point(ch, s1);
-            if (auto r = bot_point_blocker(id, next); !r.empty()) { b.status = "Waiting: " + r + "."; continue; }
+            if (auto r = bot_point_blocker(id, next); !r.empty()) {
+                b.status = "Waiting: " + r + ".";
+                bot_yield(id, b);
+                continue;
+            }
             b.battery_j -= drive_j;
             if (!b.via_m.empty()) b.route_s_m = s1;
             runtime_.update_static_sphere_body_position(id, next);
@@ -6118,6 +6311,7 @@ private:
         data.flight_core_strips = strips_;
         data.hop_flights = hops_;
         for (const auto& [id, b] : bots_) data.worker_bots.push_back(b);  // mine slice 5
+        data.mining_team = team_;
         save.probes.push_back(data);
         return serialize_save_game(save);
     }
@@ -6258,6 +6452,7 @@ private:
             bots_.clear();
             wheel_.reset();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;
+            team_ = data.mining_team;
             pending_bot_.reset();
             universe_seed_ = loaded.universe_seed;
             generation_algorithm_version_ = loaded.generation_algorithm_version;

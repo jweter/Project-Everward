@@ -241,3 +241,95 @@ inline void check_tender_drive(const std::string& save, bool midway = false) {
     ORDERS_CHECK(s.tender()->state == "docked" && at().x == dock.x && at().y == dock.y);
     std::printf("TENDER_DRIVE_PASS %s\n", rocks[0].c_str());
 }
+
+// Worker Teams Mk I: two miners share a stock list, spread out, move on from a rock that ran dry,
+// rest when all is there, and get past each other nose to nose. `known` is a stop beside `other`.
+inline void check_mining_team(const std::string& save, const std::string& first, const std::string& other, const everward::simulation::Vector3d& known) {
+    using everward::binding::SimCore;
+    using namespace everward::simulation;
+    constexpr std::int64_t second = SimulationClock::TicksPerSecond;
+    const std::string A = "crash-bot-01", B = "crash-bot-02";
+    SimCore s;
+    ORDERS_CHECK(s.load_json(save));
+    const auto refill = [](SimCore& c) {
+        auto n = deserialize_save_game(c.save_json());
+        n.probes[0].probe.stored_energy_j = 90000.0; n.probes[0].probe.is_energy_depleted = false;
+        ORDERS_CHECK(c.load_json(serialize_save_game(n)));
+    };
+    ORDERS_CHECK(s.team().members.empty() && !s.set_team_working(true) && s.team_work_blocker() == "Nobody is on the team");
+    ORDERS_CHECK(!s.set_team_member("crash-scout-01", true) && !s.set_team_member("nobody", true));
+    ORDERS_CHECK(s.set_team_member(A, true) && s.set_team_member(B, true) && !s.set_team_working(true));
+    ORDERS_CHECK(!s.set_team_want("nothing", 1.0) && !s.set_team_want(first, -1.0) && !s.set_team_want(first, 1e9));
+    ORDERS_CHECK(!s.teach_team(other, {known.x + 1.0, known.y, known.z}) && s.teach_team(other, known));
+    const double f0 = s.team_stock_kg(first), o0 = s.team_stock_kg(other);
+    const double want_f = f0 + 2.0, want_o = o0 + 1.0;
+    ORDERS_CHECK(s.set_team_want(first, want_f) && s.set_team_want(other, want_o) && s.set_team_working(true));
+    {
+        const auto j = s.save_json(); SimCore again;
+        ORDERS_CHECK(again.load_json(j) && again.save_json() == j && again.team().working && again.team().members.size() == 2);
+        auto bad = deserialize_save_game(j); bad.probes[0].mining_team.members.insert("nobody");
+        ORDERS_CHECK(!again.load_json(serialize_save_game(bad)));
+    }
+    bool apart = false, done = false;
+    for (int i = 0; i < 6000 && !done; ++i) {
+        if (i % 300 == 0) refill(s);
+        ORDERS_CHECK(s.advance_ticks(second));
+        const auto a = s.bot_info(A).bot, b = s.bot_info(B).bot;
+        apart = apart || (a.state == "drilling" && b.state == "drilling" && a.outcrop_id != b.outcrop_id);
+        done = a.state == "docked" && b.state == "docked" && s.team_stock_kg(first) >= want_f - 1e-6 && s.team_stock_kg(other) >= want_o - 1e-6;
+    }
+    if (!done) std::fprintf(stderr, "TEAM %s %.2f/%.2f, %s %.2f/%.2f: %s | %s\n", first.c_str(), s.team_stock_kg(first), want_f, other.c_str(), s.team_stock_kg(other), want_o, s.bot_info(A).bot.status.c_str(), s.bot_info(B).bot.status.c_str());
+    ORDERS_CHECK(done && apart);
+    // Everything is there: they stay on the job and wait.
+    ORDERS_CHECK(s.advance_ticks(5 * second) && s.bot_info(A).bot.working && s.bot_info(A).bot.status.starts_with("The team's stores are full"));
+    // One leaves the team and stops; the other goes on.
+    ORDERS_CHECK(s.set_team_member(B, false) && !s.bot_info(B).bot.working && s.bot_info(A).bot.working);
+    // A list it cannot fill is said so, not waited on in silence.
+    ORDERS_CHECK(s.set_team_want(first, 0.0) && s.set_team_want(other, 0.0) && s.advance_ticks(second) && s.bot_info(A).bot.working);
+    // A rock that runs dry sends the team on to the next one.
+    {
+        auto g = deserialize_save_game(save);
+        for (auto& d : g.probes[0].world_deposits) if (d.body_id == first) { d.extracted_kg += d.remaining_kg - 0.5; d.remaining_kg = 0.5; }
+        SimCore dry;
+        ORDERS_CHECK(dry.load_json(serialize_save_game(g)) && dry.set_team_member(A, true) && dry.teach_team(other, known));
+        ORDERS_CHECK(dry.set_team_want(first, f0 + 5.0) && dry.set_team_working(true));
+        bool said = false;
+        for (int i = 0; i < 1500 && !said; ++i) { if (i % 300 == 0) refill(dry); ORDERS_CHECK(dry.advance_ticks(second)); said = dry.bot_info(A).bot.status.starts_with("Nothing for it to do"); }
+        ORDERS_CHECK(said && dry.bot_info(A).bot.working && dry.team_stock_kg(first) > f0 + 0.4);
+        ORDERS_CHECK(dry.set_team_want(other, o0 + 0.5));
+        for (int i = 0; i < 1500 && dry.team_stock_kg(other) < o0 + 0.4; ++i) { if (i % 300 == 0) refill(dry); ORDERS_CHECK(dry.advance_ticks(second)); }
+        if (dry.team_stock_kg(other) < o0 + 0.4) std::fprintf(stderr, "DRY %s %s\n", dry.bot_info(A).bot.outcrop_id.c_str(), dry.bot_info(A).bot.status.c_str());
+        ORDERS_CHECK(dry.bot_info(A).bot.outcrop_id == other && dry.team_stock_kg(other) > o0 + 0.4);
+    }
+    // Nose to nose on one path: the first brings its load home, the second is on its way out.
+    {
+        auto g = deserialize_save_game(save);
+        auto& p = g.probes[0];
+        const double z = known.z;
+        const Vector3d at_a{4.6, -2.525, z}, at_b{4.2, -2.525, z};
+        for (auto& b : p.worker_bots) {
+            if (b.body_id == A) { b.state = "to_cache"; b.working = true; b.cargo_kg = 0.0; b.outcrop_point_m = {6.3, -2.525, z}; b.cache_point_m.y = -2.525; b.battery_j = 9000.0; }
+            if (b.body_id == B) {
+                b.state = "to_outcrop"; b.working = true; b.battery_j = 9000.0;
+                b.via_m = {{3.25, -2.525, z}};
+                b.outcrop_point_m = {6.3, -2.525, z};
+                b.route_s_m = worker_leg_m(b.dock_m, b.cache_point_m) + worker_leg_m(b.cache_point_m, b.via_m[0]) + worker_leg_m(b.via_m[0], at_b);
+            }
+        }
+        for (auto& s0 : p.static_bodies) { if (s0.body_id == A) s0.center_m = at_a; if (s0.body_id == B) s0.center_m = at_b; }
+        SimCore nose;
+        ORDERS_CHECK(nose.load_json(serialize_save_game(g)));
+        bool backed = false, home = false;
+        for (int i = 0; i < 300 && !home; ++i) {
+            ORDERS_CHECK(nose.advance_ticks(second));
+            backed = backed || nose.bot_info(B).bot.status.starts_with("Giving way");
+            home = nose.bot_info(A).position.x < 2.9;
+        }
+        if (!home) std::fprintf(stderr, "NOSE %s | %s\n", nose.bot_info(A).bot.status.c_str(), nose.bot_info(B).bot.status.c_str());
+        ORDERS_CHECK(backed && home);
+        // And then it goes on to where it was going.
+        for (int i = 0; i < 200 && nose.bot_info(B).position.x < 6.29; ++i) ORDERS_CHECK(nose.advance_ticks(second));
+        ORDERS_CHECK(nose.bot_info(B).position.x >= 6.29);
+    }
+    std::puts("MINING_TEAM_PASS");
+}

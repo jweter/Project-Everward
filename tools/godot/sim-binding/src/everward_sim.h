@@ -162,6 +162,11 @@ public:
     // Worker Orders and Worker Drive Mk I (docs/WORKER_ORDERS_MK1.md).
     Dictionary get_worker_orders(const String& id) const;
     bool set_worker_orders(const String& id, double keep_kg, bool stop_when_met, double probe_reserve_j);
+    Dictionary get_team() const;
+    bool set_team_member(const String& id, bool on);
+    bool set_team_want(const String& rock, double kg);
+    bool set_team_working(bool on);
+    bool teach_team(const String& rock, const PackedFloat64Array& stop);
     String get_take_wheel_blocker(const String& id) const;
     bool take_wheel(const String& id, double heading_deg);
     bool steer_worker(int forward, int turn);

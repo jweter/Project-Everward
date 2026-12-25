@@ -12,6 +12,7 @@
 #include "everward/simulation/sun_furnace.hpp"
 #include "everward/simulation/furnace_tender.hpp"
 #include "everward/simulation/worker_drive.hpp"
+#include "everward/simulation/worker_team.hpp"
 #include "everward/simulation/worker_orders.hpp"
 #include "everward/simulation/salvage.hpp"
 #include "everward/simulation/hop_flight.hpp"
@@ -155,6 +156,7 @@ struct WorkerBotSaveData {
     WorkerTrail trail{};
     std::vector<Vector3d> via_m{};
     double route_s_m{0.0};
+    std::string giving_way_to{};   // the worker it backs up for, until that one is past
 };
 inline constexpr double kWorkerBotBatteryJ = 12000.0;
 inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found outcrop
@@ -420,6 +422,8 @@ struct ProbeSaveData {
     std::vector<WorldDepositSaveData> world_deposits{};
     std::vector<OpeningStructureSaveData> opening_structures{};
     std::vector<WorkerBotSaveData> worker_bots{};
+    // Worker Teams Mk I. Additive, written only once there is something to keep.
+    WorkerTeam mining_team{};
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
@@ -1449,9 +1453,29 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 entry.set("via_m", detail::worker_way_to_json(b.via_m));
                 entry.set("route_s_m", JsonValue(b.route_s_m));
             }
+            if (!b.giving_way_to.empty()) entry.set("giving_way_to", JsonValue(b.giving_way_to));
             bots.push_back(std::move(entry));
         }
         object.set("worker_bots", std::move(bots));
+    }
+    if (!worker_team_empty(data.mining_team)) {
+        const auto& t = data.mining_team;
+        JsonValue e = JsonValue::make_object(), members = JsonValue::make_array(), want = JsonValue::make_object(), routes = JsonValue::make_object();
+        for (const auto& id : t.members) members.push_back(JsonValue(id));
+        for (const auto& [id, kg] : t.want) want.set(id, JsonValue(kg));
+        for (const auto& [id, ways] : t.routes) {
+            JsonValue list = JsonValue::make_array();
+            for (const auto& r : ways) list.push_back(detail::worker_way_to_json(r.way));
+            routes.set(id, std::move(list));
+        }
+        e.set("working", JsonValue(t.working)); e.set("members", std::move(members));
+        if (!t.full.empty()) {
+            JsonValue full = JsonValue::make_array();
+            for (const auto& id : t.full) full.push_back(JsonValue(id));
+            e.set("full", std::move(full));
+        }
+        e.set("want", std::move(want)); e.set("routes", std::move(routes));
+        object.set("mining_team_v1", std::move(e));
     }
     if (!data.specimen_provenance.empty()) {
         JsonValue receipts = JsonValue::make_array();
@@ -1995,6 +2019,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const JsonValue* o = entry.find("orders")) b.orders = detail::worker_orders_from_json(*o);
             if (surveyor && (b.orders.keep_kg != 0.0 || b.orders.stop_when_met)) throw std::runtime_error("invalid worker orders");
             if (const JsonValue* w = entry.find("trail_m")) b.trail = detail::worker_way_from_json(*w);
+            if (const JsonValue* w = entry.find("giving_way_to")) b.giving_way_to = w->as_string();
             if (const JsonValue* w = entry.find("via_m")) {
                 b.via_m = detail::worker_way_from_json(*w);
                 b.route_s_m = entry.require("route_s_m").as_double();
@@ -2060,6 +2085,19 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 throw std::runtime_error("worker bot " + b.body_id + " has no saved body, cache, station or outcrop");
             data.worker_bots.push_back(std::move(b));
         }
+    }
+    if (const JsonValue* e = value.find("mining_team_v1")) {
+        auto& t = data.mining_team;
+        t.working = e->require("working").as_bool();
+        for (const auto& id : e->require("members").as_array()) t.members.insert(id.as_string());
+        for (const auto& [id, kg] : e->require("want").as_object()) t.want[id] = kg.as_double();
+        if (const JsonValue* full = e->find("full")) for (const auto& id : full->as_array()) t.full.insert(id.as_string());
+        for (const auto& [id, list] : e->require("routes").as_object())
+            for (const auto& way : list.as_array()) t.routes[id].push_back({detail::worker_way_from_json(way)});
+        if (!worker_team_valid(t)) throw std::runtime_error("invalid mining team");
+        for (const auto& id : t.members)
+            if (std::none_of(data.worker_bots.begin(), data.worker_bots.end(), [&](const auto& b) { return b.body_id == id && b.kind == "miner"; }))
+                throw std::runtime_error("mining team member is no mining bot");
     }
     if (const auto* receipts = value.find("specimen_provenance")) {
         std::unordered_set<std::string> lots, bodies;

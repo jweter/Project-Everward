@@ -59,5 +59,5 @@ Recovery stay, because the NEXT card leads to them.
 
 - The first two outcrops run dry. A miner then stands idle until it is driven to outcrop D or
   given another rock. Its card on the Workers screen says so; the NEXT card does not yet.
-- One order set per worker, and no teams yet.
+- One order set per worker. Teams have a list of their own: [Worker Teams](WORKER_TEAMS_MK1.md).
 - A worker cannot be driven over the rift or up to the ledge.
