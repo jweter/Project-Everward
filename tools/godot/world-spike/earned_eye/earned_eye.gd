@@ -214,7 +214,7 @@ func sync_hull() -> void:
 		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
 		free_flight.legacy=sim.get_legacy() if free_flight.works.get("engine",false) and sim.has_method("get_legacy") else {}
 		departing["child"]=free_flight.heir()
-		departing["legacy"]=free_flight.legacy if free_flight.arriving<=FreeFlight.TURN_BACK_S else {}
+		departing["legacy"]=free_flight.legacy if free_flight.arriving<=FreeFlight.TURN_BACK_S and not free_flight.moving_in else {}
 		free_flight.told=departure_view.shown_moved and not departure_view.asking()
 		departing["child_met"]=free_flight.child_met()
 		departing["all_seen"]=free_flight.works.get("all_seen",false)

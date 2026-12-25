@@ -371,6 +371,12 @@ func _show_old(delta: float) -> void:
 		skin.cradle.visible = not away()
 		for arm in skin.cradle.get_children():
 			arm.rotation.y = float(arm.get_meta("side"))*1.25*smoothstep(2.0, 7.0, shown)
+	# Its lamp goes on what it looks at, and out again.
+	skin.glance.visible = arriving > 0.0
+	if arriving > 0.0:
+		var eye: Vector3 = aft.global_transform*NEW_EYE
+		skin.glance.look_at_from_position(eye + aft.global_basis.y*0.9, old_middle(), aft.global_basis.y)
+		skin.glance.light_energy = Successor.GLANCE*smoothstep(3.6, 5.2, ARRIVE_S - arriving)*smoothstep(0.0, 1.0, arriving)
 	if in_ring:
 		var out := ring_way()
 		if away() or out.length() > 13.0 and speed() < 0.1:
@@ -546,6 +552,9 @@ func try_engine() -> String:
 func eye_fov(wide: float) -> float:
 	if closer and own_view():
 		return 20.0
+	if arriving > 0.0:
+		var fit := rad_to_deg(2.0*atan(8.0/maxf((aft.global_transform*NEW_EYE).distance_to(old_middle()), 1.0)))
+		return lerpf(wide, clampf(fit, 14.0, wide), smoothstep(4.0, 7.0, ARRIVE_S - arriving)*smoothstep(0.0, TURN_BACK_S, arriving))
 	if child_view():
 		var span := rad_to_deg(2.0*atan(9.0/maxf(child_eye().origin.distance_to(ship_middle()), 1.0)))
 		return lerpf(wide, clampf(span, 12.0, wide), smoothstep(4.5, 8.0, Successor.LOOK_S - child.looking))
@@ -823,6 +832,8 @@ func stopping_m() -> float:
 
 ## The readings, for the line under the picture.
 func prompt() -> String:
+	if arriving > 0.0:
+		return ""
 	if far_view():
 		return workers.line()
 	if docked() and (not whole() or held_still() and not under_way()):
@@ -878,6 +889,8 @@ func joined_keys() -> Array:
 
 ## Everything the pilot can press, once there is something to steer.
 func flying_keys() -> Array:
+	if arriving > 0.0:
+		return []
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
 	if whole():
 		if held_still():
@@ -1135,6 +1148,9 @@ class Marks extends Control:
 			_order(seen, middle)
 			return
 		if flight.moored() or flight.held_still() and not (flight.under_way() and flight.in_sight()):
+			return
+		if flight.in_ring:
+			_order(seen, middle)
 			return
 		if flight.plotted():
 			_road(camera, area, scale, seen, middle)

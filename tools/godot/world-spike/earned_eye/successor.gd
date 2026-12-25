@@ -365,6 +365,7 @@ func wear(better: String) -> void:
 	for lamp in lamps:
 		lamp.light_energy = 0.55
 	_open_fans(1.0)
+	_glance()
 
 # ------------------------------------------------------------------------- showing
 
