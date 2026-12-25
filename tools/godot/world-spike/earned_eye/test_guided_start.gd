@@ -271,9 +271,17 @@ func follow_chosen(project: String, goal: String) -> void:
 
 ## The save the launch made by itself, loaded with the button on the last card.
 func come_back() -> void:
-	if not eye.capture_opening_checkpoint().is_empty():
-		fail("a flight must not be saved")
 	eye.departure_view.stay.pressed.emit()
+	join_as_told()
+	if failures>0:
+		return
+	# Up here it can be saved, and goes on from there.
+	var up: String=eye.capture_opening_checkpoint()
+	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
+		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
+		return
+	eye.route_optical_power(true)
+	settle(1.0)
 	t.refresh()
 	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
 		fail("the card does not say how to come back: "+t.guidance.text)
@@ -286,6 +294,25 @@ func come_back() -> void:
 	settle(1.0)
 	if bool(eye.sim.get_departure()["flying"]) or eye.departure_view.visible or not r.launch_ready():
 		fail("the save from before the launch does not stand ready to launch: "+r.launch_blocker())
+
+## The card names the key, the computer does the rest.
+func join_as_told() -> void:
+	t.refresh()
+	if not "press G" in t.guidance.text:
+		fail("the card does not say how to join the stern: "+t.guidance.text)
+		return
+	t.menu.hide()
+	press(KEY_G,true)
+	var seconds:=0.0
+	while seconds<120.0 and not bool(eye.sim.get_flight().get("docked",false)):
+		eye.step(0.1)
+		seconds+=0.1
+	settle(6.0)
+	print("JOINED seconds=%.0f gas=%.1f"%[seconds,float(eye.flying_free["gas_kg"])])
+	if not eye.free_flight.docked() or not eye.departure_view.asking():
+		fail("G does not join the halves: "+eye.free_flight.prompt()+" "+String(eye.flying_free["dock_blocker"]))
+		return
+	eye.departure_view.stay.pressed.emit()
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told() -> void:
@@ -410,7 +437,8 @@ func run() -> void:
 			var to: PackedFloat64Array=eye.sim.get_position()
 			if Vector2(to[0]-from[0],to[1]-from[1]).length()<4.0 or r.furnace_in_reach(r.furnace_info()):
 				fail("the detour did not leave the furnace behind")
-		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
+		# Beside the stern the story comes first; join_as_told saves up there.
+		if resuming and steps%SAVE_EVERY==0 and not "the stern" in reached and not await resume(steps):
 			break
 	if "the stern" in reached:
 		settle(10.0)

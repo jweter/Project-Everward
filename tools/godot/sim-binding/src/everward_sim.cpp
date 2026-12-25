@@ -46,6 +46,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_flight"),&EverwardSim::get_flight);
     ClassDB::bind_method(D_METHOD("fly","push","turn","brake"),&EverwardSim::fly);
     ClassDB::bind_method(D_METHOD("set_flight_scheme","id"),&EverwardSim::set_flight_scheme);
+    ClassDB::bind_method(D_METHOD("start_docking"),&EverwardSim::start_docking);
+    ClassDB::bind_method(D_METHOD("undock"),&EverwardSim::undock);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -2068,6 +2070,8 @@ bool EverwardSim::fly(const Vector3& push,const Vector3& turn,bool brake) {
     return true;
 }
 bool EverwardSim::set_flight_scheme(const String& id) { return core_.set_flight_scheme(id.utf8().get_data()); }
+bool EverwardSim::start_docking() { return core_.start_docking(); }
+bool EverwardSim::undock() { return core_.undock(); }
 Dictionary EverwardSim::get_flight() const {
     using namespace everward::simulation;
     Dictionary d;
@@ -2082,6 +2086,8 @@ Dictionary EverwardSim::get_flight() const {
     d["stern_m"]=three(stern_centre_m); d["stern_axis"]=three(stern_axis); d["stern_half_length_m"]=stern_half_length_m;
     d["stern_gap_m"]=stern_gap_m(f); d["stern_found"]=core_.stern_found(); d["bump_mps"]=core_.stern_bump_mps();
     d["gas_kgps"]=core_.flight_gas_kgps();
+    d["docking"]=core_.docking(); d["latched"]=core_.latched(); d["docked"]=core_.docked();
+    d["dock_blocker"]=String::utf8(core_.dock_blocker().c_str()); d["stern_gas_kg"]=core_.stern_gas_kg(); d["stern_gas_full_kg"]=stern_gas_full_kg; d["stern_fan_w"]=stern_fan_peak_w;
     return d;
 }
 // What the launch still lacks, and where the wreck is while it flies.

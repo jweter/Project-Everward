@@ -168,8 +168,15 @@ func leave(p: Dictionary) -> Dictionary:
 	if away.is_empty() or not away["valid"]:
 		return {}
 	if away.get("in_orbit",false):
+		var up=t.host.free_flight
+		if up.docked():
+			return t.look_step("You are whole again, and this is as far as the game goes for now. It can be saved up here.","press B to go back to the basin")
+		if up.docking() or up.latched():
+			return t.look_step("The flight computer joins you to your stern.","watch")
+		if up.can_dock():
+			return t.look_step("You found the rest of the probe, and its lugs still fit yours.","press G to join it")
 		if t.host.flying_free.get("stern_found",false):
-			return t.look_step("You found the rest of the probe, and this is as far as the game goes for now.","press B to go back to the basin")
+			return t.look_step("You found the rest of the probe. Come to rest within 12 m of the torn end to join it.",up.advice())
 		if t.host.flying_free.is_empty():
 			return t.look_step("You are in orbit.","watch")
 		return t.look_step("You are in orbit and the controls are yours. The rest of the probe drifts %.0f m away: come up beside the torn end and stop there."%t.host.free_flight.to_break().length(),t.host.free_flight.advice())

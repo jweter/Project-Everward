@@ -69,6 +69,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hardware-fixtures"
           EVERWARD_RIFT_SAVE="$RUNNER_TEMP/hardware-fixtures/rift.json" EVERWARD_COLOUR_SAVE="$RUNNER_TEMP/hardware-fixtures/colour.json" ./specimen_native_smoke
 
+      - name: Verify docking and saving in orbit natively
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
+          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
+
       - name: Verify specimen commands through Godot
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/specimen_native_smoke.gd"
 
@@ -101,6 +106,7 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_docking.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"

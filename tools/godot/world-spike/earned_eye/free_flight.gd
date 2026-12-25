@@ -24,6 +24,10 @@ var marks: Control
 var said := ""                   # what to do now, and which kind of thing it is
 var doing := ""
 var since := 0.0                 # seconds the player has had the controls
+var from_stern := false          # joined: the player looks through the other half's eye
+var passed := 0.0                # seconds since the last picture
+var admired := 0.0               # 0..1: the joined probe moves aside for the card
+const STERN_EYE := Vector3(-2.35, 1.30, -2.10)     # on the stern: out to port, above the break
 
 func _init() -> void:
 	name = "FreeFlight"
@@ -86,6 +90,8 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 		if not info.is_empty():
 			info = {}
 			since = 0.0
+			from_stern = false
+			admired = 0.0
 			said = ""
 			doing = ""
 			let_go()
@@ -102,6 +108,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	info = flight
 	said = ""
 	since += delta
+	passed = delta
 	origin = at
 	var along: Vector3 = axes*(info["stern_axis"] as Vector3)
 	aft.global_transform = Transform3D(Basis.looking_at(-along, Vector3.UP), origin + axes*(info["stern_m"] as Vector3))
@@ -113,6 +120,24 @@ func gaze(before: Basis) -> Basis:
 	var mine := hull()
 	var t := smoothstep(0.0, HAND_OVER_S, since)
 	return mine if t >= 1.0 else Basis(before.get_rotation_quaternion().slerp(mine.get_rotation_quaternion(), t))
+
+func docking() -> bool:
+	return bool(info.get("docking", false))
+
+func latched() -> bool:
+	return bool(info.get("latched", false))
+
+func docked() -> bool:
+	return bool(info.get("docked", false))
+
+## While the halves come together the picture is the stern's: it has an eye of its own, and
+## the probe comes in backwards. Joined, the player picks.
+func stern_view() -> bool:
+	return docking() or latched() and not docked() or docked() and (from_stern or admired > 0.0)
+
+func stern_eye() -> Transform3D:
+	var at: Vector3 = aft.global_transform*STERN_EYE
+	return Transform3D(Basis.looking_at(aft.global_transform*Vector3(0.0, -0.05, lerpf(-4.35, -2.75, admired)) - at, aft.global_basis.y), at)
 
 ## The torn end of the stern, from the probe, in flight axes.
 func to_break() -> Vector3:
@@ -139,8 +164,14 @@ func stopping_m() -> float:
 
 ## The readings, for the line under the picture.
 func prompt() -> String:
+	if docked():
+		var left := float(info["stern_gas_kg"])
+		return "Joined to your stern.   %.0f kg of gas on board%s" % [float(info["gas_kg"]), ",   %.0f kg still coming over" % left if left > 0.5 else ""]
+	if latched():
+		return "The latches have hold."
 	var way := closing()
-	var text := "Stern %.0f m, " % maxf(float(info["stern_gap_m"]), 0.0)
+	var text := "Stern %.1f m, " if docking() else "Stern %.0f m, "
+	text = text % maxf(float(info["stern_gap_m"]), 0.0)
 	text += "closing at %.1f m/s" % way if way > 0.05 else "falling behind at %.1f m/s" % -way if way < -0.05 else "holding still" if speed() < 0.05 else "passing at %.1f m/s" % speed()
 	return text + "   %.1f kg of gas" % float(info["gas_kg"])
 
@@ -149,9 +180,20 @@ static func settled(flight: Dictionary) -> bool:
 
 ## What to do now, for the middle of the picture. Nothing once the stern is reached.
 func order() -> String:
-	if info.is_empty() or bool(info.get("stern_found", false)) and settled(info):
+	if info.is_empty() or docked():
 		return ""
+	if latched():
+		return "The latches draw you together"
+	if docking():
+		return "The flight computer backs you onto the break. Any key takes the controls back"
+	if can_dock():
+		return DOCK_WORDS
 	return "Hold Space to stop beside it" if info.get("stern_found", false) else advice().left(1).to_upper() + advice().substr(1)
+
+const DOCK_WORDS := "Press G: the flight computer joins you to your stern"
+
+func can_dock() -> bool:
+	return not docking() and bool(info.get("stern_found", false)) and settled(info) and String(info.get("dock_blocker", "-")).is_empty()
 
 ## How fast it is sensible to come in from here.
 func brisk() -> float:
@@ -231,6 +273,12 @@ class Marks extends Control:
 		var scale := area.size/Vector2(host.feed.size)
 		var seen := area.intersection(Rect2(Vector2.ZERO, size - Vector2(0, 96)))
 		var middle := area.get_center()
+		if flight.stern_view():
+			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM YOUR STERN", COOL, 13)
+			_order(seen, middle)
+			return
+		if flight.docked():
+			return
 		var at: Vector3 = flight.aft.global_position
 		var far := camera.global_position.distance_to(at)
 		var words := "YOUR STERN  %.0f m" % maxf(float(flight.info["stern_gap_m"]), 0.0)
@@ -266,6 +314,8 @@ class Marks extends Control:
 					draw_line(ring + Vector2.from_angle(a)*9.0, ring + Vector2.from_angle(a)*16.0, WARM, 1.5, true)
 		draw_line(middle - Vector2(7, 0), middle + Vector2(7, 0), Color(COOL, 0.45), 1.0, true)
 		draw_line(middle - Vector2(0, 7), middle + Vector2(0, 7), Color(COOL, 0.45), 1.0, true)
+		_order(seen, middle)
+	func _order(seen: Rect2, middle: Vector2) -> void:
 		var order: String = flight.order()
 		if order != "" and flight.since > flight.HAND_OVER_S:
 			_words(Vector2(middle.x, seen.position.y + seen.size.y*0.86), order, WARM if order.begins_with("Too fast") else Color(0.93, 0.95, 0.96), 20)

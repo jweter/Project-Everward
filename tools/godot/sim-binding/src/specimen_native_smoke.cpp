@@ -989,7 +989,6 @@ int main() {
                                                 assert(go.advance_ticks(20000000));
                                                 assert(go.awakening_irradiance()==1000.0 && go.solar_readout().generation_w>=go.fan_peak());
                                             }
-                                            assert(go.save_json().empty());
                                             // The basin is still there in the save from before the launch.
                                             assert(go.load_json(fitted) && !go.departure() && go.save_json()==fitted);
                                             std::printf("DEPARTURE_NATIVE_PASS gas=%.0f kg burn=%.0f s orbit=%.0f m/s\n",plan.gas_kg,plan.burn_s,plan.orbit_mps);

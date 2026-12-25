@@ -42,7 +42,7 @@ engine) stayed in orbit, 235 m ahead. `aft_hull.gd` builds it from the
 the wreck's lugs, some fan petals are gone, and one lamp still blinks. It can be bumped.
 
 Reached means within 5 m of the torn end at 0.4 m/s or less. Once the player has stopped, or
-20 s later, a card says what this is. That is where the game ends for now.
+20 s later, a card says what this is and how to join it.
 
 ## What the player is told
 
@@ -55,9 +55,8 @@ Reached means within 5 m of the torn end at 0.4 m/s or less. Once the player has
 
 ## Limits and open points
 
-- A flight is never part of a save, like the launch before it.
 - Two of the ten schemes. No mouse steering, no remapping.
-- The stern does not turn and cannot be docked with yet.
+- The stern does not turn. Joining it, and saving in orbit, came with [Whole Again Mk I](WHOLE_AGAIN_MK1.md).
 - Hull damage does not weaken the jets yet; rule 4 of the schemes document asks for it.
 - The world below is a backdrop. There is no way down.
 

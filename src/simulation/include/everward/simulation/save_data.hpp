@@ -1,4 +1,5 @@
 #pragma once
+#include "everward/simulation/docking.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
@@ -436,6 +437,7 @@ struct ProbeSaveData {
     std::vector<SunFurnaceLoad> furnace_loads{};
     std::optional<FurnaceTender> furnace_tender{};
     std::optional<Flyer> flyer{};
+    std::optional<OrbitStay> orbit{};   // Docking Mk I: the probe is up there, not on the ground
     // Scrap cut from the wreck's fallen sections, and what became of it. Additive, written only when used.
     Salvage salvage{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
@@ -1357,6 +1359,20 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (!t.trail.empty()) e.set("trail_m", detail::worker_way_to_json(t.trail));
         object.set("furnace_tender_v1", std::move(e));
     }
+    if (data.orbit) {
+        const auto& o = *data.orbit;
+        JsonValue e = JsonValue::make_object();
+        const auto list = [](const auto& v) {JsonValue a = JsonValue::make_array(); for (const double x : v) a.push_back(JsonValue(x)); return a;};
+        e.set("launch_tick", detail::int64_to_json(o.launch_tick));
+        e.set("burn_gas_kg", JsonValue(o.burn_gas_kg)); e.set("burn_s", JsonValue(o.burn_s)); e.set("orbit_mps", JsonValue(o.orbit_mps));
+        e.set("position_m", list(o.flight.position_m)); e.set("velocity_mps", list(o.flight.velocity_mps));
+        e.set("attitude", list(o.flight.attitude)); e.set("rate_rps", list(o.flight.rate_rps));
+        e.set("gas_kg", JsonValue(o.flight.gas_kg));
+        e.set("scheme", JsonValue(std::string(flight_schemes[o.scheme].id)));
+        e.set("stern_found", JsonValue(o.stern_found)); e.set("latched", JsonValue(o.latched));
+        e.set("stern_gas_kg", JsonValue(o.stern_gas_kg));
+        object.set("orbit_v1", std::move(e));
+    }
     if (data.flyer) {
         const auto& f = *data.flyer;
         JsonValue e = JsonValue::make_object();
@@ -1873,6 +1889,26 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (const JsonValue* w = e->find("trail_m")) t.trail = detail::worker_way_from_json(*w);
         if (!furnace_tender_valid(t, tender_sled_cargo_kg)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
+    }
+    if (const JsonValue* e = value.find("orbit_v1")) {
+        OrbitStay o;
+        const auto list = [&](const char* key, auto& v) {
+            const auto& a = e->require(key).as_array();
+            if (a.size() != v.size()) throw std::runtime_error("invalid orbit");
+            for (std::size_t i = 0; i < v.size(); ++i) v[i] = a[i].as_double();
+        };
+        o.launch_tick = detail::int64_from_json(e->require("launch_tick"));
+        o.burn_gas_kg = e->require("burn_gas_kg").as_double(); o.burn_s = e->require("burn_s").as_double(); o.orbit_mps = e->require("orbit_mps").as_double();
+        list("position_m", o.flight.position_m); list("velocity_mps", o.flight.velocity_mps);
+        list("attitude", o.flight.attitude); list("rate_rps", o.flight.rate_rps);
+        o.flight.gas_kg = e->require("gas_kg").as_double();
+        const auto scheme = e->require("scheme").as_string();
+        o.scheme = flight_schemes.size();
+        for (std::size_t i = 0; i < flight_schemes.size(); ++i) if (flight_schemes[i].id == scheme) o.scheme = i;
+        o.stern_found = e->require("stern_found").as_bool(); o.latched = e->require("latched").as_bool();
+        o.stern_gas_kg = e->require("stern_gas_kg").as_double();
+        if (!orbit_valid(o)) throw std::runtime_error("invalid orbit");
+        data.orbit = std::move(o);
     }
     if (const JsonValue* e = value.find("flyer_v1")) {
         Flyer f;
@@ -3020,6 +3056,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
         for (const auto& l : data.furnace_loads) if (sun_furnace_gas_on_board(l)) captured+=sun_furnace_gas_kg(l);
         for (const auto& h : data.hop_flights) captured-=h.gas_kg;
+        if (data.orbit) captured+=stern_gas_full_kg-data.orbit->stern_gas_kg-data.orbit->burn_gas_kg;
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
             if (!propellant_reserved(lot)) continue;
@@ -3080,6 +3117,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             throw std::runtime_error("gas taken by a tender that was not built");
         if (data.furnace_tender && !data.salvage.parts.contains("tender-sled") && data.furnace_tender->cargo_kg>furnace_tender_cargo_kg+1e-9)
             throw std::runtime_error("furnace tender over its load");
+        // Nobody is in orbit without a launch: its two parts, its gas, and the time it takes.
+        if (data.orbit) {
+            const auto& o=*data.orbit;
+            const auto tank=data.probe.material_inventory_kg.find(propellant_lot);
+            if (!data.salvage.parts.contains("launch-tank") || !data.salvage.parts.contains("launch-nozzle")) throw std::runtime_error("in orbit without a launch");
+            if (o.launch_tick<std::max(data.salvage.parts.at("launch-tank"),data.salvage.parts.at("launch-nozzle"))) throw std::runtime_error("launched before its parts were cast");
+            if (std::abs((tank==data.probe.material_inventory_kg.end()?0.0:tank->second)-o.flight.gas_kg)>1e-6) throw std::runtime_error("the tank and the flight disagree");
+        }
         // The flyer is cast from metal, and burns only gas the jar really held.
         const auto craft=body(kFlyerId);
         if ((craft!=end)!=data.flyer.has_value() || data.flyer.has_value()!=data.salvage.parts.contains("flyer")) throw std::runtime_error("flyer without its body or its casting");
@@ -3353,6 +3398,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (b.end_tick > save.simulation_tick) throw std::runtime_error("future bulk degassing batch");
         for (const auto& l : probe.furnace_loads)
             if (l.load_tick > save.simulation_tick || l.taken_tick > save.simulation_tick || l.collected_tick > save.simulation_tick) throw std::runtime_error("future furnace load");
+        if (probe.orbit && probe.orbit->launch_tick+static_cast<std::int64_t>(probe.orbit->burn_s*SimulationClock::TicksPerSecond) > save.simulation_tick) throw std::runtime_error("in orbit before the launch was over");
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)
             if (m.load_tick > save.simulation_tick || m.taken_tick > save.simulation_tick) throw std::runtime_error("future metal");

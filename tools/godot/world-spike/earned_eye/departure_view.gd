@@ -196,6 +196,10 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 			_build()
 		home = start
 		shown_card = false
+		shown_whole = false
+		found_at = -1.0
+		whole_at = -1.0
+		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
 	if not now:
@@ -232,6 +236,9 @@ func prompt(info: Dictionary) -> String:
 ## Once in orbit for a few seconds: what was done, and the way back.
 var place: CenterContainer
 var found_at := -1.0
+var shown_whole := false
+var whole_at := -1.0
+var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
 	if not bool(info.get("in_orbit", false)):
@@ -239,7 +246,14 @@ func ending(info: Dictionary, host: Node) -> void:
 	if card == null:
 		_card(host)
 		words.text = "You are in orbit, and the controls are yours.\n\nThe rest of the probe drifts ahead of you. You can also go back to the basin, to the moment before the launch."
-	if shown_card or not bool(info.get("found", false)):
+	if resumed:
+		resumed = false
+		shown_card = bool(info.get("found", false))
+		shown_whole = bool(info.get("docked", false))
+	if bool(info.get("docked", false)) and not shown_whole:
+		_whole(info)
+		return
+	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
 	# Time to stop, and to see what this is, before anything is said about it.
 	if found_at < 0.0:
@@ -248,7 +262,20 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	beside()
 	shown_card = true
-	words.text = "This is you.\n\nThe lugs at your stern were torn out of these. When you fell, the rest of the probe stayed up: storage, tanks, instruments, the great fans, the engine. It has been going round over your head all the time you were digging.\n\nOne lamp still blinks beside the break. You came up to it %.1f km high at %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThis is as far as the game goes for now." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
+	words.text = "This is you.\n\nThe lugs at your stern were torn out of these. When you fell, the rest of the probe stayed up: storage, tanks, instruments, the great fans, the engine. It has been going round over your head all the time you were digging.\n\nOne lamp still blinks beside the break. You came up to it %.1f km high at %.0f m/s, on %.0f kg of gas you baked out of buried ice.\n\nThe lugs still fit. Press G and the flight computer turns your back to the break and joins you." % [float(info["height_m"])/1000.0, float(info["orbit_mps"]), float(info["gas_kg"])]
+	show_card()
+
+## Both halves on one frame again.
+func _whole(info: Dictionary) -> void:
+	# A moment to see it first.
+	if whole_at < 0.0:
+		whole_at = seconds
+	if seconds < whole_at + 2.5:
+		return
+	shown_card = true
+	shown_whole = true
+	beside()
+	words.text = "You are whole again.\n\nEight lugs, eight latches, and for the first time since the fall there is something behind you. The fans of your stern give %.0f W, and the last of the gas in its tanks is coming over to you.\n\nIt has an eye of its own. Press Q to look through it, G to let go and fly.\n\nThe game can be saved up here now. This is as far as it goes for now." % float(info["stern_fan_w"])
 	show_card()
 
 ## The card leaves the middle free for what was found.

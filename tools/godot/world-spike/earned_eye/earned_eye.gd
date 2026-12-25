@@ -199,6 +199,8 @@ func sync_hull() -> void:
 		flying_free=sim.get_flight() if leaving and sim.has_method("get_flight") else {}
 		departing["found"]=flying_free.get("stern_found",false)
 		departing["still"]=free_flight.settled(flying_free)
+		for key in ["docking","docked","stern_fan_w"]:
+			departing[key]=flying_free.get(key,false)
 		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
 		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving)
 	if hop_jet!=null and sim.has_method("get_hop"):
@@ -226,6 +228,15 @@ func sync_hull() -> void:
 		camera.global_basis=departure_view.gaze(Vector3(level.x,0,level.z).normalized(),camera.global_position)
 		if not flying_free.is_empty():
 			camera.global_basis=free_flight.gaze(camera.global_basis)
+			# The card that says so leaves the whole probe in the picture.
+			if not free_flight.docked():
+				free_flight.admired=0.0
+			elif departure_view.asking() or not departure_view.shown_whole and not departure_view.resumed:
+				free_flight.admired=move_toward(free_flight.admired,1.0,maxf(free_flight.passed,0.001)*0.5)
+			else:
+				free_flight.admired=0.0
+			if free_flight.stern_view():
+				camera.global_transform=free_flight.stern_eye()
 		camera.fov=82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -250,6 +261,11 @@ func sync_hull() -> void:
 ## Above the basin there is no dust to look through, and much farther to see.
 var ground_fog: Dictionary = {}
 func leave_ground(space: float, leaving: bool) -> void:
+	# From orbit the basin is far under the horizon; its flat model would hang in the sky.
+	var below:=leaving and not flying_free.is_empty()
+	for place in [crash_ground,crash_site]:
+		if place!=null and place.visible==below:
+			place.visible=not below
 	if leaving==ground_fog.is_empty():
 		if leaving:
 			ground_fog={"end":world_environment.fog_depth_end,"thin":world_environment.volumetric_fog_density,"volume":world_environment.volumetric_fog_enabled,"far":camera.far}
@@ -802,8 +818,8 @@ func opening_available() -> bool:
 func opening_checkpoint_blocker() -> String:
 	if not opening_available():
 		return "Opening campaign unavailable."
-	if sim.has_method("get_departure") and sim.get_departure().get("flying",false):
-		return "A flight cannot be saved. The game kept a save from just before the launch."
+	if sim.has_method("get_departure") and sim.get_departure().get("flying",false) and sim.get_flight().is_empty():
+		return "A launch cannot be saved. The game kept a save from just before the launch."
 	if terminal.recovery.state not in ["idle","complete"]:
 		return "Finish or recover acquisition before checkpointing."
 	if survival_energy().get("ground_trial_active",false):
@@ -1258,6 +1274,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not flying_free.is_empty():
 				if event.keycode==KEY_B:
 					departure_view.show_card()
+				elif event.keycode==KEY_G:
+					if not sim.undock() and not sim.start_docking():
+						last_command=String(flying_free["dock_blocker"])+"."
+					free_flight.let_go()
+				elif event.keycode==KEY_Q and free_flight.docked():
+					free_flight.from_stern=not free_flight.from_stern
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
 				else:
@@ -1539,7 +1561,7 @@ func _refresh() -> void:
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
 			if not flying_free.is_empty():
-				key_list=[["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
+				key_list=[["Q","your own eye" if free_flight.from_stern else "your stern's eye"],["G","let go"],["B","go back"],["Tab","onboard computer"]] if free_flight.docked() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else [["W S","push"],["A D","turn"],["↑ ↓","nose"],["Q E","roll"],["Z C","sideways"],["R F","up, down"],["Space","stop"],["V",String(flying_free["scheme_name"])],["B","go back"],["Tab","onboard computer"]]
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

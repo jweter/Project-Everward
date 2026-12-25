@@ -361,6 +361,8 @@ public:
     void consume_stored_energy_j(double joules) { core_.consume_stored_energy_j(joules); }
     void set_above_night(bool above) noexcept { core_.set_above_night(above); }
     [[nodiscard]] bool above_night() const noexcept { return core_.above_night(); }
+    void set_stern_fan_w(double peak) noexcept { core_.set_stern_fan_w(peak); }
+    [[nodiscard]] double stern_fan_w() const noexcept { return core_.stern_fan_w(); }
     [[nodiscard]] double awakening_light_w_m2() const noexcept { return core_.awakening_light_w_m2(); }
 
     void install_policy(SoftwarePolicy policy) {

@@ -1,0 +1,16 @@
+// Docking and life in orbit, on a game that was really played there (docs/WHOLE_AGAIN_MK1.md).
+// Usage: docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
+#include "docking_check.hpp"
+
+#include <fstream>
+#include <iterator>
+
+int main(int count, char** words) {
+    assert(count == 2);
+    std::ifstream file(words[1]);
+    assert(file);
+    const std::string save{std::istreambuf_iterator<char>(file), {}};
+    everward::binding::SimCore played;
+    assert(played.load_json(save));
+    check_docking(played.save_json());
+}

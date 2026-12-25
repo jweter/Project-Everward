@@ -73,6 +73,8 @@ public:
     Dictionary get_flight() const;
     bool fly(const Vector3& push,const Vector3& turn,bool brake);
     bool set_flight_scheme(const String& id);
+    bool start_docking();
+    bool undock();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

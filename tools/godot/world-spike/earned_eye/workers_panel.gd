@@ -4,6 +4,7 @@ extends VBoxContainer
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const TENDER := "basin-tender"
 const FLYER := "basin-flyer"
+const FLYER_PART := "flyer"
 const MINERS := ["crash-bot-01", "crash-bot-02"]
 const KEEP_ROCK := [0.0, 2.0, 5.0, 10.0, 20.0, 30.0]
 const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
@@ -13,6 +14,7 @@ var host: Node
 var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
+var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
 
@@ -28,6 +30,7 @@ func mount(eye: Node) -> void:
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
+	next_one = _line(self)
 
 func _line(parent: Node) -> Label:
 	var label := Label.new()
@@ -236,6 +239,9 @@ func refresh() -> void:
 		cards[id]["box"].visible = id in there
 		if id in there:
 			_show(id, cards[id])
+	# Nothing else in the game says that this one exists.
+	next_one.visible = not FLYER in there and TENDER in there and host.terminal.recovery.part_wanted(FLYER_PART)
+	next_one.text = "One more could work for you: a flyer that finds rocks from the air, on both sides of the rift. Cast it from 8 kg of the wreck's metal in Recovery, under Salvage."
 
 ## The flyer lives on gas, not on a battery, and has one job of its own: to look.
 func _show_flyer(card: Dictionary) -> void:

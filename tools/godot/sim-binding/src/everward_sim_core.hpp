@@ -140,7 +140,9 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
+        docking_=latched_=false;
         runtime_.set_above_night(false);
+        runtime_.set_stern_fan_w(0.0);
         readings_.clear();
         upgrades_.clear();
         casting_ = false;
@@ -776,7 +778,7 @@ public:
         out.ventral_tilt_rad = v.tilt_rad;
         out.ventral_tracking = v.gimbal_tracking;
         out.ventral_deployed = v.deployed;
-        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick(),runtime_.above_night())+(collector_peak()+fan_peak())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
+        out.generation_w = awakening_energy_active()?awakening_fragment_w(tick(),runtime_.above_night())+(collector_peak()+fan_peak()+runtime_.stern_fan_w())*awakening_irradiance()/1000.0:runtime_.solar_generation_w();
         return out;
     }
 
@@ -4112,7 +4114,41 @@ public:
     [[nodiscard]] bool stern_found() const {return stern_found_;}
     [[nodiscard]] double flight_gas_kgps() const {return flight_gas_kgps_;}
     [[nodiscard]] double stern_bump_mps() const {return stern_bump_mps_;}
-    void set_flight_command(const FlightCommand& c) {flight_command_=c;}
+    // Docking Mk I (docs/WHOLE_AGAIN_MK1.md): the computer flies the last metres, latches hold.
+    // Touching the controls takes them back.
+    void set_flight_command(const FlightCommand& c) {
+        flight_command_=c;
+        const auto any=[](const std::array<double,3>& v) {return std::any_of(v.begin(),v.end(),[](double x) {return x!=0.0;});};
+        if (docking_ && (c.brake || any(c.push) || any(c.turn))) docking_=false;
+    }
+    [[nodiscard]] bool docking() const {return docking_;}
+    [[nodiscard]] bool latched() const {return latched_;}
+    [[nodiscard]] bool docked() const {return latched_ && free_flight_ && dock_closed(*free_flight_);}
+    [[nodiscard]] double stern_gas_kg() const {return stern_gas_kg_;}
+    [[nodiscard]] std::string dock_blocker() const {
+        if (!free_flight_) return "Only in orbit";
+        if (latched_) return "Already joined";
+        if (!runtime_.snapshot().computation_operational) return "The flight computer needs its processor";
+        if (free_flight_->gas_kg<=0.0) return "No gas to steer with";
+        const auto d=dock_offset(*free_flight_);
+        if (std::hypot(d.along_m,d.off_line_m)>dock_help_m) return "Come within "+std::to_string(static_cast<int>(dock_help_m))+" m of the break first";
+        const auto& v=free_flight_->velocity_mps;
+        if (std::hypot(v[0],v[1],v[2])>1.0) return "Slow down first";
+        return {};
+    }
+    bool start_docking() {
+        if (docking_ || !dock_blocker().empty()) return false;
+        flight_command_={};
+        return docking_=true;
+    }
+    // Only once the latches are home: half closed they would tear.
+    bool undock() {
+        if (!docked()) return false;
+        free_flight_=undock_state(*free_flight_);
+        latched_=false;
+        runtime_.set_stern_fan_w(0.0);
+        return true;
+    }
     bool set_flight_scheme(std::string_view id) {
         for (std::size_t i=0;i<flight_schemes.size();++i) if (flight_schemes[i].id==id) {flight_scheme_=i; return true;}
         return false;
@@ -5239,15 +5275,33 @@ public:
             free_flight_=FlightState{};
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
-            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0; stern_found_=false;
+            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg;
+        }
+        if (latched_) {
+            free_flight_=latch_step_v1(*free_flight_);
+            flight_gas_kgps_=0.0;
+            if (!docked()) return;
+            // Joined, the stern's fans feed the bus and its tanks fill the probe's.
+            runtime_.set_stern_fan_w(stern_fan_peak_w);
+            const double give=std::clamp(std::min(stern_gas_kgps*flight_step_s,launch_tank_kg-inventory_kg(propellant_lot)),0.0,stern_gas_kg_);
+            if (give>0.0) {
+                runtime_.add_stored_material_kg(give,propellant_lot);
+                stern_gas_kg_-=give;
+                free_flight_->gas_kg=inventory_kg(propellant_lot);
+            }
+            return;
         }
         const auto& s=runtime_.snapshot();
         const double before=free_flight_->gas_kg;
+        if (docking_ && (!s.computation_operational || before<=0.0)) docking_=false;
         // The flight computer needs its processor; without it the probe drifts.
-        free_flight_=flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
+        free_flight_=docking_ ? dock_step_v1(*free_flight_,s.mass_kg) : flight_step_v1(*free_flight_,s.computation_operational?flight_command_:FlightCommand{},
             s.computation_operational?flight_scheme():flight_schemes[0],s.mass_kg);   // mass_kg leaves cargo out
         if (const double hit=stern_contact_v1(*free_flight_); hit>0.0) stern_bump_mps_=hit;
         if (stern_reached(*free_flight_)) stern_found_=true;
+        // Close, slow and tail first, the latches catch, whoever flew it there.
+        if (dock_ready(*free_flight_)) {stern_found_=latched_=true; docking_=false; flight_command_={};}
         flight_gas_kgps_=(before-free_flight_->gas_kg)/flight_step_s;
         if (const double used=before-free_flight_->gas_kg; used>0.0) runtime_.consume_stored_material_kg(propellant_lot,std::min(used,inventory_kg(propellant_lot)));
     }
@@ -5258,6 +5312,8 @@ public:
     double flight_gas_kgps_{};  // what the jets take right now
     double stern_bump_mps_{};   // the last touch
     bool stern_found_{};
+    bool docking_{}, latched_{};
+    double stern_gas_kg_{stern_gas_full_kg};
     std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
     std::optional<Flyer> flyer_{};
@@ -6347,7 +6403,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
-        if (in_flight()) return {};          // a hop in flight is session-only, like a ground trial
+        if (hop_ || (departure_ && !free_flight_)) return {};   // a hop or a launch is session-only; life in orbit is not
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
         if (strip_) return {};        // a section cut in progress is session-only, like a bake
@@ -6509,6 +6565,9 @@ private:
         data.furnace_tender = tender_;
         data.flyer = flyer_;
         if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
+        if (departure_ && free_flight_)
+            data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
@@ -6654,7 +6713,16 @@ private:
             hop_.reset();
             departure_.reset();
             free_flight_.reset();
-        runtime_.set_above_night(false);
+            flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg;
+            if (data.orbit) {
+                const auto& o=*data.orbit;
+                departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
+                free_flight_=o.flight; flight_scheme_=o.scheme;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg;
+            }
+            runtime_.set_above_night(free_flight_.has_value());
+            runtime_.set_stern_fan_w(docked() ? stern_fan_peak_w : 0.0);
             last_hop_result_.clear();
             bots_.clear();
             wheel_.reset();
