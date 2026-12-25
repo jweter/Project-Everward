@@ -51,6 +51,11 @@ public:
                                      const String& electrolyte,const String& separator) const;
     bool assemble_test_cell(const String& positive,const String& negative,
                             const String& electrolyte,const String& separator);
+    String get_specimen_load_blocker(const String& lot) const;
+    Dictionary get_cell_role_status(const String& lot) const;
+    String get_cell_trial_blocker(const PackedStringArray& roles) const;
+    Dictionary trial_cell_stack(const PackedStringArray& roles);
+    double get_gas_capture_reserve_j(const String& lot) const;
     Array get_test_cells() const;
     double get_energy_capacity_j() const;
     bool configure_awakening_energy();

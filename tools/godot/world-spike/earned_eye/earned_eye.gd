@@ -1005,8 +1005,10 @@ func opening_checkpoint_blocker() -> String:
 		return "Finish or recover acquisition before checkpointing."
 	if survival_energy().get("ground_trial_active",false):
 		return "Stop ground movement first."
-	if not sim.get_phase_cycle().is_empty() or not sim.get_campaign_crusher_lot().is_empty():
-		return "Finish or release the fixture first."
+	# A specimen that only sits in the fixture is no obstacle (playtest report 6):
+	# it is saved with the checkpoint. A running job is.
+	if not sim.get_phase_cycle().is_empty():
+		return "Wait for the experiment in the fixture to finish, or abort it."
 	for arm_index in [0,1]:
 		var arm: Dictionary=sim.get_arm_state(arm_index)
 		if arm.get("deploying",false) or arm.get("stowing",false):
@@ -1016,15 +1018,26 @@ func opening_checkpoint_blocker() -> String:
 func capture_opening_checkpoint() -> String:
 	if not opening_checkpoint_blocker().is_empty():
 		return ""
+	# The native save has no seated specimen, so it is unloaded for the instant
+	# of the save and loaded again. No simulation time passes in between.
+	var seated: String=sim.get_campaign_crusher_lot()
+	var step: int=[0.0,250.0,750.0].find(sim.get_campaign_crusher_load_n()) if not seated.is_empty() else 0
+	if not seated.is_empty():
+		sim.release_campaign_crusher()
 	var native: String=sim.save_json()
+	if not seated.is_empty() and sim.seat_campaign_crusher(seated) and step>0:
+		sim.set_campaign_crusher_load(step)
 	if native.is_empty():
 		return ""
 	var waypoint: String=terminal.recovery.navigation.selected_id if terminal.recovery.navigation != null else ""
 	if not terminal.recovery.accepts_navigation(sim,waypoint):
 		waypoint=""
-	return JSON.stringify({"version":1,"scene":"genesis-opening-v1","native":native,
+	var checkpoint: Dictionary={"version":1,"scene":"genesis-opening-v1","native":native,
 		"selected_source":terminal.recovery.selected if terminal.recovery.selected<terminal.recovery.SOURCES.size() else 0,"reserve_target":terminal.recovery.recharge_target_picker.selected,
-		"active_project":terminal.chosen_id,"basin_waypoint":waypoint})
+		"active_project":terminal.chosen_id,"basin_waypoint":waypoint}
+	if not seated.is_empty():
+		checkpoint["seated_specimen"]=seated
+	return JSON.stringify(checkpoint)
 
 static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
 	if not (value is float or value is int):
@@ -1321,7 +1334,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	var active_project: Variant=data.get("active_project","")
 	var waypoint: Variant=data.get("basin_waypoint","")
-	if not waypoint is String or waypoint.length()>128:
+	var seated: Variant=data.get("seated_specimen","")
+	if not waypoint is String or waypoint.length()>128 or not seated is String or seated.length()>128:
 		return false
 	if not active_project is String or active_project.length()>128:
 		return false
@@ -1346,6 +1360,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
 	if not CrashSite.seed_outcrop(sim) or not CrashSite.seed_destination(sim):
 		return false
+	# If it no longer fits (an edited save), it simply stays in storage.
+	if not String(seated).is_empty():
+		sim.seat_campaign_crusher(seated)
 	if interface_cues != null:
 		interface_cues.stop()
 	var panel=terminal.recovery

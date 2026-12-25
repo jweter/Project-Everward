@@ -3039,6 +3039,8 @@ func refresh_outcrop() -> void:
 		return
 	var text:=(CrashSite.rock_name(floor_rock()["id"]).to_upper()+" (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"%.2f kg left, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
+	if not on_floor() and not at_destination():
+		text+="\nOne cut is one whole specimen for tests. A handful is plenty: there is no need to empty the outcrop. A drill bit takes far more rock per pass when you want bulk."
 	text+="\nDRILL: "+("bit ground from %s fitted; %.1f kg drilled, %.1f kg of outcrop rock in storage." % [bit,float(info.get("drilled_kg",0.0)),float(info.get("bulk_stock_kg",0.0))] if not bit.is_empty() else "no bit. "+drill_bit_candidate()["reason"] if job.is_empty() else "no bit yet.")
 	if String(job.get("kind",""))=="bit":
 		text+="\nGrinding drill bit: %.1f s left. Stop forfeits the prepaid energy; the lot is kept." % float(job.get("remaining_s",0.0))

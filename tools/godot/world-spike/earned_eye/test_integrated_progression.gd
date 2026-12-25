@@ -326,6 +326,57 @@ func audit_plans(label: String) -> void:
 	t.cell_lab_toggle.button_pressed=lab_open
 	t.show_module(module)
 	t.refresh()
+## The Dec 25 playtest: specimens that could never go in a cell were offered as
+## if they could, the card sent the player to a crushed one, nothing said why a
+## specimen would not load, and a loaded one stopped the game being saved.
+func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
+	lab.refresh()
+	var picker: OptionButton=lab.role_pickers[0]
+	for i in picker.item_count:
+		if picker.is_item_separator(i):
+			continue
+		var lot: String=picker.get_item_text(i)
+		var status: Dictionary=eye.sim.get_cell_role_status(lot)
+		check(picker.is_item_disabled(i)==(not status["ready"] and String(status["test"]).is_empty()),"only a specimen that can still qualify is offered: "+lot)
+		check(status["ready"]==roles.has(lot),"the lab and the plan agree on "+lot+": "+String(status["reason"]))
+		check(status["ready"] or not String(status["reason"]).is_empty(),"a specimen that is not ready says why: "+lot)
+	for i in range(4):
+		check(roles.has(lab._selected_text(lab.role_pickers[i])) and lab.role_status[i].text.begins_with("Ready"),"each role opens on a specimen that can be used: "+lab.role_status[i].text)
+	var project: String=t.chosen_id
+	t.chosen_id="battery"
+	t.refresh()
+	var g: Dictionary=t.guidance_state()
+	check(g["module"]=="cell_step" and g["step"]["cell_action"]=="assemble","NEXT follows the battery plan to the cell lab: "+str(g.get("control")))
+	t.follow_guidance()
+	check(t.active_module=="Research" and lab.visible,"its button opens the cell lab")
+	t.chosen_id=project
+	# Loading, swapping and unloading, over and over, with one button.
+	for turn in range(3):
+		for lot in roles:
+			if not choose(t.sample_picker,lot) or not check(not t.load_button.disabled,"%s can be loaded, round %d: %s"%[lot,turn+1,t.load_note.text]):
+				return
+			t.load_button.pressed.emit()
+			check(eye.sim.get_campaign_crusher_lot()==lot,"one press loads it: "+t.load_note.text)
+	t.unload_button.pressed.emit()
+	check(eye.sim.get_campaign_crusher_lot().is_empty(),"and one unloads it")
+	t.load_button.pressed.emit()
+	var mass: float=eye.sim.get_inventory_kg(roles[3])
+	var checkpoint: String=eye.capture_opening_checkpoint()
+	check(eye.opening_checkpoint_blocker().is_empty() and not checkpoint.is_empty() and eye.sim.get_campaign_crusher_lot()==roles[3],"the game saves with a specimen loaded, and it stays loaded")
+	check(eye.restore_opening_checkpoint(checkpoint) and eye.sim.get_campaign_crusher_lot()==roles[3] and eye.sim.get_inventory_kg(roles[3])==mass,"the save brings it back loaded")
+	check(eye.capture_opening_checkpoint()==checkpoint,"and saves the same again")
+	t.show_module("Research")
+	for lot in eye.sim.get_research_samples():
+		var why: String=eye.sim.get_specimen_load_blocker(lot)
+		choose(t.sample_picker,lot)
+		check(why.is_empty() or t.load_note.text.contains(why),"a specimen that cannot be loaded says why: "+lot)
+	t.unload_button.pressed.emit()
+	# Every job the fixture can do has a picture (report 12).
+	for job in [["gas capture","heating the sealed specimen to 373 K"],["cold-gas thruster","Install the thruster"],["colour filter","Cut and polish a colour filter disc"]]:
+		t.process_view.present(true,true,{"lot":"x","operation":job[0],"state":job[1],"input_j":10.0,"work_fraction":0.5})
+		check(t.process_view.screen.visible,"Observe shows "+job[0])
+	t.process_view.clear_view("")
+
 ## The cell lab selects what a battery plan step names: the cell and its
 ## action (assembly only focuses the button; the player picks the roles).
 func cell_lab_shows(nxt: Dictionary) -> bool:
@@ -1411,11 +1462,19 @@ func battery_campaign() -> bool:
 	t.refresh()
 	var lab: VBoxContainer=t.cell_lab
 	check(not lab.cell_diagram.visible and lab.diagram_state.is_empty(),"no schematic before native cell exists")
+	check_playtest_reports(lab,roles)
+	t.show_module("Research")
+	t.refresh()
 	for i in range(4):
 		if not choose(lab.role_pickers[i],roles[i]):
 			return false
 	if not check(not lab.assembly_button.disabled,"four distinct screened physical roles"):
 		return false
+	# Trying the order dry costs energy only, and reads what the sealed cell will.
+	var before_trial: float=eye.sim.get_stored_energy_j()
+	lab.trial_button.pressed.emit()
+	var dry: Dictionary=lab.trials.get("|".join(roles),{})
+	check(not dry.is_empty() and is_equal_approx(before_trial-eye.sim.get_stored_energy_j(),5.0) and roles.all(func(l): return eye.sim.get_inventory_kg(l)==0.04),"a dry trial costs 5 J and no material")
 	var reserve: float=eye.sim.get_stored_energy_j()
 	lab.assembly_button.pressed.emit()
 	var cell_id: String="campaign-cell:"+roles[0]
@@ -1446,6 +1505,7 @@ func battery_campaign() -> bool:
 		elif step=="discharge":
 			check(eye.sim.get_stored_energy_j()==reserve,"isolated discharge cannot charge bus")
 	var cell: Dictionary=eye.sim.get_test_cells()[0]
+	check(dry["ocv_v"]==cell["ocv_v"] and dry["internal_ohm"]==cell["internal_ohm"] and dry["peak_k"]==cell["peak_k"] and dry["pass"]==cell["qualified_candidate"],"the dry trial told the truth about the sealed cell")
 	if not check(cell["qualified_candidate"] and cell["cycles"]==2 and not cell["charged"],"qualified discharged prototype cell"):
 		return false
 	for lot in ["awakening-lot-03","awakening-lot-09"]:

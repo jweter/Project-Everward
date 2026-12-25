@@ -403,6 +403,9 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 			entry["prototype"]=prototype
 		var dependency := Dependencies.for_project(entry["id"],s)
 		if not dependency.is_empty():
+			# A test this specimen can never do is not a next step.
+			if lot_spent(String(dependency["next"].get("reason",""))) and dependency["next"].get("state")=="blocked":
+				dependency["next"] = {}
 			entry["dependencies"] = dependency
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]) if a["score"] != b["score"] else String(a["id"]) < String(b["id"]))
 	return result
@@ -554,7 +557,7 @@ const HARD_ORDER := ["inspect","crush","higher_load"]
 
 # This lot can never run the experiment, whatever the player sets up.
 # Refusals from the drop, gas and thruster work that nothing done later clears.
-const SPENT := ["Untreated specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
+const SPENT := ["Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
 static func lot_spent(reason: String) -> bool:
 	return permanent_recipe_failure(reason) or SPENT.any(func(p): return reason.begins_with(p))
 

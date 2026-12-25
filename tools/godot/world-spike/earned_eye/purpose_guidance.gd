@@ -110,6 +110,8 @@ static func needs_charge(target: Dictionary, power: Dictionary) -> bool:
 	var capacity: float=power.get("capacity_j",0.0)
 	if capacity<=0.0 or reserve>=0.9*capacity:
 		return false
+	if String(target.get("reason","")).begins_with("Insufficient stored energy"):
+		return true
 	if target.get("question_id","") in OPEN_ENDED:
 		return reserve<HEATING_RESERVE*capacity
 	return target.has("work_j") and reserve-float(target["work_j"])<=float(power.get("critical_reserve_j",0.0))

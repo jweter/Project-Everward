@@ -60,6 +60,13 @@ var research_body: VBoxContainer
 var cell_lab: VBoxContainer
 var cell_lab_toggle: Button
 var sample_picker: OptionButton
+var load_row: HBoxContainer
+var load_status: Label
+var load_button: Button
+var unload_button: Button
+var load_note: Label
+var pending_load := ""        # waiting for the arm to unfold
+var load_message := ""
 var question_picker: ItemList
 var research_info: Label
 ## Every setup requirement for the selected question at once; rows only navigate.
@@ -406,6 +413,24 @@ func mount(eye: Node) -> void:
 	sample_picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	sample_picker.item_selected.connect(pick_sample)
 	sample_row.add_child(sample_picker)
+	# What is in the fixture, and one button that gets the chosen specimen in.
+	load_row = HBoxContainer.new()
+	research_body.add_child(load_row)
+	load_status = Label.new()
+	load_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	load_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	load_row.add_child(load_status)
+	load_button = Button.new()
+	load_button.text = "Load this specimen"
+	load_button.pressed.connect(load_specimen)
+	load_row.add_child(load_button)
+	unload_button = Button.new()
+	unload_button.text = "Unload"
+	unload_button.pressed.connect(func(): crusher_command("release"))
+	load_row.add_child(unload_button)
+	load_note = Label.new()
+	load_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	research_body.add_child(load_note)
 	var research_split := HBoxContainer.new()
 	research_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	research_body.add_child(research_split)
@@ -550,13 +575,13 @@ func mount(eye: Node) -> void:
 	# otherwise overwhelms ordinary single-specimen Research by default.
 	cell_lab_toggle=Button.new()
 	cell_lab_toggle.toggle_mode=true
-	cell_lab_toggle.text="▸ Experimental Cell Lab (optional, separate from single-specimen research)"
+	cell_lab_toggle.text="▸ Experimental Cell Lab (build and test a battery cell)"
 	research_body.add_child(cell_lab_toggle)
 	cell_lab = CellLabPanel.new()
 	cell_lab.visible=false
 	cell_lab_toggle.toggled.connect(func(enabled: bool):
 		cell_lab.visible=enabled
-		cell_lab_toggle.text=("▾ " if enabled else "▸ ")+"Experimental Cell Lab (optional, separate from single-specimen research)"
+		cell_lab_toggle.text=("▾ " if enabled else "▸ ")+"Experimental Cell Lab (build and test a battery cell)"
 		if enabled:
 			cell_lab.refresh())
 	research_body.add_child(cell_lab)
@@ -1766,6 +1791,10 @@ func active_goal_guidance() -> Dictionary:
 				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true,"control":"Power → review installed capability"}
 			if route["state"]=="acquire":
 				return acquire_guidance(title,route)
+		if chosen_id=="battery":
+			var step:=battery_step(item)
+			if not step.is_empty():
+				return step
 		var target:=live_project_target(item)
 		if target.has("lot") and target.has("question_id"):
 			var label: String=target.get("question",target["question_id"])
@@ -1778,6 +1807,28 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"Review generation and switch off unused loads.","label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and switch off unused circuits"}
 		return alternative_goal_guidance(title, "No runnable experiment for this project yet.")
 	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
+
+# The battery follows its own plan, the one Engineering shows. The evidence tree
+# behind it once sent the card to a crushed specimen for ever (report 17).
+func battery_step(item: Dictionary) -> Dictionary:
+	var next: Dictionary=Plan.for_item(item,latest_snapshot)["next"]
+	if next.is_empty():
+		return {}
+	var goal: Dictionary={"id":"battery","title":String(item["title"]),"why":String(next["title"])+"."}
+	if next.has("cell_action"):
+		return {"text":"GOAL: %s — %s. %s"%[item["title"],next["title"],next["note"]],"label":"Go to cell lab","module":"cell_step","enabled":true,"step":next,"control":"Research → Experimental Cell Lab → "+CellLabPanel.button_name(String(next["cell_action"]))}
+	if next.has("question_id"):
+		var research:=research_step(next["lot"],next["question_id"],goal)
+		if not research.is_empty():
+			research.erase("suggested_project")
+			return research
+	var fetch:=fetch_specimen(goal,0.02)
+	if fetch.is_empty() and recovery!=null and not recovery.portion_rocks().is_empty():
+		fetch=take_portion(item["title"],recovery.portion_rocks(),String(next["title"])+". Take a portion of rock from the cache.")
+	if fetch.is_empty() and recovery!=null:
+		fetch={"text":"GOAL: %s — %s. Every loose specimen here is collected, so cut a fresh one from the outcrop: each cut gives one whole 100 g specimen."%[item["title"],next["title"]],"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Cut outcrop sample"}
+	fetch.erase("suggested_project")
+	return way_home(fetch,host.survival_energy()) if fetch.get("module","") in ["goal_recovery","Recovery"] and not fetch.has("place") else fetch
 
 func acquire_guidance(title: String, route: Dictionary, source: Dictionary = next_goal_source()) -> Dictionary:
 	var excluded: Array=route.get("excluded",[])
@@ -1948,6 +1999,8 @@ func follow_guidance() -> void:
 				menu.hide()
 		"goal_research":
 			focus_research_target(g["target"])
+		"cell_step":
+			open_cell_step(g["step"])
 		"fix_it_step":
 			open_fix_it_advice(g["advice"])
 		"look":
@@ -2148,17 +2201,18 @@ func refresh_research() -> void:
 	if cell_lab != null:
 		cell_lab.refresh()
 	research_rows.clear()
-	research_run.disabled = true
-	research_stage.disabled = true
-	crusher_seat.disabled = true
-	crusher_low.disabled = true
-	crusher_high.disabled = true
-	crusher_release.disabled = true
 	crusher_status.text = ""
 	research_journal.text = ""
 	specimen_summary.text="SPECIMEN // No acquired material to examine."
 	specimen_next_id=""
-	specimen_next.disabled=true
+	# Switched off only when there is nothing to run. Switching a button off and
+	# on again in one refresh drops a click that is half way through, so it had
+	# to be pressed twice (playtest report 9).
+	if not research_available() or host.sim.get_research_samples().is_empty():
+		load_row.hide()
+		load_note.hide()
+		for button in [specimen_next,research_run,research_stage,crusher_seat,crusher_low,crusher_high,crusher_release]:
+			button.disabled=true
 	if not research_available():
 		sample_picker.clear()
 		question_picker.clear()
@@ -2199,6 +2253,7 @@ func refresh_research() -> void:
 		sample_picker.clear()
 		for lot in samples:
 			sample_picker.add_item(lot)
+	refresh_loading(samples)
 	if sample_picker.selected!=selected:
 		sample_picker.select(selected)
 	research_stage.disabled = not host.sim.has_method("can_stage_campaign_optics") or not host.sim.can_stage_campaign_optics(research_lot)
@@ -2275,6 +2330,7 @@ func refresh_research() -> void:
 		xrf_spectrum.present({})
 		present_xrf_report({})
 		research_info.text = "No research questions for this sample."
+		research_run.disabled = true
 	var entries_text: Array[String] = ["SCIENTIFIC KNOWLEDGE | Acquisition and evidence"]
 	if host.sim.has_method("get_research_knowledge"):
 		for record in host.sim.get_research_knowledge():
@@ -2406,7 +2462,6 @@ func refresh_specimen_summary() -> void:
 			counts[state]+=1
 	lines.append("Questions: %d ready | %d blocked | %d need instrument | %d investigated"%[counts["ready"],counts["blocked"],counts["future instrument"],counts["investigated"]])
 	specimen_next_id=""
-	specimen_next.disabled=true
 	for entry in entries:
 		if entry.get("id")!="research:"+research_lot:
 			continue
@@ -2414,9 +2469,9 @@ func refresh_specimen_summary() -> void:
 			if q.get("id")==entry.get("question_id") and q.get("state")!="investigated":
 				specimen_next_id=q["id"]
 				lines.append("NEXT: %s [%s]\n%s\n%s"%[q["question"],q["state"],entry.get("why",""),q["explanation"]])
-				specimen_next.disabled=false
 				break
 		break
+	specimen_next.disabled=specimen_next_id.is_empty()
 	if specimen_next_id.is_empty():
 		lines.append("No prioritized question. Review the remaining question list.")
 	specimen_summary.text="\n".join(lines)
@@ -2600,9 +2655,97 @@ func select_specimen_next() -> void:
 			pick_question(i)
 			return
 
+# Coloured dots in the specimen list: blue is loaded, green can be loaded, grey
+# cannot. The words are in the row below and in each entry's tooltip.
+static var load_dots: Dictionary = {}
+static func load_dot(color: Color) -> Texture2D:
+	if not load_dots.has(color):
+		var image := Image.create_empty(12, 12, false, Image.FORMAT_RGBA8)
+		for x in 12:
+			for y in 12:
+				var edge := clampf(5.5 - Vector2(x - 5.5, y - 5.5).length(), 0.0, 1.0)
+				image.set_pixel(x, y, Color(color, edge))
+		load_dots[color] = ImageTexture.create_from_image(image)
+	return load_dots[color]
+
+func loading_available() -> bool:
+	return host.integrated_awakening and research_available() and not host.sim.is_research_bench() and host.sim.has_method("get_specimen_load_blocker")
+
+func refresh_loading(samples: PackedStringArray) -> void:
+	load_row.visible = loading_available()
+	load_note.visible = false
+	if not load_row.visible:
+		return
+	var seated: String = host.sim.get_campaign_crusher_lot()
+	if not pending_load.is_empty() and not arm_folded():
+		var arm: Dictionary = host.sim.get_arm_state(0)
+		if arm.get("deployed", false) and not arm.get("deploying", false):
+			var wanted := pending_load
+			pending_load = ""
+			load_message = finish_loading(wanted)
+			seated = host.sim.get_campaign_crusher_lot()
+	var busy: bool = not host.sim.get_phase_cycle().is_empty()
+	for i in samples.size():
+		var why: String = "" if samples[i] == seated else host.sim.get_specimen_load_blocker(samples[i])
+		sample_picker.set_item_icon(i, load_dot(Look.ICE if samples[i] == seated else Look.GREEN if why.is_empty() else Look.MUTED))
+		sample_picker.set_item_tooltip(i, "In the fixture now" if samples[i] == seated else "Can be loaded" if why.is_empty() else why)
+	load_status.text = "In the fixture: %s" % ("nothing" if seated.is_empty() else seated + (" (working)" if busy else ""))
+	load_status.add_theme_color_override("font_color", Look.ICE if not seated.is_empty() else Look.MUTED)
+	var refusal := load_refusal(research_lot)
+	load_button.text = "Loaded" if seated == research_lot and not seated.is_empty() else "Swap for this specimen" if not seated.is_empty() else "Load this specimen"
+	load_button.disabled = not refusal.is_empty() or seated == research_lot or not pending_load.is_empty()
+	load_button.tooltip_text = refusal
+	unload_button.text = "Abort" if busy else "Unload"
+	unload_button.disabled = seated.is_empty()
+	load_note.text = ("Cannot load %s: %s." % [research_lot, refusal]) if not refusal.is_empty() and seated != research_lot else load_message
+	load_note.add_theme_color_override("font_color", Look.AMBER if not refusal.is_empty() else Look.MUTED)
+	load_note.visible = not load_note.text.is_empty()
+
+## Why the chosen specimen cannot go in, or "" when one press gets it there.
+func load_refusal(lot: String) -> String:
+	var why: String = host.sim.get_specimen_load_blocker(lot)
+	if not why.is_empty():
+		return why
+	if recovery == null or not recovery.optical_online():
+		return "The optical feed is off. Switch Optics and CPU on"
+	if recovery.state not in ["idle", "complete"]:
+		return "The arm is busy. Finish that in Recovery"
+	if arm_folded() and host.survival_energy().get("off_spine", false):
+		return "The arm cannot unfold down here. Drive back up to the crash site first"
+	return ""
+
+## One press does the whole setup: unload an idle fixture, unfold the arm,
+## change its tool, then stage the specimen for the eye or seat it.
+func load_specimen() -> void:
+	if active_module != "Research" or not loading_available() or load_button.disabled:
+		return
+	load_message = ""
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		host.sim.release_campaign_crusher()
+	if arm_folded():
+		if host.sim.toggle_arm(0):
+			pending_load = research_lot
+			load_message = "Unfolding the arm, then it loads %s." % research_lot
+		else:
+			load_message = "The arm cannot unfold here. Stop on level ground first."
+	else:
+		load_message = finish_loading(research_lot)
+	refresh()
+
+func finish_loading(lot: String) -> String:
+	if not load_refusal(lot).is_empty():
+		return "Not loaded: %s." % load_refusal(lot)
+	var inspected: bool = host.sim.get_research_questions(lot).any(func(q): return q["id"] == "inspect" and q["state"] == "investigated")
+	if bool(host.sim.get_arm_state(0).get("tool_attached", false)) != inspected and recovery.tool_change_allowed():
+		recovery.fit_tool()
+	if not inspected:
+		return "%s is in front of the eye. Inspect it first; the other tests come after that." % lot if host.sim.stage_campaign_optics(lot) else "Not loaded: the arm could not clear the view."
+	return "%s is in the fixture." % lot if host.sim.seat_campaign_crusher(lot) else "Not loaded: the arm or its tool is not ready."
+
 func pick_sample(index: int) -> void:
 	if index < 0 or index >= sample_picker.item_count:
 		return
+	load_message = ""
 	research_lot = sample_picker.get_item_text(index)
 	research_id = ""
 	research_message = ""
@@ -2902,9 +3045,7 @@ func show_plan(item: Dictionary) -> void:
 func go_to_plan_step() -> void:
 	var next: Dictionary = current_plan.get("next", {})
 	if next.has("cell_action") and cell_lab != null:
-		show_module("Research")
-		cell_lab_toggle.button_pressed = true
-		cell_lab.focus_plan_action(String(next.get("cell_lot", "")), String(next["cell_action"]))
+		open_cell_step(next)
 		return
 	if next.has("question_id") and focus_research_target(next):
 		return
@@ -2917,6 +3058,12 @@ func go_to_plan_step() -> void:
 			if entries[i]["id"] == next["project"]:
 				inspect_index(i)
 				return
+
+func open_cell_step(next: Dictionary) -> void:
+	show_module("Research")
+	cell_lab_toggle.button_pressed = true
+	cell_lab.focus_plan_action(String(next.get("cell_lot", "")), String(next["cell_action"]))
+	reveal(get_viewport().gui_get_focus_owner() if get_viewport().gui_get_focus_owner() != null else cell_lab)
 
 func open_related_research() -> void:
 	refresh()

@@ -10,6 +10,7 @@ namespace everward::simulation {
 
 inline constexpr double cell_component_mass_kg = 0.02;  // four portions
 inline constexpr double cell_assembly_energy_j = 80.0;
+inline constexpr double cell_trial_energy_j = 5.0;       // clamped dry stack, nothing consumed
 inline constexpr double cell_ocv_test_energy_j = 20.0;
 inline constexpr double cell_charge_input_j = 200.0;
 inline constexpr double cell_thermal_test_energy_j = 25.0;
@@ -62,11 +63,15 @@ struct ExperimentalCell {
     std::int64_t module_tick{}, installed_tick{};
     double module_mass_kg{}, base_capacity_j{};
 };
+inline constexpr double cell_min_ocv_v = 0.5;
+inline constexpr double cell_max_resistance_ohm = 65.0;
+inline constexpr double cell_max_temperature_k = 320.0;
+inline constexpr double cell_min_efficiency = 0.55;
 inline bool cell_candidate_qualified_v1(const ExperimentalCell& c) {
     return c.thermal_tested && !c.charged && c.cycles == 2 &&
-        c.open_circuit_v >= 0.5 && c.internal_resistance_ohm <= 65.0 &&
-        c.max_temperature_k <= 320.0 &&
-        c.cumulative_load_output_j / c.cumulative_charge_input_j >= 0.55;
+        c.open_circuit_v >= cell_min_ocv_v && c.internal_resistance_ohm <= cell_max_resistance_ohm &&
+        c.max_temperature_k <= cell_max_temperature_k &&
+        c.cumulative_load_output_j / c.cumulative_charge_input_j >= cell_min_efficiency;
 }
 // Prototype conversion uses the smaller useful discharge energy per measured
 // cycle, derated by 50%; it is not a claim of real chemistry or rated hardware.

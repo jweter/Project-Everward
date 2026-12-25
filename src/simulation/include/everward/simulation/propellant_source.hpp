@@ -34,7 +34,10 @@ inline double outgas_measured_fraction_v1(const std::string& source_id) {
 // propellant tank, and the degassed rock stays in storage (mass conserved).
 inline constexpr double capture_peak_k = 373.15;
 inline constexpr double capture_desorption_j_kg = 2.5e6;  // roughly water's heat of vaporisation
-inline constexpr double capture_power_w = 100.0;          // fixture tray-job power
+// The fixture's sealed melt heater, not the 100 W tray-job supply: at 100 W the
+// CPU and sensors used as much again as the heat, and a 0.25 kg specimen could
+// not finish on one 120 kJ battery (playtest reports 11 and 13, Dec 25 2026).
+inline constexpr double capture_power_w = 1000.0;
 inline const std::string propellant_lot = "propellant:gas";
 inline bool propellant_reserved(const std::string& lot) { return lot.starts_with("propellant:"); }
 inline double capture_gas_kg_v1(const std::string& source_id, double mass_kg) {
