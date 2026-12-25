@@ -48,7 +48,8 @@ func mount(eye: Node) -> void:
 	both.add_child(chart)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 7)
+	list.add_theme_constant_override("separation", 17)
+	list.alignment = BoxContainer.ALIGNMENT_CENTER
 	both.add_child(list)
 	for place in range(-1, DockWorks.LOOKS.size()):
 		rows.append(_row(list, place))
