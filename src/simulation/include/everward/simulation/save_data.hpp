@@ -1766,8 +1766,8 @@ namespace detail {
                 if (l.collected_tick < 0) throw std::runtime_error("invalid furnace load");
             }
             // One load at a time, and none comes out before the light that fell could have baked it.
-            if (!sun_furnace_load_valid(l) || (!data.furnace_loads.empty() &&
-                (data.furnace_loads.back().taken_tick < 0 || l.load_tick < data.furnace_loads.back().taken_tick)))
+            if (!data.furnace_loads.empty() &&
+                (data.furnace_loads.back().taken_tick < 0 || l.load_tick < data.furnace_loads.back().taken_tick))
                 throw std::runtime_error("invalid furnace load");
             data.furnace_loads.push_back(std::move(l));
         }
@@ -1785,7 +1785,7 @@ namespace detail {
         t.cargo_kg = e->require("cargo_kg").as_double();
         t.job_ticks_left = detail::int64_from_json(e->require("job_ticks_left"));
         t.status = e->require("status").as_string();
-        if (!furnace_tender_valid(t)) throw std::runtime_error("invalid furnace tender");
+        if (!furnace_tender_valid(t, tender_sled_cargo_kg)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
     }
     if (const JsonValue* e = value.find("salvage_v1")) {
@@ -1800,8 +1800,8 @@ namespace detail {
                 m.taken_tick = detail::int64_from_json(*taken);
                 if (m.taken_tick < 0) throw std::runtime_error("invalid salvage melt");
             }
-            if (!salvage_melt_valid(m) || (!data.salvage.melts.empty() &&
-                (data.salvage.melts.back().taken_tick < 0 || m.load_tick < data.salvage.melts.back().taken_tick)))
+            if (!data.salvage.melts.empty() &&
+                (data.salvage.melts.back().taken_tick < 0 || m.load_tick < data.salvage.melts.back().taken_tick))
                 throw std::runtime_error("invalid salvage melt");
             data.salvage.melts.push_back(m);
         }
@@ -1810,7 +1810,11 @@ namespace detail {
             if (!salvage_part(id) || at < 0) throw std::runtime_error("invalid salvage part");
             data.salvage.parts[id] = at;
         }
+        for (const auto& m : data.salvage.melts) if (!salvage_melt_valid(m, data.salvage)) throw std::runtime_error("invalid salvage melt");
     }
+    // Checked here because the mirrors that baked a load are read after it.
+    for (const auto& l : data.furnace_loads)
+        if (!sun_furnace_load_valid(l, data.salvage.mirrors())) throw std::runtime_error("invalid furnace load");
     if (const JsonValue* batches = value.find("bulk_degas_v1")) {
         for (const auto& e : batches->as_array()) {
             BulkDegasBatch b;
@@ -2944,6 +2948,8 @@ namespace detail {
         }
         for (const auto& l:data.furnace_loads) if (l.by_tender && (!data.furnace_tender || l.taken_tick<data.furnace_tender->built_tick))
             throw std::runtime_error("gas taken by a tender that was not built");
+        if (data.furnace_tender && !data.salvage.parts.contains("tender-sled") && data.furnace_tender->cargo_kg>furnace_tender_cargo_kg+1e-9)
+            throw std::runtime_error("furnace tender over its load");
         if (furnace_jar_kg(data.furnace_loads)>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
     }
     // Furnace loads need a furnace built first and rock its outcrop really gave

@@ -55,4 +55,24 @@ inline AscentPlan ascent_plan_v1(double dry_kg, double thrust_n, double flow_kg_
     if (ascent_burn_kg_v1(dry_kg + gas, thrust_n, flow_kg_s, g) - gas > 1e-3) return p;
     return {true, gas, gas / flow_kg_s, orbital_speed_mps(g)};
 }
+// The launch flies on two nozzles: the installed thruster and one cast to match
+// it, on the same gas. That doubles thrust and flow, so no thruster is too weak.
+inline constexpr double launch_nozzles = 2.0;
+inline AscentPlan departure_plan_v1(double dry_kg, double thrust_n, double flow_kg_s, double g) {
+    return ascent_plan_v1(dry_kg, launch_nozzles * thrust_n, launch_nozzles * flow_kg_s, g);
+}
+// Where the wreck is at a moment of the burn, for the view and the instruments: a
+// smooth climb well over the peaks round the basin in the first sixth and a slow
+// rise after it, while the speed grows to orbital speed. The gas and the time are the plan's; only the
+// shape in between is drawn.
+inline constexpr double departure_end_height_m = 2000.0;
+inline constexpr double departure_clear_height_m = 160.0;   // the highest peak stands about 130 m over the floor
+inline constexpr double departure_clear_share = 0.16;
+struct DepartureState { double height_m{}, along_m{}, speed_mps{}; bool in_orbit{}; };
+inline DepartureState departure_state_v1(const AscentPlan& p, double seconds) {
+    if (!p.valid || p.burn_s <= 0.0) return {};
+    const double u = std::clamp(seconds / p.burn_s, 0.0, 1.0);
+    const double climb = std::clamp(u / departure_clear_share, 0.0, 1.0), ease = climb * climb * (3.0 - 2.0 * climb);
+    return {departure_clear_height_m * ease + (departure_end_height_m - departure_clear_height_m) * u * u, p.orbit_mps * p.burn_s * u * u / 2.0, p.orbit_mps * u, u >= 1.0};
+}
 }  // namespace everward::simulation

@@ -37,5 +37,21 @@ int main() {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     assert(!ascent_plan_v1(0.0, 373.0, 0.56, g).valid && !ascent_plan_v1(1500.0, nan, 0.56, g).valid);
     assert(!ascent_plan_v1(1500.0, 373.0, 0.0, g).valid && !ascent_plan_v1(1500.0, 373.0, 0.56, 0.0).valid);
+    // Where the wreck is during the burn: up over the rim, then along, ending at orbital speed.
+    {
+        const auto plan = departure_plan_v1(1500.0, 300.0, 0.5, 0.12);
+        const auto at0 = departure_state_v1(plan, 0.0), mid = departure_state_v1(plan, plan.burn_s / 2.0), end = departure_state_v1(plan, plan.burn_s);
+        assert(at0.height_m == 0.0 && at0.speed_mps == 0.0 && !at0.in_orbit);
+        assert(mid.speed_mps > 0.0 && mid.speed_mps < plan.orbit_mps && !mid.in_orbit);
+        assert(std::abs(end.speed_mps - plan.orbit_mps) < 1e-9 && end.in_orbit && end.height_m >= ascent_rim_m);
+        double height = -1.0, speed = -1.0, along = -1.0;
+        for (int i = 0; i <= 200; ++i) {   // never sinks, never slows, never jumps
+            const auto s = departure_state_v1(plan, plan.burn_s * i / 200.0);
+            assert(s.height_m >= height && s.speed_mps >= speed && s.along_m >= along);
+            if (i) assert(s.height_m - height < plan.orbit_mps * plan.burn_s / 200.0 + 1.0);
+            height = s.height_m; speed = s.speed_mps; along = s.along_m;
+        }
+        assert(departure_state_v1(plan, plan.burn_s * 9.0).height_m == end.height_m);
+    }
     std::printf("ASCENT_UNIT_OK orbit_mps=%.1f gas_kg=%.1f burn_s=%.0f\n", orbital_speed_mps(g), mid.gas_kg, mid.burn_s);
 }

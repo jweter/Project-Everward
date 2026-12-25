@@ -6,8 +6,11 @@ extends SceneTree
 ##
 ## With -- --resume the player also saves, starts the game again and loads the
 ## save every few steps. The card must lead on just the same.
+##
+## With -- --from-save=<file> it starts from that save instead of a new game, and
+## checks only what is still ahead.
 const Scene = preload("res://earned_eye/awakening.tscn")
-const STEP_LIMIT := 1000
+const STEP_LIMIT := 1600
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
@@ -23,6 +26,8 @@ var lowest_j := INF
 var loads := 0
 ## Why time-lapses ended by themselves.
 var stops: Array[String] = []
+var quickest := 0.0
+const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit"]
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -78,6 +83,7 @@ func drive_as_told(said: String) -> void:
 		press(KEY_T,true)
 		for i in 900:
 			eye.step(0.1)
+			quickest=maxf(quickest,eye.time_lapse.rate if eye.time_lapse.active else 0.0)
 			if not eye.time_lapse.active:
 				stops.append(eye.last_command)
 				break
@@ -89,7 +95,21 @@ func drive_as_told(said: String) -> void:
 	if "press B" in said:
 		press(KEY_B,true)
 		settle(30.0)
-	if "press Space" in said:
+	if "press Space to launch" in said:
+		press(KEY_SPACE,true)
+		settle(1.0)
+		if not bool(eye.sim.get_departure().get("flying",false)):
+			settle(15.0)
+			if not eye.arms_moving() and "Stowing" in eye.drive_notice:
+				fail("the feed still says it is folding the arms")
+			return
+		if t.menu.visible:
+			fail("the launch happens behind the onboard computer")
+		for i in 3000:
+			eye.step(0.1)
+			if bool(eye.sim.get_departure().get("in_orbit",false)):
+				break
+	elif "press Space" in said:
 		# The first press may only fold the arms.
 		var gas: float=eye.sim.get_flight_readiness()["propellant_kg"]
 		for i in 2:
@@ -195,7 +215,15 @@ func note_milestones() -> void:
 		"scrap":not eye.sim.get_salvage(0).is_empty() and eye.sim.get_salvage(0)["scrap_kg"]>0.0,
 		"road wheels":bool(r.cast_info("road-wheels").get("cast",false)),
 		"gas bottle":bool(r.cast_info("gas-bottle").get("cast",false)),
-		"fan array":bool(r.cast_info("fan-array").get("cast",false))}
+		"fan array":bool(r.cast_info("fan-array").get("cast",false)),
+		"ice seam":r.survey_info().get("found",[]).any(func(rock): return rock["id"]=="crash-crag-w"),
+		"first mirrors":bool(r.cast_info("mirror-row-1").get("cast",false)),
+		"tender sled":bool(r.cast_info("tender-sled").get("cast",false)),
+		"last mirrors":bool(r.cast_info("mirror-row-5").get("cast",false)),
+		"launch nozzle":bool(r.cast_info("launch-nozzle").get("cast",false)),
+		"launch tank":bool(r.cast_info("launch-tank").get("cast",false)),
+		"launch gas":float(eye.sim.get_flight_readiness().get("propellant_kg",0.0))>150.0,
+		"orbit":bool(eye.sim.get_departure().get("in_orbit",false))}
 	for name in done:
 		if done[name] and not name in reached:
 			reached.append(name)
@@ -234,6 +262,24 @@ func follow_chosen(project: String, goal: String) -> void:
 	t.chosen_id=""
 	t.refresh()
 
+## The save the launch made by itself, loaded with the button on the last card.
+func come_back() -> void:
+	if not eye.capture_opening_checkpoint().is_empty():
+		fail("a flight must not be saved")
+	eye.departure_view.stay.pressed.emit()
+	t.refresh()
+	if not "Space" in t.guidance.text or t.guidance_state()["module"]!="look":
+		fail("the card does not say how to come back: "+t.guidance.text)
+	t.menu.hide()
+	press(KEY_SPACE,true)
+	if not eye.departure_view.card.visible or not eye.departure_view.back.visible:
+		fail("Space does not bring back the way home")
+		return
+	eye.departure_view.back.pressed.emit()
+	settle(1.0)
+	if bool(eye.sim.get_departure()["flying"]) or eye.departure_view.visible or not r.launch_ready():
+		fail("the save from before the launch does not stand ready to launch: "+r.launch_blocker())
+
 func fail(what: String) -> void:
 	failures+=1
 	printerr("GUIDED_START_FAIL ",what)
@@ -253,8 +299,19 @@ func run() -> void:
 	var asked:=false
 	var strayed:=false
 	var steps:=0
+	var before: Array[String]=[]
 	var resuming:="--resume" in OS.get_cmdline_user_args()
-	while steps<STEP_LIMIT and not "fan array" in reached:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--from-save="):
+			if not eye.restore_opening_checkpoint(FileAccess.get_file_as_string(argument.get_slice("=",1))):
+				fail("cannot load "+argument)
+			note_milestones()
+			# Some of them only show while they happen, so count all up to the last.
+			before=MILESTONES.slice(0,MILESTONES.find(reached.back())+1)
+			reached=before.duplicate()
+			asked="wider trays" in before
+			strayed="tender" in before
+	while failures==0 and steps<STEP_LIMIT and not "orbit" in reached:
 		steps+=1
 		if not t.menu.visible:
 			t.menu.show()
@@ -308,15 +365,21 @@ func run() -> void:
 				fail("the detour did not leave the furnace behind")
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
-	if "fan array" in reached:
-		t.refresh()
-		if not "The basin is yours" in t.guidance.text or t.guidance_state()["module"]!="look":
-			fail("the card does not say that the wreck is rebuilt: "+t.guidance.text)
-	var expected: Array[String]=["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array"]
-	if reached!=expected:
+	if "orbit" in reached:
+		settle(10.0)
+		if eye.departure_view.card==null or not eye.departure_view.card.visible:
+			fail("nothing marks the end of the flight")
+		else:
+			come_back()
+	var ahead:=MILESTONES.filter(func(name): return not name in before)
+	if reached.filter(func(name): return not name in before)!=ahead:
 		fail("milestones reached: "+", ".join(reached))
-	if not stops.has("There is enough gas in the jar to fly."):
+	if before.is_empty() and not stops.has("There is enough gas in the jar to fly."):
 		fail("time ran on after there was enough gas: "+", ".join(stops))
+	if not stops.has("There is enough gas in the tank to launch.") or not stops.has("The light is right for the launch."):
+		fail("time ran on past the launch: "+", ".join(stops))
+	if quickest<150.0:
+		fail("the long haul for the launch gas went at only %.0f times"%quickest)
 	if resuming and loads<LOADS_WANTED:
 		fail("only %d saves were loaded"%loads)
 	if lowest_j<=1.0:

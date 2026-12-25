@@ -157,8 +157,16 @@ jobs:
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd
-          "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd -- --resume
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
+          "$godot" --headless --path "$test_project" --script res://earned_eye/test_departure_view.gd
+          # The two walks from a new game to orbit take the longest by far. They run
+          # beside the tests below, each with its own save folder, and are collected
+          # at the end of this step.
+          XDG_DATA_HOME="$RUNNER_TEMP/walk-plain" "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd > "$RUNNER_TEMP/walk-plain.log" 2>&1 &
+          walk_plain=$!
+          XDG_DATA_HOME="$RUNNER_TEMP/walk-resume" "$godot" --headless --path "$test_project" --script res://earned_eye/test_guided_start.gd -- --resume > "$RUNNER_TEMP/walk-resume.log" 2>&1 &
+          walk_resume=$!
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
           "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
@@ -178,6 +186,12 @@ jobs:
           python tools/godot/audio/verify_kit.py "$audio_kit"
           "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
           "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
+          walked=0
+          wait "$walk_plain" || walked=1
+          cat "$RUNNER_TEMP/walk-plain.log"
+          wait "$walk_resume" || walked=1
+          cat "$RUNNER_TEMP/walk-resume.log"
+          test "$walked" = 0
 
 
       - name: Verify interactive MAPS preview through native simulation

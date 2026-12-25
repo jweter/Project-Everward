@@ -19,16 +19,20 @@ inline constexpr double furnace_tender_z_m = -3.63;        // its centre, standi
 inline constexpr double furnace_tender_build_kg = 3.0;
 inline constexpr double furnace_tender_cargo_kg = 3.0;
 inline constexpr double furnace_tender_pass_kg = 0.5;
+// Departure Mk I (docs/DEPARTURE_MK1.md): a sled with a wide blade behind the
+// tender. It carries one full hearth, and each pass takes as much more.
+inline constexpr double tender_sled_cargo_kg = sun_furnace_max_load_kg;
+inline constexpr double tender_sled_pass_kg = 1.5;
 inline constexpr double furnace_tender_pass_j = 900.0;
 inline constexpr std::int64_t furnace_tender_pass_ticks = 30000000;
 inline constexpr double furnace_tender_service_j = 100.0;
 inline constexpr std::int64_t furnace_tender_service_ticks = 20000000;
 inline constexpr double furnace_tender_stop_gap_m = 0.18; // the reach of its chisel
-inline constexpr double furnace_tender_battery_j = 12000.0;
+inline constexpr double furnace_tender_battery_j = 14000.0;
 inline constexpr double furnace_tender_panel_w = 60.0;     // in full sun, while parked
 inline constexpr double furnace_tender_drive_w = 8.0;
 inline constexpr double furnace_tender_speed_mps = 0.10;
-inline constexpr double furnace_tender_range_m = 30.0;     // of driving, one way
+inline constexpr double furnace_tender_range_m = 45.0;     // of driving, one way: anywhere on the near floor
 inline constexpr double furnace_tender_jar_kg = 4.0;       // about one crossing of the rift
 
 struct FurnaceTender {
@@ -54,8 +58,8 @@ inline double furnace_tender_route_m(const FurnaceTender& t) {
     return furnace_tender_leg_m(t.dock_m, t.via_m) + furnace_tender_leg_m(t.via_m, t.stop_m);
 }
 // Battery it must have to leave: a full tray, both ways, and a service at the end.
-inline double furnace_tender_leave_j(const FurnaceTender& t) {
-    const double passes = std::ceil((furnace_tender_cargo_kg - t.cargo_kg) / furnace_tender_pass_kg - 1e-9);
+inline double furnace_tender_leave_j(const FurnaceTender& t, double cargo_max_kg, double pass_kg) {
+    const double passes = std::ceil((cargo_max_kg - t.cargo_kg) / pass_kg - 1e-9);
     return passes * furnace_tender_pass_j + 2.0 * furnace_tender_route_m(t) / furnace_tender_speed_mps * furnace_tender_drive_w +
         furnace_tender_service_j + 300.0;
 }
@@ -71,7 +75,7 @@ double furnace_jar_kg(const Loads& loads) {
     for (const auto& l : loads) if (l.by_tender && l.collected_tick < 0) kg += sun_furnace_gas_kg(l);
     return kg;
 }
-inline bool furnace_tender_valid(const FurnaceTender& t) {
+inline bool furnace_tender_valid(const FurnaceTender& t, double cargo_max_kg) {
     const auto on_floor = [](const Vector3d& p) {
         return std::isfinite(p.x) && std::isfinite(p.y) && p.z == furnace_tender_z_m;
     };
@@ -80,7 +84,7 @@ inline bool furnace_tender_valid(const FurnaceTender& t) {
         (t.state == "docked" || t.state == "to_rock" || t.state == "to_dock" || job) && job == (t.job_ticks_left > 0) &&
         t.job_ticks_left <= furnace_tender_pass_ticks && (!t.outcrop_id.empty() || (!t.working && t.cargo_kg == 0.0 && t.state == "docked")) &&
         std::isfinite(t.battery_j) && t.battery_j >= 0.0 && t.battery_j <= furnace_tender_battery_j + 1e-9 &&
-        std::isfinite(t.cargo_kg) && t.cargo_kg >= 0.0 && t.cargo_kg <= furnace_tender_cargo_kg + 1e-9 &&
+        std::isfinite(t.cargo_kg) && t.cargo_kg >= 0.0 && t.cargo_kg <= cargo_max_kg + 1e-9 &&
         furnace_tender_route_m(t) <= furnace_tender_range_m + 1e-9;
 }
 }  // namespace everward::simulation

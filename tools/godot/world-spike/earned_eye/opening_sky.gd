@@ -10,6 +10,8 @@ const CODE := """
 shader_type sky;
 uniform vec3 haze = vec3(0.095,0.112,0.14);
 uniform float daylight = 1.0;
+// 0 on the ground, 1 above the last of the dust (departure_view.gd).
+uniform float space = 0.0;
 // Light the dust still scatters round sunset, and where the sun went.
 uniform vec3 afterglow = vec3(0.0);
 uniform vec3 sun = vec3(0.0,1.0,0.0);
@@ -85,37 +87,40 @@ void sky() {
 	vec3 zenith=haze*vec3(0.34,0.43,0.60);
 	vec3 low=haze*vec3(1.22,1.18,1.12);
 	vec3 c=mix(mix(haze,low,smoothstep(0.0,0.10,up)),zenith,smoothstep(0.06,0.85,up));
+	c*=1.0-space;
 	if (LIGHT0_ENABLED) {
 		float s=max(dot(EYEDIR,LIGHT0_DIRECTION),0.0);
 		// Dust forward-scatter: a broad warm lobe, a tight halo, then the disc.
-		c+=vec3(1.0,0.60,0.33)*daylight*(0.16*pow(s,5.0)*(1.0-0.55*up)+0.30*pow(s,48.0));
-		c+=vec3(1.0,0.88,0.70)*daylight*5.0*smoothstep(0.99955,0.99978,s);
+		c+=(1.0-space)*vec3(1.0,0.60,0.33)*daylight*(0.16*pow(s,5.0)*(1.0-0.55*up)+0.30*pow(s,48.0));
+		c+=mix(vec3(1.0,0.88,0.70)*5.0,vec3(1.0,0.97,0.92)*9.0,space)*daylight*smoothstep(0.99955,0.99978,s);
+		c+=space*daylight*vec3(1.0,0.92,0.80)*(0.35*pow(s,2600.0)+0.030*pow(s,160.0));
 	}
 	// The band above a sun that has just set, warm at its foot and cool on top.
 	float toward=0.5+0.5*dot(normalize(vec3(EYEDIR.x,0.001,EYEDIR.z)),normalize(vec3(sun.x,0.001,sun.z)));
-	c+=afterglow*exp(-up*mix(9.0,3.6,toward))*(0.30+0.70*toward*toward);
-	c+=dot(afterglow,vec3(0.33))*vec3(0.30,0.36,0.52)*exp(-up*1.3);
+	c+=(1.0-space)*afterglow*exp(-up*mix(9.0,3.6,toward))*(0.30+0.70*toward*toward);
+	c+=(1.0-space)*dot(afterglow,vec3(0.33))*vec3(0.30,0.36,0.52)*exp(-up*1.3);
 	// Thin high dust, stretched along the horizon.
 	float veil=noise(EYEDIR*vec3(3.0,16.0,3.0)+2.0)*0.6+noise(EYEDIR*vec3(7.0,38.0,7.0))*0.4;
-	c+=haze*0.34*smoothstep(0.48,0.86,veil)*smoothstep(0.03,0.16,up)*(1.0-smoothstep(0.35,0.8,up));
+	c+=(1.0-space)*haze*0.34*smoothstep(0.48,0.86,veil)*smoothstep(0.03,0.16,up)*(1.0-smoothstep(0.35,0.8,up));
 	float night=1.0-smoothstep(0.02,0.32,daylight);
 	night*=1.0-0.6*smoothstep(0.0,0.03,afterglow.r)*exp(-up*2.5);
+	night=max(night,space);
 	if (night>0.0) {
 		// Many faint, few bright, thicker along one dusty band. Low ones drown in haze.
 		vec3 pole=normalize(vec3(0.42,0.55,-0.72));
 		float off=dot(EYEDIR,pole);
 		float cloud=noise(EYEDIR*5.0+9.0)*0.55+noise(EYEDIR*13.0)*0.30+noise(EYEDIR*31.0)*0.15;
 		float band=exp(-off*off*22.0)*smoothstep(0.28,0.72,cloud);
-		float clear=night*smoothstep(0.03,0.34,up);
+		float clear=night*mix(smoothstep(0.03,0.34,up),1.0,space);
 		vec3 field=stars(EYEDIR,30.0,0.00105,0.55,16.0)+stars(EYEDIR.yzx,105.0,0.00075,0.10+0.55*band,7.0)*0.10;
 		// Air that glows faintly all night, so the range still has an outline.
-		c+=night*vec3(0.0085,0.0105,0.0160)*exp(-up*2.4);
+		c+=(1.0-space)*night*vec3(0.0085,0.0105,0.0160)*exp(-up*2.4);
 		vec4 gas=nebula(EYEDIR);
 		field+=beacon(EYEDIR,normalize(vec3(-0.46,0.66,-0.70)),vec3(0.62,0.78,1.0),0.75);
 		field+=beacon(EYEDIR,normalize(vec3(-0.08,0.56,-0.86)),vec3(1.0,0.74,0.60),0.40);
 		field+=beacon(EYEDIR,normalize(vec3(0.62,0.60,-0.32)),vec3(0.80,0.88,1.0),0.45);
-		c+=clear*(field+vec3(0.72,0.78,1.0)*band*0.0030)*(1.0-gas.a);
-		c+=night*smoothstep(0.01,0.20,up)*gas.rgb*0.030;
+		c+=clear*mix(1.0,7.0,space)*(field+vec3(0.72,0.78,1.0)*band*0.0030)*(1.0-gas.a);
+		c+=night*mix(smoothstep(0.01,0.20,up),1.0,space)*gas.rgb*mix(0.030,0.26,space);
 	}
 	COLOR=c;
 }
@@ -123,6 +128,7 @@ void sky() {
 
 var material: ShaderMaterial
 var shown := -1.0
+var lifted := 0.0
 
 ## Backdrop only: ambient source, ambient colour and fog are left alone.
 func mount(env: Environment) -> void:
@@ -153,3 +159,10 @@ func sync(haze: Color, light_fraction: float, sun: Vector3 = Vector3.UP, aftergl
 	var linear := haze.srgb_to_linear()
 	material.set_shader_parameter("haze", Vector3(linear.r, linear.g, linear.b))
 	material.set_shader_parameter("daylight", light_fraction)
+
+## 0 on the ground, 1 above the dust: a black sky with every star in it.
+func rise(space: float) -> void:
+	if material == null or absf(space - lifted) < 0.002 and not (space == 0.0 and lifted != 0.0):
+		return
+	lifted = space
+	material.set_shader_parameter("space", space)

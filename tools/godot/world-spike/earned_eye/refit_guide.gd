@@ -1,11 +1,25 @@
 extends RefCounted
 ## The NEXT card once the eye is finished: the wreck's own metal, cut up on the
 ## basin floor, melted in the sun furnace and cast into the three parts of
-## docs/SALVAGE_MK1.md. The hearth holds rock or metal, never both, so the
-## tender is called home for the melts and sent out again after the last one.
+## docs/SALVAGE_MK1.md, and after them the launch (docs/DEPARTURE_MK1.md): ice,
+## a sled, mirrors, a second nozzle, a tank, the gas and the light to fly by.
+## The hearth holds rock or metal, never both, so the tender is called home for
+## the melts and sent out again after the last one.
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
+const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
+const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
+## Enough for the flight, and for the eye all the way up.
+const LAUNCH_RESERVE := 0.5
 const WHY := {
+	"tender-sled":"The tender hauls three times as much ice on a sled, and you cut wreckage four times as fast.",
+	"mirror-row-1":"More mirrors, more sunlight on the hearth: ice bakes and metal melts sooner.",
+	"mirror-row-2":"Every row makes the next one quicker.",
+	"mirror-row-3":"Every row makes the next one quicker.",
+	"mirror-row-4":"Every row makes the next one quicker.",
+	"mirror-row-5":"One last row, and the furnace can bake the gas for a launch in a few days.",
+	"launch-nozzle":"One nozzle cannot lift you and the gas. Cast a second one to match it.",
+	"launch-tank":"The gas for a launch needs a tank the size of the one you lost.",
 	"road-wheels":"Cast wheels from the wreck's metal, and drive half as fast again.",
 	"gas-bottle":"Cast a bigger bottle for the furnace, and one visit pays for a trip over the rift.",
 	"fan-array":"Cast ribs for the great solar fan, and open it over the hull again."}
@@ -20,7 +34,10 @@ func next() -> Dictionary:
 		return {}
 	var part:=part_now()
 	if part.is_empty():
-		return open_basin()
+		var away:=leave(t.host.survival_energy())
+		if not away.is_empty() and not away.has("suggested_project"):
+			away["suggested_project"]=LEAVE
+		return away if not away.is_empty() else open_basin()
 	var goal: Dictionary={"id":part["id"],"title":part["name"],"why":WHY[part["id"]]}
 	var step:=work(goal,part,t.host.survival_energy())
 	if not step.is_empty() and not step.has("suggested_project"):
@@ -34,7 +51,7 @@ func open_basin() -> Dictionary:
 	if t.host.time_lapse.too_dark():
 		return daylight("The fan array is up and waits for the sun.").merged({"suggested_project":goal})
 	var info: Dictionary=t.recovery.survey_info()
-	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).size()
+	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).filter(func(rock): return rock["id"]!=CrashSite.SEAM["id"]).size()
 	var step: Dictionary=t.look_step("You woke blind in a wreck. Now it sees in full colour, drives, flies and unfolds its own sun fan. "+("%d crags out here have never been seen."%unseen if unseen>0 else "You have found every crag in reach.")+" Engineering lists every experiment that is still open.","drive where you like"+(", then press B to survey for rock" if unseen>0 else ""))
 	step["suggested_project"]=goal
 	return step
@@ -45,19 +62,29 @@ func daylight(why: String) -> Dictionary:
 	return wait
 
 func missing() -> Array:
-	return PARTS.map(func(id): return t.recovery.cast_info(id)).filter(func(part): return not part.is_empty() and not part["cast"] and not String(part["blocker"]).begins_with("Build the furnace tender"))
+	var refit:=uncast(PARTS)
+	return refit if not refit.is_empty() or not t.recovery.seam_found() else uncast(LAUNCH_PARTS)
+
+func uncast(parts: Array) -> Array:
+	return parts.map(func(id): return t.recovery.cast_info(id)).filter(func(part): return not part.is_empty() and not part["cast"] and not String(part["blocker"]).begins_with("Build the furnace tender"))
 
 func part_now() -> Dictionary:
 	var left:=missing()
 	return {} if left.is_empty() else left[0]
 
 ## The wheels alone first, so they come soon; then one load for everything else.
+## The launch parts come one by one too: each row of mirrors speeds up the next,
+## and the sled waits for two rows, because it takes long to melt with one dish.
 func metal_wanted() -> float:
 	var left:=missing()
-	return float(left[0]["metal_kg"]) if left[0]["id"]=="road-wheels" else all_wanted()
+	return float(left[0]["metal_kg"]) if left[0]["id"]=="road-wheels" or left[0]["id"] in LAUNCH_PARTS else all_wanted()
 
+## For the launch, never more than two parts ahead: before the sled every cut is small.
 func all_wanted() -> float:
-	return missing().reduce(func(sum,part): return sum+float(part["metal_kg"]),0.0)
+	var left:=missing()
+	if not left.is_empty() and left[0]["id"] in LAUNCH_PARTS:
+		left=left.slice(0,2)
+	return left.reduce(func(sum,part): return sum+float(part["metal_kg"]),0.0)
 
 func work(goal: Dictionary, part: Dictionary, p: Dictionary) -> Dictionary:
 	if bool(t.host.sim.get_hop().get("in_flight",false)):
@@ -120,7 +147,7 @@ func hearth_step(part: Dictionary, p: Dictionary, metal: Dictionary, melt: Dicti
 		return t.first_steps_down(p,why)
 	if poured:
 		# The last melt is out, so the hearth can go back to making gas.
-		if missing().size()==1 and melt.is_empty() and not to_melt and bot.get("built",false) and not bot["working"] and not t.recovery.tender_button.disabled:
+		if missing().size()==1 and part["id"] in PARTS and melt.is_empty() and not to_melt and bot.get("built",false) and not bot["working"] and not t.recovery.tender_button.disabled:
 			return t.expedition.on_floor(t.build_step("The hearth is free again","Send the tender back to work before you cast the last part.","tender_button"))
 	elif melt.is_empty():
 		if bot.get("working",false):
@@ -132,6 +159,86 @@ func hearth_step(part: Dictionary, p: Dictionary, metal: Dictionary, melt: Dicti
 	if not t.recovery.furnace_in_reach(info):
 		return t.expedition.drive_to(t.furnace_stop(info),p,why)
 	return t.furnace_visit(info,p,why)
+
+# --------------------------------------------------------------------- the launch
+## From the first look for ice to the launch itself. Empty when there is no way
+## to a launch from here.
+func leave(p: Dictionary) -> Dictionary:
+	var away: Dictionary=t.recovery.departure_info()
+	if away.is_empty() or not away["valid"]:
+		return {}
+	if away.get("in_orbit",false):
+		return t.look_step("You are in orbit, and this is as far as the game goes for now.","press Space to go back to the basin")
+	if away["flying"]:
+		return t.look_step("You are on your way up.","watch")
+	if t.host.time_lapse.too_dark() and not t.recovery.seam_found():
+		return daylight("The fan array is up and waits for the sun.")
+	var need:=float(away["gas_kg"])
+	if not t.recovery.seam_found():
+		return find_ice(p,need)
+	var on_board:=float(away["gas_on_board_kg"])
+	var why:="A launch takes %.0f kg of gas."%ceilf(need)
+	if on_board+1e-6<need:
+		return launch_gas(p,why,need,on_board,float(away["gas_at_furnace_kg"]))
+	return lift_off(p,need)
+
+func find_ice(p: Dictionary, need: float) -> Dictionary:
+	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)
+	if String(t.recovery.survey_result).contains("nothing new"):
+		return {}
+	if t.recovery.surveying:
+		return t.look_step("The eye is turning a full circle to look for ice.","wait for the survey")
+	if t.expedition.beyond(t.expedition.here()):
+		return t.expedition.cross_rift(p,why)
+	if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+		return t.first_steps_down(p,why)
+	if not t.host.sim.get_campaign_crusher_lot().is_empty():
+		return release(why)
+	if t.low_for_arm_job():
+		return t.charge_for(why)
+	return t.look_step(why,"press B to survey the basin")
+
+func launch_gas(p: Dictionary, why: String, need: float, on_board: float, ready: float) -> Dictionary:
+	var bot: Dictionary=t.recovery.tender_info()
+	var info: Dictionary=t.recovery.furnace_info()
+	if ready>0.0 and (on_board+ready+1e-6>=need or bot.get("jar_full",false)):
+		var fetch:="The tank at the furnace holds %.0f kg of gas, enough to launch."%floorf(ready)
+		if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+			return t.first_steps_down(p,fetch)
+		if not t.recovery.furnace_in_reach(info):
+			return t.expedition.drive_to(t.furnace_stop(info),p,fetch)
+		return t.furnace_visit(info,p,fetch)
+	if bot["working"]:
+		if String(bot["rock"])!=CrashSite.SEAM["id"]:
+			return t.expedition.on_floor(t.build_step(why+" Ice gives far more of it than any crag","Call the tender home, then send it to the seam.","tender_button"))
+		if t.low_for_arm_job():
+			return t.charge_for(why)
+		var wait: Dictionary=t.look_step(why+" The tender hauls ice to the furnace: %.0f kg is ready so far."%floorf(on_board+ready),"press T to speed up time while the tender works")
+		wait["gas_kg"]=need-on_board
+		wait["for_launch"]=true
+		return wait
+	if String(bot.get("state",""))!="docked":
+		return t.look_step("The tender is on its way home.","wait for it to dock")
+	var rocks: Array=t.host.sim.get_tender_rocks()
+	if not CrashSite.SEAM["id"] in rocks:
+		return {}
+	if t.recovery.tender_target(bot,rocks)!=CrashSite.SEAM["id"]:
+		return t.expedition.on_floor(t.build_step(why+" Only the ice seam has that much","Choose the seam for the tender.","tender_rock_button"))
+	return t.expedition.on_floor(t.build_step(why+" The ice seam has it","Send the tender to haul ice for the furnace.","tender_button"))
+
+func lift_off(p: Dictionary, need: float) -> Dictionary:
+	var why:="All %.0f kg of gas is on board and both nozzles are ready. There is no way back down."%ceilf(need)
+	if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+		return t.first_steps_down(p,why)
+	if not t.host.sim.get_campaign_crusher_lot().is_empty():
+		return release(why)
+	if float(p["reserve_j"])<LAUNCH_RESERVE*float(p["capacity_j"]):
+		return t.charge_for(why)
+	if not t.recovery.light_to_launch(t.host.sim.get_tick()):
+		var wait: Dictionary=t.look_step(why+" The eye needs light on the way up.","press T to speed up time until the light is right")
+		wait["for_launch"]=true
+		return wait
+	return t.look_step(why+" The game keeps a save from just before.","press Space to launch")
 
 func wait_step(p: Dictionary, why: String, until: String) -> Dictionary:
 	if t.low_for_arm_job():

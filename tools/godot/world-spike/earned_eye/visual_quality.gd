@@ -69,6 +69,11 @@ const NOON_ELEVATION := 27.0
 const NOON_AZIMUTH := -42.0
 const DAY_SWEEP := 78.0     # degrees from noon to sunset
 
+## How bright the native light is at a time of day (awakening_irradiance_w_m2), 0..1.
+static func daylight(seconds: float) -> float:
+	var p := absf(fposmod(seconds+CYCLE_S*0.5, CYCLE_S)-CYCLE_S*0.5)
+	return maxf(0.0, 1.0-p/(CYCLE_S*0.25))
+
 static func sun_rotation(seconds: float) -> Vector3:
 	var p := fposmod(seconds+CYCLE_S*0.5, CYCLE_S)-CYCLE_S*0.5
 	var quarter := CYCLE_S*0.25

@@ -68,6 +68,8 @@ public:
     String get_bulk_degas_blocker(const String& outcrop) const;
     bool start_bulk_degas(const String& outcrop);
     bool stop_bulk_degas();
+    Dictionary get_departure() const;
+    bool start_departure();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;
     String get_hop_blocker(int direction, double distance_m) const;

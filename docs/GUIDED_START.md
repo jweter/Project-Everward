@@ -60,6 +60,10 @@ player's and stops suggesting work.
   before the first melt and sends it out again before the last casting.
 - A melt takes about three minutes at full time-lapse, so the card fetches the
   scrap for the next parts while the first load melts.
+- For the launch it never fetches scrap for more than two parts ahead, because
+  every cut is small until the sled is cast.
+- Time-lapse also stops when the tank holds enough gas to launch, and again when
+  the light is right for it.
 - On the ramp the card counts the turn from where the hull points now. "Right to
   about 90°" left a wreck that was not parked square stuck against its edge.
 - After the last filter it waits for daylight, so the first look in full colour
@@ -78,7 +82,7 @@ project in Engineering still replaces it.
 
 `test_guided_start.gd` starts a new game and obeys only the card. It fails if
 the card repeats itself six times, goes round in circles, leads to a disabled or hidden button, says
-nothing, runs the battery flat, or takes more than 1000 steps. It runs in the
+nothing, runs the battery flat, or takes more than 1600 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
@@ -87,7 +91,7 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends with the fan array. A second mining bot, reading rock by
+- The guided path ends in orbit ([Departure Mk I](DEPARTURE_MK1.md)). A second mining bot, reading rock by
   its light and the open experiments are left to Engineering.
 - The last melts are mostly waiting: about 12 minutes at full time-lapse, during
   which the player is free to explore.

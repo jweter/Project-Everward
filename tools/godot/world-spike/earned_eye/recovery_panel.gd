@@ -310,7 +310,7 @@ func mount(eye: Node) -> void:
 	melt_button.pressed.connect(work_metal.bind("metal_service"))
 	melt_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(melt_button)
-	for part in ["road-wheels","gas-bottle","fan-array"]:
+	for part in ["road-wheels","gas-bottle","fan-array","mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]:
 		var cast:=Button.new()
 		cast.pressed.connect(work_metal.bind("cast_part",part))
 		cast.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -746,7 +746,35 @@ func rift_prompt() -> String:
 	var gas: float=host.sim.get_hop_plan(absf(d)).get("gas_kg",0.0)
 	return "Space: hop the rift. %.2f m on %.1f kg of gas%s" % [absf(d),gas,", too little left to come back" if one_way() else ""] if why.is_empty() else "The rift. "+why
 
+func departure_info() -> Dictionary:
+	return host.sim.get_departure() if ready_native() and host.sim.has_method("get_departure") else {}
+
+## The eye needs light on the way up. The flight follows the sun, so any time from
+## mid-morning to early afternoon will do. Seconds from noon; 300 of them are lit.
+static func light_to_launch(tick: int) -> bool:
+	var p:=fposmod(float(tick)/1_000_000.0+300.0,600.0)-300.0
+	return p>=-85.0 and p<=80.0
+
+func launch_blocker() -> String:
+	var info:=departure_info()
+	if info.is_empty():
+		return "Unavailable"
+	# Space folds the arms first, as it does for a hop.
+	if not String(info["blocker"]).is_empty() and not (info["blocker"]=="Stow both arms" and off_spine()):
+		return info["blocker"]
+	return "" if light_to_launch(host.sim.get_tick()) else "Wait for morning light: the eye needs it on the way up"
+
+func launch_ready() -> bool:
+	return not departure_info().is_empty() and launch_blocker().is_empty()
+
 func basin_prompt() -> String:
+	var away:=departure_info()
+	if away.get("flying",false):
+		return host.departure_view.prompt(away)
+	if launch_ready():
+		return "Space: launch. %.0f kg of gas, %.0f s of burn, one way" % [float(away["gas_kg"]),float(away["burn_s"])]
+	if away.get("valid",false) and String(away["blocker"]) in ["","Stow both arms"] and off_spine():
+		return launch_blocker()+". T: speed up time"
 	var rift:=rift_prompt()
 	if not rift.is_empty():
 		return rift
@@ -1541,6 +1569,25 @@ const HULK_NAMES := {"main-engine":"engine bell","debris-shield":"debris shield"
 var salvage_button: Button
 var melt_button: Button
 var cast_buttons:={}
+const REFIT_PARTS := ["road-wheels","gas-bottle","fan-array"]
+
+func seam_found() -> bool:
+	return survey_info().get("found",[]).any(func(rock): return rock["id"]==CrashSite.SEAM["id"])
+
+## The parts for the launch mean nothing before there is ice to launch on.
+func part_wanted(id: String) -> bool:
+	return id in REFIT_PARTS or seam_found()
+
+## What the launch still lacks, in one line. Empty before the ice is found.
+func launch_text() -> String:
+	var away:=departure_info()
+	if away.is_empty() or not away["valid"] or not seam_found():
+		return ""
+	var have:=float(away["gas_on_board_kg"])+float(away["gas_at_furnace_kg"])
+	var parts: Array=["%.0f of %.0f kg of gas" % [minf(floorf(have),ceilf(float(away["gas_kg"]))),ceilf(float(away["gas_kg"]))]]
+	for id in ["launch-nozzle","launch-tank"]:
+		parts.append(String(cast_info(id)["name"]).to_lower()+(" ready" if cast_info(id)["cast"] else " missing"))
+	return "LAUNCH: %s." % ", ".join(parts)
 var salvage_status: Label
 var arm_target:=FURNACE_ID
 var cast_part:=""
@@ -1607,7 +1654,7 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 	if melt.is_empty() or not melt["done"]:
 		for id in cast_buttons:
 			var part:=cast_info(id)
-			if part["cast"] or String(part["blocker"]).begins_with("Build the furnace tender"):
+			if part["cast"] or not part_wanted(id) or String(part["blocker"]).begins_with("Build the furnace tender"):
 				continue
 			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
 				return cast_order(part)
@@ -1664,7 +1711,7 @@ func refresh_salvage() -> void:
 	salvage_button.visible=shown
 	melt_button.visible=shown
 	for id in cast_buttons:
-		cast_buttons[id].visible=shown and not cast_info(id)["cast"]
+		cast_buttons[id].visible=shown and part_wanted(id) and not cast_info(id)["cast"]
 	if not shown:
 		salvage_status.text=""
 		return
@@ -1691,6 +1738,9 @@ func refresh_salvage() -> void:
 	if not melt.is_empty():
 		text+="\n%.1f kg in the hearth: %s." % [float(melt["kg"]),"melted, ready to pour" if melt["done"] else "%.0f%% melted, about %s to go" % [floorf(100.0*float(melt["melted"])),minutes(float(melt["seconds_left"]))]]
 	text+="\nRoad wheels take the drive from 0.75 to %.1f m/s. The gas bottle lets the furnace tender store 10 kg of gas instead of 4. The fan array unfolds over the hull and adds up to %.0f W." % [float(info["wheels_mps"]),float(info.get("fan_w",0.0))]
+	if seam_found():
+		text+="\nEach row of mirrors puts more sunlight on the hearth: %.0f m² now. The sled lets the tender haul 9 kg a trip and cuts wreckage 12 kg at a time. The launch nozzle and the launch tank are for leaving this world." % float(kiln["area_m2"])
+		text+="\n"+launch_text()
 	salvage_status.text=text
 
 # ---- furnace tender (docs/FURNACE_TENDER_MK1.md)
@@ -1702,9 +1752,9 @@ var tender_choice:=""
 func tender_info() -> Dictionary:
 	return host.sim.get_tender(0) if ready_native() and host.sim.has_method("get_tender") else {}
 
-## The crag it would work: the player's pick, else its last one, else what is baking now, else the nearest.
+## The rock it would work: the player's pick, else the ice seam, else its last one, else what is baking now, else the nearest.
 func tender_target(info: Dictionary, rocks: Array) -> String:
-	for id in [tender_choice,String(info.get("rock","")),String(furnace_info().get("load",{}).get("outcrop",""))]:
+	for id in [tender_choice,CrashSite.SEAM["id"],String(info.get("rock","")),String(furnace_info().get("load",{}).get("outcrop",""))]:
 		if id in rocks:
 			return id
 	return rocks[0] if not rocks.is_empty() else ""

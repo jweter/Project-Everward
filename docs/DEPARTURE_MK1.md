@@ -1,6 +1,6 @@
 # Departure Mk I (design note)
 
-Status: **design, with the ascent physics (slice 1) built and unit-tested. Not playable yet.**
+Status: **built (slices 1 to 5).** Not yet tried by a person or on a real graphics card.
 
 The canonical opening ends when the player "has restored the probe completely
 enough to leave under its own power" ([Starter awakening](STARTER_AWAKENING_AND_SELF_REPAIR.md#departure-readiness)).
@@ -18,8 +18,9 @@ All numbers are a versioned gameplay balance proposal (v1).
 - The ascent: climb 60 m to clear the basin rim, then fly level, tilting the
   thruster so that it just carries the weight that speed does not carry yet.
 - The gas has to be lifted too. A 1500 kg wreck with the gas on board needs about
-  240 to 350 kg of it, depending on the thruster the player made. The weakest
-  ones cannot lift their own tank, and a second thruster fixes that.
+  240 to 350 kg of it on one thruster, and the weakest cannot lift their own gas.
+  So a launch flies on two nozzles, the installed thruster and one cast to match:
+  232 to 316 kg for every thruster the game can make.
 - For comparison: a hop over the rift takes under 4 kg.
 
 ## Why it needs industry
@@ -31,24 +32,57 @@ All numbers are a versioned gameplay balance proposal (v1).
 - The wreck holds 594 kg of metal that the furnace can melt. Wheels, bottle and
   fan use 36 kg.
 
-## Slices
+## Player view
 
-1. **Ascent physics** (`ascent.hpp`): gas, burn time and speed for a launch, from
-   measured thrust, gas flow, mass and gravity. *Built.*
-2. **The ice seam:** a large deposit in the basin that the survey can find once
-   the eye sees in colour, and a tender that can work it.
-3. **The mirror field:** cast mirrors from the wreck's metal. Each adds a dish to
-   the furnace, so every mirror makes the next one sooner.
-4. **The launch tank:** cast from the burst tank. Gas for a launch does not fit in
-   the tender's bottle.
-5. **Readiness and launch:** the departure checklist on Hardware, the NEXT card
-   through all of it, and the flight itself, seen through the probe's own eye.
+1. With the fan array up and all three filters mounted, the NEXT card sets the
+   goal: leave this world. A new survey (**B**) finds the **ice seam**, which a
+   monochrome eye takes for a swell of sand. It holds 900 kg, 55% of it ice.
+2. **Mirrors.** The furnace casts rows of 4, 8, 16, 32 and 36 m² from the wreck's
+   metal. They stand round the hearth, follow the sun and light it. More light
+   bakes and melts faster, and it melts a larger charge at once (up to 54 kg).
+3. **Tender sled** (12 kg of metal). The tender hauls 9 kg a trip instead of 3,
+   and the arm cuts wreckage 12 kg at a time instead of 3. The card casts it after
+   two rows of mirrors: with a single dish it would take six minutes to melt.
+4. **Launch nozzle** (24 kg), which doubles the thrust, and **launch tank** (36 kg,
+   400 kg of gas), which stands at the furnace.
+5. The tender works the seam until there is gas enough. The player takes it on
+   board, waits for light, and presses **Space**. This is the longest wait, so
+   time-lapse runs at 150x for it instead of 60x: about six minutes.
 
-A slice reaches players only when the card can lead through it. The launch goal
-is not announced before it can be reached.
+The buttons for these parts appear in Recovery when the seam has been found, and
+not before. The same screen has a line with what the launch still lacks.
 
-## Open points
+## The flight
 
-- Total waiting time at full time-lapse. The target is under 40 minutes for the
-  whole chapter, most of it with something else to do. Slice 3 sets it.
+- It takes 200 to 300 s of burn, shown in about a minute and a half: the first
+  seconds and the last in real time, the long middle faster.
+- The eye tips down over the mirrors, then keeps the horizon in the picture. The
+  basin's rim falls away, the plain beyond it shows its curve, and the sky goes black.
+- A launch is only offered between mid-morning and early afternoon. The drawn sun is
+  slowed in flight, so there is light all the way up.
+- It is one way and never part of a save. The game writes "Just before the
+  launch" by itself, and the last card loads it. **Space** brings that card back.
+- `departure_view.gd` draws it from the native state (`departure_state_v1`). The
+  picture never feeds back into the simulation.
+
+## Time budget (v1, estimated at 60x time-lapse)
+
+- Mirror rows of 4, 8, 16, 32 and 36 m², cast at 1.5 kg of metal per m²: 144 kg
+  of metal, about 14 minutes. Each row takes roughly as long as the last one.
+- With 100 m², baking 300 kg of gas out of the seam (0.55 water) takes about
+  15 minutes.
+- The tender's 3 kg tray would need about 180 trips, one per light cycle: 30
+  minutes, longer than the bake. A cast sled (12 kg of metal) brings 9 kg a trip, one full hearth.
+- Total at 60x: about 28 minutes, against the 40 minute target. With the haul at 150x it is under 20.
+
+## Limits and open points
+
+- A furnace built beyond the rift cannot reach the seam. There is foil for one.
+- In flight the Solar reading follows the simulation's own clock, not the slowed sun.
 - What the player finds in orbit (roadmap Phase 3).
+
+## Tests
+
+`ascent_tests.cpp`, `mirror_field_tests.cpp`, `specimen_native_smoke.cpp`,
+`test_mirror_field.gd`, `test_launch_gear.gd`, `test_departure_view.gd` and, from a
+new game to orbit and back, `test_guided_start.gd`.

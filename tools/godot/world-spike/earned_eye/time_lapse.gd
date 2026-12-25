@@ -4,6 +4,7 @@ extends RefCounted
 ## still runs every one of its own steps; only the wait is shorter.
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const RATE := 60.0
+const HAUL_RATE := 150.0   # the gas for a launch takes many days: one passes in four seconds
 const RAMP := 1.2          # seconds to reach full speed
 const EYE_W := 3.0         # 50 W optics, open about one second in seventeen
 const RESERVE_J := 5000.0  # wake before the battery is really empty
@@ -25,6 +26,8 @@ var rock_kg := 0.0
 var rock := ""
 ## Kilograms of gas wanted in the tender's jar, 0 when nothing waits for it.
 var gas_kg := 0.0
+## Waiting for the gas and then the light for the launch (docs/DEPARTURE_MK1.md).
+var for_launch := false
 ## Waiting for the survey bot, or the mining bot, to come home.
 var scout_out := false
 var bot_returning := false
@@ -84,6 +87,7 @@ func start() -> bool:
 		bot_returning = advice.get("bot_returning", false)
 		bot_unloading = advice.get("bot_unloading", false)
 		wants_light = advice.get("for_light", false)
+		for_launch = advice.get("for_launch", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
 		why = host.terminal.recovery.recharge_blocker()
@@ -128,9 +132,12 @@ func stop(why: String) -> void:
 	restore()
 	host.last_command = why
 
+func top_rate() -> float:
+	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
+
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:
-	rate = minf(RATE, rate+(RATE-1.0)*delta/RAMP)
+	rate = minf(top_rate(), rate+(RATE-1.0)*delta/RAMP)
 	if not host.sim.advance_ticks(int(round(minf(delta, 0.1)*rate*1_000_000.0))):
 		return false
 	var energy: float = host.sim.get_stored_energy_j()
@@ -139,7 +146,9 @@ func step(delta: float) -> bool:
 	elif tending and not tender_busy():
 		stop("The tender has stopped: "+String(host.sim.get_tender(0).get("status", "")))
 	elif gas_kg > 0.0 and float(host.sim.get_tender(0).get("jar_kg", 0.0)) >= gas_kg:
-		stop("There is enough gas in the jar to fly.")
+		stop("There is enough gas in the tank to launch." if for_launch else "There is enough gas in the jar to fly.")
+	elif for_launch and gas_kg <= 0.0 and host.terminal.recovery.light_to_launch(host.sim.get_tick()):
+		stop("The light is right for the launch.")
 	elif for_light and not too_dark():
 		stop("It is light again.")
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:

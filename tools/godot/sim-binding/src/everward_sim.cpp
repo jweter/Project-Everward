@@ -41,6 +41,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
     ClassDB::bind_method(D_METHOD("stop_bulk_degas"),&EverwardSim::stop_bulk_degas);
+    ClassDB::bind_method(D_METHOD("get_departure"),&EverwardSim::get_departure);
+    ClassDB::bind_method(D_METHOD("start_departure"),&EverwardSim::start_departure);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
     ClassDB::bind_method(D_METHOD("get_hop_blocker","direction","distance_m"),&EverwardSim::get_hop_blocker);
@@ -498,7 +500,7 @@ Dictionary EverwardSim::get_furnace(int arm) const {
     d["hearth"]=PackedFloat64Array{hearth.x,hearth.y,hearth.z};
     d["dish"]=PackedFloat64Array{dish.x,dish.y,dish.z};
     d["hearth_radius"]=SimCore::kFurnaceHearthM;
-    d["dish_m2"]=sun_furnace_dish_m2;
+    d["dish_m2"]=sun_furnace_dish_m2; d["area_m2"]=sun_furnace_area_m2(core_.tick(),core_.salvage().mirrors());
     d["build_kg"]=sun_furnace_build_kg;
     d["build_energy_j"]=SimCore::kFurnaceBuildJ;
     d["build_seconds"]=double(SimCore::kFurnaceBuildTicks)/SimulationClock::TicksPerSecond;
@@ -510,7 +512,7 @@ Dictionary EverwardSim::get_furnace(int arm) const {
     d["site_blocker"]=String::utf8(core_.furnace_site_blocker().c_str());
     d["build_blocker"]=String::utf8(core_.furnace_build_blocker(arm).c_str());
     d["service_blocker"]=String::utf8(core_.furnace_service_blocker(arm).c_str());
-    d["heat_w"]=built?sun_furnace_heat_w(core_.tick()):0.0;
+    d["heat_w"]=built?sun_furnace_heat_w(core_.tick(),core_.salvage().mirrors()):0.0;
     int done=0; double gas=0.0,rock=0.0;
     for (const auto& l:core_.furnace_loads()) if (l.taken_tick>=0) {++done; gas+=sun_furnace_gas_kg(l); rock+=l.rock_kg;}
     d["loads_done"]=done; d["gas_made_kg"]=gas; d["rock_baked_kg"]=rock;
@@ -518,9 +520,9 @@ Dictionary EverwardSim::get_furnace(int arm) const {
         Dictionary in;
         in["outcrop"]=String::utf8(l->outcrop_id.c_str());
         in["rock_kg"]=l->rock_kg;
-        in["baked"]=sun_furnace_baked(*l,core_.tick());
+        in["baked"]=sun_furnace_baked(*l,core_.tick(),core_.salvage().mirrors());
         in["done"]=core_.furnace_done();
-        in["seconds_left"]=sun_furnace_seconds_left(*l,core_.tick());
+        in["seconds_left"]=sun_furnace_seconds_left(*l,core_.tick(),core_.salvage().mirrors());
         // The yield is only known once this rock has been measured.
         in["gas_kg"]=core_.outcrop_measured_gas_fraction(l->outcrop_id)?sun_furnace_gas_kg(*l):-1.0;
         d["load"]=in;
@@ -547,16 +549,16 @@ Dictionary EverwardSim::get_salvage(int arm) const {
         hulks.push_back(h);
     }
     d["hulks"]=hulks;
-    d["pass_kg"]=salvage_pass_kg; d["pass_energy_j"]=salvage_pass_j;
+    d["pass_kg"]=core_.cut_pass_kg(); d["pass_energy_j"]=core_.cut_pass_j();
     d["pass_seconds"]=double(everward::binding::SimCore::kSalvagePassTicks)/SimulationClock::TicksPerSecond;
     d["scrap_kg"]=core_.inventory_kg(salvage_scrap_lot); d["metal_kg"]=core_.inventory_kg(salvage_metal_lot);
-    d["min_melt_kg"]=salvage_min_melt_kg; d["max_melt_kg"]=salvage_max_melt_kg;
+    d["min_melt_kg"]=salvage_min_melt_kg; d["max_melt_kg"]=sv.max_melt_kg(core_.tick());
     d["service_blocker"]=String::utf8(core_.metal_service_blocker(arm).c_str());
     d["drive_mps"]=core_.floor_max_mps(); d["wheels_mps"]=road_wheels_max_mps; d["fan_w"]=fan_array_peak_w;
     if (const auto* m=sv.melt()) {
         Dictionary in;
-        in["kg"]=m->kg; in["melted"]=salvage_melted(*m,core_.tick()); in["done"]=core_.metal_done();
-        in["seconds_left"]=salvage_melt_seconds_left(*m,core_.tick());
+        in["kg"]=m->kg; in["melted"]=salvage_melted(*m,core_.tick(),sv.mirrors()); in["done"]=core_.metal_done();
+        in["seconds_left"]=salvage_melt_seconds_left(*m,core_.tick(),sv.mirrors());
         d["melt"]=in;
     }
     Array parts;
@@ -584,7 +586,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["build_kg"]=furnace_tender_build_kg;
     d["build_energy_j"]=everward::binding::SimCore::kTenderBuildJ;
     d["build_seconds"]=double(everward::binding::SimCore::kTenderBuildTicks)/SimulationClock::TicksPerSecond;
-    d["cargo_max_kg"]=furnace_tender_cargo_kg;
+    d["cargo_max_kg"]=core_.tender_cargo_max_kg();
     d["battery_max_j"]=furnace_tender_battery_j;
     d["range_m"]=furnace_tender_range_m;
     d["jar_kg"]=core_.tender_jar_kg();
@@ -1937,6 +1939,24 @@ String EverwardSim::get_bulk_degas_blocker(const String& outcrop) const {
 bool EverwardSim::start_bulk_degas(const String& outcrop) { return core_.start_bulk_degas(to_std(outcrop)); }
 bool EverwardSim::stop_bulk_degas() { return core_.stop_bulk_degas(); }
 // Flight Recovery Mk I slice 5B: the guided hop.
+bool EverwardSim::start_departure() { return core_.start_departure(); }
+// What the launch still lacks, and where the wreck is while it flies.
+Dictionary EverwardSim::get_departure() const {
+    Dictionary d;
+    if (!core_.awakening_energy_active()) return d;
+    const auto flying=core_.departure().has_value();
+    const auto p=flying?core_.departure()->plan:core_.departure_plan();
+    d["blocker"]=String::utf8(core_.departure_blocker().c_str());
+    d["valid"]=p.valid; d["gas_kg"]=p.gas_kg; d["burn_s"]=p.burn_s; d["orbit_mps"]=p.orbit_mps;
+    d["gas_on_board_kg"]=core_.inventory_kg("propellant:gas"); d["gas_at_furnace_kg"]=core_.tender_jar_kg();
+    d["flying"]=flying;
+    if (flying) {
+        const auto s=core_.departure_state();
+        d["seconds"]=core_.departure_seconds(); d["height_m"]=s.height_m; d["along_m"]=s.along_m;
+        d["speed_mps"]=s.speed_mps; d["in_orbit"]=s.in_orbit;
+    }
+    return d;
+}
 Dictionary EverwardSim::get_hop() const {
     Dictionary d;
     const auto& h=core_.hop_job();

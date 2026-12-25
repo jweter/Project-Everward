@@ -16,6 +16,7 @@ const SPEC := {
 	"drive": [0.50, true],    # a ground trial is moving the probe
 	"thump": [0.40, false],   # a drive pulse starts or the brake catches
 	"drill": [0.50, true],    # a drill pass is boring into the outcrop
+	"jet": [0.50, true],      # cold gas is leaving the thruster, felt through the hull
 }
 
 static func noise_source(seed: int) -> Callable:
@@ -32,6 +33,12 @@ static func samples(cue: String) -> PackedFloat32Array:
 	var rnd := noise_source(hash(cue) & 0xffff)
 	var lp := 0.0
 	var lp2 := 0.0
+	if cue == "jet":
+		# Run the filters through the same noise once first, so the loop closes.
+		for i in n:
+			lp += 0.10 * (rnd.call() - lp)
+			lp2 += 0.02 * (lp - lp2)
+		rnd = noise_source(hash(cue) & 0xffff)
 	for i in n:
 		var s := float(i) / RATE
 		var u := float(i) / n
@@ -67,6 +74,12 @@ static func samples(cue: String) -> PackedFloat32Array:
 				lp += 0.20 * (nz - lp)
 				v = 0.30 * sin(f) + 0.12 * sin(2.0 * f) + lp * (0.5 + 0.5 * pow(absf(sin(TAU * 6.0 * s)), 4.0)) * 1.4
 				v *= 0.30
+			"jet":
+				# A deep rush with a flutter in the pipe. No air: it comes through the hull.
+				lp += 0.10 * (nz - lp)
+				lp2 += 0.02 * (lp - lp2)
+				v = 5.0 * lp2 + 0.45 * lp + 0.10 * sin(TAU * 48.0 * s) * (0.7 + 0.3 * sin(TAU * 10.0 * s))
+				v *= 0.42
 			"clunk":
 				var body := exp(-s * 26.0) * sin(TAU * (70.0 + 50.0 * exp(-s * 40.0)) * s)
 				var tick := exp(-s * 280.0) * nz
@@ -105,15 +118,15 @@ static func render(cue: String) -> AudioStreamWAV:
 
 ## What should sound, from two read-only observations of native state.
 ## Each observation: {arm_moving: bool, seated: String, process: String
-## ("heat", "work", "drill" or ""), driving: bool}. Returns {"once": [...],
-## "loops": {servo, heater, work, drive, drill}}.
+## ("heat", "work", "drill" or ""), driving: bool, burning: bool}. Returns {"once": [...],
+## "loops": {servo, heater, work, drive, drill, jet}}.
 static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 	var once: Array[String] = []
 	var was_seated := String(before.get("seated", ""))
 	var is_seated := String(now.get("seated", ""))
 	if is_seated != was_seated:
 		once.append("clunk" if not is_seated.is_empty() else "release")
-	if bool(now.get("driving", false)) != bool(before.get("driving", false)):
+	if bool(now.get("driving", false)) != bool(before.get("driving", false)) or bool(now.get("burning", false)) and not bool(before.get("burning", false)):
 		once.append("thump")
 	var process := String(now.get("process", ""))
 	return {"once": once, "loops": {
@@ -122,13 +135,14 @@ static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 		"work": process == "work",
 		"drive": bool(now.get("driving", false)),
 		"drill": process == "drill",
+		"jet": bool(now.get("burning", false)),
 	}}
 
 const HEAT_OPERATIONS := ["phase research", "refinement", "cast blank"]
 
 ## Reads the native state the cues describe. Missing methods read as idle.
 static func observe(sim: Object) -> Dictionary:
-	var o := {"arm_moving":false,"seated":"","process":"","driving":false}
+	var o := {"arm_moving":false,"seated":"","process":"","driving":false,"burning":false}
 	if sim == null:
 		return o
 	if sim.has_method("get_arm_state"):
@@ -143,6 +157,11 @@ static func observe(sim: Object) -> Dictionary:
 				for j in angles.size():
 					moving = moving or absf(angles[j] - commanded[j]) > 0.002
 			o["arm_moving"] = o["arm_moving"] or moving
+	if sim.has_method("get_hop"):
+		o["burning"] = bool(sim.get_hop().get("burning", false))
+	if sim.has_method("get_departure"):
+		var away: Dictionary = sim.get_departure()
+		o["burning"] = o["burning"] or bool(away.get("flying", false)) and not bool(away.get("in_orbit", false))
 	if sim.has_method("get_campaign_crusher_lot"):
 		o["seated"] = String(sim.get_campaign_crusher_lot())
 	if sim.has_method("get_phase_cycle"):
