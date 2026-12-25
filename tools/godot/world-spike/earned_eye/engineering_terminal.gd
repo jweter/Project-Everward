@@ -667,7 +667,7 @@ func snapshot() -> Dictionary:
 				s["salvage"] = host.sim.get_salvage(0)
 			s["rift"] = {"crossed":bool(host.sim.get_hop().get("rift_crossed", false))}
 			var basin: Dictionary = host.sim.get_basin_survey()
-			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
+			s["eye"] = {"range_m":basin["range_m"], "crags":basin["found"].filter(func(rock): return rock["id"]!=CrashSite.SEAM["id"]).size(), "total":CrashSite.CRAGS.size(), "glass":tinted_glass(basin["found"]), "mirror":int(host.sim.get_optical_lens().get("mirror",0)),
 				"read":CrashSite.rock_ids().filter(func(id): return host.sim.get_rock_light(id).has("reading")).size()}
 		if not dest.is_empty():
 			var at: PackedFloat64Array = host.sim.get_position()

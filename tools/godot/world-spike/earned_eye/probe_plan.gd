@@ -163,6 +163,8 @@ static func read(host: Object) -> Dictionary:
 		var flight: Dictionary = sim.get_flight_readiness()
 		if flight.get("thruster_installed", false):
 			out["drive"] = [PART, "A cold-gas thruster that pushes with %.0f N, and %.2f kg of gas. Hops flown: %d." % [float(flight["thrust_n"]), float(flight["propellant_kg"]), int(flight["hops_flown"])], "The main engine cannot be rebuilt yet.", 1]
+			if "launch-nozzle" in cast:
+				out["drive"] = [PART, "A cold-gas thruster and a second nozzle cast to match it: %.0f N together for the launch. %.0f kg of gas on board." % [2.0*float(flight["thrust_n"]), float(flight["propellant_kg"])], "The main engine cannot be rebuilt yet.", 2]
 	return out
 
 static func both(words: Array) -> String:

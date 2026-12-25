@@ -8,6 +8,7 @@
 // account. (MiningSystem also counts what it extracted; keeping one alive across attempts would count cargo
 // twice.) Every operation that can see bad input returns a failure instead of throwing into the engine.
 
+#include "everward/simulation/ascent.hpp"
 #include "everward/simulation/first_loop_controls.hpp"
 #include "everward/simulation/input_binding.hpp"
 #include "everward/simulation/compound_contact.hpp"
@@ -135,6 +136,7 @@ public:
         furnace_loads_.clear();
         salvage_={};
         tender_.reset();
+        departure_.reset();
         readings_.clear();
         upgrades_.clear();
         casting_ = false;
@@ -229,7 +231,7 @@ public:
     }
     [[nodiscard]] std::int64_t tick() const { return runtime_.tick(); }
     bool set_velocity(double x, double y, double z) {
-        if (hop_) return false;   // the hop guidance owns velocity until touchdown
+        if (in_flight()) return false;   // the hop guidance owns velocity until touchdown
         if ((preview_crusher_seated_ || !campaign_crusher_lot_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if ((holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) && (x != 0 || y != 0 || z != 0)) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
@@ -1067,7 +1069,7 @@ public:
     bool add_opening_outcrop(const std::string& id, double x, double y, double z, double radius, double remaining_kg) {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_ || deposits_.count(id)) return false;
         if (id.empty() || id.find(':') != std::string::npos || !std::isfinite(remaining_kg) || remaining_kg <= 0.0 ||
-            remaining_kg > kOutcropMaxKg + 1e-9) return false;
+            remaining_kg > (id == kIceSeamId ? ice_seam_kg : kOutcropMaxKg) + 1e-9) return false;
         registering_outcrop_ = true;
         const bool ok = add_deposit(id, x, y, z, radius, "outcrop:" + id, "Crash-site outcrop", remaining_kg, kOutcropChipKg);
         registering_outcrop_ = false;
@@ -3048,7 +3050,7 @@ public:
     [[nodiscard]] const std::optional<TrayJob>& tray_job() const { return tray_job_; }
     [[nodiscard]] double drive_force() const {return runtime_.snapshot().awakening_drive_force_n;}
     [[nodiscard]] bool ground_trial_active() const {return ground_trial_ticks_>0;}
-    [[nodiscard]] bool in_flight() const {return hop_.has_value();}
+    [[nodiscard]] bool in_flight() const {return hop_.has_value() || departure_.has_value();}
     [[nodiscard]] bool probe_motion_active() const {return ground_trial_active() || in_flight();}
     [[nodiscard]] std::string ground_trial_blocker() const {
         const auto& s=runtime_.snapshot();
@@ -3131,7 +3133,7 @@ public:
     }
     [[nodiscard]] bool ground_trial_targeted() const {return ground_trial_active() && ground_trial_target_x_.has_value();}
     bool stop_ground_trial() {
-        if (hop_) return false;
+        if (in_flight()) return false;
         if (ground_trial_ticks_<=0 && !awakening_energy_active()) return false;
         ground_trial_ticks_=0;
         ground_trial_target_x_.reset();
@@ -3185,7 +3187,7 @@ public:
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (bulk_degas_) return "The fixture is already baking rock";
         if (strip_) return "Finish cutting the wreck section first";
-        if (hop_) return "Probe is in flight";
+        if (in_flight()) return "Probe is in flight";
         const auto d=deposits_.find(outcrop);
         if (d==deposits_.end() || d->second.deposit.material_id!="outcrop:"+outcrop) return "Not a registered outcrop";
         // Unmeasured rock may be baked once: that assay bake measures its gas (slice 5E).
@@ -3255,7 +3257,7 @@ public:
         const auto sec=strip_section_v1(id);
         if (!sec) return "Unknown wreck section";
         if (strip_) return "Already cutting a section";
-        if (hop_) return "Probe is in flight";
+        if (in_flight()) return "Probe is in flight";
         if (section_stripped(id)) return "Already cut free";
         if (!gravity_measured()) return "Measure local gravity first: the wreck's weight decides what to cut";
         if (phase_cycle_ || tray_job_ || bulk_degas_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
@@ -3379,6 +3381,55 @@ public:
         if (!q) return {};
         return hop_profile_v1(distance_m,q->thrust_n,q->mass_flow_kg_s,runtime_.snapshot().mass_kg,drop_gravity_estimate_mps2());
     }
+    // ---- Departure Mk I (docs/DEPARTURE_MK1.md): what a launch to orbit still lacks.
+    [[nodiscard]] AscentPlan departure_plan() const {
+        const auto r=installed_thruster();
+        if (!r || !gravity_measured()) return {};
+        const auto q=thrust_result(*r);
+        return q ? departure_plan_v1(runtime_.snapshot().mass_kg,q->thrust_n,q->mass_flow_kg_s,drop_gravity_estimate_mps2()) : AscentPlan{};
+    }
+    // Gas for the launch counts wherever it is: on board, or in the tank at the furnace.
+    [[nodiscard]] double departure_gas_kg() const {return inventory_kg(propellant_lot)+tender_jar_kg();}
+    [[nodiscard]] std::string departure_blocker() const {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
+        if (in_flight()) return "Already in flight";
+        if (!installed_thruster()) return "Install the thruster first";
+        if (!gravity_measured()) return "Measure local gravity first";
+        if (!salvage_.parts.contains("launch-tank")) return "Cast the launch tank first";
+        if (!salvage_.parts.contains("launch-nozzle")) return "Cast the launch nozzle first";
+        const auto p=departure_plan();
+        if (!p.valid) return "The thruster cannot carry the wreck to orbit";
+        if (inventory_kg(propellant_lot)+1e-9<p.gas_kg) {
+            char b[160]; std::snprintf(b,sizeof b,"The launch takes %.0f kg of gas; %.0f kg is on board and %.0f kg waits at the furnace",
+                std::ceil(p.gas_kg),std::floor(inventory_kg(propellant_lot)),std::floor(tender_jar_kg()));
+            return b;
+        }
+        for (auto id:{ManipulatorArmId::Port,ManipulatorArmId::Starboard})
+            if (rig_.arm(id).deployment_fraction!=0 || rig_.arm(id).is_deploying || rig_.arm(id).is_stowing) return "Stow both arms";
+        if (!off_spine() || !on_level_ground()) return "Stand on level ground in the open first";
+        if (probe_motion_active()) return "Stop the probe first";
+        if (phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen() ||
+            !released_specimen_.empty() || !acquisition_target_.empty() || outcrop_cut_) return "Finish active work";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || !s.sensors_operational || s.is_overheated ||
+            s.power_allocated_computation_w<25 || s.power_allocated_sensors_w<50) return "Powered CPU and sensors required";
+        return {};
+    }
+    // The launch is the end of this chapter. It is never part of a save: the caller
+    // keeps one from just before it, and loading that brings the basin back.
+    bool start_departure() {
+        if (!departure_blocker().empty()) return false;
+        const auto p=departure_plan();
+        try {runtime_.consume_stored_material_kg(propellant_lot,p.gas_kg);} catch (const std::exception&) {return false;}
+        departure_=DepartureFlight{p,runtime_.tick()};
+        return true;
+    }
+    struct DepartureFlight {AscentPlan plan{}; std::int64_t start_tick{};};
+    [[nodiscard]] const std::optional<DepartureFlight>& departure() const {return departure_;}
+    [[nodiscard]] double departure_seconds() const {
+        return departure_ ? static_cast<double>(runtime_.tick()-departure_->start_tick)/SimulationClock::TicksPerSecond : 0.0;
+    }
+    [[nodiscard]] DepartureState departure_state() const {return departure_ ? departure_state_v1(departure_->plan,departure_seconds()) : DepartureState{};}
     [[nodiscard]] double hop_reserve_j(double distance_m) const {
         const auto p=hop_plan(distance_m);
         double load=0.0;
@@ -3437,7 +3488,7 @@ public:
     }
     [[nodiscard]] std::string hop_blocker(int direction, double distance_m) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
-        if (hop_) return "Already in flight";
+        if (in_flight()) return "Already in flight";
         if (strip_) return "Finish cutting the wreck section first";
         if (!installed_thruster()) return "Install the thruster first";
         if (!gravity_measured()) return "Measure local gravity first";
@@ -3510,6 +3561,7 @@ public:
 #ifdef EVERWARD_SIM_TEST_HOOKS
     // Native smoke only: fill the tank to exercise a whole hop without the
     // ~160 bake batches it would take. The shipped binding never defines this.
+    void test_only_fit_part(const std::string& id) { salvage_.parts[id]=runtime_.tick(); }
     void test_only_add_propellant_kg(double kg) { runtime_.add_stored_material_kg(kg,propellant_lot); }
 #endif
 
@@ -3923,6 +3975,8 @@ public:
             {"crash-crag-h",{16.0,16.0,-3.75},0.50,40.0},
             {"crash-crag-j",{6.0,27.0,-3.75},0.42,40.0},
             {"crash-crag-k",{-12.0,37.0,-3.75},0.48,40.0},
+            // Buried ice: only an eye with all three filters tells it from the ground.
+            {kIceSeamId,{-3.0,30.0,-3.75},0.55,ice_seam_kg},
             // Beyond the rift.
             {"crash-crag-m",{3.0,58.0,-3.75},0.52,40.0},
             {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0},
@@ -3938,7 +3992,7 @@ public:
     }
     [[nodiscard]] std::string basin_survey_blocker() const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
-        if (hop_) return "Probe is in flight";
+        if (in_flight()) return "Probe is in flight";
         if (outcrop_cut_) return "Finish the current rock job first";
         if (phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen()) return "Finish fixture work first";
         if (probe_motion_active()) return "Stop the probe first";
@@ -3958,6 +4012,7 @@ public:
     }
     // What one look tells from a distance: how pale it is, and a tint once filters are mounted.
     [[nodiscard]] std::string site_appearance(const std::string& id) const {
+        if (id==kIceSeamId) return "an ice seam, white and wide";
         // One grey exposure cannot tell frost from clear rock: both are pale. Reading
         // the rock's light through filters can (start_rock_reading).
         std::string look=lens_transmission_v1(id)>=scan_crystal_min_transmission || volatile_fraction_v1(id)>=0.05 ? "pale" : "dark";
@@ -3971,6 +4026,7 @@ public:
         std::string found;
         const auto p=position();
         for (const auto& site:basin_sites()) {
+            if (site.id==std::string(kIceSeamId) && mounted_filter_count()<3) continue;
             if (deposits_.contains(site.id) || std::hypot(site.center.x-p.x,site.center.y-p.y)>survey_range_m()) continue;
             if (!add_opening_outcrop(site.id,site.center.x,site.center.y,site.center.z,site.radius_m,site.kg)) continue;
             char text[200];
@@ -4012,7 +4068,7 @@ public:
     [[nodiscard]] double rock_reading_seconds() const {return rock_light_band_seconds*mounted_filter_count();}
     [[nodiscard]] std::string rock_reading_blocker(const std::string& rock) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
-        if (hop_) return "Probe is in flight";
+        if (in_flight()) return "Probe is in flight";
         if (outcrop_cut_) return "Finish the current rock job first";
         if (phase_cycle_ || tray_job_ || bulk_degas_ || strip_ || !campaign_crusher_lot_.empty() || holding_specimen()) return "Finish fixture work first";
         if (!outcrop_info(rock).exists) return "Find the rock first";
@@ -4075,7 +4131,7 @@ public:
     }
     [[nodiscard]] bool furnace_done() const {
         const auto* l=furnace_load();
-        return l && sun_furnace_baked(*l,runtime_.tick())>=1.0;
+        return l && sun_furnace_baked(*l,runtime_.tick(),salvage_.mirrors())>=1.0;
     }
     [[nodiscard]] std::string furnace_site_blocker() const {
         if (furnace_built_) return "The wreck had foil for one dish, and it is built";
@@ -4126,7 +4182,7 @@ public:
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
         if (salvage_.melt() && furnace_jar_kg(furnace_loads_)<=0.0) return "Metal is in the hearth: take it out first";
         if (furnace_load() && !furnace_done() && furnace_jar_kg(furnace_loads_)<=0.0) {
-            char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick())));
+            char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick(),salvage_.mirrors())));
             return b;
         }
         if (!furnace_load() && furnace_next_rock().empty() && furnace_jar_kg(furnace_loads_)<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
@@ -4206,7 +4262,7 @@ public:
             runtime_.consume_stored_material_kg(bulk_key(rock),kg);
             furnace_loads_.push_back({rock,kg,runtime_.tick(),-1});
             std::snprintf(text,sizeof text,"%sLoaded %.1f kg. It needs about %.0f min, nights included, and bakes while you are away.",said.empty()?"":" ",
-                kg,std::ceil(sun_furnace_seconds_left(furnace_loads_.back(),runtime_.tick())/60.0));
+                kg,std::ceil(sun_furnace_seconds_left(furnace_loads_.back(),runtime_.tick(),salvage_.mirrors())/60.0));
             said+=text;
         }
         last_outcrop_result_=said;
@@ -4364,7 +4420,7 @@ public:
             if (t.job_ticks_left>0) return;
             if (t.state=="serving") {finish_tender_service(); return;}
             auto& d=deposits_.at(t.outcrop_id);
-            const double kg=std::min({furnace_tender_pass_kg,d.deposit.remaining_kg,furnace_tender_cargo_kg-t.cargo_kg});
+            const double kg=std::min({tender_pass_kg(),d.deposit.remaining_kg,tender_cargo_max_kg()-t.cargo_kg});
             if (kg>1e-9) {
                 d.deposit.remaining_kg=std::max(0.0,d.deposit.remaining_kg-kg);
                 d.extracted_kg+=kg;
@@ -4376,6 +4432,11 @@ public:
         if (t.state=="docked") {
             t.battery_j=std::min(furnace_tender_battery_j,t.battery_j+furnace_tender_panel_w*awakening_irradiance_w_m2(runtime_.tick())/1000.0*dt);
             if (!t.working) return;
+            const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
+            const bool dry=f && *f<propellant_min_fraction;
+            // The first load showed the rock is dry: the next one is not worth a bake, and holding on to it
+            // would keep the tender from every other crag.
+            if (dry) t.cargo_kg=0.0;
             const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
             const bool take=furnace_done(), put=(take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
             const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
@@ -4390,15 +4451,14 @@ public:
                 return;
             }
             const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
-            const auto f=outcrop_measured_gas_fraction(t.outcrop_id);
-            if (f && *f<propellant_min_fraction) {t.working=false; t.status="This rock is dry. Choose another crag."; return;}
+            if (dry) {t.working=false; t.status="This rock is dry. Choose another crag."; return;}
             if (left<=1e-9 || (left<sun_furnace_min_load_kg && t.cargo_kg<=1e-9)) {
                 if (furnace_load()) {t.status="Its crag is worked out. Waiting for the last load."; return;}
                 t.working=false; t.status="Its crag is worked out. Choose another.";
                 return;
             }
-            if (t.cargo_kg+furnace_tender_pass_kg>furnace_tender_cargo_kg+1e-9) {t.status="Next load ready, waiting for the bake."; return;}
-            if (t.battery_j<furnace_tender_leave_j(t)) {t.status="Charging in the sun."; return;}
+            if (t.cargo_kg+tender_pass_kg()>tender_cargo_max_kg()+1e-9) {t.status="Next load ready, waiting for the bake."; return;}
+            if (t.battery_j<furnace_tender_leave_j(t,tender_cargo_max_kg(),tender_pass_kg())) {t.status="Charging in the sun."; return;}
             if (!furnace_tender_morning(runtime_.tick())) {t.status="Waiting for morning light."; return;}
             t.state="to_rock"; t.status="On its way to the rock.";
             return;
@@ -4433,7 +4493,7 @@ public:
         auto& t=*tender_;
         const double left=deposits_.at(t.outcrop_id).deposit.remaining_kg;
         const double home=furnace_tender_route_m(t)/furnace_tender_speed_mps*furnace_tender_drive_w+furnace_tender_service_j;
-        if (t.working && left>1e-9 && t.cargo_kg+furnace_tender_pass_kg<=furnace_tender_cargo_kg+1e-9 && t.battery_j>=furnace_tender_pass_j+home) {
+        if (t.working && left>1e-9 && t.cargo_kg+tender_pass_kg()<=tender_cargo_max_kg()+1e-9 && t.battery_j>=furnace_tender_pass_j+home) {
             t.battery_j-=furnace_tender_pass_j;
             t.state="chiselling"; t.job_ticks_left=furnace_tender_pass_ticks;
             t.status="Chiselling rock.";
@@ -4454,6 +4514,7 @@ public:
         furnace_loads_.push_back({t.outcrop_id,t.cargo_kg,runtime_.tick(),-1});
         t.cargo_kg=0.0;
     }
+    std::optional<DepartureFlight> departure_{};
     std::optional<FurnaceTender> tender_{};
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
@@ -4462,6 +4523,10 @@ public:
     static constexpr std::int64_t kSalvagePassTicks=60*SimulationClock::TicksPerSecond;
     [[nodiscard]] const Salvage& salvage() const {return salvage_;}
     [[nodiscard]] double tender_jar_max_kg() const {return salvage_.jar_max_kg(furnace_tender_jar_kg);}
+    [[nodiscard]] double cut_pass_kg() const {return salvage_.parts.contains("tender-sled") ? salvage_sled_pass_kg : salvage_pass_kg;}
+    [[nodiscard]] double cut_pass_j() const {return salvage_.parts.contains("tender-sled") ? salvage_sled_pass_j : salvage_pass_j;}
+    [[nodiscard]] double tender_cargo_max_kg() const {return salvage_.parts.contains("tender-sled") ? tender_sled_cargo_kg : furnace_tender_cargo_kg;}
+    [[nodiscard]] double tender_pass_kg() const {return salvage_.parts.contains("tender-sled") ? tender_sled_pass_kg : furnace_tender_pass_kg;}
     [[nodiscard]] double floor_max_mps() const {return salvage_.parts.contains("road-wheels") ? road_wheels_max_mps : kFloorMaxMps;}
     [[nodiscard]] std::string salvage_blocker(int arm,const std::string& section) const {
         if (salvage_section_kg(section)<=0.0) return "Unknown wreck section";
@@ -4469,22 +4534,22 @@ public:
         const auto body=find_body(salvage_body_id(section));
         if (!body) return "It has not come to rest yet";
         if (salvage_.left_kg(section)<=1e-9) return "Nothing left in it that this furnace can melt";
-        const double kg=std::min(salvage_pass_kg,salvage_.left_kg(section));
+        const double kg=std::min(cut_pass_kg(),salvage_.left_kg(section));
         const auto& s=runtime_.snapshot();
         if (s.storage_used_kg+kg>s.storage_capacity_kg+1e-9) return "Probe storage is full";
-        return tool_job_blocker(arm,body->center_m,body->radius_m,salvage_pass_j,"wreckage");
+        return tool_job_blocker(arm,body->center_m,body->radius_m,cut_pass_j(),"wreckage");
     }
     bool start_salvage(int arm,const std::string& section) {
-        return salvage_blocker(arm,section).empty() && begin_metal_job(OutcropJobKind::Salvage,salvage_body_id(section),arm,salvage_pass_j,kSalvagePassTicks,section);
+        return salvage_blocker(arm,section).empty() && begin_metal_job(OutcropJobKind::Salvage,salvage_body_id(section),arm,cut_pass_j(),kSalvagePassTicks,section);
     }
-    [[nodiscard]] bool metal_done() const {const auto* m=salvage_.melt(); return m && salvage_melted(*m,runtime_.tick())>=1.0;}
+    [[nodiscard]] bool metal_done() const {const auto* m=salvage_.melt(); return m && salvage_melted(*m,runtime_.tick(),salvage_.mirrors())>=1.0;}
     // One visit pours what has melted and puts in the next scrap, whichever there is.
     [[nodiscard]] std::string metal_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
         if (furnace_load()) return "Rock is in the hearth: take it out first";
         if (const auto* m=salvage_.melt(); m && !metal_done()) {
-            char b[120]; std::snprintf(b,sizeof b,"Still melting: %.0f%% done",std::floor(100*salvage_melted(*m,runtime_.tick())));
+            char b[120]; std::snprintf(b,sizeof b,"Still melting: %.0f%% done",std::floor(100*salvage_melted(*m,runtime_.tick(),salvage_.mirrors())));
             return b;
         }
         if (!salvage_.melt() && inventory_kg(salvage_scrap_lot)+1e-9<salvage_min_melt_kg) return "Bring at least 1 kg of scrap from the wreck's fallen sections";
@@ -4499,6 +4564,11 @@ public:
         if (salvage_.parts.contains(id)) return "Already cast and fitted";
         if (!furnace_built_) return "Build the furnace first";
         if (id=="gas-bottle" && !tender_) return "Build the furnace tender first: the bottle is for its gas";
+        if (id=="launch-tank" && !tender_) return "Build the furnace tender first: it fills the tank";
+        if (id=="launch-nozzle" && !installed_thruster()) return "Install the thruster first: the nozzle is made to match it";
+        if (id=="tender-sled" && !tender_) return "Build the furnace tender first: the sled is for it to pull";
+        for (std::size_t i=1;i<mirror_rows.size();++i)
+            if (id==mirror_rows[i].id && !salvage_.parts.contains(mirror_rows[i-1].id)) return "Cast the row before it first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
         if (inventory_kg(salvage_metal_lot)+1e-9<p->metal_kg) {
             char b[120]; std::snprintf(b,sizeof b,"%.0f kg of metal required; %.1f kg on board",p->metal_kg,inventory_kg(salvage_metal_lot));
@@ -4559,7 +4629,7 @@ private:
         char text[320];
         const auto& s=runtime_.snapshot();
         if (c.kind==OutcropJobKind::Salvage) {
-            const double kg=std::min(salvage_pass_kg,salvage_.left_kg(c.detail));
+            const double kg=std::min(cut_pass_kg(),salvage_.left_kg(c.detail));
             if (kg<=1e-9 || s.storage_used_kg+kg>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Cutting interrupted: probe storage is full."; return;}
             runtime_.add_stored_material_kg(kg,salvage_scrap_lot);
             salvage_.taken_kg[c.detail]+=kg;
@@ -4577,6 +4647,10 @@ private:
                 runtime_.install_awakening_fan();
                 std::snprintf(text,sizeof text,"Fan array cast and unfolded. It adds up to %.0f W in full light.",fan_array_peak_w);
             }
+            else if (c.detail.starts_with("mirror-row-")) std::snprintf(text,sizeof text,"%s cast and aimed at the hearth. The furnace now gathers light from %.0f m2, from %.0f with its dish alone.",p->name,sun_furnace_area_m2(runtime_.tick(),salvage_.mirrors()),sun_furnace_dish_m2);
+            else if (c.detail=="launch-tank") std::snprintf(text,sizeof text,"Launch tank cast. It stands at the furnace and holds up to %.0f kg of gas.",launch_tank_kg);
+            else if (c.detail=="launch-nozzle") std::snprintf(text,sizeof text,"Launch nozzle cast and mounted beside the thruster. A launch flies on both, with twice the thrust.");
+            else if (c.detail=="tender-sled") std::snprintf(text,sizeof text,"Sled cast and hitched to the tender. It brings %.0f kg a trip, from %.0f.",tender_sled_cargo_kg,furnace_tender_cargo_kg);
             else std::snprintf(text,sizeof text,"Gas bottle cast and fitted at the furnace. It holds %.0f kg for you, from %.0f.",gas_bottle_jar_kg,furnace_tender_jar_kg);
             last_outcrop_result_=text;
             return;
@@ -4591,11 +4665,11 @@ private:
             said=text;
         }
         if (!salvage_.melt() && !furnace_load() && inventory_kg(salvage_scrap_lot)+1e-9>=salvage_min_melt_kg) {
-            const double kg=std::min(salvage_max_melt_kg,inventory_kg(salvage_scrap_lot));
+            const double kg=std::min(salvage_.max_melt_kg(runtime_.tick()),inventory_kg(salvage_scrap_lot));
             runtime_.consume_stored_material_kg(salvage_scrap_lot,kg);
             salvage_.melts.push_back({kg,runtime_.tick(),-1});
             std::snprintf(text,sizeof text,"%sLoaded %.1f kg of scrap. It needs about %.0f min to melt, nights included.",said.empty()?"":" ",kg,
-                std::ceil(salvage_melt_seconds_left(salvage_.melts.back(),runtime_.tick())/60.0));
+                std::ceil(salvage_melt_seconds_left(salvage_.melts.back(),runtime_.tick(),salvage_.mirrors())/60.0));
             said+=text;
         }
         last_outcrop_result_=said;
@@ -5522,7 +5596,7 @@ public:
 
     [[nodiscard]] std::string save_json() const {
         if (ground_trial_ticks_>0) return {};
-        if (hop_) return {};          // a hop in flight is session-only, like a ground trial
+        if (in_flight()) return {};          // a hop in flight is session-only, like a ground trial
         if (outcrop_cut_) return {};  // an active cut is session-only, like a ground trial
         if (bulk_degas_) return {};   // a bake in progress is session-only, like a tray job
         if (strip_) return {};        // a section cut in progress is session-only, like a bake
@@ -5699,7 +5773,7 @@ public:
     // A save without a recorded deposit restores the no-deposit state rather than keeping the current one.
     bool load_json(const std::string& json) {
         if (ground_trial_ticks_>0) return false;
-        if (hop_) return false;
+        if (hop_) return false;   // after a launch, loading is the way back
         if (outcrop_cut_) return false;
         if (bulk_degas_) return false;
         if (strip_) return false;
@@ -5822,6 +5896,7 @@ private:
             last_bulk_degas_result_.clear();
             hops_ = data.hop_flights;
             hop_.reset();
+            departure_.reset();
             last_hop_result_.clear();
             bots_.clear();
             for (const auto& b : data.worker_bots) bots_[b.body_id] = b;

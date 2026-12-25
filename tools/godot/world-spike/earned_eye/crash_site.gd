@@ -48,6 +48,10 @@ const CRAGS := [
 	{"id":"crash-crag-p","native":[18.0,62.0,-3.75],"radius":0.46,"remaining_kg":40.0},
 	{"id":"crash-crag-u","native":[-5.0,61.0,-3.75],"radius":0.50,"remaining_kg":40.0,"glass":"red"},
 ]
+## Buried ice, the gas for a launch (docs/DEPARTURE_MK1.md). It is no crag: only
+## an eye with all three filters tells it from the ground, so it is never counted
+## among the rocks still to be found.
+const SEAM := {"id":"crash-crag-w","native":[-3.0,30.0,-3.75],"radius":0.55,"remaining_kg":900.0}
 ## Tint of the coloured glass in a crag, to match what the survey reports.
 ## Invisible to a monochrome eye; plain once all three filters are mounted.
 const GLASS_COLOUR := {"red":Color(0.42,0.25,0.19),"green":Color(0.29,0.34,0.255),"blue":Color(0.275,0.315,0.375)}
@@ -138,11 +142,12 @@ var outcrop_visual: MeshInstance3D
 var shelves: Dictionary={}
 ## The natural arch every shelf grows out of.
 var arch: MeshInstance3D
+var ice_seam: Node3D
 var floor_surface_y: float=-3.75
 
 ## Rock on the basin floor the wreck drives to: worked from wherever it parks.
 static func floor_rocks() -> Array:
-	return [FLOOR]+CRAGS
+	return [FLOOR]+CRAGS+[SEAM]
 
 ## Every rock the drill can work, in the order the game meets them.
 static func rock_ids() -> Array:
@@ -150,6 +155,8 @@ static func rock_ids() -> Array:
 
 ## "outcrop E", "crag F": the plain name of a registered rock.
 static func rock_name(id: String) -> String:
+	if id==SEAM["id"]:
+		return "the ice seam"
 	for kind in ["outcrop","crag"]:
 		if id.begins_with("crash-%s-"%kind):
 			return kind+" "+id.right(1).to_upper()
@@ -162,6 +169,8 @@ static func glass_of(id: String) -> String:
 	return ""
 
 static func crag_colour(id: String) -> Color:
+	if id==SEAM["id"]:
+		return Color(0.44,0.47,0.49)
 	return GLASS_COLOUR.get(glass_of(id),Color(0.35,0.315,0.29))
 
 static func point(p: Array) -> Vector3:
@@ -212,6 +221,7 @@ const HullDust=preload("res://earned_eye/hull_dust.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
 const RockMaterial=preload("res://earned_eye/rock_material.gd")
 const RockArch=preload("res://earned_eye/rock_arch.gd")
+const IceSeam=preload("res://earned_eye/ice_seam.gd")
 func material(color: Color, dust: float=0.8, carve: float=0.0, carve_scale: float=1.0) -> ShaderMaterial:
 	return RockMaterial.make(color,dust,carve,carve_scale)
 
@@ -396,7 +406,7 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS:
+	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS+[SEAM]:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		# A fractured boulder whose furthest point touches the native sphere,
@@ -409,6 +419,14 @@ func build(sources: Array) -> void:
 		node.position=point(rock["native"])
 		collision_visuals[rock["id"]]=node
 		node.hide()
+		if rock["id"]==SEAM["id"]:
+			node.mesh=null   # ice_seam.gd draws it, found or not
+	ice_seam=IceSeam.new()
+	add_child(ice_seam)
+	ice_seam.build(float(SEAM["radius"]))
+	ice_seam.position=point(SEAM["native"])
+	ice_seam.rotation.y=0.6
+	ice_seam.hide()
 
 # A low ring of packed rubble blocks around a sunken bin. Drawn only once
 # the native cache body exists; the fill disc rises with the stored mass.
@@ -982,6 +1000,9 @@ func sync(sim: Object, online: bool) -> void:
 		outcrop_visual.visible=knob_center.size()==3
 		if outcrop_visual.visible:
 			outcrop_visual.global_position=Vector3(knob_center[1],knob_center[2],-knob_center[0])
+	if ice_seam!=null:
+		ice_seam.visible=sim!=null and online and sim.has_method("get_furnace")
+		ice_seam.sync(ice_seam.visible and sim.get_body_center(SEAM["id"]).size()==3)
 	for id in collision_visuals:
 		var node: MeshInstance3D=collision_visuals[id]
 		var center: PackedFloat64Array=sim.get_body_center(id) if sim!=null and online else PackedFloat64Array()

@@ -48,6 +48,9 @@ const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
 const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
+const MirrorField = preload("res://earned_eye/mirror_field.gd")
+const LaunchGear = preload("res://earned_eye/launch_gear.gd")
+const DepartureView = preload("res://earned_eye/departure_view.gd")
 const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
 const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
@@ -64,6 +67,10 @@ var initial_hull_basis: Basis
 var drive_notice := ""
 var world_sun: DirectionalLight3D
 var sun_furnace: Node3D
+var mirror_field: Node3D
+var launch_gear: Node3D
+var departure_view: Node3D
+var departing: Dictionary = {}
 var furnace_tender: Node3D
 var wreck_salvage: Node3D
 var tender_way:=PackedFloat64Array()
@@ -177,8 +184,13 @@ func sync_hull() -> void:
 	var native_position: PackedFloat64Array=sim.get_position()
 	var offset:=Vector3(native_position[1],native_position[2],-native_position[0])
 	var turn:=hull_turn()
+	departing=sim.get_departure() if departure_view!=null and sim.has_method("get_departure") else {}
+	var leaving: bool=departing.get("flying",false)
+	if departure_view!=null:
+		offset=departure_view.sync(departing,offset,turn)
+		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving)
 	if hop_jet!=null and sim.has_method("get_hop"):
-		hop_jet.sync(sim.get_hop(),frame_delta,offset,turn)
+		hop_jet.sync(departure_view.burning(departing) if leaving else sim.get_hop(),frame_delta,offset,turn)
 		frame_delta=0.0
 		# The hull leans into a hop and back to stop; native keeps it level.
 		turn=turn*Basis(Vector3.RIGHT,deg_to_rad(hop_jet.pitch()))
@@ -192,9 +204,13 @@ func sync_hull() -> void:
 				crash_ground.clear_cradle(driving)
 		hull_detail.follow(Transform3D(turn,offset))
 	camera.global_position=turn*initial_optical_position+offset
-	if crash_ground!=null and crash_ground.grit!=null:
+	if crash_ground!=null and crash_ground.grit!=null and not leaving:
 		crash_ground.grit.follow(camera.global_position)
-	if integrated_awakening and not research_demo:
+	if leaving:
+		var level:=turn*optical_axis
+		camera.global_basis=departure_view.gaze(Vector3(level.x,0,level.z).normalized(),camera.global_position)
+		camera.fov=82.0
+	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
 		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
@@ -206,6 +222,60 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+
+## Above the basin there is no dust to look through, and much farther to see.
+var ground_fog: Dictionary = {}
+func leave_ground(space: float, leaving: bool) -> void:
+	if leaving==ground_fog.is_empty():
+		if leaving:
+			ground_fog={"end":world_environment.fog_depth_end,"thin":world_environment.volumetric_fog_density,"volume":world_environment.volumetric_fog_enabled,"far":camera.far}
+		else:
+			world_environment.fog_depth_end=ground_fog["end"]
+			world_environment.fog_density=1.0
+			world_environment.volumetric_fog_density=ground_fog["thin"]
+			world_environment.volumetric_fog_enabled=ground_fog["volume"]
+			camera.far=ground_fog["far"]
+			ground_fog={}
+			opening_sky.rise(0.0)
+	if not leaving:
+		return
+	camera.far=60000.0
+	world_environment.fog_depth_end=lerpf(float(ground_fog["end"]),40000.0,smoothstep(0.0,0.10,space))
+	world_environment.fog_density=1.0-smoothstep(0.0,0.8,space)
+	world_environment.volumetric_fog_density=float(ground_fog["thin"])*(1.0-smoothstep(0.0,0.2,space))
+	world_environment.volumetric_fog_enabled=bool(ground_fog["volume"]) and space<0.2
+	opening_sky.rise(space)
+
+## Leaves the crash site. The game is saved first: a launch is never part of a save.
+func launch() -> bool:
+	var why: String=terminal.recovery.launch_blocker() if terminal!=null and terminal.recovery!=null else "Unavailable"
+	if not why.is_empty():
+		last_command="Cannot launch: "+why+"."
+		return false
+	if fold_arms("launch"):
+		return false
+	if not String(sim.get_departure()["blocker"]).is_empty():
+		last_command="Cannot launch: "+String(sim.get_departure()["blocker"])+"."
+		return false
+	var path: String=terminal.saves.library.save("Just before the launch")
+	if path.is_empty():
+		last_command="Cannot launch: the save before it could not be written."
+		return false
+	if not sim.start_departure():
+		last_command="The launch was refused."
+		return false
+	departure_view.saved=path
+	drive_notice=""
+	release_drive()
+	last_command=""
+	set_work_view(false)
+	return true
+
+func return_to_basin() -> bool:
+	var ok: bool=terminal.saves.library.load_save(departure_view.saved)
+	last_command="Back in the basin, just before the launch." if ok else "The save from before the launch would not load. Open Saves and choose another."
+	_refresh()
+	return ok
 
 ## While a rock's light is read, the eye turns to it, closes in, holds, and lets go.
 func hold_on_rock() -> void:
@@ -254,7 +324,7 @@ func drive_key(keycode: Key) -> bool:
 ## The arms must be stowed to move. When that is all that is missing, the key
 ## that asked folds them. True while they fold.
 func fold_arms(why: String) -> bool:
-	var blocker:=String(survival_energy().get("ground_trial_blocker","")) if why=="drive" else String(sim.get_hop_blocker(int(signf(terminal.recovery.rift_hop())),absf(terminal.recovery.rift_hop())))
+	var blocker:=String(survival_energy().get("ground_trial_blocker","")) if why=="drive" else String(sim.get_departure()["blocker"]) if why=="launch" else String(sim.get_hop_blocker(int(signf(terminal.recovery.rift_hop())),absf(terminal.recovery.rift_hop())))
 	if blocker!="Stow both arms":
 		return folding_arms and arms_moving()
 	if not arms_moving():
@@ -304,6 +374,9 @@ func hold_drive() -> void:
 		if not held_drive.is_empty():
 			drive_spent=false
 			drive_notice=order_text(held_order())
+		else:
+			# Folded for a hop or the launch: back to what Space does now.
+			drive_notice=""
 	if held_drive.is_empty():
 		return
 	if terminal.menu.visible or not eye_online:
@@ -541,6 +614,12 @@ func _build_world() -> bool:
 		crash_site.build(terminal.recovery.SOURCES)
 		sun_furnace=SunFurnace.new()
 		add_child(sun_furnace)
+		mirror_field=MirrorField.new()
+		add_child(mirror_field)
+		launch_gear=LaunchGear.new()
+		add_child(launch_gear)
+		departure_view=DepartureView.new()
+		add_child(departure_view)
 		furnace_tender=FurnaceTender.new()
 		add_child(furnace_tender)
 		wreck_salvage=WreckSalvage.new()
@@ -623,16 +702,22 @@ func _process(delta: float) -> void:
 	if running:
 		step(delta)
 
+## The long middle of a launch is shown faster than it happens.
+func flight_rate() -> float:
+	return DepartureView.rate(float(departing["seconds"]),float(departing["burn_s"])) if departing.get("flying",false) else 1.0
+
 func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
 		hold_drive()
-		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * 1_000_000.0)))
+		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
 		settle_drive()
 	_refresh()
+	if departure_view!=null:
+		departure_view.ending(departing,self)
 	if terminal.fix_it != null and ready_for_boot and not research_demo:
 		terminal.fix_it.program.sample(sim)
 	if integrated_awakening and not research_demo and terminal.recovery != null:
@@ -677,6 +762,8 @@ func opening_available() -> bool:
 func opening_checkpoint_blocker() -> String:
 	if not opening_available():
 		return "Opening campaign unavailable."
+	if sim.has_method("get_departure") and sim.get_departure().get("flying",false):
+		return "A flight cannot be saved. The game kept a save from just before the launch."
 	if terminal.recovery.state not in ["idle","complete"]:
 		return "Finish or recover acquisition before checkpointing."
 	if survival_energy().get("ground_trial_active",false):
@@ -1137,8 +1224,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				set_work_view(false)
 				_refresh()
 				return
+			if departing.get("flying",false):
+				if event.keycode==KEY_SPACE and departing["in_orbit"]:
+					departure_view.show_card()
+				return
 			if event.keycode == KEY_SPACE:
-				route.hop_rift()
+				if route.launch_ready():
+					launch()
+				else:
+					route.hop_rift()
 				_refresh()
 				return
 			if event.keycode == KEY_T:
@@ -1213,6 +1307,8 @@ func _refresh() -> void:
 				hull_detail.hull.fit_fan(fan_now,fan_known==0 and fan_now)
 				fan_known=int(fan_now)
 			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
+			var made: Array=metal_now.get("parts",[]).filter(func(p): return p["cast"]).map(func(p): return p["id"])
+			mirror_field.sync(kiln_now,made,world_sun.global_basis.z)
 			if sim.has_method("get_tender"):
 				var bot_now: Dictionary=sim.get_tender(0)
 				var way: PackedFloat64Array=bot_now.get("route",PackedFloat64Array())
@@ -1223,6 +1319,7 @@ func _refresh() -> void:
 						lane.append(Vector2(way[i+1],-way[i]))
 					crash_ground.clear_lane(lane,0.23)
 				furnace_tender.sync(bot_now,kiln_now,sim.get_outcrop_job(),sim.get_body_center(String(bot_now.get("rock",""))),CrashSite.crag_colour(String(bot_now.get("rock",""))),sim.get_tick())
+				launch_gear.sync(kiln_now,bot_now,made,furnace_tender.bot.global_transform,CrashSite.crag_colour(String(bot_now.get("rock",""))))
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if eye_online else SubViewport.UPDATE_DISABLED
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
 	if hull_detail != null and not lens.is_empty() and eye_online:
@@ -1249,10 +1346,14 @@ func _refresh() -> void:
 		if wreck_model != null and camera != null:
 			sync_hull()
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
+		var sky_seconds := float(sim.get_tick())/1_000_000.0
+		if departing.get("flying",false):
+			sky_seconds = DepartureView.sun_time(sky_seconds-float(departing["seconds"]),float(departing["seconds"]))
+			light_fraction = VisualQuality.daylight(sky_seconds)
 		if world_sun != null:
 			world_sun.light_energy = VisualQuality.SUN_ENERGY*light_fraction
 			if integrated_awakening and not research_demo:
-				world_sun.rotation = VisualQuality.sun_rotation(float(sim.get_tick())/1_000_000.0)
+				world_sun.rotation = VisualQuality.sun_rotation(sky_seconds)
 				world_sun.light_color = VisualQuality.sun_colour(light_fraction)
 		if ground_bounce != null:
 			ground_bounce.light_energy = VisualQuality.BOUNCE_ENERGY*light_fraction
@@ -1280,7 +1381,7 @@ func _refresh() -> void:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
 		if float(power.get("drive_force_n",0.0))>0.0:
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
-			if power.get("off_spine",false):
+			if power.get("off_spine",false) and not departing.get("flying",false):
 				phase += " // "+ramp_hint()
 				if terminal.recovery!=null and terminal.recovery.on_floor():
 					var rock: Dictionary=terminal.recovery.floor_rock()
@@ -1325,6 +1426,7 @@ func _refresh() -> void:
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
 	if markers!=null:
 		markers.refresh()
+		markers.visible=not departing.get("flying",false)
 	if hud!=null:
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
@@ -1338,7 +1440,9 @@ func _refresh() -> void:
 				key_list.append_array([["W S","drive"],["A D","turn"],["B","survey"]])
 			if terminal.recovery!=null and not terminal.recovery.readable_rocks().is_empty() and int(terminal.recovery.rock_light(CrashSite.OUTCROP["id"]).get("bands",0))>0:
 				key_list.append(["R","read rock"])
-			if terminal.recovery!=null and terminal.recovery.rift_ready():
+			if terminal.recovery!=null and terminal.recovery.launch_ready():
+				key_list.push_front(["Space","launch"])
+			elif terminal.recovery!=null and terminal.recovery.rift_ready():
 				key_list.push_front(["Space","hop the rift"])
 			var kiln: Dictionary=terminal.recovery.furnace_info() if terminal.recovery!=null else {}
 			if not kiln.is_empty() and String(terminal.recovery.furnace_order(kiln)["blocker"]).is_empty():
@@ -1358,8 +1462,10 @@ func _refresh() -> void:
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]
-		elif sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
+		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
+			if departing.get("in_orbit",false):
+				key_list.push_front(["Space","go back"])
 		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint)
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: UI tones" if interface_cues!=null else "")

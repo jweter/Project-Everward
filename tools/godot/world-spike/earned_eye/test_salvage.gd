@@ -202,6 +202,7 @@ func run() -> void:
 	check(panel.basin_prompt() == "F: cast road wheels", "wheels come first: "+panel.basin_prompt())
 	panel.refresh()
 	check(not panel.cast_buttons["road-wheels"].disabled and panel.cast_buttons["gas-bottle"].tooltip_text.begins_with("Build the furnace tender first"), "both parts are listed, the bottle waits for the tender")
+	check(not panel.cast_buttons["mirror-row-1"].visible and panel.launch_text().is_empty(), "nothing hints at a launch before the ice is found")
 	press(eye, KEY_F)
 	check(run_until(eye, func(): return panel.state == "idle", 240.0), "cast: "+panel.message)
 	eye._refresh()

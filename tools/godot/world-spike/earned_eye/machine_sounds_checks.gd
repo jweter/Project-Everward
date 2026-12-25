@@ -26,7 +26,7 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"machine sounds are audible, never clip, and stay short","ok":bounded})
 	results.append({"name":"machine sounds render byte-identically every time","ok":repeat})
 	results.append({"name":"motor, heater, forming and drive loop; seat, release and thump are one-shots with smooth ends","ok":loops_ok})
-	var idle := {"arm_moving":false,"seated":"","process":"","driving":false}
+	var idle := {"arm_moving":false,"seated":"","process":"","driving":false,"burning":false}
 	var quiet := Machine.events(idle, idle)
 	results.append({"name":"an idle probe makes no machine sound","ok":quiet["once"].is_empty() and not quiet["loops"].values().has(true)})
 	var seated := idle.duplicate()
@@ -45,5 +45,11 @@ static func verify() -> Array[Dictionary]:
 	drilling["process"] = "drill"
 	var d := Machine.events(idle, drilling)
 	results.append({"name":"a drill pass runs only the drill loop and stops with it","ok":d["loops"]["drill"] and not d["loops"]["work"] and not Machine.events(drilling, idle)["loops"]["drill"]})
+	var flying := idle.duplicate()
+	flying["burning"] = true
+	var f := Machine.events(idle, flying)
+	results.append({"name":"the jet roars while the thruster burns and stops with it","ok":f["loops"].get("jet", false) and f["once"] == ["thump"] and not Machine.events(flying, idle)["loops"]["jet"]})
+	var jet := Machine.samples("jet") if Machine.SPEC.has("jet") else PackedFloat32Array([0.0, 1.0])
+	results.append({"name":"the jet loop has no click at its seam","ok":absf(jet[0] - jet[jet.size() - 1]) < 0.03})
 	results.append({"name":"no simulation reads as silence","ok":Machine.observe(null) == idle})
 	return results

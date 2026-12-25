@@ -12,9 +12,9 @@ A worker bot for the basin floor (roadmap Phase 4: worker bots, task control). A
 
 ## Model (`furnace_tender.hpp`)
 
-- Battery 12 kJ, charged only by its own panel (60 W in full sun) while parked. It never draws on the probe. A flat battery on the road charges where it stands, so it is late rather than lost.
+- Battery 14 kJ, charged only by its own panel (60 W in full sun) while parked. It never draws on the probe. A flat battery on the road charges where it stands, so it is late rather than lost.
 - Driving: 0.10 m/s at 8 W. Chiselling: 0.5 kg per 30 s for 900 J. A visit to the hearth: 20 s, 100 J. It leaves only with enough for a full tray and the way home, and only in the morning, because it finds its way by eye.
-- Range is 30 m of driving. The route is straight, or goes 1.1 m to one side of the furnace first when the hearth is in the way. It must be level, clear of rock and on the furnace's side of the rift.
+- Range is 45 m of driving, which covers the whole floor on this side of the rift. The route is straight, or goes 1.1 m to one side of the furnace first when the hearth is in the way. It must be level, clear of rock and on the furnace's side of the rift.
 - It waits for the wreck, for the arm at the hearth, and for anything standing in its way.
 - The furnace stays the bottleneck. Three kilograms of outcrop E take two to three light cycles to bake, so the jar gains roughly 0.3 kg in that time.
 - It carries a chisel of hull steel, so it does not use up a hard drill bit. Values are game balance.

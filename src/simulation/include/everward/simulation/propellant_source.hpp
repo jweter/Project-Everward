@@ -13,8 +13,14 @@ namespace everward::simulation {
 inline constexpr double outgas_test_j = 200.0;
 inline constexpr double outgas_resolution = 0.001;      // reported to 0.1 % of mass
 inline constexpr double propellant_min_fraction = 0.02; // worth capturing as propellant
+// Departure Mk I (docs/DEPARTURE_MK1.md): the basin's one body of buried ice, a
+// little over half water. Every other rock keeps the hashed model below.
+inline constexpr const char* kIceSeamId = "crash-crag-w";
+inline constexpr double ice_seam_kg = 900.0;
+inline constexpr double ice_seam_fraction = 0.55;
 // Fixed per source: most rock is nearly dry (0-0.3 %); some holds 2-12 %.
 inline double volatile_fraction_v1(const std::string& source_id) {
+    if (material_source_key(source_id) == kIceSeamId) return ice_seam_fraction;
     std::uint32_t h = 2166136261u;
     for (unsigned char c : std::string("volatile-v1:") + material_source_key(source_id)) { h ^= c; h *= 16777619u; }
     const int r = static_cast<int>(h % 100u);
