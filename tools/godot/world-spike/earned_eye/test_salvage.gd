@@ -83,6 +83,7 @@ class CutWorld:
 	func get_outcrop(id: String) -> Dictionary: return sim.get_outcrop(id)
 	func get_research_knowledge() -> Array: return sim.get_research_knowledge()
 	func get_station(id: String) -> Dictionary: return sim.get_station(id)
+	func get_specimen_pieces(id: String) -> int: return sim.get_specimen_pieces(id)
 	func get_tender(arm: int) -> Dictionary: return sim.get_tender(arm)
 
 ## The third part: metal for it, the casting, the light it adds and what is drawn.
