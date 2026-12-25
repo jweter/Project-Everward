@@ -93,11 +93,11 @@ inline std::array<double, 4> facing(const std::array<double, 3>& nose) {
 // One step of a way under the computer: it turns the nose to the place, and brakes at the end.
 // Returns false once it stands there. gas_kg is what the brake took.
 struct VoyageStep { bool there{}; double gas_kg{}; };
-inline VoyageStep voyage_step_v1(Voyage& v, FlightState& s, double orbit_mps, double dry_kg, double dt) {
+inline VoyageStep voyage_step_v1(Voyage& v, FlightState& s, double orbit_mps, double dry_kg, double dt, double exhaust_mps = voyage_exhaust_mps) {
     VoyageStep out;
     const double mass = dry_kg + s.gas_kg, brake = voyage_brake_s(v, orbit_mps, mass);
     v.left_s = std::max(0.0, v.left_s - dt);
-    if (v.left_s < brake) out.gas_kg = std::min(s.gas_kg, voyage_brake_n / voyage_exhaust_mps * dt);
+    if (v.left_s < brake) out.gas_kg = std::min(s.gas_kg, voyage_brake_n / exhaust_mps * dt);
     s.gas_kg -= out.gas_kg;
     const auto leg = voyage_leg(v, orbit_mps, dry_kg + s.gas_kg);
     const double off = voyage_stand_m(v.to) + leg.out_m;

@@ -6,6 +6,7 @@
 #include "whole_flight_check.hpp"
 #include "successor_check.hpp"
 #include "voyage_check.hpp"
+#include "change_of_body_check.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -20,4 +21,6 @@ int main(int count, char** words) {
     const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
     check_successor(mended);
     check_voyage(mended);
+    check_change_of_body(mended, "hold");
+    check_change_of_body(mended, "engine");
 }

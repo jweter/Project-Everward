@@ -7,6 +7,7 @@
 // halves together and hold them.
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/voyage.hpp"
+#include "everward/simulation/salvage.hpp"
 #include <cstdint>
 #include <optional>
 
@@ -114,6 +115,15 @@ inline FlightState undock_state(FlightState s) {
     return s;
 }
 
+// The old body, once the player moved out of it (change_of_body.hpp). It floats where the player left it, and its lander works the rock for the dock.
+inline constexpr double legacy_dig_kgps = 0.2;
+struct LegacyBody {
+    FlightState at{};
+    double gas_kg{};                  // what was in its tank, and still is
+    bool digs{true};                  // its instructions: dig for the dock, or rest
+    [[nodiscard]] double dig_kgps() const { return digs ? legacy_dig_kgps : 0.0; }
+};
+
 // Life in orbit, as a save keeps it: the launch that led there and the flight since.
 struct OrbitStay {
     std::int64_t launch_tick{};
@@ -129,6 +139,7 @@ struct OrbitStay {
     SpaceDock dock{};
     DockWorks works{};            // what the finished dock makes (dock_works.hpp)
     Voyage voyage{};              // where the whole probe is, and where it is bound (voyage.hpp)
+    std::optional<LegacyBody> legacy{};   // there once the player has moved; `ship` is the new body then
     [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
@@ -146,14 +157,15 @@ inline bool orbit_valid(const OrbitStay& o) {
         const auto d = dock_offset(o.flight);
         if (!o.stern_found || d.off_line_m > dock_off_line_m + 1e-6 || d.along_m > -(dock_centres_m - stern_half_length_m) + 1e-6 || d.along_m < -2.0 || dock_facing(o.flight) < 0.95) return false;
     } else if (stern_gap_m(o.flight) < -1e-6 || o.flight.gas_kg < 0.0) return false;
-    if (!hauler_valid(o.hauler) || !std::isfinite(o.weld_s) || o.weld_s < 0.0 || o.weld_s > weld_total_s) return false;
+    const double hold = hauler_hold_kg * (o.works.body.better == "hold" ? 2.0 : 1.0);
+    if (!hauler_valid(o.hauler, hold) || !std::isfinite(o.weld_s) || o.weld_s < 0.0 || o.weld_s > weld_total_s) return false;
     // Only the joined probe sends the hauler off or welds. Welded, it stays joined.
     if (o.weld_s > 0.0 && !o.latched) return false;
     if (o.rock_found && !o.ship) return false;
     // Rock comes only from the rock, a hold at a time, and its ice gives so much gas.
     const auto& h = o.hauler;
     if ((h.cargo == "rock" || h.rock_kg > 0.0 || h.vented_kg > 0.0) && !o.rock_found) return false;
-    if (h.rock_kg + voyage_got(o.voyage).kg > hauler_hold_kg * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + voyage_got(o.voyage).ice + 1e-6) return false;
+    if (h.rock_kg + voyage_got(o.voyage).kg > hold * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + voyage_got(o.voyage).ice + 1e-6) return false;
     if (!dock_valid(o.dock) || ((o.dock.print_s > 0.0 || o.dock.working) && !o.rock_found) || o.iron_kg() < -1e-6) return false;
     if (!works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;
@@ -165,6 +177,13 @@ inline bool orbit_valid(const OrbitStay& o) {
         for (const auto& v : {o.ship->position_m, o.ship->velocity_mps, o.ship->rate_rps}) for (const double x : v) if (!std::isfinite(x) || std::abs(x) > 1e7) return false;
         for (const double x : o.ship->attitude) {if (!std::isfinite(x)) return false; n += x * x;}
         if (o.weld_s < weld_total_s || std::abs(n - 1.0) > 1e-6) return false;
+    }
+    if (o.legacy.has_value() != o.works.body.begun() || (o.legacy && !o.ship)) return false;
+    if (o.legacy) {
+        const auto& l = *o.legacy; double n = 0.0;
+        for (const double x : l.at.position_m) if (!std::isfinite(x) || std::abs(x) > 1e5) return false;
+        for (const double x : l.at.attitude) {if (!std::isfinite(x)) return false; n += x * x;}
+        if (std::abs(n - 1.0) > 1e-6 || !std::isfinite(l.gas_kg) || l.gas_kg < 0.0 || l.gas_kg > launch_tank_kg + 1e-6 || o.ship->gas_kg > successor_gas_kg + 1e-6) return false;
     }
     return o.latched || o.stern_found || o.stern_gas_kg == stern_gas_full_kg;
 }

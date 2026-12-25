@@ -11,7 +11,7 @@
 
 namespace everward::simulation {
 inline constexpr int voyage_nowhere = -2;
-inline constexpr double voyage_exhaust_mps = 4500.0;     // of the mended engine (whole_craft_mended)
+inline constexpr double voyage_exhaust_mps = 4500.0;     // of the mended engine (whole_craft_mended), unless a better one is asked for
 inline constexpr double voyage_brake_n = 3200.0;          // nose first: two doors turn the jet round (whole_craft_mended)
 inline constexpr double voyage_seen_s = 25.0;            // so long before it brakes the place comes into view
 inline constexpr double voyage_spare_kg = 25.0;          // to steer with, beyond the four burns there and back
@@ -43,23 +43,23 @@ inline double voyage_burn_mps(int from, int to, double orbit_mps) {
     const double turn = std::abs(a.round_deg - b.round_deg), round = std::min(turn, 360.0 - turn);
     return 5.0 + 0.04 * round + 0.6 * std::abs(a.up_km - b.up_km) + orbit_mps * std::sin(std::abs(a.tilt_deg - b.tilt_deg) * std::numbers::pi / 360.0);
 }
-inline double voyage_burn_kg(double mps, double mass_kg) { return mass_kg * (1.0 - std::exp(-mps / voyage_exhaust_mps)); }
+inline double voyage_burn_kg(double mps, double mass_kg, double exhaust_mps = voyage_exhaust_mps) { return mass_kg * (1.0 - std::exp(-mps / exhaust_mps)); }
 // Gas for both burns of one way, for a ship of this weight.
-inline double voyage_way_kg(int from, int to, double orbit_mps, double mass_kg) { return voyage_burn_kg(2.0 * voyage_burn_mps(from, to, orbit_mps), mass_kg); }
+inline double voyage_way_kg(int from, int to, double orbit_mps, double mass_kg, double exhaust_mps = voyage_exhaust_mps) { return voyage_burn_kg(2.0 * voyage_burn_mps(from, to, orbit_mps), mass_kg, exhaust_mps); }
 // What must be aboard: there and back again, and some to steer with. Homeward, only the way.
-inline double voyage_need_kg(int from, int to, double orbit_mps, double mass_kg) {
-    const double back = to < 0 ? 0.0 : voyage_way_kg(to, -1, orbit_mps, mass_kg);
-    return voyage_way_kg(from, to, orbit_mps, mass_kg) + back + (to < 0 ? 0.0 : voyage_spare_kg);
+inline double voyage_need_kg(int from, int to, double orbit_mps, double mass_kg, double exhaust_mps = voyage_exhaust_mps) {
+    const double back = to < 0 ? 0.0 : voyage_way_kg(to, -1, orbit_mps, mass_kg, exhaust_mps);
+    return voyage_way_kg(from, to, orbit_mps, mass_kg, exhaust_mps) + back + (to < 0 ? 0.0 : voyage_spare_kg);
 }
 inline bool voyage_known(const DockWorks& w, int to) { return to >= -1 && to < static_cast<int>(orbit_bodies.size()) && (to < 0 || w.seen[static_cast<std::size_t>(to)]); }
 
-inline std::string voyage_blocker(const Voyage& v, const DockWorks& w, int to, double gas_kg, double dry_kg, double orbit_mps, bool hauler_home) {
+inline std::string voyage_blocker(const Voyage& v, const DockWorks& w, int to, double gas_kg, double dry_kg, double orbit_mps, bool hauler_home, double exhaust_mps = voyage_exhaust_mps) {
     if (!w.engine) return "The small jets are too weak for the way: mend the main engine first";
     if (!voyage_known(w, to)) return "Nobody has seen that place yet";
     if (v.under_way()) return "The ship is on its way";
     if (to == v.at) return "The ship is there";
     if (!hauler_home) return "Call the hauler home first";
-    const double need = voyage_need_kg(v.at, to, orbit_mps, dry_kg + gas_kg);
+    const double need = voyage_need_kg(v.at, to, orbit_mps, dry_kg + gas_kg, exhaust_mps);
     if (gas_kg + 1e-9 < need) return "It takes " + std::to_string(static_cast<int>(std::ceil(need))) + " kg of gas" + (to < 0 ? "" : " there and back") + ", and there are " + std::to_string(static_cast<int>(gas_kg)) + " kg on board";
     return {};
 }

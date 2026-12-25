@@ -66,6 +66,7 @@
 #include "everward/simulation/generated_region.hpp"
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/json_value.hpp"
+#include "everward/simulation/change_of_body.hpp"
 #include "everward/simulation/manipulator.hpp"
 #include "everward/simulation/material_intake_layout.hpp"
 #include "everward/simulation/material_processing.hpp"
@@ -1432,8 +1433,19 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s));
                 c.set("successor", std::move(q));
             }
+            if (const auto& n = w.body; n.begun()) {
+                JsonValue q = JsonValue::make_object();
+                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
+                c.set("body", std::move(q));
+            }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
             e.set("works", std::move(c));
+        }
+        if (o.legacy) {
+            JsonValue c = JsonValue::make_object();
+            c.set("position_m", list(o.legacy->at.position_m)); c.set("attitude", list(o.legacy->at.attitude));
+            c.set("gas_kg", JsonValue(o.legacy->gas_kg)); c.set("digs", JsonValue(o.legacy->digs));
+            e.set("legacy", std::move(c));
         }
         if (const auto& v = o.voyage; v.any()) {
             JsonValue c = JsonValue::make_object(), been = JsonValue::make_array(), dug = JsonValue::make_array();
@@ -2037,7 +2049,16 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     q->require("piece_s").as_double(), q->require("awake").as_bool(), q->require("gone_s").as_double()};
                 if (!w.child.begun()) throw std::runtime_error("invalid successor");
             }
+            if (const JsonValue* q = c->find("body")) {
+                w.body = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), successor_pieces, 0.0, true, -1.0};
+                if (!w.body.begun()) throw std::runtime_error("invalid new body");
+            }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
+        }
+        if (const JsonValue* c = e->find("legacy")) {
+            auto& l = o.legacy.emplace();
+            from(*c, "position_m", l.at.position_m); from(*c, "attitude", l.at.attitude);
+            l.gas_kg = c->require("gas_kg").as_double(); l.digs = c->require("digs").as_bool();
         }
         if (const JsonValue* c = e->find("voyage")) {
             auto& v = o.voyage;
@@ -2053,6 +2074,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             for (std::size_t i = 0; i < been.size(); ++i) v.been[i] = been[i].as_bool();
             from(*c, "dug_kg", v.dug_kg);
         }
+        if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
         if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
@@ -3208,6 +3230,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const auto& h=data.orbit->hauler;
             captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg+voyage_got(data.orbit->voyage).ice-h.vented_kg;
             captured+=data.orbit->dock.given_gas_kg-data.orbit->works.paid_gas_kg;
+            if (data.orbit->legacy) captured+=successor_gas_kg-data.orbit->legacy->gas_kg;   // one tank for another
         }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
@@ -3557,9 +3580,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const auto& k=probe.orbit->dock;
             const auto& w=probe.orbit->works;
             const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
-            const double most=w.dig_kgps(dock_dig_kgps)*there;
+            const double most=(w.dig_kgps(dock_dig_kgps)+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
-            if (w.child.pieces*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
+            if ((w.child.pieces+w.body.pieces)*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
             const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;

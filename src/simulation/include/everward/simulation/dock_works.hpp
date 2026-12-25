@@ -102,17 +102,18 @@ struct DockWorks {
     bool engine{};                   // the main engine is mended
     double hauled_heavy_kg{};        // heavy metal the probe itself brought home (voyage.hpp)
     Successor child;
+    Successor body;                  // the one the player moved into (change_of_body.hpp)
     double paid_iron_kg{}, paid_gas_kg{};   // of what it cost, from the probe; the rest came from the dock's stores
     [[nodiscard]] double cost_iron_kg() const {
         return digger_iron_kg * (diggers + (making == "digger")) + survey_iron_kg * (static_cast<double>(probes.size()) + (making == "survey"))
              + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
-             + successor_piece_iron_kg * child.paid_pieces();
+             + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces());
     }
-    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0); }
+    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0); }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0);
-        kg -= successor_piece_heavy_kg * child.paid_pieces();
+        kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces());
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
     }
@@ -142,6 +143,7 @@ inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w.making) <= 0.0) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     if (!successor_valid(w.child) || (w.child.begun() && !w.engine)) return false;
+    if (!successor_valid(w.body) || (w.body.begun() && (!w.engine || !w.body.awake || w.body.gone_s != -1.0))) return false;
     if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w)) return false;
     if (w.diggers < 0 || w.diggers + (w.making == "digger") > digger_most || w.probes.size() + (w.making == "survey") > survey_most || w.order >= dig_orders.size()) return false;
     if (!std::isfinite(w.paid_iron_kg) || w.paid_iron_kg < 0.0 || w.paid_iron_kg > w.cost_iron_kg() + 1e-9) return false;

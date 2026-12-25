@@ -63,6 +63,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("design_successor","better","task","name"),&EverwardSim::design_successor);
     ClassDB::bind_method(D_METHOD("wake_successor"),&EverwardSim::wake_successor);
     ClassDB::bind_method(D_METHOD("release_successor"),&EverwardSim::release_successor);
+    ClassDB::bind_method(D_METHOD("move_in"),&EverwardSim::move_in);
+    ClassDB::bind_method(D_METHOD("order_legacy","digs"),&EverwardSim::order_legacy);
+    ClassDB::bind_method(D_METHOD("get_legacy"),&EverwardSim::get_legacy);
     ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
@@ -2123,6 +2126,22 @@ bool EverwardSim::design_successor(const String& better, const String& task, con
 }
 bool EverwardSim::wake_successor() { return core_.wake_successor(); }
 bool EverwardSim::release_successor() { return core_.release_successor(); }
+bool EverwardSim::move_in() { return core_.move_in(); }
+bool EverwardSim::order_legacy(bool digs) { return core_.order_legacy(digs); }
+// The body the player moved out of, and what the new one is. Empty before that.
+Dictionary EverwardSim::get_legacy() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.legacy()) return d;
+    const auto& l = *core_.legacy(); const auto& b = core_.works().body;
+    const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
+    d["name"] = String::utf8(b.name.c_str()); d["better"] = String(b.better.c_str());
+    d["digs"] = l.digs; d["dig_kgps"] = legacy_dig_kgps; d["gas_kg"] = l.gas_kg;
+    d["position_m"] = three(whole_front_m(l.at)); d["stern_m"] = three(whole_stern_m(l.at));
+    d["attitude"] = Quaternion(l.at.attitude[1], l.at.attitude[2], l.at.attitude[3], l.at.attitude[0]);
+    d["gap_m"] = core_.ship() && core_.voyage().home() ? legacy_touch(*core_.ship(), l.at).gap_m : 1e6;
+    return d;
+}
 // Empty until the main engine is mended.
 Dictionary EverwardSim::get_successor() const {
     using namespace everward::simulation;
@@ -2134,8 +2153,9 @@ Dictionary EverwardSim::get_successor() const {
     d["begun"] = c.begun(); d["better"] = String(c.better.c_str()); d["task"] = String(c.task.c_str()); d["name"] = String::utf8(c.name.c_str());
     d["pieces"] = c.pieces; d["pieces_all"] = successor_pieces; d["piece_share"] = c.piece_s / successor_piece_s; d["piece_all_s"] = successor_piece_s;
     d["whole"] = c.whole(); d["awake"] = c.awake; d["gone"] = c.gone_s >= 0.0; d["gone_s"] = std::max(0.0, c.gone_s);
-    d["own_reach_mps"] = core_.ship_craft().exhaust_mps * std::log(1.0 + launch_tank_kg / core_.whole_dry_kg());
+    d["own_reach_mps"] = core_.ship_craft().exhaust_mps * std::log(1.0 + core_.ship_tank_kg() / core_.whole_dry_kg());
     d["waits_for"] = String::utf8(core_.successor_waits_for().c_str()); d["wake_blocker"] = String::utf8(core_.wake_blocker().c_str());
+    d["body_blocker"] = String::utf8(core_.body_blocker().c_str());
     d["iron_kg"] = successor_pieces * successor_piece_iron_kg; d["heavy_kg"] = successor_pieces * successor_piece_heavy_kg; d["gas_kg"] = successor_gas_kg;
     d["heavy_left_kg"] = (successor_pieces - c.paid_pieces()) * successor_piece_heavy_kg; d["name_most"] = static_cast<int64_t>(successor_name_most);
     return d;
@@ -2200,7 +2220,7 @@ Dictionary EverwardSim::get_hauler() const {
     const auto& h = core_.hauler();
     d["state"] = String(h.state.c_str()); d["cargo"] = String(h.cargo.c_str());
     d["ordered"] = h.ordered; d["keep_going"] = h.keep_going; d["trips"] = h.trips;
-    d["gas_kg"] = h.gas_kg; d["tank_kg"] = hauler_tank_kg; d["hold_kg"] = h.hold_kg; d["hold_max_kg"] = hauler_hold_kg;
+    d["gas_kg"] = h.gas_kg; d["tank_kg"] = hauler_tank_kg; d["hold_kg"] = h.hold_kg; d["hold_max_kg"] = h.cargo == "rock" ? core_.rock_hold_kg() : hauler_hold_kg;
     d["bay_plate_kg"] = h.bay_plate_kg; d["jar_kg"] = core_.tender_jar_kg(); d["hull_left_kg"] = core_.hull_plate_left_kg();
     const bool moving = h.state == "down" || h.state == "up";
     d["leg_left_s"] = moving ? std::max(0.0, h.arrive_s - core_.orbit_seconds()) : 0.0;
@@ -2227,7 +2247,7 @@ Dictionary EverwardSim::get_flight() const {
     d["scheme"]=String(std::string(k.id).c_str()); d["scheme_name"]=String(std::string(k.name).c_str());
     d["stern_m"]=three(stern_centre_m); d["stern_axis"]=three(stern_axis); d["stern_half_length_m"]=stern_half_length_m;
     d["stern_gap_m"]=stern_gap_m(f); d["stern_found"]=core_.stern_found(); d["bump_mps"]=core_.stern_bump_mps();
-    d["gas_kgps"]=core_.flight_gas_kgps();
+    d["gas_kgps"]=core_.flight_gas_kgps(); d["tank_kg"]=core_.ship_tank_kg();
     // Welded, one craft flies: where the wreck and the stern are on it, and the rock out there.
     d["stern_up"]=Vector3(0,0,1); d["whole"]=core_.ship().has_value(); d["held"]=core_.ship_held();
     if (core_.ship()) {
@@ -2275,7 +2295,7 @@ Dictionary EverwardSim::get_voyage() const {
     const double mps=core_.voyage_orbit_mps(),mass=core_.whole_dry_kg()+core_.inventory_kg(propellant_lot);
     d["at"]=v.at; d["to"]=v.to; d["plotted"]=v.plotted(); d["under_way"]=v.under_way(); d["home"]=v.home();
     d["left_s"]=v.left_s; d["brake_s"]=core_.voyage_brake_left_s(); d["road"]=three(v.road); d["side"]=three(v.side);
-    d["seen_s"]=core_.voyage_brake_left_s()+voyage_seen_s;
+    d["seen_s"]=core_.voyage_brake_left_s()+voyage_seen_s*(core_.legacy() ? successor_form(core_.works().body.better).sight : 1.0);
     d["stranded"]=core_.stranded(); d["relief_s"]=v.relief_s; d["relief_kg"]=voyage_relief_kg;
     d["heavy_aboard_kg"]=std::max(0.0,voyage_got(v).heavy-core_.works().hauled_heavy_kg);
     if (v.plotted()) {
@@ -2292,7 +2312,7 @@ Dictionary EverwardSim::get_voyage() const {
         if (i>=0 && v.been[static_cast<std::size_t>(i)]) ++been;
         q["dug_kg"]=i<0 ? 0.0 : v.dug_kg[static_cast<std::size_t>(i)];
         q["here"]=i==v.at && !v.under_way();
-        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass);}
+        if (i!=v.at) {q["way_s"]=voyage_way_s(v.at,i); q["burn_mps"]=voyage_burn_mps(v.at,i,mps); q["need_kg"]=voyage_need_kg(v.at,i,mps,mass,core_.ship_craft().exhaust_mps);}
         q["blocker"]=String::utf8(core_.voyage_blocker(i).c_str());
         places.push_back(q);
     }

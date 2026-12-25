@@ -91,6 +91,9 @@ public:
     bool design_successor(const godot::String& better, const godot::String& task, const godot::String& name);
     bool wake_successor();
     bool release_successor();
+    bool move_in();
+    bool order_legacy(bool digs);
+    Dictionary get_legacy() const;
     bool order_survey(bool on);
     void keep_station(bool on);
     bool start_weld();

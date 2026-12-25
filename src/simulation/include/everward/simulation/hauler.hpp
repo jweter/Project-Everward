@@ -69,9 +69,9 @@ struct Hauler {
     double arrive_s{-1.0};           // seconds in orbit at which this leg ends
     std::int64_t trips{};
 };
-inline bool hauler_valid(const Hauler& h) {
+inline bool hauler_valid(const Hauler& h, double hold_kg = hauler_hold_kg) {
     for (const double x : {h.gas_kg, h.hold_kg, h.bay_plate_kg, h.jar_drawn_kg, h.burned_kg, h.rock_kg, h.vented_kg}) if (!std::isfinite(x) || x < 0.0) return false;
-    if (h.gas_kg > hauler_tank_kg + 1e-9 || h.hold_kg > hauler_hold_kg + 1e-9 || !std::isfinite(h.arrive_s) || h.trips < 0) return false;
+    if (h.gas_kg > hauler_tank_kg + 1e-9 || h.hold_kg > hold_kg + 1e-9 || !std::isfinite(h.arrive_s) || h.trips < 0) return false;
     if (h.cargo != "plates" && h.cargo != "gas" && h.cargo != "rock") return false;
     if (h.state == "down" || h.state == "up") return h.arrive_s >= 0.0;
     return h.state == "docked" || h.state == "loading" || h.state == "below";
@@ -94,6 +94,7 @@ struct HaulerWorld {
     bool joined{};
     double ice{rock_ice_share};               // of the rock it digs
     bool elsewhere{};                         // that is not the first rock: whoever asks keeps the account
+    double rock_hold_kg{hauler_hold_kg};      // how much rock it carries at once
 };
 struct HaulerMoves { double gas_from_probe{}, gas_to_probe{}, gas_from_jar{}, plate_cut{}, rock_aboard{}; };
 
@@ -141,9 +142,9 @@ inline HaulerMoves hauler_step_v1(Hauler& h, const HaulerWorld& w) {
         if (w.t >= h.arrive_s) { h.arrive_s = -1.0; h.state = "loading"; }
     } else if (h.state == "loading") {
         if (rock) {
-            const double take = std::min(hauler_hold_kg - h.hold_kg, rock_dig_kgps * w.dt);
+            const double take = std::min(w.rock_hold_kg - h.hold_kg, rock_dig_kgps * w.dt);
             h.hold_kg += std::max(0.0, take);
-            if (h.hold_kg >= hauler_hold_kg - 1e-9) h.state = "below";
+            if (h.hold_kg >= w.rock_hold_kg - 1e-9) h.state = "below";
             return m;
         }
         // Its own tank first: that is what gets the cargo up.
