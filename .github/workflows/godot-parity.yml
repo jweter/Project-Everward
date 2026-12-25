@@ -109,6 +109,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_inventory_guidance.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
