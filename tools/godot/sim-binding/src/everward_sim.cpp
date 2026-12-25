@@ -53,6 +53,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("recall_hauler"),&EverwardSim::recall_hauler);
     ClassDB::bind_method(D_METHOD("get_dock"),&EverwardSim::get_dock);
     ClassDB::bind_method(D_METHOD("order_dock","on"),&EverwardSim::order_dock);
+    ClassDB::bind_method(D_METHOD("get_works"),&EverwardSim::get_works);
+    ClassDB::bind_method(D_METHOD("make_at_dock","what"),&EverwardSim::make_at_dock);
+    ClassDB::bind_method(D_METHOD("order_digging","what"),&EverwardSim::order_digging);
+    ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
+    ClassDB::bind_method(D_METHOD("keep_station","on"),&EverwardSim::keep_station);
     ClassDB::bind_method(D_METHOD("start_weld"),&EverwardSim::start_weld);
     ClassDB::bind_method(D_METHOD("get_rock_surface","ways"),&EverwardSim::get_rock_surface);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
@@ -2096,6 +2101,38 @@ Dictionary EverwardSim::get_dock() const {
     d["beside"] = core_.beside_rock(); d["blocker"] = String::utf8(core_.dock_build_blocker().c_str());
     d["base_m"] = three(f.base); d["up"] = three(f.up); d["out"] = three(f.out); d["side"] = three(f.side);
     d["ring_up_m"] = dock_ring_up_m; d["ring_m"] = dock_ring_m;
+    return d;
+}
+bool EverwardSim::make_at_dock(const String& what) { return core_.make_at_dock(what.utf8().get_data()); }
+bool EverwardSim::order_digging(const String& what) { return core_.order_digging(what.utf8().get_data()); }
+bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
+void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
+// Empty until the dock stands. What has not been visited is known only by its road.
+Dictionary EverwardSim::get_works() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.dock().done()) return d;
+    const auto& w = core_.works();
+    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / (w.making == "digger" ? digger_make_s : survey_make_s);
+    d["diggers"] = w.diggers; d["diggers_most"] = digger_most; d["order"] = String(std::string(dig_orders[w.order].id).c_str());
+    d["dig_kgps"] = w.dig_kgps(dock_dig_kgps); d["ice"] = dig_orders[w.order].ice; d["iron"] = dig_orders[w.order].iron;
+    d["surveying"] = w.surveying; d["all_seen"] = w.all_seen(); d["probes_most"] = static_cast<int64_t>(survey_most);
+    d["digger_iron_kg"] = digger_iron_kg; d["survey_iron_kg"] = survey_iron_kg; d["survey_gas_kg"] = survey_gas_kg;
+    d["digger_blocker"] = String::utf8(core_.make_blocker("digger").c_str()); d["survey_blocker"] = String::utf8(core_.make_blocker("survey").c_str());
+    Array probes, bodies;
+    for (const auto& p : w.probes) {
+        Dictionary q; q["at"] = p.at; q["to"] = p.to; q["left_s"] = p.left_s;
+        q["way_s"] = p.to < 0 ? 0.0 : survey_way_s(p.at, p.to);
+        probes.push_back(q);
+    }
+    int seen = 0;
+    for (std::size_t i = 0; i < orbit_bodies.size(); ++i) {
+        const auto& b = orbit_bodies[i];
+        Dictionary q; q["id"] = String(std::string(b.id).c_str()); q["up_km"] = b.up_km; q["round_deg"] = b.round_deg; q["tilt_deg"] = b.tilt_deg; q["seen"] = w.seen[i];
+        if (w.seen[i]) {++seen; q["across_m"] = b.across_m; q["ice"] = b.ice; q["iron"] = b.iron; q["heavy"] = b.heavy;}
+        bodies.push_back(q);
+    }
+    d["probes"] = probes; d["bodies"] = bodies; d["seen"] = seen;
     return d;
 }
 bool EverwardSim::start_weld() { return core_.start_weld(); }

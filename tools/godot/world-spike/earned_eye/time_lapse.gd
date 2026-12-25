@@ -86,6 +86,11 @@ var trips := 0
 var building := false
 var wants_builder := false
 var first_dig := false
+## The finished dock at work (docs/DOCK_WORKS_MK1.md).
+var making := ""
+var wanting := ""
+var surveying := false
+var seen := 0
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -106,6 +111,16 @@ func start() -> bool:
 		building = plan.get("working", false)
 		wants_builder = not plan.is_empty() and not plan["builder"] and String(plan["blocker"]) != ""
 		first_dig = float(hauler.get("iron_kg", 0.0)) < 1.0
+		making = ""
+		wanting = ""
+		surveying = false
+		if plan.get("done", false) and host.sim.has_method("get_works"):
+			var works: Dictionary = host.sim.get_works()
+			making = works["making"]
+			wanting = host.free_flight.next_work() if not host.free_flight.work_blocker().is_empty() else ""
+			surveying = works["probes"].any(func(p): return int(p["to"]) >= 0) or works["surveying"] and not works["all_seen"]
+			seen = int(works["seen"])
+			host.sim.keep_station(true)
 		welding = float(hauler.get("weld_share", 0.0)) > 0.0 and not hauler.get("welded", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
@@ -148,12 +163,16 @@ func stop(why: String) -> void:
 	if not active:
 		return
 	active = false
+	if host.sim.has_method("keep_station"):
+		host.sim.keep_station(false)
 	restore()
 	host.last_command = why
 
 func top_rate() -> float:
-	if digging or building:
+	if digging or building or making != "" or wanting != "":
 		return DIG_RATE
+	if surveying:
+		return HAUL_RATE
 	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
 
 ## One screen frame. False when the simulation refuses to advance.
@@ -176,6 +195,12 @@ func step(delta: float) -> bool:
 		stop("The mining bot has brought enough rock.")
 	elif welding and bool(host.sim.get_hauler().get("welded", false)):
 		stop("The break is welded.")
+	elif surveying and int(host.sim.get_works()["seen"]) > seen:
+		stop("A survey probe has come to one of them.")
+	elif making != "" and String(host.sim.get_works()["making"]) == "":
+		stop("The digger is made, and crawls off to work." if making == "digger" else "The survey probe is made. It hangs in the ring and waits for its orders.")
+	elif wanting != "" and String(host.sim.get_works()[wanting + "_blocker"]).is_empty():
+		stop("There is enough for a digger." if wanting == "digger" else "There is enough for a survey probe.")
 	elif hauling and not bool(host.sim.get_hauler().get("ordered", false)):
 		stop("The hauler is back.")
 	elif building and bool(host.sim.get_dock()["done"]):

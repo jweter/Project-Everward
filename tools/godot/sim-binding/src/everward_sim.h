@@ -82,6 +82,11 @@ public:
     void recall_hauler();
     Dictionary get_dock() const;
     bool order_dock(bool on);
+    Dictionary get_works() const;
+    bool make_at_dock(const String& what);
+    bool order_digging(const String& what);
+    bool order_survey(bool on);
+    void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;
     Dictionary get_hop() const;

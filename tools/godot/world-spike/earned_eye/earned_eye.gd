@@ -202,6 +202,8 @@ func sync_hull() -> void:
 		free_flight.hauling=sim.get_hauler() if not flying_free.is_empty() and sim.has_method("get_hauler") else {}
 		free_flight.building=sim.get_dock() if not flying_free.is_empty() and sim.has_method("get_dock") else {}
 		departing["dock_done"]=free_flight.building.get("done",false)
+		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
+		departing["all_seen"]=free_flight.works.get("all_seen",false)
 		departing["welded"]=free_flight.hauling.get("welded",false)
 		departing["at_rock"]=free_flight.whole() and free_flight.at_rock()
 		for key in ["docking","docked","stern_fan_w"]:
@@ -244,6 +246,10 @@ func sync_hull() -> void:
 				camera.global_transform=free_flight.stern_eye()
 			if free_flight.rock_view():
 				camera.global_transform=free_flight.rock_eye()
+			if free_flight.foot_view():
+				camera.global_transform=free_flight.foot_eye()
+			if free_flight.far_view():
+				camera.global_transform=free_flight.far_eye()
 		camera.fov=82.0
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
@@ -296,6 +302,8 @@ func leave_ground(space: float, leaving: bool) -> void:
 ## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
 func order_dock() -> bool:
 	var plan: Dictionary=sim.get_dock()
+	if plan.get("done",false) and sim.has_method("get_works"):
+		return work_dock(free_flight.next_work())
 	if plan.is_empty():
 		last_command="There is nothing to build from yet: fly to the rock."
 		return false
@@ -306,6 +314,25 @@ func order_dock() -> bool:
 		last_command=("The builder goes on with the dock." if plan["builder"] else "The stern's workshop makes a builder.") if begin else "The builder finishes the piece it has and stops."
 		return true
 	last_command=String(plan["blocker"])+"."
+	return false
+
+## The finished dock makes workers, and its survey probes go where they are sent (docs/DOCK_WORKS_MK1.md).
+func work_dock(what: String) -> bool:
+	var plan: Dictionary=sim.get_works()
+	match what:
+		"send":
+			if sim.order_survey(true):
+				free_flight.look_at_dock()
+				last_command="It goes to what is nearest first, and on from there until all is seen."
+				return true
+		"digger","survey":
+			if sim.make_at_dock(what):
+				free_flight.look_at_dock()
+				last_command="The dock makes "+("a digger." if what=="digger" else "a survey probe.")
+				return true
+			last_command=String(plan[what+"_blocker"])+"."
+			return false
+	last_command="The dock has nothing to make now. The Workers screen has more orders for it."
 	return false
 
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
@@ -473,6 +500,8 @@ func settle_drive() -> void:
 		drive_notice=order_text(order)
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and free_flight!=null:
+		free_flight.let_go()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and not held_drive.is_empty():
 		release_drive()
 
@@ -1283,6 +1312,16 @@ func hibernate() -> bool:
 	terminal.refresh()
 	return ok
 
+## Holding the button takes the nose. Presses reach this only where no panel is in the way;
+## what follows is caught early, so a release over a panel still lets go.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and not flying_free.is_empty() and eye_online and not time_lapse.active and not terminal.menu.visible and not departure_view.asking():
+		free_flight.mouse(event,markers.feed_rect())
+
+func _input(event: InputEvent) -> void:
+	if free_flight!=null and free_flight.aim!=null and event is InputEventMouse:
+		free_flight.mouse(event,markers.feed_rect())
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and worker_view!=null and worker_view.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and worker_view.key(event.keycode,event.pressed):
 		if event.pressed:
@@ -1318,7 +1357,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 						last_command="The hauler comes home and stays."
 					else:
 						send_hauler(free_flight.next_cargo(),free_flight.next_cargo()=="rock")
-				elif event.keycode==KEY_T and free_flight.docked() and (free_flight.moored() or free_flight.held_still()):
+				elif event.keycode==KEY_T and free_flight.docked() and (free_flight.moored() or free_flight.held_still() or free_flight.works_wait()):
 					time_lapse.start()
 				elif event.keycode==KEY_Q and free_flight.moored() or event.keycode==KEY_L and free_flight.whole():
 					if free_flight.whole():

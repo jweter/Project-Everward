@@ -20,6 +20,9 @@ vec4 noise(vec3 p) {
 """
 const GROUND := """
 uniform vec4 ice[2];
+uniform float size = 1.0;       // of the whole, against the rock beside the dock
+uniform vec3 tint = vec3(1.0);
+uniform float bare = 0.0;       // a core laid open: metal, not stone
 varying vec3 at;
 varying vec3 out_way;
 // Bowls in the ground, cut out of a grid of balls. xyz: slope, w: freshness.
@@ -40,7 +43,7 @@ vec4 pits(vec3 p, float cell, float share) {
 }
 void vertex() { at = VERTEX; out_way = NORMAL; }
 void fragment() {
-	float away = length(VERTEX);
+	float away = length(VERTEX)/size;
 	float close = 1.0 - smoothstep(30.0, 110.0, away), near = 1.0 - smoothstep(90.0, 420.0, away);
 	vec3 n = normalize(out_way);
 	vec4 broad = noise(at*0.11 + 3.0), lump = noise(at*0.42 + 11.0), rough = noise(at*1.35), grit = noise(at*5.2 + 5.0), sand = noise(at*19.0);
@@ -70,19 +73,27 @@ void fragment() {
 		c = mix(c, mix(vec3(0.075, 0.080, 0.084), vec3(0.215, 0.262, 0.295), soot)*(0.80 + 0.35*grit.x), vein*0.90);
 		shine = max(shine, vein);
 	}
-	ALBEDO = c;
-	ROUGHNESS = mix(0.97, 0.50, shine);
-	SPECULAR = mix(0.12, 0.38, shine);
+	c *= tint;
+	// Old metal: long crystals across it, scoured bright on the ridges.
+	float grain = noise(at*vec3(0.35, 3.4, 5.5) + rough.yzw*0.25).x;
+	vec3 core = mix(vec3(0.19, 0.165, 0.15), vec3(0.50, 0.46, 0.42), smoothstep(0.35, 0.80, 0.55*grain + 0.45*rough.x));
+	float plate = bare*(1.0 - 0.80*dust*smoothstep(0.40, 0.70, lump.x));
+	ALBEDO = mix(c, core, plate);
+	METALLIC = plate*0.85;
+	ROUGHNESS = mix(mix(0.97, 0.50, shine), 0.36 + 0.26*rough.x, plate);
+	SPECULAR = mix(mix(0.12, 0.38, shine), 0.5, plate);
 }
 """
 const STONE := """
 varying vec3 at;
 varying vec3 way;
 varying vec3 seat;
+uniform float size = 1.0;
+uniform vec3 tint = vec3(1.0);
 void vertex() { at = (MODEL_MATRIX*vec4(VERTEX, 0.0)).xyz; way = normalize((MODEL_MATRIX*vec4(NORMAL, 0.0)).xyz); seat = NODE_POSITION_WORLD*0.0 + INSTANCE_CUSTOM.xyz; }
 void fragment() {
-	float close = 1.0 - smoothstep(20.0, 90.0, length(VERTEX));
-	vec3 p = at + seat*40.0;
+	float close = 1.0 - smoothstep(20.0, 90.0, length(VERTEX)/size);
+	vec3 p = at/size + seat*40.0;
 	vec4 lump = noise(p*1.3), rough = noise(p*4.1 + 7.0), grit = noise(p*15.0 + 3.0);
 	vec3 slope = lump.yzw*0.42 + rough.yzw*0.34 + grit.yzw*0.20*close;
 	vec3 n = normalize(way);
@@ -90,7 +101,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(n - slope), 0.0)).xyz);
 	vec3 c = mix(vec3(0.088, 0.080, 0.074), vec3(0.165, 0.100, 0.062), smoothstep(0.35, 0.75, seat.x + 0.5*(lump.x - 0.5)));
 	c *= 0.62 + 0.76*(rough.x*0.6 + grit.x*0.4);
-	ALBEDO = mix(c, vec3(0.165, 0.145, 0.126), 0.55*smoothstep(0.55, 0.75, lump.x));
+	ALBEDO = mix(c, vec3(0.165, 0.145, 0.126), 0.55*smoothstep(0.55, 0.75, lump.x))*tint;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.12;
 }
@@ -146,6 +157,24 @@ func build(sim: Object) -> void:
 	ground.material_override = _shaded(GROUND)
 	add_child(ground)
 	_stones(sim)
+
+## Another body from the same ground: stretched, and dressed for what it is made of.
+func like(shape: Vector3, tint: Vector3, ice: float, bare: float) -> Node3D:
+	var out := Node3D.new()
+	out.name = "OtherBody"
+	var size := pow(shape.x*shape.y*shape.z, 1.0/3.0)
+	for part in get_children():
+		var copy: GeometryInstance3D = part.duplicate()
+		var dress: ShaderMaterial = part.material_override.duplicate()
+		dress.set_shader_parameter("size", size)
+		dress.set_shader_parameter("tint", tint*(Vector3.ONE if bare < 0.5 else Vector3(0.9, 0.85, 0.8)))
+		if part is MeshInstance3D:
+			dress.set_shader_parameter("bare", bare)
+			dress.set_shader_parameter("ice", ICE.map(func(i): return Vector4(i.x, i.y, i.z, maxf(i.w*ice, 0.0001))))
+		copy.material_override = dress
+		copy.transform = Transform3D(Basis.from_scale(shape), Vector3.ZERO)
+		out.add_child(copy)
+	return out
 
 static func _way(face: int, u: float, v: float) -> Vector3:
 	# Tangent spacing keeps the squares alike from the middle of a side to its corners.

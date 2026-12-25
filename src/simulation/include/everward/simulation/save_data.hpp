@@ -1400,6 +1400,22 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             c.set("given_gas_kg", JsonValue(k.given_gas_kg)); c.set("given_iron_kg", JsonValue(k.given_iron_kg));
             e.set("dock", std::move(c));
         }
+        if (const auto& w = o.works; w.cost_iron_kg() > 0.0 || w.order > 0) {
+            JsonValue c = JsonValue::make_object();
+            c.set("making", JsonValue(w.making)); c.set("make_s", JsonValue(w.make_s));
+            c.set("diggers", detail::int64_to_json(w.diggers)); c.set("order", detail::int64_to_json(static_cast<std::int64_t>(w.order)));
+            c.set("surveying", JsonValue(w.surveying));
+            c.set("paid_iron_kg", JsonValue(w.paid_iron_kg)); c.set("paid_gas_kg", JsonValue(w.paid_gas_kg));
+            JsonValue seen = JsonValue::make_array(), probes = JsonValue::make_array();
+            for (const bool s : w.seen) seen.push_back(JsonValue(s));
+            for (const auto& p : w.probes) {
+                JsonValue q = JsonValue::make_object();
+                q.set("at", detail::int64_to_json(p.at)); q.set("to", detail::int64_to_json(p.to)); q.set("left_s", JsonValue(p.left_s));
+                probes.push_back(std::move(q));
+            }
+            c.set("seen", std::move(seen)); c.set("probes", std::move(probes));
+            e.set("works", std::move(c));
+        }
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -1963,6 +1979,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             k.pieces = static_cast<int>(pieces); k.piece_s = c->require("piece_s").as_double();
             k.gas_kg = c->require("gas_kg").as_double(); k.iron_kg = c->require("iron_kg").as_double();
             k.given_gas_kg = c->require("given_gas_kg").as_double(); k.given_iron_kg = c->require("given_iron_kg").as_double();
+        }
+        if (const JsonValue* c = e->find("works")) {
+            auto& w = o.works;
+            const auto small = [](const JsonValue& v) {
+                const auto n = detail::int64_from_json(v);
+                if (n < -1 || n > 100) throw std::runtime_error("invalid dock works");
+                return static_cast<int>(n);
+            };
+            w.making = c->require("making").as_string(); w.make_s = c->require("make_s").as_double();
+            w.diggers = small(c->require("diggers"));
+            const int order = small(c->require("order"));
+            if (order < 0 || c->require("seen").as_array().size() != w.seen.size()) throw std::runtime_error("invalid dock works");
+            w.order = static_cast<std::size_t>(order); w.surveying = c->require("surveying").as_bool();
+            w.paid_iron_kg = c->require("paid_iron_kg").as_double(); w.paid_gas_kg = c->require("paid_gas_kg").as_double();
+            for (std::size_t i = 0; i < w.seen.size(); ++i) w.seen[i] = c->require("seen").as_array()[i].as_bool();
+            for (const auto& q : c->require("probes").as_array())
+                w.probes.push_back({small(q.require("at")), small(q.require("to")), q.require("left_s").as_double()});
         }
         if (!orbit_valid(o) || (o.ship && (rock_gap_m(*o.ship) < -1e-3 || dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
@@ -3118,7 +3151,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (data.orbit) {
             const auto& h=data.orbit->hauler;
             captured+=h.jar_drawn_kg-h.burned_kg-h.gas_kg-(h.cargo=="gas" ? h.hold_kg : 0.0)+rock_ice_share*h.rock_kg-h.vented_kg;
-            captured+=data.orbit->dock.given_gas_kg;
+            captured+=data.orbit->dock.given_gas_kg-data.orbit->works.paid_gas_kg;
         }
         if (captured < -1e-12) throw std::runtime_error("hops burned more gas than was captured");
         for (const auto& [lot,mass] : data.probe.material_inventory_kg) {
@@ -3466,8 +3499,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (probe.orbit && probe.orbit->launch_tick+static_cast<std::int64_t>(probe.orbit->burn_s*SimulationClock::TicksPerSecond) > save.simulation_tick) throw std::runtime_error("in orbit before the launch was over");
         if (probe.orbit) {   // a finished dock digs no faster than it can
             const auto& k=probe.orbit->dock;
-            const double most=dock_dig_kgps*static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
-            if (k.gas_kg+k.given_gas_kg>rock_ice_share*most+1e-6 || k.iron_kg+k.given_iron_kg>rock_iron_share*most+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+            const auto& w=probe.orbit->works;
+            const double most=w.dig_kgps(dock_dig_kgps)*static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
+            // What it made was partly paid from its own stores.
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;
+            if (gas>dig_ice_most*most+1e-6 || iron>dig_iron_most*most+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)

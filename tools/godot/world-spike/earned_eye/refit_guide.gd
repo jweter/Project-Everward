@@ -8,6 +8,7 @@ extends RefCounted
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
+const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
@@ -36,7 +37,7 @@ func next() -> Dictionary:
 	if part.is_empty():
 		var away:=leave(t.host.survival_energy())
 		if not away.is_empty() and not away.has("suggested_project"):
-			away["suggested_project"]=LEAVE
+			away["suggested_project"]=STAY if t.recovery.departure_info().get("in_orbit",false) else LEAVE
 		return away if not away.is_empty() else open_basin()
 	var goal: Dictionary={"id":part["id"],"title":part["name"],"why":WHY[part["id"]]}
 	var step:=work(goal,part,t.host.survival_energy())
@@ -208,6 +209,8 @@ func joined(up: Node) -> Dictionary:
 		return t.look_step("The builder is out of iron. The dock stands at %d of %d pieces."%[int(up.building["pieces"]),int(up.building["pieces_all"])],"press H to send the hauler for more")
 	if up.building.get("working",false):
 		return t.look_step((up.hauler_line(h)+". " if h["ordered"] else "")+up.builder_line(up.building)+".","press T to let time pass" if h["ordered"] else "press H to keep iron coming")
+	if h["ordered"] and up.building.get("done",false) and not h["keep_going"]:
+		return t.look_step("The dock is finished, and the hauler comes home and stays.","press T to let time pass")
 	if h["ordered"] and up.building.get("done",false):
 		return t.look_step("The dock is finished and digs by itself.","press H to call the hauler home")
 	if h["ordered"]:
@@ -222,17 +225,38 @@ func joined(up: Node) -> Dictionary:
 
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
+	if up.works.get("all_seen",false):
+		return t.look_step("Four worlds nobody had ever seen, and you have an eye beside them. This is as far as the game goes for now.","press L to look through each eye, or give the dock more orders on the Workers screen")
+	if up.works.get("surveying",false):
+		return t.look_step(up.DockWorks.doing(up.works)+".","press T to let time pass")
 	if not up.arrived():
 		if float(up.info["gas_kg"])<up.ROCK_TRIP_KG and String(h["gas_blocker"]).is_empty() and up.gap()>400.0:
 			return t.look_step("All of you can fly now, but %.0f kg of gas is little for the way to the rock and back."%float(up.info["gas_kg"]),"press H to send the hauler for gas")
 		return t.look_step("One hull again. A rock with ice and iron in it goes round with you, %.0f m away."%maxf(up.gap(),0.0),up.advice())
 	if String(h["rock_blocker"]).is_empty():
 		if up.building.get("done",false):
-			return t.look_step("Your first dock stands on the rock, and digs gas and iron for you. This is as far as the game goes for now.","fly where you like, or press B to go back to the basin")
+			return at_works(up)
 		if float(h["iron_kg"])>0.0:
 			return t.look_step("%.0f kg of iron lies in your bays. A builder takes %.0f kg."%[float(h["iron_kg"]),float(up.building["builder_iron_kg"])],"press H to mine more")
 		return t.look_step("The rock is right beside you. The hauler can dig %.0f kg of it at a time: ice for gas, iron to build with."%float(h["hold_max_kg"]),"press H to mine it")
 	return t.look_step("The rock is %.0f m away, too far for the hauler to work it."%maxf(up.gap(),0.0),up.advice())
+
+## The dock makes workers of its own: a digger, then a survey probe (docs/DOCK_WORKS_MK1.md).
+func at_works(up: Node) -> Dictionary:
+	var w: Dictionary=up.works
+	if w.is_empty():
+		return t.look_step("Your first dock stands on the rock, and digs gas and iron for you.","fly where you like")
+	if String(w["making"])!="":
+		return t.look_step(up.DockWorks.doing(w)+".","press T to let time pass")
+	var enough: bool=up.work_blocker().is_empty()
+	match up.next_work():
+		"digger":
+			var why:="Your first dock stands on the rock. It can make machines that live here: a digger takes %.0f kg of iron and doubles what the dock digs."%float(w["digger_iron_kg"])
+			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig the iron")
+		"survey":
+			var why:="Four lights go round this moon that nobody has ever looked at. A survey probe takes %.0f kg of iron and %.0f kg of gas."%[float(w["survey_iron_kg"]),float(w["survey_gas_kg"])]
+			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")
+	return t.look_step("The survey probe hangs in the ring of the dock and waits for its orders.","press G to send it out")
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:
 	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)

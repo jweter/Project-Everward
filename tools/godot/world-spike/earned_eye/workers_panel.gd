@@ -2,6 +2,9 @@ extends VBoxContainer
 ## Workers screen (docs/WORKER_ORDERS_MK1.md): every machine that works for you, what it is
 ## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
 const CrashSite := preload("res://earned_eye/crash_site.gd")
+const DockWorks := preload("res://earned_eye/dock_works.gd")
+const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
+const DIG_FOR := ["both", "ice", "iron"]
 const TENDER := "basin-tender"
 const FLYER := "basin-flyer"
 const FLYER_PART := "flyer"
@@ -16,6 +19,7 @@ var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var builder: Dictionary = {}
+var works: Dictionary = {}     # what the finished dock makes
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
@@ -29,6 +33,7 @@ func mount(eye: Node) -> void:
 	add_child(heading)
 	intro = _line(self)
 	status = _line(self)
+	works = _works_card()
 	hauler = _hauler_card()
 	builder = _builder_card()
 	team = _team_card()
@@ -145,9 +150,67 @@ func build() -> void:
 	message = host.last_command
 	refresh()
 
+func _works_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "THE DOCK"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["digger"] = _button(row, make.bind("digger"))
+	card["survey"] = _button(row, make.bind("survey"))
+	card["send"] = _button(row, survey)
+	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
+	card["chart"] = OrbitChart.new()
+	inside.add_child(card["chart"])
+	box.hide()
+	return card
+
+func make(what: String) -> void:
+	host.work_dock(what)
+	message = host.last_command
+	refresh()
+
+func dig_for(what: String) -> void:
+	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
+	refresh()
+
+## One order for all of them: see what is left, or stay where they are.
+func survey() -> void:
+	var on: bool = not host.sim.get_works()["surveying"]
+	host.sim.order_survey(on)
+	message = "The survey probes share out what is left to see." if on else "A probe on its way still gets there. None goes farther."
+	refresh()
+
+func _show_works() -> void:
+	var info: Dictionary = host.sim.get_works() if host.sim.has_method("get_works") else {}
+	works["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var plan: Dictionary = host.sim.get_dock()
+	works["doing"].text = "%d of %d diggers, %d of %d survey probes.\n%s." % [int(info["diggers"]), int(info["diggers_most"]), info["probes"].size(), int(info["probes_most"]),
+		DockWorks.doing(info) if DockWorks.doing(info) != "" else "Digs %.0f kg of rock a minute" % (60.0*float(info["dig_kgps"]))]
+	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas." % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"])]
+	for what in ["digger", "survey"]:
+		works[what].text = "Make a digger" if what == "digger" else "Make a survey probe"
+		works[what].disabled = not String(info[what + "_blocker"]).is_empty()
+		works[what].tooltip_text = String(info[what + "_blocker"])
+		works[what].visible = int(info["diggers"]) < int(info["diggers_most"]) if what == "digger" else info["probes"].size() < int(info["probes_most"])
+	works["send"].visible = not info["probes"].is_empty() and not info["all_seen"]
+	works["send"].text = "Stop the survey" if info["surveying"] else "Survey what is left"
+	works["dig"].select(DIG_FOR.find(String(info["order"])))
+	works["chart"].show_works(info)
+
 func _show_builder() -> void:
 	var info: Dictionary = host.sim.get_dock() if host.sim.has_method("get_dock") else {}
-	builder["box"].visible = not info.is_empty()
+	builder["box"].visible = not info.is_empty() and not info["done"]
 	if info.is_empty():
 		return
 	var busy := bool(info["working"]) or float(info["piece_s"]) > 0.0
@@ -326,6 +389,7 @@ func refresh() -> void:
 	status.visible = not message.is_empty()
 	_show_hauler()
 	_show_builder()
+	_show_works()
 	_show_team(there)
 	for id in cards:
 		cards[id]["box"].visible = id in there

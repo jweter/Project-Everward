@@ -34,6 +34,11 @@ The brake stops spin and drift in both. The assist pays for its help in gas.
 W S push, A D turn, arrow keys tip the nose (left and right also turn), Q E roll, Z C sideways,
 R F up and down, **Space** stop (hold), **V** change scheme, **B** go back to the basin.
 
+**Mouse:** hold the left button and the nose turns toward the pointer, faster the further it is from
+the middle; at the middle it stops turning. Let go and the scheme takes over again. It sets how
+fast to turn, not how hard, so it feels the same in both schemes, and a key wins on its own axis.
+The pointer is never captured, so the panels and F6 stay within reach.
+
 ## What there is to find
 
 The wreck is the front of the probe. The rest of it (storage, tanks, instrument bay, fans,
@@ -55,7 +60,7 @@ Reached means within 5 m of the torn end at 0.4 m/s or less. Once the player has
 
 ## Limits and open points
 
-- Two of the ten schemes. No mouse steering, no remapping.
+- Two of the ten schemes. No remapping, and no sensitivity setting for the mouse.
 - The stern does not turn. Joining it, and saving in orbit, came with [Whole Again Mk I](WHOLE_AGAIN_MK1.md).
 - Hull damage does not weaken the jets yet; rule 4 of the schemes document asks for it.
 - The world below is a backdrop. There is no way down.

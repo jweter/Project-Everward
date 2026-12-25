@@ -422,6 +422,35 @@ func mine_as_told() -> void:
 			break
 		eye.step(0.1)
 	settle(1.0)
+	survey_as_told()
+
+## The dock makes a digger and a survey probe, and the probe looks at all that goes round the moon.
+func survey_as_told() -> void:
+	var words:=RegEx.create_from_string("press (H|G|T)\\b")
+	var pressed: Array[String]=[]
+	for turn in range(40):
+		if bool(eye.sim.get_works()["all_seen"]):
+			break
+		t.refresh()
+		var told:=words.search(t.guidance.text)
+		if told==null:
+			fail("the card does not say what the dock can make: "+t.guidance.text)
+			return
+		pressed.append(told.get_string(1))
+		t.menu.hide()
+		press({"H":KEY_H,"G":KEY_G,"T":KEY_T}[told.get_string(1)] as Key,true)
+		settle(1.0)
+		var waited:=0.0
+		while eye.time_lapse.active and waited<600.0:
+			eye.step(0.1)
+			waited+=0.1
+	settle(8.0)
+	print("SURVEYED keys=%s seen=%d"%["".join(pressed),int(eye.sim.get_works()["seen"])])
+	if not bool(eye.sim.get_works()["all_seen"]) or not eye.departure_view.asking():
+		fail("doing what the card says never fills the chart: "+t.guidance.text)
+		return
+	eye.departure_view.stay.pressed.emit()
+	settle(1.0)
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told(goal:="stern_found") -> void:

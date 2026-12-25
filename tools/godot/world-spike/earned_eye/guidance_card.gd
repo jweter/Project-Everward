@@ -6,6 +6,8 @@ var source: Label
 var button: Button
 var stack: VBoxContainer
 var shown := "-"
+var also := ""                 # something the workers could do meanwhile; never the next step
+var shown_also := ""
 
 func _init() -> void:
 	var style := Look.box(Look.PANEL.lightened(0.03), 14, 8)
@@ -30,9 +32,10 @@ func _init() -> void:
 	row.add_child(button)
 
 func present() -> void:
-	if source.text == shown:
+	if source.text == shown and also == shown_also:
 		return
 	shown = source.text
+	shown_also = also
 	for child in stack.get_children():
 		stack.remove_child(child)
 		child.queue_free()
@@ -56,3 +59,11 @@ func present() -> void:
 				label.add_theme_color_override("font_color", Look.RED)
 				label.add_theme_font_size_override("font_size", Look.SMALL)
 			stack.add_child(label)
+	if also != "":
+		var hint := Label.new()
+		hint.name = "Also"
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.text = "ALSO: " + also
+		hint.add_theme_color_override("font_color", Look.ICE)
+		hint.add_theme_font_size_override("font_size", Look.SMALL)
+		stack.add_child(hint)

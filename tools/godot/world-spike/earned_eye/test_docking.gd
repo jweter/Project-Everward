@@ -21,6 +21,47 @@ func press(eye: Node, code: int, down: bool = true) -> void:
 	event.pressed = down
 	eye._unhandled_key_input(event)
 
+func mouse(at: Vector2, down: bool, moved: bool) -> void:
+	var event: InputEventMouse = InputEventMouseMotion.new() if moved else InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	if not moved:
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+	root.push_input(event, true)
+
+## Holding the mouse button turns the probe toward the pointer, in either scheme.
+func steer_by_mouse(eye: Node) -> void:
+	var flight = eye.free_flight
+	var middle: Vector2 = eye.markers.feed_rect().get_center()
+	for scheme in ["six-degrees", "flight-assist"]:
+		check(eye.sim.set_flight_scheme(scheme), scheme)
+		mouse(middle, true, false)
+		check(flight.aim != null, "the button takes hold of the nose")
+		mouse(middle + Vector2(150, 0), true, true)
+		wait(eye, 1.5)
+		var rate: Vector3 = flight.info["rate_rps"]
+		check(rate.z < -0.05 and absf(rate.y) < 0.03, "%s: it turns right toward the pointer: %s" % [scheme, rate])
+		mouse(middle + Vector2(150, 0), true, true)
+		wait(eye, 3.0)
+		check(absf((flight.info["rate_rps"] as Vector3).z) < 0.7, "and does not run away")
+		mouse(middle, true, true)
+		wait(eye, 3.0)
+		check((flight.info["rate_rps"] as Vector3).length() < 0.03, "back at the middle it stops turning: %s" % flight.info["rate_rps"])
+		mouse(middle, false, false)
+		check(flight.aim == null, "let go is let go")
+	mouse(middle, true, false)
+	eye.terminal.menu.show()
+	wait(eye, 0.1)
+	check(flight.aim == null, "opening the computer lets go of it")
+	mouse(middle, true, false)
+	check(flight.aim == null, "and a click there does not steer")
+	eye.terminal.menu.hide()
+	mouse(middle, true, false)
+	eye.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(flight.aim == null, "so does leaving the window")
+
 func wait(eye: Node, seconds: float) -> void:
 	for i in range(int(seconds*10.0)):
 		eye.step(0.1)
@@ -44,6 +85,12 @@ func run() -> void:
 	check("press G" in t.guidance.text, "and so does the NEXT card: " + t.guidance.text)
 	wait(eye, 8.0)
 	check(not eye.departure_view.asking(), "a game loaded up here does not tell the story again")
+	for i in 3:
+		await process_frame  # the panels take their places
+	steer_by_mouse(eye)
+	check(eye.sim.load_json(FileAccess.get_file_as_string("res://earned_eye/orbit_save.json")), "back to where it was")
+	eye.route_optical_power(true)
+	wait(eye, 1.0)
 
 	press(eye, KEY_G)
 	wait(eye, 0.2)
@@ -77,6 +124,10 @@ func run() -> void:
 	press(eye, KEY_Q)
 	wait(eye, 40.0)
 	check(is_zero_approx(float(eye.flying_free["stern_gas_kg"])) and flight.prompt().contains("Joined"), "the last gas came over")
+
+	check(flight.moored(), "still joined")
+	mouse(eye.markers.feed_rect().get_center(), true, false)
+	check(flight.aim == null, "a joined probe is not steered")
 
 	# Saved up here, and loaded again.
 	var library = t.saves.library

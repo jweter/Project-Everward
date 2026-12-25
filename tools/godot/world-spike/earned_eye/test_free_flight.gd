@@ -27,6 +27,11 @@ func run() -> void:
 	check(Flight.wanted({KEY_W:true, KEY_S:true})[0] == Vector3.ZERO, "opposite keys cancel out")
 	check(Flight.wanted({KEY_A:true, KEY_LEFT:true})[1] == Vector3(0, 0, 1), "two keys for one turn are not twice the turn")
 	check(Flight.wanted({KEY_SPACE:true})[2], "Space brakes")
+	# The mouse asks for a rate of turn, and the jets make up the difference.
+	check(Flight.aimed(Vector2(0.02, 0.02), Vector3.ZERO) == Vector3.ZERO, "a pointer at the middle asks for nothing")
+	check(Flight.aimed(Vector2(1, 0), Vector3.ZERO).z == -1.0 and Flight.aimed(Vector2(0, -1), Vector3.ZERO).y == -1.0, "right of the middle turns right, above it lifts the nose")
+	check(Flight.aimed(Vector2(0.5, 0), Vector3(0, 0, -0.6)).z > 0.0, "a turn faster than asked is slowed")
+	check(Flight.aimed(Vector2.ZERO, Vector3(0, 0, 0.3)).z < -0.9 and Flight.aimed(Vector2.ZERO, Vector3(0.3, 0, 0)).x == 0.0, "at the middle it stops the turn, and leaves the roll to the keys")
 	var flight: Node3D = Flight.new()
 	root.add_child(flight)
 	var at := Vector3(12000, 2000, -40)

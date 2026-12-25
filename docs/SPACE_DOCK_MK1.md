@@ -45,5 +45,5 @@ stands in a beam.
 ## Known limits
 
 - One dock, one plan, one place. The clamps do not hold the probe yet.
-- The iron has no use beyond the dock. Making more drones there is the next step.
+- What the iron builds next came with [Dock Works Mk I](DOCK_WORKS_MK1.md).
 - The builder cannot be steered by hand, and its trips cost no gas.

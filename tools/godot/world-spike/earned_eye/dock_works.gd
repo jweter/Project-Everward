@@ -1,0 +1,383 @@
+extends Node3D
+## What the finished dock makes (docs/DOCK_WORKS_MK1.md): diggers that crawl over the rock
+## beside it, and survey probes, each with an eye of its own. Native says what there is and
+## where each probe has come to; this draws it, and what a probe sees when it is there.
+const Prime := preload("res://earned_eye/prime_hull.gd")
+const SpaceRock := preload("res://earned_eye/space_rock.gd")
+const DIGGERS: Array[Vector2] = [Vector2(-4.6, 4.4), Vector2(5.2, 3.2), Vector2(0.8, 7.4)]   # along the ring, and out from it
+const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
+const AWAY_S := 260.0                     # how long a probe can be seen leaving
+const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
+## How each differs from the rock beside the dock. lobes: stretch and place of each lump.
+## phase: degrees between the sun and the eye. away: from the middle, in half its width.
+const LOOKS := {
+	"ahead":{"lobes":[[Vector3(1.45, 1.95, 2.1), Vector3(-0.62, 0, 0)], [Vector3(1.15, 1.35, 1.45), Vector3(0.95, 0.12, 0.1)]], "tint":Vector3(1.75, 1.95, 2.15), "ice":3.6, "metal":0.0, "phase":74.0, "roll":0.6, "away":1.75},
+	"low":{"lobes":[[Vector3(0.66, 0.80, 0.70), Vector3.ZERO]], "tint":Vector3(0.95, 0.97, 1.0), "ice":0.0, "metal":0.0, "phase":82.0, "roll":2.3, "away":1.95},
+	"high":{"lobes":[[Vector3(4.3, 5.6, 6.0), Vector3.ZERO]], "tint":Vector3(1.15, 0.92, 0.78), "ice":0.8, "metal":0.0, "phase":88.0, "roll":-0.7, "away":1.55},
+	"steep":{"lobes":[[Vector3(1.20, 0.62, 0.50), Vector3.ZERO]], "tint":Vector3(1.0, 1.0, 1.0), "ice":0.0, "metal":1.0, "phase":66.0, "roll":1.4, "away":1.65}}
+
+var info: Dictionary = {}                 # get_works
+var diggers: Array[Dictionary] = []
+var leaving: Node3D                       # a survey probe on its way out
+var at_work: Node3D                       # the one whose eye is open
+var body: Node3D
+var body_id := ""
+var looking := -1                         # which probe's eye, -1 for none
+var sun := Vector3.UP                     # the way to it
+var eye_at := Vector3.INF
+var newest := 0                           # the digger the low eye follows
+var clock := 0.0
+var _machines: Dictionary = {}
+
+func _init() -> void:
+	name = "DockWorks"
+
+## The ones that are somewhere to be looked at.
+func eyes() -> Array:
+	var out: Array = []
+	var probes: Array = info.get("probes", [])
+	for i in range(probes.size()):
+		if int(probes[i]["at"]) >= 0 and int(probes[i]["to"]) < 0:
+			out.append(i)
+	return out
+
+## Opens the eye of the probe that came to its goal last.
+func look_newest(before: Array) -> void:
+	var bodies: Array = info.get("bodies", [])
+	for i in eyes():
+		var at := int(info["probes"][i]["at"])
+		if at < before.size() and not before[at] and bodies[at]["seen"]:
+			looking = i
+
+func viewing() -> bool:
+	return looking in eyes()
+
+static func seen(works: Dictionary) -> Array:
+	return works.get("bodies", []).map(func(b): return bool(b["seen"]))
+
+## One line on what a visited body is.
+static func tell(b: Dictionary) -> String:
+	var parts: Array = []
+	for what in [["ice", "ice"], ["iron", "iron"], ["heavy", "heavy metal"]]:
+		if float(b[what[0]]) > 0.0:
+			parts.append("%.0f%% %s" % [100.0*float(b[what[0]]), what[1]])
+	return "%s: %.0f m across, %s" % [String(NAMES[b["id"]]).left(1).to_upper() + String(NAMES[b["id"]]).substr(1), float(b["across_m"]), ", ".join(parts)]
+
+static func road(b: Dictionary) -> String:
+	var up := float(b["up_km"])
+	return "%.0f° round from here, %.1f km %s" % [float(b["round_deg"]), absf(up), "higher" if up > 0.0 else "lower"]
+
+func line() -> String:
+	return tell(info["bodies"][int(info["probes"][looking]["at"])]) if viewing() else ""
+
+## What the dock is at, for the prompt and the card.
+static func doing(w: Dictionary) -> String:
+	if w["making"] != "":
+		return "The dock makes %s, %.0f%%" % ["a digger" if w["making"] == "digger" else "a survey probe", 100.0*float(w["make_share"])]
+	var least := INF
+	for p in w["probes"]:
+		if int(p["to"]) >= 0:
+			least = minf(least, float(p["left_s"]))
+	for p in w["probes"]:
+		if w["surveying"] and not w["all_seen"] and int(p["to"]) < 0 and int(p["at"]) >= 0 and least == INF:
+			return "Survey: %d of %d seen. The probe looks at %s, then goes on" % [int(w["seen"]), w["bodies"].size(), NAMES[w["bodies"][int(p["at"])]["id"]]]
+	if least < INF:
+		return "Survey: %d of %d seen, next in %.0f min" % [int(w["seen"]), w["bodies"].size(), ceilf(least/60.0)]
+	return ""
+
+# ------------------------------------------------------------------- the machines
+
+func _part(under: Node3D, kit: Prime.Kit, dress: Material) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = kit.done()
+	node.material_override = dress
+	under.add_child(node)
+	return node
+
+static func _light(tint: Color, power: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint*0.4
+	m.emission_enabled = true
+	m.emission = tint
+	m.emission_energy_multiplier = power
+	return m
+
+## A low hull on two tracks, a toothed drum in front, and a chute that throws back to the dock.
+func _digger() -> Dictionary:
+	var root := Node3D.new()
+	root.name = "Digger"
+	root.scale = Vector3.ONE*1.25
+	add_child(root)
+	var hull := Prime.Kit.new()
+	var dark := Prime.Kit.new()
+	var bare := Prime.Kit.new()
+	var lamp := Prime.Kit.new()
+	hull.box(Vector3(0, 0.62, 0.10), Vector3(0.84, 0.34, 1.30), Basis.IDENTITY, 0.5, 0.07)
+	hull.box(Vector3(0, 0.86, 0.32), Vector3(0.58, 0.20, 0.70), Basis.IDENTITY, 0.35, 0.05)
+	hull.box(Vector3(0, 0.80, -0.38), Vector3(0.66, 0.10, 0.34), Basis(Vector3.RIGHT, 0.45), 0.4, 0.03)
+	for x in [-1.0, 1.0]:
+		# Tracks: a belt of plates round two wheels.
+		var loop: Array = []
+		for i in range(26):
+			var a := TAU*i/26.0
+			loop.append(Vector3(x*0.56, 0.27 + sin(a)*0.22, 0.10 + cos(a)*0.24 + signf(cos(a))*0.44))
+		for i in range(loop.size()):
+			var here: Vector3 = loop[i]
+			var next: Vector3 = loop[(i + 1) % loop.size()]
+			var along := (next - here).normalized()
+			dark.box((here + next)*0.5, Vector3(0.24, 0.05, here.distance_to(next)*0.90), Basis(Vector3.RIGHT, along.cross(Vector3.RIGHT), -along).orthonormalized(), 0.3, 0.008)
+		bare.box(Vector3(x*0.56, 0.27, 0.10), Vector3(0.10, 0.18, 1.02), Basis.IDENTITY, 0.35, 0.03)
+		hull.box(Vector3(x*0.56, 0.56, 0.10), Vector3(0.28, 0.05, 1.36), Basis.IDENTITY, 0.6, 0.015)
+		# The arms that hold the drum.
+		bare.pipe([Vector3(x*0.36, 0.58, -0.45), Vector3(x*0.44, 0.50, -0.80), Vector3(x*0.44, 0.27, -1.02)], 0.050, 0.5, 8)
+		bare.pipe([Vector3(x*0.28, 0.74, -0.42), Vector3(x*0.38, 0.52, -0.84)], 0.024, 0.8, 8)
+		lamp.box(Vector3(x*0.24, 0.89, -0.52), Vector3(0.13, 0.075, 0.03), Basis.IDENTITY, 0.5, 0.01)
+		dark.box(Vector3(x*0.24, 0.89, -0.47), Vector3(0.17, 0.11, 0.09), Basis.IDENTITY, 0.4, 0.015)
+	# The chute, bent up over the back.
+	dark.pipe([Vector3(0, 0.60, -0.55), Vector3(0, 1.02, -0.10), Vector3(0, 1.12, 0.45), Vector3(0, 1.42, 0.92)], 0.085, 0.4, 10)
+	bare.pipe([Vector3(0.30, 0.95, 0.55), Vector3(0.30, 1.72, 0.55)], 0.012, 0.6, 6)
+	_part(root, hull, Prime.metal(Color(0.52, 0.36, 0.12), 0.35, 0.55, 1.0, Color(0.62, 0.56, 0.48)))
+	_part(root, dark, Prime.hose())
+	_part(root, bare, Prime.alloy())
+	_part(root, lamp, _light(Color(1.0, 0.86, 0.62), 11.0))
+	var drum := Node3D.new()
+	drum.position = Vector3(0, 0.27, -1.02)
+	root.add_child(drum)
+	var core := Prime.Kit.new()
+	core.pipe([Vector3(-0.40, 0, 0), Vector3(0.40, 0, 0)], 0.17, 0.4, 16)
+	for i in range(30):
+		var a := i*2.4
+		var way := Vector3(0, sin(a), cos(a))
+		core.box(Vector3(-0.38 + 0.76*i/29.0, 0, 0) + way*0.21, Vector3(0.045, 0.045, 0.10), Basis.looking_at(way, Vector3.RIGHT), 0.8, 0.006)
+	_part(drum, core, Prime.alloy())
+	var beam := SpotLight3D.new()
+	beam.position = Vector3(0, 0.92, -0.56)
+	beam.rotation.x = -0.42
+	beam.light_color = Color(1.0, 0.88, 0.68)
+	beam.light_energy = 0.8
+	beam.spot_range = 9.0
+	beam.spot_angle = 38.0
+	root.add_child(beam)
+	# Grit off the drum. Next to no weight here, so it flies straight and far.
+	var grit := GPUParticles3D.new()
+	grit.amount = 90
+	grit.lifetime = 2.6
+	grit.position = Vector3(0, 0.25, -1.15)
+	var motion := ParticleProcessMaterial.new()
+	motion.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	motion.emission_box_extents = Vector3(0.36, 0.03, 0.05)
+	motion.direction = Vector3(0, 0.75, -0.65)
+	motion.spread = 24.0
+	motion.initial_velocity_min = 0.5
+	motion.initial_velocity_max = 1.7
+	motion.gravity = Vector3.ZERO
+	motion.scale_min = 0.3
+	motion.scale_max = 1.0
+	grit.process_material = motion
+	var crumb := SphereMesh.new()
+	crumb.radius = 0.016
+	crumb.height = 0.026
+	crumb.radial_segments = 5
+	crumb.rings = 2
+	var dust := StandardMaterial3D.new()
+	dust.albedo_color = Color(0.17, 0.14, 0.115)
+	dust.roughness = 1.0
+	crumb.material = dust
+	grit.draw_pass_1 = crumb
+	root.add_child(grit)
+	return {"root":root, "drum":drum, "grit":grit}
+
+## A box of instruments under a dish, two long wings, and an eye on a stalk.
+func _surveyor() -> Node3D:
+	var root := Node3D.new()
+	root.name = "SurveyProbe"
+	add_child(root)
+	var hull := Prime.Kit.new()
+	var bare := Prime.Kit.new()
+	var cells := Prime.Kit.new()
+	var dark := Prime.Kit.new()
+	hull.box(Vector3.ZERO, Vector3(0.50, 0.50, 0.72), Basis.IDENTITY, 0.5, 0.06)
+	hull.box(Vector3(0, 0, 0.42), Vector3(0.34, 0.34, 0.14), Basis.IDENTITY, 0.3, 0.03)
+	for i in range(4):   # tanks in the corners
+		var a := TAU*(i + 0.5)/4.0
+		bare.pipe([Vector3(cos(a)*0.33, sin(a)*0.33, -0.28), Vector3(cos(a)*0.33, sin(a)*0.33, 0.28)], 0.095, 0.6, 14)
+	# A shallow dish, open away from the body, with a rolled rim.
+	var line: Array[Vector2] = []           # radius and depth: out along the face, home along the back
+	for i in range(13):
+		var r := 0.03 + 0.40*i/12.0
+		line.append(Vector2(r, -0.40 - 0.75*r*r))
+	line.append(Vector2(0.445, line[12].y + 0.008))
+	for i in range(12, -1, -1):
+		line.append(line[i] + Vector2(0, 0.018))
+	for k in range(line.size() - 1):
+		for i in range(48):
+			var a := TAU*i/48.0
+			var b := TAU*(i + 1)/48.0
+			var on := func(angle: float, p: Vector2) -> Vector3: return Vector3(cos(angle)*p.x, sin(angle)*p.x, p.y)
+			hull.quad(on.call(a, line[k]), on.call(b, line[k]), on.call(b, line[k + 1]), on.call(a, line[k + 1]), Vector3(0, 0, -1) if k < 12 else on.call(a, Vector2(1, 0)) if k < 14 else Vector3(0, 0, 1), Color(0.0, 0.62, 0.0), 1 if k < 12 else 2)
+	for i in range(3):
+		var a := TAU*i/3.0
+		bare.pipe([Vector3(cos(a)*0.38, sin(a)*0.38, -0.56), Vector3(0, 0, -0.86)], 0.009, 0.7, 5)
+	dark.box(Vector3(0, 0, -0.87), Vector3(0.07, 0.07, 0.07), Basis.IDENTITY, 0.4, 0.015)
+	for x in [-1.0, 1.0]:
+		bare.pipe([Vector3(x*0.25, 0, 0.05), Vector3(x*0.62, 0, 0.05)], 0.022, 0.7, 8)
+		for panel in range(3):
+			var mid := Vector3(x*(0.92 + 0.62*panel), 0, 0.05)
+			cells.box(mid, Vector3(0.58, 0.016, 0.62), Basis.IDENTITY, 0.35, 0.004)
+			for i in range(1, 5):
+				bare.box(mid + Vector3((i - 2.5)*0.116, 0.010, 0), Vector3(0.006, 0.006, 0.60), Basis.IDENTITY, 0.6, 0.001)
+			for z in [-0.31, 0.0, 0.31]:
+				bare.box(mid + Vector3(0, 0.010, z), Vector3(0.59, 0.012, 0.012), Basis.IDENTITY, 0.6, 0.002)
+	bare.pipe([Vector3(0, 0.25, 0.10), Vector3(0, 0.62, 0.02), Vector3(0, 0.70, -0.10)], 0.018, 0.6, 8)
+	dark.pipe([Vector3(0, 0.70, -0.08), Vector3(0, 0.70, -0.26)], 0.055, 0.4, 14)
+	_part(root, hull, Prime.metal(Color(0.50, 0.485, 0.46), 0.45, 0.46, 0.35, Color(0.70, 0.68, 0.64)))
+	_part(root, bare, Prime.bronze())
+	_part(root, cells, Prime.metal(Color(0.022, 0.030, 0.070), 0.55, 0.24, 0.1, Color(0.2, 0.2, 0.25)))
+	_part(root, dark, Prime.hose())
+	var jet := OmniLight3D.new()
+	jet.name = "Jet"
+	jet.position = Vector3(0, 0, 0.62)
+	jet.light_color = Color(0.70, 0.84, 1.0)
+	jet.omni_range = 3.0
+	root.add_child(jet)
+	var ball := SphereMesh.new()
+	ball.radius = 0.05
+	ball.height = 0.22
+	var flame := MeshInstance3D.new()
+	flame.mesh = ball
+	flame.rotation.x = PI/2.0
+	flame.material_override = _light(Color(0.75, 0.88, 1.0), 14.0)
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	jet.add_child(flame)
+	return root
+
+# ------------------------------------------------------------------------- drawing
+
+## dock: the dock's node; rock: the rock's; building: get_dock.
+func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: Node3D, building: Dictionary, delta: float) -> void:
+	info = works
+	sun = light
+	clock += delta
+	visible = not works.is_empty() and dock != null and rock != null
+	if not visible:
+		looking = -1
+		return
+	if not viewing():
+		looking = -1
+	while diggers.size() < int(works["diggers"]):
+		diggers.append(_digger())
+	for i in range(diggers.size()):
+		diggers[i]["root"].visible = i < int(works["diggers"])
+		if diggers[i]["root"].visible:
+			_crawl(diggers[i], DIGGERS[i], sim, dock, rock, delta)
+	_leave(dock, building)
+	_visit(rock)
+
+## To and fro over its own patch, square to the ground under it.
+func _crawl(m: Dictionary, spot: Vector2, sim: Object, dock: Node3D, rock: Node3D, delta: float) -> void:
+	var phase := clock*0.045 + spot.x
+	var here := dock.global_transform*Vector3(spot.x + sin(phase)*1.5, 0, spot.y + sin(phase*0.37)*0.6)
+	var ahead := dock.global_basis.x*signf(cos(phase))
+	var home := rock.global_transform.affine_inverse()
+	var ways := PackedVector3Array()
+	var side := ahead.cross(dock.global_basis.y)
+	for off in [ahead*0.6, -ahead*0.6 + side*0.5, -ahead*0.6 - side*0.5]:
+		ways.append((home*(here + off)).normalized())
+	var r: PackedFloat32Array = sim.get_rock_surface(ways)
+	var a := rock.global_transform*(ways[0]*r[0])
+	var b := rock.global_transform*(ways[1]*r[1])
+	var c := rock.global_transform*(ways[2]*r[2])
+	var up := (b - a).cross(c - a).normalized()
+	if up.dot(dock.global_basis.y) < 0.0:
+		up = -up
+	var to := (a - (b + c)*0.5).normalized()
+	var root: Node3D = m["root"]
+	var want := Basis.looking_at(to, up)
+	var turn := want.get_rotation_quaternion()
+	if root.has_meta("set"):
+		turn = root.global_basis.get_rotation_quaternion().slerp(turn, clampf(delta*0.8, 0.0, 1.0))
+	root.set_meta("set", true)
+	root.global_transform = Transform3D(Basis(turn).scaled(Vector3.ONE*1.25), (a + b*0.5 + c*0.5)/2.0 - up*0.05)
+	(m["drum"] as Node3D).rotation.x = -clock*3.2
+
+## Low on the dock, turned to a digger at work.
+func foot_eye(dock: Node3D, rock: Node3D, sim: Object) -> Transform3D:
+	var m: Node3D = diggers[mini(newest, diggers.size() - 1)]["root"]
+	var on := dock.global_transform.affine_inverse()*m.global_position
+	var side := signf(on.x) if absf(on.x) > 1.0 else 1.0
+	var ahead := dock.global_basis.inverse()*-m.global_basis.z.normalized()
+	# In front of it and to one side, so that the drum shows.
+	var off := (ahead*2.5 + Vector3(0, 0, 1.9)) if absf(ahead.x) > 0.3 else Vector3(-side*2.9, 0, 1.4)
+	var at := dock.global_transform*(on + Vector3(off.x, 1.35, off.z))
+	# Never lower than 1.3 m over the ground there.
+	var out := rock.global_transform.affine_inverse()*at
+	var ground: PackedFloat32Array = sim.get_rock_surface(PackedVector3Array([out.normalized()]))
+	at = rock.global_transform*(out.normalized()*maxf(out.length(), ground[0] + 1.3))
+	at = dock.global_transform.affine_inverse()*at      # the dock moves, so the place is kept in its axes
+	if not eye_at.is_finite() or eye_at.distance_to(at) > 12.0:
+		eye_at = at
+	eye_at = eye_at.lerp(at, 0.01)          # it swings round after a turn, and never jumps
+	at = dock.global_transform*eye_at
+	return Transform3D(Basis.looking_at(m.global_position + dock.global_basis.y*0.75 - at, dock.global_basis.y), at)
+
+## The first minutes of the way out, up from between the dock's arms.
+func _leave(dock: Node3D, building: Dictionary) -> void:
+	var gone := INF
+	for p in info["probes"]:
+		if int(p["at"]) < 0 and int(p["to"]) >= 0:
+			gone = minf(gone, float(p["way_s"]) - float(p["left_s"]))
+	var waits: bool = info["probes"].any(func(p): return int(p["at"]) < 0 and int(p["to"]) < 0)
+	if gone > AWAY_S and not waits:
+		if leaving != null:
+			leaving.hide()
+		return
+	if leaving == null:
+		leaving = _surveyor()
+	leaving.show()
+	var t := gone if gone <= AWAY_S else 0.0
+	var from := Vector3(0, float(building["ring_up_m"]), 0.2)
+	var out := Vector3(0.10, 0.62, 1.0).normalized()
+	leaving.global_transform = Transform3D(dock.global_basis*Basis.looking_at(Vector3(0, 0, 1).slerp(out, smoothstep(0.0, 14.0, t)), Vector3.UP), dock.global_transform*(from + out*0.03*t*t))
+	var jet: OmniLight3D = leaving.get_node("Jet")
+	jet.visible = t > 0.5 and t < 60.0
+	jet.light_energy = 2.0 + 0.5*sin(clock*37.0)
+
+func _visit(rock: Node3D) -> void:
+	if not viewing():
+		if body != null:
+			body.hide()
+			at_work.hide()
+		return
+	var b: Dictionary = info["bodies"][int(info["probes"][looking]["at"])]
+	var look: Dictionary = LOOKS[b["id"]]
+	if body == null or body_id != b["id"]:
+		if body != null:
+			body.queue_free()
+		body_id = b["id"]
+		body = Node3D.new()
+		body.name = "Visited"
+		for lobe in look["lobes"]:
+			var lump: Node3D = (rock as SpaceRock).like(lobe[0], look["tint"], float(look["ice"]), float(look["metal"]))
+			lump.position = lobe[1]*0.31*float(b["across_m"])
+			if body.get_child_count() > 0:      # not the same stone twice
+				lump.rotation = Vector3(2.0, 0.7, 1.1)
+			body.add_child(lump)
+		add_child(body)
+	if at_work == null:
+		at_work = _surveyor()
+		at_work.get_node("Jet").hide()
+	body.show()
+	at_work.show()
+	var span: float = 0.5*float(b["across_m"])
+	# Lit from the side, where ground shows its shape. The body turns under the eye.
+	var level := sun.cross(Vector3.UP).normalized().rotated(sun, float(look["roll"]))
+	var way := sun.rotated(level, deg_to_rad(float(look["phase"])))
+	body.global_transform = Transform3D(Basis(sun.cross(way).normalized(), clock*0.006 + 0.8), FAR)
+	var at := FAR + way*span*float(look["away"])
+	at_work.global_transform = Transform3D(Basis.looking_at(FAR - at, sun.cross(way).normalized()), at)
+
+## From its stalk, over one wing.
+func eye() -> Transform3D:
+	var t := at_work.global_transform
+	var at := t*Vector3(-0.95, 0.80, 1.35)
+	return Transform3D(Basis.looking_at(FAR - at + t.basis*Vector3(0.10, -0.13, 0)*at.distance_to(FAR), t.basis.y), at)

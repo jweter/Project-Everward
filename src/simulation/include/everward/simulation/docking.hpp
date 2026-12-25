@@ -6,7 +6,7 @@
 // or by the flight computer it is the same flight on the same gas. Then latches draw the
 // halves together and hold them.
 #include "everward/simulation/free_flight.hpp"
-#include "everward/simulation/space_dock.hpp"
+#include "everward/simulation/dock_works.hpp"
 #include <cstdint>
 #include <optional>
 
@@ -127,7 +127,8 @@ struct OrbitStay {
     std::optional<FlightState> ship{};   // welded, the whole probe flies (whole_flight.hpp)
     bool rock_found{};
     SpaceDock dock{};
-    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + dock.given_iron_kg - dock.iron_used_kg(); }
+    DockWorks works{};            // what the finished dock makes (dock_works.hpp)
+    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
 inline double orbit_plate_kg(const OrbitStay& o) {
@@ -153,6 +154,7 @@ inline bool orbit_valid(const OrbitStay& o) {
     if ((h.cargo == "rock" || h.rock_kg > 0.0 || h.vented_kg > 0.0) && !o.rock_found) return false;
     if (h.rock_kg > hauler_hold_kg * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + 1e-6) return false;
     if (!dock_valid(o.dock) || ((o.dock.print_s > 0.0 || o.dock.working) && !o.rock_found) || o.iron_kg() < -1e-6) return false;
+    if (!works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
     if (o.ship) {
         double n = 0.0;
         for (const auto& v : {o.ship->position_m, o.ship->velocity_mps, o.ship->rate_rps}) for (const double x : v) if (!std::isfinite(x) || std::abs(x) > 1e7) return false;

@@ -178,7 +178,7 @@ func run() -> void:
 
 	eye.terminal.show_module("Workers")
 	eye.terminal.workers.refresh()
-	check(eye.terminal.workers.builder["box"].visible and "8 of 8" in eye.terminal.workers.builder["doing"].text, "the Workers screen has the builder")
+	check(eye.terminal.workers.works["box"].visible and "0 of 3 diggers" in eye.terminal.workers.works["doing"].text, "the Workers screen has the dock")
 	check(eye.terminal.workers.hauler["rock"].visible and not eye.terminal.workers.hauler["rock"].disabled, "the Workers screen can send it too")
 	check(sim.load_json(saved) and sim.get_hauler()["state"] == "loading", "a save with the hauler on the rock loads")
 	eye.queue_free()

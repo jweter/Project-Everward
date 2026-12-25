@@ -205,6 +205,8 @@ func sync(info: Dictionary, start: Vector3, turn: Basis) -> Vector3:
 		rock_at = -1.0
 		shown_dock = false
 		dock_at = -1.0
+		shown_seen = false
+		seen_at = -1.0
 		resumed = float(info["seconds"]) > float(info["burn_s"]) + 1.0
 	flying = now
 	visible = now
@@ -251,6 +253,8 @@ var rock_at := -1.0
 var shown_dock := false
 var show_dock := Callable()      # turns the picture to it
 var dock_at := -1.0
+var shown_seen := false
+var seen_at := -1.0
 var resumed := false             # loaded up here: what was already said is not said again
 
 func ending(info: Dictionary, host: Node) -> void:
@@ -266,6 +270,7 @@ func ending(info: Dictionary, host: Node) -> void:
 		shown_weld = bool(info.get("welded", false))
 		shown_rock = bool(info.get("rock_found", false))
 		shown_dock = bool(info.get("dock_done", false))
+		shown_seen = bool(info.get("all_seen", false))
 	if bool(info.get("docked", false)) and not shown_whole:
 		_whole(info)
 		return
@@ -277,6 +282,9 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if bool(info.get("dock_done", false)) and not shown_dock:
 		_dock()
+		return
+	if bool(info.get("all_seen", false)) and not shown_seen:
+		_seen()
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -335,7 +343,18 @@ func _dock() -> void:
 	if show_dock.is_valid():
 		show_dock.call()
 	beside()
-	words.text = "It stands.\n\nYou woke blind in a crater with one working arm. Now there is a gate of new iron on a rock nobody had ever touched, and none of it was yours to begin with.\n\nThe dock digs by itself from here on. Whenever you hold still beside it, its gas and its iron come over to you.\n\nOne day there will be others who need a place to come home to."
+	words.text = "It stands.\n\nYou woke blind in a crater with one working arm. Now there is a gate of new iron on a rock nobody had ever touched, and none of it was yours to begin with.\n\nThe dock digs by itself from here on. Whenever you hold still beside it, its gas and its iron come over to you.\n\nAnd it can make things: machines that will live here when you are gone. Press G for the first."
+	show_card()
+
+## Everything on this road has been looked at.
+func _seen() -> void:
+	if seen_at < 0.0:
+		seen_at = seconds
+	if seconds < seen_at + 4.0:
+		return
+	shown_seen = true
+	beside()
+	words.text = "Now there is a map.\n\nIce, stone, iron, and in one splinter a trace of metal heavier than any you have. You did not go there. Something you made went, and it is still there, looking.\n\nThis is how a machine of one becomes a machine of many.\n\nThe chart is on the Workers screen."
 	show_card()
 
 ## The card leaves the middle free for what was found.
