@@ -2071,9 +2071,23 @@ func refresh_guidance() -> void:
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
 	guidance_card.tooltip_text=guidance.tooltip_text
-	guidance_card.also="José can drive this: press J in the optical view." if jose_can_help(g) else workers_hint()
+	var out_of_rock:=idle_miner_hint()
+	guidance_card.also=(JOSE_HINT+("\n"+out_of_rock if not out_of_rock.is_empty() else "")) if jose_can_help(g) else workers_hint()
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
+
+const JOSE_HINT := "José can drive this: press J in the optical view."
+
+## A miner that stands still for want of rock is said whatever else is on offer.
+func idle_miner_hint() -> String:
+	if workers==null or recovery==null or host.worker_view==null or not host.flying_free.is_empty() or recovery.departure_info().get("flying",false):
+		return ""
+	var team: Array=host.sim.get_team()["members"] if host.sim.has_method("get_team") else []
+	for id in host.worker_view.built():
+		var miner: Dictionary=host.sim.get_bot(id) if id in workers.MINERS else {}
+		if not miner.is_empty() and not id in team and not miner["working"] and not rock_left(String(miner["outcrop_id"])):
+			return "The %s has used up its rock. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
+	return ""
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.
 func workers_hint() -> String:
@@ -2081,10 +2095,9 @@ func workers_hint() -> String:
 		return ""
 	var there: Array=host.worker_view.built()
 	var team: Array=host.sim.get_team()["members"] if host.sim.has_method("get_team") else []
-	for id in there:
-		var miner: Dictionary=host.sim.get_bot(id) if id in workers.MINERS else {}
-		if not miner.is_empty() and not id in team and not miner["working"] and not rock_left(String(miner["outcrop_id"])):
-			return "The %s has used up its rock. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
+	var stuck:=idle_miner_hint()
+	if not stuck.is_empty():
+		return stuck
 	if not there.is_empty() and host.worker_view.last=="" and host.eye_online:
 		return "You can drive your workers. In the optical view, press Q to see through the first one."
 	if workers.MINERS.all(func(id): return id in there) and team.is_empty():
