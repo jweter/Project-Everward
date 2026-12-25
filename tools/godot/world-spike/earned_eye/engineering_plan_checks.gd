@@ -349,6 +349,8 @@ static func verify() -> Array[Dictionary]:
 	tapped_s["campaign_research"] = [built, intact]
 	var tap_plan := Plan.for_item(item(Planner.recommend(tapped_s), "acoustics"), tapped_s)
 	results.append({"name":"installed sensor: the next step taps an intact specimen","ok":tap_plan["done"] == 2 and tap_plan["next"].get("question_id") == "tap_test" and tap_plan["next"].get("lot") == "lot-01" and audit(tapped_s).is_empty()})
+	# A portion that was ground into a drill bit is gone: no guide may send the player to test it.
+	results.append({"name":"a used-up sample counts as spent","ok":Planner.lot_spent("sample not in inventory") and not Planner.lot_spent("powered thermal circuit required")})
 	# Battery: the playable cell-bench route, not the production evidence tree.
 	var untreated := func(name: String, screened: bool) -> Dictionary:
 		var qs: Array = []

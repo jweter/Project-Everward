@@ -558,7 +558,7 @@ const HARD_ORDER := ["inspect","crush","higher_load"]
 
 # This lot can never run the experiment, whatever the player sets up.
 # Refusals from the drop, gas and thruster work that nothing done later clears.
-const SPENT := ["Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
+const SPENT := ["sample not in inventory","Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
 static func lot_spent(reason: String) -> bool:
 	return permanent_recipe_failure(reason) or SPENT.any(func(p): return reason.begins_with(p))
 
