@@ -5,6 +5,8 @@ extends SceneTree
 ## portions from cache rock; build a mining bot that drills and hauls on its own. Real awakening scene, real GDExtension, real Recovery buttons.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const Plan = preload("res://earned_eye/engineering_plan.gd")
+const Planner = preload("res://earned_eye/engineering_planner.gd")
 const FixItChecks = preload("res://earned_eye/fix_it_checks.gd")
 const SurveyEvidence = preload("res://earned_eye/survey_evidence.gd")
 var checks := 0
@@ -181,11 +183,12 @@ func run() -> void:
 	retarget_checks(eye)
 	fab_checks(eye)
 	fix_it_stage(eye, 6, "", "first upgrades")
-	fix_it_final(eye)
 	outcrop_c_checks(eye)
 	lead_checks(eye)
 	bot2_checks(eye)
 	tray_checks(eye)
+	arm_checks(eye)
+	fix_it_final(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
 	finish_playtest(0 if failures == 0 else 1)
 
@@ -277,7 +280,7 @@ func fix_it_final(eye: Node) -> void:
 	eye.terminal.show_module("Fix_It")
 	eye.terminal.refresh()
 	var ids: Array = fix.findings.map(func(item): return item["id"])
-	check(not ids.has("upgrade:hard-faced-bit") and not ids.has("upgrade:cache-wall"), "finished upgrades are not advised again: %s" % [ids])
+	check(ids.has("upgrade:hard-faced-bit") and fix.history_label.text.contains("Second mining bot built") and not ids.has("upgrade:starboard-arm") and not ids.has("upgrade:cache-wall"), "finished upgrades are not advised again: %s" % [ids])
 	check(ids.has("miner-charge") == (row["charging"] / row["total"] >= 0.3), "charging advice follows the measured share")
 	check(fix.watch_label.text.contains("Mining bot") and fix.history_label.text.contains("Storage cache built") and fix.history_label.text.contains("hard faced bit"), "watched work and repair log shown: " + fix.watch_label.text)
 	print("FIX_IT_SCREEN\n", fix.version_label.text, "\n", ids, "\n", fix.detail.text, "\n", fix.watch_label.text, "\n", fix.history_label.text)
@@ -1345,3 +1348,73 @@ func work_until(eye: Node, done: Callable) -> bool:
 		if run_until(eye, done, 900.0):
 			return true
 	return done.call()
+
+# Fix_It slice 2: the damaged arm is repaired with hard-rock bearings, then
+# braces the wreck so arm jobs take two thirds of the time.
+func arm_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var t = eye.terminal
+	var panel = t.recovery
+	var fab_id: String = CrashSite.FAB["id"]
+	var cache_id: String = CrashSite.CACHE["id"]
+	var bot_id: String = CrashSite.BOT["id"]
+	var repair_step := func() -> Dictionary:
+		var s: Dictionary = t.snapshot()
+		for e in Planner.recommend(s):
+			if e["id"] == "arm":
+				return Plan.for_item(e, s)["steps"][-1]
+		return {}
+	check(eye.route_optical_power(true), "optics on for the arm repair")
+	# The first bot hauls the bearing rock if the second bot used it up.
+	if panel.fab_request_blocker("fabricate", "starboard-arm").contains("in the cache"):
+		check(repair_step.call()["state"] == Plan.BLOCKED and String(repair_step.call()["note"]).contains("in the cache"), "the plan says the repair waits for rock")
+		recharge(eye, 60000.0)
+		sim.set_bot_working(bot_id, true)
+		eye.route_optical_power(false)
+		check(run_until(eye, func(): return float(panel.station_info()["rock_cache_kg"].get(panel.fab_rock("starboard-arm"), 0.0)) >= 2.0, 6000.0), "the bot hauls bearing rock: " + String(sim.get_bot(bot_id)["status"]))
+		sim.set_bot_working(bot_id, false)
+		check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "docked", 600.0), "the bot parks")
+	recharge(eye, 20000.0)
+	panel.refresh()
+	check(not panel.fab_arm_button.disabled and panel.fab_arm_button.visible, "arm repair offered: " + panel.fab_arm_button.tooltip_text)
+	var ready: Dictionary = repair_step.call()
+	check(ready["title"] == "Repair or replace the damaged arm" and ready["state"] == Plan.NEXT and ready.get("module") == "Recovery", "Engineering offers the repair: %s" % ready)
+	t.show_module("Fix_It")
+	t.refresh()
+	check(t.fix_it.findings.any(func(f): return f["id"] == "upgrade:starboard-arm" and f["title"] == "Repair the damaged arm"), "Fix_It advises the repair")
+	check(not eye.brace_arm.visible, "no working starboard arm drawn yet")
+	var before: String = eye.capture_opening_checkpoint()
+	var stock: float = float(sim.get_cache(cache_id)["stored_kg"])
+	var pass_s: float = float(sim.get_outcrop(CrashSite.OUTCROP["id"])["drill_seconds"])
+	panel.fab_arm_button.pressed.emit()
+	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["starboard_arm"]) and panel.state != "cutting", 400.0), "the arm is repaired: " + panel.message)
+	check(panel.message.contains("a third less time"), "result names the gain: " + panel.message)
+	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), stock - 2.0), "2.0 kg of rock used")
+	eye.step(0.2)
+	check(eye.brace_arm.visible and not eye.brace_arm.planted, "the repaired arm is drawn, folded while idle")
+	check(preload("res://earned_eye/probe_plan.gd").read(eye)["arms"][1].begins_with("Two arms of four"), "the Hardware drawing counts the repaired arm")
+	check(absf(float(sim.get_outcrop(CrashSite.OUTCROP["id"])["drill_seconds"]) - pass_s * 2.0 / 3.0) < 0.01, "a drill pass is reported a third shorter")
+	panel.refresh()
+	check(not panel.fab_arm_button.visible and panel.fab_status.text.contains("Starboard arm: repaired"), "Recovery shows the arm repaired")
+	check(repair_step.call()["state"] == Plan.DONE, "Engineering marks the repair done")
+	# A real arm job is measurably faster and costs the same energy.
+	recharge(eye, 20000.0)
+	panel.refresh()
+	check(not panel.portion_button.disabled, "a test portion can be prepared: " + panel.portion_button.tooltip_text)
+	panel.bank_portion.button_pressed = false
+	panel.portion_button.pressed.emit()
+	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "portion", 120.0), "portion job starts: " + panel.message)
+	eye.step(0.05)
+	check(eye.brace_arm.planted, "the arm plants its foot during the job")
+	var t0: int = sim.get_tick()
+	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty(), 60.0), "portion finished: " + panel.message)
+	var took: float = float(sim.get_tick() - t0) / 1000000.0
+	check(took > 12.0 and took < 14.0, "a 20 s job took %.1f s" % took)
+	# Saves: the repair persists, an older save loads unrepaired, a forged one fails.
+	var fixed: String = eye.capture_opening_checkpoint()
+	check(not fixed.is_empty() and eye.restore_opening_checkpoint(before) and not bool(sim.get_fabricator(fab_id)["starboard_arm"]), "a save from before the repair loads unrepaired")
+	check(eye.restore_opening_checkpoint(fixed) and bool(sim.get_fabricator(fab_id)["starboard_arm"]), "the repair persists")
+	var forged: Dictionary = JSON.parse_string(JSON.parse_string(fixed)["native"])
+	for r in forged["probes"][0]["specimen_provenance"]:
+		r["crush_trials"] = []
+	check(not ClassDB.instantiate("EverwardSim").load_json(JSON.stringify(forged)), "a repaired arm without hard rock is rejected")

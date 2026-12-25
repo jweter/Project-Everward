@@ -383,9 +383,10 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("solar", "Solar collector extension", 90 if draining else 50,
 		(solar_array_note(power) if not solar_array_full(power) and power.has("collector_mounts") else "Collector array installed: %.3f W peak. Evaluate remaining generation deficit." % collector_peak) if collector_peak>0 else "Measured native solar output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Investigate the surviving solar fragment and ways to increase charging.",
 		"Scoped photovoltaic screening, forming, load QC and explicit installation, one refined lot per collector, up to %d mounts; larger rated arrays remain research." % int(power.get("collector_mounts",1)), "PROTOTYPE INSTALLED" if solar_array_full(power) else "RESEARCH REQUIRED"))
-	result.append(project("arm", "Manipulator recovery", 70 if online else 45,
-		"Restore physical interaction to retrieve and assemble materials.",
-		"Actuator diagnostics, control, power, reachable materials. No stationary-slice arm command yet.", "DIAGNOSE"))
+	var arm_repaired := bool(s.get("arm_repair", {}).get("repaired", false))
+	result.append(project("arm", "Manipulator recovery", 15 if arm_repaired else 70 if online else 45,
+		"Starboard arm repaired. It braces the wreck, so arm jobs take a third less time." if arm_repaired else "Restore physical interaction to retrieve and assemble materials.",
+		"Working optics, the surviving port arm, and a fabricator with rock proven hard.", "OPERATING" if arm_repaired else "DIAGNOSE"))
 	result.append(vibration_project(s))
 	var ground_force: float=float(power.get("drive_force_n",0.0))
 	result.append(project("propulsion", "Propulsion and ground mobility", 10,

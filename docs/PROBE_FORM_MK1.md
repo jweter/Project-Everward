@@ -13,9 +13,10 @@ The probe in the game builds toward the owner's Generation-1 sheets (`assets/ref
 | Colour filters | The filter wheel's housing, one pane per filter |
 | Port arm | Dark tubes inside a light cage, round bearing drums at shoulder, elbow and wrist, hoses that bend past each joint, and a three-finger hand (sheet 06) |
 | Sample head, drill | The tools that seat on that wrist |
+| Repaired starboard arm | The same arm mirrored, with a broad foot in place of the hand. It folds when idle and stands on the rock while the port arm works |
 | Fan array | The upper fan: fourteen petals on bronze ribs, unfolding over the hull (sheets 01 to 04) |
 
-Still to come: lower fan, radio dish, three more arms, sensor boom, reactor, instrument bay, storage, main propulsion. Nothing in the game claims to grant them yet.
+Still to come: lower fan, radio dish, two more arms, sensor boom, reactor, instrument bay, storage, main propulsion. Nothing in the game claims to grant them yet.
 
 ## Port arm
 

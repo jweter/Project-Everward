@@ -149,7 +149,7 @@ var scout_status: Label
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
 const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender","salvage":"salvage","metal_service":"metal_service","cast_part":"cast_part"}
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
@@ -158,6 +158,7 @@ var fab_lead_button: Button
 var fab_tray_button: Button
 ## The eye's own upgrades (docs/SCAN_MIRROR_MK1.md): recipe -> button.
 var fab_eye_buttons: Dictionary={}
+var fab_arm_button: Button
 var fab_status: Label
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
@@ -478,6 +479,11 @@ func mount(eye: Node) -> void:
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		commands.add_child(b)
 		fab_eye_buttons[recipe]=b
+	fab_arm_button=Button.new()
+	fab_arm_button.text="Fabricate: "+FAB_RECIPES["starboard-arm"]
+	fab_arm_button.pressed.connect(start_fab_job.bind("fabricate","starboard-arm"))
+	fab_arm_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_arm_button)
 	outcrop_cancel_button=Button.new()
 	outcrop_cancel_button.text="Stop arm job"
 	outcrop_cancel_button.pressed.connect(stop_outcrop_cut)
@@ -2151,7 +2157,7 @@ func start_drill_bit() -> void:
 	if String(c["lot"]).is_empty():
 		message="Drill bit unavailable: "+String(c["reason"])
 	elif host.sim.start_drill_bit(c["lot"]):
-		message="Grinding a drill bit from %s: prepaid %.0f J, 20 simulated seconds. The whole lot becomes the bit." % [c["lot"],float(host.sim.get_outcrop_job().get("bit_energy_j",400.0))]
+		message="Grinding a drill bit from %s: prepaid %.0f J, %.0f simulated seconds. The whole lot becomes the bit." % [c["lot"],float(host.sim.get_outcrop_job().get("bit_energy_j",400.0)),job_s(20.0)]
 	else:
 		message="Native bit grinding refused; no energy spent."
 	refresh()
@@ -2239,7 +2245,7 @@ func begin_cache_job() -> bool:
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
-	message="Building the cache: prepaid 3000 J; the tool must stay at the site for 60 simulated seconds." if cut_job=="build" else "Moving up to 2.0 kg of rock: prepaid 200 J, 15 simulated seconds."
+	message="Building the cache: prepaid 3000 J; the tool must stay at the site for 60 simulated seconds." if cut_job=="build" else "Moving up to 2.0 kg of rock: prepaid 200 J, %.0f simulated seconds." % job_s(15.0)
 	return true
 
 func refresh_cache() -> void:
@@ -2374,7 +2380,7 @@ func begin_station_job() -> bool:
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
-	message={"station":"Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds.","portion":"Preparing a 0.100 kg test portion from cache rock: prepaid 300 J, 20 simulated seconds.","bot":"Assembling the mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, 120 simulated seconds.","scout":"Assembling the survey bot from 3.0 kg of cache rock: prepaid 4000 J, 90 simulated seconds.","bot2":"Assembling the second mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, 120 simulated seconds."}[cut_job]
+	message={"station":"Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds.","portion":"Preparing a 0.100 kg test portion from cache rock: prepaid 300 J, %.0f simulated seconds." % job_s(20.0),"bot":"Assembling the mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0),"scout":"Assembling the survey bot from 3.0 kg of cache rock: prepaid 4000 J, %.0f simulated seconds." % job_s(90.0),"bot2":"Assembling the second mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0)}[cut_job]
 	return true
 
 func refresh_station() -> void:
@@ -2443,7 +2449,7 @@ func refresh_bot2() -> void:
 	bot2_build_button.visible=info.is_empty() and first and c_known and optical_online()
 	bot2_work_button.visible=not info.is_empty() and optical_online()
 	if info.is_empty():
-		bot2_status.text="SECOND MINING BOT: not built. Same cost as the first (4.0 kg of cache rock, the probe's fitted drill bit, 6000 J, 120 s); it has its own dock and works outcrop C, so both bots can drill at once." if bot2_build_button.visible else ""
+		bot2_status.text="SECOND MINING BOT: not built. Same cost as the first (4.0 kg of cache rock, the probe's fitted drill bit, 6000 J, %.0f s); it has its own dock and works outcrop C, so both bots can drill at once." % job_s(120.0) if bot2_build_button.visible else ""
 		return
 	bot2_work_button.text="Stop second mining bot" if bool(info.get("working",false)) else "Start second mining bot"
 	var line:="SECOND MINING BOT (%s): %s. Battery %.1f of %.0f kJ, carrying %.2f of %.1f kg." % [rock_label(String(info.get("outcrop_id",""))).trim_suffix(" rock"),BOT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_capacity_kg"])]
@@ -2511,7 +2517,7 @@ func refresh_bot() -> void:
 	var other:=bot_other_target() if not info.is_empty() else []
 	bot_target_button.visible=not other.is_empty() and optical_online()
 	if info.is_empty():
-		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and 120 simulated s." if bot_build_button.visible else ""
+		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and %.0f simulated s." % job_s(120.0) if bot_build_button.visible else ""
 		return
 	bot_work_button.text="Stop mining bot" if bool(info.get("working",false)) else "Start mining bot"
 	if bot_target_button.visible:
@@ -2587,7 +2593,7 @@ func refresh_scout() -> void:
 	scout_build_button.visible=info.is_empty() and not station_info().is_empty() and optical_online()
 	scout_send_button.visible=not info.is_empty() and optical_online()
 	if info.is_empty():
-		scout_status.text="SURVEY BOT: not built. A light scout assembled at the station from 3.0 kg of cache rock, 4000 J and 90 simulated s. No drill bit needed. It drives past the arm's reach to look for new rock." if scout_build_button.visible else ""
+		scout_status.text="SURVEY BOT: not built. A light scout assembled at the station from 3.0 kg of cache rock, 4000 J and %.0f simulated s. No drill bit needed. It drives past the arm's reach to look for new rock." % job_s(90.0) if scout_build_button.visible else ""
 		return
 	var found:=bool(info.get("site_found",false))
 	var can_go_farther:=found and next_survey_site_open()
@@ -2611,6 +2617,11 @@ func refresh_scout() -> void:
 # ------------------------------------------------------------------ mine slice 8: fabricator
 func fab_info() -> Dictionary:
 	return host.sim.get_fabricator(CrashSite.FAB["id"]) if ready_native() and host.sim.has_method("get_fabricator") else {}
+
+## Simulated seconds an arm job takes now: a repaired starboard arm braces the
+## wreck and shortens every job the port arm does.
+func job_s(base: float) -> float:
+	return base*float(fab_info().get("arm_job_time_factor",1.0))
 
 ## The rock a recipe uses: the proven-hard rock with the most cache stock.
 ## The insulated lead also needs the rock measured as an insulator.
@@ -2675,6 +2686,8 @@ func fab_job_blocker(job: String, recipe: String) -> String:
 			return "Install Lens Mk I first: the mirror steps its image."
 		if recipe=="fine-scan" and not bool(info.get("scan_mirror",false)):
 			return "Mount the scan mirror first."
+	if recipe=="starboard-arm" and bool(info.get("starboard_arm",false)):
+		return "The starboard arm is already repaired."
 	var rock:=fab_rock(recipe)
 	if rock.is_empty():
 		if String(r.get("proof",""))=="crystal":
@@ -2744,10 +2757,11 @@ func refresh_fab() -> void:
 	fab_wall_button.visible=shown and built and not bool(info.get("cache_wall",false))
 	fab_bit_button.visible=shown and built
 	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
+	fab_arm_button.visible=shown and built and not bool(info.get("starboard_arm",false))
 	fab_tray_button.visible=shown and built and not bool(info.get("wide_tray",false))
 	for recipe in fab_eye_buttons:
 		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r]):
+	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r]):
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
@@ -2786,6 +2800,8 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 		if bool(info.get("scan_mirror",false)):
 			var fine: Dictionary=recipes.get("fine-scan",{})
 			line+="\nFine crystal stage (%.1f kg clear crystal, %.0f J, %.0f s): smaller, steadier mirror steps, up to 1920 px across. %s" % [float(fine.get("rock_kg",0.0)),float(fine.get("energy_j",0.0)),float(fine.get("seconds",0.0)),"Mounted; the eye resolves %.0f px."%float(eye_info.get("feed_px",0.0)) if bool(info.get("fine_scan",false)) else "Not yet."]
+		var arm: Dictionary=recipes.get("starboard-arm",{})
+		line+="\nStarboard arm: "+("repaired. It braces the wreck, so every arm job takes a third less time for the same energy." if bool(info.get("starboard_arm",false)) else "seized. New hard-rock bearings (%.1f kg rock, %.0f J, %.0f s) free it to brace the wreck: every arm job then takes a third less time." % [float(arm.get("rock_kg",0.0)),float(arm.get("energy_j",0.0)),float(arm.get("seconds",0.0))])
 		fab_status.text=line
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in FAB_JOBS:
@@ -3028,7 +3044,7 @@ func refresh_outcrop() -> void:
 	bit_button.visible=bit.is_empty()
 	bit_button.disabled=String(candidate["lot"]).is_empty() or not optical_online()
 	bit_button.tooltip_text=String(candidate["reason"])
-	bit_button.text="Grind drill bit from %s (400 J, 20 s)" % candidate["lot"] if not String(candidate["lot"]).is_empty() else "Grind drill bit"
+	bit_button.text="Grind drill bit from %s (400 J, %.0f s)" % [candidate["lot"],job_s(20.0)] if not String(candidate["lot"]).is_empty() else "Grind drill bit"
 	outcrop_button.disabled=not refusal.is_empty() or state=="blocked"
 	outcrop_button.tooltip_text=refusal
 	if not info.is_empty():

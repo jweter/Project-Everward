@@ -246,7 +246,7 @@ func join_layer() -> void:
 	if layered and parts == layered_parts:
 		return
 	layered_parts = parts
-	for source in [host.get("wreck_model"), host.get("native_arm")]:
+	for source in [host.get("wreck_model"), host.get("native_arm"), host.get("brace_arm")]:
 		if source == null:
 			return
 		for node in source.find_children("*", "VisualInstance3D", true, false):
