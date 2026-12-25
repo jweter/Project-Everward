@@ -6,6 +6,8 @@ const FACE := 88               # squares along each side of the six
 const STONES := 5400
 const BIG_M := 0.6              # from here on a stone is worn round and shows its own ground
 const BIG_FACE := 18
+const MIDDLE_M := 0.25          # and from here on worn round, in fewer corners
+const MIDDLE_FACE := 9
 ## Where a young hit broke through to clean ice, and how wide (two of rock_bowls in whole_flight.hpp).
 const ICE: Array[Vector4] = [Vector4(0.2673, 0.5345, 0.8018, 0.47), Vector4(0.0, 0.96, -0.28, 0.24)]
 const NOISE := """float hash(vec3 p) { p = fract(p*vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y)*p.z); }
@@ -109,11 +111,11 @@ void vertex() { at = (MODEL_MATRIX*vec4(VERTEX, 0.0)).xyz; way = normalize((MODE
 	up = normalize((MODEL_MATRIX*vec4(COLOR.xyz*2.0 - 1.0, 0.0)).xyz); reach = length(MODEL_MATRIX[0].xyz); }
 void fragment() {
 	float close = 1.0 - smoothstep(20.0, 90.0, length(VERTEX)/size);
-	vec3 p = at/size + seat*40.0;
+	vec3 p = at/min(size, 1.2) + seat*40.0;
 	vec4 lump = noise(p*1.3), rough = noise(p*4.1 + 7.0), grit = noise(p*15.0 + 3.0);
 	vec3 slope = lump.yzw*0.42 + rough.yzw*0.34 + grit.yzw*0.20*close;
 	// Up to a big one there is room for cracks and crumbs.
-	float big = smoothstep(0.45, 0.75, reach)*(1.0 - smoothstep(14.0, 60.0, length(VERTEX)));
+	float big = smoothstep(0.22, 0.55, reach)*(1.0 - smoothstep(14.0, 60.0, length(VERTEX)));
 	vec4 crumb = noise(p*38.0 + 9.0), split = noise(p*vec3(2.2, 7.5, 2.6) + rough.yzw*0.3 + 17.0);
 	float crack = big*smoothstep(0.075, 0.0, abs(split.x - 0.5))*smoothstep(0.35, 0.6, rough.x);
 	slope += (crumb.yzw*0.26 + noise(p*9.0 + 27.0).yzw*0.24 + split.yzw*crack*0.9)*big;
@@ -233,6 +235,7 @@ func _stones(sim: Object) -> void:
 	for kind in range(kinds):
 		var cuts := blows(rng)
 		var small: Array = []
+		var middle: Array = []
 		var big: Array = []
 		for i in range(STONES/kinds):
 			var k := kind*(STONES/kinds) + i
@@ -241,9 +244,10 @@ func _stones(sim: Object) -> void:
 			var turn := Basis(Quaternion(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf()*TAU))
 			var shape := Vector3(rng.randf_range(0.75, 1.25), rng.randf_range(0.65, 1.0), rng.randf_range(0.75, 1.25))*size
 			var stands := Transform3D(turn*Basis.from_scale(shape), ways[k]*(radii[k] - 0.25*size))
-			(big if size >= BIG_M else small).append([stands, custom, (stands.basis.inverse()*ways[k]).normalized()])
+			(big if size >= BIG_M else middle if size >= MIDDLE_M else small).append([stands, custom, (stands.basis.inverse()*ways[k]).normalized()])
 		_scatter("Stones%d" % kind, stone(cuts), small, dress)
-		_scatter("Boulders%d" % kind, boulder(cuts, kind), big, dress)
+		_scatter("Boulders%d" % kind, boulder(cuts, kind, BIG_FACE), big, dress)
+		_scatter("Blocks%d" % kind, boulder(cuts, kind, MIDDLE_FACE), middle, dress)
 
 func _scatter(called: String, mesh: Mesh, which: Array, dress: Material) -> void:
 	var field := MultiMesh.new()
@@ -274,7 +278,7 @@ static func blows(rng: RandomNumberGenerator) -> Array[Plane]:
 	return cuts
 
 ## The same block after a very long time: its edges worn off, and bites out of it.
-static func boulder(cuts: Array[Plane], kind: int) -> ArrayMesh:
+static func boulder(cuts: Array[Plane], kind: int, sides: int) -> ArrayMesh:
 	var lumps := FastNoiseLite.new()
 	lumps.seed = 90 + kind
 	lumps.frequency = 1.1
@@ -292,9 +296,9 @@ static func boulder(cuts: Array[Plane], kind: int) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for face in range(6):
-		for j in range(BIG_FACE + 1):
-			for i in range(BIG_FACE + 1):
-				var way := _way(face, 2.0*i/BIG_FACE - 1.0, 2.0*j/BIG_FACE - 1.0)
+		for j in range(sides + 1):
+			for i in range(sides + 1):
+				var way := _way(face, 2.0*i/sides - 1.0, 2.0*j/sides - 1.0)
 				var a := way.cross(Vector3.RIGHT if absf(way.x) < 0.7 else Vector3.UP).normalized()
 				var here: Vector3 = way*far.call(way)
 				var one := (way + a*0.04).normalized()
@@ -303,10 +307,10 @@ static func boulder(cuts: Array[Plane], kind: int) -> ArrayMesh:
 				tool.set_normal(n if n.dot(way) > 0.0 else -n)
 				tool.add_vertex(here)
 	for face in range(6):
-		for j in range(BIG_FACE):
-			for i in range(BIG_FACE):
-				var k := face*(BIG_FACE + 1)*(BIG_FACE + 1) + j*(BIG_FACE + 1) + i
-				for t in ([k, k + 1, k + BIG_FACE + 1, k + 1, k + BIG_FACE + 2, k + BIG_FACE + 1] if outward(face) else [k + 1, k, k + BIG_FACE + 1, k + BIG_FACE + 2, k + 1, k + BIG_FACE + 1]):
+		for j in range(sides):
+			for i in range(sides):
+				var k := face*(sides + 1)*(sides + 1) + j*(sides + 1) + i
+				for t in ([k, k + 1, k + sides + 1, k + 1, k + sides + 2, k + sides + 1] if outward(face) else [k + 1, k, k + sides + 1, k + sides + 2, k + 1, k + sides + 1]):
 					tool.add_index(t)
 	return tool.commit()
 

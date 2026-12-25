@@ -86,7 +86,7 @@ func run() -> void:
 	wait(1.0)
 	# A big stone is closed and faces outward: seen from inside it would look like a hole.
 	var rng := RandomNumberGenerator.new()
-	var block: Array = eye.free_flight.SpaceRock.boulder(eye.free_flight.SpaceRock.blows(rng), 0).surface_get_arrays(0)
+	var block: Array = eye.free_flight.SpaceRock.boulder(eye.free_flight.SpaceRock.blows(rng), 0, 18).surface_get_arrays(0)
 	var corners: PackedVector3Array = block[Mesh.ARRAY_VERTEX]
 	var order: PackedInt32Array = block[Mesh.ARRAY_INDEX]
 	var inward := 0
