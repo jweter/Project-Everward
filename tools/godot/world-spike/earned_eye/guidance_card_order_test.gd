@@ -12,8 +12,15 @@ func _initialize() -> void:
 	card.present()
 	labels = card.stack.get_children()
 	ok = ok and labels.size() == 3 and labels[0].text == "NEXT: scan" and labels[1].text == "BLOCKED: energy"
+	ok = ok and card.button.tooltip_text == "NEXT: scan\nBLOCKED: energy"
+	card.also = "mine"
+	card.source.text = "NEXT (2/3): test"
+	card.present()
+	ok = ok and card.button.tooltip_text == "NEXT (2/3): test"
+	card.also = ""
 	card.source.text = "Goal only"
 	card.present()
 	ok = ok and card.stack.get_child_count() == 1 and not card.stack.get_child(0).has_theme_color_override("font_color")
+	ok = ok and card.button.tooltip_text.is_empty()
 	card.free()
 	quit(0 if ok else 1)

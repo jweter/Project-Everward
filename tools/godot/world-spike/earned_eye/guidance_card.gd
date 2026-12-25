@@ -44,10 +44,13 @@ func present() -> void:
 	var rank := func(line: String) -> int:
 		var key := line.strip_edges()
 		return 0 if key.begins_with("NEXT") else 1 if key.begins_with("BLOCKED") else 2
+	var context := PackedStringArray()
 	for wanted in 3:
 		for line: String in lines:
 			if line.strip_edges().is_empty() or rank.call(line) != wanted:
 				continue
+			if wanted < 2:
+				context.append(line.strip_edges())
 			var label := Label.new()
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			label.text = line
@@ -59,6 +62,7 @@ func present() -> void:
 				label.add_theme_color_override("font_color", Look.RED)
 				label.add_theme_font_size_override("font_size", Look.SMALL)
 			stack.add_child(label)
+	button.tooltip_text = "\n".join(context)
 	if also != "":
 		var hint := Label.new()
 		hint.name = "Also"
