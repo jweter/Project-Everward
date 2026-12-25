@@ -5,9 +5,14 @@ const Look = preload("res://earned_eye/interface_theme.gd")
 const Navigation = preload("res://earned_eye/survey_navigation.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const EDGE := 26.0
+const GOAL_REACHED_M := 0.3
+const PARKING_Y := -1.0
+const GOAL_FONT := 18
 const MACHINES := ["FURNACE", "TENDER", "ENGINE BELL", "DEBRIS SHIELD", "BURST TANK"]
 var host: Node
 var marks: Array[Dictionary] = []
+## The one spot to drive to now: a pin standing on it, or an arrow at the edge of the picture.
+var goal_mark: Dictionary = {}
 
 func mount(eye: Node) -> void:
 	host = eye
@@ -25,8 +30,10 @@ func refresh() -> void:
 	var panel = host.terminal.recovery if host.terminal != null else null
 	visible = panel != null and host.eye_online and not host.terminal.menu.visible and host.camera != null
 	marks.clear()
+	goal_mark = {}
 	if not visible:
 		return
+	goal_mark = place_goal(panel)
 	var known: Array = panel.known_floor_rocks()
 	# From the crash point only surveyed crags are marked; outcrop E joins on the way down.
 	if not panel.off_spine():
@@ -64,6 +71,48 @@ func refresh() -> void:
 			return a["metres"] < b["metres"]
 		return a["name"] < b["name"])
 	queue_redraw()
+
+## José's own goal while he drives, else the one NEXT asks for.
+func goal_spot(panel) -> Vector2:
+	if host.time_lapse.active or (host.worker_view != null and host.worker_view.driving()):
+		return Vector2.INF
+	if host.sim.has_method("get_hop") and host.sim.get_hop().get("in_flight", false):
+		return Vector2.INF
+	return panel.jose_target(panel.jose_places()[panel.jose_place]) if panel.jose_engaged else host.terminal.drive_goal
+
+func place_goal(panel) -> Dictionary:
+	var spot := goal_spot(panel)
+	if not spot.is_finite():
+		return {}
+	var at: PackedFloat64Array = host.sim.get_position()
+	var way := spot - Vector2(at[0], at[1])
+	if way.length() < GOAL_REACHED_M:
+		return {}
+	var bearing := Navigation.bearing(way, panel.heading())
+	var mark := {"spot":spot, "metres":way.length(), "bearing":bearing,
+		"text":"%s  %s" % ["JOSÉ DRIVES HERE" if panel.jose_engaged else "DRIVE HERE", host.direction_text(way)]}
+	# The parking spot lies on the rock where the probe woke, everything else on open ground.
+	var foot := CrashSite.point([spot.x, spot.y, 0.0])
+	foot.y = PARKING_Y if spot.length() < 1.0 else host.crash_ground.ground_y(foot.x, foot.z) if host.crash_ground != null else CrashSite.point([0, 0, -3.75]).y
+	var camera: Camera3D = host.camera
+	var local := camera.global_transform.affine_inverse()*foot
+	var area := feed_rect()
+	var open := Navigation.visible_feed(area, size)
+	open.end.y = minf(open.end.y, host.status_panel.get_global_rect().position.y - global_position.y)
+	mark["foot"] = Vector2.INF
+	if local.z < -0.1:
+		var seen := area.position + camera.unproject_position(foot)/Vector2(host.feed.size)*area.size
+		if seen.x > open.position.x + EDGE and seen.x < open.end.x - EDGE and seen.y > open.position.y + EDGE:
+			# Too near to see its foot: the pin stands on the lower edge, still above the right place.
+			mark["under"] = seen.y > open.end.y - EDGE
+			mark["foot"] = Vector2(seen.x, minf(seen.y, open.end.y - EDGE))
+	if not mark["foot"].is_finite() and absf(bearing) < 30.0:
+		# The eye sits ahead of the hull's middle, so the last steps lie right under the picture.
+		mark["under"] = true
+		mark["foot"] = Vector2(open.get_center().x + open.size.x*bearing/90.0, open.end.y - EDGE)
+	if not mark["foot"].is_finite():
+		mark["side"] = 1 if bearing > 0.0 else -1
+	return mark
 
 func is_selected(id: String) -> bool:
 	var panel = host.terminal.recovery
@@ -116,6 +165,7 @@ func _draw() -> void:
 	var optical_area := Navigation.visible_feed(feed_rect(),size)
 	var bottom := minf(optical_area.end.y,host.status_panel.get_global_rect().position.y-global_position.y)-6.0
 	var rows: Array[Rect2] = []
+	_draw_goal(font, rows, optical_area, bottom)
 	# Brackets come first: no label may cover the thing another one points at.
 	var middle := feed_rect().get_center()
 	var looked_at: Dictionary = {}
@@ -179,6 +229,41 @@ func _draw() -> void:
 			_line(tip, tip + Vector2(-side*9.0, -8.0), ink)
 			_line(tip, tip + Vector2(-side*9.0, 8.0), ink)
 			_text(font, at + Vector2(-wide - 8.0 if side > 0 else 8.0, 5.0), text, ink)
+
+func _draw_goal(font: Font, rows: Array[Rect2], area: Rect2, bottom: float) -> void:
+	if goal_mark.is_empty():
+		return
+	var text: String = goal_mark["text"]
+	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, GOAL_FONT).x
+	var tall := float(GOAL_FONT) + 10.0
+	var foot: Vector2 = goal_mark["foot"]
+	var plate: Rect2
+	if foot.is_finite():
+		var top := foot - Vector2(0, clampf(420.0/float(goal_mark["metres"]), 34.0, 90.0))
+		if not goal_mark["under"]:
+			var ring := PackedVector2Array()
+			for i in range(33):
+				ring.append(foot + Vector2(cos(TAU*i/32.0)*24.0, sin(TAU*i/32.0)*8.0))
+			draw_polyline(ring, Color(0, 0, 0, 0.55), 5.0, true)
+			draw_polyline(ring, Look.AMBER, 2.4, true)
+		_line(top, foot, Look.AMBER)
+		_arrow(foot, Vector2.DOWN)
+		plate = Rect2(clampf(top.x - wide*0.5, area.position.x + 14.0, area.end.x - wide - 14.0), maxf(top.y - tall, area.position.y + 6.0), wide, tall)
+	else:
+		var side: float = goal_mark["side"]
+		var tip := Vector2(area.end.x - 14.0 if side > 0.0 else area.position.x + 14.0, lerpf(area.position.y, bottom, 0.62))
+		_arrow(tip, Vector2(side, 0))
+		plate = Rect2(tip.x - 34.0 - wide if side > 0.0 else tip.x + 34.0, tip.y - tall*0.5, wide, tall)
+	draw_rect(plate.grow_individual(8, 0, 8, 0), Color(Look.BASALT, 0.78))
+	draw_string(font, plate.position + Vector2(0, tall - 9.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, GOAL_FONT, Look.AMBER)
+	# The names of rocks keep clear of it.
+	rows.append(plate.grow(8))
+
+func _arrow(tip: Vector2, way: Vector2) -> void:
+	var across := way.orthogonal()*11.0
+	var head := PackedVector2Array([tip, tip - way*20.0 + across, tip - way*20.0 - across])
+	draw_colored_polygon(head, Look.AMBER)
+	draw_polyline(PackedVector2Array([head[0], head[1], head[2], head[0]]), Color(0, 0, 0, 0.7), 1.5, true)
 
 # Dark edge first, so a mark reads on bright dust and black sky alike.
 func _line(a: Vector2, b: Vector2, ink: Color = Look.ICE) -> void:

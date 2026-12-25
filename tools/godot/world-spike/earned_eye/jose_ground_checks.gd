@@ -22,4 +22,12 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"José counts turning as progress and stops when a turn is blocked","ok":Jose.decide(ctx({"heading":30.0,"pulses":1,"last_progress_m":0.0,"last_turn_deg":14.0}))["action"]=="turn" and Jose.decide(ctx({"heading":30.0,"pulses":1,"last_progress_m":0.0,"last_turn_deg":0.0}))["action"]=="stop"})
 	results.append({"name":"José preview is honest about turning","ok":Jose.preview(0.0,0.0,0.3,20.0).contains("squares up") and Jose.preview(0.0,0.0,0.0,20.0)!="You are here."})
 	results.append({"name":"José header shows who has the wheel","ok":Jose.header(true,"Crash site").begins_with("JOSÉ TAKE THE WHEEL // ENGAGED // Crash site") and Jose.header(false,"").contains("engage")})
+	var roam := func(over: Dictionary) -> Dictionary:
+		var c := {"here":Vector2.ZERO,"to":Vector2(10,0),"heading":0.0,"energy_j":50000.0,"floor_j":13000.0}
+		c.merge(over, true)
+		return Jose.roam(c)
+	results.append({"name":"José drives across the basin when he faces the place","ok":roam.call({})["action"]=="drive" and roam.call({})["throttle"]==1})
+	results.append({"name":"José brakes, then turns, when he is off course","ok":roam.call({"heading":40.0,"driving":true})["action"]=="brake" and roam.call({"heading":40.0})["action"]=="turn" and is_zero_approx(roam.call({"heading":40.0})["heading"])})
+	results.append({"name":"José backs up a little rather than turning round","ok":roam.call({"to":Vector2(-0.4,0)})["throttle"]==-1 and roam.call({"to":Vector2(-4,0)})["action"]=="turn"})
+	results.append({"name":"José gives the wheel back when stuck or low on power","ok":roam.call({"stuck_s":30.0})["action"]=="stop" and roam.call({"energy_j":12500.0})["action"]=="stop"})
 	return results

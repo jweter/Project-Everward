@@ -78,6 +78,8 @@ func drive_as_told(said: String) -> void:
 		var way:=RegEx.create_from_string("hold W to drive (?:about )?(\\d+) m").search(said)
 		var from: PackedFloat64Array=eye.sim.get_position()
 		var metres:=float(way.get_string(1)) if way!=null else INF
+		if "View eye" in said and way!=null and not "drive about" in said and metres>3.0 and not eye.terminal.drive_goal.is_finite():
+			fail("the picture does not mark the spot for: "+said)
 		hold(KEY_W,func():
 			var at: PackedFloat64Array=eye.sim.get_position()
 			return Vector2(at[0]-from[0],at[1]-from[1]).length()>=metres-0.3,12.0)

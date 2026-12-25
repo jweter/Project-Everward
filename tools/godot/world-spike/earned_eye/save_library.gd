@@ -82,7 +82,10 @@ func save(raw_name: String) -> String:
 	for n in range(1000):
 		path = dir.path_join("save-%d-%03d.json" % [now, n])
 		if not FileAccess.file_exists(path):
-			return path if host.write_checkpoint_file(path, JSON.stringify(data)) else ""
+			if not host.write_checkpoint_file(path, JSON.stringify(data)):
+				return ""
+			host.saved_at_s = data["played_s"]
+			return path
 	return ""
 
 func load_save(path: String) -> bool:

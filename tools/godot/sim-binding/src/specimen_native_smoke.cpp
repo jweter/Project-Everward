@@ -554,6 +554,30 @@ int main() {
             auto fake=deserialize_save_game(gassed);
             for (auto& r:fake.probes[0].specimen_provenance) if (r.lot_id=="lot-second") r.outgas_test_tick=fake.simulation_tick;
             assert(!grav.load_json(serialize_save_game(fake)) && grav.save_json()==gassed);
+            // Playtest reports 11 and 13: a capture that starts must finish, in the dark, on the battery alone.
+            double spare=0.0;
+            for (const double margin:{0.0,-50.0,50.0}) {
+                auto low=deserialize_save_game(gassed);
+                low.probes[0].probe.stored_energy_j-=spare==0.0?0.0:spare-margin;
+                SimCore night;
+                assert(night.load_json(serialize_save_game(low)));
+                assert(night.stage_campaign_optics("lot-drop") && night.run_research_question("lot-drop","inspect").accepted);
+                night.attach_tool(arm);
+                assert(night.seat_campaign_crusher("lot-drop"));
+                const double need=night.gas_capture_reserve_j("lot-drop");
+                assert(need>capture_energy_j_v1("drop-one",.2));
+                if (spare==0.0) { spare=night.stored_energy_j()-need; assert(spare>100.0); continue; }
+                if (margin<0.0) {
+                    assert(night.gas_capture_blocker("lot-drop").starts_with("Insufficient stored energy. Charge to "));
+                    assert(!night.run_research_question("lot-drop","capture_gas").accepted);
+                    continue;
+                }
+                assert(night.run_research_question("lot-drop","capture_gas").accepted);
+                for (int i=0;i<200 && night.tray_job();++i) assert(night.advance_ticks(1000000));
+                assert(night.specimen_provenance("lot-drop")->gas_capture);
+            }
+            // The whole 0.25 kg sample of the playtest's rock fits one opening battery with CPU, sensors and heater duty on.
+            assert(capture_energy_j_v1("awakening-specimen-08",.25)*(1.0+200.0/capture_power_w)<108000.0);
             // Slice 3: capture the 4.3 % gas of lot-drop into the propellant tank (mass conserved).
             {
                 const double gas=capture_gas_kg_v1("drop-one",.2), energy=capture_energy_j_v1("drop-one",.2);

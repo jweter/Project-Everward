@@ -71,7 +71,7 @@ func run() -> void:
 	check(eye.route_optical_power(true), "restore optical feed")
 	fix_it_stage(eye, 1, "specimen", "eye restored")
 	panel.refresh()
-	check(not panel.outcrop_button.disabled and panel.outcrop_status.text.contains("40.00 kg left"), "cut offered with honest cost and stock")
+	check(not panel.outcrop_button.disabled and panel.outcrop_status.text.contains("holds 40.00 kg"), "cut offered with honest cost and stock")
 	check(panel.outcrop_button.text.contains("600 J") and panel.outcrop_button.text.contains("30 s"), "button states energy and time")
 
 	# Stop mid-cut: the prepaid energy is gone and no sample appears.
@@ -328,10 +328,10 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	check(before_j - sim.get_stored_energy_j() >= 399.0, "the bit cost its prepaid energy")
 	panel.refresh()
 	check(not panel.bit_button.visible, "no second bit offered")
-	# Recharge enough for two passes, then drill with Keep drilling on.
+	# Drilling stops by itself at a quarter of the battery: recharge past that,
+	# with enough for three passes, then drill with Keep drilling on.
 	sim.allocate_power(2, 25.0)
-	while sim.get_stored_energy_j() < 6000.0:
-		eye.step(0.5)
+	hibernate_until(eye, panel.DRILL_FLOOR * sim.get_energy_capacity_j() + 20000.0)
 	eye.route_optical_power(true)
 	panel.refresh()
 	check(panel.drill_request_blocker() == "" and not panel.drill_button.disabled and panel.drill_button.text.contains("1500 J"), "drill offered with honest cost: " + panel.drill_request_blocker())
@@ -437,6 +437,7 @@ func crag_checks(eye: Node, parked: Dictionary) -> void:
 	panel.refresh()
 	check(panel.known_floor_rocks().size() == 1 and eye.markers.marks.size() == 1, "only outcrop E is known and marked out here")
 	check(not panel.navigation.ids.has(g["id"]), "an unsurveyed crag cannot be selected as a waypoint")
+	wait_for_light(eye)
 	check(panel.survey_button.visible and not panel.survey_button.disabled, "the survey is offered: " + panel.survey_blocker())
 	var before: float = sim.get_stored_energy_j()
 	var facing: Vector3 = -eye.camera.global_transform.basis.z
@@ -512,6 +513,15 @@ func crag_checks(eye: Node, parked: Dictionary) -> void:
 	check(not eye.restore_opening_checkpoint(JSON.stringify(moved)), "a save with an unknown crag is refused")
 
 # Hibernate (CPU off) and wait in bounded native steps, as the native smoke does.
+## Sleeps through the night when it is too dark for the eye to survey.
+func wait_for_light(eye: Node) -> void:
+	var guard := 0
+	while eye.terminal.recovery.survey_blocker().begins_with("Too dark") and guard < 200:
+		hibernate_until(eye, minf(eye.sim.get_energy_capacity_j(), eye.sim.get_stored_energy_j() + 2000.0))
+		eye.sim.advance_ticks(10000000)
+		guard += 1
+	eye.terminal.recovery.refresh()
+
 func hibernate_until(eye: Node, joules: float) -> void:
 	var sim = eye.sim
 	var allocations = sim.get_power_allocations()

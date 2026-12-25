@@ -23,6 +23,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_cell_assembly_blocker","positive","negative","electrolyte","separator"),&EverwardSim::get_cell_assembly_blocker);
     ClassDB::bind_method(D_METHOD("assemble_test_cell","positive","negative","electrolyte","separator"),&EverwardSim::assemble_test_cell);
     ClassDB::bind_method(D_METHOD("get_test_cells"),&EverwardSim::get_test_cells);
+    ClassDB::bind_method(D_METHOD("get_specimen_load_blocker","lot"),&EverwardSim::get_specimen_load_blocker);
+    ClassDB::bind_method(D_METHOD("get_cell_role_status","lot"),&EverwardSim::get_cell_role_status);
+    ClassDB::bind_method(D_METHOD("get_cell_trial_blocker","roles"),&EverwardSim::get_cell_trial_blocker);
+    ClassDB::bind_method(D_METHOD("trial_cell_stack","roles"),&EverwardSim::trial_cell_stack);
+    ClassDB::bind_method(D_METHOD("get_gas_capture_reserve_j","lot"),&EverwardSim::get_gas_capture_reserve_j);
     ClassDB::bind_method(D_METHOD("get_energy_capacity_j"),&EverwardSim::get_energy_capacity_j);
     ClassDB::bind_method(D_METHOD("configure_awakening_energy"),&EverwardSim::configure_awakening_energy);
     ClassDB::bind_method(D_METHOD("get_awakening_energy"),&EverwardSim::get_awakening_energy);
@@ -352,8 +357,15 @@ Dictionary EverwardSim::get_phase_cycle() const {
             d["operation"]="gas capture";
             d["state"]="heating the sealed specimen to 373 K";
             d["input_j"]=job->input_j;
-            if (const auto r=core_.specimen_provenance(core_.campaign_crusher_lot()))
-                d["work_fraction"]=job->input_j/everward::simulation::capture_energy_j_v1(r->source_body_id,r->collected_mass_kg);
+            if (const auto r=core_.specimen_provenance(core_.campaign_crusher_lot())) {
+                const double done=job->input_j/everward::simulation::capture_energy_j_v1(r->source_body_id,r->collected_mass_kg);
+                d["work_fraction"]=done;
+                // Heat and gas release share the energy evenly over the job, so both rise with it.
+                d["sample_k"]=everward::simulation::thermal_baseline_k+done*(everward::simulation::capture_peak_k-everward::simulation::thermal_baseline_k);
+                d["gas_g"]=1000.0*done*everward::simulation::capture_gas_kg_v1(r->source_body_id,r->collected_mass_kg);
+                d["gas_total_g"]=1000.0*everward::simulation::capture_gas_kg_v1(r->source_body_id,r->collected_mass_kg);
+                d["heater_w"]=everward::simulation::capture_power_w;
+            }
             return d;
         }
         if (job->stage>=19 && job->stage<=21) {
@@ -426,6 +438,39 @@ String EverwardSim::get_cell_assembly_blocker(const String& a,const String& b,co
 }
 bool EverwardSim::assemble_test_cell(const String& a,const String& b,const String& e,const String& s) {
     return core_.assemble_experimental_cell({a.utf8().get_data(),b.utf8().get_data(),e.utf8().get_data(),s.utf8().get_data()});
+}
+double EverwardSim::get_gas_capture_reserve_j(const String& lot) const { return core_.gas_capture_reserve_j(lot.utf8().get_data()); }
+String EverwardSim::get_specimen_load_blocker(const String& lot) const { return String::utf8(core_.specimen_load_blocker(lot.utf8().get_data()).c_str()); }
+Dictionary EverwardSim::get_cell_role_status(const String& lot) const {
+    const auto s=core_.cell_role_status(lot.utf8().get_data());
+    Dictionary d;
+    d["ready"]=s.ready;
+    d["reason"]=String::utf8(s.reason.c_str());
+    d["test"]=String(s.test.c_str());
+    return d;
+}
+namespace {
+std::array<std::string,4> role_array(const PackedStringArray& roles) {
+    std::array<std::string,4> out;
+    for (int i=0;i<4 && i<roles.size();++i) out[static_cast<std::size_t>(i)]=roles[i].utf8().get_data();
+    return out;
+}
+}
+String EverwardSim::get_cell_trial_blocker(const PackedStringArray& roles) const {
+    return String::utf8(core_.cell_trial_blocker(role_array(roles)).c_str());
+}
+Dictionary EverwardSim::trial_cell_stack(const PackedStringArray& roles) {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto r=core_.trial_cell_stack(role_array(roles));
+    if (!r) return d;
+    const double efficiency=r->discharge_to_sink_j/cell_charge_input_j;
+    d["ocv_v"]=r->open_circuit_v; d["ocv_ok"]=r->open_circuit_v>=cell_min_ocv_v;
+    d["internal_ohm"]=r->internal_resistance_ohm; d["ohm_ok"]=r->internal_resistance_ohm<=cell_max_resistance_ohm;
+    d["peak_k"]=r->max_temperature_k; d["heat_ok"]=r->max_temperature_k<=cell_max_temperature_k;
+    d["efficiency"]=efficiency; d["efficiency_ok"]=efficiency>=cell_min_efficiency;
+    d["pass"]=bool(d["ocv_ok"]) && bool(d["ohm_ok"]) && bool(d["heat_ok"]) && bool(d["efficiency_ok"]);
+    return d;
 }
 Array EverwardSim::get_test_cells() const {
     Array out;

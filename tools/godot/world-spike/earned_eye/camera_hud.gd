@@ -3,10 +3,13 @@ extends VBoxContainer
 ## power reserve, what is happening, and which keys work now.
 const Look = preload("res://earned_eye/interface_theme.gd")
 const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
+const SMALL_WINDOW := 620.0
+const EXTRA_KEYS := ["P", "M", "T", "V", "X"]
 var feed_line: Label
 var reserve: HBoxContainer
 var message: Label
 var navigation: Label
+var next_line: Label
 var keys: HFlowContainer
 var shown_keys: Array = []
 
@@ -29,7 +32,25 @@ static func scrim() -> StyleBoxTexture:
 	box.content_margin_bottom = 12
 	return box
 
+## The guide's NEXT line as it reads on the picture itself, where "View eye" is already done.
+static func next_step(advice: String) -> String:
+	for line in advice.split("\n"):
+		if line.strip_edges().begins_with("NEXT"):
+			var step := line.strip_edges().get_slice(":", 0) + ": "
+			var rest := line.strip_edges().trim_prefix(step).trim_prefix("View eye, ")
+			# This picture is the eye, so there is nothing left to press.
+			if rest.begins_with("View eye"):
+				return ""
+			return step + rest.left(1).to_upper() + rest.substr(1) + ("   [Tab]" if rest.contains("→") else "")
+	return ""
+
 func _init() -> void:
+	next_line = Label.new()
+	next_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	next_line.add_theme_font_size_override("font_size", 16)
+	next_line.add_theme_color_override("font_color", Look.AMBER)
+	next_line.hide()
+	add_child(next_line)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 18)
 	add_child(top)
@@ -64,7 +85,9 @@ func _init() -> void:
 	middle.add_child(feed_line)
 
 ## key_list: [[key, action], ...]
-func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array, waypoint: String = "") -> void:
+func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array, waypoint: String = "", next: String = "") -> void:
+	next_line.text = next
+	next_line.visible = not next.is_empty()
 	# The marks in the picture already say where the rocks are.
 	var parts := Array(phase.split(" // ")).filter(func(part): return part != "FORWARD VIEW" and not part.begins_with("CRAG "))
 	var where := func(part): return part.begins_with("HEADING") or part.begins_with("RAMP") or part.begins_with("ON THE RAMP")
@@ -73,12 +96,20 @@ func present(phase: String, power: Dictionary, target: float, feedback: String, 
 	message.text = feedback
 	navigation.text = waypoint
 	navigation.visible = not waypoint.is_empty()
+	# In a small window the picture matters more than the keys it can do without.
+	var small := is_inside_tree() and get_viewport_rect().size.y < SMALL_WINDOW
+	if small:
+		key_list = key_list.filter(func(pair): return not pair[0] in EXTRA_KEYS)
 	if key_list == shown_keys:
 		return
 	shown_keys = key_list.duplicate(true)
 	for child in keys.get_children():
 		keys.remove_child(child)
 		child.queue_free()
+	var title := Label.new()
+	title.text = "KEYS"
+	title.theme_type_variation = "MutedLabel"
+	keys.add_child(title)
 	for pair in key_list:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 5)

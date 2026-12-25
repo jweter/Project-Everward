@@ -404,6 +404,9 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 			entry["prototype"]=prototype
 		var dependency := Dependencies.for_project(entry["id"],s)
 		if not dependency.is_empty():
+			# A test this specimen can never do is not a next step.
+			if lot_spent(String(dependency["next"].get("reason",""))) and dependency["next"].get("state")=="blocked":
+				dependency["next"] = {}
 			entry["dependencies"] = dependency
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]) if a["score"] != b["score"] else String(a["id"]) < String(b["id"]))
 	return result
@@ -555,7 +558,7 @@ const HARD_ORDER := ["inspect","crush","higher_load"]
 
 # This lot can never run the experiment, whatever the player sets up.
 # Refusals from the drop, gas and thruster work that nothing done later clears.
-const SPENT := ["Untreated specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
+const SPENT := ["Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
 static func lot_spent(reason: String) -> bool:
 	return permanent_recipe_failure(reason) or SPENT.any(func(p): return reason.begins_with(p))
 
@@ -619,22 +622,6 @@ static func status_color(state: String) -> Color:
 			return Color("ffd166")
 		"investigated":
 			return Color("6bcf7f")
-		_:
-			return Color("b8c7c7")
-
-# D02: the Engineering project list carries its own, larger state vocabulary
-# (every literal string `project()`/`research_project()` can set below) and
-# had no color coding at all -- only Research questions did. Same red/
-# yellow/green semantics as status_color(): red = needs attention/blocked,
-# yellow = actionable now, green = already achieved/operating.
-static func project_status_color(state: String) -> Color:
-	match state:
-		"OPERATING","PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED","EVIDENCE RECORDED","PROTOTYPE REFERENCE CHECKED":
-			return Color("6bcf7f")
-		"EXPERIMENT AVAILABLE","POWER TEST AVAILABLE":
-			return Color("ffd166")
-		"DIAGNOSE","RESEARCH REQUIRED","RESEARCH BLOCKED","BLOCKED BY PREREQUISITES","MISSING EVIDENCE","INSTRUMENT REQUIRED","REFERENCE CHECK REQUIRED","CRITICAL","POWER DEFICIT":
-			return Color("ff6b6b")
 		_:
 			return Color("b8c7c7")
 

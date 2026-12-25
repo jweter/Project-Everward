@@ -52,11 +52,12 @@ func science_frame(label: String, eye: Node, view: VBoxContainer, online: bool=t
 			check(view.inside_frame(view.process_rig,safe),label+" orbit safe "+str(i))
 		check(is_zero_approx(view.inspect_yaw),label+" orbit closes")
 		view.inspect_buttons[1].pressed.emit()
+		var wide: float=view.fixture_camera.fov
 		view.inspect_buttons[2].pressed.emit()
 		var pose: Transform3D=view.fixture_camera.transform
 		view.present(true,true,phase)
-		check(view.inspect_yaw==30.0 and view.inspect_zoom==-2.0 and view.fixture_camera.transform.is_equal_approx(pose),label+" refresh preserves orbit and zoom")
-		check(view.inside_frame(view.process_rig,safe),label+" zoom safe")
+		check(view.inspect_yaw==30.0 and view.inspect_zoom==-4.0 and view.fixture_camera.transform.is_equal_approx(pose),label+" refresh preserves orbit and zoom")
+		check(view.fixture_camera.fov<=maxf(6.0,wide-3.9),label+" zoom narrows the view")
 		check(eye.sim.save_json()==saved,label+" inspection read-only")
 	else:
 		check(view.inspect_key.is_empty() and is_zero_approx(view.inspect_yaw),label+" offline clears inspection")

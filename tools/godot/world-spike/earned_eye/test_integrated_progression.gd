@@ -150,13 +150,13 @@ func battery_capture(label: String,lab: VBoxContainer) -> void:
 	var rotated: Transform3D=view.fixture_camera.transform
 	var zoomed: float=view.fixture_camera.fov
 	t.refresh_process_view()
-	check(view.inspect_yaw==-30.0 and view.inspect_zoom==2.0 and view.fixture_camera.transform.is_equal_approx(rotated) and is_equal_approx(view.fixture_camera.fov,zoomed),label+" refresh preserves inspection")
+	check(view.inspect_yaw==-30.0 and view.inspect_zoom==4.0 and view.fixture_camera.transform.is_equal_approx(rotated) and is_equal_approx(view.fixture_camera.fov,zoomed),label+" refresh preserves inspection")
 	for i in range(8):
 		view.inspect_buttons[2].pressed.emit()
-	check(view.inspect_zoom==-2.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom in")
+	check(view.inspect_zoom==view.ZOOM_IN and view.fixture_camera.fov<zoomed-10.0,label+" bounded zoom in that can be seen")
 	for i in range(8):
 		view.inspect_buttons[3].pressed.emit()
-	check(view.inspect_zoom==8.0 and view.inside_frame(view.cell_rig,safe),label+" bounded zoom out")
+	check(view.inspect_zoom==view.ZOOM_OUT and view.inside_frame(view.cell_rig,safe),label+" bounded zoom out")
 	view.inspect_buttons[4].pressed.emit()
 	check(view.fixture_camera.transform.is_equal_approx(initial) and view.inspect_zoom==0.0 and view.inspect_yaw==0.0,label+" reset restores original")
 	view.inspect_buttons[1].pressed.emit()
@@ -326,6 +326,57 @@ func audit_plans(label: String) -> void:
 	t.cell_lab_toggle.button_pressed=lab_open
 	t.show_module(module)
 	t.refresh()
+## The Dec 25 playtest: specimens that could never go in a cell were offered as
+## if they could, the card sent the player to a crushed one, nothing said why a
+## specimen would not load, and a loaded one stopped the game being saved.
+func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
+	lab.refresh()
+	var picker: OptionButton=lab.role_pickers[0]
+	for i in picker.item_count:
+		if picker.is_item_separator(i):
+			continue
+		var lot: String=picker.get_item_text(i)
+		var status: Dictionary=eye.sim.get_cell_role_status(lot)
+		check(picker.is_item_disabled(i)==(not status["ready"] and String(status["test"]).is_empty()),"only a specimen that can still qualify is offered: "+lot)
+		check(status["ready"]==roles.has(lot),"the lab and the plan agree on "+lot+": "+String(status["reason"]))
+		check(status["ready"] or not String(status["reason"]).is_empty(),"a specimen that is not ready says why: "+lot)
+	for i in range(4):
+		check(roles.has(lab._selected_text(lab.role_pickers[i])) and lab.role_status[i].text.begins_with("Ready"),"each role opens on a specimen that can be used: "+lab.role_status[i].text)
+	var project: String=t.chosen_id
+	t.chosen_id="battery"
+	t.refresh()
+	var g: Dictionary=t.guidance_state()
+	check(g["module"]=="cell_step" and g["step"]["cell_action"]=="assemble","NEXT follows the battery plan to the cell lab: "+str(g.get("control")))
+	t.follow_guidance()
+	check(t.active_module=="Research" and lab.visible,"its button opens the cell lab")
+	t.chosen_id=project
+	# Loading, swapping and unloading, over and over, with one button.
+	for turn in range(3):
+		for lot in roles:
+			if not choose(t.sample_picker,lot) or not check(not t.load_button.disabled,"%s can be loaded, round %d: %s"%[lot,turn+1,t.load_note.text]):
+				return
+			t.load_button.pressed.emit()
+			check(eye.sim.get_campaign_crusher_lot()==lot,"one press loads it: "+t.load_note.text)
+	t.unload_button.pressed.emit()
+	check(eye.sim.get_campaign_crusher_lot().is_empty(),"and one unloads it")
+	t.load_button.pressed.emit()
+	var mass: float=eye.sim.get_inventory_kg(roles[3])
+	var checkpoint: String=eye.capture_opening_checkpoint()
+	check(eye.opening_checkpoint_blocker().is_empty() and not checkpoint.is_empty() and eye.sim.get_campaign_crusher_lot()==roles[3],"the game saves with a specimen loaded, and it stays loaded")
+	check(eye.restore_opening_checkpoint(checkpoint) and eye.sim.get_campaign_crusher_lot()==roles[3] and eye.sim.get_inventory_kg(roles[3])==mass,"the save brings it back loaded")
+	check(eye.capture_opening_checkpoint()==checkpoint,"and saves the same again")
+	t.show_module("Research")
+	for lot in eye.sim.get_research_samples():
+		var why: String=eye.sim.get_specimen_load_blocker(lot)
+		choose(t.sample_picker,lot)
+		check(why.is_empty() or t.load_note.text.contains(why),"a specimen that cannot be loaded says why: "+lot)
+	t.unload_button.pressed.emit()
+	# Every job the fixture can do has a picture (report 12).
+	for job in [["gas capture","heating the sealed specimen to 373 K"],["cold-gas thruster","Install the thruster"],["colour filter","Cut and polish a colour filter disc"]]:
+		t.process_view.present(true,true,{"lot":"x","operation":job[0],"state":job[1],"input_j":10.0,"work_fraction":0.5})
+		check(t.process_view.screen.visible,"Observe shows "+job[0])
+	t.process_view.clear_view("")
+
 ## The cell lab selects what a battery plan step names: the cell and its
 ## action (assembly only focuses the button; the player picks the roles).
 func cell_lab_shows(nxt: Dictionary) -> bool:
@@ -346,7 +397,7 @@ func experiment(id: String,seat: bool=true) -> bool:
 		if t.research_rows[i]["id"]!=id:
 			continue
 		t.pick_question(i)
-		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent(),"current experiment detail pinned outside history scroll")
+		check(t.research_info.get_parent().get_parent() == t.question_picker.get_parent().get_parent(),"current experiment detail pinned outside history scroll")
 		if id in ["qualify_pv","form_collector","inspect_collector","install_collector","qualify_drive","install_drive","install_metrology","measure_density"]:
 			var power: Dictionary=eye.sim.get_awakening_energy()
 			var work: Dictionary=t.research_rows[i]
@@ -363,7 +414,7 @@ func experiment(id: String,seat: bool=true) -> bool:
 		check(not t.readiness_rows.is_empty() and needed.is_empty() and t.readiness_box.get_child_count()==t.readiness_rows.size()+1,id+" readiness checklist all met when native says ready "+str(needed))
 		# D11: a step that uses up material says so before it is run.
 		var consumes: bool=Consumption.consumes(id)
-		check(t.research_consumption.visible==consumes and (not consumes or (t.research_consumption.text.contains(t.research_lot) and t.research_run.text.contains("uses up material"))) and t.research_run.text.begins_with("Run selected experiment"),id+" D11 consumption warning shown only for consuming steps: "+t.research_consumption.text)
+		check(t.research_consumption.visible==consumes and (not consumes or (t.research_consumption.text.contains(t.research_lot) and t.research_run.text==Consumption.run_label(id))) and t.research_run.text.begins_with("Run selected experiment"),id+" D11 consumption warning shown only for consuming steps: "+t.research_consumption.text)
 		t.research_run.pressed.emit()
 		var active: bool=not eye.sim.get_phase_cycle().is_empty()
 		if active and not eye.sim.get_phase_cycle().has("temperature_k"):
@@ -688,7 +739,45 @@ func verify_ramp() -> bool:
 	check(not r.at_source_station(10) and r.drill_request_blocker().contains("out of arm reach") and eye.status.text.contains("OUTCROP E 8 m"),"outcrop E is pointed out but too far: %s / %s"%[r.drill_request_blocker(),eye.status.text])
 	t.show_module("Recovery")
 	r.refresh()
-	check(r.jose_button.disabled and r.jose_status.text.contains("ramp"),"José says he cannot take over down here: "+r.jose_status.text)
+	# Playtest reports 4 and 5: José drives from here too, over and back.
+	r.select_jose_place(r.jose_index("crash-outcrop-e"))
+	check(not r.jose_button.disabled and r.jose_status.text.contains("José drives there"),"José offers the way across the basin: "+r.jose_status.text)
+	r.jose_button.pressed.emit()
+	t.menu.hide()
+	eye.step(0.25)
+	eye.markers.refresh()
+	var pin: Dictionary=eye.markers.goal_mark
+	check(not pin.is_empty() and pin["spot"].distance_to(r.jose_target(r.jose_places()[r.jose_place]))<0.01 and pin["text"].begins_with("JOSÉ"),"the picture marks where José is going: %s"%pin)
+	jose_drive(1600)
+	eye.step(0.25)
+	check(not r.jose_engaged and r.jose_message.begins_with("Arrived") and r.floor_in_reach(),"José parks with outcrop E in arm reach: %s %s"%[eye.sim.get_position(),r.jose_message])
+	r.select_jose_place(r.jose_index("foot"))
+	r.jose_button.pressed.emit()
+	jose_drive(40)
+	check(r.jose_engaged and eye.status.text.contains("José is driving"),"the picture says who drives: "+eye.status.text)
+	hold(KEY_W,2.0,func(): return false)
+	check(not r.jose_engaged,"any drive key takes the wheel back")
+	r.jose_button.pressed.emit()
+	jose_drive(1600)
+	check(r.jose_message.begins_with("Arrived") and Vector2(eye.sim.get_position()[0],eye.sim.get_position()[1]).distance_to(t.RAMP_FOOT)<1.0,"José drives to the foot of the ramp: %s %s"%[eye.sim.get_position(),r.jose_message])
+	if not recharge():
+		return false
+	r.select_jose_place(0)
+	check(not r.jose_button.disabled,"José can drive up the ramp: "+r.jose_status.text)
+	r.jose_button.pressed.emit()
+	jose_drive(3000)
+	check(not r.jose_engaged and r.squared_up() and absf(eye.sim.get_position()[0])<=Jose.ARRIVAL_M and absf(eye.sim.get_position()[2])<0.000001,"José climbs the ramp and squares up at the crash site: %s %s"%[eye.sim.get_position(),r.jose_message])
+	# Down again by hand for the rest.
+	if not recharge():
+		return false
+	t.show_module("Power")
+	t.stow_button.pressed.emit()
+	for i in range(40):
+		eye.step(0.25)
+	t.menu.hide()
+	hold(KEY_D,30.0,func(): return eye.sim.get_attitude()[0]>=89.0)
+	hold(KEY_W,120.0,func(): return eye.sim.get_position()[1]>=12.5)
+	floor_at=eye.sim.get_position()
 	hold(KEY_A,20.0,func(): return eye.sim.get_attitude()[0]<=1.0)
 	check(hold(KEY_W,60.0,func(): return eye.sim.get_position()[0]>=5.0),"drives across the floor")
 	eye.step(0.25)
@@ -1341,7 +1430,7 @@ func mobility_campaign() -> bool:
 	# D15: verify catalog against the same real survey lot and native receipts.
 	var catalog_before: String=eye.sim.save_json()
 	t.show_module("Materials")
-	check(t.material_filter_row.visible and t.data_label.text.contains("RECOVERED MATERIAL CATALOG | 11 specimen(s)"),"catalog includes every physical receipt after survey")
+	check(t.material_browser.visible and t.data_label.text.contains("RECOVERED MATERIAL CATALOG | 11 specimen(s)"),"catalog includes every physical receipt after survey")
 	var survey_catalog: Dictionary={}
 	for item in t.latest_snapshot.get("campaign_research",[]):
 		if item.get("lot")=="awakening-lot-11":
@@ -1411,11 +1500,19 @@ func battery_campaign() -> bool:
 	t.refresh()
 	var lab: VBoxContainer=t.cell_lab
 	check(not lab.cell_diagram.visible and lab.diagram_state.is_empty(),"no schematic before native cell exists")
+	check_playtest_reports(lab,roles)
+	t.show_module("Research")
+	t.refresh()
 	for i in range(4):
 		if not choose(lab.role_pickers[i],roles[i]):
 			return false
 	if not check(not lab.assembly_button.disabled,"four distinct screened physical roles"):
 		return false
+	# Trying the order dry costs energy only, and reads what the sealed cell will.
+	var before_trial: float=eye.sim.get_stored_energy_j()
+	lab.trial_button.pressed.emit()
+	var dry: Dictionary=lab.trials.get("|".join(roles),{})
+	check(not dry.is_empty() and is_equal_approx(before_trial-eye.sim.get_stored_energy_j(),5.0) and roles.all(func(l): return eye.sim.get_inventory_kg(l)==0.04),"a dry trial costs 5 J and no material")
 	var reserve: float=eye.sim.get_stored_energy_j()
 	lab.assembly_button.pressed.emit()
 	var cell_id: String="campaign-cell:"+roles[0]
@@ -1446,6 +1543,7 @@ func battery_campaign() -> bool:
 		elif step=="discharge":
 			check(eye.sim.get_stored_energy_j()==reserve,"isolated discharge cannot charge bus")
 	var cell: Dictionary=eye.sim.get_test_cells()[0]
+	check(dry["ocv_v"]==cell["ocv_v"] and dry["internal_ohm"]==cell["internal_ohm"] and dry["peak_k"]==cell["peak_k"] and dry["pass"]==cell["qualified_candidate"],"the dry trial told the truth about the sealed cell")
 	if not check(cell["qualified_candidate"] and cell["cycles"]==2 and not cell["charged"],"qualified discharged prototype cell"):
 		return false
 	for lot in ["awakening-lot-03","awakening-lot-09"]:

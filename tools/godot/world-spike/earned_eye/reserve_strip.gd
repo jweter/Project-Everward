@@ -7,16 +7,34 @@ var goal := 0.0
 var critical := false
 const Look = preload("res://earned_eye/interface_theme.gd")
 var values: Dictionary = {}
+const MEANING := {
+	"Reserve": "Energy stored in the battery, and how much it can hold, in kilojoules (kJ).\n1 kJ runs a 25 W circuit for 40 seconds.",
+	"Solar": "Power coming in from the sun now, in watts (joules each second). It rises and falls with the daylight and is 0 at night.",
+	"Load": "Power your switched-on circuits use now, in watts. Turn circuits on and off in Power.",
+	"Net": "Solar minus load. Green: the battery is filling. Amber: it is draining."}
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 16)
+	var meter := VBoxContainer.new()
+	meter.add_theme_constant_override("separation", 0)
+	meter.tooltip_text = "How full the battery is. The white mark is the charge you asked for in Recovery. The bar turns red when the reserve is critical."
+	meter.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(meter)
+	var meter_title := Label.new()
+	meter_title.text = "Battery"
+	meter_title.theme_type_variation = "MutedLabel"
+	meter_title.add_theme_font_size_override("font_size", 12)
+	meter.add_child(meter_title)
 	gauge = Control.new()
+	gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gauge.custom_minimum_size = Vector2(144, 20)
 	gauge.draw.connect(draw_gauge)
-	add_child(gauge)
+	meter.add_child(gauge)
 	for title in ["Reserve", "Solar", "Load", "Net"]:
 		var cell := VBoxContainer.new()
 		cell.add_theme_constant_override("separation", -3)
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		cell.tooltip_text = MEANING[title]
 		add_child(cell)
 		var name_label := Label.new()
 		name_label.text = title

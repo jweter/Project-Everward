@@ -7,6 +7,8 @@ var status: Label
 var compact_header: Label
 var compact_layout:=false
 var metrology_head: Node3D
+var gas_gauge: Node3D
+var gas_needle: Node3D
 var solid: MeshInstance3D
 var liquid: MeshInstance3D
 var circular_pool: CylinderMesh
@@ -36,6 +38,8 @@ var cell_mount: Node3D
 var fixture_camera: Camera3D
 const PROCESS_FOV:=34.0
 const CELL_FOV:=24.0
+const GAUGE_START:=120.0
+const GAUGE_SWEEP:=240.0
 var inspect_bar: HBoxContainer
 var inspect_buttons: Array[Button]=[]
 var inspect_yaw:=0.0
@@ -71,11 +75,13 @@ func mount() -> void:
 	add_child(feed)
 	screen = TextureRect.new()
 	screen.texture = feed.get_texture()
+	screen.gui_input.connect(inspect_mouse)
+	screen.tooltip_text = "Drag to turn the model. Mouse wheel to zoom."
 	screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	screen.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	screen.custom_minimum_size = Vector2(0, 150)
-	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(screen)
 	var footer := Label.new()
 	footer.text = "Telemetry reconstruction | logical fixture, not a physical camera image. Close or switch tabs to continue unattended; results are banked in Research."
@@ -250,6 +256,25 @@ func _build_fixture() -> void:
 	box(metrology_head,Vector3(0,0.98,-0.12),Vector3(1.2,0.14,0.22),steel)
 	box(metrology_head,Vector3(0,0.85,0),Vector3(0.22,0.14,0.22),refractory)
 	metrology_head.hide()
+	# Sealed-fixture gas gauge: the needle sweeps from empty to all of the gas
+	# this specimen holds. A reading of the job, not a pressure model.
+	gas_gauge=Node3D.new()
+	stage.add_child(gas_gauge)
+	gas_gauge.position=Vector3(0,1.62,-0.55)
+	var face:=CylinderMesh.new()
+	face.top_radius=0.34
+	face.bottom_radius=0.34
+	face.height=0.05
+	part(gas_gauge,face,Vector3.ZERO,material(Color(0.86,0.87,0.84),0.0,0.7)).rotation_degrees.x=90
+	for i in range(11):
+		var tick:=Node3D.new()
+		gas_gauge.add_child(tick)
+		tick.rotation_degrees.z=GAUGE_START-GAUGE_SWEEP*i/10.0
+		box(tick,Vector3(0,0.28,0.035),Vector3(0.018 if i%5 else 0.032,0.07,0.01),dark)
+	gas_needle=Node3D.new()
+	gas_gauge.add_child(gas_needle)
+	box(gas_needle,Vector3(0,0.11,0.05),Vector3(0.026,0.26,0.012),material(Color(0.80,0.22,0.12),0.0,0.6))
+	gas_gauge.hide()
 
 # Schematic role colors and dimensions, not inferred chemistry or hardware.
 func build_cell_rig(steel: Material, dark: Material) -> void:
@@ -293,6 +318,24 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	for x in [-0.98,0.98]:
 		box(cell_mount,Vector3(x,0.11,0),Vector3(0.16,0.20,1.25),steel)
 
+const ZOOM_IN := -16.0
+const ZOOM_OUT := 16.0
+var inspect_tilt := 0.0
+
+## Drag turns the model, the wheel zooms. The buttons do the same in steps.
+func inspect_mouse(event: InputEvent) -> void:
+	if not inspect_bar.is_visible_in_tree() or display_state.is_empty():
+		return
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		inspect_yaw=wrapf(inspect_yaw-event.relative.x*0.4,-180.0,180.0)
+		inspect_tilt=clampf(inspect_tilt+event.relative.y*0.3,-25.0,40.0)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		inspect_zoom=clampf(inspect_zoom+(-2.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 2.0),ZOOM_IN,ZOOM_OUT)
+	else:
+		return
+	apply_inspection()
+	screen.accept_event()
+
 # Camera-only controls; no simulation API is called here.
 func inspect_command(command: String) -> void:
 	if not inspect_bar.is_visible_in_tree() or not (cell_rig.visible or process_rig.visible or specimen_rig.visible) or display_state.is_empty():
@@ -300,10 +343,11 @@ func inspect_command(command: String) -> void:
 	match command:
 		"Rotate left": inspect_yaw=wrapf(inspect_yaw-30.0,-180.0,180.0)
 		"Rotate right": inspect_yaw=wrapf(inspect_yaw+30.0,-180.0,180.0)
-		"Zoom in": inspect_zoom=maxf(-2.0,inspect_zoom-2.0)
-		"Zoom out": inspect_zoom=minf(8.0,inspect_zoom+2.0)
+		"Zoom in": inspect_zoom=maxf(ZOOM_IN,inspect_zoom-4.0)
+		"Zoom out": inspect_zoom=minf(ZOOM_OUT,inspect_zoom+4.0)
 		"Reset view":
 			inspect_yaw=0.0
+			inspect_tilt=0.0
 			inspect_zoom=0.0
 		_: return
 	apply_inspection()
@@ -326,15 +370,19 @@ func apply_inspection() -> void:
 	var installed: bool=is_cell and display_state.get("module_installed",false)
 	var target_y: float=(0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
 	var base_fov: float=(34.0 if fraction_bins.visible else 24.0) if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
-	fixture_camera.position=Vector3(2.7,2.4,3.8).rotated(Vector3.UP,deg_to_rad(inspect_yaw))
+	var arm:=Vector3(2.7,2.4,3.8)
+	arm=arm.rotated(arm.cross(Vector3.UP).normalized(),deg_to_rad(inspect_tilt))
+	fixture_camera.position=arm.rotated(Vector3.UP,deg_to_rad(inspect_yaw))
 	fixture_camera.look_at(Vector3(0,target_y,0))
-	fixture_camera.fov=base_fov+inspect_zoom
+	fixture_camera.fov=base_fov
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
 	var rig: Node3D=specimen_rig if specimen_rig.visible else (cell_rig if is_cell else process_rig)
 	while not inside_frame(rig,safe) and fixture_camera.fov<55.0:
 		fixture_camera.fov+=0.5
+	# Zoom starts from the view that shows everything, so each step can be seen.
+	fixture_camera.fov=clampf(fixture_camera.fov+inspect_zoom,6.0,60.0)
 
 func begin_inspection(next_key: String) -> void:
 	if inspect_key!=next_key:
@@ -401,6 +449,7 @@ func clear_view(message: String) -> void:
 	set_compact_layout(false)
 	inspect_bar.hide()
 	inspect_key=""
+	inspect_tilt=0.0
 	inspect_yaw=0.0
 	inspect_zoom=0.0
 	fixture_camera.position=Vector3(2.7,2.4,3.8)
@@ -424,6 +473,7 @@ func clear_view(message: String) -> void:
 	residue_tray.hide()
 	residue.hide()
 	heater.hide()
+	gas_gauge.hide()
 	forming_head.hide()
 	separation_channel.hide()
 
@@ -439,16 +489,21 @@ func present_tray(telemetry: Dictionary) -> void:
 		"metrology":["instrument installation","volume measurement"],
 		"solar collector":["photovoltaic screening","collector forming","collector load QC","collector installation"],
 		"ground drive":["actuator force test","drive fabrication and installation"],
-		"optical lens":["lens transmission test","lens forming","lens resolution QC","lens installation"]
+		"optical lens":["lens transmission test","lens forming","lens resolution QC","lens installation"],
+		"gas capture":["heating the sealed specimen to 373 K"],
+		"cold-gas thruster":["Machine a cold-gas nozzle and valve","Fire-test the thruster on the fixture","Install the thruster"],
+		"colour filter":["Measure the cast blank's colour transmission","Cut and polish a colour filter disc","Mount the filter in the optical head's wheel"]
 	}
 	if not (lot is String) or lot.strip_edges().is_empty() or not (progress is float or progress is int) or not (energy is float or energy is int) or not is_finite(float(progress)) or not is_finite(float(energy)) or progress < 0.0 or progress > 1.0 or energy < 0.0 or stage not in valid_stages.get(operation,[]):
 		clear_view("Native component telemetry unavailable.")
 		return
 	display_state = telemetry.duplicate()
 	process_rig.show()
-	heater.hide()
+	var capturing := operation=="gas capture"
+	heater.visible=capturing
+	gas_gauge.visible=capturing
 	separation_channel.hide()
-	forming_head.visible=stage in ["tray forming","electrical forming","collector forming"]
+	forming_head.visible=stage in ["tray forming","electrical forming","collector forming","Machine a cold-gas nozzle and valve","Cut and polish a colour filter disc"]
 	# Static schematic die: don't fabricate ram travel from abstract work fraction.
 	metrology_head.visible = telemetry.get("operation")=="metrology"
 	round_mold.hide()
@@ -464,6 +519,19 @@ func present_tray(telemetry: Dictionary) -> void:
 		solid.scale = Vector3.ONE
 		solid.position.y = 0.70
 		metrology_head.position.y = lerpf(0.28,0.0,float(progress))
+	elif capturing:
+		# The whole rock sits between the heater rails; only the gauge moves.
+		blank.hide()
+		cast_mold.hide()
+		round_mold.show()
+		solid.show()
+		solid.scale = Vector3.ONE
+		solid.position.y = 0.70
+		gas_needle.rotation_degrees.z=GAUGE_START-GAUGE_SWEEP*float(progress)
+	elif operation == "cold-gas thruster":
+		blank.scale = Vector3(lerpf(1.0,0.45,float(progress)) if stage.begins_with("Machine") else 0.45,0.9,0.5)
+	elif operation == "colour filter":
+		blank.scale = Vector3(lerpf(1.0,0.5,float(progress)) if stage.begins_with("Cut") else (1.0 if stage.begins_with("Measure") else 0.5),0.12,0.75)
 	elif telemetry.get("operation") == "optical lens":
 		blank.scale = Vector3(lerpf(1.0,0.7,float(progress)) if stage == "lens forming" else (0.7 if stage != "lens transmission test" else 1.0),0.25,lerpf(1.0,0.7,float(progress)) if stage == "lens forming" else (0.7 if stage != "lens transmission test" else 1.0))
 	elif telemetry.get("operation") == "ground drive":
@@ -476,6 +544,8 @@ func present_tray(telemetry: Dictionary) -> void:
 		blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
 	blank.position.y = 0.44+0.11*blank.scale.y
 	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [telemetry["lot"],stage,100.0*progress,energy]
+	if capturing and telemetry.has("sample_k"):
+		status.text="%s | Baking out its gas in the sealed fixture\nHeated by the two copper rails at %.0f W | sample %.0f K of 373 K\nGas gauge: %.1f of %.1f g released | %.0f%% done"%[lot,telemetry["heater_w"],telemetry["sample_k"],telemetry["gas_g"],telemetry["gas_total_g"],100.0*float(progress)]
 	begin_inspection("process:"+String(lot)+":"+operation)
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -748,6 +818,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	display_state = telemetry.duplicate()
 	process_rig.show()
 	metrology_head.hide()
+	gas_gauge.hide()
 	var casting := operation == "cast blank"
 	heater.show()
 	forming_head.hide()

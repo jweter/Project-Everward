@@ -76,3 +76,45 @@ static func preview(x: float, dest_x: float, y: float = 0.0, heading: float = 0.
 	var n := pulse_estimate(d)
 	var count := "%d" % n.x if n.x == n.y else "%d–%d" % [n.x, n.y]
 	return "%.3f m %s. About %s drive pulse%s, 400 J each, prepaid. Brake or any drive control takes the wheel back." % [absf(d), "+X" if d > 0 else "-X", count, "" if n.y == 1 else "s"]
+
+# ------------------------------------------------------------------ out in the basin
+## Off the drive line José steers like the player: turn pulses to point the hull,
+## then the held drive. Same native orders, same cost, no path the player lacks.
+const REACHED_M := 0.15
+## Beside a rock the arm needs the hull closer to its mark than that.
+const MARK_M := 0.03
+## He backs up this far rather than turning round for it.
+const BACK_UP_M := 1.0
+## Turned further off than this, he stops and points the hull again.
+const AIM_DEG := 3.0
+## On the ramp there is little room to either side.
+const AIM_RAMP_DEG := 1.2
+## Seconds without getting nearer before he gives the wheel back.
+const STUCK_S := 25.0
+
+## One action for this frame. ctx: here, to (Vector2, native x and y), heading,
+## turning, driving, in_reach, on_ramp, blocker, energy_j, floor_j, stuck_s.
+static func roam(ctx: Dictionary) -> Dictionary:
+	var way: Vector2 = Vector2(ctx["to"]) - Vector2(ctx["here"])
+	if bool(ctx.get("in_reach", false)) or way.length() <= float(ctx.get("close", REACHED_M)):
+		return {"action":"arrived","reason":"Arrived."}
+	if float(ctx.get("stuck_s", 0.0)) > STUCK_S:
+		return {"action":"stop","reason":"Something is in the way and he got no nearer. Drive round it, then ask him again."}
+	if float(ctx["energy_j"]) < float(ctx["floor_j"]):
+		return {"action":"stop","reason":"The battery is close to its critical reserve. Recharge first."}
+	if bool(ctx.get("turning", false)):
+		return {"action":"wait","reason":"Turning."}
+	var blocker: String = String(ctx.get("blocker", ""))
+	if not bool(ctx.get("driving", false)) and not blocker.is_empty():
+		if blocker == "Stow both arms":
+			return {"action":"stow","reason":"Stowing both arms before driving."}
+		return {"action":"stop","reason":"Cannot drive: %s." % blocker}
+	var wanted := rad_to_deg(way.angle())
+	var off := absf(angle_difference(deg_to_rad(float(ctx["heading"])), deg_to_rad(wanted)))
+	var back: bool = way.length() < BACK_UP_M and off > PI / 2.0
+	if back:
+		off = PI - off
+		wanted = wrapf(wanted + 180.0, -180.0, 180.0)
+	if off > deg_to_rad(AIM_RAMP_DEG if bool(ctx.get("on_ramp", false)) else AIM_DEG if way.length() > 1.0 else 3.0 * AIM_DEG):
+		return {"action":"brake" if bool(ctx.get("driving", false)) else "turn","heading":wanted,"reason":"Turning toward the way ahead."}
+	return {"action":"drive","throttle":-1 if back else 1,"reason":"Driving. %.0f m to go." % way.length()}

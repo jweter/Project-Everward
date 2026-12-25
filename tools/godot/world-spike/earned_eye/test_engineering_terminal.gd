@@ -1,6 +1,7 @@
 extends SceneTree
 const Scene = preload("res://earned_eye/earned_eye.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const Browser = preload("res://earned_eye/project_browser.gd")
 const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 var checks := 0
 var failures := 0
@@ -25,6 +26,56 @@ func index_for(t: CanvasLayer, id: String) -> int:
 	return -1
 func _initialize() -> void:
 	call_deferred("run")
+## Grouping, badges, search and sorting of the project list.
+func browser_checks(t: CanvasLayer) -> void:
+	var b: Browser = t.projects
+	t.show_module("Engineering")
+	var row: Dictionary = b.rows.filter(func(r): return r["id"] == "optics")[0]
+	check(row["status"] == Browser.AVAILABLE and b.buttons["optics"].text == "Optical head recovery", "the list shows full names, with the status on a badge")
+	check(b.buttons["optics"].autowrap_mode != TextServer.AUTOWRAP_OFF, "long names wrap")
+	check(b.rows.all(func(r): return r["group"] in Browser.GROUPS and Browser.STATUSES.has(r["status"])), "every project has a group and a known status")
+	b.search.text = "battery"
+	b.rebuild()
+	check(b.buttons.keys() == ["battery"], "search narrows the list")
+	b.search.text = ""
+	b.rebuild()
+	var before: Node = b.buttons["battery"]
+	b.buttons["battery"].pressed.emit()
+	t.refresh()
+	check(t.inspected_id == "battery" and b.buttons["battery"].button_pressed and b.buttons["battery"] == before, "a refresh keeps the selection and the list")
+	b.inspected.emit("optics")
+	# Statuses that need more than a blind start.
+	var plan := func(state, note): return {"next": {"state": state, "note": note, "lot": "a-lot"}, "steps": []}
+	var item := {"id": "research:a-lot", "lot": "a-lot", "title": "Investigate phase transition [a-lot]", "question_id": "melt", "state": "RESEARCH BLOCKED", "requirements": ""}
+	check(Browser.status_of(item, plan.call("blocked", "Seat the specimen at zero load")) == Browser.SETUP, "an empty fixture is setup, not a failure")
+	check(Browser.status_of(item, plan.call("blocked", "12.0 kJ needed")) == Browser.RESOURCES, "a flat battery is a missing resource")
+	check(Browser.status_of(item, plan.call("blocked", "Measure resistance first")) == Browser.RESEARCH, "an open question is research")
+	check(Browser.status_of(item, plan.call("blocked", "x"), "a-lot") == Browser.RUNNING, "a running test shows as in progress")
+	check(Browser.status_of({"id": "endurance", "state": "CRITICAL"}, {}) == Browser.CRITICAL and Browser.status_of({"id": "endurance", "state": "POWER DEFICIT"}, {}) == Browser.AVAILABLE, "only a real emergency is red")
+	check(Browser.status_of({"id": "instrument:burn", "state": "INSTRUMENT REQUIRED"}, {}) == Browser.FUTURE, "what the game cannot do yet says so")
+	check(Browser.method_of(item) == "Investigate phase transition", "specimen research goes under its method")
+	var own := Browser.new()
+	root.add_child(own)
+	var entries: Array = []
+	for lot in ["awakening-lot-10", "crash-outcrop-a-cut-01"]:
+		entries.append({"id": "research:" + lot, "lot": lot, "title": "Investigate phase transition [%s]" % lot, "question_id": "melt", "state": "RESEARCH BLOCKED", "score": 60, "requirements": "", "why": ""})
+	entries.append({"id": "instrument:burn", "title": "Reaction observation fixture", "state": "INSTRUMENT REQUIRED", "score": 90, "requirements": "", "why": ""})
+	own.present(entries, {}, "", "")
+	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "crash-outcrop-a-cut-01", "two specimens under one method show their full ids")
+	check(own.list.get_child_count() == 2 and own.list.get_child(1).title.begins_with("Future") and own.list.get_child(1).folded, "future work sits last, folded")
+	own.sorting.select(4)
+	own.rebuild()
+	check(own.visible_rows()[0]["id"] == "research:awakening-lot-10", "sorting by name")
+	own.filter.select(1 + Browser.STATUSES.keys().find(Browser.FUTURE))
+	own.rebuild()
+	check(own.buttons.keys() == ["instrument:burn"] and not own.list.get_child(0).folded, "a status filter opens what it finds")
+	own.queue_free()
+	var tip := Label.new()
+	tip.theme_type_variation = "TooltipLabel"
+	tip.text = "A long explanation that would run off the side of the screen. ".repeat(6)
+	root.add_child(tip)
+	check(tip.get_combined_minimum_size().x <= t.Look.TOOLTIP_WIDTH + 1.0, "long tooltips wrap")
+	tip.queue_free()
 func run() -> void:
 	var eye = Scene.instantiate()
 	eye.running = false
@@ -36,13 +87,9 @@ func run() -> void:
 		return
 	t.refresh()
 	check(t.menu.visible and not eye.image.visible, "usable before first eye")
-	check(t.entries.size() == 6 and t.projects.item_count == 6, "six selectable projects")
+	check(t.entries.size() == 6 and t.projects.rows.size() == 6, "six selectable projects")
 	check(t.entries[0]["id"] == "optics", "blind start prioritizes perception")
-	# D02: state visible in the list label itself and color-coded, not only
-	# on hover/inspection.
-	var optics_state: String=t.entries[0]["state"]
-	check(t.projects.get_item_text(0)=="[%s] Optical head recovery"%optics_state,"project list shows state in the visible label")
-	check(t.projects.get_item_custom_fg_color(0)==Planner.project_status_color(optics_state) and t.projects.get_item_custom_fg_color(0)==Color("ffd166"),"actionable-now project state is colored yellow")
+	browser_checks(t)
 	check(t.chosen_id.is_empty(), "recommendation does not auto-select")
 	var before: String = eye.sim.save_json()
 	t.inspect_index(index_for(t,"battery"))
@@ -129,7 +176,7 @@ func run() -> void:
 	var native_before: String = eye.sim.save_json()
 	for module in ["Power", "Materials", "Diagnostics", "Knowledge"]:
 		t.show_module(module)
-		check(t.active_module == module and t.data_scroll.visible and not t.engineering_body.visible, "module switches to " + module)
+		check(t.active_module == module and (t.data_scroll.visible or t.material_browser.visible) and not t.engineering_body.visible, "module switches to " + module)
 		check(not t.data_label.text.is_empty(), "module has data: " + module)
 		check(t.chosen_id == "battery", "module switch retains chosen project")
 	t.show_module("Power")
@@ -155,7 +202,7 @@ func run() -> void:
 	check(catalog_other_states.contains("awakening-lot-04 | physical intake receipt | 0.250 kg intact, not yet processed"),"catalog shows unprocessed intact mass")
 	check(catalog_other_states.contains("awakening-lot-03 | physical intake receipt | did not melt under the available phase test"),"catalog shows a negative bounded result, not silence")
 	check(catalog_other_states.contains("awakening-lot-01 | physical intake receipt | no original mass on hand; see descendants"),"catalog never resurrects a consumed original lot")
-	check(t.material_filter_row.visible and t.material_filter.item_count==5,"Materials shows a usable evidence filter")
+	check(t.material_filter_row.is_visible_in_tree() and t.material_filter.item_count==t.MaterialCatalog.FILTER_KEYS.size(),"Materials shows a usable evidence filter")
 	t.material_filter.select(1)
 	t.material_filter.item_selected.emit(1)
 	check(t.material_filter_key=="electrical" and t.data_label.text.contains("Showing"),"electrical filter updates actual Materials text")
@@ -163,7 +210,7 @@ func run() -> void:
 	t.material_filter.item_selected.emit(0)
 	check(t.material_filter_key=="all","all receipts can be restored after filtering")
 	t.show_module("Diagnostics")
-	check(not t.material_filter_row.visible,"material filter is not shown on other modules")
+	check(not t.material_filter_row.is_visible_in_tree(),"material filter is not shown on other modules")
 	check(t.data_label.text.contains("CPU integrity: " + t.number_text(eye.sim.get_integrity()["computation"], 100.0, "%")), "diagnostics reads actual integrity")
 	check(t.data_label.text.contains("Propulsion hardware: absent"), "legacy drive cannot imply installed propulsion")
 	t.show_module("Knowledge")

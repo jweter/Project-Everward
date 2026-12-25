@@ -260,7 +260,7 @@ func trip_step(crag: Dictionary, p: Dictionary, carried: Array) -> Dictionary:
 		if t.low_for_arm_job():
 			return t.charge_for(why)
 		return on_floor(t.build_step(why.trim_suffix("."),"%.1f kg still to drill."%maxf(0.5,load_kg(rock)-on_board_kg(rock)-t.rock_in_cache(rock)),"drill_button"))
-	return drive_to(t.arm_stop(spot(crag)),p,why)
+	return drive_to(t.arm_stop(spot(crag)),p,why).merged({"jose":rock})
 
 func home_step(carried: Array) -> Dictionary:
 	var names: Array=carried.map(func(rock): return called(rock))
@@ -273,8 +273,8 @@ func drive_to(goal: Vector2, p: Dictionary, why: String) -> Dictionary:
 		return t.charge_for(why)
 	var by:=way_round(goal)
 	if by!=goal:
-		return t.look_step(why+" Something stands in the straight line, so go round it.",t.steer_to(by,p))
-	return t.look_step(why,t.steer_to(goal,p))
+		return t.look_step(why+" Something stands in the straight line, so go round it.",t.steer_to(by,p),by)
+	return t.look_step(why,t.steer_to(goal,p),goal)
 
 func way_round(goal: Vector2) -> Vector2:
 	var from:=here()
@@ -335,14 +335,15 @@ func cross_rift(p: Dictionary, why: String) -> Dictionary:
 		var x:=clampf(at.x,-8.0,20.0)
 		var line:=(Rift.NEAR_LIP+Rift.FAR_LIP)*0.5+Rift.bend_x(-x)
 		return drive_to(Vector2(x,line+(RUN_UP_M if out else -RUN_UP_M)),p,why)
+	var edge:=at+Vector2(0.0,-3.0 if out else 3.0)
 	var turn:=wrapf(facing-float(p.get("heading_degrees",0.0)),-180.0,180.0)
 	if absf(turn)>4.0:
-		return t.look_step(why+" Face the edge squarely.","hold %s to turn %s %.0f°"%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)])
+		return t.look_step(why+" Face the edge squarely.","hold %s to turn %s %.0f°"%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)],edge)
 	if t.low_for_arm_job():
 		return t.charge_for(why)
 	if t.recovery.rift_ready() or t.recovery.rift_hop()>0.0 and String(t.host.sim.get_hop_blocker(1,t.recovery.rift_hop()))=="Stow both arms":
 		return t.look_step(why+" You are at the edge.","press Space to hop the rift")
-	return t.look_step(why,"hold W to drive 3 m to the edge")
+	return t.look_step(why,"hold W to drive 3 m to the edge",edge)
 
 ## The furnace is on the other side, so the gas for the way back has to come
 ## out of rock over here, baked in the probe's own fixture.

@@ -3693,12 +3693,10 @@ public:
         return false;
     }
 
-    [[nodiscard]] bool can_seat_campaign_crusher(const std::string& lot) const {
-        if (research_bench_ || specimen_research_preview_ || holding_specimen() || bulk_degas_ || strip_ ||
-            !released_specimen_.empty() || !acquisition_target_.empty()) return false;
+    // Whether anything of this lot is left that the fixture can hold.
+    [[nodiscard]] bool fixture_material(const std::string& lot) const {
         const auto it = specimen_receipts_.find(lot);
-        if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
-            !it->second.optical_inspection_tick) return false;
+        if (it == specimen_receipts_.end()) return false;
         const auto& r=it->second;
         const bool raw=inventory_kg(lot)==r.collected_mass_kg && inventory_kg(campaign_fragment_lot(lot))==0.0;
         const bool processed=r.refinement_evidence && r.tray_stages.size()<4 &&
@@ -3711,7 +3709,40 @@ public:
         // for its fire test and installation (see thruster_blocker).
         const bool thruster_part=r.thruster_form && !r.thruster_install &&
             std::abs(inventory_kg(campaign_thruster_lot(lot))-thruster_part_kg())<=1e-12;
-        if (!raw && !processed && !cast_blank && !thruster_part) return false;
+        return raw || processed || cast_blank || thruster_part;
+    }
+    // Why a specimen cannot be loaded into the fixture or the inspection stage.
+    // Powering circuits, unfolding the arm, swapping its tool and unloading an
+    // idle fixture are left out: the player can always do those.
+    [[nodiscard]] std::string specimen_load_blocker(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "No physical specimen selected";
+        if (phase_cycle_ || tray_job_) return "The fixture is working on "+campaign_crusher_lot_+". Wait for it to finish, or press Abort";
+        if (bulk_degas_) return "The fixture is baking drilled rock. Wait for the batch, or stop it in Recovery";
+        if (strip_) return "The arm is cutting the wreck. Wait for it to finish";
+        if (holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty())
+            return "The arm is still carrying a specimen. Finish that in Recovery";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "The probe is moving. Stop first";
+        const auto& r=it->second;
+        if (r.optical_inspection_tick ? fixture_material(lot) && r.mechanical_model_version!=0
+                                      : r.source_radius_m && inventory_kg(lot)>1e-9 && inventory_kg(lot)==r.collected_mass_kg) return {};
+        for (const auto& c:experimental_cells_)
+            for (const auto& used:c.role_lots)
+                if (used==lot) return "20 g of it is sealed in a cell, so no whole specimen is left to test";
+        if (r.gas_capture) return "Its gas was captured. The dry rock that is left is no longer a whole specimen";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "It was crushed. Only its fragments are left";
+        if (r.refinement_evidence) return "All of its refined stock has been made into parts";
+        if (r.cast_evidence) return "It was cast, and nothing is left to make from the blank";
+        return "No whole specimen is left to load";
+    }
+    [[nodiscard]] bool can_seat_campaign_crusher(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_ || holding_specimen() || bulk_degas_ || strip_ ||
+            !released_specimen_.empty() || !acquisition_target_.empty()) return false;
+        const auto it = specimen_receipts_.find(lot);
+        if (it == specimen_receipts_.end() || !it->second.mechanical_model_version ||
+            !it->second.optical_inspection_tick || !fixture_material(lot)) return false;
         const auto& a = rig_.arm(ManipulatorArmId::Port);
         const auto& s = runtime_.snapshot();
         return a.is_deployed && !a.is_deploying && !a.is_stowing && a.tool_attached &&
@@ -4720,8 +4751,24 @@ public:
         const auto& s=runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w<25.0 || !s.sensors_operational || s.power_allocated_sensors_w<50.0)
             return "Powered CPU and sensors required";
-        if (s.stored_energy_j<capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)) return "Insufficient stored energy";
+        // Running out part way loses the work, so the whole job has to fit first.
+        const double heat=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg),need=gas_capture_reserve_j(lot);
+        if (s.stored_energy_j<need) {
+            char b[200];
+            if (need>s.energy_capacity_j) std::snprintf(b,sizeof(b),"This battery is too small: capturing takes %.0f kJ and it holds %.0f kJ. Use a smaller sample of the same rock",need/1000,s.energy_capacity_j/1000);
+            else std::snprintf(b,sizeof(b),"Insufficient stored energy. Charge to %.0f kJ first: %.1f kJ of heat plus CPU and sensor load over %.0f s",std::ceil(need/1000),heat/1000,heat/capture_power_w);
+            return b;
+        }
         return {};
+    }
+    // Battery needed to finish a capture with no generation at current allocations.
+    [[nodiscard]] double gas_capture_reserve_j(const std::string& lot) const {
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return 0.0;
+        double load=0.0;
+        for (const double w:power_allocations()) load+=w;
+        const double heat=capture_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg);
+        return heat+load*heat/capture_power_w;
     }
     [[nodiscard]] std::string drop_test_blocker(const std::string& lot) const {
         const auto it=specimen_receipts_.find(lot);
@@ -5960,6 +6007,46 @@ public:
         if (s.stored_energy_j < campaign_bias_pulse_energy_j) return "Insufficient stored energy";
         return {};
     }
+    // Why one specimen cannot take a cell role. `test` names the next screening
+    // experiment when that is all it lacks; empty means nothing can clear it.
+    struct CellRoleStatus { bool ready{}; std::string reason, test; };
+    [[nodiscard]] CellRoleStatus cell_role_status(const std::string& lot) const {
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return {false,"No physical specimen",{}};
+        const auto& r=it->second;
+        for (const auto& c:experimental_cells_)
+            for (const auto& used:c.role_lots)
+                if (used==lot) return {false,"Already built into a cell",{}};
+        if (r.refinement_evidence) return {false,"Refined: no longer untreated",{}};
+        if (r.cast_evidence) return {false,"Cast into a blank: no longer untreated",{}};
+        if (r.phase_evidence) return {false,"Heated in the melt test: no longer untreated",{}};
+        if (r.gas_capture) return {false,"Its gas was captured: no longer untreated",{}};
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return {false,"Crushed into fragments",{}};
+        if (inventory_kg(lot)!=r.collected_mass_kg) return {false,"Partly used: no longer whole",{}};
+        if (r.collected_mass_kg<cell_component_mass_kg) return {false,"Too small: a role takes 20 g",{}};
+        if (r.bias_pulse) return {true,{},{}};
+        if (!r.source_radius_m || r.mechanical_model_version!=1) return {false,"Too old a record for the bias test",{}};
+        if (!r.optical_inspection_tick) return {false,"Needs the optical, resistance, heat and bias tests","inspect"};
+        if (!r.electrical_tick) return {false,r.thermal_tick?"Needs the resistance and bias tests":"Needs the resistance, heat and bias tests","electrical"};
+        if (!r.thermal_tick) return {false,"Needs the heat and bias tests","thermal"};
+        return {false,"Needs the bias test","bias_pulse"};
+    }
+    // Four roles clamped dry: reads what a sealed cell of the same arrangement
+    // would give, without cutting or sealing anything. A screen, not a
+    // qualification: only the sealed cell's own two cycles qualify it.
+    [[nodiscard]] std::string cell_trial_blocker(const std::array<std::string,4>& roles) const {
+        const auto why=cell_assembly_blocker(roles);
+        // The trial leaves the specimens alone, so it needs only its own energy.
+        if (why=="Insufficient stored energy" && runtime_.snapshot().stored_energy_j>=cell_trial_energy_j) return {};
+        return why;
+    }
+    std::optional<CellResponseV1> trial_cell_stack(const std::array<std::string,4>& roles) {
+        if (!cell_trial_blocker(roles).empty()) return std::nullopt;
+        runtime_.consume_stored_energy_j(cell_trial_energy_j);
+        std::array<std::string,4> sources;
+        for (std::size_t i=0;i<4;++i) sources[i]=specimen_receipts_.at(roles[i]).source_body_id;
+        return cell_response_v1(sources);
+    }
     // A four-part, physically earned test cell. Materials remain identifiable
     // within the sealed assembly; no player battery capacity or energy awarded.
     [[nodiscard]] std::string cell_assembly_blocker(const std::array<std::string,4>& roles) const {
@@ -6367,8 +6454,8 @@ public:
                     const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
                     if (r.gas_capture) std::snprintf(cap,sizeof(cap),"Captured %.1f g of gas into the propellant tank; %.1f g of degassed rock stays in storage.",
                         1000*r.gas_capture->measurement,1000*(r.collected_mass_kg-r.gas_capture->measurement));
-                    else std::snprintf(cap,sizeof(cap),"%.1f kJ: heat the whole specimen to 373 K in the sealed fixture and bank about %.1f g of gas as propellant.",
-                        capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/1000.0,1000*gas);
+                    else std::snprintf(cap,sizeof(cap),"%.1f kJ over %.0f s: heat the whole specimen to 373 K in the sealed fixture and bank about %.1f g of gas as propellant.",
+                        capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/1000.0,capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/capture_power_w,1000*gas);
                     questions.push_back({"capture_gas","Capture its gas as propellant",
                         r.gas_capture?ResearchQuestionState::Investigated:cap_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                         std::nullopt,r.gas_capture||cap_reason.empty()?std::string(cap):cap_reason,std::nullopt});
