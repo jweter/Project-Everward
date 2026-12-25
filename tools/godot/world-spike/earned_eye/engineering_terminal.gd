@@ -1711,7 +1711,7 @@ func next_outcrop(bot: Dictionary) -> Dictionary:
 	var sites: Array=[CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"]]
 	if recovery.bot_target_button.disabled or not sites.any(func(rock): return rock!=worked and rock_left(rock)):
 		return {}
-	return build_step("The mining bot has used up its outcrop","Send it to one with rock left.","bot_target_button")
+	return build_step("The mining bot has used up its outcrop for today","Send it to one with rock left, or let it wait for daybreak.","bot_target_button")
 
 # Only one outcrop's rock will do, so the mining bot is sent to that outcrop.
 func fetch_rock(job: Dictionary, rock: String, needed: float) -> Dictionary:
@@ -2086,7 +2086,7 @@ func idle_miner_hint() -> String:
 	for id in host.worker_view.built():
 		var miner: Dictionary=host.sim.get_bot(id) if id in workers.MINERS else {}
 		if not miner.is_empty() and not id in team and not miner["working"] and not rock_left(String(miner["outcrop_id"])):
-			return "The %s has used up its rock. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
+			return "The %s has used up its rock for today. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
 	return ""
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.

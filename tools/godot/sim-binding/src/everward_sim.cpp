@@ -164,6 +164,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("cancel_outcrop_cut"), &EverwardSim::cancel_outcrop_cut);
     ClassDB::bind_method(D_METHOD("get_last_outcrop_result"), &EverwardSim::get_last_outcrop_result);
     ClassDB::bind_method(D_METHOD("grow_opening_outcrop", "id", "total_kg"), &EverwardSim::grow_opening_outcrop);
+    ClassDB::bind_method(D_METHOD("return_specimen", "id", "x", "y", "z", "radius", "lot", "mass"), &EverwardSim::return_specimen);
+    ClassDB::bind_method(D_METHOD("get_specimen_pieces", "id"), &EverwardSim::get_specimen_pieces);
     ClassDB::bind_method(D_METHOD("get_fitted_drill_bit"), &EverwardSim::get_fitted_drill_bit);
     ClassDB::bind_method(D_METHOD("get_drill_bit_blocker", "lot"), &EverwardSim::get_drill_bit_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
@@ -1646,6 +1648,10 @@ bool EverwardSim::start_outcrop_cut(int64_t arm, const String& id, double px, do
 }
 bool EverwardSim::cancel_outcrop_cut() { return core_.cancel_outcrop_cut(); }
 String EverwardSim::get_last_outcrop_result() const { return String::utf8(core_.last_outcrop_result().c_str()); }
+bool EverwardSim::return_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass) {
+    return core_.return_specimen(to_std(id), x, y, z, radius, to_std(lot), mass);
+}
+int EverwardSim::get_specimen_pieces(const String& id) const { return core_.specimen_pieces(to_std(id)); }
 bool EverwardSim::grow_opening_outcrop(const String& id, double total_kg) {
     return core_.grow_opening_outcrop(to_std(id), total_kg);
 }

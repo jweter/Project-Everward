@@ -20,7 +20,13 @@ inline void check_miner_orders(const std::string& save, const std::string& id) {
         ORDERS_CHECK(s.load_json(serialize_save_game(g)));
     };
     SimCore s;
-    load(s, save, 90000.0);
+    {
+        // Its rock comes back every day, so the shed may be full: start with room for the orders below.
+        auto g = deserialize_save_game(save);
+        for (auto& st : g.probes[0].opening_structures) if (st.kind == "cache")
+            for (auto& [key, kg] : st.stored_material_kg) kg = std::min(kg, 1.0);
+        load(s, serialize_save_game(g), 90000.0);
+    }
     ORDERS_CHECK(s.bot_info(id).exists && s.set_bot_working(id, false) && s.bot_info(id).bot.state == "docked");
     const auto rock = s.bot_info(id).bot.outcrop_id;
     const auto stock = [&] { return s.bot_stock_kg(id); };
@@ -286,7 +292,7 @@ inline void check_mining_team(const std::string& save, const std::string& first,
     ORDERS_CHECK(s.set_team_member(B, false) && !s.bot_info(B).bot.working && s.bot_info(A).bot.working);
     // A list it cannot fill is said so, not waited on in silence.
     ORDERS_CHECK(s.set_team_want(first, 0.0) && s.set_team_want(other, 0.0) && s.advance_ticks(second) && s.bot_info(A).bot.working);
-    // A rock that runs dry sends the team on to the next one.
+    // A rock that runs dry sends the team on to the next one, or is dug again once a day has brought more.
     {
         auto g = deserialize_save_game(save);
         for (auto& d : g.probes[0].world_deposits) if (d.body_id == first) { d.extracted_kg += d.remaining_kg - 0.5; d.remaining_kg = 0.5; }
@@ -294,8 +300,10 @@ inline void check_mining_team(const std::string& save, const std::string& first,
         ORDERS_CHECK(dry.load_json(serialize_save_game(g)) && dry.set_team_member(A, true) && dry.teach_team(other, known));
         ORDERS_CHECK(dry.set_team_want(first, f0 + 5.0) && dry.set_team_working(true));
         bool said = false;
-        for (int i = 0; i < 1500 && !said; ++i) { if (i % 300 == 0) refill(dry); ORDERS_CHECK(dry.advance_ticks(second)); said = dry.bot_info(A).bot.status.starts_with("Nothing for it to do"); }
+        for (int i = 0; i < 1500 && !said; ++i) { if (i % 300 == 0) refill(dry); ORDERS_CHECK(dry.advance_ticks(second)); said = dry.bot_info(A).bot.status.starts_with("Nothing for it to do") || dry.team_stock_kg(first) > f0 + 1.0; }
+        if (!said) std::fprintf(stderr, "DRY %.2f from %.2f: %s\n", dry.team_stock_kg(first), f0, dry.bot_info(A).bot.status.c_str());
         ORDERS_CHECK(said && dry.bot_info(A).bot.working && dry.team_stock_kg(first) > f0 + 0.4);
+        ORDERS_CHECK(dry.set_team_want(first, 0.0));
         ORDERS_CHECK(dry.set_team_want(other, o0 + 0.5));
         for (int i = 0; i < 1500 && dry.team_stock_kg(other) < o0 + 0.4; ++i) { if (i % 300 == 0) refill(dry); ORDERS_CHECK(dry.advance_ticks(second)); }
         if (dry.team_stock_kg(other) < o0 + 0.4) std::fprintf(stderr, "DRY %s %s\n", dry.bot_info(A).bot.outcrop_id.c_str(), dry.bot_info(A).bot.status.c_str());

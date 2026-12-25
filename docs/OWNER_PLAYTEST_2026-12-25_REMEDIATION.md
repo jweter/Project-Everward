@@ -35,7 +35,7 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | B6 | Cannot save while a specimen is loaded | Fixed in slice 1 |
 | B7 | Observe is blank during gas capture; show heat source and gauge | Fixed in slice 1 |
 | B8 | "Run selected experiment" sometimes needs two clicks | Changed in slice 1, not reproduced by a test |
-| B9 | Is drilling 400 times expected? | Wording in slice 1: a handful of cuts is enough |
+| B9 | Is drilling 400 times expected? | Fixed: one press drills enough for the next building; the outcrop's 40 kg is no goal |
 | C1 | Esc does nothing; no pause, no quit | Fixed in slice 2 |
 | C2 | Reading menus drains the battery | Fixed in slice 2 |
 | C3 | José cannot take the wheel from the basin | Fixed in slice 2 |
@@ -60,9 +60,10 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | G1 | Fragment separation is marked "not in this build" | Open, slice 6 |
 | G2 | Higher-force mechanical fixture | Open, slice 6 |
 | G3 | Reaction observation fixture | Open, slice 6 |
-| G4 | Damaged arm repair | Open, slice 6 |
+| G4 | Damaged arm repair | Fixed in #740 |
 | H1 | Battery, solar, metrology, XRF and vibration plans played to the end, with saves | Open |
-| H2 | Resources never run out for good; old parts recycled | Open |
+| H2 | Specimens and rock come back after collecting | Fixed, see ROCK_COMES_BACK_MK1.md |
+| H3 | Old parts recycled | Open |
 
 ## Evidence for slice 1
 

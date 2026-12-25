@@ -74,7 +74,7 @@ func run() -> void:
 	# Orders.
 	var card: Dictionary = t.workers.cards[BOT]
 	check(card["doing"].text.contains("take its controls and show it one"), "a miner whose rock is used up says what to do")
-	check(t.guidance_card.also.contains("used up its rock") and t.guidance_card.stack.get_node_or_null("Also") != null, "the card says so on every screen: " + t.guidance_card.also)
+	check(t.guidance_card.also.contains("used up its rock for today") and t.guidance_card.stack.get_node_or_null("Also") != null, "the card says so on every screen: " + t.guidance_card.also)
 	check(not t.guidance.text.contains("ALSO"), "and never as the next step")
 	check(card["then"].disabled and card["keep"].selected == 0, "it starts with no amount set")
 	card["keep"].select(2)

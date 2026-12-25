@@ -2659,7 +2659,7 @@ int main() {
                     }
                     p.salvage.parts={{"tender-sled",clock}};
                     g.simulation_tick=clock; p.probe.position_m={-14.0,30.0,-2.75};
-                    p.furnace_tender->battery_j=furnace_tender_battery_j;
+                    p.furnace_tender->battery_j=furnace_tender_battery_j; p.furnace_tender->cargo_kg=0.0;
                     SimCore sled;
                     if (!sled.load_json(serialize_save_game(g))) {std::fprintf(stderr,"SLED save refused\n"); (void)deserialize_save_game(serialize_save_game(g)); std::abort();}
                     assert(sled.tender_cargo_max_kg()==tender_sled_cargo_kg);
@@ -3129,6 +3129,17 @@ int main() {
         forged_scout.probes[0].worker_bots[1].cargo_kg=0.5;
         assert(!ninth.load_json(serialize_save_game(forged_scout)));
         // Send it: charge, drive, survey, core, unload, park.
+        // Outcrop A no longer runs dry for good, so the bot is called in while the cache has room.
+        {
+            auto room=deserialize_save_game(site.save_json());
+            for (auto& st:room.probes[0].opening_structures) if (st.kind=="cache") st.stored_material_kg.at("bulk:crash-outcrop-a")-=2.0;
+            assert(site.load_json(serialize_save_game(room)));
+        }
+        site.set_bot_working("crash-bot-01",true);
+        for (int guard=0; guard<4000 && !(site.bot_info("crash-bot-01").bot.state=="docked" && site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9); ++guard) {
+            if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) site.set_bot_working("crash-bot-01",false);
+            assert(site.advance_ticks(everward::simulation::SimulationClock::TicksPerSecond));
+        }
         const double cache_pre=site.cache_info("crash-cache-a").stored_kg;
         recharge(80000.0);
         assert(site.set_bot_working("crash-scout-01",true));
@@ -3815,7 +3826,7 @@ int main() {
         SimCore fourteenth;
         assert(!c_found.empty() && fourteenth.load_json(c_found) && fourteenth.save_json()==c_found);
         auto fc=deserialize_save_game(c_found);
-        for (auto& d:fc.probes[0].world_deposits) if (d.body_id==cid) d.remaining_kg+=3.0;
+        for (auto& d:fc.probes[0].world_deposits) if (d.body_id==cid) d.remaining_kg=kSurveySiteKg+3.0;
         assert(!fourteenth.load_json(serialize_save_game(fc)));
         std::printf("OUTCROP_C_NATIVE_PASS c_remaining=%.2f c_cached=%.2f\n",site.outcrop_info(cid).remaining_kg,site.station_info("crash-station-a").rock_cache_kg.at(cid));
         std::printf("FAB_NATIVE_PASS upgrades=%zu cache_capacity=%.0f\n",site.upgrades().size(),site.cache_info("crash-cache-a").capacity_kg);
