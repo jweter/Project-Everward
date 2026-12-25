@@ -52,6 +52,8 @@ const MirrorField = preload("res://earned_eye/mirror_field.gd")
 const LaunchGear = preload("res://earned_eye/launch_gear.gd")
 const DepartureView = preload("res://earned_eye/departure_view.gd")
 const FurnaceTender = preload("res://earned_eye/furnace_tender.gd")
+const Flyer = preload("res://earned_eye/flyer.gd")
+var flyer: Flyer               # the worker on gas jets
 const WorkerView = preload("res://earned_eye/worker_view.gd")
 var worker_view: WorkerView     # the player at a worker's controls
 const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
@@ -237,6 +239,8 @@ func sync_hull() -> void:
 			direction=direction.rotated(Vector3.UP,-TAU*smoothstep(0.0,1.0,sweep))
 		camera.look_at(camera.global_position+turn*(direction-Vector3.UP*(1.1 if work_view else tilt)))
 		hold_on_rock()
+	if flyer!=null and sim.has_method("get_flyer"):
+		flyer.follow(sim.get_flyer(),drive_delta,eye_online)
 	if worker_view!=null:
 		worker_view.sync(camera,drive_delta)
 		drive_delta=0.0
@@ -638,6 +642,8 @@ func _build_world() -> bool:
 		add_child(mirror_field)
 		launch_gear=LaunchGear.new()
 		add_child(launch_gear)
+		flyer=Flyer.new()
+		add_child(flyer)
 		worker_view=WorkerView.new()
 		add_child(worker_view)
 		worker_view.mount(self)

@@ -4,9 +4,13 @@ extends Node3D
 ## decides what stops it; this only asks, shows and says what the keys do.
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const TENDER := "basin-tender"
-const NAMES := {"crash-bot-01":"Mining bot", "crash-bot-02":"Second mining bot", "crash-scout-01":"Survey bot", "basin-tender":"Furnace tender"}
+const NAMES := {"crash-bot-01":"Mining bot", "crash-bot-02":"Second mining bot", "crash-scout-01":"Survey bot", "basin-tender":"Furnace tender", "basin-flyer":"Flyer"}
 const KEYS := {KEY_W:Vector2i(1, 0), KEY_UP:Vector2i(1, 0), KEY_S:Vector2i(-1, 0), KEY_DOWN:Vector2i(-1, 0),
 	KEY_A:Vector2i(0, -1), KEY_LEFT:Vector2i(0, -1), KEY_D:Vector2i(0, 1), KEY_RIGHT:Vector2i(0, 1)}
+## The flyer goes up and down as well, and turns and pushes with the same keys.
+const FLYER := "basin-flyer"
+const FLY_KEYS := {KEY_W:Vector3i(1, 0, 0), KEY_S:Vector3i(-1, 0, 0), KEY_A:Vector3i(0, -1, 0), KEY_LEFT:Vector3i(0, -1, 0), KEY_D:Vector3i(0, 1, 0), KEY_RIGHT:Vector3i(0, 1, 0),
+	KEY_SPACE:Vector3i(0, 0, 1), KEY_UP:Vector3i(0, 0, 1), KEY_C:Vector3i(0, 0, -1), KEY_DOWN:Vector3i(0, 0, -1)}
 ## Where the camera sits on each, over the tracks and behind whatever it works with.
 const MAST := {"basin-tender":Vector3(0, 0.62, 0.34)}
 const MAST_SMALL := Vector3(0, 0.36, 0.26)
@@ -30,11 +34,14 @@ func able() -> bool:
 func driving() -> bool:
 	return not info.is_empty()
 
+func flying() -> bool:
+	return driving() and info["id"] == FLYER
+
 ## Every worker that has been built, in the order the game meets them.
 func built() -> Array:
 	if not able():
 		return []
-	return NAMES.keys().filter(func(id): return not host.sim.get_worker_orders(id).is_empty())
+	return NAMES.keys().filter(func(id): return not (host.sim.get_flyer() if id == FLYER else host.sim.get_worker_orders(id)).is_empty())
 
 ## Why the player cannot take this one's controls now; empty when they can.
 func blocker(id: String) -> String:
@@ -93,13 +100,15 @@ func next() -> bool:
 func facing(id: String) -> float:
 	if id == TENDER:
 		return host.furnace_tender.heading
+	if id == FLYER:
+		return host.flyer.heading
 	if id == CrashSite.SCOUT["id"]:
 		return host.crash_site.scout_heading
 	return float(host.crash_site.bot_parts[id]["heading"])
 
 ## True when the key was meant for the worker. Every key is, apart from the ones for the game itself.
 func key(code: int, pressed: bool) -> bool:
-	if code in KEYS:
+	if code in (FLY_KEYS if flying() else KEYS):
 		if pressed:
 			held[code] = true
 			said = ""
@@ -110,8 +119,9 @@ func key(code: int, pressed: bool) -> bool:
 		return false
 	match code:
 		KEY_E, KEY_BACKSPACE:
+			var up := flying()
 			let_go()
-			host.last_command = "Back at the probe. The worker drives home and carries on."
+			host.last_command = "Back at the probe. "+("The flyer comes home by itself." if up else "The worker drives home and carries on.")
 		KEY_Q:
 			if not next():
 				said = "There is no other worker to take over."
@@ -139,15 +149,31 @@ func steer() -> void:
 		return
 	if host.terminal.menu.visible:
 		held.clear()
+	if flying():
+		var go := Vector3i.ZERO
+		for code in held:
+			go += FLY_KEYS.get(code, Vector3i.ZERO)
+		host.sim.steer_flyer(clampi(go.x, -1, 1), clampi(go.y, -1, 1), clampi(go.z, -1, 1))
+		return
 	var ask := Vector2i.ZERO
 	for code in held:
-		ask += KEYS[code]
+		ask += KEYS.get(code, Vector2i.ZERO)
 	host.sim.steer_worker(clampi(ask.x, -1, 1), clampi(ask.y, -1, 1))
 
 ## Reads native again and puts the eye on the worker's mast. Called after the probe's own eye is placed.
 func sync(camera: Camera3D, delta: float) -> void:
+	var flew := flying()
 	info = host.sim.get_driven_worker() if able() else {}
+	host.crash_site.from_air = flying()
 	if not driving():
+		# Low on gas it takes itself home, and says so.
+		if flew:
+			held.clear()
+			host.last_command = "Back at the probe. "+String(host.sim.get_flyer().get("status", ""))
+		return
+	if flying():
+		camera.global_transform = host.flyer.eye_view()
+		camera.fov = 82.0
 		return
 	var p: PackedFloat64Array = info["position"]
 	var turn := Basis(Vector3.UP, -deg_to_rad(float(info["heading_deg"])))
@@ -174,10 +200,16 @@ func prompt() -> String:
 		return "Press F: it works %s from now on." % CrashSite.rock_name(rock) if why.is_empty() else "%s: %s." % [CrashSite.rock_name(rock).capitalize(), why.left(1).to_lower() + why.substr(1)]
 	if not String(info["note"]).is_empty():
 		return String(info["note"])
+	if flying():
+		var craft: Dictionary = host.sim.get_flyer()
+		if craft["standing"]:
+			return "On its legs, tank %.0f%% full. Hold Space to take off." % (100.0*battery())
+		var left := maxf(float(craft["gas_kg"]) - float(craft["reserve_kg"]), 0.0)/float(craft["hover_kgps"])
+		return "%.0f m up, %.0f m from its pad. Gas for about %.0f more minutes, then it flies home." % [float(craft["height_m"]), float(info["home_m"]), left/60.0] if left > 90.0 else "%.0f m up, %.0f m from its pad. Gas for about %.0f more seconds, then it flies home." % [float(craft["height_m"]), float(info["home_m"]), left]
 	return "Its battery %.0f%%, %.0f m out. Press E: it drives back by itself." % [100.0*battery(), float(info["home_m"])]
 
 func key_list() -> Array:
-	var keys := [["W S", "drive"], ["A D", "turn"]]
+	var keys := [["W S", "drive"], ["A D", "turn"]] if not flying() else [["Space", "up"], ["C", "down"], ["W S", "fly"], ["A D", "turn"]]
 	if not String(info["rock"]).is_empty() and String(info["work_blocker"]).is_empty():
 		keys.push_front(["F", "work this rock"])
 	if built().size() > 1:

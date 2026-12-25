@@ -170,6 +170,10 @@ public:
     String get_take_wheel_blocker(const String& id) const;
     bool take_wheel(const String& id, double heading_deg);
     bool steer_worker(int forward, int turn);
+    bool steer_flyer(int forward, int turn, int climb);
+    Dictionary get_flyer() const;
+    bool send_flyer();
+    bool recall_flyer();
     bool let_go_wheel();
     Dictionary get_driven_worker() const;
     bool work_here();

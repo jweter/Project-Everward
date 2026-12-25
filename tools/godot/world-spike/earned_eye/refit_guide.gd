@@ -51,7 +51,7 @@ func open_basin() -> Dictionary:
 	if t.host.time_lapse.too_dark():
 		return daylight("The fan array is up and waits for the sun.").merged({"suggested_project":goal})
 	var info: Dictionary=t.recovery.survey_info()
-	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).filter(func(rock): return rock["id"]!=CrashSite.SEAM["id"]).size()
+	var unseen:=CrashSite.CRAGS.size()-Array(info.get("found",[])).filter(func(rock): return CrashSite.CRAGS.any(func(crag): return crag["id"]==rock["id"])).size()
 	var step: Dictionary=t.look_step("You woke blind in a wreck. Now it sees in full colour, drives, flies and unfolds its own sun fan. "+("%d crags out here have never been seen."%unseen if unseen>0 else "You have found every crag in reach.")+" Engineering lists every experiment that is still open.","drive where you like"+(", then press B to survey for rock" if unseen>0 else ""))
 	step["suggested_project"]=goal
 	return step

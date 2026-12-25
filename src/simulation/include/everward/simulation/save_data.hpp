@@ -435,6 +435,7 @@ struct ProbeSaveData {
     // Loads baked in the sun furnace, in order. Additive, written only when non-empty.
     std::vector<SunFurnaceLoad> furnace_loads{};
     std::optional<FurnaceTender> furnace_tender{};
+    std::optional<Flyer> flyer{};
     // Scrap cut from the wreck's fallen sections, and what became of it. Additive, written only when used.
     Salvage salvage{};
     std::vector<HopFlight> hop_flights{};   // Flight Recovery Mk I slice 5B
@@ -1356,6 +1357,20 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (!t.trail.empty()) e.set("trail_m", detail::worker_way_to_json(t.trail));
         object.set("furnace_tender_v1", std::move(e));
     }
+    if (data.flyer) {
+        const auto& f = *data.flyer;
+        JsonValue e = JsonValue::make_object();
+        e.set("built_tick", detail::int64_to_json(f.built_tick));
+        e.set("pad_m", detail::vector3d_to_json(f.pad_m));
+        e.set("velocity_mps", detail::vector3d_to_json(f.velocity_mps));
+        e.set("gas_kg", JsonValue(f.gas_kg));
+        e.set("jar_drawn_kg", JsonValue(f.jar_drawn_kg));
+        e.set("state", JsonValue(f.state));
+        e.set("row", detail::int64_to_json(static_cast<std::int64_t>(f.row)));
+        e.set("ordered", JsonValue(f.ordered));
+        e.set("status", JsonValue(f.status));
+        object.set("flyer_v1", std::move(e));
+    }
     if (!data.salvage.empty()) {
         JsonValue e = JsonValue::make_object(), taken = JsonValue::make_object(), melts = JsonValue::make_array(), parts = JsonValue::make_object();
         for (const auto& [id, kg] : data.salvage.taken_kg) taken.set(id, JsonValue(kg));
@@ -1858,6 +1873,22 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (const JsonValue* w = e->find("trail_m")) t.trail = detail::worker_way_from_json(*w);
         if (!furnace_tender_valid(t, tender_sled_cargo_kg)) throw std::runtime_error("invalid furnace tender");
         data.furnace_tender = std::move(t);
+    }
+    if (const JsonValue* e = value.find("flyer_v1")) {
+        Flyer f;
+        f.built_tick = detail::int64_from_json(e->require("built_tick"));
+        f.pad_m = detail::vector3d_from_json(e->require("pad_m"));
+        f.velocity_mps = detail::vector3d_from_json(e->require("velocity_mps"));
+        f.gas_kg = e->require("gas_kg").as_double();
+        f.jar_drawn_kg = e->require("jar_drawn_kg").as_double();
+        f.state = e->require("state").as_string();
+        const auto row = detail::int64_from_json(e->require("row"));
+        if (row < 0) throw std::runtime_error("invalid flyer");
+        f.row = static_cast<std::size_t>(row);
+        f.ordered = e->require("ordered").as_bool();
+        f.status = e->require("status").as_string();
+        if (!flyer_valid(f)) throw std::runtime_error("invalid flyer");
+        data.flyer = std::move(f);
     }
     if (const JsonValue* e = value.find("salvage_v1")) {
         for (const auto& [id, kg] : e->require("taken_kg").as_object()) {
@@ -3049,7 +3080,20 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             throw std::runtime_error("gas taken by a tender that was not built");
         if (data.furnace_tender && !data.salvage.parts.contains("tender-sled") && data.furnace_tender->cargo_kg>furnace_tender_cargo_kg+1e-9)
             throw std::runtime_error("furnace tender over its load");
-        if (furnace_jar_kg(data.furnace_loads)>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
+        // The flyer is cast from metal, and burns only gas the jar really held.
+        const auto craft=body(kFlyerId);
+        if ((craft!=end)!=data.flyer.has_value() || data.flyer.has_value()!=data.salvage.parts.contains("flyer")) throw std::runtime_error("flyer without its body or its casting");
+        const double drawn=data.flyer ? data.flyer->jar_drawn_kg : 0.0;
+        if (data.flyer) {
+            const auto hearth=body(kSunFurnaceId);
+            const auto& f=*data.flyer;
+            if (hearth==end || craft->material_id!=std::string("bot:")+kFlyerId || craft->radius_m!=flyer_radius_m || craft->sample_mass_kg!=0.0 ||
+                f.built_tick!=data.salvage.parts.at("flyer") || worker_leg_m(f.pad_m,hearth->center_m)>8.0 ||
+                (f.state=="parked" && (worker_leg_m(craft->center_m,f.pad_m)>0.36 || craft->center_m.z!=f.pad_m.z)) ||
+                craft->center_m.z<f.pad_m.z-1e-9 || craft->center_m.z>flyer_ceiling_z_m+2.0) throw std::runtime_error("flyer out of place");
+            if (drawn>furnace_jar_kg(data.furnace_loads)+1e-9) throw std::runtime_error("flyer burned gas that was never made");
+        }
+        if (furnace_jar_kg(data.furnace_loads)-drawn>data.salvage.jar_max_kg(furnace_tender_jar_kg)+1e-9) throw std::runtime_error("furnace jar over its size");
     }
     // Furnace loads need a furnace built first and rock its outcrop really gave
     // up; after a measurement only rock worth baking goes in.

@@ -137,6 +137,7 @@ public:
         furnace_loads_.clear();
         salvage_={};
         tender_.reset();
+        flyer_.reset();
         departure_.reset();
         free_flight_.reset();
         runtime_.set_above_night(false);
@@ -223,6 +224,7 @@ public:
                 advance_propellant_run();
                 advance_worker_bots();
                 advance_tender();
+                advance_flyer();
                 advance_free_flight();
                 if (fix_it_enabled_) advance_fix_it(static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond);
                 accumulator_ticks_ -= kFixedStepTicks;
@@ -2178,12 +2180,13 @@ public:
 
     // Worker Drive Mk I: the player takes one worker's controls. Session-only:
     // a save made meanwhile holds a worker on its way back to its route.
-    struct WorkerWheel { std::string id; double heading_deg{}; int forward{}, turn{}; double speed_mps{}; std::string note; };
+    struct WorkerWheel { std::string id; double heading_deg{}; int forward{}, turn{}, climb{}; double speed_mps{}; std::string note; };
     [[nodiscard]] const std::optional<WorkerWheel>& driven_worker() const { return wheel_; }
     [[nodiscard]] std::string worker_drive_note() const { return wheel_ ? wheel_->note : std::string{}; }
     [[nodiscard]] std::string take_wheel_blocker(const std::string& id) const {
         if (wheel_) return wheel_->id == id ? "You already have its controls" : "Let go of the other one first";
         if (tender_ && id == kFurnaceTenderId) return tender_->state == "serving" ? "It is working the hearth: wait a moment" : "";
+        if (flyer_ && id == kFlyerId) return flyer_wheel_blocker();
         return bots_.contains(id) ? "" : "No such worker";
     }
     // Heading in degrees, from native +x towards +y.
@@ -2197,32 +2200,221 @@ public:
             state = "retracing";
             status = "You have its controls.";
         };
-        if (tender_ && id == kFurnaceTenderId) grab(tender_->state, tender_->status, tender_->job_ticks_left, tender_->trail);
+        if (flyer_ && id == kFlyerId) flyer_->status = "You have its controls.";
+        else if (tender_ && id == kFurnaceTenderId) grab(tender_->state, tender_->status, tender_->job_ticks_left, tender_->trail);
         else { auto& b = bots_.at(id); grab(b.state, b.status, b.job_ticks_left, b.trail); }
-        wheel_ = WorkerWheel{id, heading_deg, 0, 0, 0.0, {}};
+        wheel_ = WorkerWheel{id, heading_deg, 0, 0, 0, 0.0, {}};
         return true;
     }
-    bool steer_worker(int forward, int turn) {
+    bool steer_worker(int forward, int turn, int climb = 0) {
         if (!wheel_) return false;
         wheel_->forward = std::clamp(forward, -1, 1);
         wheel_->turn = std::clamp(turn, -1, 1);
+        wheel_->climb = std::clamp(climb, -1, 1);
         return true;
     }
     bool let_go_wheel() {
         if (!wheel_) return false;
+        if (wheel_->id == kFlyerId) {send_flyer_home("On its way back."); wheel_.reset(); return true;}
         (wheel_->id == kFurnaceTenderId ? tender_->status : bots_.at(wheel_->id).status) = "On its way back.";
         wheel_.reset();
         return true;
+    }
+    // ---- Flyer Mk I (docs/FLYER_MK1.md): a small worker on gas jets, cast from the wreck's metal.
+    // It fills up from the furnace jar, searches the basin by itself and can be flown by hand.
+    [[nodiscard]] const std::optional<Flyer>& flyer() const { return flyer_; }
+    [[nodiscard]] double flyer_push_mps2() const { return flyer_push_mps2_; }
+    [[nodiscard]] double flyer_reserve_kg() const {
+        const auto body = find_body(kFlyerId);
+        return flyer_ && body ? flyer_home_gas_kg(body->center_m, flyer_->pad_m) : 0.0;
+    }
+    [[nodiscard]] std::string flyer_wheel_blocker() const {
+        if (flyer_->state == "parked" && flyer_->gas_kg < flyer_reserve_kg() + 0.25)
+            return tender_jar_kg() > 0.0 ? "It is filling its tank: wait a moment" : "It has no gas. Let the furnace tender fill the jar first";
+        return flyer_->gas_kg < flyer_reserve_kg() ? "It has just enough gas to get home" : "";
+    }
+    [[nodiscard]] std::string flyer_search_blocker() const {
+        if (!flyer_) return "Cast the flyer first";
+        if (wheel_ && wheel_->id == kFlyerId) return "Let go of its controls first";
+        return flyer_->ordered ? "It is already searching" : "";
+    }
+    bool send_flyer() {
+        if (!flyer_search_blocker().empty()) return false;
+        flyer_->ordered = true;
+        flyer_->row = 0;
+        flyer_->status = "It searches the basin as soon as its tank is full.";
+        flyer_found_.clear();
+        return true;
+    }
+    bool recall_flyer() {
+        if (!flyer_ || !flyer_->ordered) return false;
+        flyer_->ordered = false;
+        if (flyer_->state == "searching") send_flyer_home("Called home.");
+        else flyer_->status = "Its search is called off.";
+        return true;
+    }
+    // Where its middle rests at a spot. Over the spine, the talus and the rift there is nowhere to stand.
+    [[nodiscard]] static double flyer_ground_z(double x, double y) {
+        if (over_rift(x, y)) return kBasinGroundZ - 30.0;
+        if (const auto level = ground_level(x, y); level && y > 1.0) return *level - 1.0 + flyer_rest_m;
+        if (worker_floor(x, y)) return kBasinGroundZ + flyer_rest_m;
+        return x > -13.0 && x < 14.5 && y > -1.0 && y < 11.5 ? 0.6 : kBasinGroundZ + flyer_rest_m;
+    }
+    // A level place near the hearth, clear of everything, on the side away from the dish and its mirrors.
+    [[nodiscard]] std::optional<Vector3d> flyer_spot() const {
+        const auto h = find_body(kSunFurnaceId), d = find_body(kSunFurnaceDishId);
+        if (!h || !d) return std::nullopt;
+        const double away = std::atan2(h->center_m.y - d->center_m.y, h->center_m.x - d->center_m.x);
+        const auto near_leg = [](const Vector3d& p, const Vector3d& a, const Vector3d& b) {
+            const double dx = b.x - a.x, dy = b.y - a.y, ll = dx * dx + dy * dy;
+            const double u = ll <= 0.0 ? 0.0 : std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / ll, 0.0, 1.0);
+            return std::hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+        };
+        // The launch tank may stand anywhere up to 126 degrees from the dish, close in; the pad keeps out of its way.
+        for (const double most : {0.55, 1.9})
+          for (const double r : {2.4, 3.0, 3.6, 4.4, 5.2, 6.2, 7.2})
+            for (int k = 0; k < 23; ++k) {
+                const double turn = (k % 2 ? 1.0 : -1.0) * ((k + 1) / 2) * std::numbers::pi / 18.0;
+                if (std::abs(turn) > most || (most > 1.0 && r < 5.0)) continue;
+                const Vector3d p{h->center_m.x + r * std::cos(away + turn), h->center_m.y + r * std::sin(away + turn), kBasinGroundZ + flyer_rest_m};
+                const auto level = ground_level(p.x, p.y);
+                if (!level || std::abs(*level - kFloorZ) > 1e-9 || on_ramp(p.x, p.y) || (std::abs(p.x) < kRampHalfWidthM + 1.5 && p.y < kRampFootM + 3.0)) continue;
+                if (worker_leg_m(p, position()) < 2.6) continue;
+                bool clear = true;
+                for (const auto& b : runtime_.static_bodies())
+                    clear = clear && (b.body_id == kFlyerId || worker_leg_m(b.center_m, p) > b.radius_m + flyer_radius_m + 0.6);
+                if (clear && tender_)
+                    clear = std::min(near_leg(p, tender_->dock_m, tender_->via_m), near_leg(p, tender_->via_m, tender_->stop_m)) > flyer_radius_m + furnace_tender_radius_m + 0.35;
+                if (clear) return p;
+            }
+        return std::nullopt;
+    }
+    bool build_flyer() {
+        const auto spot = flyer_spot();
+        if (!spot || flyer_) return false;
+        auto staged = runtime_;
+        try {
+            staged.add_static_sphere_body({kFlyerId, *spot, flyer_radius_m, std::string("bot:") + kFlyerId, 0.0});
+        } catch (const std::exception&) { return false; }
+        runtime_ = std::move(staged);
+        Flyer f;
+        f.built_tick = runtime_.tick();
+        f.pad_m = *spot;
+        f.status = "Built. Its tank is empty.";
+        flyer_ = f;
+        return true;
+    }
+    void send_flyer_home(const std::string& why) {
+        // The wreck may have parked where it used to stand.
+        if (worker_leg_m(flyer_->pad_m, position()) < 2.4) if (const auto spot = flyer_spot()) flyer_->pad_m = *spot;
+        flyer_->state = "returning";
+        flyer_->status = why;
+    }
+    // Whatever it flies over, near enough to tell from the ground.
+    void flyer_look(const Vector3d& at) {
+        for (const auto& site : basin_sites()) {
+            if (deposits_.contains(site.id) || std::hypot(site.center.x - at.x, site.center.y - at.y) > flyer_sight_m) continue;
+            if (site.id == std::string(kIceSeamId) && mounted_filter_count() < 3) continue;
+            if (!add_opening_outcrop(site.id, site.center.x, site.center.y, site.center.z, site.radius_m, site.kg)) continue;
+            char text[96];
+            std::snprintf(text, sizeof text, "%sCrag %c, %s", flyer_found_.empty() ? "" : "; ",
+                static_cast<char>(std::toupper(static_cast<unsigned char>(site.id[11]))), site_appearance(site.id).c_str());
+            flyer_found_ += text;
+            if (wheel_) wheel_->note = "Found: " + flyer_found_ + ".";
+        }
+    }
+    void advance_flyer() {
+        if (!flyer_) return;
+        auto& f = *flyer_;
+        const double dt = static_cast<double>(kFixedStepTicks) / SimulationClock::TicksPerSecond;
+        const bool held = wheel_ && wheel_->id == kFlyerId;
+        flyer_push_mps2_ = 0.0;
+        if (f.state == "parked" && !held) {
+            const double take = std::min({flyer_fill_kg_per_s * dt, flyer_tank_kg - f.gas_kg, tender_jar_kg()});
+            if (take > 0.0) { f.gas_kg += take; f.jar_drawn_kg += take; }
+            const bool full = f.gas_kg >= flyer_tank_kg - 1e-9;
+            if (f.ordered && full) { f.state = "searching"; f.status = "Searching the basin."; }
+            else if (!full) f.status = tender_jar_kg() > 0.0 ? "Filling its tank from the furnace jar." : "Waiting for gas: the furnace jar is empty.";
+            else if (f.status.starts_with("Filling") || f.status.starts_with("Waiting")) f.status = "Tank full. Ready to fly.";
+            return;
+        }
+        FlyerMotion m{find_body(kFlyerId)->center_m, f.velocity_mps, f.gas_kg};
+        const double ground = flyer_ground_z(m.at.x, m.at.y);
+        Vector3d want{};
+        if (held) {
+            auto& w = *wheel_;
+            if (m.gas_kg <= flyer_home_gas_kg(m.at, f.pad_m)) {
+                wheel_.reset();
+                send_flyer_home("Just enough gas to get home: it is flying back.");
+                return;
+            }
+            if (f.state == "parked" && w.climb > 0) f.state = "returning";
+            w.heading_deg = std::remainder(w.heading_deg + w.turn * flyer_turn_dps * dt, 360.0);
+            const double rad = w.heading_deg * std::numbers::pi / 180.0, go = w.forward > 0 ? flyer_speed_mps : w.forward < 0 ? -0.5 * flyer_speed_mps : 0.0;
+            want = {go * std::cos(rad), go * std::sin(rad), w.climb * flyer_climb_mps};
+            // Out of reach of its radio it turns no further out.
+            const auto fence = [&](double at, double lo, double hi, double& v) {
+                if ((at < lo && v < 0.0) || (at > hi && v > 0.0)) { v = 0.0; w.note = "The edge of its radio's reach."; }
+            };
+            if (w.forward || w.turn || w.climb) w.note.clear();
+            fence(m.at.x, -16.0, 28.0, want.x);
+            fence(m.at.y, -9.0, 66.0, want.y);
+            if (m.at.z > flyer_ceiling_z_m) want.z = std::min(want.z, -0.2);
+            // Over the rift and the broken rock it keeps itself up.
+            if (m.at.z < kBasinGroundZ + 1.5 && over_rift(m.at.x, m.at.y)) want.z = std::max(want.z, 0.6);
+        } else if (f.state == "searching") {
+            const auto& rows = flyer_search_rows();
+            if (m.gas_kg <= flyer_home_gas_kg(m.at, f.pad_m)) { send_flyer_home("Home for gas, then on with its search."); return; }
+            if (std::hypot(rows[f.row].x - m.at.x, rows[f.row].y - m.at.y) < 0.6) {
+                if (f.row + 1 < rows.size()) ++f.row;
+                else {
+                    f.ordered = false;
+                    f.row = 0;
+                    send_flyer_home(flyer_found_.empty() ? "Search done: nothing new in the basin." : "Search done. Found: " + flyer_found_ + ".");
+                    last_outcrop_result_ = "Flyer: " + f.status;
+                    return;
+                }
+            }
+            want = flyer_over(m, rows[f.row]);
+        } else {
+            if (worker_leg_m(f.pad_m, position()) < 2.0) if (const auto spot = flyer_spot()) f.pad_m = *spot;
+            want = flyer_way(m, f.pad_m, ground);
+        }
+        auto n = flyer_step(m, want, ground, dt);
+        if (const auto why = flyer_step_blocker(m.at, n.at); !why.empty()) {   // it touches, and stops dead
+            n.at = m.at;
+            n.v = {};
+            if (held) wheel_->note = why;
+        }
+        if (n.gas_kg < m.gas_kg) flyer_push_mps2_ = (m.gas_kg - n.gas_kg) / dt * flyer_exhaust_mps / (flyer_dry_kg + m.gas_kg);
+        f.velocity_mps = n.v;
+        f.gas_kg = n.gas_kg;
+        runtime_.update_static_sphere_body_position(kFlyerId, n.at);
+        if (held) wheel_->speed_mps = std::hypot(n.v.x, n.v.y);
+        if (n.at.z > kBasinGroundZ + 1.5) flyer_look(n.at);
+        if (!held && f.state == "returning" && flyer_landed(n, f.pad_m)) f.state = "parked";
+    }
+    [[nodiscard]] std::string flyer_step_blocker(const Vector3d& at, const Vector3d& next) const {
+        const auto hits = [&](const Vector3d& o, double r) {
+            const auto a = contact_subtract(at, o), b = contact_subtract(next, o);
+            const double now = std::sqrt(contact_dot(a, a)), then = std::sqrt(contact_dot(b, b));
+            return then < r && then < now;
+        };
+        if (hits(position(), 2.0)) return "Too close to the probe.";
+        for (const auto& o : runtime_.static_bodies())
+            if (o.body_id != kFlyerId && hits(o.center_m, o.radius_m + flyer_radius_m + 0.02)) return deposits_.contains(o.body_id) ? "It is up against the rock." : "Something is in the way.";
+        return {};
     }
     // How far it has to drive to where the player took over.
     [[nodiscard]] double worker_way_home_m() const {
         if (!wheel_) return 0.0;
         const auto body = find_body(wheel_->id);
+        if (body && wheel_->id == kFlyerId) return worker_leg_m(body->center_m, flyer_->pad_m);
         return body ? worker_trail_m(wheel_->id == kFurnaceTenderId ? tender_->trail : bots_.at(wheel_->id).trail, body->center_m) : 0.0;
     }
     // The rock it stands beside, if any.
     [[nodiscard]] std::string worker_rock_here() const {
-        if (!wheel_) return {};
+        if (!wheel_ || wheel_->id == kFlyerId) return {};
         const auto body = find_body(wheel_->id);
         return body ? miner_outcrop_at(body->center_m) : std::string{};
     }
@@ -4463,7 +4655,7 @@ public:
     // full circle and pick out rock worth driving to. How far it can tell a rock from
     // the ground follows from what the eye resolves, so a better eye finds more.
     // Finding locates and describes; only samples identify.
-    struct BasinSite { const char* id; Vector3d center; double radius_m; double kg; };
+    struct BasinSite { const char* id; Vector3d center; double radius_m; double kg; bool buried{false}; };
     static constexpr double kSiteSurveyJ=1200.0;
     static constexpr std::int64_t kSiteSurveyTicks=24*SimulationClock::TicksPerSecond;
     static constexpr double kSurveyMetresPerPx=0.05;
@@ -4481,7 +4673,10 @@ public:
             {"crash-crag-m",{3.0,58.0,-3.75},0.52,40.0},
             {"crash-crag-p",{18.0,62.0,-3.75},0.46,40.0},
             // The basin's only red glass (docs/COLOUR_FILTER_WHEEL_MK1.md).
-            {"crash-crag-u",{-5.0,61.0,-3.75},0.50,40.0}};
+            {"crash-crag-u",{-5.0,61.0,-3.75},0.50,40.0},
+            // Sunk in the sand up to their tops: only the flyer, looking down, tells them from the ground.
+            {"crash-crag-z",{25.0,27.0,-3.88},0.44,40.0,true},
+            {"crash-crag-x",{10.5,60.0,-3.88},0.44,40.0,true}};
         return sites;
     }
     [[nodiscard]] double survey_range_m() const {return eye_feed_px(false)*kSurveyMetresPerPx;}
@@ -4526,7 +4721,7 @@ public:
         std::string found;
         const auto p=position();
         for (const auto& site:basin_sites()) {
-            if (site.id==std::string(kIceSeamId) && mounted_filter_count()<3) continue;
+            if (site.buried || (site.id==std::string(kIceSeamId) && mounted_filter_count()<3)) continue;
             if (deposits_.contains(site.id) || std::hypot(site.center.x-p.x,site.center.y-p.y)>survey_range_m()) continue;
             if (!add_opening_outcrop(site.id,site.center.x,site.center.y,site.center.z,site.radius_m,site.kg)) continue;
             char text[200];
@@ -4680,12 +4875,12 @@ public:
     [[nodiscard]] std::string furnace_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
-        if (salvage_.melt() && furnace_jar_kg(furnace_loads_)<=0.0) return "Metal is in the hearth: take it out first";
-        if (furnace_load() && !furnace_done() && furnace_jar_kg(furnace_loads_)<=0.0) {
+        if (salvage_.melt() && tender_jar_kg()<=0.0) return "Metal is in the hearth: take it out first";
+        if (furnace_load() && !furnace_done() && tender_jar_kg()<=0.0) {
             char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick(),salvage_.mirrors())));
             return b;
         }
-        if (!furnace_load() && furnace_next_rock().empty() && furnace_jar_kg(furnace_loads_)<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
+        if (!furnace_load() && furnace_next_rock().empty() && tender_jar_kg()<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
         const auto body=find_body(kSunFurnaceId);
         return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kFurnaceServiceJ,"furnace") : "Build the furnace first";
     }
@@ -4728,11 +4923,12 @@ public:
         std::string said;
         const auto rock=furnace_next_rock();
         // What the tender has put by comes on board first.
-        if (const double jar=furnace_jar_kg(furnace_loads_); jar>0.0) {
+        if (const double jar=tender_jar_kg(); jar>0.0) {
             const auto& s=runtime_.snapshot();
             if (s.storage_used_kg+jar>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
             runtime_.add_stored_material_kg(jar,propellant_lot);
             for (auto& l:furnace_loads_) if (l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
+            if (flyer_) flyer_->jar_drawn_kg=0.0;
             std::snprintf(text,sizeof text,"Collected %.2f kg of gas from the tender's jar (tank %.2f kg).",jar,inventory_kg(propellant_lot));
             said=text;
             if (salvage_.melt() || (furnace_load() && !furnace_done())) {last_outcrop_result_=said; return;}
@@ -4771,7 +4967,7 @@ public:
     static constexpr double kTenderBuildJ=3000.0;
     static constexpr std::int64_t kTenderBuildTicks=90*SimulationClock::TicksPerSecond;
     [[nodiscard]] const std::optional<FurnaceTender>& tender() const {return tender_;}
-    [[nodiscard]] double tender_jar_kg() const {return furnace_jar_kg(furnace_loads_);}
+    [[nodiscard]] double tender_jar_kg() const {return std::max(0.0,furnace_jar_kg(furnace_loads_)-(flyer_ ? flyer_->jar_drawn_kg : 0.0));}
     [[nodiscard]] Vector3d tender_dock() const {
         const auto h=find_body(kSunFurnaceId),d=find_body(kSunFurnaceDishId);
         return h && d ? furnace_tender_dock(h->center_m,d->center_m) : Vector3d{};
@@ -4953,7 +5149,7 @@ public:
             const bool arm_here=outcrop_cut_ && outcrop_cut_->outcrop==kSunFurnaceId;
             const bool take=furnace_done(), met=tender_order_met();
             const bool put=!met && (take || !furnace_load()) && t.cargo_kg+1e-9>=sun_furnace_min_load_kg;
-            const double full=take ? furnace_jar_kg(furnace_loads_)+sun_furnace_gas_kg(*furnace_load()) : 0.0;
+            const double full=take ? tender_jar_kg()+sun_furnace_gas_kg(*furnace_load()) : 0.0;
             if (salvage_.melt() && t.cargo_kg+1e-9>=sun_furnace_min_load_kg) {t.status="Next load ready. Metal is melting in the hearth."; return;}
             if (full>tender_jar_max_kg()+1e-9) {t.status="The gas jar is full. It waits for you to collect it."; return;}
             if (take || put) {
@@ -5064,6 +5260,9 @@ public:
     bool stern_found_{};
     std::size_t flight_scheme_{1};   // the forgiving one until the player chooses
     std::optional<FurnaceTender> tender_{};
+    std::optional<Flyer> flyer_{};
+    double flyer_push_mps2_{};   // what its jets give right now, for the eye and ear
+    std::string flyer_found_{};  // what this flight has found
     std::optional<std::int64_t> furnace_built_{};
     std::vector<SunFurnaceLoad> furnace_loads_{};
     // ---- Salvage Mk I (docs/SALVAGE_MK1.md): the sections cut off the wreck lie on the
@@ -5113,6 +5312,8 @@ public:
         if (!furnace_built_) return "Build the furnace first";
         if (id=="gas-bottle" && !tender_) return "Build the furnace tender first: the bottle is for its gas";
         if (id=="launch-tank" && !tender_) return "Build the furnace tender first: it fills the tank";
+        if (id=="flyer" && !tender_) return "Build the furnace tender first: the flyer runs on gas from its jar";
+        if (id=="flyer" && !flyer_spot()) return "The flyer needs a clear place to stand near the furnace";
         if (id=="launch-nozzle" && !installed_thruster()) return "Install the thruster first: the nozzle is made to match it";
         if (id=="tender-sled" && !tender_) return "Build the furnace tender first: the sled is for it to pull";
         for (std::size_t i=1;i<mirror_rows.size();++i)
@@ -5188,6 +5389,7 @@ private:
         if (c.kind==OutcropJobKind::CastPart) {
             const auto* p=salvage_part(c.detail);
             if (!p || inventory_kg(salvage_metal_lot)+1e-9<p->metal_kg) {last_outcrop_result_="Casting interrupted: the metal is no longer on board."; return;}
+            if (c.detail=="flyer" && !build_flyer()) {last_outcrop_result_="Casting interrupted: the flyer has no clear place to stand."; return;}
             runtime_.consume_stored_material_kg(salvage_metal_lot,std::min(p->metal_kg,inventory_kg(salvage_metal_lot)));
             salvage_.parts[c.detail]=runtime_.tick();
             if (c.detail=="road-wheels") std::snprintf(text,sizeof text,"Road wheels cast and fitted. The belts now run at up to %.1f m/s on open ground, from %.2f.",road_wheels_max_mps,kFloorMaxMps);
@@ -5197,6 +5399,7 @@ private:
             }
             else if (c.detail.starts_with("mirror-row-")) std::snprintf(text,sizeof text,"%s cast and aimed at the hearth. The furnace now gathers light from %.0f m2, from %.0f with its dish alone.",p->name,sun_furnace_area_m2(runtime_.tick(),salvage_.mirrors()),sun_furnace_dish_m2);
             else if (c.detail=="launch-tank") std::snprintf(text,sizeof text,"Launch tank cast. It stands at the furnace and holds up to %.0f kg of gas.",launch_tank_kg);
+            else if (c.detail=="flyer") std::snprintf(text,sizeof text,"Flyer cast. It stands beside the furnace and fills its tank from the jar. Send it to search the basin, or press Q to fly it.");
             else if (c.detail=="launch-nozzle") std::snprintf(text,sizeof text,"Launch nozzle cast and mounted beside the thruster. A launch flies on both, with twice the thrust.");
             else if (c.detail=="tender-sled") std::snprintf(text,sizeof text,"Sled cast and hitched to the tender. It brings %.0f kg a trip, from %.0f.",tender_sled_cargo_kg,furnace_tender_cargo_kg);
             else std::snprintf(text,sizeof text,"Gas bottle cast and fitted at the furnace. It holds %.0f kg for you, from %.0f.",gas_bottle_jar_kg,furnace_tender_jar_kg);
@@ -6304,6 +6507,8 @@ private:
         if (furnace_built_) data.opening_structures.push_back({kSunFurnaceId, "furnace", *furnace_built_, 0.0, {}});
         data.furnace_loads = furnace_loads_;
         data.furnace_tender = tender_;
+        data.flyer = flyer_;
+        if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.rock_readings = readings_;
@@ -6433,6 +6638,8 @@ private:
             furnace_built_ = new_furnace;
             furnace_loads_ = data.furnace_loads;
             tender_ = data.furnace_tender;
+            flyer_ = data.flyer;
+            flyer_found_.clear();
             salvage_ = data.salvage;
             bulk_batches_ = data.bulk_degas_batches;
             bulk_degas_.reset();
@@ -6940,6 +7147,7 @@ private:
     double ground_turn_rate_{};                  // deg/s
     std::string last_ground_result_;             // session-only
     static constexpr double kFloorZ=-2.75;
+    static constexpr double kBasinGroundZ=kFloorZ-1.0;   // kFloorZ is where the hull rests its middle
     static constexpr double kRampHalfWidthM=1.2;            // for the centre; the rock is wider
     static constexpr double kRampFootM=11.2,kRampBlendM=1.0;
     static constexpr double kTalusFootM=6.4,kRampBankM=5.2;  // floor starts beyond these

@@ -48,6 +48,12 @@ const CRAGS := [
 	{"id":"crash-crag-p","native":[18.0,62.0,-3.75],"radius":0.46,"remaining_kg":40.0},
 	{"id":"crash-crag-u","native":[-5.0,61.0,-3.75],"radius":0.50,"remaining_kg":40.0,"glass":"red"},
 ]
+## Sunk in the sand up to their tops: only the flyer, looking down, finds these
+## (docs/FLYER_MK1.md). They are never counted among the rocks still to be found.
+const SUNK := [
+	{"id":"crash-crag-z","native":[25.0,27.0,-3.88],"radius":0.44,"remaining_kg":40.0,"glass":"green"},
+	{"id":"crash-crag-x","native":[10.5,60.0,-3.88],"radius":0.44,"remaining_kg":40.0},
+]
 ## Buried ice, the gas for a launch (docs/DEPARTURE_MK1.md). It is no crag: only
 ## an eye with all three filters tells it from the ground, so it is never counted
 ## among the rocks still to be found.
@@ -149,10 +155,11 @@ var shelves: Dictionary={}
 var arch: MeshInstance3D
 var ice_seam: Node3D
 var floor_surface_y: float=-3.75
+var from_air:=false   # the player looks down from the flyer
 
 ## Rock on the basin floor the wreck drives to: worked from wherever it parks.
 static func floor_rocks() -> Array:
-	return [FLOOR]+CRAGS+[SEAM]
+	return [FLOOR]+CRAGS+SUNK+[SEAM]
 
 ## Every rock the drill can work, in the order the game meets them.
 static func rock_ids() -> Array:
@@ -168,7 +175,7 @@ static func rock_name(id: String) -> String:
 	return id
 
 static func glass_of(id: String) -> String:
-	for rock in CRAGS:
+	for rock in CRAGS+SUNK:
 		if rock["id"]==id:
 			return String(rock.get("glass",""))
 	return ""
@@ -411,7 +418,7 @@ func build(sources: Array) -> void:
 	outcrop_c_visual.position=point(SCOUT["next_site"]["native"])
 	outcrop_c_visual.scale=Vector3(1.0,0.8,1.15)
 	outcrop_c_visual.hide()
-	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS+[SEAM]:
+	for rock in ROCKS+[DEST,RIDGE,FLOOR]+CRAGS+SUNK+[SEAM]:
 		var node:=MeshInstance3D.new()
 		node.name=rock["id"]
 		# A fractured boulder whose furthest point touches the native sphere,
@@ -1025,6 +1032,11 @@ func sync(sim: Object, online: bool) -> void:
 	for id in collision_visuals:
 		var node: MeshInstance3D=collision_visuals[id]
 		var center: PackedFloat64Array=sim.get_body_center(id) if sim!=null and online else PackedFloat64Array()
+		# From the air every crag shows, whether the survey has named it or not.
+		if from_air and center.is_empty():
+			for rock in CRAGS+SUNK:
+				if rock["id"]==id:
+					center=PackedFloat64Array(rock["native"])
 		node.visible=center.size()==3
 		if node.visible:
 			node.global_position=Vector3(center[1],center[2],-center[0])

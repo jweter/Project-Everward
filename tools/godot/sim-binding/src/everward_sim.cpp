@@ -154,6 +154,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_take_wheel_blocker", "id"), &EverwardSim::get_take_wheel_blocker);
     ClassDB::bind_method(D_METHOD("take_wheel", "id", "heading_deg"), &EverwardSim::take_wheel);
     ClassDB::bind_method(D_METHOD("steer_worker", "forward", "turn"), &EverwardSim::steer_worker);
+    ClassDB::bind_method(D_METHOD("steer_flyer", "forward", "turn", "climb"), &EverwardSim::steer_flyer);
+    ClassDB::bind_method(D_METHOD("get_flyer"), &EverwardSim::get_flyer);
+    ClassDB::bind_method(D_METHOD("send_flyer"), &EverwardSim::send_flyer);
+    ClassDB::bind_method(D_METHOD("recall_flyer"), &EverwardSim::recall_flyer);
     ClassDB::bind_method(D_METHOD("let_go_wheel"), &EverwardSim::let_go_wheel);
     ClassDB::bind_method(D_METHOD("get_driven_worker"), &EverwardSim::get_driven_worker);
     ClassDB::bind_method(D_METHOD("work_here"), &EverwardSim::work_here);
@@ -683,6 +687,34 @@ bool EverwardSim::set_worker_orders(const String& id, double keep_kg, bool stop_
 String EverwardSim::get_take_wheel_blocker(const String& id) const { return String::utf8(core_.take_wheel_blocker(id.utf8().get_data()).c_str()); }
 bool EverwardSim::take_wheel(const String& id, double heading_deg) { return core_.take_wheel(id.utf8().get_data(),heading_deg); }
 bool EverwardSim::steer_worker(int forward, int turn) { return core_.steer_worker(forward,turn); }
+bool EverwardSim::steer_flyer(int forward, int turn, int climb) { return core_.steer_worker(forward,turn,climb); }
+bool EverwardSim::send_flyer() { return core_.send_flyer(); }
+bool EverwardSim::recall_flyer() { return core_.recall_flyer(); }
+// The worker on gas jets: where it is, how it moves and what it has left.
+Dictionary EverwardSim::get_flyer() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    const auto& f=core_.flyer();
+    if (!f) return d;
+    const auto at=core_.body_center(kFlyerId).value_or(f->pad_m);
+    d["id"]=String(kFlyerId);
+    d["position"]=PackedFloat64Array{at.x,at.y,at.z};
+    d["velocity"]=PackedFloat64Array{f->velocity_mps.x,f->velocity_mps.y,f->velocity_mps.z};
+    d["pad"]=PackedFloat64Array{f->pad_m.x,f->pad_m.y,f->pad_m.z};
+    d["push_mps2"]=core_.flyer_push_mps2();
+    d["state"]=String::utf8(f->state.c_str());
+    d["ordered"]=f->ordered;
+    d["gas_kg"]=f->gas_kg;
+    d["gas_max_kg"]=flyer_tank_kg;
+    d["reserve_kg"]=core_.flyer_reserve_kg();
+    d["hover_kgps"]=(flyer_dry_kg+f->gas_kg)*flyer_gravity/flyer_exhaust_mps;
+    d["height_m"]=at.z-f->pad_m.z;
+    d["standing"]=at.z<=f->pad_m.z+1e-6;
+    d["status"]=String::utf8(f->status.c_str());
+    d["search_blocker"]=String::utf8(core_.flyer_search_blocker().c_str());
+    if (const auto& w=core_.driven_worker(); w && w->id==kFlyerId) d["held_heading_deg"]=w->heading_deg;
+    return d;
+}
 bool EverwardSim::let_go_wheel() { return core_.let_go_wheel(); }
 bool EverwardSim::work_here() { return core_.work_here(); }
 Dictionary EverwardSim::get_driven_worker() const {
@@ -690,7 +722,7 @@ Dictionary EverwardSim::get_driven_worker() const {
     Dictionary d;
     const auto& w=core_.driven_worker();
     if (!w) return d;
-    const bool tender=w->id==kFurnaceTenderId;
+    const bool tender=w->id==kFurnaceTenderId, flies=w->id==kFlyerId;
     const auto at=core_.body_center(w->id).value_or(Vector3d{});
     d["id"]=String::utf8(w->id.c_str());
     d["position"]=PackedFloat64Array{at.x,at.y,at.z};
@@ -698,8 +730,9 @@ Dictionary EverwardSim::get_driven_worker() const {
     d["speed_mps"]=w->speed_mps;
     d["note"]=String::utf8(w->note.c_str());
     d["home_m"]=core_.worker_way_home_m();
-    d["battery_j"]=tender ? core_.tender()->battery_j : core_.bot_info(w->id).bot.battery_j;
-    d["battery_max_j"]=tender ? furnace_tender_battery_j : everward::binding::SimCore::kBotBatteryJ;
+    // What the flyer lives on is gas.
+    d["battery_j"]=flies ? core_.flyer()->gas_kg : tender ? core_.tender()->battery_j : core_.bot_info(w->id).bot.battery_j;
+    d["battery_max_j"]=flies ? flyer_tank_kg : tender ? furnace_tender_battery_j : everward::binding::SimCore::kBotBatteryJ;
     d["rock"]=String::utf8(core_.worker_rock_here().c_str());
     d["work_blocker"]=String::utf8(core_.work_here_blocker().c_str());
     return d;
@@ -1643,7 +1676,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fitted_bit_hard_faced"] = core_.hard_faced(core_.fitted_drill_bit());
     d["hard_faced_pass_energy_j"] = SimCore::kHardFacedPassJ;
     d["hard_faced_pass_seconds"] = static_cast<double>(SimCore::kHardFacedPassTicks) / everward::simulation::SimulationClock::TicksPerSecond;
-    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u"};
+    const std::vector<std::string> kRocks{"crash-outcrop-a","crash-outcrop-b","crash-outcrop-c","crash-outcrop-d","crash-outcrop-e","crash-crag-f","crash-crag-g","crash-crag-h","crash-crag-j","crash-crag-k","crash-crag-m","crash-crag-p","crash-crag-u","crash-crag-x","crash-crag-z"};
     Dictionary proven, clear;
     for (const auto& rock : kRocks) clear[String::utf8(rock.c_str())] = core_.rock_proven_clear(rock);
     d["rock_proven_clear"] = clear;

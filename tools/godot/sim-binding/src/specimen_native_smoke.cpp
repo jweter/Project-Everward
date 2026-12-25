@@ -1,5 +1,6 @@
 #define EVERWARD_SIM_TEST_HOOKS
 #include "../src/everward_sim_core.hpp"
+#include "../src/flyer_check.hpp"
 #include "../src/worker_orders_check.hpp"
 #include <fstream>
 #include <cassert>
@@ -2627,9 +2628,9 @@ int main() {
                     auto g=deserialize_save_game(after); auto& p=g.probes[0]; auto clock=g.simulation_tick;
                     for (auto& r:p.specimen_provenance) if (r.source_radius_m && r.mechanical_model_version) {r.drop_test_tick=std::max<std::int64_t>(1,r.delivery_tick); break;}
                     for (const auto& sec:strip_sections) {const auto from=clock; clock+=static_cast<std::int64_t>(strip_seconds_v1(sec)*1e6)+1; p.flight_core_strips.push_back({sec.id,from,clock}); p.probe.mass_kg-=sec.mass_kg;}
-                    p.salvage.taken_kg={{"debris-shield",12.0}};
+                    p.salvage.taken_kg={{"debris-shield",24.0}};
                     if (!p.furnace_loads.empty() && p.furnace_loads.back().taken_tick<0) p.furnace_loads.pop_back();
-                    for (int i=0;i<2;++i) {
+                    for (int i=0;i<4;++i) {
                         SalvageMelt m{6.0,clock,-1};
                         clock+=static_cast<std::int64_t>((salvage_melt_seconds_left(m,clock)+5.0)*1e6); m.taken_tick=clock; p.salvage.melts.push_back(m);
                     }
@@ -2662,6 +2663,25 @@ int main() {
                     assert(!sled.departure_blocker().empty() && !sled.departure_plan().valid==!(sled.installed_thruster() && sled.gravity_measured()));
                     std::printf("DEPARTURE_NATIVE %s\n",sled.departure_blocker().c_str());
                     std::printf("TENDER_SLED_NATIVE_PASS most=%.1f kg\n",most);
+                    // Flyer (docs/FLYER_MK1.md): back at the furnace with the rest of the metal and ice gas in the jar.
+                    {
+                        if (sled.tender()->working) assert(sled.recall_tender());
+                        for (int i=0;i<1200 && sled.tender()->state!="docked";++i) sled.advance_ticks(1000000);
+                        auto f=deserialize_save_game(sled.save_json()); auto& q=f.probes[0].probe;
+                        q.position_m={14.0,22.0,-2.75}; q.stored_energy_j=60000; q.is_energy_depleted=false;
+                        q.material_inventory_kg[salvage_metal_lot]+=12.0; q.storage_used_kg+=12.0;
+                        // A charge of ice the tender has baked and put by.
+                        auto& loads=f.probes[0].furnace_loads; auto now=f.simulation_tick;
+                        if (!loads.empty() && loads.back().taken_tick<0) loads.pop_back();
+                        SunFurnaceLoad ice{kIceSeamId,5.0,now,-1,true};
+                        now+=static_cast<std::int64_t>((sun_furnace_seconds_left(ice,now)+5.0)*1e6); ice.taken_tick=now; loads.push_back(ice);
+                        now+=kAwakeningLightPeriodTicks-now%kAwakeningLightPeriodTicks;   // noon
+                        f.simulation_tick=now;
+                        SimCore ready;
+                        if (!ready.load_json(serialize_save_game(f))) {std::fprintf(stderr,"FLYER save refused\n"); std::abort();}
+                        ready.allocate_power(0,50.0); ready.allocate_power(2,25.0); ready.advance_ticks(100000);
+                        check_flyer(ready.save_json());
+                    }
                 }
             }
             // The floor stops the arm: straight down is refused by the same guard the planner uses.
@@ -3576,6 +3596,13 @@ int main() {
             for (const auto& s:SimCore::basin_sites()) {
                 if (SimCore::beyond_rift(s.center.x,s.center.y)) continue;   // no save stands there without a hop
                 if (s.id==std::string(kIceSeamId)) continue;   // found, and reached, only in full colour (below)
+                if (s.buried) {   // only the flyer finds it (docs/FLYER_MK1.md); the arm reaches it all the same
+                    assert(!site.outcrop_info(s.id).exists);
+                    auto g=deserialize_save_game(site.save_json()); g.probes[0].probe.position_m={s.center.x-3.0,s.center.y+1.7,-2.75};
+                    SimCore low; assert(low.load_json(serialize_save_game(g)) && low.add_opening_outcrop(s.id,s.center.x,s.center.y,s.center.z,s.radius_m,s.kg));
+                    assert(low.tool_work_pose(0,s.id));
+                    continue;
+                }
                 stand(s.center.x-3.0,s.center.y+1.7,-2.75);
                 assert(site.tool_work_pose(0,s.id));
             }

@@ -135,7 +135,7 @@ static func events(before: Dictionary, now: Dictionary) -> Dictionary:
 		"work": process == "work",
 		"drive": bool(now.get("driving", false)),
 		"drill": process == "drill",
-		"jet": bool(now.get("burning", false)),
+		"jet": bool(now.get("burning", false)) or bool(now.get("hovering", false)),
 	}}
 
 const HEAT_OPERATIONS := ["phase research", "refinement", "cast blank"]
@@ -159,6 +159,10 @@ static func observe(sim: Object) -> Dictionary:
 			o["arm_moving"] = o["arm_moving"] or moving
 	if sim.has_method("get_hop"):
 		o["burning"] = bool(sim.get_hop().get("burning", false))
+	# At the flyer's controls you hear its jets.
+	if sim.has_method("get_flyer"):
+		var craft: Dictionary = sim.get_flyer()
+		o["hovering"] = craft.has("held_heading_deg") and float(craft["push_mps2"]) > 0.02
 	if sim.has_method("get_departure"):
 		var away: Dictionary = sim.get_departure()
 		o["burning"] = o["burning"] or bool(away.get("flying", false)) and not bool(away.get("in_orbit", false))

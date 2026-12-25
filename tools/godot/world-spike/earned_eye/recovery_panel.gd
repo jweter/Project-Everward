@@ -310,7 +310,7 @@ func mount(eye: Node) -> void:
 	melt_button.pressed.connect(work_metal.bind("metal_service"))
 	melt_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(melt_button)
-	for part in ["road-wheels","gas-bottle","fan-array","mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]:
+	for part in ["road-wheels","gas-bottle","fan-array","mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank","flyer"]:
 		var cast:=Button.new()
 		cast.pressed.connect(work_metal.bind("cast_part",part))
 		cast.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1576,6 +1576,8 @@ func seam_found() -> bool:
 
 ## The parts for the launch mean nothing before there is ice to launch on.
 func part_wanted(id: String) -> bool:
+	if id=="flyer":
+		return bool(cast_info("fan-array").get("cast",false))
 	return id in REFIT_PARTS or seam_found()
 
 ## What the launch still lacks, in one line. Empty before the ice is found.
@@ -1653,6 +1655,9 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 	var melt: Dictionary=metal.get("melt",{})
 	if melt.is_empty() or not melt["done"]:
 		for id in cast_buttons:
+			# The flyer is the player's own choice: F never spends metal on it.
+			if id=="flyer":
+				continue
 			var part:=cast_info(id)
 			if part["cast"] or not part_wanted(id) or String(part["blocker"]).begins_with("Build the furnace tender"):
 				continue

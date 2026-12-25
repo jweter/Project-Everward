@@ -3,6 +3,7 @@ extends VBoxContainer
 ## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const TENDER := "basin-tender"
+const FLYER := "basin-flyer"
 const MINERS := ["crash-bot-01", "crash-bot-02"]
 const KEEP_ROCK := [0.0, 2.0, 5.0, 10.0, 20.0, 30.0]
 const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
@@ -52,6 +53,10 @@ func _card(id: String) -> Dictionary:
 	card["rock"] = _button(row, next_rock.bind(id))
 	card["wheel"] = _button(row, take_controls.bind(id))
 	card["wheel"].text = "Take its controls"
+	if id == FLYER:
+		card["rock"].hide()
+		box.hide()
+		return card
 	if id != CrashSite.SCOUT["id"]:
 		var lines: Array = (KEEP_GAS if id == TENDER else KEEP_ROCK).map(func(kg): return keep_text(id, kg))
 		card["keep"] = _choice(inside, "Keep in store", lines, func(_i): give(id))
@@ -180,6 +185,11 @@ func give(id: String) -> void:
 	refresh()
 
 func toggle_work(id: String) -> void:
+	if id == FLYER:
+		var out := bool(host.sim.get_flyer()["ordered"])
+		message = ("The flyer is on its way home." if out else "The flyer searches the basin and comes home by itself.") if (host.sim.recall_flyer() if out else host.sim.send_flyer()) else String(host.sim.get_flyer()["search_blocker"]) + "."
+		refresh()
+		return
 	var panel = host.terminal.recovery
 	match id:
 		TENDER:
@@ -227,7 +237,20 @@ func refresh() -> void:
 		if id in there:
 			_show(id, cards[id])
 
+## The flyer lives on gas, not on a battery, and has one job of its own: to look.
+func _show_flyer(card: Dictionary) -> void:
+	var info: Dictionary = host.sim.get_flyer()
+	card["doing"].text = "%s\nTank %.0f%% full, %.2f of %.1f kg." % [info["status"], 100.0*float(info["gas_kg"])/float(info["gas_max_kg"]), float(info["gas_kg"]), float(info["gas_max_kg"])]
+	card["orders"].text = "It fills up from the furnace jar, flies over the whole basin, the far side of the rift too, and names every rock it sees. Or take its controls and fly it yourself."
+	card["work"].text = "Call it home" if info["ordered"] else "Search the basin"
+	var blocker: String = host.worker_view.blocker(FLYER)
+	card["wheel"].disabled = not blocker.is_empty()
+	card["wheel"].tooltip_text = blocker
+
 func _show(id: String, card: Dictionary) -> void:
+	if id == FLYER:
+		_show_flyer(card)
+		return
 	var panel = host.terminal.recovery
 	var orders: Dictionary = host.sim.get_worker_orders(id)
 	var info: Dictionary = host.sim.get_tender(0) if id == TENDER else host.sim.get_bot(id)
