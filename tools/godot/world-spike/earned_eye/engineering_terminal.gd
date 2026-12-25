@@ -4,6 +4,7 @@ const Readiness = preload("res://earned_eye/research_readiness.gd")
 const Unlock = preload("res://earned_eye/unlock_notices.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
+const MaterialBrowser = preload("res://earned_eye/material_browser.gd")
 const ProjectBrowser = preload("res://earned_eye/project_browser.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
@@ -142,6 +143,7 @@ var guidance_button: Button
 var engineering_body: HSplitContainer
 var data_scroll: ScrollContainer
 var data_label: Label
+var material_browser: MaterialBrowser
 var material_filter_row: HFlowContainer
 var material_filter: OptionButton
 var material_filter_key := "all"
@@ -305,11 +307,11 @@ func mount(eye: Node) -> void:
 	research_link.text = "Open related research question"
 	research_link.pressed.connect(open_related_research)
 	right.add_child(research_link)
-	material_filter_row=HFlowContainer.new()
-	content.add_child(material_filter_row)
-	var filter_title:=Label.new()
-	filter_title.text="Find material by evidence:"
-	material_filter_row.add_child(filter_title)
+	material_browser=MaterialBrowser.new()
+	material_browser.research_asked.connect(test_specimen)
+	content.add_child(material_browser)
+	material_browser.hide()
+	material_filter_row=material_browser.toolbar
 	material_filter=OptionButton.new()
 	material_filter.fit_to_longest_item=false
 	material_filter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -317,7 +319,6 @@ func mount(eye: Node) -> void:
 		material_filter.add_item(label)
 	material_filter.item_selected.connect(select_material_filter)
 	material_filter_row.add_child(material_filter)
-	material_filter_row.hide()
 	data_scroll = ScrollContainer.new()
 	data_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	data_scroll.custom_minimum_size.y=180
@@ -830,6 +831,8 @@ func snapshot() -> Dictionary:
 						seen[lot]=true
 						forms.append({"label":spec[1],"lot":lot,"available_kg":host.sim.get_inventory_kg(lot)})
 					entry["catalog_lineage"]=forms
+					if host.sim.has_method("get_cell_role_status"):
+						entry["cell_status"]=host.sim.get_cell_role_status(entry["lot"])
 				records.append(entry)
 			s["campaign_research"] = records
 			# Mine slice 2: drilled bulk rock and the fitted drill bit.
@@ -894,9 +897,9 @@ func show_module(module: String) -> void:
 	if module!="Observe":
 		observed_specimen_lot=""
 	active_module = module
-	material_filter_row.visible=module=="Materials"
+	material_browser.visible=module=="Materials"
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
+	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
 		workers.visible = module == "Workers"
@@ -927,7 +930,7 @@ func select_material_filter(index: int) -> void:
 		return
 	material_filter_key=MaterialCatalog.FILTER_KEYS[index]
 	data_label.text=module_text("Materials",latest_snapshot)
-	data_view.present(data_label.text)
+	material_browser.set_filter(material_filter_key)
 
 func toggle_survival_circuit(circuit: int) -> void:
 	if host.survival_energy().is_empty() or active_module != "Power":
@@ -2167,7 +2170,29 @@ func refresh_module() -> void:
 		saves.refresh()
 	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:
 		data_label.text = module_text(active_module, latest_snapshot)
-		data_view.present(data_label.text)
+		if active_module=="Materials":
+			present_materials(latest_snapshot)
+		else:
+			data_view.present(data_label.text)
+
+func present_materials(s: Dictionary) -> void:
+	var physical: Array=s.get("campaign_research",[]).filter(func(r): return r.get("provenance")=="physical intake receipt")
+	var store: Array[String]=["In storage: %s of %s."%[number_text(s.get("stored_kg"),1.0,"kg"),number_text(s.get("storage_capacity_kg"),1.0,"kg")]]
+	for rock in s.get("bulk_rock",[]):
+		if float(rock.get("stock_kg",0.0))+float(rock.get("cached_kg",0.0))<=0.0:
+			continue
+		store.append("%s: %.1f kg in storage, %.1f kg in the cache."%[rock["label"],float(rock.get("stock_kg",0.0)),float(rock.get("cached_kg",0.0))])
+	if not String(s.get("drill_bit","")).is_empty():
+		store.append("Drill bit: ground from %s."%s["drill_bit"])
+	material_browser.present(physical,host.sim.get_research_observations() if research_available() else [],"  ".join(store))
+
+## From a row in Materials to the same specimen in Research.
+func test_specimen(lot: String) -> void:
+	if research_available() and host.sim.get_research_samples().has(lot):
+		research_lot=lot
+		research_message=""
+	show_module("Research")
+	refresh()
 
 func refresh_process_view() -> void:
 	if hardware_view != null:
@@ -2976,9 +3001,17 @@ func pick_question(index: int) -> void:
 		for item in entries:
 			if item["id"] == chosen_id:
 				active_title = String(item["title"])
-		research_consumption.text = Consumption.warning(research_id, research_lot, chosen_id, active_title)
+		research_consumption.text = Consumption.warning(research_id, research_lot, chosen_id, active_title, last_untreated(research_lot))
 		research_consumption.visible = true
 	show_readiness(q)
+
+func last_untreated(lot: String) -> bool:
+	if not host.sim.has_method("get_cell_role_status"):
+		return false
+	var fresh: Array=Array(host.sim.get_research_samples()).filter(func(id):
+		var role: Dictionary=host.sim.get_cell_role_status(id)
+		return role["ready"] or not String(role["test"]).is_empty())
+	return fresh.size()==1 and fresh[0]==lot
 
 func readiness_context() -> Dictionary:
 	var ctx := {"lot":research_lot}

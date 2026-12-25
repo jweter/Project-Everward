@@ -2,8 +2,8 @@ extends RefCounted
 ## D15: a read-only catalog of physical receipts and current inventory.
 ## Filters select observed evidence, never infer chemistry or grant a recipe.
 const Planner = preload("res://earned_eye/engineering_planner.gd")
-const FILTER_KEYS := ["all","electrical","thermal","mechanical","stock"]
-const FILTER_LABELS := ["All recovered","Electrical evidence","Thermal / phase evidence","Mechanical / density evidence","Available stock"]
+const FILTER_KEYS := ["all","electrical","thermal","mechanical","stock","original","processed","gone","electrochemical","untested","finished","qualified","conductor","insulator","cell","meltable"]
+const FILTER_LABELS := ["All recovered","Electrical evidence","Thermal / phase evidence","Mechanical / density evidence","Any stock left","Original stock left","Processed stock left","Nothing left (history only)","Electrochemical evidence","Tests still to do","All basic tests done","Passed a quality check","Could conduct","Could insulate","Could go in a battery cell","Can be melted"]
 const DERIVED_FORMS := [
 	["fragment_lot","Fragments"],["fragment_fine_lot","Fine fraction"],["fragment_coarse_lot","Coarse fraction"],
 	["fine_coupon_lot","Fine coupon"],["coarse_coupon_lot","Coarse coupon"],["cast_lot","Cast"],
@@ -96,6 +96,33 @@ static func has_stock(record: Dictionary) -> bool:
 			return true
 	return false
 
+## The tests that leave a specimen whole, and the melting test that decides its route.
+const BASIC_TESTS := {"optical_observation":"look","resistance_ohm":"resistance","temperature_rise_k":"heat","bias_pulse_tick":"bias pulse","phase_melted":"melting"}
+static func missing_tests(record: Dictionary) -> Array[String]:
+	var out: Array[String]=[]
+	for field in BASIC_TESTS:
+		if not record.has(field):
+			out.append(BASIC_TESTS[field])
+	return out
+
+## Everything made from the specimen that is still in storage.
+static func processed_kg(record: Dictionary) -> float:
+	var sum:=0.0
+	for form in record.get("catalog_lineage",[]):
+		if Planner.positive_value(form.get("available_kg")):
+			sum+=float(form["available_kg"])
+	return sum
+
+static func condition(record: Dictionary) -> String:
+	if Planner.positive_value(record.get("intact_mass_kg")):
+		var why:=String(record.get("cell_status",{}).get("reason",""))
+		if why.contains("gas was captured"):
+			return "dried"
+		if why.contains("Partly used"):
+			return "partly used"
+		return "melted once" if record.get("phase_melted",false)==true else "heat tested" if record.has("phase_melted") else "untreated"
+	return "processed" if processed_kg(record)>0.0 else "used up"
+
 static func matches_filter(record: Dictionary, filter: String) -> bool:
 	match filter:
 		"all": return true
@@ -106,6 +133,17 @@ static func matches_filter(record: Dictionary, filter: String) -> bool:
 		"mechanical":
 			return Planner.known_number(record.get("fracture_at_n")) or Planner.known_number(record.get("no_fracture_at_n")) or Planner.known_number(record.get("density_proxy_kg_m3")) or Planner.known_number(record.get("tray_deflection_mm"))
 		"stock": return has_stock(record)
+		"original": return Planner.positive_value(record.get("intact_mass_kg"))
+		"processed": return processed_kg(record)>0.0
+		"gone": return not has_stock(record)
+		"electrochemical": return record.has("bias_pulse_tick")
+		"untested": return Planner.positive_value(record.get("intact_mass_kg")) and not missing_tests(record).is_empty()
+		"finished": return missing_tests(record).is_empty()
+		"qualified": return record.get("electrical_qc_pass",false)==true or record.get("tray_qc_pass",false)==true
+		"conductor": return record.get("electrical_kind","")=="conductor" or (not record.has("electrical_kind") and Planner.known_number(record.get("resistance_ohm")) and float(record["resistance_ohm"])<=1.0)
+		"insulator": return record.get("electrical_kind","")=="insulator" or (not record.has("electrical_kind") and Planner.known_number(record.get("resistance_ohm")) and float(record["resistance_ohm"])>=1.0e6)
+		"cell": return record.get("cell_status",{}).get("ready",false)
+		"meltable": return record.get("phase_melted",false)==true
 	return false
 
 static func measurement_lines(record: Dictionary) -> Array[String]:

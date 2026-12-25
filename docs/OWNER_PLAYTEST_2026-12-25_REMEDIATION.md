@@ -50,9 +50,9 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | D1 | Engineering list too narrow, titles cut off, tooltips in the way | Fixed in slice 3 |
 | D2 | Nearly everything is red; no groups, search or sorting | Fixed in slice 3 |
 | D3 | Panes cannot be resized and run together | Fixed in slice 3 |
-| E1 | Materials need a sortable table, filters and comparison | Open, slice 4 |
-| E2 | Each experiment needs a readable, permanent report | Open, slice 4 |
-| E3 | Warn before a test uses the last untreated material | Open, slice 4 |
+| E1 | Materials need a sortable table, filters and comparison | Fixed in slice 4 |
+| E2 | Each experiment needs a readable, permanent report | Fixed in slice 4 |
+| E3 | Warn before a test uses the last untreated material | Fixed in slice 4 |
 | F1 | Say what every circuit draws and every collector gives | Open, slice 5 |
 | F2 | Wait for sunlight; recharge to a target | Open, slice 5 |
 | F3 | A map with what was found and where | Open, slice 5 |
@@ -96,3 +96,14 @@ blocks which specimen, and a dry trial measures an order before anything is used
   long tooltips wrapped.
 - `project_browser.gd` reads the plan for each status. It never decides what is
   possible: the simulation's own reasons do.
+
+## Evidence for slice 4
+
+- `test_materials.gd`: one row per receipt, stock told apart from history, sorting
+  with unmeasured values last, filters, search, a report for each finished test,
+  measured kept apart from calculated, two specimens side by side.
+- `consumption_warnings_checks.gd` and `test_integrated_progression.gd`: melting,
+  crushing and gas capture now say which routes they close, and the last untreated
+  specimen is pointed out before any of them runs.
+- `lab_reports.gd` stores nothing. It reads the simulation's own research log, which
+  is already saved, so tests done before this change get their reports too.

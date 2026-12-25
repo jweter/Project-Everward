@@ -12,6 +12,8 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"D11 step that serves the active project has no conflict note","ok":not aligned.is_empty() and not aligned.contains("works against")})
 	results.append({"name":"D11 non-consuming step has no warning","ok":Consumption.warning("inspect", "lot-02").is_empty() and not Consumption.consumes("inspect")})
 	results.append({"name":"D11 run label marks consuming steps but keeps the guided button name","ok":Consumption.run_label("refine").begins_with("Run selected experiment") and Consumption.run_label("refine").contains("uses up material") and Consumption.run_label("inspect")=="Run selected experiment"})
+	results.append({"name":"a test that ends the untreated state says which route it closes","ok":Consumption.warning("melt","lot-03").contains("battery cell") and Consumption.run_label("crush").contains("changes the specimen")})
+	results.append({"name":"the last untreated specimen is pointed out","ok":Consumption.warning("refine","lot-03","","",true).contains("last untreated") and not Consumption.warning("refine","lot-03").contains("last untreated")})
 	var every_conflict_is_warned := true
 	for project in Consumption.CONFLICTS:
 		for step in Consumption.CONFLICTS[project]:

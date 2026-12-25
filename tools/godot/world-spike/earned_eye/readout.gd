@@ -3,6 +3,8 @@ extends VBoxContainer
 ## The text stays the single source: this view adds and hides nothing.
 const Look = preload("res://earned_eye/interface_theme.gd")
 const KEY_WIDTH := 230.0
+## Narrow panes set this smaller, so the values keep room.
+var key_width := KEY_WIDTH
 var kinds: PackedStringArray = []
 var cells: Array = []
 var shown := ""
@@ -56,7 +58,10 @@ func rebuild(next: PackedStringArray) -> void:
 			var row := HBoxContainer.new()
 			add_child(row)
 			var key := Label.new()
-			key.custom_minimum_size.x = KEY_WIDTH
+			key.custom_minimum_size.x = key_width
+			if key_width < KEY_WIDTH:
+				key.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				key.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			key.add_theme_color_override("font_color", Look.MUTED)
 			var value := Label.new()
 			value.size_flags_horizontal = Control.SIZE_EXPAND_FILL

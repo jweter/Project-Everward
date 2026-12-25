@@ -414,7 +414,7 @@ func experiment(id: String,seat: bool=true) -> bool:
 		check(not t.readiness_rows.is_empty() and needed.is_empty() and t.readiness_box.get_child_count()==t.readiness_rows.size()+1,id+" readiness checklist all met when native says ready "+str(needed))
 		# D11: a step that uses up material says so before it is run.
 		var consumes: bool=Consumption.consumes(id)
-		check(t.research_consumption.visible==consumes and (not consumes or (t.research_consumption.text.contains(t.research_lot) and t.research_run.text.contains("uses up material"))) and t.research_run.text.begins_with("Run selected experiment"),id+" D11 consumption warning shown only for consuming steps: "+t.research_consumption.text)
+		check(t.research_consumption.visible==consumes and (not consumes or (t.research_consumption.text.contains(t.research_lot) and t.research_run.text==Consumption.run_label(id))) and t.research_run.text.begins_with("Run selected experiment"),id+" D11 consumption warning shown only for consuming steps: "+t.research_consumption.text)
 		t.research_run.pressed.emit()
 		var active: bool=not eye.sim.get_phase_cycle().is_empty()
 		if active and not eye.sim.get_phase_cycle().has("temperature_k"):
@@ -1430,7 +1430,7 @@ func mobility_campaign() -> bool:
 	# D15: verify catalog against the same real survey lot and native receipts.
 	var catalog_before: String=eye.sim.save_json()
 	t.show_module("Materials")
-	check(t.material_filter_row.visible and t.data_label.text.contains("RECOVERED MATERIAL CATALOG | 11 specimen(s)"),"catalog includes every physical receipt after survey")
+	check(t.material_browser.visible and t.data_label.text.contains("RECOVERED MATERIAL CATALOG | 11 specimen(s)"),"catalog includes every physical receipt after survey")
 	var survey_catalog: Dictionary={}
 	for item in t.latest_snapshot.get("campaign_research",[]):
 		if item.get("lot")=="awakening-lot-11":
