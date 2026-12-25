@@ -56,6 +56,12 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_works"),&EverwardSim::get_works);
     ClassDB::bind_method(D_METHOD("make_at_dock","what"),&EverwardSim::make_at_dock);
     ClassDB::bind_method(D_METHOD("order_digging","what"),&EverwardSim::order_digging);
+    ClassDB::bind_method(D_METHOD("drive_digger","which"),&EverwardSim::drive_digger);
+    ClassDB::bind_method(D_METHOD("steer_digger","forward","turn"),&EverwardSim::steer_digger);
+    ClassDB::bind_method(D_METHOD("digger_dig_here"),&EverwardSim::digger_dig_here);
+    ClassDB::bind_method(D_METHOD("let_go_digger"),&EverwardSim::let_go_digger);
+    ClassDB::bind_method(D_METHOD("get_digger_drive"),&EverwardSim::get_digger_drive);
+    ClassDB::bind_method(D_METHOD("get_dock_field"),&EverwardSim::get_dock_field);
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
@@ -2120,6 +2126,35 @@ Dictionary EverwardSim::get_dock() const {
 }
 bool EverwardSim::make_at_dock(const String& what) { return core_.make_at_dock(what.utf8().get_data()); }
 bool EverwardSim::order_digging(const String& what) { return core_.order_digging(what.utf8().get_data()); }
+bool EverwardSim::drive_digger(int which) { return core_.drive_digger(which); }
+bool EverwardSim::steer_digger(int forward, int turn) { return core_.steer_digger(forward, turn); }
+bool EverwardSim::digger_dig_here() { return core_.digger_dig_here(); }
+bool EverwardSim::let_go_digger() { return core_.let_go_digger(); }
+// Empty while nobody is at the wheel.
+Dictionary EverwardSim::get_digger_drive() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.driven_digger()) return d;
+    const auto& h = *core_.driven_digger();
+    const auto at = digger_at(core_.works(), h.which);
+    const auto* on = dock_seam_at(at);
+    const auto lead = seam_lead(at, h.nose, &core_.works(), h.which);
+    d["which"] = h.which; d["nose"] = Vector3(h.nose[0], h.nose[1], h.nose[2]); d["forward"] = h.forward; d["stopped"] = String::utf8(h.stopped.c_str());
+    d["on"] = on ? (on->ice ? "ice" : "iron") : ""; d["rich"] = seam_rich; d["blocker"] = String::utf8(digger_dig_blocker(core_.works(), h.which).c_str());
+    d["lead"] = lead.seam < 0 ? "" : dock_seams[static_cast<std::size_t>(lead.seam)].ice ? "ice" : "iron"; d["lead_m"] = lead.far_m; d["lead_rad"] = lead.turn_rad;
+    d["cable_m"] = std::max(0.0, digger_cable_m - rock_apart_m(at, dock_field_way(0.0, 0.0)));
+    return d;
+}
+// What lies round the foot of the dock: seams to dig, and boulders in the way.
+Dictionary EverwardSim::get_dock_field() const {
+    using namespace everward::simulation;
+    Dictionary d; Array seams, boulders;
+    const auto three = [](const Way& w) { return Vector3(w[0], w[1], w[2]); };
+    for (std::size_t i = 0; i < dock_seams.size(); ++i) { Dictionary q; q["way"] = three(dock_seam_ways()[i]); q["wide_m"] = dock_seams[i].wide_m; q["ice"] = dock_seams[i].ice; seams.push_back(q); }
+    for (std::size_t i = 0; i < dock_boulders.size(); ++i) { Dictionary q; q["way"] = three(dock_boulder_ways()[i]); q["size_m"] = dock_boulders[i].size_m; boulders.push_back(q); }
+    d["seams"] = seams; d["boulders"] = boulders; d["foot"] = three(dock_field_way(0.0, 0.0)); d["cable_m"] = digger_cable_m;
+    return d;
+}
 bool EverwardSim::order_freight(int which, int body) { return core_.order_freight(which, body); }
 bool EverwardSim::design_successor(const String& better, const String& task, const String& name) {
     return core_.design_successor(better.utf8().get_data(), task.utf8().get_data(), name.utf8().get_data());
@@ -2178,7 +2213,16 @@ Dictionary EverwardSim::get_works() const {
     const auto& w = core_.works();
     d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w.making);
     d["diggers"] = w.diggers; d["diggers_most"] = digger_most; d["order"] = String(std::string(dig_orders[w.order].id).c_str());
-    d["dig_kgps"] = w.dig_kgps(dock_dig_kgps); d["ice"] = dig_orders[w.order].ice; d["iron"] = dig_orders[w.order].iron;
+    const auto dig = core_.dig_now();
+    d["dig_kgps"] = dig.kgps; d["ice"] = dig.ice; d["iron"] = dig.iron;
+    Array fleet;
+    for (int i = 0; i < w.diggers; ++i) {
+        const auto at = digger_at(w, i);
+        const auto* on = dock_seam_at(digger_spot(w, i));
+        Dictionary q; q["way"] = Vector3(at[0], at[1], at[2]); q["away"] = digger_away(w, i); q["seam"] = on ? (on->ice ? "ice" : "iron") : "";
+        fleet.push_back(q);
+    }
+    d["fleet"] = fleet;
     d["surveying"] = w.surveying; d["all_seen"] = w.all_seen(); d["probes_most"] = static_cast<int64_t>(survey_most);
     d["digger_iron_kg"] = digger_iron_kg; d["survey_iron_kg"] = survey_iron_kg; d["survey_gas_kg"] = survey_gas_kg;
     d["digger_blocker"] = String::utf8(core_.make_blocker("digger").c_str()); d["survey_blocker"] = String::utf8(core_.make_blocker("survey").c_str());

@@ -89,11 +89,15 @@ inline bool successor_valid(const Successor& c) {
     return (!c.awake || c.whole()) && (c.gone_s == -1.0 || (c.gone_s >= 0.0 && c.awake));
 }
 
+// Where a digger is, and where it digs (docs/DIGGER_DRIVE_MK1.md; the ground is in digger_drive.hpp).
+// Unit ways from the middle of the rock. All zero: its own patch at the foot of the dock.
+struct DiggerSpot { std::array<double, 3> at{}, spot{}; };
 struct DockWorks {
     std::string making;              // "", "digger", "survey", "freighter" or "engine"
     double make_s{};
     int diggers{};
     std::size_t order{};             // of dig_orders
+    std::array<DiggerSpot, digger_most> spots{};
     std::vector<SurveyProbe> probes;
     bool surveying{};                // the team's order: look at everything that is left
     std::array<bool, 4> seen{};

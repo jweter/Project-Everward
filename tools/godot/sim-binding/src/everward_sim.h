@@ -85,6 +85,13 @@ public:
     Dictionary get_works() const;
     bool make_at_dock(const String& what);
     bool order_digging(const String& what);
+    // Digger Drive Mk I (docs/DIGGER_DRIVE_MK1.md).
+    bool drive_digger(int which);
+    bool steer_digger(int forward, int turn);
+    bool digger_dig_here();
+    bool let_go_digger();
+    Dictionary get_digger_drive() const;
+    Dictionary get_dock_field() const;
     bool order_freight(int which, int body);
     godot::Dictionary get_successor() const;
     godot::Dictionary get_successor_form(const godot::String& better) const;

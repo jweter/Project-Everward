@@ -24,6 +24,8 @@ vec4 noise(vec3 p) {
 """
 const GROUND := """
 uniform vec4 ice[2];
+uniform vec4 seams[4];          // by the dock: middle, and how wide; below zero for iron
+uniform float seamed = 0.0;
 uniform float size = 1.0;       // of the whole, against the rock beside the dock
 uniform vec3 shape = vec3(1.0); // how it is stretched, axis by axis
 uniform vec3 tint = vec3(1.0);
@@ -88,13 +90,42 @@ void fragment() {
 		c = mix(c, mix(vec3(0.075, 0.080, 0.084), vec3(0.215, 0.262, 0.295), soot)*(0.80 + 0.35*grit.x), vein*0.90);
 		shine = max(shine, vein);
 	}
+	// The seams a digger is sent to: ice broken open and still clean, and iron no dust has covered.
+	float vein_iron = 0.0;
+	for (int i = 0; i < 4; i++) {
+		if (seamed < 0.5) break;
+		float wide = abs(seams[i].w);
+		vec3 off = at - seams[i].xyz;
+		if (dot(off, off) > wide*wide*4.0) continue;
+		vec4 torn = noise(at*0.9 + float(i)*13.0);
+		float lies = smoothstep(1.12, 0.80, length(off)/wide + 0.55*(torn.x - 0.5) + 0.30*(rough.x - 0.5) + 0.10*(grit.x - 0.5));
+		if (seams[i].w > 0.0) {
+			// Broken plates: hairlines that start and stop, and a few that gape.
+			vec4 run = noise(at*vec3(1.7, 3.1, 2.2) + torn.yzw*0.9 + 5.0), fine = noise(at*vec3(5.1, 3.7, 6.3) + run.yzw*0.35 + 19.0);
+			float split = smoothstep(0.045, 0.0, abs(run.x - 0.5))*smoothstep(0.42, 0.62, rough.x) + 0.6*smoothstep(0.05, 0.0, abs(fine.x - 0.5))*smoothstep(0.45, 0.65, lump.x + 0.3*(grit.x - 0.5));
+			split = min(split, 1.0);
+			vec3 clean = mix(vec3(0.36, 0.46, 0.52), vec3(0.62, 0.70, 0.74), smoothstep(0.35, 0.75, rough.x*0.6 + grit.x*0.4));
+			clean *= 0.72 + 0.56*mix(0.5, sand.x, close);
+			clean = mix(clean, vec3(0.10, 0.17, 0.22), split*0.70);
+			clean = mix(clean, powder, 0.55*smoothstep(0.60, 0.80, torn.x + 0.25*(grit.x - 0.5)));
+			c = mix(c, clean, lies);
+			shine = max(shine, lies*0.9);
+		} else {
+			vein_iron = max(vein_iron, lies);
+		}
+	}
 	c *= tint*mix(1.0, 0.80 + 0.40*(gravel.x*0.3 + chips.x*0.4 + dirt.x*0.3), by_it);
 	// Old metal: long crystals across it, scoured bright on the ridges.
 	float grain = noise(q*vec3(0.35, 3.4, 5.5) + rough.yzw*0.25).x;
 	vec3 core = mix(vec3(0.060, 0.054, 0.052), vec3(0.235, 0.215, 0.200), smoothstep(0.35, 0.80, 0.55*grain + 0.45*rough.x));
 	float plate = bare*(1.0 - 0.80*dust*smoothstep(0.40, 0.70, lump.x));
+	// Reddened by a very long time in the open, bright where stones wore it.
+	float worn = smoothstep(0.44, 0.74, 0.42*grain + 0.33*grit.x + 0.25*sand.x);
+	vec3 raw = mix(mix(vec3(0.16, 0.052, 0.020), vec3(0.42, 0.170, 0.068), rough.x*0.5 + sand.x*0.5), vec3(0.40, 0.35, 0.31), worn);
+	core = mix(core, raw, vein_iron);
+	plate = max(plate, vein_iron*0.95);
 	ALBEDO = mix(c, core, plate);
-	METALLIC = plate*0.85;
+	METALLIC = mix(plate*0.85, 0.15 + 0.45*worn, vein_iron);   // all metal would be black: there is no sky to mirror
 	ROUGHNESS = mix(mix(0.97, 0.50, shine), 0.36 + 0.26*rough.x, plate);
 	SPECULAR = mix(mix(0.12, 0.38, shine), 0.5, plate);
 }
@@ -186,7 +217,17 @@ func build(sim: Object) -> void:
 	ground.mesh = mesh
 	ground.material_override = _shaded(GROUND)
 	add_child(ground)
-	_stones(sim)
+	var field: Dictionary = sim.get_dock_field() if sim.has_method("get_dock_field") else {}
+	if not field.is_empty():
+		var rich := PackedVector3Array(field["seams"].map(func(s): return s["way"]))
+		var far: PackedFloat32Array = sim.get_rock_surface(rich)
+		var where: Array[Vector4] = []
+		for i in range(rich.size()):
+			var at := rich[i]*far[i]
+			where.append(Vector4(at.x, at.y, at.z, float(field["seams"][i]["wide_m"])*(1.0 if field["seams"][i]["ice"] else -1.0)))
+		ground.material_override.set_shader_parameter("seams", where)
+		ground.material_override.set_shader_parameter("seamed", 1.0)
+	_stones(sim, field)
 
 ## Another body from the same ground: stretched, and dressed for what it is made of.
 func like(shape: Vector3, tint: Vector3, ice: float, bare: float) -> Node3D:
@@ -201,6 +242,7 @@ func like(shape: Vector3, tint: Vector3, ice: float, bare: float) -> Node3D:
 		if part is MeshInstance3D:
 			dress.set_shader_parameter("shape", shape)
 			dress.set_shader_parameter("bare", bare)
+			dress.set_shader_parameter("seamed", 0.0)
 			dress.set_shader_parameter("ice", ICE.map(func(i): return Vector4(i.x, i.y, i.z, maxf(i.w*ice, 0.0001))))
 		copy.material_override = dress
 		copy.transform = Transform3D(Basis.from_scale(shape), Vector3.ZERO)
@@ -222,8 +264,19 @@ func _shaded(code: String) -> ShaderMaterial:
 		material.set_shader_parameter("ice", ICE)
 	return material
 
+## Whether a stone would lie where a digger drives, and be more than it can crawl over.
+static func _in_the_way(at: Vector3, size: float, field: Dictionary, foot: Vector3, seams: Array) -> bool:
+	if field.is_empty() or size < 0.12:
+		return false
+	if size >= 0.34 and at.distance_to(foot) < float(field["cable_m"]) + 1.5:
+		return true
+	for s in seams:
+		if at.distance_to(s[0]) < s[1]:
+			return true
+	return false
+
 ## Rubble half sunk in the dust: a few as big as a house, most like a fist would lift.
-func _stones(sim: Object) -> void:
+func _stones(sim: Object, field: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x20C
 	var ways := PackedVector3Array()
@@ -231,6 +284,15 @@ func _stones(sim: Object) -> void:
 		ways.append(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized())
 	var radii: PackedFloat32Array = sim.get_rock_surface(ways)
 	var kinds := 6
+	# Round the foot of the dock native says where the boulders are.
+	var placed: Array = field.get("boulders", [])
+	var marks := PackedVector3Array([field.get("foot", Vector3.UP)])
+	for s in field.get("seams", []):
+		marks.append(s["way"])
+	for b in placed:
+		marks.append(b["way"])
+	var far: PackedFloat32Array = sim.get_rock_surface(marks)
+	var seams: Array = range(field.get("seams", []).size()).map(func(k): return [marks[k + 1]*far[k + 1], float(field["seams"][k]["wide_m"])])
 	var dress := _shaded(STONE)
 	for kind in range(kinds):
 		var cuts := blows(rng)
@@ -244,7 +306,16 @@ func _stones(sim: Object) -> void:
 			var turn := Basis(Quaternion(Vector3(rng.randfn(), rng.randfn(), rng.randfn()).normalized(), rng.randf()*TAU))
 			var shape := Vector3(rng.randf_range(0.75, 1.25), rng.randf_range(0.65, 1.0), rng.randf_range(0.75, 1.25))*size
 			var stands := Transform3D(turn*Basis.from_scale(shape), ways[k]*(radii[k] - 0.25*size))
+			if _in_the_way(ways[k]*radii[k], size, field, marks[0]*far[0], seams):
+				continue
 			(big if size >= BIG_M else middle if size >= MIDDLE_M else small).append([stands, custom, (stands.basis.inverse()*ways[k]).normalized()])
+		for i in range(kind, placed.size(), kinds):
+			var at := 1 + seams.size() + i
+			var size := float(placed[i]["size_m"])
+			var up := marks[at]
+			var spun := Basis(Quaternion(Vector3(sin(i*7.1), cos(i*3.7), sin(i*5.3 + 1.0)).normalized(), i*2.399))
+			var stands := Transform3D(spun*Basis.from_scale(Vector3(1.0, 0.82, 0.93)*size), up*(far[at] - 0.25*size))
+			big.append([stands, Color(fmod(i*0.618, 1.0), fmod(i*0.414, 1.0), fmod(i*0.732, 1.0)), (stands.basis.inverse()*up).normalized()])
 		_scatter("Stones%d" % kind, stone(cuts), small, dress)
 		_scatter("Boulders%d" % kind, boulder(cuts, kind, BIG_FACE), big, dress)
 		_scatter("Blocks%d" % kind, boulder(cuts, kind, MIDDLE_FACE), middle, dress)

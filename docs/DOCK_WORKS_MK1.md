@@ -52,5 +52,5 @@ when a place was seen that no probe can have reached.
 - The four bodies can be looked at, and freighters mine them ([Freight Mk I](FREIGHT_MK1.md)), but
   the probe cannot fly to them yet. They are drawn when an eye is
   there, not from the dock.
-- Diggers and survey probes cannot be steered by hand.
+- Survey probes cannot be steered by hand. Diggers can ([Digger Drive Mk I](DIGGER_DRIVE_MK1.md)).
 - All bodies are shaped from the same ground function, stretched and dressed differently.

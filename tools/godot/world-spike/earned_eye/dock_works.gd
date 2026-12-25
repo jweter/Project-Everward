@@ -5,7 +5,7 @@ extends Node3D
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const Freighters := preload("res://earned_eye/freighters.gd")
-const DIGGERS: Array[Vector2] = [Vector2(-4.6, 4.4), Vector2(5.2, 3.2), Vector2(0.8, 7.4)]   # along the ring, and out from it
+const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
 const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine"}
@@ -28,6 +28,8 @@ var looking := -1                         # which probe's eye, -1 for none
 var sun := Vector3.UP                     # the way to it
 var eye_at := Vector3.INF
 var newest := 0                           # the digger the low eye follows
+var at_wheel: Dictionary = {}             # get_digger_drive: the one the player drives
+var field: Dictionary = {}                # get_dock_field
 var clock := 0.0
 var freighters: Freighters
 var held_on: Variant = null                # where one holds on, in the axes of the body
@@ -302,7 +304,7 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 	for i in range(diggers.size()):
 		diggers[i]["root"].visible = i < int(works["diggers"])
 		if diggers[i]["root"].visible:
-			_crawl(diggers[i], DIGGERS[i], sim, dock, rock, delta)
+			_crawl(i, sim, dock, rock, delta)
 	_leave(dock, building)
 	_visit(sim, rock)
 	if freighters == null:
@@ -310,12 +312,28 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 		add_child(freighters)
 	freighters.follow(works, dock, float(building["ring_up_m"]), body_id if viewing() else "", _beside(), delta)
 
-## To and fro over its own patch, square to the ground under it.
-func _crawl(m: Dictionary, spot: Vector2, sim: Object, dock: Node3D, rock: Node3D, delta: float) -> void:
-	var phase := clock*0.045 + spot.x
-	var here := dock.global_transform*Vector3(spot.x + sin(phase)*1.5, 0, spot.y + sin(phase*0.37)*0.6)
-	var ahead := dock.global_basis.x*signf(cos(phase))
+## To and fro over its own patch, square to the ground under it. On its way, or under the
+## player's hand, it is exactly where native has it.
+func _crawl(i: int, sim: Object, dock: Node3D, rock: Node3D, delta: float) -> void:
+	var m := diggers[i]
+	var one: Dictionary = info["fleet"][i]
+	var way: Vector3 = one["way"]
+	var driven := int(at_wheel.get("which", -1)) == i
+	var works := not driven and not bool(one["away"])
+	m["busy"] = move_toward(float(m.get("busy", 1.0)), 1.0 if works else 0.0, delta*0.7)
+	var busy := smoothstep(0.0, 1.0, float(m["busy"]))
+	var phase := clock*0.045 + PHASES[i]
 	var home := rock.global_transform.affine_inverse()
+	var middle: PackedFloat32Array = sim.get_rock_surface(PackedVector3Array([way]))
+	var on := way*middle[0]
+	var here := rock.global_transform*on + (dock.global_basis.x*sin(phase)*1.5 + dock.global_basis.z*sin(phase*0.37)*0.6)*busy*_room(i, on, sim)
+	var ahead := dock.global_basis.x*signf(cos(phase))
+	var was: Vector3 = m.get("was", on)
+	m["was"] = on
+	if driven:
+		ahead = (rock.global_basis*(at_wheel["nose"] as Vector3)).normalized()
+	elif not works and on.distance_to(was) > 0.001:
+		ahead = (rock.global_basis*(on - was)).normalized()
 	var ways := PackedVector3Array()
 	var side := ahead.cross(dock.global_basis.y)
 	for off in [ahead*0.6, -ahead*0.6 + side*0.5, -ahead*0.6 - side*0.5]:
@@ -332,10 +350,39 @@ func _crawl(m: Dictionary, spot: Vector2, sim: Object, dock: Node3D, rock: Node3
 	var want := Basis.looking_at(to, up)
 	var turn := want.get_rotation_quaternion()
 	if root.has_meta("set"):
-		turn = root.global_basis.get_rotation_quaternion().slerp(turn, clampf(delta*0.8, 0.0, 1.0))
+		turn = root.global_basis.get_rotation_quaternion().slerp(turn, clampf(delta*(6.0 if driven else 2.0 if not works else 0.8), 0.0, 1.0))
 	root.set_meta("set", true)
 	root.global_transform = Transform3D(Basis(turn).scaled(Vector3.ONE*1.25), (a + b*0.5 + c*0.5)/2.0 - up*0.05)
-	(m["drum"] as Node3D).rotation.x = -clock*3.2
+	if works:
+		(m["drum"] as Node3D).rotation.x -= delta*3.2
+	(m["grit"] as GPUParticles3D).emitting = works
+
+## How much of its patch it has to itself: boulders may stand close by.
+func _room(i: int, on: Vector3, sim: Object) -> float:
+	var m := diggers[i]
+	if m.get("room_at", Vector3.INF).distance_to(on) > 0.3:
+		m["room_at"] = on
+		var clear := 9.0
+		var ways := PackedVector3Array()
+		for b in _field(sim)["boulders"]:
+			ways.append(b["way"])
+		var far: PackedFloat32Array = sim.get_rock_surface(ways)
+		for k in range(ways.size()):
+			clear = minf(clear, on.distance_to(ways[k]*far[k]) - float(field["boulders"][k]["size_m"]) - 1.0)
+		m["room"] = clampf(clear/1.6, 0.0, 1.0)
+	return float(m["room"])
+
+func _field(sim: Object) -> Dictionary:
+	if field.is_empty():
+		field = sim.get_dock_field()
+	return field
+
+## On a mast behind its lamps, over the drum.
+func digger_eye(i: int) -> Transform3D:
+	var root: Node3D = diggers[i]["root"]
+	var frame := root.global_basis.orthonormalized()
+	var at := root.global_transform*Vector3(0.24, 1.62, 0.55)
+	return Transform3D(Basis.looking_at(frame*Vector3(-0.03, -0.30, -1.0), frame.y), at)
 
 ## Low on the dock, turned to a digger at work.
 func foot_eye(dock: Node3D, rock: Node3D, sim: Object) -> Transform3D:

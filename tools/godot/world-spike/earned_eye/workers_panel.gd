@@ -201,6 +201,7 @@ func _works_card() -> Dictionary:
 	card["freighter"] = _button(row, make.bind("freighter"))
 	card["engine"] = _button(row, make.bind("engine"))
 	card["where"] = _button(row, where_to)
+	card["drive"] = _button(row, drive_digger)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
 	card["routes"] = []
 	for i in range(2):
@@ -209,6 +210,21 @@ func _works_card() -> Dictionary:
 	inside.add_child(card["chart"])
 	box.hide()
 	return card
+
+## To the wheel of the first digger that is not on rich ground.
+func drive_digger() -> void:
+	var up = host.free_flight
+	var fleet: Array = host.sim.get_works()["fleet"]
+	var best := 0
+	for i in range(fleet.size() - 1, -1, -1):
+		if String(fleet[i]["seam"]) == "":
+			best = i
+	up.look_at_dock()
+	up.workers.newest = best
+	message = up.take_digger()
+	if message == "":
+		host.terminal.menu.hide()
+	refresh()
 
 func make(what: String) -> void:
 	host.work_dock(what)
@@ -291,6 +307,8 @@ func _show_works() -> void:
 		works[what].disabled = not String(info[what + "_blocker"]).is_empty()
 		works[what].tooltip_text = String(info[what + "_blocker"])
 		works[what].visible = int(info["diggers"]) < int(info["diggers_most"]) if what == "digger" else info["probes"].size() < int(info["probes_most"])
+	works["drive"].visible = int(info["diggers"]) > 0 and not host.free_flight.away()
+	works["drive"].text = "Drive a digger"
 	works["send"].visible = not info["probes"].is_empty() and not info["all_seen"]
 	works["send"].text = "Stop the survey" if info["surveying"] else "Survey what is left"
 	works["dig"].select(DIG_FOR.find(String(info["order"])))

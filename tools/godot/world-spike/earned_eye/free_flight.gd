@@ -5,6 +5,7 @@ extends Node3D
 const AftHull := preload("res://earned_eye/aft_hull.gd")
 const Hauler := preload("res://earned_eye/hauler.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
+const DiggerWheel := preload("res://earned_eye/digger_wheel.gd")
 const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Successor := preload("res://earned_eye/successor.gd")
@@ -59,6 +60,7 @@ var lit_s := 0.0                  # seconds it has burned since the game was loa
 var watch_fire := 0.0             # the first burn is seen from the rock; seconds that is left
 var trying := ""                  # what the player is doing to get ready for it
 var from_foot := false            # through the eye low on the dock, among the diggers
+var wheel := DiggerWheel.new()    # the player drives one of them
 var dug := -1                     # how many diggers there were a moment ago
 var known: Array = []            # which bodies had been seen a moment ago
 var rock: Node3D                 # what the whole probe can fly to
@@ -447,7 +449,10 @@ func _show_dock(delta: float) -> void:
 	dock.follow(building, place.affine_inverse()*(aft.global_transform*WORKSHOP), delta)
 
 func _show_works(delta: float) -> void:
+	wheel.read(marks.host.sim)
 	if works.is_empty() or away():
+		if wheel.driving():
+			wheel.let_go(marks.host.sim)
 		known = []
 		dug = -1
 		from_foot = false
@@ -457,16 +462,19 @@ func _show_works(delta: float) -> void:
 	if workers == null:
 		workers = DockWorks.new()
 		add_child(workers)
+	workers.at_wheel = wheel.info
+	if wheel.driving():
+		workers.newest = wheel.which()
 	workers.follow(works, marks.host.sim, sun(), dock, rock, building, delta)
 	var seen := DockWorks.seen(works)
-	if known.size() == seen.size() and known != seen:     # news from a survey probe: look
+	if known.size() == seen.size() and known != seen and not wheel.driving():     # news from a survey probe: look
 		from_rock = false
 		from_stern = false
 		from_foot = false
 		workers.look_newest(known)
 		workers.follow(works, marks.host.sim, sun(), dock, rock, building, 0.0)
 	known = seen
-	if dug >= 0 and int(works["diggers"]) > dug:          # a new one: go and see it
+	if dug >= 0 and int(works["diggers"]) > dug and not wheel.driving():          # a new one: go and see it
 		look_at_dock()
 		from_rock = false
 		from_stern = false
@@ -578,9 +586,19 @@ func sharp() -> bool:
 	return String(legacy.get("better", "")) == "eye"
 
 func foot_view() -> bool:
-	return from_foot and dug > 0 and not far_view()
+	return (from_foot or wheel.driving()) and dug > 0 and not far_view()
+
+## F, in the picture from among the diggers.
+func take_digger() -> String:
+	if not wheel.take(marks.host.sim, mini(workers.newest, dug - 1)):
+		return "Come to rest beside the dock first."
+	from_foot = true
+	let_go()
+	return ""
 
 func foot_eye() -> Transform3D:
+	if wheel.driving():
+		return workers.digger_eye(wheel.which())
 	return workers.foot_eye(dock, rock, marks.host.sim)
 
 ## Through the eye of a survey probe.
@@ -836,6 +854,8 @@ func prompt() -> String:
 		return ""
 	if far_view():
 		return workers.line()
+	if wheel.driving():
+		return wheel.prompt()
 	if docked() and (not whole() or held_still() and not under_way()):
 		if welding():
 			return "Welding the break, %.0f%% done" % (100.0*float(hauling["weld_share"]))
@@ -891,6 +911,8 @@ func joined_keys() -> Array:
 func flying_keys() -> Array:
 	if arriving > 0.0:
 		return []
+	if wheel.driving():
+		return wheel.key_list(dug)
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
 	if whole():
 		if held_still():
@@ -919,6 +941,8 @@ func flying_keys() -> Array:
 			keys.append(["X", "look wide" if closer else "look closer"])
 		if home():
 			keys.append(["L", next_eye_name()])
+		if foot_view():               # the ship is not in this picture, and F is not for it
+			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "L"])
 	return keys + [["B", "go back"], ["Tab", "onboard computer"]]
 
 ## One line on where the hauler is, and when it is back.
@@ -1135,7 +1159,7 @@ class Marks extends Control:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 - flight.eye_opened()))
 			return
 		if flight.foot_view():
-			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE FOOT OF THE DOCK", COOL, 13)
+			_words(Vector2(middle.x, seen.position.y + 44.0), "AT THE WHEEL OF DIGGER %d" % (flight.wheel.which() + 1) if flight.wheel.driving() else "SEEN FROM THE FOOT OF THE DOCK", COOL, 13)
 			return
 		if flight.far_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM A SURVEY PROBE", COOL, 13)

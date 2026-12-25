@@ -922,6 +922,7 @@ func step(delta: float) -> void:
 		if not flying_free.is_empty():
 			if terminal.menu.visible or not eye_online or departure_view.asking():
 				free_flight.let_go()
+			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * 1_000_000.0)))
 		if not advanced:
@@ -1426,6 +1427,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.pressed:
 			_refresh()
 		return
+	if event is InputEventKey and not flying_free.is_empty() and free_flight.wheel.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and event.keycode not in [KEY_P,KEY_M]:
+		var told: String=free_flight.wheel.key(sim,event.keycode,event.pressed,free_flight.dug)
+		if event.pressed:
+			last_command=told if told!="" else last_command
+			_refresh()
+		return
 	if event is InputEventKey and not event.pressed and not flying_free.is_empty():
 		free_flight.key(event.keycode,false)
 		return
@@ -1467,6 +1474,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
+				elif event.keycode==KEY_F and free_flight.foot_view():
+					last_command=free_flight.take_digger()
 				elif event.keycode==KEY_V:
 					sim.set_flight_scheme("six-degrees" if flying_free["scheme"]=="flight-assist" else "flight-assist")
 				else:

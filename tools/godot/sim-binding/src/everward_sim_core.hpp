@@ -141,7 +141,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); station_=false;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -4263,6 +4263,31 @@ public:
         for (std::size_t i=0;i<dig_orders.size();++i) if (dig_orders[i].id==id) {works_.order=i; return true;}
         return false;
     }
+    // Digger Drive Mk I (docs/DIGGER_DRIVE_MK1.md): one of them under the player's hand. Never part of a save.
+    [[nodiscard]] const std::optional<DiggerWheel>& driven_digger() const {return digger_;}
+    [[nodiscard]] DigRate dig_now() const {return dig_rate(works_,dock_dig_kgps+(legacy_ ? legacy_->dig_kgps() : 0.0),digger_ ? digger_->which : -1);}
+    [[nodiscard]] std::string digger_wheel_blocker(int which) const {
+        if (!dock_.done() || which<0 || which>=works_.diggers) return "There is no such digger";
+        if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
+        return {};
+    }
+    bool drive_digger(int which) {
+        if (!digger_wheel_blocker(which).empty()) return false;
+        digger_=DiggerWheel{which,digger_nose(works_,which)};
+        return true;
+    }
+    bool steer_digger(int forward,int turn) {
+        if (!digger_) return false;
+        digger_->forward=std::clamp(forward,-1,1); digger_->turn=std::clamp(turn,-1,1);
+        if (digger_->forward==0) digger_->stopped.clear();
+        return true;
+    }
+    bool digger_dig_here() {
+        if (!digger_ || !everward::simulation::digger_dig_here(works_,digger_->which)) return false;
+        digger_.reset();
+        return true;
+    }
+    bool let_go_digger() {const bool had=digger_.has_value(); digger_.reset(); return had;}
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5484,8 +5509,12 @@ public:
         }
         if (dock_.print_s>0.0 || dock_.working) {
             const double had=dock_.given_gas_kg,made=dock_.print_s;
+            if (digger_ && !digger_wheel_blocker(digger_->which).empty()) digger_.reset();
+            if (digger_) digger_drive_step_v1(works_,*digger_,dt);
+            digger_return_v1(works_,digger_ ? digger_->which : -1,dt);
+            const auto dig=dig_now();
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
-                works_.dig_kgps(dock_dig_kgps)+(legacy_ ? legacy_->dig_kgps() : 0.0),dig_orders[works_.order].ice,dig_orders[works_.order].iron,freight_keep_gas_kg(works_)});
+                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)});
             if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
@@ -5529,7 +5558,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -5599,6 +5628,7 @@ public:
     bool stern_found_{};
     bool docking_{}, latched_{};
     std::optional<LegacyBody> legacy_{};   // the old body, once the player moved out of it
+    std::optional<DiggerWheel> digger_;
     Hauler hauler_{};
     double weld_s_{};
     std::optional<FlightState> ship_{};
@@ -7008,7 +7038,7 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; legacy_.reset(); digger_.reset(); station_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};

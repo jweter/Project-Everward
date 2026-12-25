@@ -313,6 +313,13 @@ func for_child(up: Node, h: Dictionary) -> Dictionary:
 	var doing: String=up.DockWorks.doing(up.works)
 	return t.look_step((doing if doing!="" else String(c["waits_for"]))+".","press T to let time pass")
 
+## While the dock is slow, one of the diggers could stand on better ground (docs/DIGGER_DRIVE_MK1.md).
+func richer(up: Node) -> String:
+	for one in up.works.get("fleet",[]):
+		if String(one["seam"])=="":
+			return " A digger on clean ice or bare iron digs twice as much: L goes to the eye among the diggers, and F takes the wheel."
+	return ""
+
 ## The dock makes workers of its own: a digger, then a survey probe (docs/DOCK_WORKS_MK1.md).
 func at_works(up: Node) -> Dictionary:
 	var w: Dictionary=up.works
@@ -327,7 +334,7 @@ func at_works(up: Node) -> Dictionary:
 			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig the iron")
 		"survey":
 			var why:="Four lights go round this moon that nobody has ever looked at. A survey probe takes %.0f kg of iron and %.0f kg of gas."%[float(w["survey_iron_kg"]),float(w["survey_gas_kg"])]
-			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")
+			return t.look_step(why+("" if enough else richer(up)),"press G to make one" if enough else "press T to let the dock dig for it")
 		"freighter":
 			var why:="The iron splinter holds heavy metal, which nothing else here has, and your main engine burned its throat away. A freighter could fetch some. It takes %.0f kg of iron and %.0f kg of gas."%[float(w["freighter_iron_kg"]),float(w["freighter_gas_kg"])]
 			return t.look_step(why,"press G to make one" if enough else "press T to let the dock dig for it")

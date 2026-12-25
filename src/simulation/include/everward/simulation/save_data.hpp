@@ -1,6 +1,6 @@
 #pragma once
 #include "everward/simulation/docking.hpp"
-#include "everward/simulation/dock_frame.hpp"
+#include "everward/simulation/digger_drive.hpp"
 #include "everward/simulation/material_source.hpp"
 #include "everward/simulation/thermal_research.hpp"
 #include "everward/simulation/phase_research.hpp"
@@ -1439,6 +1439,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 c.set("body", std::move(q));
             }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
+            if (std::any_of(w.spots.begin(), w.spots.end(), [](const auto& s) { return way_set(s.at) || way_set(s.spot); })) {
+                JsonValue spots = JsonValue::make_array();
+                for (const auto& s : w.spots) for (const auto& way : {s.at, s.spot}) for (const double x : way) spots.push_back(JsonValue(x));
+                c.set("spots", std::move(spots));
+            }
             e.set("works", std::move(c));
         }
         if (o.legacy) {
@@ -2054,6 +2059,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if (!w.body.begun()) throw std::runtime_error("invalid new body");
             }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
+            if (const JsonValue* q = c->find("spots")) {
+                const auto& x = q->as_array();
+                if (x.size() != w.spots.size() * 6) throw std::runtime_error("invalid digger");
+                for (std::size_t i = 0; i < x.size(); ++i) (i % 6 < 3 ? w.spots[i / 6].at : w.spots[i / 6].spot)[i % 3] = x[i].as_double();
+                if (!digger_spots_valid(w)) throw std::runtime_error("a digger is where it cannot be");
+            }
         }
         if (const JsonValue* c = e->find("legacy")) {
             auto& l = o.legacy.emplace();
@@ -3580,7 +3591,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const auto& k=probe.orbit->dock;
             const auto& w=probe.orbit->works;
             const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
-            const double most=(w.dig_kgps(dock_dig_kgps)+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
+            const double most=dig_most_kgps(w,dock_dig_kgps+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
             if ((w.child.pieces+w.body.pieces)*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
