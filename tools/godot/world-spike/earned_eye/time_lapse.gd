@@ -18,6 +18,7 @@ var tending := false
 var metal := false
 ## Waiting for daylight because the next step (docs/BASIN_SURVEY.md) needs it.
 var for_light := false
+var wants_light := false
 ## Rock the next build is waiting for the mining bot to bring, 0 when none.
 var rock_kg := 0.0
 ## The outcrop that rock must come from, "" when any will do.
@@ -82,6 +83,7 @@ func start() -> bool:
 		scout_out = advice.get("scout_out", false)
 		bot_returning = advice.get("bot_returning", false)
 		bot_unloading = advice.get("bot_unloading", false)
+		wants_light = advice.get("for_light", false)
 		loads = host.sim.get_power_allocations()
 		host.hibernate()
 		why = host.terminal.recovery.recharge_blocker()
@@ -101,7 +103,7 @@ func start() -> bool:
 	metal = metal_melting()
 	tending = tending and not metal
 	baking = furnace_baking() and not tending
-	for_light = too_dark() and not host.terminal.first_outing(host.survival_energy()).is_empty()
+	for_light = too_dark() and (wants_light or not host.terminal.first_outing(host.survival_energy()).is_empty())
 	host.last_command = ""
 	return true
 

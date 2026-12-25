@@ -1548,6 +1548,10 @@ var cast_part:=""
 func salvage_info() -> Dictionary:
 	return host.sim.get_salvage(0) if ready_native() and host.sim.has_method("get_salvage") else {}
 
+## A furnace stands, so the wreck's metal can be worked.
+func can_melt() -> bool:
+	return bool(furnace_info().get("built",false)) and not salvage_info().is_empty()
+
 func hulk_offset(hulk: Dictionary) -> Vector2:
 	var pos: PackedFloat64Array=host.sim.get_position()
 	return Vector2(float(hulk["center"][0])-pos[0],float(hulk["center"][1])-pos[1])

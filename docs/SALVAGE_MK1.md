@@ -11,7 +11,7 @@ What became of the sections you cut off (roadmap Phase 4: processing, fabricatio
   - **Road wheels**, 12 kg, 5000 J, 120 s. Top speed on level floor goes from 0.75 to 1.10 m/s.
   - **Gas bottle**, 6 kg, 3000 J, 90 s. It needs the furnace tender, and its jar then holds 10 kg instead of 4, so one visit can cover a return trip over the rift.
   - **Fan array**, 18 kg, 6000 J, 150 s. It adds up to 24 W ([Probe form Mk I](PROBE_FORM_MK1.md)).
-- When collecting gas leaves the hearth empty and there is scrap on board, the scrap goes next. Recovery → Salvage has the same orders as buttons, and Engineering lists the steps.
+- When collecting gas leaves the hearth empty and there is scrap on board, the scrap goes next. Recovery → Salvage has the same orders as buttons, Engineering lists the steps, and the NEXT card leads through them once the eye sees in full colour ([Guided start](GUIDED_START.md)).
 
 ## Model (`salvage.hpp`)
 

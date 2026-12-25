@@ -12,6 +12,7 @@ const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
 const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ExpeditionGuide = preload("res://earned_eye/expedition_guide.gd")
+const RefitGuide = preload("res://earned_eye/refit_guide.gd")
 const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
@@ -24,6 +25,7 @@ var recovery: VBoxContainer
 const FixItPanel = preload("res://earned_eye/fix_it_panel.gd")
 var fix_it: VBoxContainer
 var expedition:=ExpeditionGuide.new(self)
+var refit:=RefitGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
 var saves: VBoxContainer
 var survival_buttons: HBoxContainer
@@ -1098,7 +1100,7 @@ func suggested_guidance() -> Dictionary:
 		var upgrade:=next_upgrade()
 		if not upgrade.is_empty():
 			return clear_to_wait(upgrade)
-		for goal in [next_sight(),next_flight(),next_hop(),expedition.next()]:
+		for goal in [next_sight(),next_flight(),next_hop(),expedition.next(),refit.next()]:
 			if not goal.is_empty():
 				return clear_to_wait(goal)
 	for item in ranked[0]+ranked[1]+ranked[2]:
@@ -1394,10 +1396,17 @@ func first_steps_down(p: Dictionary, why: String) -> Dictionary:
 	if not host.sim.get_campaign_crusher_lot().is_empty():
 		return {"text":why+" Take the sample out of the fixture so the arms can fold for driving.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 	if p.get("off_spine",false):
-		return look_step("You are on the ramp.","hold W to reach the basin floor")
+		return look_step("You are on the ramp.",down_the_ramp(p)+"hold W to reach the basin floor")
 	if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
 		return charge_for(why)
-	return look_step(why+" Take it down to the basin floor.","hold D to turn right to about 90°, then hold W to drive down the ramp")
+	return look_step(why+" Take it down to the basin floor.",down_the_ramp(p)+"hold W to drive down the ramp")
+
+# The ramp is little wider than the wreck, so the turn is counted from where the
+# hull points now. Seen from the parking spot its foot is 90° to the right.
+func down_the_ramp(p: Dictionary) -> String:
+	var at: PackedFloat64Array=host.sim.get_position()
+	var turn:=SurveyNavigation.bearing(RAMP_FOOT-Vector2(at[0],at[1]),float(p.get("heading_degrees",0.0)))
+	return "" if absf(turn)<4.0 else "hold %s to turn %s %.0f°, then "%["D" if turn>0.0 else "A","right" if turn>0.0 else "left",absf(turn)]
 
 # Arm work at the furnace. The hull stops with it ahead and a little to port.
 func furnace_visit(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
