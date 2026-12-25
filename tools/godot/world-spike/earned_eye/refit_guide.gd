@@ -226,7 +226,7 @@ func joined(up: Node) -> Dictionary:
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
 	if up.works.get("all_seen",false):
-		return t.look_step("Four worlds nobody had ever seen, and you have an eye beside them. This is as far as the game goes for now.","press L to look through each eye, or give the dock more orders on the Workers screen")
+		return t.look_step("Four worlds nobody had ever seen, and you have an eye beside them. This is as far as the game goes for now.","press L to look through each eye, give the dock more orders on the Workers screen, or press B to go back to the basin")
 	if up.works.get("surveying",false):
 		return t.look_step(up.DockWorks.doing(up.works)+".","press T to let time pass")
 	if not up.arrived():
