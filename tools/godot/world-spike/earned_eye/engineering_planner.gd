@@ -624,22 +624,6 @@ static func status_color(state: String) -> Color:
 		_:
 			return Color("b8c7c7")
 
-# D02: the Engineering project list carries its own, larger state vocabulary
-# (every literal string `project()`/`research_project()` can set below) and
-# had no color coding at all -- only Research questions did. Same red/
-# yellow/green semantics as status_color(): red = needs attention/blocked,
-# yellow = actionable now, green = already achieved/operating.
-static func project_status_color(state: String) -> Color:
-	match state:
-		"OPERATING","PROTOTYPE INSTALLED","GROUND PROTOTYPE INSTALLED","EVIDENCE RECORDED","PROTOTYPE REFERENCE CHECKED":
-			return Color("6bcf7f")
-		"EXPERIMENT AVAILABLE","POWER TEST AVAILABLE":
-			return Color("ffd166")
-		"DIAGNOSE","RESEARCH REQUIRED","RESEARCH BLOCKED","BLOCKED BY PREREQUISITES","MISSING EVIDENCE","INSTRUMENT REQUIRED","REFERENCE CHECK REQUIRED","CRITICAL","POWER DEFICIT":
-			return Color("ff6b6b")
-		_:
-			return Color("b8c7c7")
-
 static func no_project_fallback_text(entries: Array) -> String:
 	if entries.is_empty():
 		return "Material recovered. Choose a question in Research, or review Engineering."

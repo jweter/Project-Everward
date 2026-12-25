@@ -1,0 +1,262 @@
+extends VBoxContainer
+## The Engineering list: every project by its full name, grouped by what it is for,
+## with its status on a badge. Reads plans; never changes the simulation.
+const Look = preload("res://earned_eye/interface_theme.gd")
+const Plan = preload("res://earned_eye/engineering_plan.gd")
+
+signal inspected(id: String)
+
+const CRITICAL := "Critical"
+const AVAILABLE := "Available"
+const RUNNING := "In progress"
+const RESEARCH := "Research required"
+const SETUP := "Setup required"
+const RESOURCES := "Missing resources"
+const INSTRUMENT := "Instrument required"
+const FUTURE := "Future development"
+const DONE := "Completed"
+## In the order "Ready first" lists them.
+const STATUSES := {
+	CRITICAL: {"color": Color("ff6b6b"), "means": "An immediate survival problem."},
+	AVAILABLE: {"color": Color("5fd9e8"), "means": "You can do its next step now."},
+	RUNNING: {"color": Color("6fa8ff"), "means": "Its next step is running."},
+	SETUP: {"color": Color("ffe066"), "means": "Equipment or a specimen needs preparing first."},
+	RESEARCH: {"color": Color("f0a94a"), "means": "Needs an answer from Research first."},
+	RESOURCES: {"color": Color("ff8f4d"), "means": "Needs more material or energy."},
+	INSTRUMENT: {"color": Color("bd93f9"), "means": "Needs an instrument you have not built yet."},
+	FUTURE: {"color": Color("8d9a9a"), "means": "Not in this build yet."},
+	DONE: {"color": Color("6bcf7f"), "means": "Built and working."},
+}
+const GROUPS := ["Critical survival", "Power generation", "Energy storage", "Repairs and maintenance", "Mobility",
+	"Material characterization", "Scientific instruments", "Material processing", "Manufacturing", "Sensors",
+	"Future engineering opportunities", "Completed projects"]
+## Folded until the player opens them: nothing in them is waiting.
+const QUIET := ["Future engineering opportunities", "Completed projects"]
+const HOME := {"endurance": "Critical survival", "solar": "Power generation", "battery": "Energy storage",
+	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Sensors",
+	"instrument:metrology": "Scientific instruments", "instrument:xrf": "Scientific instruments",
+	"instrument:fragments": "Material processing", "instrument:burn": "Scientific instruments", "instrument:higher_load": "Scientific instruments"}
+## No route to these exists in the game yet.
+const NOT_BUILT := ["instrument:burn", "instrument:higher_load"]
+const CHARACTERIZE := ["inspect", "electrical", "thermal", "melt", "crush", "higher_load", "scan_xrf", "fine_electrical", "fine_thermal", "coarse_electrical", "coarse_thermal", "fine_coupon_electrical", "coarse_coupon_electrical"]
+const PROCESS := ["fragments", "cast_blank", "refine", "compact_fine", "compact_coarse"]
+const SORTS := ["Most important first", "Ready first", "Fewest steps left", "Closest to finished", "Name"]
+const SETUP_WORDS := ["seat", "release", "unfold", "stow", "deploy", "zero load", "zero-load", "optics", "powered", "circuit", "cpu", "cool", "port tool", "daylight", "too dark", "restart", "secured"]
+const RESOURCE_WORDS := ["kj", " j ", "energy", "reserve", "charge", " kg", "stock", "recover", "collect", "not enough"]
+
+var search: LineEdit
+var filter: OptionButton
+var sorting: OptionButton
+var summary: Label
+var list: VBoxContainer
+var rows: Array[Dictionary] = []
+var selected_id := ""
+var active_id := ""
+## The player's own folding, by group.
+var folded := {}
+var shown := ""
+var buttons := {}
+
+func _init() -> void:
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(260, 0)
+	search = LineEdit.new()
+	search.placeholder_text = "Search projects and specimens"
+	search.clear_button_enabled = true
+	search.text_changed.connect(func(_text): rebuild())
+	add_child(search)
+	var choices := HBoxContainer.new()
+	add_child(choices)
+	filter = OptionButton.new()
+	filter.add_item("All statuses")
+	for status in STATUSES:
+		filter.add_item(status)
+		filter.set_item_tooltip(filter.item_count - 1, STATUSES[status]["means"])
+	sorting = OptionButton.new()
+	for sort in SORTS:
+		sorting.add_item(sort)
+	for picker in [filter, sorting]:
+		picker.fit_to_longest_item = false
+		picker.clip_text = true
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.item_selected.connect(func(_index): rebuild())
+		choices.add_child(picker)
+	summary = Label.new()
+	summary.theme_type_variation = "MutedLabel"
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(summary)
+	list = VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(list)
+
+static func mentions(text: String, words: Array) -> bool:
+	return words.any(func(word): return text.contains(word))
+
+## What stands between the player and the project's next step.
+static func status_of(item: Dictionary, plan: Dictionary, running_lot: String = "") -> String:
+	var state := String(item.get("state", ""))
+	var next: Dictionary = plan.get("next", {})
+	if state == "CRITICAL":
+		return CRITICAL
+	if state in ["OPERATING", "PROTOTYPE INSTALLED", "GROUND PROTOTYPE INSTALLED", "EVIDENCE RECORDED", "PROTOTYPE REFERENCE CHECKED"]:
+		return DONE
+	if item.get("id", "") in NOT_BUILT:
+		return FUTURE
+	var lot := String(next.get("lot", item.get("lot", "")))
+	if not running_lot.is_empty() and lot == running_lot:
+		return RUNNING
+	if state in ["EXPERIMENT AVAILABLE", "POWER TEST AVAILABLE", "POWER DEFICIT"]:
+		return AVAILABLE
+	if state == "INSTRUMENT REQUIRED":
+		return FUTURE if item.get("question_id", "") == "higher_load" else INSTRUMENT
+	if next.is_empty():
+		# Every step that can be done is done; the rest is not in the game.
+		return FUTURE if plan.get("steps", []).any(func(row): return row["state"] == Plan.FUTURE) else RESEARCH
+	if next.get("state") in [Plan.NEXT, Plan.READY]:
+		return AVAILABLE
+	var why := (String(next.get("note", "")) + " " + String(item.get("requirements", "")).get_slice("Native gate: ", 1) if item.get("requirements", "").contains("Native gate: ") else String(next.get("note", ""))).to_lower()
+	if mentions(why, SETUP_WORDS):
+		return SETUP
+	return RESOURCES if mentions(why, RESOURCE_WORDS) else RESEARCH
+
+static func group_of(item: Dictionary, status: String) -> String:
+	if status == DONE:
+		return "Completed projects"
+	if status == FUTURE:
+		return "Future engineering opportunities"
+	if HOME.has(item["id"]):
+		return HOME[item["id"]]
+	var question := String(item.get("question_id", ""))
+	if question in CHARACTERIZE:
+		return "Material characterization"
+	return "Material processing" if question in PROCESS else "Manufacturing"
+
+## "Investigate phase transition [awakening-lot-10]" is one method and one specimen.
+static func method_of(item: Dictionary) -> String:
+	var lot := String(item.get("lot", ""))
+	return String(item["title"]).replace(" [" + lot + "]", "").replace(" — " + lot, "") if not HOME.has(item["id"]) and not lot.is_empty() else ""
+
+## `running_lot` is the specimen an experiment is running on, if any.
+func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now: String, running_lot: String = "") -> void:
+	rows.clear()
+	for i in entries.size():
+		var item: Dictionary = entries[i]
+		var plan: Dictionary = Plan.for_item(item, snapshot)
+		var status := status_of(item, plan, running_lot)
+		rows.append({"id": item["id"], "title": item["title"], "lot": item.get("lot", ""), "method": method_of(item), "status": status,
+			"group": group_of(item, status), "score": item["score"], "done": plan.get("done", 0), "total": plan.get("total", 0), "order": i})
+	active_id = chosen
+	selected_id = inspected_now
+	rebuild()
+
+func visible_rows() -> Array:
+	var wanted := search.text.strip_edges().to_lower()
+	var only := "" if filter.selected <= 0 else filter.get_item_text(filter.selected)
+	var out := rows.filter(func(row): return (only.is_empty() or row["status"] == only) and (wanted.is_empty() or (row["title"] + " " + row["group"] + " " + row["status"]).to_lower().contains(wanted)))
+	var ready := STATUSES.keys()
+	var left := func(row): return row["total"] - row["done"]
+	var share := func(row): return float(row["done"])/maxf(1.0, row["total"])
+	out.sort_custom(func(a, b):
+		var x: Variant = a["order"]
+		var y: Variant = b["order"]
+		match sorting.selected:
+			1:
+				x = ready.find(a["status"])
+				y = ready.find(b["status"])
+			2:
+				x = left.call(a)
+				y = left.call(b)
+			3:
+				x = -share.call(a)
+				y = -share.call(b)
+			4:
+				x = String(a["title"]).to_lower()
+				y = String(b["title"]).to_lower()
+		return x < y if x != y else a["order"] < b["order"])
+	return out
+
+func count(status: String) -> int:
+	return rows.filter(func(row): return row["status"] == status).size()
+
+func rebuild() -> void:
+	var now := visible_rows()
+	summary.text = "%d of %d projects shown. %d can go forward now." % [now.size(), rows.size(), count(AVAILABLE) + count(CRITICAL)]
+	# Built again only when something in it changed, so scrolling and focus survive a refresh.
+	var key := var_to_str([now, active_id, search.text])
+	if key != shown:
+		shown = key
+		var focus_id := ""
+		for id in buttons:
+			if buttons[id].has_focus():
+				focus_id = id
+		for child in list.get_children():
+			list.remove_child(child)
+			child.queue_free()
+		buttons.clear()
+		for group in GROUPS:
+			var members := now.filter(func(row): return row["group"] == group)
+			if not members.is_empty():
+				list.add_child(_group(group, members))
+		if buttons.has(focus_id):
+			buttons[focus_id].grab_focus()
+	mark(selected_id)
+
+func mark(id: String) -> void:
+	selected_id = id
+	for key in buttons:
+		buttons[key].set_pressed_no_signal(key == id)
+
+func _group(group: String, members: Array) -> Control:
+	var box := FoldableContainer.new()
+	var ready := members.filter(func(row): return row["status"] in [AVAILABLE, CRITICAL]).size()
+	box.title = "%s  (%d%s)" % [group, members.size(), ", %d ready" % ready if ready > 0 else ""]
+	# A search opens what it finds.
+	box.folded = folded.get(group, group in QUIET) and search.text.strip_edges().is_empty() and filter.selected <= 0
+	box.folding_changed.connect(func(is_folded): folded[group] = is_folded)
+	var inside := VBoxContainer.new()
+	box.add_child(inside)
+	var methods := {}
+	for row in members:
+		methods.get_or_add(row["method"], []).append(row)
+	for method in methods:
+		var shared: bool = method != "" and methods[method].size() > 1
+		if shared:
+			var head := Label.new()
+			head.text = "%s: %d specimens" % [method, methods[method].size()]
+			head.theme_type_variation = "MutedLabel"
+			head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			inside.add_child(head)
+		for row in methods[method]:
+			inside.add_child(_row(row, row["lot"] if shared else "%s: %s" % [method, row["lot"]] if method != "" else row["title"]))
+	return box
+
+func _row(row: Dictionary, text: String) -> Control:
+	var line := HBoxContainer.new()
+	var button := Button.new()
+	button.theme_type_variation = "NavButton"
+	button.toggle_mode = true
+	button.text = text + ("  (your active project)" if row["id"] == active_id else "")
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(func():
+		mark(row["id"])
+		inspected.emit(row["id"]))
+	line.add_child(button)
+	line.add_child(badge(row["status"]))
+	buttons[row["id"]] = button
+	return line
+
+static func badge(status: String) -> Control:
+	var ink: Color = STATUSES[status]["color"]
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", Look.box(Color(ink, 0.14), 7, 1, 8, Color(ink, 0.7)))
+	plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plate.tooltip_text = STATUSES[status]["means"]
+	var label := Label.new()
+	label.text = status
+	label.add_theme_font_size_override("font_size", Look.SMALL)
+	label.add_theme_color_override("font_color", ink)
+	plate.add_child(label)
+	return plate

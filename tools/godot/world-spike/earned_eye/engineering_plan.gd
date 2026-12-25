@@ -74,7 +74,7 @@ static func color(state: String) -> Color:
 	match state:
 		DONE: return Color("6bcf7f")
 		NEXT, READY: return Color("ffd166")
-		BLOCKED: return Color("ff6b6b")
+		BLOCKED: return Color("f0a94a")   # waiting, not an emergency
 		FUTURE, SKIPPED: return Color("7f8c8c")
 		_: return Color("b8c7c7")
 

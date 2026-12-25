@@ -73,21 +73,6 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"blocked is red, distinct from the other three states","ok":blocked_color!=ready_color and blocked_color!=investigated_color and blocked_color!=other_color})
 	results.append({"name":"ready, investigated and the neutral fallback are three distinct colors","ok":ready_color!=investigated_color and ready_color!=other_color and investigated_color!=other_color})
 	results.append({"name":"status_color is a pure function of state, not incidental call order","ok":Planner.status_color("blocked")==blocked_color and Planner.status_color("ready")==ready_color})
-	# D02: the Engineering project list has a much larger state vocabulary
-	# than Research questions; every literal state project()/research_project()
-	# can set must land in exactly one of the three traffic-light colors
-	# (never the neutral fallback, which would mean an un-colored gap).
-	var project_states:=["DIAGNOSE","OPERATING","POWER TEST AVAILABLE","PROTOTYPE INSTALLED","RESEARCH REQUIRED","CRITICAL","POWER DEFICIT","GROUND PROTOTYPE INSTALLED","EXPERIMENT AVAILABLE","RESEARCH BLOCKED","EVIDENCE RECORDED","BLOCKED BY PREREQUISITES","MISSING EVIDENCE","INSTRUMENT REQUIRED","REFERENCE CHECK REQUIRED","PROTOTYPE REFERENCE CHECKED"]
-	var neutral:=Color("b8c7c7")
-	var all_colored:=true
-	for state in project_states:
-		if Planner.project_status_color(state)==neutral:
-			all_colored=false
-	results.append({"name":"every known Engineering project state gets a real traffic-light color, not the unknown fallback","ok":all_colored})
-	results.append({"name":"an unrecognized project state still falls back to neutral rather than guessing","ok":Planner.project_status_color("SOME_FUTURE_STATE_NOT_YET_WRITTEN")==neutral})
-	results.append({"name":"achieved/operating project states are green like investigated research","ok":Planner.project_status_color("OPERATING")==Planner.status_color("investigated")})
-	results.append({"name":"actionable-now project states are yellow like ready research","ok":Planner.project_status_color("EXPERIMENT AVAILABLE")==Planner.status_color("ready")})
-	results.append({"name":"blocked/needs-attention project states are red like blocked research","ok":Planner.project_status_color("RESEARCH BLOCKED")==Planner.status_color("blocked") and Planner.project_status_color("CRITICAL")==Planner.status_color("blocked")})
 	# Guided start: the drill bit hunt and the charge-first rule.
 	var small:={"lot":"small","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":[question("inspect","ready")]}
 	var fresh:={"lot":"fresh","intact_mass_kg":0.2,"collected_mass_kg":0.2,"questions":[question("inspect","ready")]}

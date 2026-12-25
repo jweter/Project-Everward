@@ -105,6 +105,8 @@ static func _make() -> Theme:
 	t.set_type_variation("KeyCap", "PanelContainer")
 	t.set_stylebox("panel", "KeyCap", box(RAISED, 6, 0, 3, LINE))
 
+	t.set_stylebox("normal", "LineEdit", box(BASALT, 10, 5, 4, RAISED))
+	t.set_stylebox("focus", "LineEdit", box(Color.TRANSPARENT, 10, 5, 4, ICE.darkened(0.3)))
 	t.set_stylebox("panel", "ItemList", box(BASALT, 6, 6, 4, RAISED))
 	t.set_stylebox("focus", "ItemList", box(Color.TRANSPARENT, 6, 6, 4, ICE.darkened(0.3)))
 	for state in ["selected", "selected_focus", "hovered_selected", "hovered_selected_focus"]:
@@ -146,3 +148,16 @@ static func _make() -> Theme:
 	t.set_constant("h_separation", "HFlowContainer", 8)
 	t.set_constant("v_separation", "HFlowContainer", 6)
 	return t
+
+## Godot writes a tooltip on one line however long it is. Give long ones a width to
+## wrap in, so they stay on the screen and off the text beside them.
+const TOOLTIP_WIDTH := 380.0
+static func wrap_tooltips(tree: SceneTree) -> void:
+	if not tree.node_added.is_connected(_wrap_tooltip):
+		tree.node_added.connect(_wrap_tooltip)
+
+static func _wrap_tooltip(node: Node) -> void:
+	if node is Label and node.theme_type_variation == "TooltipLabel" and node.get_combined_minimum_size().x > TOOLTIP_WIDTH:
+		node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		node.custom_minimum_size.x = TOOLTIP_WIDTH
+		node.size.x = TOOLTIP_WIDTH

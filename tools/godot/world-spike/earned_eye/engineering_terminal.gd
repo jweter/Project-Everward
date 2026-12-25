@@ -4,6 +4,7 @@ const Readiness = preload("res://earned_eye/research_readiness.gd")
 const Unlock = preload("res://earned_eye/unlock_notices.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
+const ProjectBrowser = preload("res://earned_eye/project_browser.gd")
 const PurposeGuide = preload("res://earned_eye/purpose_guidance.gd")
 const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
@@ -138,7 +139,7 @@ var answer_left := 0.0
 var last_answers: Array[String] = []
 var guidance: Label
 var guidance_button: Button
-var engineering_body: HBoxContainer
+var engineering_body: HSplitContainer
 var data_scroll: ScrollContainer
 var data_label: Label
 var material_filter_row: HFlowContainer
@@ -147,7 +148,9 @@ var material_filter_key := "all"
 var active_module := "Engineering"
 var latest_snapshot: Dictionary = {}
 var menu: PanelContainer
-var projects: ItemList
+var projects: ProjectBrowser
+var project_head: Label
+var project_badge: HBoxContainer
 var detail: Label
 ## Ordered, color-coded step list for the inspected project (owner request 2026-12-20).
 var plan_box: VBoxContainer
@@ -166,6 +169,7 @@ var observed_delta: Variant = null
 var refresh_clock := 0.0
 
 func mount(eye: Node) -> void:
+	Look.wrap_tooltips(get_tree())
 	host = eye
 	layer = 5
 	menu = PanelContainer.new()
@@ -245,18 +249,32 @@ func mount(eye: Node) -> void:
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	module_scroll.add_child(content)
-	var body := HBoxContainer.new()
+	# The player drags the bar between the list and the plan.
+	var body := HSplitContainer.new()
+	body.add_theme_constant_override("separation", 14)
 	engineering_body = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(body)
-	projects = ItemList.new()
-	projects.custom_minimum_size=Vector2(300,190)
-	projects.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	projects.item_selected.connect(inspect_index)
-	body.add_child(projects)
+	var list_scroll := ScrollContainer.new()
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	list_scroll.custom_minimum_size = Vector2(300,190)
+	list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_scroll.size_flags_stretch_ratio = 0.8
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(list_scroll)
+	projects = ProjectBrowser.new()
+	projects.inspected.connect(inspect_id)
+	list_scroll.add_child(projects)
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size.x = 320
 	body.add_child(right)
+	project_head = Label.new()
+	project_head.theme_type_variation = "HeadingLabel"
+	project_head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(project_head)
+	project_badge = HBoxContainer.new()
+	right.add_child(project_badge)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y=150
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -276,7 +294,7 @@ func mount(eye: Node) -> void:
 	plan_go.pressed.connect(go_to_plan_step)
 	right.add_child(plan_go)
 	select_button = Button.new()
-	select_button.text = "Set as active project (planning only)"
+	select_button.text = "Make this my active project"
 	select_button.pressed.connect(select_inspected)
 	right.add_child(select_button)
 	power_button = Button.new()
@@ -859,18 +877,11 @@ func refresh(sample_energy: bool = false) -> void:
 	telemetry.visible=reserve_strip==null or s.get("survival_energy",{}).is_empty()
 	entries = Planner.recommend(s)
 	# Preserve inspected project by identity when recommendation order changes.
-	projects.clear()
 	var selected := 0
 	for i in entries.size():
-		var item := entries[i]
-		# D02: state visible and color-coded directly in the list, not only
-		# on inspection or hover.
-		projects.add_item("[%s] %s" % [item["state"],item["title"]]+(" [ACTIVE]" if item["id"]==chosen_id else ""))
-		projects.set_item_custom_fg_color(i,Planner.project_status_color(item["state"]))
-		projects.set_item_tooltip(i,"%s\n%s" % [item["title"],item["why"]])
-		if item["id"] == inspected_id:
+		if entries[i]["id"] == inspected_id:
 			selected = i
-	projects.select(selected)
+	projects.present(entries,s,chosen_id,String(entries[selected]["id"]),String(host.sim.get_phase_cycle().get("lot","")) if host.ready_for_boot else "")
 	inspect_index(selected)
 	update_active()
 	refresh_module()
@@ -2241,7 +2252,6 @@ func open_fix_it_advice(item: Dictionary) -> void:
 	if item.has("project"):
 		for i in entries.size():
 			if entries[i]["id"]==item["project"]:
-				projects.select(i)
 				inspect_index(i)
 	var control: Variant=recovery_control(String(item["control"])) if item["module"]=="Recovery" and not String(item["control"]).is_empty() else null
 	if item["id"]=="specimen" or item["id"]=="portion":
@@ -3104,11 +3114,29 @@ func module_text(module: String, s: Dictionary) -> String:
 				"live feed available" if s.get("eye_online", false) else "not currently available"] + "\n\n" + XrfSpectrum.catalog_text(s.get("campaign_research",[])) + "\n\n" + Methods.reference_text()
 	return ""
 
+func inspect_id(id: String) -> void:
+	for i in entries.size():
+		if entries[i]["id"]==id:
+			inspect_index(i)
+
 func inspect_index(index: int) -> void:
 	if index < 0 or index >= entries.size():
 		return
 	var item := entries[index]
 	inspected_id = item["id"]
+	projects.mark(inspected_id)
+	project_head.text = String(item["title"])
+	for child in project_badge.get_children():
+		project_badge.remove_child(child)
+		child.queue_free()
+	for row in projects.rows:
+		if row["id"]==inspected_id:
+			project_badge.add_child(ProjectBrowser.badge(row["status"]))
+			var meaning:=Label.new()
+			meaning.theme_type_variation="MutedLabel"
+			meaning.text=String(ProjectBrowser.STATUSES[row["status"]]["means"])+(" This is your active project." if inspected_id==chosen_id else "")
+			project_badge.add_child(meaning)
+	select_button.disabled = inspected_id==chosen_id
 	detail.text = "%s\n\n%s\n\nREASON\n%s\n\nPREREQUISITES\n%s\n\nSelection records intent only. No materials consumed and no hardware granted." % [item["title"],item["state"],item["why"],item["requirements"]]
 	var method_text: String=Methods.describe(String(item.get("question_id","")))
 	if not method_text.is_empty():

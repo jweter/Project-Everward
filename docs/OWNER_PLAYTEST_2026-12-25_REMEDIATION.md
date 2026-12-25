@@ -47,9 +47,9 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | C9 | No sign that a button did anything; the pointed-at button needs a stronger glow | Fixed in slice 2 |
 | C10 | Unlabelled power meter, question list and switches; figures unexplained | Fixed in slice 2 |
 | C11 | "Seat / test contacts" does nothing | Fixed in slice 1 (it was switched off for a moment at every refresh) |
-| D1 | Engineering list too narrow, titles cut off, tooltips in the way | Open, slice 3 |
-| D2 | Nearly everything is red; no groups, search or sorting | Open, slice 3 |
-| D3 | Panes cannot be resized and run together | Open, slice 3 |
+| D1 | Engineering list too narrow, titles cut off, tooltips in the way | Fixed in slice 3 |
+| D2 | Nearly everything is red; no groups, search or sorting | Fixed in slice 3 |
+| D3 | Panes cannot be resized and run together | Fixed in slice 3 |
 | E1 | Materials need a sortable table, filters and comparison | Open, slice 4 |
 | E2 | Each experiment needs a readable, permanent report | Open, slice 4 |
 | E3 | Warn before a test uses the last untreated material | Open, slice 4 |
@@ -87,3 +87,12 @@ blocks which specimen, and a dry trial measures an order before anything is used
   squares up. Zoom changes the picture.
 - `jose_ground_checks.gd`: his turns, stops and stowing. In the reported save he now
   parks in reach; before, "in reach" was remembered from while he was still rolling.
+
+## Evidence for slice 3
+
+- `test_engineering_terminal.gd`, `browser_checks`: full wrapped names, status on a
+  badge, only a real emergency red, specimen research under its method, search,
+  filter, sorting, folded quiet groups, selection and list kept through a refresh,
+  long tooltips wrapped.
+- `project_browser.gd` reads the plan for each status. It never decides what is
+  possible: the simulation's own reasons do.
