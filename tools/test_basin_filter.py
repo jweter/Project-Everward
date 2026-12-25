@@ -10,10 +10,11 @@ class BasinFilterTest(unittest.TestCase):
                   "godot/world-spike/earned_eye/ground_material.gd").read_text(encoding="utf-8")
         code = re.sub(r"//[^\n]*", "", source)
         code = re.sub(r"\s+", "", code)
-        before, branch, after = code.partition("if(high>9.0){")
+        before, branch, after = code.partition("if(high>9.0&&bed_width<4.5){")
         self.assertTrue(branch, "Update guard when changing the ledge threshold")
         self.assertIn("floatbed_width=max(0.35,fwidth(high)*1.5);", before)
         self.assertNotIn("fwidth(high)", after)
+        self.assertIn("slope*=mix(1.0,bed_gain,smoothstep(9.0,11.0,high));", after)
         self.assertIn("floatwide=bed_width;", after)
 
 
