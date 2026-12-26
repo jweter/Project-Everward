@@ -5,7 +5,11 @@ const Prime := preload("res://earned_eye/prime_hull.gd")
 const AWAY_S := 260.0
 const OUT := Vector3(0.0, 0.42, 1.0)       # up and away from the rock, in the dock's axes
 ## Beside the ring, from its middle: place, and the way the nose points.
-const BERTHS: Array = [[Vector3(10.6, 1.0, 0.6), Vector3(-0.28, 0.10, 1.0)], [Vector3(-10.8, 2.6, 1.8), Vector3(0.24, 0.16, 1.0)]]
+const BERTHS: Array = [[Vector3(10.6, 1.0, 0.6), Vector3(-0.28, 0.10, 1.0)], [Vector3(-10.8, 2.6, 1.8), Vector3(0.24, 0.16, 1.0)],
+	# The factory's fleet has eight (docs/FACTORY_MK1.md). They lie clear of the eye on the rock.
+	[Vector3(11.6, 5.6, 2.0), Vector3(-0.24, 0.14, 1.0)], [Vector3(12.0, -3.6, 1.8), Vector3(-0.26, 0.20, 1.0)],
+	[Vector3(16.0, 1.6, 1.2), Vector3(-0.20, 0.08, 1.0)], [Vector3(9.4, 10.2, 1.4), Vector3(-0.18, 0.06, 1.0)],
+	[Vector3(16.4, 6.6, 2.2), Vector3(-0.22, 0.10, 1.0)], [Vector3(14.6, 11.4, 1.6), Vector3(-0.16, 0.04, 1.0)]]
 
 var ships: Array[Dictionary] = []
 var clock := 0.0

@@ -25,6 +25,12 @@ inline constexpr double freighter_iron_kg = 80.0, freighter_gas_kg = 40.0, freig
 inline constexpr double freight_fuel_kg = 20.0, freight_load_kg = 400.0, freight_dig_s = 500.0;
 inline constexpr double engine_heavy_kg = 36.0, engine_iron_kg = 150.0, engine_make_s = 900.0;
 
+// Factory Mk I (docs/FACTORY_MK1.md): a hall on the ring that keeps as many of each as it was told
+// to, and sends the freighters where they are wanted. It has room for a small fleet.
+inline constexpr double factory_iron_kg = 300.0, factory_heavy_kg = 24.0, factory_make_s = 900.0;
+inline constexpr double factory_pace = 2.0;                // with the hall the dock makes things in half the time
+inline constexpr std::size_t fleet_most = 8;
+
 // What to go for. Shares of a kilogram of rock that become gas and iron.
 struct DigOrder { std::string_view id; double ice, iron; };
 inline constexpr std::array<DigOrder, 3> dig_orders{{{"both", rock_ice_share, rock_iron_share}, {"ice", 0.75, 0.05}, {"iron", 0.10, 0.60}}};
@@ -92,8 +98,15 @@ inline bool successor_valid(const Successor& c) {
 // Where a digger is, and where it digs (docs/DIGGER_DRIVE_MK1.md; the ground is in digger_drive.hpp).
 // Unit ways from the middle of the rock. All zero: its own patch at the foot of the dock.
 struct DiggerSpot { std::array<double, 3> at{}, spot{}; };
+struct Factory {
+    bool built{}, working{};
+    int diggers{}, probes{};         // how many to keep
+    std::array<int, 4> routes{};     // how many freighters to keep on the way to each body
+    [[nodiscard]] int freighters() const { return routes[0] + routes[1] + routes[2] + routes[3]; }
+    [[nodiscard]] bool plain() const { return !built && !working && diggers == 0 && probes == 0 && freighters() == 0; }
+};
 struct DockWorks {
-    std::string making;              // "", "digger", "survey", "freighter" or "engine"
+    std::string making;              // "", "digger", "survey", "freighter", "engine" or "factory"
     double make_s{};
     int diggers{};
     std::size_t order{};             // of dig_orders
@@ -105,34 +118,37 @@ struct DockWorks {
     std::array<std::int64_t, 4> trips{};    // loads brought home from each body
     bool engine{};                   // the main engine is mended
     double hauled_heavy_kg{};        // heavy metal the probe itself brought home (voyage.hpp)
+    Factory factory;
     Successor child;
     Successor body;                  // the one the player moved into (change_of_body.hpp)
     double paid_iron_kg{}, paid_gas_kg{};   // of what it cost, from the probe; the rest came from the dock's stores
     [[nodiscard]] double cost_iron_kg() const {
         return digger_iron_kg * (diggers + (making == "digger")) + survey_iron_kg * (static_cast<double>(probes.size()) + (making == "survey"))
              + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
+             + (factory.built || making == "factory" ? factory_iron_kg : 0.0)
              + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces());
     }
     [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0); }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
-        double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0);
+        double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
         kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces());
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
     }
+    [[nodiscard]] std::size_t freighters_most() const { return factory.built ? fleet_most : freighter_most; }
     [[nodiscard]] double dig_kgps(double arm) const { return arm + digger_dig_kgps * diggers; }
     [[nodiscard]] bool all_seen() const { return seen[0] && seen[1] && seen[2] && seen[3]; }
 };
 inline double works_make_s(std::string_view what) {
-    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : 0.0;
+    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : 0.0;
 }
 // There, a load dug, and home again.
 inline double freight_trip_s(int body) { return 2.0 * survey_way_s(-1, body) + freight_dig_s; }
 inline double freight_leg_s(FreightLeg leg, int body) { return leg == FreightLeg::home ? 0.0 : leg == FreightLeg::dig ? freight_dig_s : survey_way_s(-1, body); }
 inline bool freight_valid(const DockWorks& w) {
     const int far = static_cast<int>(orbit_bodies.size());
-    if (w.freighters.size() + (w.making == "freighter") > freighter_most || w.heavy_kg() < 0.0 || (w.engine && w.making == "engine")) return false;
+    if (w.freighters.size() + (w.making == "freighter") > w.freighters_most() || w.heavy_kg() < 0.0 || (w.engine && w.making == "engine")) return false;
     for (std::size_t i = 0; i < w.trips.size(); ++i)
         if (w.trips[i] < 0 || w.trips[i] > 1000000 || (w.trips[i] > 0 && (w.freighters.empty() || !w.seen[i]))) return false;
     for (const auto& f : w.freighters) {
@@ -143,12 +159,19 @@ inline bool freight_valid(const DockWorks& w) {
     }
     return true;
 }
+inline bool factory_valid(const DockWorks& w) {
+    const auto& f = w.factory;
+    if (!f.built) return f.plain() && (w.making != "factory" || w.engine);
+    if (!w.engine || w.making == "factory" || f.diggers < 0 || f.diggers > digger_most || f.probes < 0 || f.probes > static_cast<int>(survey_most)) return false;
+    for (std::size_t i = 0; i < f.routes.size(); ++i) if (f.routes[i] < 0 || f.routes[i] > static_cast<int>(fleet_most) || (f.routes[i] > 0 && !w.seen[i])) return false;
+    return f.freighters() <= static_cast<int>(fleet_most);
+}
 inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w.making) <= 0.0) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     if (!successor_valid(w.child) || (w.child.begun() && !w.engine)) return false;
     if (!successor_valid(w.body) || (w.body.begun() && (!w.engine || !w.body.awake || w.body.gone_s != -1.0))) return false;
-    if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w)) return false;
+    if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w) || !factory_valid(w)) return false;
     if (w.diggers < 0 || w.diggers + (w.making == "digger") > digger_most || w.probes.size() + (w.making == "survey") > survey_most || w.order >= dig_orders.size()) return false;
     if (!std::isfinite(w.paid_iron_kg) || w.paid_iron_kg < 0.0 || w.paid_iron_kg > w.cost_iron_kg() + 1e-9) return false;
     if (!std::isfinite(w.paid_gas_kg) || w.paid_gas_kg < 0.0 || w.paid_gas_kg > w.cost_gas_kg() + 1e-9) return false;
@@ -175,7 +198,7 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
     }
     const auto kg = [](double x) { return std::to_string(static_cast<int>(x)) + " kg"; };
     if (what == "freighter") {
-        if (w.freighters.size() >= freighter_most) return "Both freighters are made";
+        if (w.freighters.size() >= w.freighters_most()) return w.factory.built ? "The ring has no berth for another freighter" : "Both freighters are made";
         if (iron_kg + 1e-9 < freighter_iron_kg) return "A freighter takes " + kg(freighter_iron_kg) + " of iron";
         if (gas_kg + 1e-9 < freighter_gas_kg) return "A freighter takes " + kg(freighter_gas_kg) + " of gas";
         return {};
@@ -184,6 +207,13 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
         if (w.engine) return "The main engine is mended";
         if (w.heavy_kg() + 1e-9 < engine_heavy_kg) return "The main engine takes " + kg(engine_heavy_kg) + " of heavy metal: have a freighter bring it";
         if (iron_kg + 1e-9 < engine_iron_kg) return "The main engine takes " + kg(engine_iron_kg) + " of iron";
+        return {};
+    }
+    if (what == "factory") {
+        if (w.factory.built) return "The factory hall stands";
+        if (!w.engine) return "Mend the main engine first";
+        if (w.heavy_kg() + 1e-9 < factory_heavy_kg) return "The factory hall takes " + kg(factory_heavy_kg) + " of heavy metal for its tools: have a freighter bring it";
+        if (iron_kg + 1e-9 < factory_iron_kg) return "The factory hall takes " + kg(factory_iron_kg) + " of iron";
         return {};
     }
     if (what != "survey") return "It cannot make that";
@@ -195,7 +225,7 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
 // Begins one. The dock's stores are used first; the return is what the probe gives.
 struct WorksBill { double iron_kg{}, gas_kg{}; };
 inline WorksBill works_begin(DockWorks& w, SpaceDock& d, std::string_view what) {
-    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : engine_iron_kg;
+    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : what == "factory" ? factory_iron_kg : engine_iron_kg;
     const double gas = what == "survey" ? survey_gas_kg : what == "freighter" ? freighter_gas_kg : 0.0;
     const WorksBill own{std::min(d.iron_kg, iron), std::min(d.gas_kg, gas)};
     d.iron_kg -= own.iron_kg; d.gas_kg -= own.gas_kg;
@@ -207,11 +237,12 @@ inline WorksBill works_begin(DockWorks& w, SpaceDock& d, std::string_view what) 
 // Each goes to what is nearest to it and nobody else is bound for.
 inline void works_step_v1(DockWorks& w, double dt) {
     if (!w.making.empty()) {
-        w.make_s += dt;
+        w.make_s += w.factory.built ? factory_pace * dt : dt;
         if (w.make_s + 1e-9 >= works_make_s(w.making)) {
             if (w.making == "digger") ++w.diggers;
             else if (w.making == "survey") w.probes.push_back({});
             else if (w.making == "freighter") w.freighters.push_back({});
+            else if (w.making == "factory") w.factory.built = true;
             else w.engine = true;
             w.making.clear(); w.make_s = 0.0;
         }
@@ -290,5 +321,60 @@ inline void freight_step_v1(DockWorks& w, SpaceDock& d, double dt) {
         d.iron_kg = std::min(dock_iron_room_kg, d.iron_kg + freight_load_kg * b.iron);
         f = {f.bound, FreightLeg::home, -1, 0.0};
     }
+}
+// ---- Factory Mk I
+struct FactoryNeed { std::string_view what; double iron_kg{}, gas_kg{}; };
+// What is missing from the player's list, first things first: what digs, what looks, what hauls.
+inline FactoryNeed factory_missing(const DockWorks& w) {
+    const auto& f = w.factory;
+    if (!f.built || !f.working) return {};
+    if (w.diggers + (w.making == "digger") < f.diggers) return {"digger", digger_iron_kg, 0.0};
+    if (static_cast<int>(w.probes.size()) + (w.making == "survey") < f.probes) return {"survey", survey_iron_kg, survey_gas_kg};
+    if (static_cast<int>(w.freighters.size()) + (w.making == "freighter") < f.freighters()) return {"freighter", freighter_iron_kg, freighter_gas_kg};
+    return {};
+}
+// The next probe is worth more than any machine: while one grows in the ring, the iron is for it.
+inline bool factory_gives_way(const DockWorks& w) { return w.child.begun() && !w.child.whole(); }
+// The dock keeps this much for the factory when the probe lies beside it.
+inline FactoryNeed factory_keeps(const DockWorks& w) { return factory_gives_way(w) ? FactoryNeed{} : factory_missing(w); }
+// What it waits for, "" when it has nothing to wait for.
+inline std::string factory_wait(const DockWorks& w, const SpaceDock& d) {
+    const auto need = factory_missing(w);
+    if (need.what.empty() || !w.making.empty()) return {};
+    if (factory_gives_way(w)) return "The iron goes to " + w.child.name + " first";
+    return works_blocker(w, need.what, d.iron_kg, d.gas_kg - freight_keep_gas_kg(w));
+}
+inline bool factory_order(DockWorks& w, std::string_view what, int body, int n) {
+    if (!w.factory.built) return false;
+    DockWorks next = w;
+    if (what == "digger") next.factory.diggers = n;
+    else if (what == "survey") next.factory.probes = n;
+    else if (what == "freighter" && body >= 0 && body < static_cast<int>(orbit_bodies.size())) next.factory.routes[static_cast<std::size_t>(body)] = n;
+    else return false;
+    if (!factory_valid(next)) return false;
+    w.factory = next.factory;
+    return true;
+}
+// Starting it takes over what is already there, so nothing is sent home by surprise.
+inline bool factory_work(DockWorks& w, bool on) {
+    auto& f = w.factory;
+    if (!f.built) return false;
+    if (on && f.diggers == 0 && f.probes == 0 && f.freighters() == 0) {
+        f.diggers = w.diggers; f.probes = static_cast<int>(w.probes.size());
+        for (const auto& s : w.freighters) if (s.bound >= 0) ++f.routes[static_cast<std::size_t>(s.bound)];
+    }
+    f.working = on;
+    return true;
+}
+// While it works, the list decides where freighters go. One that is called off finishes its trip.
+inline void factory_step_v1(DockWorks& w, SpaceDock& d) {
+    if (!w.factory.built || !w.factory.working) return;
+    auto open = w.factory.routes;
+    for (auto& s : w.freighters) if (s.bound >= 0 && --open[static_cast<std::size_t>(s.bound)] < 0) { ++open[static_cast<std::size_t>(s.bound)]; s.bound = -1; }
+    for (auto& s : w.freighters) if (s.bound < 0)
+        for (std::size_t i = 0; i < open.size(); ++i) if (open[i] > 0) { --open[i]; s.bound = static_cast<int>(i); break; }
+    const auto need = factory_missing(w);
+    if (need.what.empty() || !w.making.empty() || !factory_wait(w, d).empty()) return;
+    works_begin(w, d, need.what);
 }
 }  // namespace everward::simulation

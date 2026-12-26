@@ -385,13 +385,15 @@ func work_dock(what: String) -> bool:
 				return true
 		"haul":
 			var where: int=free_flight.DockWorks.richest(plan)
-			if where>=0 and sim.order_freight(0,where):
+			# A working factory decides where they go, so it is told instead.
+			var hall: Dictionary=plan["factory"]
+			if where>=0 and (sim.order_factory("freighter",where,maxi(1,int(hall["routes"][where]))) if hall["working"] else sim.order_freight(0,where)):
 				free_flight.look_at_dock()
 				last_command="It goes to "+free_flight.DockWorks.NAMES[plan["bodies"][where]["id"]]+" and back until you tell it to rest."
 				return true
 			last_command="Nobody has found that metal yet."
 			return false
-		"digger","survey","freighter","engine":
+		"digger","survey","freighter","engine","factory":
 			if sim.make_at_dock(what):
 				free_flight.look_at_dock()
 				last_command="The dock makes "+free_flight.DockWorks.MADE[what]+"."

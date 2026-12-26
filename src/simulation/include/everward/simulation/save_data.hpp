@@ -1480,6 +1480,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
                 c.set("body", std::move(q));
             }
+            if (const auto& f = w.factory; f.built) {
+                JsonValue q = JsonValue::make_object(), routes = JsonValue::make_array();
+                for (const int n : f.routes) routes.push_back(detail::int64_to_json(n));
+                q.set("working", JsonValue(f.working)); q.set("diggers", detail::int64_to_json(f.diggers)); q.set("probes", detail::int64_to_json(f.probes));
+                q.set("routes", std::move(routes));
+                c.set("factory", std::move(q));
+            }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
             if (std::any_of(w.spots.begin(), w.spots.end(), [](const auto& s) { return way_set(s.at) || way_set(s.spot); })) {
                 JsonValue spots = JsonValue::make_array();
@@ -2154,6 +2161,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const JsonValue* q = c->find("body")) {
                 w.body = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), successor_pieces, 0.0, true, -1.0};
                 if (!w.body.begun()) throw std::runtime_error("invalid new body");
+            }
+            if (const JsonValue* q = c->find("factory")) {
+                const auto& routes = q->require("routes").as_array();
+                if (routes.size() != w.factory.routes.size()) throw std::runtime_error("invalid factory");
+                w.factory.built = true; w.factory.working = q->require("working").as_bool();
+                w.factory.diggers = small(q->require("diggers")); w.factory.probes = small(q->require("probes"));
+                for (std::size_t i = 0; i < routes.size(); ++i) w.factory.routes[i] = small(routes[i]);
             }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
             if (const JsonValue* q = c->find("spots")) {

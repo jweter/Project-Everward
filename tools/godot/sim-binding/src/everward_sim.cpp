@@ -76,6 +76,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_digger_drive"),&EverwardSim::get_digger_drive);
     ClassDB::bind_method(D_METHOD("get_dock_field"),&EverwardSim::get_dock_field);
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
+    ClassDB::bind_method(D_METHOD("order_factory", "what", "body", "n"), &EverwardSim::order_factory);
+    ClassDB::bind_method(D_METHOD("set_factory_working", "on"), &EverwardSim::set_factory_working);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
     ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
@@ -2350,6 +2352,8 @@ Dictionary EverwardSim::get_successor_form(const String& better) const {
     d["exhaust_mps"] = f.exhaust_mps; d["sight"] = f.sight; d["hold"] = f.hold; d["reach_mps"] = successor_reach_mps(f); d["dry_kg"] = successor_dry_kg;
     return d;
 }
+bool EverwardSim::order_factory(const String& what, int body, int n) { return core_.order_factory(what.utf8().get_data(), body, n); }
+bool EverwardSim::set_factory_working(bool on) { return core_.set_factory_working(on); }
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
 void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
 // Empty until the dock stands. What has not been visited is known only by its road.
@@ -2373,10 +2377,19 @@ Dictionary EverwardSim::get_works() const {
     d["surveying"] = w.surveying; d["all_seen"] = w.all_seen(); d["probes_most"] = static_cast<int64_t>(survey_most);
     d["digger_iron_kg"] = digger_iron_kg; d["survey_iron_kg"] = survey_iron_kg; d["survey_gas_kg"] = survey_gas_kg;
     d["digger_blocker"] = String::utf8(core_.make_blocker("digger").c_str()); d["survey_blocker"] = String::utf8(core_.make_blocker("survey").c_str());
-    d["freighter_iron_kg"] = freighter_iron_kg; d["freighter_gas_kg"] = freighter_gas_kg; d["freighters_most"] = static_cast<int64_t>(freighter_most);
+    d["freighter_iron_kg"] = freighter_iron_kg; d["freighter_gas_kg"] = freighter_gas_kg; d["freighters_most"] = static_cast<int64_t>(w.freighters_most());
     d["load_kg"] = freight_load_kg; d["fuel_kg"] = freight_fuel_kg; d["heavy_kg"] = w.heavy_kg(); d["engine"] = w.engine;
     d["engine_heavy_kg"] = engine_heavy_kg; d["engine_iron_kg"] = engine_iron_kg;
     d["freighter_blocker"] = String::utf8(core_.make_blocker("freighter").c_str()); d["engine_blocker"] = String::utf8(core_.make_blocker("engine").c_str());
+    {
+        const auto& f = w.factory;
+        Dictionary q; Array routes;
+        for (const int n : f.routes) routes.push_back(n);
+        q["built"] = f.built; q["working"] = f.working; q["diggers"] = f.diggers; q["probes"] = f.probes; q["routes"] = routes;
+        q["missing"] = String(std::string(factory_missing(w).what).c_str()); q["waits_for"] = String::utf8(factory_wait(w, core_.dock()).c_str()); q["fleet_most"] = static_cast<int64_t>(fleet_most);
+        q["iron_kg"] = factory_iron_kg; q["heavy_kg"] = factory_heavy_kg;
+        d["factory"] = q; d["factory_blocker"] = String::utf8(core_.make_blocker("factory").c_str());
+    }
     Array freighters;
     for (const auto& f : w.freighters) {
         static constexpr const char* legs[] = {"home", "out", "dig", "back"};

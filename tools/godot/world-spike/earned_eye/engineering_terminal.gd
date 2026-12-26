@@ -2367,6 +2367,12 @@ func idle_miner_hint() -> String:
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.
 func workers_hint() -> String:
+	var up: Dictionary=host.sim.get_works() if host.sim!=null and host.sim.has_method("get_works") else {}
+	if not up.is_empty() and up["engine"] and String(up["making"])!="factory":
+		if not up["factory"]["built"]:
+			return "The dock can have a factory hall that keeps a fleet for you. It is on the Workers screen."
+		if not up["factory"]["working"]:
+			return "The factory waits for its list. It is on the Workers screen."
 	if workers==null or recovery==null or host.worker_view==null or not host.flying_free.is_empty() or recovery.departure_info().get("flying",false):
 		return ""
 	var there: Array=host.worker_view.built()

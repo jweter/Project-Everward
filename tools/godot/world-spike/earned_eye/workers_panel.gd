@@ -221,8 +221,9 @@ func _works_card() -> Dictionary:
 	card["drive"] = _button(row, drive_digger)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
 	card["routes"] = []
-	for i in range(2):
+	for i in range(8):
 		card["routes"].append(_choice(inside, "Freighter %d" % (i + 1), ["Rest at the dock"], func(at): route(i, at)))
+	card["hall"] = _factory_part(inside)
 	card["chart"] = OrbitChart.new()
 	inside.add_child(card["chart"])
 	box.hide()
@@ -265,12 +266,62 @@ static func _goals(info: Dictionary) -> Array:
 			out.append(i)
 	return out
 
+## The factory hall (docs/FACTORY_MK1.md): its list, one line for each thing to keep.
+func _factory_part(inside: Node) -> Dictionary:
+	var part := {"note":_line(inside), "routes":[]}
+	part["build"] = _button(inside, make.bind("factory"))
+	part["work"] = _button(inside, run_factory)
+	part["digger"] = _choice(inside, "Diggers to keep", range(4).map(str), func(n): keep_at_dock("digger", -1, n))
+	part["survey"] = _choice(inside, "Survey probes to keep", range(3).map(str), func(n): keep_at_dock("survey", -1, n))
+	for i in range(DockWorks.NAMES.size()):
+		part["routes"].append(_choice(inside, "", range(9).map(str), func(n): keep_at_dock("freighter", i, n)))
+	return part
+
+func run_factory() -> void:
+	var on: bool = not host.sim.get_works()["factory"]["working"]
+	host.sim.set_factory_working(on)
+	message = "The factory makes what is missing from its list, and sends the freighters." if on else "The factory rests. The freighters keep their last orders."
+	refresh()
+
+func keep_at_dock(what: String, body: int, n: int) -> void:
+	if host.sim.order_factory(what, body, n):
+		message = "It is on the factory's list."
+	else:
+		message = "The ring has berths for %d freighters in all." % int(host.sim.get_works()["factory"]["fleet_most"])
+	refresh()
+
+func _show_factory(info: Dictionary) -> void:
+	var hall: Dictionary = works["hall"]
+	var f: Dictionary = info["factory"]
+	hall["note"].visible = info["engine"]
+	hall["build"].visible = info["engine"] and not f["built"] and String(info["making"]) != "factory"
+	hall["build"].text = "Build the factory hall"
+	hall["build"].disabled = not String(info["factory_blocker"]).is_empty()
+	hall["build"].tooltip_text = String(info["factory_blocker"])
+	hall["work"].visible = f["built"]
+	hall["work"].text = "Let the factory rest" if f["working"] else "Start the factory"
+	if not f["built"]:
+		hall["note"].text = "FACTORY\nA hall on the ring makes things in half the time and has berths for %d freighters. You write down how many of each to keep, and it does the rest. It takes %.0f kg of iron and %.0f kg of heavy metal.%s" % [int(f["fleet_most"]), float(f["iron_kg"]), float(f["heavy_kg"]), "" if String(info["factory_blocker"]).is_empty() else "\n%s." % info["factory_blocker"]]
+	else:
+		hall["note"].text = "FACTORY\n%s" % DockWorks.factory(info)
+	for what in [["digger", "diggers"], ["survey", "probes"]]:
+		hall[what[0]].get_parent().visible = f["built"]
+		hall[what[0]].select(int(f[what[1]]))
+	for i in range(hall["routes"].size()):
+		var row: Control = hall["routes"][i].get_parent()
+		row.visible = f["built"] and info["bodies"][i]["seen"]
+		if row.visible:
+			(row.get_child(0) as Label).text = "Freighters to %s" % DockWorks.NAMES[info["bodies"][i]["id"]]
+			hall["routes"][i].tooltip_text = "%s, %s there and back" % [DockWorks.tell(info["bodies"][i]), DockWorks.span(float(info["bodies"][i]["trip_s"]))]
+			hall["routes"][i].select(int(f["routes"][i]))
+
 func _show_freight(info: Dictionary) -> void:
 	var goals := _goals(info)
 	for i in range(works["routes"].size()):
 		var pick: OptionButton = works["routes"][i]
-		pick.get_parent().visible = i < info["freighters"].size()
-		pick.visible = i < info["freighters"].size()
+		# While the factory works, its list says where they go.
+		pick.visible = i < info["freighters"].size() and not info["factory"]["working"]
+		pick.get_parent().visible = pick.visible
 		if not pick.visible:
 			continue
 		var lines: Array = goals.map(func(g): return "Rest at the dock" if g < 0 else "%s, %s there and back" % [DockWorks.tell(info["bodies"][g]), DockWorks.span(float(info["bodies"][g]["trip_s"]))])
@@ -317,6 +368,7 @@ func _show_works() -> void:
 		var lines: Array = range(info["freighters"].size()).map(func(i): return DockWorks.freighter(info, i)).filter(func(line): return line != "" and line != DockWorks.doing(info))
 		works["doing"].text += "\n%d of %d freighters, %.0f kg of heavy metal in store.%s" % [info["freighters"].size(), int(info["freighters_most"]), float(info["heavy_kg"]), "".join(lines.map(func(line): return "\n" + line + "."))]
 	_show_freight(info)
+	_show_factory(info)
 	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas.%s" % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"]),
 		" A freighter takes %.0f kg of iron and %.0f kg of gas, and %.0f kg of gas for each trip. It brings %.0f kg." % [float(info["freighter_iron_kg"]), float(info["freighter_gas_kg"]), float(info["fuel_kg"]), float(info["load_kg"])] if info["all_seen"] else ""]
 	for what in ["digger", "survey"]:

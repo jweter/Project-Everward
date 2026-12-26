@@ -28,7 +28,7 @@ struct SpaceDock {
     [[nodiscard]] bool done() const { return pieces >= dock_pieces; }
     [[nodiscard]] double iron_used_kg() const { return (print_s > 0.0 ? builder_iron_kg : 0.0) + dock_piece_kg * (pieces + (piece_s > 0.0 ? 1 : 0)); }
 };
-struct DockWorld { double dt{}, iron_kg{}, gas_room_kg{}; bool near{}, power{}; double dig_kgps{dock_dig_kgps}, ice{rock_ice_share}, iron{rock_iron_share}, keep_gas_kg{}; };   // near: the probe is beside the rock, and still
+struct DockWorld { double dt{}, iron_kg{}, gas_room_kg{}; bool near{}, power{}; double dig_kgps{dock_dig_kgps}, ice{rock_ice_share}, iron{rock_iron_share}, keep_gas_kg{}, keep_iron_kg{}; };   // near: the probe is beside the rock, and still
 
 inline bool dock_valid(const SpaceDock& d) {
     for (const double x : {d.print_s, d.piece_s, d.gas_kg, d.iron_kg, d.given_gas_kg, d.given_iron_kg}) if (!std::isfinite(x) || x < 0.0) return false;
@@ -54,7 +54,7 @@ inline void dock_build_v1(SpaceDock& d, const DockWorld& w) {
         d.gas_kg = std::min(dock_gas_room_kg, d.gas_kg + w.ice * kg);
         d.iron_kg = std::min(dock_iron_room_kg, d.iron_kg + w.iron * kg);
         if (!w.near) return;
-        const double gas = std::clamp(std::min(std::max(0.0, d.gas_kg - w.keep_gas_kg), dock_give_kgps * w.dt), 0.0, std::max(0.0, w.gas_room_kg)), iron = std::min(d.iron_kg, dock_give_kgps * w.dt);
+        const double gas = std::clamp(std::min(std::max(0.0, d.gas_kg - w.keep_gas_kg), dock_give_kgps * w.dt), 0.0, std::max(0.0, w.gas_room_kg)), iron = std::min(std::max(0.0, d.iron_kg - w.keep_iron_kg), dock_give_kgps * w.dt);
         d.gas_kg -= gas; d.given_gas_kg += gas; d.iron_kg -= iron; d.given_iron_kg += iron;
         return;
     }

@@ -4713,7 +4713,11 @@ public:
         return true;
     }
     // Freight Mk I (docs/FREIGHT_MK1.md): there and back between the dock and a place that was visited.
-    bool order_freight(int which,int body) {return which>=0 && freight_order(works_,static_cast<std::size_t>(which),body);}
+    // The factory's list decides where they go while it works.
+    bool order_freight(int which,int body) {return which>=0 && !works_.factory.working && freight_order(works_,static_cast<std::size_t>(which),body);}
+    // Factory Mk I (docs/FACTORY_MK1.md): how many of each to keep, and where the freighters go.
+    bool order_factory(std::string_view what,int body,int n) {return factory_order(works_,what,body,n);}
+    bool set_factory_working(bool on) {return factory_work(works_,on);}
     // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md): designed, built by the dock, woken, let go.
     [[nodiscard]] double own_iron_kg() const {return beside_rock() ? std::max(0.0,iron_kg()) : 0.0;}
     [[nodiscard]] double own_gas_kg() const {return beside_rock() ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0;}
@@ -5998,9 +6002,10 @@ public:
             if (digger_) digger_drive_step_v1(works_,*digger_,dt);
             digger_return_v1(works_,digger_ ? digger_->which : -1,dt);
             const auto dig=dig_now();
+            const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
-                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)});
-            if (dock_.done()) {works_step_v1(works_,dt); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
+                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg});
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);

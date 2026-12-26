@@ -108,6 +108,8 @@ public:
     bool switch_body();
     Dictionary get_legacy() const;
     bool order_survey(bool on);
+    bool order_factory(const godot::String& what, int body, int n);
+    bool set_factory_working(bool on);
     void keep_station(bool on);
     bool start_weld();
     PackedFloat32Array get_rock_surface(PackedVector3Array ways) const;

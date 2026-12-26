@@ -76,6 +76,41 @@ int main() {
         if (k == 5) b.trips[1] = -1;
         assert(!works_valid(b));
     }
+    // The factory hall: after the engine, with heavy metal of its own. Then it makes what the list says.
+    assert(!works_blocker(f, "factory", 1e3, 1e3).empty() && !factory_order(f, "digger", -1, 1) && !factory_work(f, true));
+    f.trips[3] = 2; assert(works_blocker(f, "factory", 300.0, 0.0).empty() && !works_blocker(f, "factory", 299.0, 0.0).empty());
+    d.iron_kg = 300.0; works_begin(f, d, "factory");
+    assert(works_valid(f) && std::abs(f.heavy_kg() - 12.0) < 1e-9 && d.iron_kg == 0.0);
+    while (!f.factory.built) works_step_v1(f, 1.0);
+    assert(works_valid(f) && f.freighters_most() == fleet_most);
+    f.freighters[0].bound = 3;
+    assert(factory_work(f, true) && f.factory.routes[3] == 1 && factory_missing(f).what.empty());      // it takes over what is there
+    assert(!factory_order(f, "freighter", 1, 1) && !factory_order(f, "freighter", 0, 9) && !factory_order(f, "digger", -1, 4) && !factory_order(f, "digger", -1, -1) && !factory_order(f, "castle", -1, 1));
+    assert(factory_order(f, "freighter", 0, 2) && factory_order(f, "digger", -1, 1) && factory_missing(f).what == "digger" && !factory_wait(f, d).empty());
+    d.iron_kg = 60.0; factory_step_v1(f, d); assert(f.making == "digger" && d.iron_kg == 10.0 && factory_missing(f).what == "freighter");
+    int took = 0; while (f.diggers == 0) {works_step_v1(f, 1.0); ++took;}
+    assert(took == 150);                                                                                // half the time
+    double fleet = 0.0;
+    while (f.freighters.size() < 3) {d.iron_kg = std::min(dock_iron_room_kg, d.iron_kg + 0.1); d.gas_kg = std::min(dock_gas_room_kg, d.gas_kg + 0.1);
+        works_step_v1(f, 1.0); factory_step_v1(f, d); freight_step_v1(f, d, 1.0); fleet += 1.0; assert(works_valid(f) && fleet < 1e5);}
+    factory_step_v1(f, d);
+    int near = 0; for (const auto& s : f.freighters) near += s.bound == 0;
+    assert(near == 2 && factory_missing(f).what.empty());
+    assert(factory_order(f, "freighter", 0, 1)); factory_step_v1(f, d);                                 // one too many: it rests
+    int rest = 0; for (const auto& s : f.freighters) rest += s.bound == -1;
+    assert(rest == 1 && works_valid(f));
+    // The next probe comes first.
+    DockWorks g = f; assert(factory_order(g, "digger", -1, 2)); g.child.better = "eye"; g.child.task = "look"; g.child.name = "Ada"; g.trips[3] += 3;
+    d.iron_kg = 500.0; factory_step_v1(g, d); assert(g.making.empty() && factory_wait(g, d).find("Ada") != std::string::npos && factory_keeps(g).what.empty());
+    for (int k = 0; k < 5; ++k) {
+        DockWorks b = f;
+        if (k == 0) b.trips[3] = 1;                       // tools out of nothing
+        if (k == 1) b.factory.built = false;
+        if (k == 2) b.factory.routes[1] = 1;              // nobody has seen that
+        if (k == 3) b.factory.routes[0] = 8;
+        if (k == 4) b.freighters.resize(9);
+        assert(!works_valid(b));
+    }
     // Forged.
     for (int k = 0; k < 7; ++k) {
         DockWorks b = off;
