@@ -100,6 +100,22 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_voyage"),&EverwardSim::get_voyage);
     ClassDB::bind_method(D_METHOD("plot_voyage","to","side"),&EverwardSim::plot_voyage);
     ClassDB::bind_method(D_METHOD("forget_voyage"),&EverwardSim::forget_voyage);
+    ClassDB::bind_method(D_METHOD("get_living_world"),&EverwardSim::get_living_world);
+    ClassDB::bind_method(D_METHOD("get_world_sky"),&EverwardSim::get_world_sky);
+    ClassDB::bind_method(D_METHOD("get_world_sky_at","t_s"),&EverwardSim::get_world_sky_at);
+    ClassDB::bind_method(D_METHOD("get_world_beasts"),&EverwardSim::get_world_beasts);
+    ClassDB::bind_method(D_METHOD("get_world_ground","places"),&EverwardSim::get_world_ground);
+    ClassDB::bind_method(D_METHOD("get_world_trees","part"),&EverwardSim::get_world_trees);
+    ClassDB::bind_method(D_METHOD("get_world_patch","corner","across","down","cell","hole_m"),&EverwardSim::get_world_patch);
+    ClassDB::bind_method(D_METHOD("get_world_map","size","cell"),&EverwardSim::get_world_map);
+    ClassDB::bind_method(D_METHOD("get_world_brook","from_z","to_z","step"),&EverwardSim::get_world_brook);
+    ClassDB::bind_method(D_METHOD("get_world_warmth","bands"),&EverwardSim::get_world_warmth);
+    ClassDB::bind_method(D_METHOD("read_world_light","on"),&EverwardSim::read_world_light);
+    ClassDB::bind_method(D_METHOD("cross_to_world"),&EverwardSim::cross_to_world);
+    ClassDB::bind_method(D_METHOD("drop_world_lander","on"),&EverwardSim::drop_world_lander);
+    ClassDB::bind_method(D_METHOD("name_world","name"),&EverwardSim::name_world);
+    ClassDB::bind_method(D_METHOD("light_world_lamp","on"),&EverwardSim::light_world_lamp);
+    ClassDB::bind_method(D_METHOD("set_world_eye","eye"),&EverwardSim::set_world_eye);
     ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
     ClassDB::bind_method(D_METHOD("get_hop_plan","distance_m"),&EverwardSim::get_hop_plan);
@@ -2610,6 +2626,153 @@ Dictionary EverwardSim::get_voyage() const {
 }
 bool EverwardSim::plot_voyage(int64_t to, Vector3 side) {return core_.plot_voyage(static_cast<int>(to),{side.x,side.y,side.z});}
 bool EverwardSim::forget_voyage() {return core_.forget_voyage();}
+// Living World Mk I (docs/LIVING_WORLD_MK1.md).
+Dictionary EverwardSim::get_living_world() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.world_in_sight()) return d;
+    const auto& w=core_.living_world(); const auto& now=core_.world_now();
+    const auto text=[](const std::string& s) {return String::utf8(s.c_str());};
+    d["stage"]=text(w.stage); d["home"]=w.home(); d["there"]=w.there(); d["left_s"]=w.left_s; d["way_s"]=world_way_s;
+    d["read"]=w.read(); d["light_share"]=w.light_s/world_light_s; d["reading_light"]=core_.reading_world_light(); d["light_left_s"]=world_light_s-w.light_s;
+    d["lander"]=text(w.lander); d["landed"]=w.landed(); d["fall_s"]=w.fall_s; d["fall_all_s"]=world_fall_s; d["fall_m"]=world_fall_m(w.fall_s);
+    d["morning_in_s"]=w.lander=="waiting" ? world_morning_in_s(core_.world_time_s()) : 0.0;
+    d["crossings"]=w.crossings; d["name"]=text(w.name);
+    d["need_gas_kg"]=core_.world_gas_kg(); d["need_iron_kg"]=w.lander=="none" ? world_lander_iron_kg : 0.0; d["iron_kg"]=core_.world_iron_kg(); d["gas_kg"]=core_.inventory_kg(propellant_lot);
+    d["blocker"]=text(core_.world_blocker());
+    d["rover"]=Vector3(w.rover.x,std::max(-0.35,world_height(w.rover.x,w.rover.z)),w.rover.z); d["rover_yaw"]=w.rover.yaw; d["rover_mps"]=w.rover.mps; d["lamp"]=w.rover.lamp;
+    d["stopped"]=text(now.stopped); d["up_m"]=now.up_m; d["balloon"]=w.balloon(); d["still_s"]=now.still_s;
+    d["target"]=now.target; d["reading"]=now.reading<0 ? String() : String(world_reading_ids[static_cast<std::size_t>(now.reading)]);
+    if (now.target>=0) {
+        const auto& b=now.beasts[static_cast<std::size_t>(now.target)];
+        d["target_kind"]=String(world_kind_ids[static_cast<std::size_t>(b.kind)]); d["target_fright"]=now.moods[static_cast<std::size_t>(now.target)].fright; d["target_habit"]=b.habit; d["target_cold"]=b.cold;
+        d["target_at"]=Vector3(b.x,b.y,b.z);
+    }
+    Dictionary notes,readings; Array seasons;
+    for (std::size_t k=0;k<world_kinds;++k) {
+        Dictionary n; const auto& q=w.notes[k];
+        n["look"]=q.look_s/world_look_s; n["habit"]=q.habit_s/world_habit_s; n["cold"]=q.cold_s/world_cold_s;
+        notes[String(world_kind_ids[k])]=n;
+    }
+    for (std::size_t i=0;i<w.readings.size();++i) readings[String(world_reading_ids[i])]=w.readings[i]/world_read_s;
+    for (const bool b:w.seasons) seasons.push_back(b);
+    d["notes"]=notes; d["readings"]=readings; d["seasons"]=seasons; d["known"]=w.known(); d["known_most"]=world_known_most;
+    return d;
+}
+Dictionary EverwardSim::get_world_sky() const {return get_world_sky_at(core_.world_time_s());}
+Dictionary EverwardSim::get_world_sky_at(double t) const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!std::isfinite(t) || t<0.0 || t>1e12) return d;
+    const auto sun=world_sun(t); const auto year=world_year_now(t); const auto w=world_weather(t);
+    d["t_s"]=t; d["sun"]=Vector3(sun.east,sun.up,-sun.north); d["year"]=world_year(t); d["season"]=world_season(world_year(t)); d["day"]=world_detail::fract(t/world_day_s);
+    d["day_s"]=world_day_s; d["year_s"]=world_year_s; d["sun_lat"]=world_sun_lat(world_year(t)); d["site_lat"]=world_site_deg*world_detail::pi/180.0; d["tilt"]=world_tilt_deg*world_detail::pi/180.0;
+    d["mean_c"]=year.mean_c; d["snow_m"]=year.snow_m; d["ice"]=year.ice; d["leaf"]=year.leaf; d["turn"]=year.turn;
+    d["cloud"]=w.cloud; d["wet"]=w.wet; d["snowing"]=w.snowing; d["wind_mps"]=w.wind_mps; d["wind_to"]=w.wind_to; d["air_c"]=w.air_c;
+    d["air_bar"]=world_air_bar; d["gravity"]=world_gravity; d["radius_km"]=world_radius_km; d["roam_m"]=world_roam_m; d["eye_m"]=world_eye_m;
+    return d;
+}
+PackedFloat32Array EverwardSim::get_world_beasts() const {   // twelve numbers each
+    PackedFloat32Array out;
+    const auto& now=core_.world_now();
+    out.resize(static_cast<int64_t>(now.beasts.size()*12));
+    float* p=out.ptrw();
+    for (std::size_t i=0;i<now.beasts.size();++i) {
+        const auto& b=now.beasts[i];
+        for (const double v:{double(b.kind),b.here ? 1.0 : 0.0,b.x,b.y,b.z,b.yaw,b.mps,b.open,b.glow,now.moods[i].fright,b.habit ? 1.0 : 0.0,b.cold ? 1.0 : 0.0}) *p++=static_cast<float>(v);
+    }
+    return out;
+}
+PackedFloat32Array EverwardSim::get_world_ground(PackedVector2Array places) const {
+    PackedFloat32Array out; out.resize(places.size());
+    const Vector2* at=places.ptr(); float* p=out.ptrw();
+    for (int64_t i=0;i<places.size();++i) p[i]=static_cast<float>(everward::simulation::world_height(at[i].x,at[i].y));
+    return out;
+}
+PackedFloat32Array EverwardSim::get_world_trees(Rect2 part) const {   // kind, x, z, size, turn
+    PackedFloat32Array out;
+    if (!(part.size.x>=0.0f && part.size.x<=4000.0f && part.size.y>=0.0f && part.size.y<=4000.0f && std::abs(part.position.x)<1e5f && std::abs(part.position.y)<1e5f)) return out;
+    const auto trees=everward::simulation::world_trees(part.position.x,part.position.y,part.position.x+part.size.x,part.position.y+part.size.y);
+    out.resize(static_cast<int64_t>(trees.size()*5));
+    float* p=out.ptrw();
+    for (const auto& t:trees) for (const double v:{double(t.kind),t.x,t.z,t.size,t.turn}) *p++=static_cast<float>(v);
+    return out;
+}
+// A square of the land as mesh arrays. Squares wholly nearer the middle than hole_m are left out: a finer one lies there.
+Array EverwardSim::get_world_patch(Vector2 corner, int64_t across, int64_t down, double cell, double hole_m) const {
+    using namespace everward::simulation;
+    Array out;
+    if (across<1 || down<1 || across>1024 || down>1024 || !(cell>=0.1 && cell<=1000.0) || std::abs(corner.x)>1e5f || std::abs(corner.y)>1e5f) return out;
+    const int64_t w=across+1,h=down+1;
+    // One more all round, for the slopes at the edge.
+    std::vector<float> high(static_cast<std::size_t>((w+2)*(h+2)));
+    for (int64_t j=0;j<h+2;++j) for (int64_t i=0;i<w+2;++i) high[static_cast<std::size_t>(j*(w+2)+i)]=static_cast<float>(world_height(corner.x+static_cast<double>(i-1)*cell,corner.y+static_cast<double>(j-1)*cell));
+    PackedVector3Array at,normal; PackedInt32Array index;
+    at.resize(w*h); normal.resize(w*h);
+    Vector3* p=at.ptrw(); Vector3* n=normal.ptrw();
+    const auto y=[&](int64_t i,int64_t j) {return high[static_cast<std::size_t>((j+1)*(w+2)+i+1)];};
+    for (int64_t j=0;j<h;++j) for (int64_t i=0;i<w;++i) {
+        const double x=corner.x+static_cast<double>(i)*cell,z=corner.y+static_cast<double>(j)*cell;
+        const bool under=hole_m>0.0 && std::max(std::abs(x),std::abs(z))<hole_m-0.01;
+        p[j*w+i]=Vector3(static_cast<float>(x),y(i,j)-(under ? static_cast<float>(cell*0.6) : 0.0f),static_cast<float>(z));
+        n[j*w+i]=Vector3(y(i-1,j)-y(i+1,j),static_cast<float>(2.0*cell),y(i,j-1)-y(i,j+1)).normalized();
+    }
+    index.resize(across*down*6);
+    int64_t k=0; int32_t* q=index.ptrw();
+    for (int64_t j=0;j<down;++j) for (int64_t i=0;i<across;++i) {
+        const double x0=corner.x+static_cast<double>(i)*cell,z0=corner.y+static_cast<double>(j)*cell;
+        const double edge=hole_m-1.5*cell;
+        if (hole_m>0.0 && std::max(std::abs(x0),std::abs(x0+cell))<edge && std::max(std::abs(z0),std::abs(z0+cell))<edge) continue;
+        const auto a=static_cast<int32_t>(j*w+i),b=a+1,c=static_cast<int32_t>(a+w),d=c+1;
+        for (const int32_t v:{a,b,c,b,d,c}) q[k++]=v;
+    }
+    index.resize(k);
+    out.resize(Mesh::ARRAY_MAX);
+    out[Mesh::ARRAY_VERTEX]=at; out[Mesh::ARRAY_NORMAL]=normal; out[Mesh::ARRAY_INDEX]=index;
+    return out;
+}
+// The land as a picture, the landing place in the middle: height, metres inland, how much wood, metres from the brook.
+PackedFloat32Array EverwardSim::get_world_map(int64_t size, double cell) const {
+    using namespace everward::simulation;
+    PackedFloat32Array out;
+    if (size<2 || size>1024 || !(cell>=0.1 && cell<=100.0)) return out;
+    out.resize(size*size*4);
+    float* p=out.ptrw();
+    for (int64_t j=0;j<size;++j) for (int64_t i=0;i<size;++i) {
+        const double x=(static_cast<double>(i)+0.5-0.5*static_cast<double>(size))*cell,z=(static_cast<double>(j)+0.5-0.5*static_cast<double>(size))*cell;
+        *p++=static_cast<float>(world_height(x,z)); *p++=static_cast<float>(std::clamp(world_coast_z(x)-z,-4000.0,4000.0));
+        *p++=static_cast<float>(world_wood(x,z)); *p++=static_cast<float>(std::min(400.0,std::abs(x-world_brook_x(z))));
+    }
+    return out;
+}
+PackedVector3Array EverwardSim::get_world_brook(double from_z, double to_z, double step) const {
+    using namespace everward::simulation;
+    PackedVector3Array out;
+    if (!(step>=0.2) || !(to_z>from_z) || to_z-from_z>5000.0) return out;
+    for (double z=from_z;z<=to_z;z+=step) out.push_back(Vector3(static_cast<float>(world_brook_x(z)),static_cast<float>(world_brook_y(z)),static_cast<float>(z)));
+    return out;
+}
+// Degrees C from the south pole to the north pole, at this time of the year.
+PackedFloat32Array EverwardSim::get_world_warmth(int64_t bands) const {
+    using namespace everward::simulation;
+    PackedFloat32Array out;
+    if (bands<2 || bands>512) return out;
+    out.resize(bands);
+    const double year=world_year(core_.world_time_s());
+    for (int64_t i=0;i<bands;++i) out.set(i,static_cast<float>(world_mean_c((static_cast<double>(i)/static_cast<double>(bands-1)-0.5)*world_detail::pi*0.998,year)));
+    return out;
+}
+bool EverwardSim::read_world_light(bool on) {return core_.read_world_light(on);}
+bool EverwardSim::cross_to_world() {return core_.cross_to_world();}
+bool EverwardSim::drop_world_lander(bool on) {return core_.drop_world_lander(on);}
+bool EverwardSim::name_world(String name) {return core_.name_world(std::string(name.utf8().get_data()));}
+bool EverwardSim::light_world_lamp(bool on) {return core_.light_world_lamp(on);}
+void EverwardSim::set_world_eye(Dictionary eye) {
+    everward::simulation::WorldEye e;
+    e.on_ground=eye.get("on_ground",false); e.watching=eye.get("watching",false); e.creep=eye.get("creep",false); e.balloon=eye.get("balloon",false);
+    e.forward=eye.get("forward",0.0); e.turn=eye.get("turn",0.0); e.yaw=eye.get("yaw",0.0); e.tip=eye.get("tip",0.0); e.zoom=eye.get("zoom",1.0);
+    core_.set_world_eye(e);
+}
 bool EverwardSim::call_relief() {return core_.call_relief();}
 PackedFloat32Array EverwardSim::get_rock_surface(PackedVector3Array ways) const {
     PackedFloat32Array out; out.resize(ways.size());

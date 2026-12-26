@@ -7,6 +7,7 @@
 #include "successor_check.hpp"
 #include "family_check.hpp"
 #include "factory_check.hpp"
+#include "living_world_check.hpp"
 #include "voyage_check.hpp"
 #include "change_of_body_check.hpp"
 #include "digger_drive_check.hpp"
@@ -23,8 +24,10 @@ int main(int count, char** words) {
     assert(played.load_json(save));
     const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
     check_factory(mended);
-    check_family(check_successor(mended));
+    const auto gone = check_successor(mended);
+    check_family(gone);
     check_voyage(mended);
+    check_living_world(gone);
     check_change_of_body(mended, "hold");
     check_change_of_body(mended, "engine");
     check_digger_drive(mended);

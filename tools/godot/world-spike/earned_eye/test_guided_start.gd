@@ -302,8 +302,9 @@ func come_back() -> void:
 	if failures>0:
 		return
 	t.refresh()
-	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
-		fail("the card does not say how to come back: "+t.guidance.text)
+	# The story goes on from here, so the card names what is next. B is still the way back down.
+	if not CROSSING in t.guidance.text or t.guidance_state()["module"]!="look":
+		fail("the card does not name what comes after the voyage: "+t.guidance.text)
 	t.menu.hide()
 	press(KEY_B,true)
 	if not eye.departure_view.card.visible or not eye.departure_view.back.visible:
@@ -550,8 +551,10 @@ func child_as_told() -> void:
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
 
-## The whole ship goes to a place the survey found, mines it, comes home, and hears
-## from everybody who left, by the card alone.
+## The whole ship goes to a place the survey found, mines it, comes home, and hears from everybody who
+## left, by the card alone. Then the card leads to the blue light one of them told about, up to the
+## crossing: test_living_world.gd goes on from there.
+const CROSSING := "choose the world with air"
 func voyage_as_told() -> void:
 	var words:=RegEx.create_from_string("press (H|J|T|I|G)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
 	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"I":KEY_I,"G":KEY_G,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
@@ -565,7 +568,7 @@ func voyage_as_told() -> void:
 			continue
 		been=maxi(been,int(eye.sim.get_voyage()["at"]))
 		t.refresh()
-		if "as far as the story goes" in t.guidance.text:
+		if CROSSING in t.guidance.text:
 			break
 		var told:=words.search(t.guidance.text)
 		t.menu.hide()
@@ -583,9 +586,12 @@ func voyage_as_told() -> void:
 		press(keys[told.get_string(1)] as Key,true)
 		if eye.voyage_desk.visible:
 			for row in eye.voyage_desk.rows:
-				if row["box"].visible and not row["go"].disabled:
+				if row["box"].visible and not row["go"].disabled and not "look at it" in t.guidance.text:
 					row["go"].pressed.emit()
 					break
+			var light: Dictionary=eye.voyage_desk.world_row
+			if "look at it" in t.guidance.text and light["box"].visible and light["go"].text=="Look at it":
+				light["go"].pressed.emit()
 		if eye.family_desk!=null and eye.family_desk.visible:
 			read_letters()
 		if eye.successor_design.visible:
@@ -606,8 +612,8 @@ func voyage_as_told() -> void:
 	var dug:=0.0
 	for place in eye.sim.get_voyage()["places"]:
 		dug+=float(place["dug_kg"])
-	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not "as far as the story goes" in t.guidance.text:
-		fail("doing what the card says never takes the ship out and home: "+t.guidance.text)
+	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not CROSSING in t.guidance.text:
+		fail("doing what the card says never takes the ship out and home, and on to the blue light: "+t.guidance.text)
 	if not eye.sim.get_family().get("light_told",false):
 		fail("the story ends before anybody has told about the last light")
 

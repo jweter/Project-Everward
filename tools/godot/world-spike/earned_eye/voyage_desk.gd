@@ -5,6 +5,8 @@ const Look := preload("res://earned_eye/interface_theme.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
 
+const WORLD := -9                         # the row of the living world, which is on no road round this moon
+
 var host: Node
 var shade: ColorRect
 var here: Label
@@ -15,6 +17,7 @@ var relief_button: Button
 var cancel: Button
 var rows: Array[Dictionary] = []          # one for each place, home first: {place, box, about, cost, go}
 var focus_before: Control
+var world_row: Dictionary
 
 func mount(eye: Node) -> void:
 	name = "VoyageDesk"
@@ -53,6 +56,7 @@ func mount(eye: Node) -> void:
 	both.add_child(list)
 	for place in range(-1, DockWorks.LOOKS.size()):
 		rows.append(_row(list, place))
+	world_row = _row(list, WORLD)
 	note = _label("", "MutedLabel")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
@@ -98,7 +102,7 @@ func open() -> void:
 	focus_before = get_viewport().gui_get_focus_owner()
 	refresh()
 	show()
-	for row in rows:
+	for row in rows + [world_row]:
 		if row["box"].visible and not row["go"].disabled:
 			row["go"].grab_focus()
 			return
@@ -110,11 +114,36 @@ func close() -> void:
 		focus_before.grab_focus()
 
 func choose(place: int) -> void:
+	if place == WORLD:
+		to_world()
+		return
 	if not host.sim.plot_voyage(place, host.free_flight.stand_side(place)):
 		refresh()
 		return
 	close()
 	host.last_command = "The road to %s is drawn. The computer brakes at the other end." % host.free_flight.name_of(place)
+
+## The blue light (docs/LIVING_WORLD_MK1.md): first looked at, then gone to.
+func to_world() -> void:
+	var it: Dictionary = host.sim.get_living_world()
+	if host.sim.cross_to_world() if it["read"] else host.sim.read_world_light(true):
+		host.free_flight.let_go()
+		host.living_view.read_native()
+		close()
+	else:
+		refresh()
+
+func _show_world() -> void:
+	var it: Dictionary = host.sim.get_living_world() if host.sim.has_method("get_living_world") else {}
+	world_row["box"].visible = not it.is_empty()
+	if it.is_empty():
+		return
+	world_row["go"].text = "Go there" if it["read"] else "Look at it"
+	world_row["about"].text = "A blue light that moves among the stars" if not it["read"] else String(it["name"]) if String(it["name"]) != "" else "The world with air and life"
+	var why := String(it["blocker"]) if it["read"] else ""
+	world_row["cost"].text = why + "." if why != "" else "%s on the way.   %.0f kg of gas, there and back%s" % [DockWorks.span(float(it["way_s"])), ceilf(float(it["need_gas_kg"])), ".   %.0f kg of iron for a lander" % float(it["need_iron_kg"]) if float(it["need_iron_kg"]) > 0.0 else ""] if it["read"] else "It is on no road round this moon. Hold still and take in its light."
+	world_row["cost"].add_theme_color_override("font_color", Look.AMBER if why != "" else Look.MUTED)
+	world_row["go"].disabled = why != ""
 
 func forget() -> void:
 	host.sim.forget_voyage()
@@ -151,6 +180,7 @@ func refresh() -> void:
 		row["cost"].text = bill(q) if why.is_empty() or why.begins_with("It takes") else why + "."
 		row["cost"].add_theme_color_override("font_color", Look.AMBER if not why.is_empty() else Look.MUTED)
 		row["go"].disabled = not why.is_empty() or int(v["to"]) == int(q["place"])
+	_show_world()
 	forget_button.visible = v["plotted"]
 	relief_button.visible = v["stranded"]
 	relief_button.text = "Ask the dock for %.0f kg of gas" % float(v["relief_kg"]) if float(v["relief_s"]) <= 0.0 else "Gas arrives in %s" % DockWorks.span(float(v["relief_s"]))
