@@ -26,6 +26,14 @@ const MUSIC_DEFAULT := 3
 var music_level := MUSIC_DEFAULT
 var music: Node
 var music_picker: OptionButton
+## Fanfares, for what the player has built (docs/ACHIEVEMENTS_MK1.md). They are the one
+## sound a fresh start makes unasked: only a player who has turned sound off never hears them.
+const WINS_DEFAULT := 3
+var wins_level := WINS_DEFAULT
+var wins: AudioStreamPlayer
+var wins_picker: OptionButton
+var wins_heard := 0
+var chosen := false              # the player has made a choice about sound
 var preference_path := ""
 var save_failed := false
 var player: AudioStreamPlayer
@@ -35,7 +43,7 @@ var last_delivery: Dictionary = {}
 var event_count := 0
 var played_count := 0
 var master: Button
-var levels: HBoxContainer
+var levels: HFlowContainer
 var interface_picker: OptionButton
 var alert_picker: OptionButton
 
@@ -64,6 +72,8 @@ func _ready() -> void:
 				machine_players[name] = end
 	music = Music.new()
 	add_child(music)
+	wins = AudioStreamPlayer.new()
+	add_child(wins)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED and player != null:
@@ -76,6 +86,7 @@ func _exit_tree() -> void:
 func stop() -> void:
 	player.stop()
 	player.stream = null
+	wins.stop()
 	stop_machine()
 
 func stop_machine() -> void:
@@ -135,26 +146,31 @@ func load_preferences(path: String) -> void:
 	stop()
 	preference_path = path
 	enabled = false
+	chosen = false
 	save_failed = false
 	interface_level = DEFAULT_LEVEL
 	alert_level = DEFAULT_LEVEL
 	machine_level = MACHINE_DEFAULT
 	music_level = MUSIC_DEFAULT
+	wins_level = WINS_DEFAULT
 	if FileAccess.file_exists(path):
 		var file := FileAccess.open(path, FileAccess.READ)
 		if file != null and file.get_length() <= 1024:
 			var document := JSON.new()
 			var saved: Variant = document.data if document.parse(file.get_as_text()) == OK else null
-			# Version 2 added the machine level, version 3 the music.
+			# Version 2 added the machine level, version 3 the music, version 4 the fanfares.
 			if saved is Dictionary and saved.get("enabled") is bool and valid_level(saved.get("interface")) and valid_level(saved.get("alerts")) \
-					and (saved.get("version") == 1 or (saved.get("version") in [2.0, 3.0] and valid_level(saved.get("machine")) and (saved.version == 2 or valid_level(saved.get("music"))))):
+					and (saved.get("version") == 1 or (saved.get("version") in [2.0, 3.0, 4.0] and valid_level(saved.get("machine")) and (saved.version == 2 or valid_level(saved.get("music"))) and (saved.version < 4 or valid_level(saved.get("wins"))))):
 				enabled = saved.enabled
+				chosen = true
 				interface_level = int(saved.interface)
 				alert_level = int(saved.alerts)
 				if saved.version >= 2:
 					machine_level = int(saved.machine)
 				if saved.version >= 3:
 					music_level = int(saved.music)
+				if saved.version >= 4:
+					wins_level = int(saved.wins)
 	sync_controls()
 
 static func valid_level(value: Variant) -> bool:
@@ -162,8 +178,9 @@ static func valid_level(value: Variant) -> bool:
 
 func save_preferences() -> void:
 	stop()
+	chosen = true
 	if not preference_path.is_empty():
-		var data := JSON.stringify({"version":3, "enabled":enabled, "interface":interface_level, "alerts":alert_level, "machine":machine_level, "music":music_level})
+		var data := JSON.stringify({"version":4, "enabled":enabled, "interface":interface_level, "alerts":alert_level, "machine":machine_level, "music":music_level, "wins":wins_level})
 		save_failed = not get_parent().write_checkpoint_file(preference_path, data)
 	sync_controls()
 
@@ -176,7 +193,7 @@ func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
 	master.toggle_mode = true
 	master.pressed.connect(func(): set_enabled(master.button_pressed))
 	header.add_child(master)
-	levels = HBoxContainer.new()
+	levels = HFlowContainer.new()      # a narrow window gives them two rows
 	content.add_child(levels)
 	levels.hide()
 	interface_picker = add_level("Interface")
@@ -185,6 +202,9 @@ func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
 	machine_picker.tooltip_text = "Machine sounds: arms, drills, fixture, heater, drive, engine and jets. The master switch controls every channel."
 	music_picker = add_level("Music")
 	music_picker.tooltip_text = "Music, from the launch on. The master switch controls every channel."
+	wins_picker = add_level("Fanfares")
+	wins_picker.tooltip_text = "Horns, cymbals and a cheer when you have built something. Heard on a fresh start too, until you turn sound off."
+	wins_picker.item_selected.connect(func(index: int): wins_level = index; save_preferences())
 	interface_picker.item_selected.connect(func(index: int): interface_level = index; save_preferences())
 	machine_picker.item_selected.connect(func(index: int): machine_level = index; save_preferences())
 	music_picker.item_selected.connect(func(index: int): music_level = index; save_preferences())
@@ -194,12 +214,15 @@ func add_controls(header: HBoxContainer, content: VBoxContainer) -> void:
 func add_level(title: String) -> OptionButton:
 	var label := Label.new()
 	label.text = title
-	levels.add_child(label)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 5)
+	levels.add_child(pair)
+	pair.add_child(label)
 	var picker := OptionButton.new()
 	for choice in ["Muted", "25%", "50%", "75%", "100%"]:
 		picker.add_item(choice)
 	picker.tooltip_text = title + " volume. The master switch controls every channel."
-	levels.add_child(picker)
+	pair.add_child(picker)
 	return picker
 
 func sync_controls() -> void:
@@ -212,6 +235,7 @@ func sync_controls() -> void:
 	alert_picker.select(alert_level)
 	machine_picker.select(machine_level)
 	music_picker.select(music_level)
+	wins_picker.select(wins_level)
 
 func observe(sim: Object, online: bool, blocked: bool, target: float) -> void:
 	if sim == null or not sim.has_method("poll_opening_cue"):
@@ -245,7 +269,7 @@ func observe_machine(sim: Object, main_engine := false) -> void:
 	var plan := Machine.events(now if machine_resync else machine_state, now)
 	machine_state = now
 	machine_resync = false
-	var gain := 0.25 * machine_level if enabled else 0.0
+	var gain := 0.25 * machine_level * (MAKE_ROOM if wins.playing else 1.0) if enabled else 0.0
 	if gain <= 0.0 or get_tree().paused:
 		stop_machine()
 		return
@@ -271,4 +295,14 @@ func observe_machine(sim: Object, main_engine := false) -> void:
 			p.stop()
 
 func observe_flight(departure: Dictionary, voyage: Dictionary, delta: float) -> void:
-	music.follow(departure, voyage, 0.25 * music_level if enabled else 0.0, delta)
+	music.follow(departure, voyage, 0.25 * music_level * (MAKE_ROOM if wins.playing else 1.0) if enabled else 0.0, delta)
+
+## Everything else steps back while a fanfare plays.
+const MAKE_ROOM := 0.4
+func fanfare(name: String) -> void:
+	if wins_level == 0 or not enabled and chosen or get_tree().paused:
+		return
+	wins.stream = Files.stream(name)
+	wins.volume_db = linear_to_db(0.25 * wins_level)
+	wins.play()
+	wins_heard += 1
