@@ -412,11 +412,11 @@ func _show_team(there: Array) -> void:
 		var line: Dictionary = team["wants"][rock]
 		line["pick"].get_parent().visible = rocks.has(rock)
 		line["pick"].select(nearest(KEEP_ROCK, float(state["want"].get(rock, 0.0))))
-		line["name"].text = "%s, %s" % [CrashSite.rock_name(rock).capitalize(), "used up" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
+		line["name"].text = "%s, %s" % [CrashSite.rock_name(rock).capitalize(), "used up today" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
 	var on := bool(state["working"])
 	team["work"].text = "Stop the project" if on else "Start the project"
 	team["work"].disabled = not on and not String(state["blocker"]).is_empty()
-	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up. Drive one of them to a new rock and press F there, and they all know the way." + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
+	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up for the day. Drive one of them to a new rock and press F there, and they all know the way." + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
 
 func _button(row: Node, action: Callable) -> Button:
 	var button := Button.new()
@@ -545,7 +545,7 @@ func _show(id: String, card: Dictionary) -> void:
 	card["doing"].text = "%s\nBattery %.0f%%. Carrying %.1f of %.1f kg." % [info["status"] if not String(info["status"]).is_empty() else "Parked.", 100.0*float(info["battery_j"])/full, float(info["cargo_kg"]), room]
 	# A rock that ran out stops its miner for good, so say what comes next.
 	if not working and id != TENDER and String(info["status"]).contains("exhausted"):
-		card["doing"].text += "\nThis rock is used up. Send it to another one, or take its controls and show it one."
+		card["doing"].text += "\nMore comes loose at daybreak. To go on now, send it to another rock, or take its controls and show it one."
 	card["orders"].text = summary(id, orders, String(info["rock"] if id == TENDER else info["outcrop_id"]))
 	# On the team, the list and the team's own button stand in for these.
 	var squad: Dictionary = host.sim.get_team()

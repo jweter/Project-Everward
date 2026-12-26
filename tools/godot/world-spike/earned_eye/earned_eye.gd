@@ -1020,6 +1020,7 @@ func step(delta: float) -> void:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
 		terminal.recovery.advance_survey()
+		terminal.recovery.watch_ledge()
 		if terminal.recovery.state!=previous_state:
 			_refresh()
 
@@ -1125,7 +1126,13 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			receipts[rec["lot"]]=rec
 	var expected: Dictionary={}
 	var expected_bodies: Dictionary={}
+	# Every specimen of the ledge, and each piece that came loose after it: all
+	# but the last must have been taken in.
+	var ledge: Array=[]
 	for source in terminal.recovery.SOURCES:
+		for n in range(1,maxi(1,probe.get_specimen_pieces(source["id"]))+1):
+			ledge.append(terminal.recovery.fresh_piece(source,n))
+	for source in ledge:
 		expected[source["lot"]]=true
 		var center: PackedFloat64Array=probe.get_body_center(source["id"])
 		var receipt: Dictionary=receipts.get(source["lot"],{})
@@ -1166,7 +1173,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		expected_bodies[CrashSite.OUTCROP["id"]]=true
 		var cuts: int=int(outcrop.get("cuts",0))
 		var outcrop_total: float=float(outcrop["remaining_kg"])+float(outcrop["extracted_kg"])
-		if cuts<0 or not (is_equal_approx(outcrop_total,float(CrashSite.OUTCROP["remaining_kg"])) or is_equal_approx(outcrop_total,float(CrashSite.OUTCROP["legacy_kg"]))):
+		if cuts<0 or not (outcrop_whole(outcrop) or is_equal_approx(outcrop_total,float(CrashSite.OUTCROP["legacy_kg"]))):
 			return false
 		# Drilled rock is whatever the outcrop gave up beyond its cut samples.
 		if float(outcrop.get("drilled_kg",0.0))<-1e-9 or float(outcrop.get("bulk_stock_kg",0.0))>float(outcrop.get("drilled_kg",0.0))+1e-6:
@@ -1268,7 +1275,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		for axis in range(3):
 			if not is_equal_approx(b_center[axis],float(site["native"][axis])):
 				return false
-		if int(outcrop_b.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_b["remaining_kg"])+float(outcrop_b["extracted_kg"]),40.0):
+		if int(outcrop_b.get("cuts",0))!=0 or not outcrop_whole(outcrop_b):
 			return false
 		expected_bodies[site["id"]]=true
 	# Mine slice 10: outcrop C likewise exists only once the scout found it.
@@ -1284,7 +1291,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		for axis in range(3):
 			if not is_equal_approx(c_center[axis],float(site_c["native"][axis])):
 				return false
-		if int(outcrop_c.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_c["remaining_kg"])+float(outcrop_c["extracted_kg"]),40.0):
+		if int(outcrop_c.get("cuts",0))!=0 or not outcrop_whole(outcrop_c):
 			return false
 		expected_bodies[site_c["id"]]=true
 	if scout.is_empty():
@@ -1356,7 +1363,7 @@ func checkpoint_world_matches(probe: Object) -> bool:
 				return false
 		if extra!=CrashSite.RIDGE:
 			var outcrop_d: Dictionary=probe.get_outcrop(extra["id"])
-			if outcrop_d.is_empty() or int(outcrop_d.get("cuts",0))!=0 or not is_equal_approx(float(outcrop_d["remaining_kg"])+float(outcrop_d["extracted_kg"]),float(extra["remaining_kg"])):
+			if outcrop_d.is_empty() or int(outcrop_d.get("cuts",0))!=0 or not outcrop_whole(outcrop_d,float(extra["remaining_kg"])):
 				return false
 		elif not probe.get_outcrop(extra["id"]).is_empty():
 			return false
@@ -1381,6 +1388,12 @@ func checkpoint_world_matches(probe: Object) -> bool:
 		if not expected_bodies.has(body_id):
 			return false
 	return true
+
+## Rock comes back a little every day, so an outcrop never holds more than its
+## full amount, and what is left plus what was taken is never less.
+static func outcrop_whole(info: Dictionary,full:=float(CrashSite.OUTCROP["remaining_kg"])) -> bool:
+	var left:=float(info["remaining_kg"])
+	return left<=full+1e-6 and left+float(info["extracted_kg"])>=full-1e-6
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
 	fan_known=-1

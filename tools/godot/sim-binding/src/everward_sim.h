@@ -235,6 +235,8 @@ public:
     String get_last_outcrop_result() const;
     // Mine slice 2: drill bit and bulk drilling.
     bool grow_opening_outcrop(const String& id, double total_kg);
+    bool return_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass);
+    int get_specimen_pieces(const String& id) const;
     String get_fitted_drill_bit() const;
     String get_drill_bit_blocker(const String& lot) const;
     bool start_drill_bit(const String& lot);

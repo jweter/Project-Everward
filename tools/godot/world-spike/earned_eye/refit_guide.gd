@@ -388,7 +388,8 @@ func launch_gas(p: Dictionary, why: String, need: float, on_board: float, ready:
 		return t.look_step("The tender is on its way home.","wait for it to dock")
 	var rocks: Array=t.host.sim.get_tender_rocks()
 	if not CrashSite.SEAM["id"] in rocks:
-		return {}
+		# Never leave the player with nothing to do on the way to a launch.
+		return t.look_step(why+" The tender cannot reach the ice seam just now.","press T to speed up time, then look again")
 	if t.recovery.tender_target(bot,rocks)!=CrashSite.SEAM["id"]:
 		return t.expedition.on_floor(t.build_step(why+" Only the ice seam has that much","Choose the seam for the tender.","tender_rock_button"))
 	return t.expedition.on_floor(t.build_step(why+" The ice seam has it","Send the tender to haul ice for the furnace.","tender_button"))

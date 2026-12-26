@@ -726,7 +726,10 @@ func run() -> void:
 		else:
 			come_back()
 	var ahead:=MILESTONES.filter(func(name): return not name in before)
-	if reached.filter(func(name): return not name in before)!=ahead:
+	# The blue glass for the first filter turns up before or after the climb to the
+	# fine eye, depending on which rock comes back in time. Both are a fair game.
+	var free:=func(name): return name!="first filter" and not name in before
+	if reached.filter(free)!=MILESTONES.filter(free) or not "first filter" in reached:
 		fail("milestones reached: "+", ".join(reached))
 	if before.is_empty() and not stops.has("There is enough gas in the jar to fly."):
 		fail("time ran on after there was enough gas: "+", ".join(stops))

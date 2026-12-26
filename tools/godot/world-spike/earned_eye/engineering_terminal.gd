@@ -1125,6 +1125,8 @@ func refresh_survival_buttons() -> void:
 func guidance_state() -> Dictionary:
 	if not host.ready_for_boot or host.sim==null:
 		return {"text":"Waiting for native computer initialization.","label":"Unavailable","module":"","enabled":false}
+	if recovery!=null:
+		recovery.wanted_portion_rock=""   # take_portion() names it again if it is still wanted
 	var p: Dictionary=host.survival_energy()
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
@@ -1337,6 +1339,8 @@ func take_portion(title: String, rocks: Array, why: String) -> Dictionary:
 	# The bench takes from the largest stock unless a rock is chosen.
 	var pick: String=recovery.portion_rock
 	if not rocks.has(pick) and (not pick.is_empty() or recovery.portion_rocks().size()>1):
+		recovery.wanted_portion_rock=rocks[0]
+		recovery.portion_rock_button.text=recovery.portion_rock_words()
 		return build_step(title,"Choose rock that has not been tested yet: %s."%recovery.rock_label(rocks[0]),"portion_rock_button")
 	return build_step(title,why,"portion_button")
 
@@ -1711,12 +1715,13 @@ func next_outcrop(bot: Dictionary) -> Dictionary:
 	var sites: Array=[CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"]]
 	if recovery.bot_target_button.disabled or not sites.any(func(rock): return rock!=worked and rock_left(rock)):
 		return {}
-	return build_step("The mining bot has used up its outcrop","Send it to one with rock left.","bot_target_button")
+	return build_step("The mining bot has used up its outcrop for today","Send it to one with rock left, or let it wait for daybreak.","bot_target_button")
 
 # Only one outcrop's rock will do, so the mining bot is sent to that outcrop.
 func fetch_rock(job: Dictionary, rock: String, needed: float) -> Dictionary:
 	var bot: Dictionary=recovery.bot_info()
-	if rock.is_empty() or bot.is_empty():
+	# The mining bot stays on the ledge: rock from out in the basin only comes home with the probe.
+	if rock.is_empty() or bot.is_empty() or not recovery.miner_reaches(rock):
 		return {}
 	var named: String=recovery.rock_label(rock)
 	var why: String="It needs %.1f kg of %s in the cache."%[needed,named]
@@ -2086,7 +2091,7 @@ func idle_miner_hint() -> String:
 	for id in host.worker_view.built():
 		var miner: Dictionary=host.sim.get_bot(id) if id in workers.MINERS else {}
 		if not miner.is_empty() and not id in team and not miner["working"] and not rock_left(String(miner["outcrop_id"])):
-			return "The %s has used up its rock. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
+			return "The %s has used up its rock for today. On the Workers screen, send it to another one, or drive it to a new one yourself."%String(host.worker_view.NAMES[id]).to_lower()
 	return ""
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.

@@ -2323,7 +2323,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         [&](const auto& sb){ return sb.body_id == b.outcrop_id; });
                     has_outcrop = body != data.static_bodies.end() && dist(body->center_m, b.site_m) <= 1e-9 &&
                                   std::abs(body->radius_m - b.site_radius_m) <= 1e-12 &&
-                                  std::abs(site->remaining_kg + site->extracted_kg - kSurveySiteKg) <= 1e-6;
+                                  // Rock comes back, so more can have been taken than one outcrop holds.
+                                  site->remaining_kg <= kSurveySiteKg + 1e-6 &&
+                                  site->remaining_kg + site->extracted_kg >= kSurveySiteKg - 1e-6;
                 } else {
                     has_outcrop = b.cargo_kg == 0.0 && b.state != "to_cache" && b.state != "unloading";
                     for (const auto& body : data.static_bodies) if (body.body_id == b.outcrop_id) has_outcrop = false;

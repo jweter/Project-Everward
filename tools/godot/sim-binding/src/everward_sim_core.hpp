@@ -224,6 +224,7 @@ public:
                 advance_bulk_degas(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_strip(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_outcrop_cut();
+                weather_outcrops();
                 advance_propellant_run();
                 advance_worker_bots();
                 advance_tender();
@@ -1123,6 +1124,61 @@ public:
         return true;
     }
 
+    // Rock comes back (docs/ROCK_COMES_BACK_MK1.md). An outcrop is the exposed
+    // tip of far more rock. Every day the surface heats and every night it
+    // freezes; that cracks it, and fresh rock works loose at the worked face.
+    static constexpr double kRockReturnShare = 0.20;   // of a full outcrop, each day
+    static constexpr std::int64_t kSpecimenReturnTicks = kAwakeningLightPeriodTicks;
+    [[nodiscard]] static double full_outcrop_kg(const std::string& id) { return id == kIceSeamId ? ice_seam_kg : kSurveySiteKg; }
+    static constexpr const char* kRockGoneMiner = "Outcrop exhausted for today; it goes on when more has come loose.";
+    static constexpr const char* kRockGoneTender = "Its crag is worked out for today. It goes on when more has come loose.";
+    void weather_outcrops() {
+        if (!awakening_energy_active() || runtime_.tick() % kAwakeningLightPeriodTicks >= kFixedStepTicks) return;
+        for (auto& [id, d] : deposits_) {
+            if (!is_outcrop_material(d.deposit.material_id) || d.extracted_kg <= 0.0) continue;
+            const double full = full_outcrop_kg(id);
+            if (d.deposit.remaining_kg < full) d.deposit.remaining_kg = std::min(full, d.deposit.remaining_kg + kRockReturnShare * full);
+        }
+        // A worker that stopped only because its rock ran out goes on by itself.
+        for (auto& [id, b] : bots_)
+            if (!b.working && b.status.starts_with("Outcrop exhausted") && deposits_.count(b.outcrop_id)) { b.working = true; b.status = "More rock has come loose. Back to work."; }
+        if (tender_ && !tender_->working && tender_->status.starts_with("Its crag is worked out")) { tender_->working = true; tender_->status = "More rock has come loose. Back to work."; }
+    }
+
+    // How many pieces of one authored specimen there have been, the first
+    // included. The later ones are "<specimen>:fresh-02", "-03" and so on.
+    [[nodiscard]] static std::string fresh_specimen_name(const std::string& first, const char* mark, int n) {
+        return n <= 1 ? first : first + mark + outcrop_cut_number(n);
+    }
+    [[nodiscard]] int specimen_pieces(const std::string& id) const {
+        int n = 0;
+        const auto count = [&](const std::string& body) {
+            if (body == id) n = std::max(n, 1);
+            else if (body.starts_with(id + ":fresh-")) n = std::max(n, std::atoi(body.c_str() + id.size() + 7));
+        };
+        for (const auto& [lot, r] : specimen_receipts_) count(r.source_body_id);
+        for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0.0) count(b.body_id);
+        return n;
+    }
+    // A day after a specimen was taken in, the next piece of the same rock lies
+    // in the same place. Never under the probe, and never while the arm carries.
+    bool return_specimen(const std::string& id, double x, double y, double z, double radius, const std::string& lot, double mass) {
+        if (!awakening_energy_active() || id.empty() || id.find(':') != std::string::npos || in_flight() || probe_motion_active() ||
+            holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) return false;
+        const int n = specimen_pieces(id);
+        if (n < 1 || n >= kOutcropMaxCuts) return false;
+        const auto last = fresh_specimen_name(id, ":fresh-", n);
+        const SpecimenProvenance* taken = nullptr;
+        for (const auto& [key, r] : specimen_receipts_) if (r.source_body_id == last) taken = &r;
+        if (!taken || runtime_.tick() < taken->delivery_tick + kSpecimenReturnTicks) return false;
+        const Vector3d c{x, y, z};
+        for (const auto& h : hull_samples()) {
+            const auto d = contact_subtract(h.center, c);
+            if (std::sqrt(contact_dot(d, d)) < h.radius + radius) return false;
+        }
+        return add_specimen(fresh_specimen_name(id, ":fresh-", n + 1), x, y, z, radius, fresh_specimen_name(lot, "-fresh-", n + 1), mass);
+    }
+
     struct OutcropInfo {
         bool exists{false};
         double remaining_kg{0.0};
@@ -1468,6 +1524,33 @@ public:
         } catch (const std::exception&) { return false; }
     }
 
+    // A full cache makes room for a rock there is less of: some of the most plentiful
+    // kind is tipped out. Returns how much of it that takes, or 0 when there is room
+    // already or the new rock is itself the plentiful one.
+    [[nodiscard]] double cache_tip_kg(const std::map<std::string, double>& stored, const std::string& key, double load_kg) const {
+        double total = 0.0;
+        for (const auto& [k, kg] : stored) total += kg;
+        const double need = total + load_kg - cache_capacity_kg();
+        if (need <= 1e-9 || load_kg <= 1e-9 || stored.empty()) return 0.0;
+        const auto most = std::max_element(stored.begin(), stored.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+        const auto own = stored.find(key);
+        return most->first != key && (own == stored.end() ? 0.0 : own->second) + load_kg <= most->second - need ? need : 0.0;
+    }
+    void make_cache_room(std::map<std::string, double>& stored, const std::string& key, double load_kg) {
+        const double need = cache_tip_kg(stored, key, load_kg);
+        if (need <= 0.0) return;
+        std::max_element(stored.begin(), stored.end(), [](const auto& x, const auto& y) { return x.second < y.second; })->second -= need;
+    }
+    [[nodiscard]] bool cache_takes_load(const std::string& id) const {
+        const auto it = caches_.find(id);
+        const auto key = probe_bulk_key();
+        if (it == caches_.end() || key.empty()) return false;
+        double total = 0.0;
+        for (const auto& [k, kg] : it->second.stored) total += kg;
+        return total + 1e-9 < cache_capacity_kg() ||
+            cache_tip_kg(it->second.stored, key, std::min(kCacheTransferKg, inventory_kg(key))) > 0.0;
+    }
+
     // to_cache: probe storage -> cache; otherwise cache -> probe storage.
     [[nodiscard]] std::string cache_transfer_blocker(int arm, const std::string& id, bool to_cache) const {
         const auto it = caches_.find(id);
@@ -1475,9 +1558,7 @@ public:
         if (it == caches_.end() || !body) return "No cache built";
         if (to_cache) {
             if (probe_bulk_key().empty()) return "No drilled rock in probe storage";
-            double stored = 0.0;
-            for (const auto& [k, kg] : it->second.stored) stored += kg;
-            if (stored + 1e-9 >= cache_capacity_kg()) return "Cache is full";
+            if (!cache_takes_load(id)) return "Cache is full";
         } else {
             if (it->second.stored.empty()) return "Cache is empty";
             const auto& s = runtime_.snapshot();
@@ -2453,7 +2534,7 @@ public:
         if (wheel_->id == kFurnaceTenderId) return tender_order_blocker(rock);
         const auto& b = bots_.at(wheel_->id);
         if (b.kind != "miner") return "It has no drill: only a mining bot or the tender can work rock";
-        if (deposits_.at(rock).deposit.remaining_kg <= 1e-9) return "This rock is worked out";
+        if (deposits_.at(rock).deposit.remaining_kg <= 1e-9) return "This rock is worked out for today; more comes loose at daybreak";
         if (b.cargo_kg > 1e-9 && b.outcrop_id != rock) return "It still carries other rock. Let go and it takes that to the cache first";
         const auto way = shown_route();
         double haul = 0.0;
@@ -2574,6 +2655,8 @@ public:
         const auto it = bots_.find(id);
         if (it == bots_.end()) return false;
         auto& b = it->second;
+        // Told to stay parked: it does not go back to work by itself when more rock comes loose.
+        if (!working && !b.working && b.status == kRockGoneMiner) b.status = "Parked.";
         if (b.working == working) return true;
         if (working && b.kind == "miner" && b.cargo_kg <= 1e-9 && b.orders.stop_when_met && worker_order_met(b.orders, bot_stock_kg(b))) {
             say_order_met(b);
@@ -2789,7 +2872,7 @@ private:
                     b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                     return;
                 }
-                b.status = "Outcrop exhausted; work stopped.";
+                b.status = kRockGoneMiner;
                 b.working = b.cargo_kg > 1e-9;
                 b.state = b.cargo_kg > 1e-9 ? "to_cache" : "to_dock";
                 return;
@@ -2808,10 +2891,14 @@ private:
         // cache
         if (b.cargo_kg > 1e-9) {
             const auto c = caches_.find(b.cache_id);
+            // More of what fills the cache is no use: its own miner stops instead, and tips
+            // out its load, as a parked bot with rock on board can do nothing else.
+            if (c != caches_.end()) make_cache_room(c->second.stored, bulk_key(b.outcrop_id), b.cargo_kg);
             double stored = 0.0;
             if (c != caches_.end()) for (const auto& [k, kg] : c->second.stored) stored += kg;
             if (c == caches_.end() || stored + 1e-9 >= cache_capacity_kg()) {
-                b.status = "Cache full; work stopped.";
+                b.status = "Cache full; it tipped its load out and stopped work.";
+                b.cargo_kg = 0.0;
                 b.working = false;
                 b.state = "to_dock";
                 return;
@@ -3357,6 +3444,7 @@ private:
         auto& stored = it->second.stored;
         if (c.kind == OutcropJobKind::Store) {
             const auto key = probe_bulk_key();
+            if (!key.empty()) make_cache_room(stored, key, std::min(kCacheTransferKg, inventory_kg(key)));
             double total = 0.0;
             for (const auto& [k, kg] : stored) total += kg;
             const double kg = std::min({kCacheTransferKg, key.empty() ? 0.0 : inventory_kg(key), cache_capacity_kg() - total});
@@ -5424,17 +5512,15 @@ public:
     }
     [[nodiscard]] std::string tender_rock_blocker(const std::string& outcrop) const {
         if (const auto why=tender_order_blocker(outcrop); !why.empty()) return why;
-        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
-            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        if (outcrop!=tender_->outcrop_id && tender_->state!="docked") return "Call the tender home first";
         return {};
     }
     // What stops it from working a rock at all, wherever it stands now.
     [[nodiscard]] std::string tender_order_blocker(const std::string& outcrop) const {
         if (!tender_) return "Build the tender first";
         if (const auto r=tender_route(outcrop); !r.blocker.empty()) return r.blocker;
-        if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out";
+        if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out for today";
         if (const auto f=outcrop_measured_gas_fraction(outcrop); f && *f<propellant_min_fraction) return "It is known to be dry";
-        if (outcrop!=tender_->outcrop_id && tender_->cargo_kg>1e-9) return "The tender still holds rock from the last one";
         return {};
     }
     // Every crag it could work, nearest first.
@@ -5452,6 +5538,9 @@ public:
         if (outcrop!=t.outcrop_id) {
             const auto r=tender_route(outcrop);
             t.outcrop_id=outcrop; t.via_m=r.via; t.stop_m=r.stop;
+            // Called home with rock on board and sent somewhere else, it tips that rock out first:
+            // the hearth may be full of metal for hours, and nothing else could take it off its hands.
+            t.cargo_kg=0.0;
         }
         t.working=true;
         t.status="Work started.";
@@ -5527,7 +5616,7 @@ public:
             if (dry) {t.working=false; t.status="This rock is dry. Choose another crag."; return;}
             if (left<=1e-9 || (left<sun_furnace_min_load_kg && t.cargo_kg<=1e-9)) {
                 if (furnace_load()) {t.status="Its crag is worked out. Waiting for the last load."; return;}
-                t.working=false; t.status="Its crag is worked out. Choose another.";
+                t.working=false; t.status=kRockGoneTender;
                 return;
             }
             if (t.cargo_kg+tender_pass_kg()>tender_cargo_max_kg()+1e-9) {t.status="Next load ready, waiting for the bake."; return;}

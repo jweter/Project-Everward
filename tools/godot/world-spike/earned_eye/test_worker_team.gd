@@ -47,7 +47,7 @@ func run() -> void:
 	check(eye.sim.get_team()["members"] == PackedStringArray([A, B]), "both are on the team")
 	check(team["work"].disabled and team["why"].text.contains("how much"), "now it needs a list")
 	check(team["wants"].has(ROCK_B) and team["wants"].has(ROCK_C), "both rocks are on offer")
-	check(team["wants"]["crash-outcrop-a"]["name"].text.ends_with("used up"), "a rock with nothing left says so")
+	check(team["wants"]["crash-outcrop-a"]["name"].text.ends_with("used up today"), "a rock with nothing left says so")
 	check(team["wants"][ROCK_B]["name"].text.ends_with("kg in store"), "the others say what is in store")
 	pick(team["wants"][ROCK_B]["pick"], 4)
 	pick(team["wants"][ROCK_C]["pick"], 3)

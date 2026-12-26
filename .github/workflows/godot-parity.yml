@@ -98,6 +98,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_pause_menu.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rock_returns.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
@@ -108,6 +109,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_inventory_guidance.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40

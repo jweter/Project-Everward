@@ -166,9 +166,9 @@ func run() -> void:
 	var forged_native: Dictionary = JSON.parse_string(forged["native"])
 	for d in forged_native["probes"][0]["world_deposits"]:
 		if d["body_id"] == id:
-			d["remaining_kg"] = 40.0
+			d["remaining_kg"] = 41.0
 	probe = ClassDB.instantiate("EverwardSim")
-	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "outcrop stock that disagrees with cuts is rejected")
+	check(not probe.load_json(JSON.stringify(forged_native)) or not eye.checkpoint_world_matches(probe), "more rock than an outcrop holds is rejected")
 	drill_checks(eye, banked_checkpoint)
 	floor_checks(eye)
 	bake_checks(eye)
@@ -348,7 +348,7 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	panel.outcrop_cancel_button.pressed.emit()
 	var info: Dictionary = sim.get_outcrop(id)
 	check(panel.state in ["idle", "complete"] and not info["drilling"] and is_equal_approx(info["drilled_kg"], 1.0) and is_equal_approx(info["bulk_stock_kg"], 1.0), "two passes put 1.0 kg of rock in storage; stop ends the third")
-	check(is_equal_approx(info["remaining_kg"] + info["extracted_kg"], 40.0) and info["cuts"] == 1, "drilling debits the same outcrop without changing the cut count")
+	check(is_equal_approx(info["extracted_kg"], 1.1) and info["remaining_kg"] <= 40.0 and info["cuts"] == 1, "drilling debits the same outcrop without changing the cut count")
 	check(not eye.native_arm.drill_dust.emitting, "dust stops with the drill")
 	var catalog: String = eye.terminal.module_text("Materials", eye.terminal.snapshot())
 	if catalog.is_empty():
@@ -905,6 +905,15 @@ func scout_checks(eye: Node) -> void:
 	# Test outcrop B: choose its rock at the station.
 	panel.refresh()
 	check(panel.portion_rock_button.visible, "the station offers a choice of rock")
+	# One press goes to the rock the NEXT card names; after that the choice is free.
+	panel.wanted_portion_rock = site["id"]
+	panel.refresh()
+	check(panel.portion_rock_button.text.contains("change to outcrop B"), "the button names the rock NEXT asks for: " + panel.portion_rock_button.text)
+	panel.portion_rock_button.pressed.emit()
+	check(panel.portion_rock == site["id"], "one press chooses the rock NEXT asks for")
+	panel.portion_rock_button.pressed.emit()
+	panel.wanted_portion_rock = site["id"]
+	check(panel.portion_rock != site["id"] and not panel.portion_rock_asked(), "a player who moves on from it is not sent back")
 	while panel.portion_rock != site["id"]:
 		panel.portion_rock_button.pressed.emit()
 	check(panel.portion_rock_button.text.contains("outcrop B"), "outcrop B rock chosen: " + panel.portion_rock_button.text)
@@ -932,7 +941,7 @@ func scout_checks(eye: Node) -> void:
 	native = JSON.parse_string(forged["native"])
 	for d in native["probes"][0]["world_deposits"]:
 		if d["body_id"] == site["id"]:
-			d["remaining_kg"] = float(d["remaining_kg"]) + 5.0
+			d["remaining_kg"] = 45.0
 	probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "outcrop B with extra rock is rejected")
 
@@ -1152,7 +1161,7 @@ func outcrop_c_checks(eye: Node) -> void:
 	var native: Dictionary = JSON.parse_string(forged["native"])
 	for d in native["probes"][0]["world_deposits"]:
 		if d["body_id"] == c["id"]:
-			d["remaining_kg"] = float(d["remaining_kg"]) + 5.0
+			d["remaining_kg"] = 45.0
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "outcrop C with extra rock is rejected")
 

@@ -78,7 +78,40 @@ func sources() -> Array:
 			all.append({"id":rock+":portion-"+suffix,"lot":rock+"-portion-"+suffix,
 				"position":CrashSite.STATION["bench"],"angles":CrashSite.STATION["bench_angles"],
 				"mass":float(station.get("portion_kg",0.1)),"portion":n,"rock":rock})
+	for source in SOURCES:
+		for n in range(2,int(host.sim.get_specimen_pieces(source["id"]))+1):
+			all.append(fresh_piece(source,n))
 	return all
+
+## The rock a specimen came from sheds another piece a day after it was taken.
+static func fresh_piece(source: Dictionary,n: int) -> Dictionary:
+	var piece: Dictionary=source.duplicate()
+	if n>1:
+		piece["id"]+=":fresh-%02d"%n
+		piece["lot"]+="-fresh-%02d"%n
+		piece["fresh"]=n
+	return piece
+
+func newest_piece(source: Dictionary) -> String:
+	for first in SOURCES:
+		if source["id"]==first["id"] or String(source["id"]).begins_with(String(first["id"])+":"):
+			return fresh_piece(first,host.sim.get_specimen_pieces(first["id"]))["id"]
+	return ""
+
+## Lets the ledge shed its next pieces. The simulation decides whether a day has
+## gone by and the place is clear.
+var ledge_checked := -1
+func watch_ledge() -> void:
+	if not ready_native() or state not in ["idle","complete"]:
+		return
+	var moment:=int(host.sim.get_tick()/5000000)
+	if moment==ledge_checked:
+		return
+	ledge_checked=moment
+	for source in SOURCES:
+		var p: Array=source["position"]
+		host.sim.return_specimen(source["id"],p[0],p[1],p[2],0.06,source["lot"],source["mass"])
+
 func target() -> String:
 	return sources()[selected]["id"]
 func lot() -> String:
@@ -145,6 +178,9 @@ const STATION_JOBS := ["station","portion","bot","scout","bot2"]
 ## Mine slice 6: which outcrop's cache rock the next portion uses ("" = most).
 var portion_rock := ""
 var portion_rock_button: Button
+## The rock the NEXT card is asking for: one press goes straight to it.
+var wanted_portion_rock := ""
+var passed_portion_rock := ""   # ... unless the player has just moved on from it
 ## Mine slice 9: bank each new test portion with the arm as soon as it is ready.
 var bank_portion: CheckBox
 ## Mine slice 6: the survey bot (built at the station; one trip to a new site).
@@ -674,6 +710,10 @@ func source_name(i: int) -> String:
 	if source.has("portion"):
 		var rock_id: String=String(source.get("rock",""))
 		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if rock_id==CrashSite.SCOUT["site"]["id"] else " (outcrop C)" if rock_id==CrashSite.SCOUT["next_site"]["id"] else "")
+	if source.has("fresh"):
+		for first in SOURCES.size():
+			if String(source["id"]).begins_with(String(SOURCES[first]["id"])+":"):
+				return "%s, fresh piece %d"%[source_name(first),int(source["fresh"])]
 	return "Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1]
 
 func acquisition_allowed() -> bool:
@@ -693,7 +733,7 @@ func optical_prompt() -> String:
 	var name_text := source_name(selected)
 	var center: PackedFloat64Array = host.sim.get_body_center(target())
 	if center.size() != 3:
-		return "This rock is used up.   N: next one"
+		return "This rock is used up for today.   N: next one"
 	if not at_source_station(selected):
 		return name_text + "   Out of reach from here.   N: next one"
 	if not host.sim.get_phase_cycle().is_empty() or not host.sim.get_campaign_crusher_lot().is_empty():
@@ -944,7 +984,7 @@ func refresh() -> void:
 			if present:
 				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby})
 			var name: String=source_name(i)
-			picker.add_item("%s — %s" % [name,"recovered/unavailable" if not present else "available" if nearby else "outside current survey station"])
+			picker.add_item("%s — %s" % [name,"recovered; another comes loose within a day" if not present and not source.has("outcrop_cut") and not source.has("portion") and source["id"]==newest_piece(source) else "recovered" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
 	else:
 		picker.add_item("Optical feed offline")
@@ -2103,6 +2143,7 @@ func refresh_survey() -> void:
 
 ## Why a cut cannot be requested from here. The native blocker still decides
 ## at the face; this only covers what is knowable before the arm moves.
+const OUTCROP_EMPTY := "The outcrop is worked down for today. More rock comes loose at daybreak."
 func outcrop_blocker() -> String:
 	if not optical_online():
 		return "Restore the optical feed first."
@@ -2114,7 +2155,7 @@ func outcrop_blocker() -> String:
 	if bool(info.get("cutting",false)) or bool(info.get("drilling",false)) or not host.sim.get_outcrop_job().is_empty():
 		return "A cut, drill or bit job is already running."
 	if float(info.get("remaining_kg",0.0))+1e-9<float(info.get("chip_kg",0.1)):
-		return "The outcrop is exhausted."
+		return OUTCROP_EMPTY
 	if not String(info.get("loose_chip","")).is_empty():
 		return "Pick up the loose cut sample first."
 	var pos: PackedFloat64Array=host.sim.get_position()
@@ -2274,7 +2315,7 @@ func advance_cut(arm: Dictionary) -> bool:
 ## Common reasons first; the native drill gate decides at the face.
 func drill_request_blocker() -> String:
 	var refusal:=outcrop_blocker()
-	if refusal=="The outcrop is exhausted." and float(outcrop_info().get("remaining_kg",0.0))>1e-9:
+	if refusal==OUTCROP_EMPTY and float(outcrop_info().get("remaining_kg",0.0))>1e-9:
 		refusal=""
 	if refusal=="Pick up the loose cut sample first." or refusal in [NO_CUT_AT_DEST,NO_CUT_ON_FLOOR]:
 		refusal=""
@@ -2409,7 +2450,7 @@ func cache_request_blocker(job: String) -> String:
 				return "Build the storage cache first."
 			if bulk_in_probe_kg()<=1e-9:
 				return "No drilled rock in probe storage."
-			if float(info["stored_kg"])+1e-9>=float(info["capacity_kg"]):
+			if not info["takes_load"]:
 				return "The cache is full."
 		"take":
 			if info.is_empty():
@@ -2468,7 +2509,7 @@ func refresh_cache() -> void:
 	if info.is_empty():
 		cache_status.text="CACHE: not built. A rubble-walled bin beside the outcrop takes 5.0 kg of drilled rock, 3000 J and 60 simulated s; it holds 30 kg."
 	else:
-		cache_status.text="CACHE: %.1f of %.0f kg stored. Each arm load moves up to %.1f kg for %.0f J and %.0f s; Store keeps going until the rock is stored or the cache is full." % [float(info["stored_kg"]),float(info["capacity_kg"]),float(info["transfer_kg"]),float(info["transfer_energy_j"]),float(info["transfer_seconds"])]
+		cache_status.text="CACHE: %.1f of %.0f kg stored. Each arm load moves up to %.1f kg for %.0f J and %.0f s; Store keeps going until the rock is stored. A full cache makes room for a rock it has less of." % [float(info["stored_kg"]),float(info["capacity_kg"]),float(info["transfer_kg"]),float(info["transfer_energy_j"]),float(info["transfer_seconds"])]
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in CACHE_JOBS:
 		cache_status.text+="\n%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="build" else "Transferring",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
@@ -2578,6 +2619,7 @@ func begin_station_job() -> bool:
 	else:
 		refusal=host.sim.get_portion_blocker(0,c["id"],b[0],b[1],b[2],portion_rock)
 		ok=refusal.is_empty() and host.sim.start_portion(0,c["id"],b[0],b[1],b[2],portion_rock)
+		passed_portion_rock=""
 	if not ok:
 		block("Native station job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
 		resume_state="cut_deploy"
@@ -2602,7 +2644,7 @@ func refresh_station() -> void:
 	if not portion_rock.is_empty() and not stocked.has(portion_rock):
 		portion_rock=""
 	portion_rock_button.visible=not info.is_empty() and stocked.size()>1
-	portion_rock_button.text="Portion rock: "+(rock_label(portion_rock) if not portion_rock.is_empty() else "largest stock")
+	portion_rock_button.text=portion_rock_words()
 	if not optical_online() or outcrop_info().is_empty() or cache_info().is_empty():
 		station_status.text=""
 		station_build_button.visible=false
@@ -2681,6 +2723,9 @@ func miner_stops() -> Array:
 			known.append([pair[0],PackedFloat64Array(pair[1])])
 	return known
 
+func miner_reaches(rock: String) -> bool:
+	return miner_stops().any(func(stop): return stop[0]==rock)
+
 func bot_other_target() -> Array:
 	var info:=bot_info()
 	if info.is_empty():
@@ -2748,9 +2793,22 @@ func portion_rocks() -> Array:
 			out.append(rock)
 	return out
 
+func portion_rock_asked() -> bool:
+	return not wanted_portion_rock.is_empty() and not wanted_portion_rock in [portion_rock,passed_portion_rock] and portion_rocks().has(wanted_portion_rock)
+
+func portion_rock_words() -> String:
+	if portion_rock_asked():
+		return "Portion rock: change to "+rock_label(wanted_portion_rock)
+	return "Portion rock: "+(rock_label(portion_rock) if not portion_rock.is_empty() else "largest stock")
+
 func cycle_portion_rock() -> void:
 	var options: Array=[""]+portion_rocks()
-	portion_rock=options[(options.find(portion_rock)+1)%options.size()]
+	if portion_rock_asked():
+		portion_rock=wanted_portion_rock
+	else:
+		passed_portion_rock=portion_rock
+		portion_rock=options[(options.find(portion_rock)+1)%options.size()]
+	wanted_portion_rock=""
 	refresh()
 
 func scout_info() -> Dictionary:
@@ -2833,10 +2891,14 @@ func fab_rock(recipe: String) -> String:
 	var station:=station_info()
 	var proof:=String(info.get("recipes",{}).get(recipe,{}).get("proof",""))
 	var needs_insulator:=proof in ["insulator","crystal"]
+	var needed:=float(info.get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
 	var best:=""
-	var best_kg:=-1.0
+	var best_kg:=-INF
 	for rock in info.get("rock_proven_hard",{}):
 		var kg: float=float(station.get("rock_cache_kg",{}).get(rock,0.0))
+		# Too little of it, and the mining bot cannot fetch more: only if nothing else will do.
+		if kg+1e-6<needed and not miner_reaches(rock):
+			kg-=1000.0
 		if needs_insulator and not bool(info.get("rock_proven_insulator",{}).get(rock,false)):
 			continue
 		if proof=="crystal" and not bool(info.get("rock_proven_clear",{}).get(rock,false)):
@@ -3261,7 +3323,7 @@ func refresh_outcrop() -> void:
 	var text:=(CrashSite.rock_name(floor_rock()["id"]).to_upper()+" (basin floor, no cut route; drill only): " if on_floor() else "OUTCROP D (hop destination, no cut route; drill only): " if at_destination() else "OUTCROP: ")+"holds %.2f kg of rock, %d cut%s taken. Each cut frees %.3f kg for %.0f J and %.0f simulated s; composition unknown until tested." % [
 		float(info["remaining_kg"]),int(info["cuts"]),"" if int(info["cuts"])==1 else "s",float(info["chip_kg"]),float(info["cut_energy_j"]),float(info["cut_seconds"])]
 	if not on_floor() and not at_destination():
-		text+="\nOne cut is one whole specimen for tests. A handful is plenty: there is no need to empty the outcrop."
+		text+="\nOne cut is one whole specimen for tests. A handful is plenty: there is no need to empty the outcrop. Heat by day and frost by night crack it, so a fifth of it comes back every day."
 		var need:=drill_need()
 		if need.has("total"):
 			text+="\nNEEDED: %.1f kg for %s%s. A drill bit brings in 0.5 kg a pass and carries on by itself; later a mining bot does the digging." % [float(need["total"]),need["why"],", and you have it" if need["enough"] else ", %.1f kg still to drill"%float(need["kg"])]

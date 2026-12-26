@@ -346,8 +346,8 @@ static func bot_findings(f: Dictionary, out: Array[Dictionary]) -> void:
 		if not other.is_empty() and other["rock"]==rock and other["total"]>=600.0 and bool(second.get("working",false)):
 			rate+=other["kg"]/other["total"]
 		var hours: float=left/rate/3600.0
-		out.append(finding("depletion",LIMITING if left<5.0 else WATCH,"%s has %.1f kg left"%[rock_name(rock).capitalize(),left],"An outcrop does not refill.",
-			"At the rate watched so far it lasts about %.1f simulated hours."%hours,"Time to move the miner before it runs dry.",
+		out.append(finding("depletion",LIMITING if left<5.0 else WATCH,"%s has %.1f kg left"%[rock_name(rock).capitalize(),left],"The bot digs faster than new rock comes loose: about 8 kg each day.",
+			"At the rate watched so far it lasts about %.1f simulated hours."%hours,"Time to move the miner before it has to wait.",
 			{"control":"bot_target_button","needs":"Another known outcrop.","trade":"A farther outcrop means longer trips."}))
 
 ## A working miner's bit is not offered for facing, so ask the upgrade list.
