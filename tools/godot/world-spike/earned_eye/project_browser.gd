@@ -36,8 +36,6 @@ const HOME := {"endurance": "Critical survival", "solar": "Power generation", "b
 	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Sensors",
 	"instrument:metrology": "Scientific instruments", "instrument:xrf": "Scientific instruments",
 	"instrument:fragments": "Material processing", "instrument:burn": "Scientific instruments", "instrument:higher_load": "Scientific instruments"}
-## No route to these exists in the game yet.
-const NOT_BUILT := ["instrument:burn", "instrument:higher_load"]
 const CHARACTERIZE := ["inspect", "electrical", "thermal", "melt", "crush", "higher_load", "scan_xrf", "fine_electrical", "fine_thermal", "coarse_electrical", "coarse_thermal", "fine_coupon_electrical", "coarse_coupon_electrical"]
 const PROCESS := ["fragments", "cast_blank", "refine", "compact_fine", "compact_coarse"]
 const SORTS := ["Most important first", "Ready first", "Fewest steps left", "Closest to finished", "Name"]
@@ -85,6 +83,7 @@ func _init() -> void:
 	summary = Label.new()
 	summary.theme_type_variation = "MutedLabel"
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	summary.mouse_filter = Control.MOUSE_FILTER_STOP   # a label shows no tooltip without it
 	add_child(summary)
 	list = VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -101,15 +100,13 @@ static func status_of(item: Dictionary, plan: Dictionary, running_lot: String = 
 		return CRITICAL
 	if state in ["OPERATING", "PROTOTYPE INSTALLED", "GROUND PROTOTYPE INSTALLED", "EVIDENCE RECORDED", "PROTOTYPE REFERENCE CHECKED"]:
 		return DONE
-	if item.get("id", "") in NOT_BUILT:
-		return FUTURE
 	var lot := String(next.get("lot", item.get("lot", "")))
 	if not running_lot.is_empty() and lot == running_lot:
 		return RUNNING
 	if state in ["EXPERIMENT AVAILABLE", "POWER TEST AVAILABLE", "POWER DEFICIT"]:
 		return AVAILABLE
 	if state == "INSTRUMENT REQUIRED":
-		return FUTURE if item.get("question_id", "") == "higher_load" else INSTRUMENT
+		return INSTRUMENT
 	if next.is_empty():
 		# Every step that can be done is done; the rest is not in the game.
 		return FUTURE if plan.get("steps", []).any(func(row): return row["state"] == Plan.FUTURE) else RESEARCH
@@ -137,6 +134,23 @@ static func method_of(item: Dictionary) -> String:
 	var lot := String(item.get("lot", ""))
 	return String(item["title"]).replace(" [" + lot + "]", "").replace(" — " + lot, "") if not HOME.has(item["id"]) and not lot.is_empty() else ""
 
+## The same step on the same specimen can stand next in several plans.
+static func step_key(plan: Dictionary) -> String:
+	var next: Dictionary = plan.get("next", {})
+	return "" if next.is_empty() else "%s|%s|%s" % [next.get("title", ""), next.get("lot", ""), next.get("question_id", "")]
+
+## The step that can be done now and moves the most projects forward, or {}.
+func best_step() -> Dictionary:
+	var helped := {}
+	for row in rows:
+		if row["status"] == AVAILABLE and row["step"] != "":
+			helped.get_or_add(row["step"], []).append(row)
+	var best: Array = []
+	for key in helped:
+		if helped[key].size() > maxi(1, best.size()):
+			best = helped[key]
+	return {} if best.is_empty() else {"title": best[0]["next"], "lot": best[0]["next_lot"], "projects": best.map(func(row): return row["title"])}
+
 ## `running_lot` is the specimen an experiment is running on, if any.
 func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now: String, running_lot: String = "") -> void:
 	rows.clear()
@@ -145,7 +159,7 @@ func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now
 		var plan: Dictionary = Plan.for_item(item, snapshot)
 		var status := status_of(item, plan, running_lot)
 		rows.append({"id": item["id"], "title": item["title"], "lot": item.get("lot", ""), "method": method_of(item), "status": status,
-			"group": group_of(item, status), "score": item["score"], "done": plan.get("done", 0), "total": plan.get("total", 0), "order": i})
+			"group": group_of(item, status), "score": item["score"], "step": step_key(plan), "next": plan.get("next", {}).get("title", ""), "next_lot": plan.get("next", {}).get("lot", ""), "done": plan.get("done", 0), "total": plan.get("total", 0), "order": i})
 	active_id = chosen
 	selected_id = inspected_now
 	rebuild()
@@ -182,6 +196,12 @@ func count(status: String) -> int:
 func rebuild() -> void:
 	var now := visible_rows()
 	summary.text = "%d of %d projects shown. %d can go forward now." % [now.size(), rows.size(), count(AVAILABLE) + count(CRITICAL)]
+	var best := best_step()
+	if not best.is_empty():
+		summary.text += "\nHelps the most, %d projects at once: %s%s." % [best["projects"].size(), String(best["title"]).trim_suffix("."), " (%s)" % best["lot"] if best["lot"] != "" else ""]
+		summary.tooltip_text = "It is the next step for: " + ", ".join(best["projects"])
+	else:
+		summary.tooltip_text = ""
 	# Built again only when something in it changed, so scrolling and focus survive a refresh.
 	var key := var_to_str([now, active_id, search.text])
 	if key != shown:

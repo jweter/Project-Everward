@@ -15,7 +15,7 @@ void test_cell(bool qualified) {
     assert(sim.allocate_power(2,25.0));
     assert(sim.allocate_power(3,25.0));
     const std::array<std::string,4> roles={"cell-pos","cell-neg","cell-ion","cell-sep"};
-    const std::array<std::string,4> bodies={"cell-body-pos","cell-body-neg","cell-body-ion",qualified?"cell-body-sep-1":"cell-body-sep"};
+    const std::array<std::string,4> bodies={"cast-source","awakening-specimen-08","cell-body-ion",qualified?"cell-body-sep-1":"survey-specimen-01"};
     for (int k=0;k<4;++k) {
         assert(sim.set_joint_targets(0,0,0,0));
         assert(sim.advance_ticks(10000000));
@@ -57,7 +57,20 @@ void test_cell(bool qualified) {
     assert(!assembled.empty());
     SimCore loaded;
     assert(loaded.load_json(assembled) && loaded.save_json()==assembled);
-    const auto profile=cell_response_v1(bodies);
+    const auto profile=cell_response_v2(bodies);
+    // Every reading follows from the specimens' own tests; the order of the electrodes gives the sign.
+    assert(profile.open_circuit_v>=1.0 && cell_response_v2({bodies[1],bodies[0],bodies[2],bodies[3]}).open_circuit_v==0.0);
+    // A cell sealed under the older rule keeps the older readings.
+    {
+        auto older=deserialize_save_game(assembled);
+        older.probes[0].experimental_cells[0].response_model=1;
+        SimCore old_cell;
+        assert(old_cell.load_json(serialize_save_game(older)) && old_cell.advance_ticks(SimCore::kFixedStepTicks));
+        assert(old_cell.run_cell_step(id,"measure"));
+        assert(old_cell.experimental_cells().at(0).open_circuit_v==cell_response_v1(bodies).open_circuit_v);
+        const auto kept=old_cell.save_json();
+        assert(old_cell.load_json(kept) && old_cell.save_json()==kept && old_cell.experimental_cells().at(0).response_model==1);
+    }
     assert(loaded.advance_ticks(SimCore::kFixedStepTicks));
     const double before_measure=loaded.stored_energy_j();
     assert(loaded.run_cell_step(id,"measure"));
@@ -167,9 +180,17 @@ void test_cell(bool qualified) {
     assert(!replay.run_cell_step(id,"install_battery"));
     assert(replay.allocate_power(2,25));
     const auto install_energy=replay.stored_energy_j();
-    const auto added=battery_capacity_v1(replay.experimental_cells()[0]);
+    const auto added=battery_capacity_v2(replay.experimental_cells()[0]);
     assert(replay.run_cell_step(id,"install_battery"));
     assert(replay.energy_capacity_j()==capacity+added);
+    assert(added>50000.0); // an upgrade the player can feel: the probe wakes with 120 kJ
+    // A module installed when it added next to nothing is brought up to date on loading.
+    {
+        auto older=deserialize_save_game(replay.save_json());
+        older.probes[0].probe.energy_capacity_j=capacity+battery_capacity_v1(replay.experimental_cells()[0]);
+        SimCore updated;
+        assert(updated.load_json(serialize_save_game(older)) && updated.energy_capacity_j()==capacity+added);
+    }
     assert(replay.stored_energy_j()==install_energy-battery_install_work_j);
     assert(replay.inventory_kg(module)==0 && std::abs(replay.storage_used_kg()+mass-storage)<1e-9);
     assert(!replay.run_cell_step(id,"install_battery"));

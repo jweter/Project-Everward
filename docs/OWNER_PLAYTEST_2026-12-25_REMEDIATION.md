@@ -20,7 +20,7 @@ passes with it. "Fixed" is still not a human playtest.
 - NEXT was not following the battery plan at all: it kept pointing at a polarization
   test on lot 01, which had been crushed.
 
-The rules of the cell are unchanged. What changed is that the game says which rule
+Slice 1 left the rules of the cell alone (slice 8 changed them, see B11). What changed was that the game says which rule
 blocks which specimen, and a dry trial measures an order before anything is used.
 
 ## Register
@@ -35,12 +35,16 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | B6 | Cannot save while a specimen is loaded | Fixed in slice 1 |
 | B7 | Observe is blank during gas capture; show heat source and gauge | Fixed in slice 1 |
 | B8 | "Run selected experiment" sometimes needs two clicks | Changed in slice 1, not reproduced by a test |
+| B10 | A test takes up to five setup clicks before it can run | Fixed, slice 7: "Set up for this test" does every quick step at once; the test stays a separate press (`test_awakening.gd`) |
+| B11 | The cell's order was a guess: the tests did not decide it | Fixed, slice 8: the tests decide it, and the lab says why (`BATTERY_CELL_SCIENCE_MK1.md`, native smoke, `test_integrated_progression.gd`) |
+| B12 | The finished battery added 0.06 kJ to 120 | Fixed, slice 8: about 55 kJ, and older installed ones are brought up to date |
 | B9 | Is drilling 400 times expected? | Fixed: one press drills enough for the next building; the outcrop's 40 kg is no goal |
+| B13 | Too many presses on the way to orbit | Slice 8: recharging is one press instead of four, about twenty times (`test_guided_start.gd`, `test_power_screen.gd`), and one press cuts all the scrap the next part needs (`test_salvage.gd`) |
 | C1 | Esc does nothing; no pause, no quit | Fixed in slice 2 |
 | C2 | Reading menus drains the battery | Fixed in slice 2 |
 | C3 | José cannot take the wheel from the basin | Fixed in slice 2 |
 | C4 | NEXT is not visible on the camera feed | Fixed in slice 2 |
-| C5 | Guidance swings back and forth to the crash site | Eased in slice 2 (marker, José drives it); the choice of goal is open, slice 3 |
+| C5 | Guidance swings back and forth to the crash site | Eased in slice 2 (marker, José drives it). Measured in slice 8: a followed NEXT card finishes one goal before the next, and makes four round trips between the crash site and the basin in the first 620 steps |
 | C6 | The survey spin sees the probe's own head and hull | Fixed in slice 2 |
 | C7 | Show on screen where to drive: just ahead, to the left, or behind | Fixed in slice 2 |
 | C8 | Zoom buttons in Observe do nothing; turn the view with the mouse | Fixed in slice 2 |
@@ -49,21 +53,23 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | C11 | "Seat / test contacts" does nothing | Fixed in slice 1 (it was switched off for a moment at every refresh) |
 | D1 | Engineering list too narrow, titles cut off, tooltips in the way | Fixed in slice 3 |
 | D2 | Nearly everything is red; no groups, search or sorting | Fixed in slice 3 |
+| D4 | Many projects wait for the same step, above all a conductor | Slice 8: the Engineering list names the step that helps the most projects at once, and which (`test_engineering_terminal.gd`) |
+| D5 | A page that grew while it opened could not be scrolled to its end, so its button stayed hidden | Fixed, slice 8. Found by the playthrough; `test_guided_start.gd` checks every page it opens |
 | D3 | Panes cannot be resized and run together | Fixed in slice 3 |
 | E1 | Materials need a sortable table, filters and comparison | Fixed in slice 4 |
 | E2 | Each experiment needs a readable, permanent report | Fixed in slice 4 |
 | E3 | Warn before a test uses the last untreated material | Fixed in slice 4 |
 | F1 | Say what every circuit draws and every collector gives | Fixed in slice 5 |
 | F2 | Wait for sunlight; recharge to a target | Fixed in slice 5 |
-| F3 | A map with what was found and where | Open, slice 5 |
-| F4 | A different picture for each kind of test | Open, slice 5 |
-| G1 | Fragment separation is marked "not in this build" | Open, slice 6 |
-| G2 | Higher-force mechanical fixture | Open, slice 6 |
-| G3 | Reaction observation fixture | Open, slice 6 |
+| F3 | A map with what was found and where | Built: the Map screen, with the player's own notes in the save (`map_screen.gd`, `test_map_screen.gd`) |
+| F4 | A different picture for each kind of test | Built, slice 6: Observe shows the last finished test, and each report in Materials opens its own (`test_bench.gd`) |
+| G1 | Fragment separation is marked "not in this build" | Fixed, slice 6. Sorting was in the game; the plan now leads to the fragment screen (`engineering_plan_checks.gd`) |
+| G2 | Higher-force mechanical fixture | Built, slice 6: 1500 N press from the fabricator (`STRONG_PRESS_AND_REACTION_CELL_MK1.md`, native smoke, `test_outcrop_mining.gd`, and its plan walked to the end) |
+| G3 | Reaction observation fixture | Built, slice 6: reaction cell, vacuum then rock gas (same note and tests) |
 | G4 | Damaged arm repair | Fixed in #740 |
-| H1 | Battery, solar, metrology, XRF and vibration plans played to the end, with saves | Open |
+| H1 | Battery, solar, metrology, XRF and vibration plans played to the end, with saves | Done by test: each plan, and the fragment screen, is chosen in a new game and followed on the NEXT card alone, with and without saving and reloading (`test_plan_walk.gd`, CI job `plans`) |
 | H2 | Specimens and rock come back after collecting | Fixed, see ROCK_COMES_BACK_MK1.md |
-| H3 | Old parts recycled | Open |
+| H3 | Old parts recycled | Part done, slice 7: crushed leftovers can be baked for gas, and wreckage is cut up and cast. Failed cells and castings are open |
 
 ## Evidence for slice 1
 
@@ -116,4 +122,4 @@ blocks which specimen, and a dry trial measures an order before anything is used
   waking with the same circuits on; a moving arm is refused and nothing changes.
 - The screen explains the numbers in the reports: all circuits on use 100 W, while the
   surviving fragment gives 50 W only in full light and 12.5 W averaged over a day.
-  One earned collector adds 1.4 W at most, so storage alone never closes the gap.
+  One earned collector added 1.4 W, so storage alone never closes the gap (3.9 W since slice 8).

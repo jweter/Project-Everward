@@ -241,14 +241,19 @@ func survey_step(p: Dictionary) -> Dictionary:
 		return {"text":why+" It is too dark to survey.","label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is light"}
 	return t.look_step(why+" Look round for pale rock: it may be clear crystal.","press B to survey the basin")
 
-func trip_step(crag: Dictionary, p: Dictionary, carried: Array) -> Dictionary:
+func trip_step(crag: Dictionary, p: Dictionary, _carried: Array) -> Dictionary:
 	var rock:=String(crag["id"])
 	var name_text:=called(rock).capitalize()
 	var why:="%s is pale. That can be clear crystal or frozen gas, and only a sample tells."%name_text
 	var look:=look_of(rock)
 	if look.contains("tinted") and not (wants_crystal() and look.begins_with("pale")):
 		why="%s has a %s tint: glass for the next filter."%[name_text,look.get_slice("tinted ",1)]
-	why+=" Bring %.1f kg home."%load_kg(rock)
+	return trip_to(crag,p,why,load_kg(rock))
+
+## Fetch this much of one basin rock, wherever the probe stands now.
+func trip_to(crag: Dictionary, p: Dictionary, why: String, kg: float) -> Dictionary:
+	var rock:=String(crag["id"])
+	why+=" Bring %.1f kg home."%kg
 	var across:=beyond(spot(crag))!=beyond(here())
 	if across and not enough_gas():
 		return cross_rift(p,why)
@@ -259,7 +264,7 @@ func trip_step(crag: Dictionary, p: Dictionary, carried: Array) -> Dictionary:
 	if t.recovery.floor_rock()["id"]==rock and t.recovery.floor_in_reach():
 		if t.low_for_arm_job():
 			return t.charge_for(why)
-		return on_floor(t.build_step(why.trim_suffix("."),"%.1f kg still to drill."%maxf(0.5,load_kg(rock)-on_board_kg(rock)-t.rock_in_cache(rock)),"drill_button"))
+		return on_floor(t.build_step(why.trim_suffix("."),"%.1f kg still to drill."%maxf(0.5,kg-on_board_kg(rock)-t.rock_in_cache(rock)),"drill_button"))
 	return drive_to(t.arm_stop(spot(crag)),p,why).merged({"jose":rock})
 
 func home_step(carried: Array) -> Dictionary:

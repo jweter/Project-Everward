@@ -9,6 +9,7 @@
 #include "everward/simulation/lens_component.hpp"
 #include "everward/simulation/local_gravity.hpp"
 #include "everward/simulation/propellant_source.hpp"
+#include "everward/simulation/reaction_test.hpp"
 #include "everward/simulation/cold_gas_thruster.hpp"
 #include "everward/simulation/bulk_degassing.hpp"
 #include "everward/simulation/sun_furnace.hpp"
@@ -83,6 +84,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -124,6 +126,9 @@ inline constexpr double kOpeningInsulatorOhm = 1.0e4;     // "insulated-lead" pr
 // Mine slice 4: kind "station", a research station built from cache rock. It
 // stores nothing (capacity 0) and prepares test portions "<outcrop>:portion-NN".
 inline constexpr double kOpeningPortionKg = 0.10;
+// A large sample from the research station: enough rock for one made part.
+inline constexpr double kOpeningLargePortionKg = 0.30;
+inline bool opening_portion_mass(double kg) { return kg==kOpeningPortionKg || kg==kOpeningLargePortionKg; }
 
 // Mine slice 5: the first worker bot, a small tracked miner built at the
 // research station. It drives a fixed route (dock -> outcrop -> cache),
@@ -222,6 +227,8 @@ struct SpecimenProvenance {
     // Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): conductor consumed
     // into the transducer, and the non-destructive tap test on this specimen.
     std::optional<std::int64_t> vibration_install_tick, tap_test_tick;
+    // Reaction Cell Mk I: a hot spot in vacuum, then in rock gas (reaction_test_v1).
+    std::optional<std::int64_t> reaction_test_tick;
     bool xrf_scan_fragments{};
     int xrf_scan_model_version{1};
     struct FragmentScreenEvidence { std::int64_t tick{}; double feed_kg{}, fine_kg{}; };
@@ -257,7 +264,10 @@ inline double collector_qc_v(const std::string& source_id) {
     const std::string source=material_source_key(source_id);
     return link_hash("pv-load-v1:"+source)%5==0?0.0:collector_voltage_v(source)*0.9;
 }
-inline double collector_peak_w(double voltage) {return voltage*voltage/10.0;}
+// The load test measures one coupon across 10 ohm. The collector is a panel of
+// such coupons from the same lot, which brings the best rock to the rated 8 W.
+inline constexpr double collector_coupons=2.75;
+inline double collector_peak_w(double voltage) {return collector_coupons*voltage*voltage/10.0;}
 inline std::string campaign_solar_lot(const std::string& lot) {return "campaign-solar:"+lot;}
 inline bool solar_reserved(const std::string& lot) {return lot.starts_with("campaign-solar:");}
 inline constexpr double drive_test_j=100.0,drive_install_j=400.0,ground_trial_j=400.0;
@@ -271,7 +281,7 @@ inline double metrology_volume_cm3(double radius_m) {
 inline bool metrology_radius_supported(double radius_m) {
     return std::isfinite(radius_m) && radius_m>=0.01 && radius_m<=0.15;
 }
-inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : 0.0; }
+inline constexpr double campaign_crusher_force_n(int step) { return step == 1 ? 250.0 : step == 2 ? 750.0 : step == 3 ? 1500.0 : 0.0; }
 inline std::string campaign_cast_lot(const std::string& lot) { return "campaign-cast:" + lot; }
 inline std::string campaign_fragment_lot(const std::string& lot) { return "campaign-fragments:" + lot; }
 // Fictional two-bin screen model, not a spatial particle solver or composition assay.
@@ -359,6 +369,32 @@ inline SpecimenProvenance::BiasPulseEvidence campaign_bias_pulse_v1(
         50.0 + static_cast<double>(h % 451u),
         -(40.0 + static_cast<double>((h >> 9) % 401u)),
         static_cast<double>((h >> 18) % 301u) / 10.0};
+}
+// How four specimens work together as a cell, from what the resistance and bias
+// tests measured on each: every reading here can be worked out beforehand.
+// - Voltage: the two electrodes keep different voltages after a bias pulse, and
+//   the cell gives the difference. The positive one keeps more.
+// - Resistance: both electrodes carry the current; the electrolyte adds more the
+//   less current it let through in its weaker direction.
+// - Leak: an electrolyte or separator that passes electrons drains the charge.
+inline constexpr double cell_conductor_max_ohm = 1000.0;
+inline CellResponseV1 cell_response_v2(const std::array<std::string,4>& sources) {
+    std::array<double,4> ohm{}, keeps_mv{}, weaker_ua{};
+    for (std::size_t i=0;i<4;++i) {
+        const auto pulse=campaign_bias_pulse_v1(sources[i],0);
+        ohm[i]=campaign_resistance_v1(sources[i]);
+        keeps_mv[i]=pulse.relaxation_millivolt;
+        weaker_ua[i]=std::min(pulse.positive_current_microamp,-pulse.negative_current_microamp);
+    }
+    const auto carries=[&](std::size_t i){ return ohm[i]<cell_conductor_max_ohm; };
+    const auto electrode=[&](std::size_t i){ return carries(i)?ohm[i]/8.0:25.0; };
+    const double volts=std::max(0.0,std::round(10.0*(keeps_mv[0]-keeps_mv[1]))/100.0);
+    const double inner=electrode(0)+electrode(1)+4000.0/weaker_ua[2];
+    const double retained=170.0-(carries(2)?50.0:0.0)-(carries(3)?70.0:0.0);
+    return {volts,inner,retained,retained-20.0-0.2*std::min(inner,100.0),295.0+0.35*inner};
+}
+inline CellResponseV1 cell_response(int model,const std::array<std::string,4>& sources) {
+    return model==1?cell_response_v1(sources):cell_response_v2(sources);
 }
 inline double campaign_fracture_threshold_v1(const std::string& source_id) {
     const std::string source=material_source_key(source_id);
@@ -1639,6 +1675,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             }
             if (r.vibration_install_tick) e.set("vibration_install_v1",detail::int64_to_json(*r.vibration_install_tick));
             if (r.tap_test_tick) e.set("tap_test_v1",detail::int64_to_json(*r.tap_test_tick));
+            if (r.reaction_test_tick) e.set("reaction_test_v1",detail::int64_to_json(*r.reaction_test_tick));
             if (r.xrf_calibration_tick) e.set("xrf_calibration_v1",detail::int64_to_json(*r.xrf_calibration_tick));
             if (r.xrf_scan_tick) {
                 JsonValue v=JsonValue::make_object();
@@ -1800,7 +1837,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         JsonValue cells = JsonValue::make_array();
         for (const auto& c : data.experimental_cells) {
             JsonValue e = JsonValue::make_object();
-            e.set("version",JsonValue(1.0));
+            e.set("version",JsonValue(static_cast<double>(c.response_model)));
             e.set("lot",JsonValue(c.lot_id));
             JsonValue roles = JsonValue::make_array();
             for (const auto& name : c.role_lots) roles.push_back(JsonValue(name));
@@ -1937,7 +1974,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -2391,7 +2428,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     SpecimenProvenance::CrushTrial trial{detail::int64_from_json(t.require("tick")),
                         t.require("force_n").as_double(),t.require("fractured").as_bool()};
                     if (!r.optical_inspection_tick || fractured || trial.tick < previous_tick ||
-                        (trial.force_n != campaign_crusher_force_n(1) && trial.force_n != campaign_crusher_force_n(2)) ||
+                        (trial.force_n != campaign_crusher_force_n(1) && trial.force_n != campaign_crusher_force_n(2) &&
+                            (trial.force_n != campaign_crusher_force_n(3) || std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"strong-press")==data.opening_upgrades.end())) ||
                         trial.force_n <= previous_force ||
                         trial.fractured != (trial.force_n >= campaign_fracture_threshold_v1(r.source_body_id)))
                         throw std::runtime_error("invalid specimen crush evidence");
@@ -2670,12 +2708,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const auto* v=e.find("gas_capture_v1")) {
                 TrayStage s{detail::int64_from_json(v->require("start_tick")),detail::int64_from_json(v->require("end_tick")),
                     v->require("energy_j").as_double(),v->require("measurement").as_double()};
-                const double energy=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg);
-                const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
-                const auto raw=data.probe.material_inventory_kg.find(r.lot_id);
+                // A crushed specimen gives the gas left in its fragments, once the gas of its
+                // rock is known; which sample measured that is checked when all are read.
+                const bool crushed=!r.crush_trials.empty() && r.crush_trials.back().fractured;
+                const double energy=leftover_energy_j_v1(r.source_body_id,r.collected_mass_kg,crushed);
+                const double gas=leftover_gas_kg_v1(r.source_body_id,r.collected_mass_kg,crushed);
+                const auto raw=data.probe.material_inventory_kg.find(crushed?campaign_fragment_lot(r.lot_id):r.lot_id);
                 const double raw_kg=raw==data.probe.material_inventory_kg.end()?0.0:raw->second;
-                if (!r.outgas_test_tick || s.start_tick<*r.outgas_test_tick || s.end_tick<=s.start_tick ||
-                    outgas_measured_fraction_v1(r.source_body_id)<propellant_min_fraction ||
+                if ((!r.outgas_test_tick && !crushed) || (r.outgas_test_tick && s.start_tick<*r.outgas_test_tick) || s.end_tick<=s.start_tick ||
+                    (crushed && e.find("fragment_screen_v1")) || outgas_measured_fraction_v1(r.source_body_id)<propellant_min_fraction ||
                     std::abs(s.energy_j-energy)>1e-6 || s.measurement!=gas ||
                     double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond+0.02<energy/capture_power_w ||
                     (!r.crush_trials.empty() && r.crush_trials.back().tick>s.start_tick) ||
@@ -2703,6 +2744,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     (r.phase_evidence && r.phase_evidence->melted && tick>r.phase_evidence->start_tick))
                     throw std::runtime_error("invalid tap test");
                 r.tap_test_tick=tick;
+            }
+            if (const auto* v=e.find("reaction_test_v1")) {
+                const auto tick=detail::int64_from_json(*v);
+                if (!r.source_radius_m || !r.mechanical_model_version || !r.electrical_tick || tick<*r.electrical_tick || tick<r.delivery_tick ||
+                    (!r.crush_trials.empty() && r.crush_trials.back().fractured && tick>r.crush_trials.back().tick) ||
+                    std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"reaction-cell")==data.opening_upgrades.end())
+                    throw std::runtime_error("invalid reaction test");
+                r.reaction_test_tick=tick;
             }
             if (const auto* v=e.find("xrf_calibration_v1")) {
                 const auto tick=detail::int64_from_json(*v);
@@ -2875,8 +2924,10 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         };
         for (const auto& e : entries->as_array()) {
             ExperimentalCell c;
-            if (e.require("version").as_double()!=1.0)
+            const double version=e.require("version").as_double();
+            if (version!=1.0 && version!=2.0)
                 throw std::runtime_error("unsupported experimental cell version");
+            c.response_model=static_cast<int>(version);
             c.lot_id=e.require("lot").as_string();
             const auto& roles=e.require("roles").as_array();
             if (roles.size()!=4) throw std::runtime_error("experimental cell requires four lots");
@@ -2912,7 +2963,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             c.cumulative_charge_input_j=e.require("charge_input_j").as_double();
             c.cumulative_load_output_j=e.require("load_output_j").as_double();
             c.max_temperature_k=e.require("peak_k").as_double();
-            const auto response=cell_response_v1(sources);
+            const auto response=cell_response(c.response_model,sources);
             std::int64_t last_pulse=0;
             for (const auto& role:c.role_lots)
                 for (const auto& r:data.specimen_provenance)
@@ -2949,13 +3000,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                         throw std::runtime_error("battery part evidence invalid");
                     mass+=it->refinement_evidence->balance.retained_kg();
                 }
+                if (c.installed_tick && data.probe.energy_capacity_j==c.base_capacity_j+battery_capacity_v1(c))
+                    data.probe.energy_capacity_j=c.base_capacity_j+battery_capacity_v2(c);
                 if (!cell_candidate_qualified_v1(c) || c.module_tick<=c.last_tick ||
                     c.module_mass_kg!=mass || c.installed_tick<0 ||
                     (c.installed_tick && c.installed_tick<=c.module_tick) ||
                     inventory(campaign_battery_lot(c.lot_id))!=(c.installed_tick?0.0:mass) ||
                     (!c.installed_tick && c.base_capacity_j!=0.0) ||
                     (c.installed_tick && (installed || !std::isfinite(c.base_capacity_j) || c.base_capacity_j<=0 ||
-                        data.probe.energy_capacity_j!=c.base_capacity_j+battery_capacity_v1(c))))
+                        data.probe.energy_capacity_j!=c.base_capacity_j+battery_capacity_v2(c))))
                     throw std::runtime_error("invalid battery module ledger");
                 if (c.installed_tick) installed=true;
             }
@@ -2998,10 +3051,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     // its mass counts against what the outcrop gave up.
     const auto portion_kg=[&](const std::string& outcrop) {
         const auto prefix=outcrop+":portion-";
-        std::unordered_set<std::string> seen;
-        for (const auto& b:data.static_bodies) if (b.body_id.starts_with(prefix)) seen.insert(b.body_id);
-        for (const auto& r:data.specimen_provenance) if (r.source_body_id.starts_with(prefix)) seen.insert(r.source_body_id);
-        return static_cast<double>(seen.size())*kOpeningPortionKg;
+        std::unordered_map<std::string,double> seen;
+        for (const auto& b:data.static_bodies) if (b.body_id.starts_with(prefix)) seen[b.body_id]=b.sample_mass_kg;
+        for (const auto& r:data.specimen_provenance) if (r.source_body_id.starts_with(prefix)) seen[r.source_body_id]=r.collected_mass_kg;
+        double kg=0.0;
+        for (const auto& [id,mass]:seen) kg+=mass;
+        return kg;
     };
     // Mine slice 5: rock a worker bot carries came out of its outcrop too.
     const auto bot_cargo_kg=[&](const std::string& outcrop) {
@@ -3046,7 +3101,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             throw std::runtime_error("wide tray without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
-            if (u=="wide-tray") continue;  // checked above
+            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell") continue;  // checked above
             if (u=="scan-mirror") {
                 if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
                     throw std::runtime_error("scan mirror without an installed lens");
@@ -3088,16 +3143,16 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             (lot!=data.probe.material_inventory_kg.end() && lot->second!=0.0) ||
             (fitted!=data.probe.material_inventory_kg.end() && fitted->second!=0.0) ||
             std::none_of(r->crush_trials.begin(),r->crush_trials.end(),[](const auto& t){
-                return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+                return !t.fractured && t.force_n>=campaign_crusher_force_n(1);}))
             throw std::runtime_error("invalid worker bot drill bit");
     }
     for (const auto& b:data.static_bodies) if (b.body_id.find(":portion-")!=std::string::npos) {
         const auto outcrop=b.body_id.substr(0,b.body_id.find(":portion-"));
-        if (b.sample_mass_kg!=kOpeningPortionKg || b.material_id!=outcrop+"-portion-"+b.body_id.substr(b.body_id.find(":portion-")+9))
+        if (!opening_portion_mass(b.sample_mass_kg) || b.material_id!=outcrop+"-portion-"+b.body_id.substr(b.body_id.find(":portion-")+9))
             throw std::runtime_error("invalid test portion");
     }
     for (const auto& r:data.specimen_provenance) if (r.source_body_id.find(":portion-")!=std::string::npos &&
-        r.collected_mass_kg!=kOpeningPortionKg) throw std::runtime_error("invalid test portion");
+        !opening_portion_mass(r.collected_mass_kg)) throw std::runtime_error("invalid test portion");
     for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && portion_kg(d.body_id)>0.0) {
         double rock=portion_kg(d.body_id);
         const auto key="bulk:"+d.body_id;
@@ -3122,7 +3177,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (++bits>1 || r==data.specimen_provenance.end() || std::abs(mass-r->collected_mass_kg)>1e-9 ||
                 (it!=data.probe.material_inventory_kg.end() && it->second!=0.0) ||
                 std::none_of(r->crush_trials.begin(),r->crush_trials.end(),[](const auto& t){
-                    return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
+                    return !t.fractured && t.force_n>=campaign_crusher_force_n(1);}))
                 throw std::runtime_error("invalid drill bit");
         }
         if (key.starts_with("bulk:") && mass>0.0) {
@@ -3204,6 +3259,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         }
     }
     // Summed in receipt order; installation order can differ, so allow rounding.
+    // Collectors installed before Dec 26 2026 were rated as a single coupon: bring them up to date.
+    if (installed_collector_peak>0.0 && std::abs(data.probe.awakening_collector_peak_w*collector_coupons-installed_collector_peak)<=1e-9)
+        data.probe.awakening_collector_peak_w=installed_collector_peak;
     if (std::abs(data.probe.awakening_collector_peak_w-installed_collector_peak)>1e-9) throw std::runtime_error("collector rating lacks receipt");
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
         if (!solar_reserved(lot)) continue;
@@ -3230,6 +3288,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (r.cast_evidence && campaign_cast_lot(r.lot_id) == lot) known = true;
         if (!known) throw std::runtime_error("cast inventory without provenance");
     }
+    for (const auto& r : data.specimen_provenance) {
+        if (!r.gas_capture || r.outgas_test_tick) continue;
+        const auto rock=material_source_key(r.source_body_id);
+        const bool measured=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& o){
+                return o.outgas_test_tick && *o.outgas_test_tick<=r.gas_capture->start_tick && material_source_key(o.source_body_id)==rock;})
+            || std::any_of(data.bulk_degas_batches.begin(),data.bulk_degas_batches.end(),[&](const auto& b){
+                return b.outcrop_id==rock && b.end_tick<=r.gas_capture->start_tick;})
+            || std::any_of(data.furnace_loads.begin(),data.furnace_loads.end(),[&](const auto& l){
+                return l.outcrop_id==rock && l.taken_tick>=0 && l.taken_tick<=r.gas_capture->start_tick;});
+        if (!measured) throw std::runtime_error("fragments baked before their gas was measured");
+    }
     std::size_t installed_lenses = 0;
     for (const auto& r : data.specimen_provenance) if (r.lens_stages.size() == 4) ++installed_lenses;
     if (installed_lenses > 1) throw std::runtime_error("duplicate lens installation");
@@ -3237,6 +3306,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         double captured=0.0;
         for (const auto& r : data.specimen_provenance) if (r.gas_capture) captured+=r.gas_capture->measurement;
         for (const auto& r : data.specimen_provenance) if (r.thrust_test) captured-=thrust_test_gas_kg;
+        for (const auto& r : data.specimen_provenance) if (r.reaction_test_tick) captured-=reaction_gas_kg;
         for (const auto& b : data.bulk_degas_batches) captured+=b.gas_kg;
         for (const auto& l : data.furnace_loads) if (sun_furnace_gas_on_board(l)) captured+=sun_furnace_gas_kg(l);
         for (const auto& h : data.hop_flights) captured-=h.gas_kg;
@@ -3631,6 +3701,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if (*t && (*t)->end_tick>save.simulation_tick) throw std::runtime_error("future thruster evidence");
             if (r.vibration_install_tick && *r.vibration_install_tick>save.simulation_tick) throw std::runtime_error("future vibration sensor installation");
             if (r.tap_test_tick && *r.tap_test_tick>save.simulation_tick) throw std::runtime_error("future tap test");
+            if (r.reaction_test_tick && *r.reaction_test_tick>save.simulation_tick) throw std::runtime_error("future reaction test");
             if (r.xrf_calibration_tick && *r.xrf_calibration_tick>save.simulation_tick) throw std::runtime_error("future XRF reference check");
             if (r.xrf_scan_tick && *r.xrf_scan_tick>save.simulation_tick) throw std::runtime_error("future XRF scan");
             if ((r.fragment_screen_install_tick && *r.fragment_screen_install_tick>save.simulation_tick) ||

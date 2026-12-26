@@ -5,6 +5,8 @@ extends RefCounted
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const RATE := 60.0
 const HAUL_RATE := 150.0   # the gas for a launch takes many days: one passes in four seconds
+const LONG_WAIT_S := 4.0   # a wait still going after this many seconds on screen goes faster and faster
+const LONG_WAIT_GAIN := 30.0   # times faster, more each second, up to HAUL_RATE
 const RAMP := 1.2          # seconds to reach full speed
 const EYE_W := 3.0         # 50 W optics, open about one second in seventeen
 const RESERVE_J := 5000.0  # wake before the battery is really empty
@@ -12,6 +14,7 @@ const RESERVE_J := 5000.0  # wake before the battery is really empty
 var host: Node
 var active := false
 var rate := 1.0
+var shown_s := 0.0
 var loads: PackedFloat64Array
 var below_target := false
 var baking := false
@@ -154,6 +157,7 @@ func start() -> bool:
 	host.sim.allocate_power(0, EYE_W)
 	active = true
 	rate = 1.0
+	shown_s = 0.0
 	below_target = host.sim.get_stored_energy_j() < target_j()-WORTH_CHARGING*host.sim.get_energy_capacity_j()
 	tending = tender_busy()
 	# The tender waits while metal melts, so that is what to watch for.
@@ -205,10 +209,13 @@ func top_rate() -> float:
 		return DIG_RATE
 	if surveying or freighting or growing:
 		return HAUL_RATE
-	return HAUL_RATE if for_launch and gas_kg > 0.0 else RATE
+	if for_launch and gas_kg > 0.0:
+		return HAUL_RATE
+	return clampf(RATE+(shown_s-LONG_WAIT_S)*LONG_WAIT_GAIN, RATE, HAUL_RATE)
 
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:
+	shown_s += delta
 	rate = minf(top_rate(), rate+(RATE-1.0)*delta/RAMP)
 	var most := minf(delta, 0.1)*rate
 	if voyaging:      # never past the first sight of it

@@ -95,6 +95,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_drive_marker.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_power_screen.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_map_screen.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_pause_menu.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
@@ -169,3 +170,38 @@ jobs:
       - name: Play from a new game to orbit
         run: |
           "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_guided_start.gd ${{ matrix.flags }}
+
+  # Every Engineering plan, chosen in a brand new game and followed to the end on the NEXT card alone.
+  plans:
+    name: plans (${{ matrix.walk }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - walk: plain
+            flags: ""
+          - walk: resume
+            flags: "--resume"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Follow each plan from a new game
+        run: |
+          walk() {
+            local log="$RUNNER_TEMP/plan-${1//:/-}.log"
+            if XDG_DATA_HOME="$RUNNER_TEMP/home-${1//:/-}" timeout 1500 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_plan_walk.gd -- --project="$1" --talk ${{ matrix.flags }} > "$log" 2>&1 && ! grep -q "SCRIPT ERROR" "$log"; then
+              grep "PLAN_WALK_" "$log"
+            else
+              echo "::error::the plan $1 was not finished"
+              tail -n 40 "$log"
+              return 1
+            fi
+          }
+          export -f walk
+          printf '%s\n' battery solar acoustics instrument:metrology instrument:xrf instrument:fragments | xargs -P 3 -I{} bash -c 'walk "$1"' _ {}

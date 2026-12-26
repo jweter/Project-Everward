@@ -64,7 +64,7 @@ func top() -> Dictionary:
 
 ## Work Fix_It would do now that has its own Recovery button, best first.
 func builds() -> Array[Dictionary]:
-	return Program.evaluate(program.facts(terminal),deferred).filter(func(item): return item["module"]=="Recovery" and not String(item["control"]).is_empty() and item["severity"] in [Program.LIMITING,Program.NEXT] and not item["deferred"])
+	return Program.evaluate(program.facts(terminal),deferred).filter(func(item): return item["module"]=="Recovery" and not String(item["control"]).is_empty() and item["severity"] in [Program.LIMITING,Program.NEXT] and not item["deferred"] and not item.get("advice_only",false))
 
 ## Fabricator upgrades still to make, always in the same order, so that the card
 ## finishes one before it starts the next.

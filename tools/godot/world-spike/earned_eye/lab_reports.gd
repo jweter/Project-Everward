@@ -33,6 +33,7 @@ const TESTS := {
 	"bias": ["Bipolar DC voltage-pulse test", "Zero-load fixture contacts", "Voltage applied one way, then reversed", "keeps", "This is not impedance spectroscopy (EIS). It does not give capacity."],
 	"outgas": ["Evolved gas test", "Sealed thermal fixture", "Warmed gently, and the gas given off collected", "keeps", "The gas itself is not identified."],
 	"tap": ["Tap test (acoustic resonance)", "Vibration sensor", "One light tap on the intact specimen", "keeps", "A clear ring suggests few flaws. It is not a strength test."],
+	"reaction": ["Controlled oxidation test (thermogravimetry)", "Reaction cell", "A 1 g spot heated to 900 K in vacuum, then in 2 g of rock gas, mostly steam", "keeps", "Resolves changes of 1 mg/g. It shows that something reacts, not which compound forms."],
 	"drop": ["Timed drop", "Optical head and clock", "The specimen dropped over a known height", "keeps", "Measures the gravity here, not the specimen."],
 }
 const KINDS := {"keeps": "Keeps the specimen (nondestructive)", "changes": "Changes the specimen", "uses": "Uses the specimen up (destructive)"}
@@ -57,7 +58,7 @@ static func rows_for(record: Dictionary, observations: Array) -> Array[Dictionar
 	for row in observations:
 		if row.get("lot", "") == lot:
 			out.append(row)
-	for extra in [["bias_pulse_tick", "bias"], ["outgas_test_tick", "outgas"], ["tap_test_tick", "tap"], ["drop_test_tick", "drop"]]:
+	for extra in [["bias_pulse_tick", "bias"], ["outgas_test_tick", "outgas"], ["tap_test_tick", "tap"], ["reaction_test_tick", "reaction"], ["drop_test_tick", "drop"]]:
 		if record.has(extra[0]):
 			out.append({"lot": lot, "test": extra[1], "tick": int(record[extra[0]])})
 	out.sort_custom(func(a, b): return a.get("tick", 0) < b.get("tick", 0))
@@ -106,7 +107,16 @@ static func report(record: Dictionary, row: Dictionary) -> Dictionary:
 			var broke := String(row.get("outcome", "")) == "fractured"
 			measured.append("Load: %s, %s" % [amount(row.get("force_n"), "N"), "it fractured" if broke else "no fracture"])
 			meaning = "It breaks at or below this load." if broke else "It stands this load. It may break at a higher one."
-			uses = "Fragments can be sorted and tested by size." if broke else "At 750 N or more: ground into a drill bit."
+			uses = "Fragments can be sorted and tested by size, or baked for gas if this rock holds any." if broke else "At 750 N or more: ground into a drill bit."
+		"reaction":
+			var gain := float(record.get("reaction_gain_mg", 0.0))
+			measured.append("In vacuum: lost %.0f mg/g" % float(record.get("reaction_loss_mg", 0.0)))
+			measured.append("In rock gas: " + ("gained %.0f mg/g, starting at %.0f K" % [gain, float(record.get("reaction_onset_k", 0.0))] if gain > 0.0 else "no further change"))
+			if gain > 0.0:
+				measured.append("Heat given off: %.0f J/g" % float(record.get("reaction_heat_j", 0.0)))
+				calculated.append("Heat per gram of weight gained: %.1f kJ" % (float(record.get("reaction_heat_j", 0.0))/gain))
+			meaning = ("It changed chemically: it took up weight from the gas and gave off heat, most likely by taking oxygen from steam." if gain > 0.0 else "Nothing reacted. The weight lost in vacuum was gas leaving the rock, which is a physical change.")
+			uses = ("Expect metal in it: refine it for a conductor, and keep hot steam away from parts made of it." if gain >= 40.0 else "Mostly oxidized already, with a little left that reacts." if gain > 0.0 else "It stays the same in hot steam, so it suits linings and parts near a flame.")
 		"refinement":
 			measured.append("Refined fraction: %s. Residue: %s" % [amount(float(record.get("refined_mass_kg", 0.0))*1000.0, "g"), amount(float(record.get("residue_mass_kg", 0.0))*1000.0, "g")])
 			calculated.append("Purity: %.1f %% before, %.1f %% after. Recovery: %.1f %%" % [100.0*float(record.get("feed_purity", 0.0)), 100.0*float(record.get("refined_purity", 0.0)), 100.0*float(record.get("target_recovery", 0.0))])

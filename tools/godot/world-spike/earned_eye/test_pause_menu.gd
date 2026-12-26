@@ -79,7 +79,7 @@ func run() -> void:
 
 	# From the onboard computer too, on every screen; the keys below do nothing.
 	t.menu.show()
-	for module in t.MODULES + ["Recovery", "Workers", "Saves", "Fix_It"]:
+	for module in t.MODULES + ["Map", "Recovery", "Workers", "Saves", "Fix_It"]:
 		t.show_module(module)
 		await frames(1)
 		press(KEY_ESCAPE)

@@ -54,7 +54,7 @@ static func checks(q: Dictionary, ctx: Dictionary) -> Array[Dictionary]:
 		var load := float(ctx.get("fixture_load_n",0.0))
 		if fixture == lot and not lot.is_empty():
 			if id in LOADED:
-				rows.append(row("Load applied", load > 0.0, "%.0f N" % load if load > 0.0 else "Choose 250 N or 750 N", "load"))
+				rows.append(row("Load applied", load > 0.0, "%.0f N" % load if load > 0.0 else "Choose a load", "load"))
 			else:
 				rows.append(row("Fixture at zero load", load <= 0.0, "%.0f N applied" % load if load > 0.0 else "", "release"))
 	# The simulation gate is the final authority; it also names recipe

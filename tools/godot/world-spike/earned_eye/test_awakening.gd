@@ -87,7 +87,6 @@ func run() -> void:
 	r.tool_button.pressed.emit()
 	check(eye.sim.get_arm_state(0)["tool_attached"],"native processing tool attached")
 	t.show_module("Research")
-	t.crusher_seat.pressed.emit()
 	var electrical := -1
 	for i in range(t.research_rows.size()):
 		if t.research_rows[i]["id"]=="electrical":
@@ -96,6 +95,11 @@ func run() -> void:
 	check(electrical>=0,"electrical research available")
 	if electrical>=0:
 		t.pick_question(electrical)
+		# One press does the whole setup, and does not run the test.
+		check(t.research_run.text==t.SET_UP and not t.research_run.disabled,"setup is one press away: "+t.research_info.text)
+		t.research_run.pressed.emit()
+		check(eye.sim.get_campaign_crusher_lot()==Recovery.LOT and t.research_message.begins_with("Set up: "),"the specimen is in the fixture: "+t.research_message)
+		check(not t.research_journal.text.contains("Electrical:") or t.research_journal.text.contains("Electrical: not"),"setup runs no test")
 		check(not t.research_run.disabled,"electrical native gate ready")
 		t.research_run.pressed.emit()
 		check(t.research_journal.text.contains("Electrical:"),"electrical observation banked")

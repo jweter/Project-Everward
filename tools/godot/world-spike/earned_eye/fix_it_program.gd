@@ -37,8 +37,10 @@ const VERSIONS := [
 	{"version":"0.5","name":"Build","earn":"Build the storage cache.","gains":"Plans structures and watches storage."},
 	{"version":"0.6","name":"Automate","earn":"Build a worker bot.","gains":"Times the bots at work and finds what holds them back."},
 	{"version":"0.7","name":"Improve","earn":"Fabricate an upgrade.","gains":"Forecasts when a worked outcrop runs out."},
+	{"version":"0.8","name":"Refine","earn":"Build the sun furnace.","gains":"Keeps the hearth, the gas jar and the tender busy."},
+	{"version":"0.9","name":"Fly","earn":"Cast a flyer.","gains":"Watches the flyer's gas and the ground it has not searched."},
 ]
-const FUTURE := "Next: Redesign, a successor probe. That needs technology this machine does not have yet."
+const FUTURE := "Next: Redesign, a successor probe. The space dock can design one."
 
 const RECIPES := {
 	"cache-wall":{"title":"Raise the cache wall","limit":"The cache holds 30 kg, so a working miner fills it.","gain":"Cache capacity goes from 30 to 45 kg.","trade":"The rock used is gone.","control":"fab_wall_button"},
@@ -48,6 +50,8 @@ const RECIPES := {
 	"starboard-arm":{"title":"Repair the damaged arm","limit":"The starboard arm is seized, so nothing braces the wreck and the port arm has to press gently.","gain":"Every arm job takes a third less time for the same energy.","trade":"The rock becomes bearings, and the arm braces the wreck: it does not carry a second tool.","control":"fab_arm_button"},
 	"scan-mirror":{"title":"Give the eye a scan mirror","limit":"The new lens is sharper than the few pixels behind it.","gain":"Every picture has three times the detail across.","trade":"Pictures are only half as sharp while driving.","control":"fab_eye_buttons:scan-mirror"},
 	"fine-scan":{"title":"Give the eye a fine stage","limit":"The scan mirror moves in coarse steps.","gain":"The eye reaches its full sharpness.","trade":"It takes a clear crystal, and pictures soften while driving.","control":"fab_eye_buttons:fine-scan"},
+	"strong-press":{"title":"Fit a strong press","limit":"The test fixture presses with 750 N, and some rock stands that.","gain":"It presses with 1500 N, enough to break any rock found here so far.","trade":"The rock used is gone.","control":"fab_lab_buttons:strong-press"},
+	"reaction-cell":{"title":"Fit a reaction cell","limit":"Nothing here can show whether a rock reacts when it is hot.","gain":"You can weigh a hot spot in vacuum and in rock gas.","trade":"Each test spends 2 g of captured gas.","control":"fab_lab_buttons:reaction-cell"},
 }
 
 # ------------------------------------------------------------- observation log
@@ -148,6 +152,12 @@ func facts(terminal: Node) -> Dictionary:
 		var bit: Dictionary=panel.drill_bit_candidate() if String(f["bit"]).is_empty() else {"lot":"","reason":""}
 		f["bit_lot"]=String(bit["lot"])
 		f["blockers"]["bit"]="" if not f["bit_lot"].is_empty() else String(bit["reason"])
+	if panel!=null and not bool(panel.departure_info().get("flying",false)):
+		f["furnace"]=panel.furnace_info()
+		f["tender"]=panel.tender_info()
+		f["salvage"]=panel.salvage_info()
+		f["flyer"]=sim.get_flyer() if sim.has_method("get_flyer") else {}
+		f["flyer_wanted"]=panel.part_wanted("flyer")
 	f["solar_installed"]=float(f["power"].get("collector_peak_w",0.0))>0.0
 	# The best experiment that can run right now, exactly as Engineering ranks it.
 	for item in terminal.entries:
@@ -170,7 +180,9 @@ static func level(f: Dictionary) -> int:
 		not f["bit"].is_empty() or f["drilled_kg"]>0.0 or not f["cache"].is_empty(),
 		not f["cache"].is_empty(),
 		bot,
-		not f["fab"].get("upgrades",PackedStringArray()).is_empty()]
+		not f["fab"].get("upgrades",PackedStringArray()).is_empty(),
+		bool(f.get("furnace",{}).get("built",false)),
+		not f.get("flyer",{}).is_empty()]
 	var out: int=0
 	for i in earned.size():
 		if not earned[i]:
@@ -263,6 +275,80 @@ static func site_findings(f: Dictionary, out: Array[Dictionary]) -> void:
 	build_findings(f,block,out)
 	bot_findings(f,out)
 	upgrade_findings(f,block,out)
+	machine_findings(f,out)
+
+## The sun furnace, its tender and the flyer. The NEXT card has its own route
+## through these, so this is marked advice only and never changes the card.
+static func machine_findings(f: Dictionary, out: Array[Dictionary]) -> void:
+	var from: int=out.size()
+	var furnace: Dictionary=f.get("furnace",{})
+	if furnace.is_empty():
+		return
+	if furnace["built"]:
+		furnace_findings(f,out)
+		tender_findings(f,out)
+	elif not f["fab"].get("upgrades",PackedStringArray()).is_empty():
+		out.append(finding("furnace",IMPROVE,"Build the sun furnace","Baking gas out of rock drains the battery.","Sunlight on %.0f m² of foil can do the baking instead."%float(furnace["dish_m2"]),"Rock gas and, later, metal, without battery heat.",
+			{"material":"%.0f kg of drilled rock"%float(furnace["build_kg"]),"energy":"%.0f J"%float(furnace["build_energy_j"]),"time":"%.0f s"%float(furnace["build_seconds"]),"needs":"Level ground off the spine, near rock that holds gas.","blocker":furnace["build_blocker"],"control":"furnace_button","trade":"There is foil for one, so it stays where you put it."}))
+	flyer_findings(f,out)
+	for i in range(from,out.size()):
+		out[i]["advice_only"]=true
+
+static func furnace_findings(f: Dictionary, out: Array[Dictionary]) -> void:
+	var furnace: Dictionary=f["furnace"]
+	var baking: Dictionary=furnace.get("load",{})
+	var melt: Dictionary=f.get("salvage",{}).get("melt",{})
+	var fed: bool=bool(f["tender"].get("built",false)) and bool(f["tender"]["working"])
+	var service: Dictionary={"energy":"%.0f J"%float(furnace["service_energy_j"]),"time":"%.0f s"%float(furnace["service_seconds"]),"blocker":furnace["service_blocker"],"control":"furnace_button","trade":"The arm is busy while it works."}
+	if not melt.is_empty():
+		if melt["done"]:
+			out.append(finding("metal-ready",IMPROVE,"Pour the metal","%.0f kg of metal is melted and waiting."%float(melt["kg"]),"The hearth can do nothing else until it is poured.","Metal to cast parts from.",service.merged({"control":"","needs":"Stand beside the furnace, then use Recovery, Salvage."},true)))
+	elif not baking.is_empty():
+		if baking["done"] and not fed:
+			out.append(finding("gas-ready",IMPROVE,"Collect the baked gas","The load in the furnace is done.","A finished load keeps the hearth from taking the next one.","%s in the tank."%(gas_text(float(baking["gas_kg"])) if float(baking["gas_kg"])>=0.0 else "Its gas"),service.merged({"needs":"Stand beside the furnace."},true)))
+	elif not fed:
+		out.append(finding("hearth-idle",IMPROVE,"Load the furnace","The hearth is empty.","Sunlight falls on it and heats nothing.","Gas from up to %.0f kg of rock a load."%float(furnace["max_load_kg"]),service.merged({"material":"drilled rock that holds gas","needs":"Stand beside the furnace with the rock on board."},true)))
+
+static func tender_findings(f: Dictionary, out: Array[Dictionary]) -> void:
+	var tender: Dictionary=f["tender"]
+	if tender.is_empty():
+		return
+	if not tender["built"]:
+		out.append(finding("tender",IMPROVE,"Build a furnace tender","You carry every load to the furnace yourself.","Its own solar panel runs it, so it costs the probe nothing.","Rock is fetched and gas is stored while you are away.",
+			{"material":"%.0f kg of drilled rock"%float(tender["build_kg"]),"energy":"%.0f J"%float(tender["build_energy_j"]),"time":"%.0f s"%float(tender["build_seconds"]),"needs":"A furnace that is baking.","blocker":tender["build_blocker"],"control":"furnace_button","trade":"It works one crag at a time."}))
+		return
+	var jar: float=float(tender["jar_kg"])
+	if tender["jar_full"]:
+		var bottled: bool=f["salvage"].get("parts",[]).any(func(part): return part["id"]=="gas-bottle" and part["cast"])
+		out.append(finding("jar-full",LIMITING,"The gas jar is full","It holds %s of %.0f kg."%[gas_text(jar),float(tender["jar_max_kg"])],"The tender and the furnace have stopped, because the next load has nowhere to go.","The furnace and the tender start again.",
+			{"needs":"Stand beside the furnace and collect the gas.","control":"furnace_button","trade":"none, apart from the drive","alternatives":"" if bottled else "Cast the gas bottle, so the jar holds more."}))
+	elif not tender["working"]:
+		out.append(finding("tender-idle",IMPROVE,"The furnace tender is parked","Nobody brings the furnace rock.","It has %.0f of %.0f kJ in its own battery."%[float(tender["battery_j"])/1000.0,float(tender["battery_max_j"])/1000.0],"Gas is made while you do something else.",
+			{"control":"tender_button","needs":"A surveyed crag within %.0f m of the furnace."%float(tender["range_m"]),"trade":"It fills the hearth, so call it home before you melt metal."}))
+
+static func flyer_findings(f: Dictionary, out: Array[Dictionary]) -> void:
+	var flyer: Dictionary=f.get("flyer",{})
+	if flyer.is_empty():
+		if not f.get("flyer_wanted",false):
+			return
+		for part in f["salvage"].get("parts",[]):
+			if part["id"]=="flyer":
+				out.append(finding("flyer",IMPROVE,"Cast a flyer","Everything here is found from the ground.","Rock behind a rise stays unknown until you drive there.","A small craft that finds rocks from the air.",
+					{"material":"%.0f kg of the wreck's metal"%float(part["metal_kg"]),"energy":"%.0f J"%float(part["energy_j"]),"time":"%.0f s"%float(part["seconds"]),"needs":"Metal from the furnace.","blocker":part["blocker"],"control":"cast_buttons:flyer","trade":"It flies on the same rock gas as you do."}))
+		return
+	if flyer["ordered"] or not flyer["standing"]:
+		return
+	var why: String=String(flyer["search_blocker"])
+	var gas: float=float(flyer["gas_kg"])
+	if gas<=float(flyer["reserve_kg"]):
+		out.append(finding("flyer-gas",IMPROVE,"The flyer needs gas","It holds %s and keeps %s to land with."%[gas_text(gas),gas_text(float(flyer["reserve_kg"]))],"It fills up from the furnace jar, and the jar has too little.","The flyer can search again.",
+			{"module":"Workers","material":"up to %s of rock gas"%gas_text(float(flyer["gas_max_kg"])),"needs":"Gas in the furnace jar.","trade":"That gas does not go into your own tank."}))
+	elif why.is_empty():
+		out.append(finding("flyer-idle",IMPROVE,"Send the flyer to search","It stands on its pad with %s of gas."%gas_text(gas),"There is ground nobody has looked at yet.","New rocks on the map.",
+			{"module":"Workers","material":"rock gas from its tank","trade":"It uses gas that you could fly on."}))
+
+static func gas_text(kg: float) -> String:
+	return "%.0f g"%(1000.0*kg) if kg<1.0 else "%.1f kg"%kg
 
 static func extraction_findings(f: Dictionary, block: Dictionary, out: Array[Dictionary]) -> void:
 	var miner: Dictionary=f["miner"]
@@ -313,7 +399,7 @@ static func bot_findings(f: Dictionary, out: Array[Dictionary]) -> void:
 	var rock: String=String(miner["outcrop_id"])
 	var room: float=float(cache["capacity_kg"])-float(cache["stored_kg"])
 	if room<1.0:
-		out.append(finding("cache-full",LIMITING,"The cache is nearly full","%.1f of %.0f kg is stored."%[cache["stored_kg"],cache["capacity_kg"]],"The mining bot has nowhere to unload.","Room for the bot to keep working.",
+		out.append(finding("cache-full",LIMITING,"The cache is nearly full","%.1f of %.0f kg is stored."%[cache["stored_kg"],cache["capacity_kg"]],"The mining bot stops when it brings more of the rock there is most of. Scarcer rock pushes some of that rock out.","Room for every kind of rock.",
 			{"control":"cache_take_button","needs":"Build something with the rock, or take some back.","alternatives":"Raise the cache wall." if not bool(f["fab"].get("cache_wall",false)) else "Park the mining bot."}))
 	elif not bool(miner["working"]):
 		out.append(finding("miner-idle",IMPROVE,"The mining bot is parked","It is not bringing in rock.","The cache has room for %.1f kg."%room,"About 1 kg a trip without using the arm.",
@@ -374,7 +460,8 @@ static func upgrade_findings(f: Dictionary, block: Dictionary, out: Array[Dictio
 			{"material":"0.1 kg test portion","needs":"Prepare a portion, bank it, then crush it at 750 N in Research.","blocker":block.get("portion",""),"control":"portion_button","alternatives":"Survey for harder rock if this one fractures."}))
 		return
 	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"starboard-arm":bool(fab.get("starboard_arm",false)),"wide-tray":bool(fab.get("wide_tray",false)),
-		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false))}
+		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false)),
+		"strong-press":bool(fab.get("strong_press",false)),"reaction-cell":bool(fab.get("reaction_cell",false))}
 	for recipe in fab.get("recipes",{}):
 		if bool(done.get(recipe,false)):
 			continue

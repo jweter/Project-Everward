@@ -47,6 +47,8 @@ struct ExperimentalCell {
     std::string lot_id;
     // Positive electrode, negative electrode, electrolyte and separator.
     std::array<std::string,4> role_lots{};
+    // 1: cells sealed before the response followed from the specimens' own tests.
+    int response_model{2};
     std::int64_t assembled_tick{};
     std::int64_t measured_tick{}; // zero means not measured
     std::int64_t last_tick{};
@@ -73,12 +75,20 @@ inline bool cell_candidate_qualified_v1(const ExperimentalCell& c) {
         c.max_temperature_k <= cell_max_temperature_k &&
         c.cumulative_load_output_j / c.cumulative_charge_input_j >= cell_min_efficiency;
 }
-// Prototype conversion uses the smaller useful discharge energy per measured
-// cycle, derated by 50%; it is not a claim of real chemistry or rated hardware.
+// The bench cycles charge the cell with 200 J, a small part of what it holds: they
+// measure the share it gives back. The packed module, a little over half a kilogram,
+// holds battery_pack_full_j when charged right up, and that share of it is usable.
+// Around 100 J per gram, as in a lead-acid battery: fictional rock, everyday chemistry.
+inline constexpr double battery_pack_full_j=80000.0;
 inline constexpr double battery_pack_work_j=150.0;
 inline constexpr double battery_install_work_j=50.0;
+// What an installed module added before Dec 26 2026: 0.05% of the probe's own
+// battery. Only the save loader uses it, to bring such a module up to date.
 inline double battery_capacity_v1(const ExperimentalCell& c) {
     return c.cumulative_load_output_j/4.0;
+}
+inline double battery_capacity_v2(const ExperimentalCell& c) {
+    return c.cumulative_charge_input_j>0.0 ? battery_pack_full_j*c.cumulative_load_output_j/c.cumulative_charge_input_j : 0.0;
 }
 inline std::string campaign_battery_lot(const std::string& cell) {return "campaign-battery:"+cell;}
 inline bool battery_reserved(const std::string& lot) {return lot.starts_with("campaign-battery:") || lot.starts_with("campaign-cell:");}

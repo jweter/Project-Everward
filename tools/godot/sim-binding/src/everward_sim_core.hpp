@@ -1321,6 +1321,18 @@ public:
         return {};
     }
 
+    // Rock that stood 750 N makes a proper bit. Rock that only stood 250 N makes
+    // a soft one: it cuts the same rock for the same energy but takes twice as
+    // long, so a probe that spent its hard specimens can always drill again.
+    [[nodiscard]] static bool stood(const SpecimenProvenance& r, int step) {
+        return std::any_of(r.crush_trials.begin(), r.crush_trials.end(), [&](const auto& t) {
+            return !t.fractured && t.force_n >= campaign_crusher_force_n(step) - 1e-9; });
+    }
+    [[nodiscard]] bool soft_bit(const std::string& bit_lot) const {
+        const auto it = specimen_receipts_.find(bit_lot);
+        return it != specimen_receipts_.end() && !stood(it->second, 2);
+    }
+
     [[nodiscard]] std::string drill_bit_blocker(const std::string& lot) const {
         if (!awakening_energy_active() || research_bench_ || specimen_research_preview_) return "Opening campaign only";
         if (!fitted_drill_bit().empty()) return "A drill bit is already fitted";
@@ -1328,10 +1340,7 @@ public:
         const auto it = specimen_receipts_.find(lot);
         if (it == specimen_receipts_.end()) return "Choose a banked lot";
         const auto& r = it->second;
-        bool hard = false;
-        for (const auto& t : r.crush_trials)
-            hard = hard || (!t.fractured && t.force_n >= campaign_crusher_force_n(2) - 1e-9);
-        if (!hard) return "Needs a crush test with no fracture at 750 N";
+        if (!stood(r, 1)) return "Needs a crush test with no fracture at 250 N or more";
         if (r.collected_mass_kg < kDrillBitMinKg - 1e-9) return "Lot too small for a bit (50 g minimum)";
         if (inventory_kg(lot) != r.collected_mass_kg) return "The whole intact lot must still be in storage";
         if (campaign_crusher_lot_ == lot || phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty())
@@ -1585,6 +1594,9 @@ public:
     static constexpr double kStationBuildJ = 4000.0;
     static constexpr std::int64_t kStationBuildTicks = 90 * SimulationClock::TicksPerSecond;
     static constexpr double kPortionKg = kOpeningPortionKg;
+    // A made part needs more rock than a test does, so the station also cuts a
+    // large sample. It is the same material and follows the same rules.
+    static constexpr double kLargePortionKg = kOpeningLargePortionKg;
     static constexpr double kPortionJ = 300.0;
     static constexpr std::int64_t kPortionTicks = 20 * SimulationClock::TicksPerSecond;
     static constexpr int kMaxPortions = 99;
@@ -1646,6 +1658,7 @@ public:
         std::string source_outcrop{};   // where the next portion's rock comes from
         int portions{0};
         std::string loose_portion{};
+        double loose_portion_kg{0.0};
         std::string next_portion{};
         std::string next_lot{};
         double cache_rock_kg{0.0};
@@ -1670,6 +1683,7 @@ public:
             for (const auto& [did, d] : deposits_)
                 if (is_outcrop_material(d.deposit.material_id)) { out.source_outcrop = did; break; }
         out.loose_portion = loose_portion();
+        if (const auto loose = find_body(out.loose_portion)) out.loose_portion_kg = loose->sample_mass_kg;
         for (const auto& [did, d] : deposits_)
             if (is_outcrop_material(d.deposit.material_id)) {
                 out.rock_portions[did] = portions(did);
@@ -1714,13 +1728,14 @@ public:
 
     // rock: the outcrop whose cache rock to use; empty = the largest stock.
     [[nodiscard]] std::string portion_blocker(int arm, const std::string& id, const Vector3d& pickup,
-                                              const std::string& rock = {}) const {
+                                              const std::string& rock = {}, bool large = false) const {
         const auto body = find_body(id);
         if (!stations_.contains(id) || !body) return "No research station built";
         if (!loose_portion().empty()) return "Collect the loose test portion first";
         const auto key = rock.empty() ? cache_rock_key() : bulk_key(rock);
         if (key.empty() || cache_rock_kg(key.substr(5)) + 1e-9 < kPortionKg)
             return rock.empty() ? "No rock in the cache" : "No " + rock + " rock in the cache";
+        if (large && cache_rock_kg(key.substr(5)) + 1e-9 < kLargePortionKg) return "A large sample needs 0.300 kg of one rock in the cache";
         if (portions(key.substr(5)) >= kMaxPortions) return "No test portion labels left for this rock";
         if (!std::isfinite(pickup.x) || !std::isfinite(pickup.y) || !std::isfinite(pickup.z)) return "Invalid pickup point";
         const auto from_station = contact_subtract(pickup, body->center_m);
@@ -1733,12 +1748,13 @@ public:
         }
         return tool_job_blocker(arm, body->center_m, body->radius_m, kPortionJ, "research station");
     }
-    bool start_portion(int arm, const std::string& id, const Vector3d& pickup, const std::string& rock = {}) {
-        if (!portion_blocker(arm, id, pickup, rock).empty()) return false;
+    bool start_portion(int arm, const std::string& id, const Vector3d& pickup, const std::string& rock = {}, bool large = false) {
+        if (!portion_blocker(arm, id, pickup, rock, large).empty()) return false;
         try {
             runtime_.consume_stored_energy_j(kPortionJ);  // prepaid; never refunded
             outcrop_cut_ = OutcropCut{OutcropJobKind::Portion, id, *arm_id(arm), rig_.arm(*arm_id(arm)).angles, pickup,
                                       kPortionTicks, rock.empty() ? cache_rock_key() : bulk_key(rock)};
+            outcrop_cut_->portion_kg = large ? kLargePortionKg : kPortionKg;
             return true;
         } catch (const std::exception&) { return false; }
     }
@@ -2043,6 +2059,11 @@ public:
         // crystal that can place the image finely enough to fill in detail.
         {"scan-mirror", 1.0, 3500.0, 120 * SimulationClock::TicksPerSecond, "hard"},
         {"fine-scan", 1.0, 5000.0, 150 * SimulationClock::TicksPerSecond, "crystal"},
+        // Lab upgrades (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md): a lever
+        // frame with hard anvils doubles the fixture's 750 N, and a lined cup
+        // holds a hot spot under vacuum or under rock gas.
+        {"strong-press", 1.5, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
+        {"reaction-cell", 1.0, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
         // Fix_It slice 2: pressed hard-rock bearings free the seized starboard
         // arm. It braces the wreck against the rock, so the port arm's tool can
         // press harder: the same work and energy, in two thirds of the time.
@@ -2092,7 +2113,7 @@ public:
         return hard_faced(bit_lot) ? kHardFacedPassJ : kDrillPassJ;
     }
     [[nodiscard]] std::int64_t drill_pass_ticks(const std::string& bit_lot) const {
-        return hard_faced(bit_lot) ? kHardFacedPassTicks : kDrillPassTicks;
+        return hard_faced(bit_lot) ? kHardFacedPassTicks : soft_bit(bit_lot) ? 2 * kDrillPassTicks : kDrillPassTicks;
     }
     // The bit a hard-facing job works on: the probe's fitted bit, else the
     // bit of a parked, idle mining bot (the arm reaches it at the station).
@@ -2162,6 +2183,8 @@ public:
             return "Prove the crystal insulating first: a banked lot of it must measure at least 10 kohm at 1 V";
         if (std::string(r->proof) == "crystal" && !rock_proven_clear(rock))
             return "Prove the crystal clear first: a cast blank of it must pass at least 75% of light";
+        if (what == "strong-press" && upgrades_.contains("strong-press")) return "The strong press is already fitted";
+        if (what == "reaction-cell" && upgrades_.contains("reaction-cell")) return "The reaction cell is already fitted";
         if (what == "scan-mirror") {
             if (upgrades_.contains("scan-mirror")) return "The scan mirror is already mounted";
             if (!installed_lens()) return "Install Lens Mk I first: the mirror steps its image";
@@ -2793,6 +2816,7 @@ private:
         std::int64_t ticks_left{0};
         std::string detail;
         double radius{0.0};       // Build/StationBuild: planned radius (pickup holds its centre)
+        double portion_kg{kPortionKg};  // Portion: rock taken from the cache
     };
     std::optional<OutcropCut> outcrop_cut_;
     std::string last_outcrop_result_;
@@ -3301,6 +3325,12 @@ private:
             else if (what == "scan-mirror" || what == "fine-scan")
                 std::snprintf(text, sizeof text, "%s mounted, made with %.1f kg of %s rock: standing still, the eye now resolves %.0f pixels across.",
                               what == "scan-mirror" ? "Scan mirror" : "Fine stage", r->rock_kg, label.c_str(), eye_feed_px(false));
+            else if (what == "strong-press")
+                std::snprintf(text, sizeof text, "Strong press fitted, with anvils and a lever made from %.1f kg of %s rock: the fixture now also presses with %.0f N.",
+                              r->rock_kg, label.c_str(), campaign_crusher_force_n(3));
+            else if (what == "reaction-cell")
+                std::snprintf(text, sizeof text, "Reaction cell fitted, lined with %.1f kg of %s rock: a hot spot can now be watched in vacuum and in rock gas.",
+                              r->rock_kg, label.c_str());
             else if (what == "insulated-lead")
                 std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
                               r->rock_kg, label.c_str(), kInsulatedChargeW);
@@ -3386,7 +3416,7 @@ private:
             return;
         }
         const auto key = c.detail.empty() ? cache_rock_key() : c.detail;
-        if (!stations_.contains(c.outcrop) || key.empty() || cache_rock_kg(key.substr(5)) + 1e-9 < kPortionKg) {
+        if (!stations_.contains(c.outcrop) || key.empty() || cache_rock_kg(key.substr(5)) + 1e-9 < c.portion_kg) {
             last_outcrop_result_ = "Portion preparation interrupted: no rock in the cache.";
             return;
         }
@@ -3399,7 +3429,7 @@ private:
             return;
         }
         try {
-            runtime_.add_static_sphere_body({id, c.pickup, kOutcropChipRadiusM, lot, kPortionKg});
+            runtime_.add_static_sphere_body({id, c.pickup, kOutcropChipRadiusM, lot, c.portion_kg});
         } catch (const std::exception&) {
             last_outcrop_result_ = "Portion preparation interrupted: the portion could not rest on the bench.";
             return;
@@ -3408,11 +3438,11 @@ private:
         for (auto& [cid, cache] : caches_) {
             auto it = cache.stored.find(key);
             if (it == cache.stored.end()) continue;
-            it->second -= kPortionKg;
+            it->second -= c.portion_kg;
             if (it->second <= 1e-9) cache.stored.erase(it);
             break;
         }
-        last_outcrop_result_ = "Test portion " + std::to_string(n) + " ready: 0.100 kg of " + outcrop + " rock is on the station bench.";
+        last_outcrop_result_ = "Test portion " + std::to_string(n) + " ready: " + (c.portion_kg > kPortionKg ? "0.300" : "0.100") + " kg of " + outcrop + " rock is on the station bench.";
     }
 
     void finish_cache_job(const OutcropCut& c) {
@@ -3781,6 +3811,16 @@ public:
         return false;
     }
 
+    [[nodiscard]] static bool crushed_specimen(const SpecimenProvenance& r) {
+        return !r.crush_trials.empty() && r.crush_trials.back().fractured;
+    }
+    // All the fragments of a crushed specimen whose rock is known to hold gas.
+    [[nodiscard]] bool bakeable_leftovers(const SpecimenProvenance& r) const {
+        if (!crushed_specimen(r) || r.gas_capture || r.fragment_screen ||
+            inventory_kg(campaign_fragment_lot(r.lot_id))!=r.collected_mass_kg) return false;
+        const auto f=outcrop_measured_gas_fraction(material_source_key(r.source_body_id));
+        return f && *f>=propellant_min_fraction;
+    }
     // Whether anything of this lot is left that the fixture can hold.
     [[nodiscard]] bool fixture_material(const std::string& lot) const {
         const auto it = specimen_receipts_.find(lot);
@@ -3797,7 +3837,7 @@ public:
         // for its fire test and installation (see thruster_blocker).
         const bool thruster_part=r.thruster_form && !r.thruster_install &&
             std::abs(inventory_kg(campaign_thruster_lot(lot))-thruster_part_kg())<=1e-12;
-        return raw || processed || cast_blank || thruster_part;
+        return raw || processed || cast_blank || thruster_part || bakeable_leftovers(r);
     }
     // Why a specimen cannot be loaded into the fixture or the inspection stage.
     // Powering circuits, unfolding the arm, swapping its tool and unloading an
@@ -3846,7 +3886,7 @@ public:
     bool set_campaign_crusher_load(int step) {
         if (phase_cycle_ || tray_job_) return false;
         if (!campaign_crusher_lot_.empty() && inventory_kg(campaign_crusher_lot_)==0) return false;
-        if (step < 0 || step > 2 || campaign_crusher_lot_.empty() ||
+        if (step < 0 || step > (upgrades_.contains("strong-press") ? 3 : 2) || campaign_crusher_lot_.empty() ||
             !can_seat_campaign_crusher(campaign_crusher_lot_)) return false;
         campaign_crusher_step_ = step;
         return true;
@@ -4831,16 +4871,18 @@ public:
         if (it==specimen_receipts_.end()) return "Physical specimen required";
         const auto& r=it->second;
         if (r.gas_capture) return "Gas already captured";
-        if (!r.outgas_test_tick) return "Run the outgassing test first";
+        const bool crushed=crushed_specimen(r);
+        if (!r.outgas_test_tick && !crushed) return "Run the outgassing test first";
+        if (crushed && !outcrop_measured_gas_fraction(material_source_key(r.source_body_id))) return "Measure the gas of a whole specimen of the same rock first";
         if (outgas_measured_fraction_v1(r.source_body_id)<propellant_min_fraction) return "Too little gas to be worth capturing";
-        if (inventory_kg(lot)!=r.collected_mass_kg || inventory_kg(campaign_fragment_lot(lot))!=0.0 ||
-            (r.phase_evidence && r.phase_evidence->melted)) return "The whole intact specimen is required";
+        if (crushed ? !bakeable_leftovers(r) : inventory_kg(lot)!=r.collected_mass_kg || inventory_kg(campaign_fragment_lot(lot))!=0.0 ||
+            (r.phase_evidence && r.phase_evidence->melted)) return crushed ? "All the fragments of this specimen are required" : "The whole intact specimen is required";
         if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the specimen at the fixture";
         const auto& s=runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w<25.0 || !s.sensors_operational || s.power_allocated_sensors_w<50.0)
             return "Powered CPU and sensors required";
         // Running out part way loses the work, so the whole job has to fit first.
-        const double heat=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg),need=gas_capture_reserve_j(lot);
+        const double heat=leftover_energy_j_v1(r.source_body_id,r.collected_mass_kg,crushed),need=gas_capture_reserve_j(lot);
         if (s.stored_energy_j<need) {
             char b[200];
             if (need>s.energy_capacity_j) std::snprintf(b,sizeof(b),"This battery is too small: capturing takes %.0f kJ and it holds %.0f kJ. Use a smaller sample of the same rock",need/1000,s.energy_capacity_j/1000);
@@ -4855,7 +4897,7 @@ public:
         if (it==specimen_receipts_.end()) return 0.0;
         double load=0.0;
         for (const double w:power_allocations()) load+=w;
-        const double heat=capture_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg);
+        const double heat=leftover_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg,crushed_specimen(it->second));
         return heat+load*heat/capture_power_w;
     }
     [[nodiscard]] std::string drop_test_blocker(const std::string& lot) const {
@@ -4908,6 +4950,30 @@ public:
             return "Powered CPU and sensors required";
         if (s.stored_energy_j<tap_test_j) return "Insufficient stored energy";
         return {};
+    }
+    // Reaction Cell Mk I: a 1 g spot, so the specimen stays whole.
+    [[nodiscard]] std::string reaction_test_blocker(const std::string& lot) const {
+        if (!upgrades_.contains("reaction-cell")) return "Build the reaction cell at the fabricator first";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end()) return "Physical specimen required";
+        const auto& r=it->second;
+        if (r.reaction_test_tick) return "Reaction test already recorded";
+        if (!r.source_radius_m || !r.mechanical_model_version) return "Legacy receipt lacks mechanical model";
+        if (!r.crush_trials.empty() && r.crush_trials.back().fractured) return "Fractured specimens have no whole face to heat";
+        if (inventory_kg(lot)<=0) return "Intact specimen must be in storage";
+        if (!r.electrical_tick) return "Measure its resistance first: a conducting rock is where metal is expected";
+        if (research_bench_ || specimen_research_preview_ || phase_cycle_ || tray_job_ || holding_specimen())
+            return "Release the fixture first";
+        const auto& s=runtime_.snapshot();
+        if (contact_dot(s.velocity_mps,s.velocity_mps)>1e-12) return "Probe must be stationary";
+        if (!s.computation_operational || s.power_allocated_computation_w<25 || !s.sensors_operational || s.power_allocated_sensors_w<50)
+            return "Powered CPU and optics required";
+        if (inventory_kg(propellant_lot)+1e-12<reaction_gas_kg) return "Needs 2 g of captured gas in the tank";
+        if (s.stored_energy_j<reaction_test_j) return "Insufficient stored energy";
+        return {};
+    }
+    [[nodiscard]] static ReactionReading reaction_reading(const SpecimenProvenance& r) {
+        return reaction_reading_v1(r.source_body_id,r.electrical_resistance_ohm.value_or(kOpeningInsulatorOhm)<1000.0);
     }
     [[nodiscard]] bool xrf_calibrated() const {
         for (const auto& [id,r]:specimen_receipts_) if (r.xrf_install_tick && r.xrf_calibration_tick) return true;
@@ -6134,7 +6200,7 @@ public:
         runtime_.consume_stored_energy_j(cell_trial_energy_j);
         std::array<std::string,4> sources;
         for (std::size_t i=0;i<4;++i) sources[i]=specimen_receipts_.at(roles[i]).source_body_id;
-        return cell_response_v1(sources);
+        return cell_response_v2(sources);
     }
     // A four-part, physically earned test cell. Materials remain identifiable
     // within the sealed assembly; no player battery capacity or energy awarded.
@@ -6289,13 +6355,13 @@ public:
                 [&](const auto& x){return x.lot_id==id;});
             std::array<std::string,4> sources;
             for (std::size_t i=0;i<4;++i) sources[i]=specimen_receipts_.at(c.role_lots[i]).source_body_id;
-            const auto response=cell_response_v1(sources);
+            const auto response=cell_response(c.response_model,sources);
             if (stage=="install_battery") {
                 auto staged=runtime_;
                 const double base=energy_capacity_j();
                 staged.consume_stored_material_kg(campaign_battery_lot(id),c.module_mass_kg);
                 staged.consume_stored_energy_j(battery_install_work_j);
-                staged.extend_energy_capacity_j(battery_capacity_v1(c));
+                staged.extend_energy_capacity_j(battery_capacity_v2(c));
                 runtime_=std::move(staged);
                 c.base_capacity_j=base;
                 c.installed_tick=runtime_.tick();
@@ -6382,11 +6448,12 @@ public:
         if (q.id=="measure_density") return metrology_measure_j;
         if (q.id=="drop_test") return drop_test_j;
         if (q.id=="outgas_test") return outgas_test_j;
-        if (q.id=="capture_gas") { const auto it=specimen_receipts_.find(lot); if (it!=specimen_receipts_.end()) return capture_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg); }
+        if (q.id=="capture_gas") { const auto it=specimen_receipts_.find(lot); if (it!=specimen_receipts_.end()) return leftover_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg,crushed_specimen(it->second)); }
         for (std::size_t i=0;i<lens_question.size();++i) if (q.id==lens_question[i]) return lens_work_j[i];
         for (std::size_t i=0;i<filter_question.size();++i) if (q.id==filter_question[i]) return filter_work_j[i];
         if (q.id=="install_vibration") return vibration_install_j;
         if (q.id=="tap_test") return tap_test_j;
+        if (q.id=="burn") return reaction_test_j;
         return std::nullopt; // variable phase cycle and other work: no speculative price
     }
     [[nodiscard]] std::vector<MaterialResearchQuestion> research_questions(const std::string& lot) const {
@@ -6432,6 +6499,29 @@ public:
                     "Melting and resolidification observed; no composition or recipe established." :
                     "No melting at 423.15 K; higher temperatures untested.") :
                     reason.empty() ? "Start sealed heat/cool cycle up to 423.15 K." : reason;
+            }
+            for (auto& q : questions) {
+                if (q.id=="higher_load" && !upgrades_.contains("strong-press") && q.observed_force_n.value_or(0.0)>=campaign_crusher_force_n(2))
+                    q.explanation="It stood 750 N, the most this fixture can press. Build the strong press (1500 N) at the fabricator.";
+                if (q.id!="burn") continue;
+                q.question="Does it react when hot?";
+                if (r.reaction_test_tick) {
+                    const auto x=reaction_reading(r);
+                    char seen[320];
+                    if (x.gain_mg>0.0)
+                        std::snprintf(seen,sizeof seen,"In vacuum it lost %.0f mg/g (gas leaving: physical). In rock gas it then gained %.0f mg/g from %.0f K and gave off %.0f J/g: a chemical reaction, most likely oxidation.",
+                            x.loss_mg,x.gain_mg,x.onset_k,x.heat_j);
+                    else
+                        std::snprintf(seen,sizeof seen,"In vacuum it lost %.0f mg/g (gas leaving: physical). In rock gas nothing more changed up to %.0f K, within %.0f mg/g: no reaction seen.",
+                            x.loss_mg,reaction_peak_k,reaction_balance_mg);
+                    q.state=ResearchQuestionState::Investigated;
+                    q.explanation=seen;
+                    continue;
+                }
+                const auto reason=reaction_test_blocker(lot);
+                if (!upgrades_.contains("reaction-cell")) { q.explanation=reason+". It heats a spot in vacuum and in rock gas and weighs it."; continue; }
+                q.state=reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked;
+                q.explanation=reason.empty()?"900 J and 2 g of captured gas; heat a 1 g spot to 900 K in vacuum, then in the gas, and weigh it. The specimen stays whole.":reason;
             }
             const auto cast_reason = phase_blocker(lot,true);
             questions.push_back({"cast_blank","Manufacture cast blank",
@@ -6537,15 +6627,18 @@ public:
                 questions.push_back({"outgas_test","Does it give off gas when heated?",
                     r.outgas_test_tick?ResearchQuestionState::Investigated:gas_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,r.outgas_test_tick?std::string(gas):gas_reason.empty()?"200 J; seal the intact specimen, warm it to 373 K and measure the gas it releases. Non-destructive.":gas_reason,std::nullopt});
-                if (r.outgas_test_tick && outgas_measured_fraction_v1(r.source_body_id)>=propellant_min_fraction) {
+                const bool crushed=crushed_specimen(r);
+                if ((r.outgas_test_tick || r.gas_capture || bakeable_leftovers(r)) && outgas_measured_fraction_v1(r.source_body_id)>=propellant_min_fraction) {
                     const auto cap_reason=gas_capture_blocker(lot);
                     char cap[240]{};
-                    const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
+                    const double gas=leftover_gas_kg_v1(r.source_body_id,r.collected_mass_kg,crushed);
                     if (r.gas_capture) std::snprintf(cap,sizeof(cap),"Captured %.1f g of gas into the propellant tank; %.1f g of degassed rock stays in storage.",
                         1000*r.gas_capture->measurement,1000*(r.collected_mass_kg-r.gas_capture->measurement));
-                    else std::snprintf(cap,sizeof(cap),"%.1f kJ over %.0f s: heat the whole specimen to 373 K in the sealed fixture and bank about %.1f g of gas as propellant.",
-                        capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/1000.0,capture_energy_j_v1(r.source_body_id,r.collected_mass_kg)/capture_power_w,1000*gas);
-                    questions.push_back({"capture_gas","Capture its gas as propellant",
+                    else std::snprintf(cap,sizeof(cap),crushed?
+                        "%.1f kJ over %.0f s: heat the fragments to 373 K in the sealed fixture and bank about %.1f g of gas as propellant. A quarter of their gas escaped when the rock broke.":
+                        "%.1f kJ over %.0f s: heat the whole specimen to 373 K in the sealed fixture and bank about %.1f g of gas as propellant.",
+                        leftover_energy_j_v1(r.source_body_id,r.collected_mass_kg,crushed)/1000.0,leftover_energy_j_v1(r.source_body_id,r.collected_mass_kg,crushed)/capture_power_w,1000*gas);
+                    questions.push_back({"capture_gas",crushed?"Bake its fragments for gas":"Capture its gas as propellant",
                         r.gas_capture?ResearchQuestionState::Investigated:cap_reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                         std::nullopt,r.gas_capture||cap_reason.empty()?std::string(cap):cap_reason,std::nullopt});
                 }
@@ -6799,6 +6892,16 @@ public:
                 staged.consume_stored_energy_j(tap_test_j);
                 runtime_=std::move(staged);
                 r.tap_test_tick=runtime_.tick();
+                return {true,{},std::nullopt};
+            }
+            if (id=="burn") {
+                const auto reason=reaction_test_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                auto staged=runtime_;
+                staged.consume_stored_energy_j(reaction_test_j);
+                staged.consume_stored_material_kg(propellant_lot,reaction_gas_kg);
+                runtime_=std::move(staged);
+                specimen_receipts_.at(lot).reaction_test_tick=runtime_.tick();
                 return {true,{},std::nullopt};
             }
             if (id=="calibrate_xrf") {
@@ -8144,15 +8247,16 @@ private:
         if (job.stage==30) {
             if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
             auto& r=specimen_receipts_.at(campaign_crusher_lot_);
-            const double target=capture_energy_j_v1(r.source_body_id,r.collected_mass_kg),remaining=target-job.input_j;
+            const bool crushed=crushed_specimen(r);
+            const double target=leftover_energy_j_v1(r.source_body_id,r.collected_mass_kg,crushed),remaining=target-job.input_j;
             const double work=std::min(capture_power_w*seconds,remaining);
             if (s.stored_energy_j<work) {release_campaign_crusher();return;}
             runtime_.consume_stored_energy_j(work);
             job.input_j=work==remaining?target:job.input_j+work;
             if (job.input_j<target) return;
-            const double gas=capture_gas_kg_v1(r.source_body_id,r.collected_mass_kg);
+            const double gas=leftover_gas_kg_v1(r.source_body_id,r.collected_mass_kg,crushed);
             auto staged=runtime_;
-            staged.consume_stored_material_kg(r.lot_id,gas);
+            staged.consume_stored_material_kg(crushed?campaign_fragment_lot(r.lot_id):r.lot_id,gas);
             staged.add_stored_material_kg(gas,propellant_lot);
             runtime_=std::move(staged);
             r.gas_capture=TrayStage{job.start_tick,runtime_.tick(),target,gas};

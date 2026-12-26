@@ -1,6 +1,9 @@
 extends VBoxContainer
 ## Read-only, camera-gated model of the logical fixture, not a physical camera
 ## installed on the probe. Never submits commands or advances simulation time.
+const TestBench = preload("res://earned_eye/test_bench.gd")
+const Reports = preload("res://earned_eye/lab_reports.gd")
+var bench: TestBench
 var feed: SubViewport
 var screen: TextureRect
 var status: Label
@@ -187,6 +190,10 @@ func _build_fixture() -> void:
 	cell_rig=Node3D.new()
 	stage.add_child(cell_rig)
 	build_cell_rig(steel,dark)
+	bench=TestBench.new()
+	stage.add_child(bench)
+	bench.mount()
+	bench.hide()
 	process_rig=Node3D.new()
 	stage.add_child(process_rig)
 	stage=process_rig
@@ -368,7 +375,7 @@ func inside_frame(node: Node3D, safe: Rect2) -> bool:
 func apply_inspection() -> void:
 	var is_cell:=cell_rig.visible
 	var installed: bool=is_cell and display_state.get("module_installed",false)
-	var target_y: float=(0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
+	var target_y: float=0.52 if bench.visible else (0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
 	var base_fov: float=(34.0 if fraction_bins.visible else 24.0) if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
 	var arm:=Vector3(2.7,2.4,3.8)
 	arm=arm.rotated(arm.cross(Vector3.UP).normalized(),deg_to_rad(inspect_tilt))
@@ -378,7 +385,7 @@ func apply_inspection() -> void:
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
-	var rig: Node3D=specimen_rig if specimen_rig.visible else (cell_rig if is_cell else process_rig)
+	var rig: Node3D=specimen_rig if specimen_rig.visible else (cell_rig if is_cell else bench if bench.visible else process_rig)
 	while not inside_frame(rig,safe) and fixture_camera.fov<55.0:
 		fixture_camera.fov+=0.5
 	# Zoom starts from the view that shows everything, so each step can be seen.
@@ -391,6 +398,28 @@ func begin_inspection(next_key: String) -> void:
 	inspect_key=next_key
 	inspect_bar.show()
 	apply_inspection()
+
+## One finished test: the fixture as it stood, and what it told.
+func present_test(record: Dictionary, row: Dictionary) -> void:
+	var test:=String(row.get("test",""))
+	if not bench.has_picture(test):
+		clear_view("%s is finished. Its report is in Materials."%Reports.report(record,row)["title"])
+		return
+	set_compact_layout(false)
+	var report:=Reports.report(record,row)
+	process_rig.hide()
+	cell_rig.hide()
+	specimen_rig.hide()
+	bench.show()
+	bench.show_test(test,record,row)
+	display_state={"test":test,"lot":record.get("lot",""),"tick":report["tick"]}
+	begin_inspection("test:%s:%s:%d"%[record.get("lot",""),test,report["tick"]])
+	status.text="%s | %s, %s"%[record.get("lot",""),report["title"],report["when"]]
+	if not report["measured"].is_empty():
+		status.text+="\n"+". ".join(report["measured"])
+	status.text+="\n"+String(report["meaning"])
+	screen.show()
+	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
 func present_cell(record: Dictionary) -> void:
 	var roles: Variant=record.get("roles")
@@ -413,6 +442,7 @@ func present_cell(record: Dictionary) -> void:
 	# pending mouse presses and focus on visibility loss.
 	process_rig.hide()
 	specimen_rig.hide()
+	bench.hide()
 	display_state=record.duplicate(true)
 	cell_rig.show()
 	var packaged: bool=record.get("module_manufactured",false)
@@ -456,6 +486,7 @@ func clear_view(message: String) -> void:
 	process_rig.hide()
 	cell_rig.hide()
 	specimen_rig.hide()
+	bench.hide()
 	cell_layers.hide()
 	cell_contacts.hide()
 	cell_case.hide()
@@ -699,6 +730,7 @@ func present_fractions(record: Dictionary) -> void:
 		return
 	cell_rig.hide()
 	process_rig.hide()
+	bench.hide()
 	specimen_rig.show()
 	specimen_sphere.hide()
 	diameter_gauge.hide()
@@ -746,6 +778,7 @@ func present_specimen(record: Dictionary) -> void:
 		return
 	cell_rig.hide()
 	process_rig.hide()
+	bench.hide()
 	specimen_rig.show()
 	specimen_sphere.show()
 	fraction_bins.hide()
@@ -776,10 +809,11 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 		present_cell(cell)
 		return
 	if telemetry.is_empty():
-		clear_view("No active instrument process. Completed results are in Research; instantaneous tests have no live reconstruction.")
+		clear_view("No test has been run yet. Run one in Research, and its picture stands here.")
 		return
 	cell_rig.hide()
 	specimen_rig.hide()
+	bench.hide()
 	if not telemetry.has("temperature_k"):
 		present_tray(telemetry)
 		return

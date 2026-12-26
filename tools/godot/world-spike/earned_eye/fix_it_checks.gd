@@ -55,8 +55,31 @@ static func verify() -> Array[Dictionary]:
 	var full:=industrial(100.0,30.0)
 	full["cache"]["stored_kg"]=44.5
 	out.append({"name":"Fix_It reports a cache with no room","ok":ids(full).has("cache-full")})
+	# The newer machines: the furnace, its tender and the flyer.
+	var kiln: Dictionary={"built":true,"dish_m2":40.0,"build_kg":8.0,"build_energy_j":4000.0,"build_seconds":60.0,"build_blocker":"","service_energy_j":600.0,"service_seconds":30.0,"service_blocker":"","max_load_kg":6.0}
+	var crawler: Dictionary={"built":true,"working":true,"jar_full":true,"jar_kg":4.0,"jar_max_kg":4.0,"battery_j":9000.0,"battery_max_j":20000.0,"range_m":60.0}
+	var parts: Array=[{"id":"gas-bottle","cast":false},{"id":"flyer","cast":false,"metal_kg":8.0,"energy_j":3000.0,"seconds":90.0,"blocker":""}]
+	var machines: Array=[]
+	var site:=func(extra: Dictionary) -> Dictionary:
+		var f:=industrial(100.0,30.0)
+		f.merge({"furnace":kiln,"tender":crawler,"salvage":{"parts":parts},"flyer":{},"flyer_wanted":false},true)
+		f.merge(extra,true)
+		machines.append(f)
+		return f
+	var stopped: Array=Program.evaluate(site.call({})).filter(func(i): return i["id"]=="jar-full")
+	out.append({"name":"Fix_It says when a full gas jar has stopped the tender, and offers the bottle","ok":stopped.size()==1 and stopped[0]["severity"]==Program.LIMITING and stopped[0]["advice_only"] and String(stopped[0]["alternatives"]).contains("gas bottle")})
+	var busy: Dictionary=crawler.merged({"jar_full":false},true)
+	var parked: Dictionary=busy.merged({"working":false},true)
+	out.append({"name":"Fix_It leaves a fed furnace alone and names an idle one","ok":not ids(site.call({"tender":busy})).has("hearth-idle") and not ids(site.call({"tender":busy})).has("tender-idle") and ids(site.call({"tender":parked})).has("tender-idle") and ids(site.call({"tender":parked})).has("hearth-idle")})
+	var baked: Dictionary=kiln.merged({"load":{"done":true,"gas_kg":0.3}})
+	out.append({"name":"Fix_It asks for a finished load only when no tender takes it","ok":ids(site.call({"furnace":baked,"tender":parked})).has("gas-ready") and not ids(site.call({"furnace":baked,"tender":busy})).has("gas-ready")})
+	out.append({"name":"Fix_It offers the furnace, then the tender","ok":ids(site.call({"furnace":kiln.merged({"built":false},true),"tender":{}})).has("furnace") and ids(site.call({"tender":{"built":false,"build_kg":4.0,"build_energy_j":3000.0,"build_seconds":60.0,"build_blocker":""}})).has("tender")})
+	var craft: Dictionary={"ordered":false,"standing":true,"gas_kg":1.0,"gas_max_kg":2.0,"reserve_kg":0.3,"search_blocker":""}
+	out.append({"name":"Fix_It sends an idle flyer, asks for gas, and leaves a busy one alone","ok":ids(site.call({"flyer":craft})).has("flyer-idle") and ids(site.call({"flyer":craft.merged({"gas_kg":0.1},true)})).has("flyer-gas") and not ids(site.call({"flyer":craft.merged({"ordered":true},true)})).has("flyer-idle") and ids(site.call({"flyer_wanted":true})).has("flyer")})
+	site.call({"salvage":{"parts":parts,"melt":{"done":true,"kg":6.0}}})
+	out.append({"name":"Fix_It grows with the furnace and the flyer","ok":Program.level(site.call({}))==7 and Program.level(site.call({"flyer":craft}))==8})
 	var complete:=true
-	for f in [critical,machine(),machine({"bit":"hard"}),slow,full]:
+	for f in [critical,machine(),machine({"bit":"hard"}),slow,full]+machines:
 		for item in Program.evaluate(f):
 			for field in ["title","limit","why","gain","material","energy","time","trade","module"]:
 				complete=complete and not String(item[field]).is_empty()

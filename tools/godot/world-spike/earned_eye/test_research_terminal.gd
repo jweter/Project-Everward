@@ -284,7 +284,7 @@ func run() -> void:
 	check(eye.sim.save_json() == before_dependency, "dependency navigation does not mutate native state")
 	var instrument:=instrument_project(t,"metrology")
 	check(instrument.get("lot")=="terminal-lot" and instrument.get("question_id")=="inspect" and instrument.get("state")=="RESEARCH BLOCKED","metrology route follows acquired precursor and native gate")
-	check(instrument_project(t,"burn").get("state")=="INSTRUMENT REQUIRED" and not instrument_project(t,"burn").has("question_id"),"unimplemented reaction fixture has no executable action")
+	check(instrument_project(t,"burn").get("state")=="RESEARCH REQUIRED" and not instrument_project(t,"burn").has("question_id"),"without a reaction cell its project asks for the part, not for a test")
 	t.show_module("Engineering")
 	for i in t.entries.size():
 		if t.entries[i]["id"]=="instrument:metrology":
@@ -505,7 +505,7 @@ func run() -> void:
 	check(eye.sim.get_inventory_kg("terminal-lot") == 0.42, "strong specimen remains intact")
 	check(t.research_journal.text.contains("750 N"), "bounded stronger negative visible")
 	var stronger := recommendation(t,"terminal-lot")
-	check(stronger.get("state") == "INSTRUMENT REQUIRED" and String(stronger.get("title","")).contains("stronger test fixture"), "maximum load recommends new instrument, not build permission")
+	check(stronger.get("state") == "INSTRUMENT REQUIRED" and String(stronger.get("title","")).contains("load that breaks it") and String(stronger.get("requirements","")).contains("strong press"), "maximum load names the press that goes further")
 	t.crusher_release.pressed.emit()
 	var mechanical_save: String = eye.sim.save_json()
 	check(not mechanical_save.is_empty() and eye.sim.load_json(mechanical_save), "mechanical campaign checkpoint")
@@ -530,7 +530,7 @@ func run() -> void:
 	var separation := recommendation(t,"fracture-lot")
 	check(separation.get("question_id") == "fragments" and separation.get("state") == "INSTRUMENT REQUIRED", "fracture changes recommendation to separation")
 	check(same_evidence_advice(recommendation(t,"terminal-lot"), stronger), "independent lot conclusions retained")
-	check(instrument_project(t,"higher_load").get("state")=="INSTRUMENT REQUIRED" and not instrument_project(t,"higher_load").has("question_id"),"bounded maximum creates nonexecutable higher-force instrument gap")
+	check(instrument_project(t,"higher_load").get("state")=="RESEARCH REQUIRED" and not instrument_project(t,"higher_load").has("question_id"),"bounded maximum asks for the strong press, with no test to run yet")
 	check(instrument_project(t,"fragments").get("state")=="RESEARCH REQUIRED" and not instrument_project(t,"fragments").has("question_id"),"fragment receipt identifies screen project without qualified part")
 	var comparison_save: String=eye.sim.save_json()
 	for i in range(t.sample_picker.item_count):
@@ -687,7 +687,7 @@ func run() -> void:
 	check(eye.sim.advance_ticks(300000000) and twin.advance_ticks(300000000), "manufacturing continues with terminal closed")
 	t.menu.show()
 	t.show_module("Observe")
-	check(view.display_state.is_empty() and not view.screen.visible, "completed process does not leave stale image")
+	check(view.bench.visible and not view.process_rig.visible and view.display_state.get("test","")=="manufacturing", "a finished process gives way to its result: %s" % str(view.display_state))
 	# The two runtimes can differ by floating-point rounding in the unrelated
 	# hull thermal integrator. Require exact process receipts and inventory,
 	# identical ticks and energy, and a tight tolerance for hull temperature.

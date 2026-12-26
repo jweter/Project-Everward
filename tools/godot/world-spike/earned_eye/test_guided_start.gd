@@ -148,9 +148,14 @@ func obey(module: String, said: String) -> String:
 			drive_as_told(said)
 			return "used the keys"
 		"Power":
-			if "Hibernate" in said:
-				t.sleep_button.pressed.emit()
-				return "Hibernate"
+			if "Recharge to" in said:
+				var before: PackedFloat64Array=eye.sim.get_power_allocations()
+				if t.power_screen.to_target.disabled or not t.power_screen.to_target.text in said:
+					fail("the card asks for a recharge the button does not offer: "+said)
+				t.power_screen.to_target.pressed.emit()
+				if eye.sim.get_power_allocations()!=before:
+					fail("the same circuits did not come back on: "+t.power_screen.note.text)
+				return "Recharge"
 			if "CPU ON" in said:
 				t.cpu_button.pressed.emit()
 				return "CPU ON"
@@ -686,6 +691,11 @@ func run() -> void:
 			# The screens refresh once a second, so sooner or later just now.
 			t.refresh()
 			await process_frame
+		# A page that grew while it opened must still scroll to its end.
+		var page: Control=t.module_scroll.get_child(0)
+		if page.is_visible_in_tree() and t.module_scroll.get_v_scroll_bar().max_value<page.get_combined_minimum_size().y-1.0:
+			fail("step %d opens %s, but the page cannot be scrolled to its end: %.0f of %.0f"%[steps,module,t.module_scroll.get_v_scroll_bar().max_value,page.get_combined_minimum_size().y])
+			break
 		if not on_screen(module):
 			fail("step %d opens %s with its button out of view: %s"%[steps,module,said])
 			break
