@@ -2665,6 +2665,22 @@ int main() {
                     assert(sled.tender_cargo_max_kg()==tender_sled_cargo_kg);
                     assert(sled.add_opening_outcrop(kIceSeamId,-3.0,30.0,-3.75,0.55,ice_seam_kg));
                     if (!sled.send_tender(kIceSeamId)) {std::fprintf(stderr,"SLED %s\n",sled.tender_rock_blocker(kIceSeamId).c_str()); std::abort();}
+                    // Called home with a crag's rock on board and sent to the ice instead, it tips that rock out and goes.
+                    // Holding on to it once left the way to the launch without a next step.
+                    {
+                        auto f=g; auto& q=f.probes[0]; q.furnace_tender->cargo_kg=1.0;
+                        assert(q.furnace_tender->outcrop_id==E && !q.furnace_tender->working);
+                        for (auto& d:q.world_deposits) if (d.body_id==E) {d.remaining_kg-=1.0; d.extracted_kg+=1.0;}
+                        SimCore other;
+                        assert(other.load_json(serialize_save_game(f)) && other.add_opening_outcrop(kIceSeamId,-3.0,30.0,-3.75,0.55,ice_seam_kg));
+                        assert(other.tender()->state=="docked" && other.tender()->cargo_kg==1.0);
+                        const auto rocks=other.tender_rocks();
+                        assert(std::find(rocks.begin(),rocks.end(),std::string(kIceSeamId))!=rocks.end());
+                        assert(other.send_tender(kIceSeamId) && other.tender()->cargo_kg==0.0 && other.tender()->working);
+                        const auto j=other.save_json(); assert(copy.load_json(j) && copy.save_json()==j);
+                        // Sent back to the same rock it keeps its load.
+                        SimCore same; assert(same.load_json(serialize_save_game(f)) && same.send_tender(E) && same.tender()->cargo_kg==1.0);
+                    }
                     double most=0.0;
                     for (int i=0;i<12*600;++i) {
                         assert(sled.advance_ticks(1000000));

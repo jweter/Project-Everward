@@ -29,3 +29,11 @@ What sticks out of the ground is the tip of far more rock. The surface heats up 
 
 ## Not in this version
 Planets that recover, seasons and living worlds are later work.
+
+## The furnace tender changes crag with rock on board
+
+Called home while the hearth is full of metal, the tender parks holding its rock.
+It used to refuse every other crag until that rock was baked, so on the way to a
+launch it could not be sent to the ice, and NEXT had nothing left to say. Sent to
+another crag from its dock, it now tips the old rock out first. Sent back to the
+same crag, it keeps its load. The native sled test covers both.

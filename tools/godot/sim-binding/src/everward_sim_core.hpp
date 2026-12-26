@@ -5512,8 +5512,7 @@ public:
     }
     [[nodiscard]] std::string tender_rock_blocker(const std::string& outcrop) const {
         if (const auto why=tender_order_blocker(outcrop); !why.empty()) return why;
-        if (outcrop!=tender_->outcrop_id && (tender_->state!="docked" || tender_->cargo_kg>1e-9))
-            return tender_->state=="docked" ? "The tender still holds rock from the last one" : "Call the tender home first";
+        if (outcrop!=tender_->outcrop_id && tender_->state!="docked") return "Call the tender home first";
         return {};
     }
     // What stops it from working a rock at all, wherever it stands now.
@@ -5522,7 +5521,6 @@ public:
         if (const auto r=tender_route(outcrop); !r.blocker.empty()) return r.blocker;
         if (deposits_.at(outcrop).deposit.remaining_kg<sun_furnace_min_load_kg) return "It is worked out for today";
         if (const auto f=outcrop_measured_gas_fraction(outcrop); f && *f<propellant_min_fraction) return "It is known to be dry";
-        if (outcrop!=tender_->outcrop_id && tender_->cargo_kg>1e-9) return "The tender still holds rock from the last one";
         return {};
     }
     // Every crag it could work, nearest first.
@@ -5540,6 +5538,9 @@ public:
         if (outcrop!=t.outcrop_id) {
             const auto r=tender_route(outcrop);
             t.outcrop_id=outcrop; t.via_m=r.via; t.stop_m=r.stop;
+            // Called home with rock on board and sent somewhere else, it tips that rock out first:
+            // the hearth may be full of metal for hours, and nothing else could take it off its hands.
+            t.cargo_kg=0.0;
         }
         t.working=true;
         t.status="Work started.";
