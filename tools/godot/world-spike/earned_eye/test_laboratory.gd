@@ -126,6 +126,23 @@ func run() -> void:
 	check(asked(NEW[3], "inspect") != "investigated", "the one kept out was left alone")
 	check(eye.sim.get_campaign_crusher_lot().is_empty(), "the fixture is left empty")
 
+	# A sample that is not ready for a test does not hold up the ones after it.
+	for lot in NEW:
+		eye.sim.set_lab_kept(lot, lot != NEW[1])
+	eye.sim.set_lab_test("thermal", true)
+	check(until(func(): return asked(NEW[1], "thermal") == "investigated", 1500), "the second sample alone is warmed: " + lab()["status"])
+	eye.sim.set_lab_test("bias_pulse", true)
+	for id in ["inspect", "electrical", "thermal"]:
+		eye.sim.set_lab_test(id, false)
+	eye.sim.set_lab_kept(NEW[0], false)
+	check(until(func(): return asked(NEW[1], "bias_pulse") == "investigated", 1500), "the first is not ready, the second still gets its pulse: " + lab()["status"])
+	check(asked(NEW[0], "bias_pulse") != "investigated" and String(lab()["status"]).length() > 0, "and the first still waits")
+	for id in ["inspect", "electrical"]:
+		eye.sim.set_lab_test(id, true)
+	eye.sim.set_lab_test("bias_pulse", false)
+	for lot in NEW:
+		eye.sim.set_lab_kept(lot, lot == NEW[3])
+
 	# With the heat circuit off it says what is missing, and carries on once it is there.
 	t.refresh_module()
 	card["tests"]["thermal"].button_pressed = true

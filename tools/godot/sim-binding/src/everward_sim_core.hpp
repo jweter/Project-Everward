@@ -3450,7 +3450,7 @@ private:
                 const auto why = run_lab_test(name, id);
                 if (!why.empty()) {
                     if (waiting.empty()) waiting = why;
-                    break;  // the same thing is missing for the next sample
+                    continue;  // the next sample may be ready when this one is not
                 }
                 runtime_.consume_stored_energy_j(lab_change_j);
                 lab_.last_tick = runtime_.tick();
