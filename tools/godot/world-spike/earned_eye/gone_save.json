@@ -1,0 +1,3793 @@
+{
+  "save_version": 3,
+  "simulation_tick": "492795889054",
+  "universe_seed": "0",
+  "generation_algorithm_version": 1,
+  "probes": [
+    {
+      "probe": {
+        "probe_id": "EV-0001",
+        "generation": 1,
+        "position_m": {
+          "x": -1.5367057754214697,
+          "y": 18.211872859426798,
+          "z": -2.75
+        },
+        "velocity_mps": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "attitude_degrees": {
+          "yaw": 35.04467124441846,
+          "pitch": 0,
+          "roll": 0
+        },
+        "mass_kg": 1500,
+        "collision_envelope_radius_m": 8,
+        "has_contact_history": false,
+        "last_contact_body_id": "",
+        "last_contact_point_m": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "last_contact_surface_normal": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "last_contact_relative_velocity_mps": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "last_contact_normal_speed_mps": 0,
+        "last_contact_tick": "0",
+        "stored_energy_j": 120000,
+        "energy_capacity_j": 120000,
+        "energy_generation_w": 0,
+        "awakening_fragment_v1": true,
+        "awakening_drive_force_n": 191,
+        "awakening_fan_peak_w": 24,
+        "awakening_collector_peak_w": 3.929310000000001,
+        "is_energy_depleted": false,
+        "temperature_k": 296.19481336027013,
+        "thermal_capacity_j_per_k": 2500000,
+        "ambient_temperature_k": 293.14999999999998,
+        "passive_cooling_w_per_k": 2,
+        "max_operating_temperature_k": 373.14999999999998,
+        "is_overheated": false,
+        "storage_used_kg": 410.79196000000098,
+        "storage_capacity_kg": 500,
+        "material_inventory_kg": {
+          "awakening-lot-01": 0.41999999999999998,
+          "awakening-lot-05": 0.040000000000000001,
+          "awakening-lot-06": 0.040000000000000001,
+          "awakening-lot-07": 0.040000000000000001,
+          "awakening-lot-08": 0.040000000000000001,
+          "campaign-cast:crash-crag-f-portion-01": 0.095000000000000001,
+          "campaign-cast:crash-crag-g-portion-01": 0.095000000000000001,
+          "campaign-cast:crash-crag-u-portion-01": 0.095000000000000001,
+          "campaign-cast:crash-outcrop-a-portion-02": 0.080000000000000002,
+          "campaign-cast:crash-outcrop-b-portion-01": 0.10000000000000001,
+          "campaign-fragments:crash-outcrop-a-portion-01": 0.10000000000000001,
+          "campaign-lens-scrap:crash-outcrop-a-portion-02": 0.0080000000000000002,
+          "campaign-residue:awakening-lot-02": 0.057660000000000045,
+          "campaign-residue:awakening-lot-03": 0.071400000000000019,
+          "campaign-residue:awakening-lot-04": 0.056499999999999995,
+          "campaign-thruster-scrap:awakening-lot-03": 0.25859999999999994,
+          "crash-outcrop-a-portion-03": 0.094800000000000009,
+          "drill-bit:crash-outcrop-b-portion-02": 0.10000000000000001,
+          "metal:hull-alloy": 9,
+          "propellant:gas": 400
+        },
+        "target_knowledge": {
+          "awakening-specimen-01": {
+            "target_id": "awakening-specimen-01",
+            "level": "observed",
+            "passive_observation_s": 9.6835269999999944,
+            "active_scan_s": 0,
+            "confidence": 0.080696058333334153,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "awakening-specimen-08": {
+            "target_id": "awakening-specimen-08",
+            "level": "observed",
+            "passive_observation_s": 1231.0746210005632,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "awakening-specimen-29": {
+            "target_id": "awakening-specimen-29",
+            "level": "observed",
+            "passive_observation_s": 580.37827399977539,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "awakening-specimen-54": {
+            "target_id": "awakening-specimen-54",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "basin-furnace": {
+            "target_id": "basin-furnace",
+            "level": "observed",
+            "passive_observation_s": 91923.455111218151,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "basin-furnace-dish": {
+            "target_id": "basin-furnace-dish",
+            "level": "observed",
+            "passive_observation_s": 91923.455111218151,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "basin-tender": {
+            "target_id": "basin-tender",
+            "level": "observed",
+            "passive_observation_s": 91792.052483190491,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "cast-source": {
+            "target_id": "cast-source",
+            "level": "observed",
+            "passive_observation_s": 360.39054099998657,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "cell-body-ion": {
+            "target_id": "cell-body-ion",
+            "level": "observed",
+            "passive_observation_s": 1189.4737890003194,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "cell-body-neg": {
+            "target_id": "cell-body-neg",
+            "level": "observed",
+            "passive_observation_s": 1168.2733650001951,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "cell-body-pos": {
+            "target_id": "cell-body-pos",
+            "level": "observed",
+            "passive_observation_s": 1145.7729150000632,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "cell-body-sep-1": {
+            "target_id": "cell-body-sep-1",
+            "level": "observed",
+            "passive_observation_s": 1209.0741810004342,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-bot-01": {
+            "target_id": "crash-bot-01",
+            "level": "observed",
+            "passive_observation_s": 94121.932413680915,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-cache-a": {
+            "target_id": "crash-cache-a",
+            "level": "observed",
+            "passive_observation_s": 96228.641214124364,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-f": {
+            "target_id": "crash-crag-f",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-f:portion-01": {
+            "target_id": "crash-crag-f:portion-01",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-g": {
+            "target_id": "crash-crag-g",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-g:portion-01": {
+            "target_id": "crash-crag-g:portion-01",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-h": {
+            "target_id": "crash-crag-h",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-j": {
+            "target_id": "crash-crag-j",
+            "level": "observed",
+            "passive_observation_s": 97388.447743368495,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-k": {
+            "target_id": "crash-crag-k",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-m": {
+            "target_id": "crash-crag-m",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-p": {
+            "target_id": "crash-crag-p",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-u": {
+            "target_id": "crash-crag-u",
+            "level": "observed",
+            "passive_observation_s": 91165.056610058513,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-u:portion-01": {
+            "target_id": "crash-crag-u:portion-01",
+            "level": "observed",
+            "passive_observation_s": 6.6001319999999959,
+            "active_scan_s": 0,
+            "confidence": 0.055001100000000497,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-crag-w": {
+            "target_id": "crash-crag-w",
+            "level": "observed",
+            "passive_observation_s": 85150.236314792433,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-fab-a": {
+            "target_id": "crash-fab-a",
+            "level": "observed",
+            "passive_observation_s": 93954.945740645766,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-a": {
+            "target_id": "crash-outcrop-a",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-a:portion-01": {
+            "target_id": "crash-outcrop-a:portion-01",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-a:portion-02": {
+            "target_id": "crash-outcrop-a:portion-02",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-a:portion-03": {
+            "target_id": "crash-outcrop-a:portion-03",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-b": {
+            "target_id": "crash-outcrop-b",
+            "level": "observed",
+            "passive_observation_s": 93752.941700603245,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-b:portion-01": {
+            "target_id": "crash-outcrop-b:portion-01",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-b:portion-02": {
+            "target_id": "crash-outcrop-b:portion-02",
+            "level": "observed",
+            "passive_observation_s": 7.0001399999999956,
+            "active_scan_s": 0,
+            "confidence": 0.058334500000000539,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-d": {
+            "target_id": "crash-outcrop-d",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-outcrop-e": {
+            "target_id": "crash-outcrop-e",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-ridge-aft": {
+            "target_id": "crash-ridge-aft",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-rock-01": {
+            "target_id": "crash-rock-01",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-rock-02": {
+            "target_id": "crash-rock-02",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-rock-03": {
+            "target_id": "crash-rock-03",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-rock-04": {
+            "target_id": "crash-rock-04",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-rock-05": {
+            "target_id": "crash-rock-05",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-scout-01": {
+            "target_id": "crash-scout-01",
+            "level": "observed",
+            "passive_observation_s": 93803.942720613981,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "crash-station-a": {
+            "target_id": "crash-station-a",
+            "level": "observed",
+            "passive_observation_s": 94882.947633841104,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "second-low": {
+            "target_id": "second-low",
+            "level": "observed",
+            "passive_observation_s": 103.18539699999404,
+            "active_scan_s": 0,
+            "confidence": 0.85987830833336587,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "survey-specimen-01": {
+            "target_id": "survey-specimen-01",
+            "level": "observed",
+            "passive_observation_s": 98306.116096561658,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "wreck-debris-shield": {
+            "target_id": "wreck-debris-shield",
+            "level": "observed",
+            "passive_observation_s": 88333.916654462577,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "wreck-main-engine": {
+            "target_id": "wreck-main-engine",
+            "level": "observed",
+            "passive_observation_s": 88761.92521455267,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          },
+          "wreck-main-tankage": {
+            "target_id": "wreck-main-tankage",
+            "level": "observed",
+            "passive_observation_s": 88030.910594398796,
+            "active_scan_s": 0,
+            "confidence": 1,
+            "best_instrument_resolution": 1,
+            "classification": ""
+          }
+        },
+        "can_scan": true,
+        "can_thrust": false,
+        "sensors_operational": true,
+        "propulsion_operational": true,
+        "computation_operational": true,
+        "thermal_operational": true,
+        "is_scanning": false,
+        "active_scan_target_id": "",
+        "scan_remaining_s": 0,
+        "power_capacity_w": 750,
+        "power_allocated_sensors_w": 50,
+        "power_allocated_propulsion_w": 0,
+        "power_allocated_computation_w": 25,
+        "power_allocated_thermal_w": 0
+      },
+      "integrity": {
+        "sensors": 0.34999999999999998,
+        "propulsion": 0.40000000000000002,
+        "computation": 0.17999999999999999,
+        "thermal": 0.22
+      },
+      "static_bodies": [
+        {
+          "body_id": "awakening-specimen-54",
+          "center_m": {
+            "x": 4.0002633995319599,
+            "y": -1.2586681874408798,
+            "z": -2.5568636574363044
+          },
+          "radius_m": 0.059999999999999998,
+          "material_id": "awakening-lot-10",
+          "sample_mass_kg": 0.25,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "survey-specimen-01",
+          "center_m": {
+            "x": 3.4495465100761011,
+            "y": -1.25866818744088,
+            "z": -3.415895189383074
+          },
+          "radius_m": 0.059999999999999998,
+          "material_id": "awakening-lot-11",
+          "sample_mass_kg": 0.12,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-rock-01",
+          "center_m": {
+            "x": 7.7999999999999998,
+            "y": -3.2999999999999998,
+            "z": -2.6000000000000001
+          },
+          "radius_m": 0.84999999999999998,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-rock-02",
+          "center_m": {
+            "x": 8.5999999999999996,
+            "y": 2.3999999999999999,
+            "z": -2.7999999999999998
+          },
+          "radius_m": 0.65000000000000002,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-rock-03",
+          "center_m": {
+            "x": 11,
+            "y": -4,
+            "z": -2.2000000000000002
+          },
+          "radius_m": 1.1000000000000001,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-rock-04",
+          "center_m": {
+            "x": 12.4,
+            "y": 3.7999999999999998,
+            "z": -2.8999999999999999
+          },
+          "radius_m": 0.75,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-rock-05",
+          "center_m": {
+            "x": 15,
+            "y": -1.2,
+            "z": -2.7000000000000002
+          },
+          "radius_m": 0.90000000000000002,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-outcrop-a",
+          "center_m": {
+            "x": 1.6459999999999999,
+            "y": -2.0329999999999999,
+            "z": -3.8010000000000002
+          },
+          "radius_m": 0.29999999999999999,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-outcrop-d",
+          "center_m": {
+            "x": -0.55000000000000004,
+            "y": -2,
+            "z": -3.7999999999999998
+          },
+          "radius_m": 0.29999999999999999,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-outcrop-e",
+          "center_m": {
+            "x": 8,
+            "y": 11,
+            "z": -3.7999999999999998
+          },
+          "radius_m": 0.34999999999999998,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-ridge-aft",
+          "center_m": {
+            "x": -6.7999999999999998,
+            "y": 0,
+            "z": -2.79
+          },
+          "radius_m": 1.3,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-j",
+          "center_m": {
+            "x": 6,
+            "y": 27,
+            "z": -3.75
+          },
+          "radius_m": 0.41999999999999998,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-cache-a",
+          "center_m": {
+            "x": 2.7370000000000001,
+            "y": -2.0950000000000002,
+            "z": -3.8450000000000002
+          },
+          "radius_m": 0.29999999999999999,
+          "material_id": "cache:crash-cache-a",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-station-a",
+          "center_m": {
+            "x": 3.153,
+            "y": -1.294,
+            "z": -3.746
+          },
+          "radius_m": 0.25,
+          "material_id": "station:crash-station-a",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-bot-01",
+          "center_m": {
+            "x": 2.8599999999999999,
+            "y": -2.9300000000000002,
+            "z": -3.6499999999999999
+          },
+          "radius_m": 0.12,
+          "material_id": "bot:crash-bot-01",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-fab-a",
+          "center_m": {
+            "x": 2.4510000000000001,
+            "y": -1.3240000000000001,
+            "z": -3.7730000000000001
+          },
+          "radius_m": 0.25,
+          "material_id": "fabricator:crash-fab-a",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-scout-01",
+          "center_m": {
+            "x": 3.75,
+            "y": -2.2000000000000002,
+            "z": -3.6499999999999999
+          },
+          "radius_m": 0.12,
+          "material_id": "bot:crash-scout-01",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-outcrop-b",
+          "center_m": {
+            "x": 5.5999999999999996,
+            "y": -3.8999999999999999,
+            "z": -3.7999999999999998
+          },
+          "radius_m": 0.34999999999999998,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "basin-furnace",
+          "center_m": {
+            "x": 1.9824987735404869,
+            "y": 18.323469346275427,
+            "z": -3.7999999999999998
+          },
+          "radius_m": 0.34999999999999998,
+          "material_id": "furnace:basin-furnace",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "basin-furnace-dish",
+          "center_m": {
+            "x": 3.8899797866325652,
+            "y": 18.794124405414514,
+            "z": -2.5499999999999998
+          },
+          "radius_m": 0.94999999999999996,
+          "material_id": "furnace-dish",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "basin-tender",
+          "center_m": {
+            "x": 2.5844457825959868,
+            "y": 18.4719947592159,
+            "z": -3.6299999999999999
+          },
+          "radius_m": 0.12,
+          "material_id": "bot:basin-tender",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-g",
+          "center_m": {
+            "x": -9,
+            "y": 20.5,
+            "z": -3.75
+          },
+          "radius_m": 0.45000000000000001,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-f",
+          "center_m": {
+            "x": 20,
+            "y": 40,
+            "z": -3.7000000000000002
+          },
+          "radius_m": 0.5,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-h",
+          "center_m": {
+            "x": 16,
+            "y": 16,
+            "z": -3.75
+          },
+          "radius_m": 0.5,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-k",
+          "center_m": {
+            "x": -12,
+            "y": 37,
+            "z": -3.75
+          },
+          "radius_m": 0.47999999999999998,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-m",
+          "center_m": {
+            "x": 3,
+            "y": 58,
+            "z": -3.75
+          },
+          "radius_m": 0.52000000000000002,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-p",
+          "center_m": {
+            "x": 18,
+            "y": 62,
+            "z": -3.75
+          },
+          "radius_m": 0.46000000000000002,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-u",
+          "center_m": {
+            "x": -5,
+            "y": 61,
+            "z": -3.75
+          },
+          "radius_m": 0.5,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "wreck-main-engine",
+          "center_m": {
+            "x": -7.5999999999999996,
+            "y": 9.8000000000000007,
+            "z": -3.6000000000000001
+          },
+          "radius_m": 0.55000000000000004,
+          "material_id": "wreck:main-engine",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "wreck-debris-shield",
+          "center_m": {
+            "x": 12.4,
+            "y": 8.5999999999999996,
+            "z": -3.6000000000000001
+          },
+          "radius_m": 0.55000000000000004,
+          "material_id": "wreck:debris-shield",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "wreck-main-tankage",
+          "center_m": {
+            "x": -11.4,
+            "y": 13.199999999999999,
+            "z": -3.6000000000000001
+          },
+          "radius_m": 0.55000000000000004,
+          "material_id": "wreck:main-tankage",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        },
+        {
+          "body_id": "crash-crag-w",
+          "center_m": {
+            "x": -3,
+            "y": 30,
+            "z": -3.75
+          },
+          "radius_m": 0.55000000000000004,
+          "material_id": "",
+          "sample_mass_kg": 0,
+          "velocity_mps": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        }
+      ],
+      "planetary_body": null,
+      "policy": null,
+      "selected_target_id": "",
+      "last_completed_scan_target_id": "",
+      "bootstrap_resource_surveyed": false,
+      "bootstrap_deposit_remaining_kg": null,
+      "bootstrap_extracted_kg": null,
+      "world_deposits": [
+        {
+          "body_id": "crash-crag-f",
+          "material_id": "outcrop:crash-crag-f",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 35,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-g",
+          "material_id": "outcrop:crash-crag-g",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 40,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-h",
+          "material_id": "outcrop:crash-crag-h",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 6,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-j",
+          "material_id": "outcrop:crash-crag-j",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 40,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-k",
+          "material_id": "outcrop:crash-crag-k",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 3,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-m",
+          "material_id": "outcrop:crash-crag-m",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 0,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-p",
+          "material_id": "outcrop:crash-crag-p",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 0,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-u",
+          "material_id": "outcrop:crash-crag-u",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 0.5,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-crag-w",
+          "material_id": "outcrop:crash-crag-w",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 900,
+          "extracted_kg": 1170,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-outcrop-a",
+          "material_id": "outcrop:crash-outcrop-a",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 60,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-outcrop-b",
+          "material_id": "outcrop:crash-outcrop-b",
+          "display_name": "Surveyed outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 40,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-outcrop-d",
+          "material_id": "outcrop:crash-outcrop-d",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 0,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        },
+        {
+          "body_id": "crash-outcrop-e",
+          "material_id": "outcrop:crash-outcrop-e",
+          "display_name": "Crash-site outcrop",
+          "remaining_kg": 40,
+          "extracted_kg": 40,
+          "extraction_kg_per_cycle": 0.10000000000000001,
+          "surveyed": true
+        }
+      ],
+      "opening_structures": [
+        {
+          "body_id": "crash-cache-a",
+          "kind": "cache",
+          "built_tick": "41360043851",
+          "capacity_kg": 45,
+          "stored_material_kg": {
+            "bulk:crash-crag-f": 0.39999999999999991,
+            "bulk:crash-crag-g": 2.3999999999999999,
+            "bulk:crash-crag-u": 0.40000000000000002,
+            "bulk:crash-outcrop-a": 20.699999999999999,
+            "bulk:crash-outcrop-b": 21.100000000000001
+          }
+        },
+        {
+          "body_id": "crash-station-a",
+          "kind": "station",
+          "built_tick": "49308736155",
+          "capacity_kg": 0,
+          "stored_material_kg": {}
+        },
+        {
+          "body_id": "crash-fab-a",
+          "kind": "fabricator",
+          "built_tick": "58505286749",
+          "capacity_kg": 0,
+          "stored_material_kg": {}
+        },
+        {
+          "body_id": "basin-furnace",
+          "kind": "furnace",
+          "built_tick": "93086311689",
+          "capacity_kg": 0,
+          "stored_material_kg": {}
+        }
+      ],
+      "furnace_v1": [
+        {
+          "outcrop_id": "crash-outcrop-a",
+          "rock_kg": 9,
+          "load_tick": "93116712297",
+          "taken_tick": "96023553766",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "96023553766",
+          "taken_tick": "97213577566",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "97213577566",
+          "taken_tick": "98404134710",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "98404134710",
+          "taken_tick": "99593791836",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "99593791836",
+          "taken_tick": "100780798909",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "100780798909",
+          "taken_tick": "101963322559",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "101963322559",
+          "taken_tick": "103136662692",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "103136662692",
+          "taken_tick": "103940178762",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "103940178762",
+          "taken_tick": "105077834848",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "105077834848",
+          "taken_tick": "106253358358",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "106253358358",
+          "taken_tick": "107436815360",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "107436815360",
+          "taken_tick": "108624372444",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "108624372444",
+          "taken_tick": "109814296242",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 3,
+          "load_tick": "109814296242",
+          "taken_tick": "111004853386",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-crag-j",
+          "rock_kg": 1,
+          "load_tick": "111004853386",
+          "taken_tick": "111548314255",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "111924105104",
+          "taken_tick": "113503720029",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "113503720029",
+          "taken_tick": "115289155737",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "115289155737",
+          "taken_tick": "117080024887",
+          "by_tender": true,
+          "collected_tick": "117136359347"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "117080024887",
+          "taken_tick": "118873610758",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "118873610758",
+          "taken_tick": "120668863329",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "120668863329",
+          "taken_tick": "122465232589",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "122465232589",
+          "taken_tick": "124262401865",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "124262401865",
+          "taken_tick": "126060154486",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "126060154486",
+          "taken_tick": "127858357116",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "127858357116",
+          "taken_tick": "129656893086",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "129656893086",
+          "taken_tick": "131455712395",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "131455712395",
+          "taken_tick": "133254748375",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 3,
+          "load_tick": "133254748375",
+          "taken_tick": "135053951025",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-outcrop-e",
+          "rock_kg": 1,
+          "load_tick": "135053951025",
+          "taken_tick": "135666613278",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "148499303260",
+          "taken_tick": "149940998760",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "149940998760",
+          "taken_tick": "151185423648",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "151185423648",
+          "taken_tick": "152422965065",
+          "by_tender": true,
+          "collected_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "152422965065",
+          "taken_tick": "153729157855"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "153749158255",
+          "taken_tick": "155340990091",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "155340990091",
+          "taken_tick": "156585414979",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "156585414979",
+          "taken_tick": "157822956396",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "157822956396",
+          "taken_tick": "159064647896",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "159064647896",
+          "taken_tick": "160322623055",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "160322623055",
+          "taken_tick": "161935505312",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "161935505312",
+          "taken_tick": "163181146891",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 3,
+          "load_tick": "163181146891",
+          "taken_tick": "164419138317",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-g",
+          "rock_kg": 1.5,
+          "load_tick": "164419138317",
+          "taken_tick": "165049150917",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-h",
+          "rock_kg": 3,
+          "load_tick": "165921901705",
+          "taken_tick": "166590831750",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-k",
+          "rock_kg": 3,
+          "load_tick": "203953378986",
+          "taken_tick": "204527907143",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "205321706352",
+          "taken_tick": "207111808820",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "207111808820",
+          "taken_tick": "208906394711",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "208906394711",
+          "taken_tick": "210703013976",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "210703013976",
+          "taken_tick": "212500766597",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "212500766597",
+          "taken_tick": "214299219232",
+          "by_tender": true,
+          "collected_tick": "214320886332"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "214299219232",
+          "taken_tick": "216098138543",
+          "by_tender": true,
+          "collected_tick": "223341483407"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "216098138543",
+          "taken_tick": "217897357860",
+          "by_tender": true,
+          "collected_tick": "223341483407"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "217897357860",
+          "taken_tick": "219696810515",
+          "by_tender": true,
+          "collected_tick": "223341483407"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "219696810515",
+          "taken_tick": "221496413173",
+          "by_tender": true,
+          "collected_tick": "223341483407"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 3,
+          "load_tick": "221496413173",
+          "taken_tick": "223341483407"
+        },
+        {
+          "outcrop_id": "crash-crag-f",
+          "rock_kg": 2.5,
+          "load_tick": "288084961584",
+          "taken_tick": "289842730072"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "357304262609",
+          "taken_tick": "358209064038",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "358209064038",
+          "taken_tick": "359104265275",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "359104265275",
+          "taken_tick": "360304272608",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "360304272608",
+          "taken_tick": "361504263274",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "361504263274",
+          "taken_tick": "362409064703",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "362409064703",
+          "taken_tick": "363304265940",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "363304265940",
+          "taken_tick": "364504273273",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "364504273273",
+          "taken_tick": "365704263939",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "365704263939",
+          "taken_tick": "366609065368",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "366609065368",
+          "taken_tick": "367504266605",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "367504266605",
+          "taken_tick": "368704273938",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "368704273938",
+          "taken_tick": "369904264604",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "369904264604",
+          "taken_tick": "370809066033",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "370809066033",
+          "taken_tick": "371704267270",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "371704267270",
+          "taken_tick": "372904274603",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "372904274603",
+          "taken_tick": "374104265269",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "374104265269",
+          "taken_tick": "375009066698",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "375009066698",
+          "taken_tick": "375904267935",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "375904267935",
+          "taken_tick": "377104275268",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "377104275268",
+          "taken_tick": "378304265934",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "378304265934",
+          "taken_tick": "379209067363",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "379209067363",
+          "taken_tick": "380104268600",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "380104268600",
+          "taken_tick": "381304259266",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "381304259266",
+          "taken_tick": "382504266599",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "382504266599",
+          "taken_tick": "383409068028",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "383409068028",
+          "taken_tick": "384304269265",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "384304269265",
+          "taken_tick": "385504259931",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "385504259931",
+          "taken_tick": "386704267264",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "386704267264",
+          "taken_tick": "387609068693",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "387609068693",
+          "taken_tick": "388504269930",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "388504269930",
+          "taken_tick": "389704260596",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "389704260596",
+          "taken_tick": "390904267929",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "390904267929",
+          "taken_tick": "391809069358",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "391809069358",
+          "taken_tick": "392704270595",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "392704270595",
+          "taken_tick": "393904261261",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "393904261261",
+          "taken_tick": "395104268594",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "395104268594",
+          "taken_tick": "396009070023",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "396009070023",
+          "taken_tick": "396904271260",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "396904271260",
+          "taken_tick": "398104261926",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "398104261926",
+          "taken_tick": "399304269259",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "399304269259",
+          "taken_tick": "400209070688",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "400209070688",
+          "taken_tick": "401104271925",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "401104271925",
+          "taken_tick": "402304262591",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "402304262591",
+          "taken_tick": "403504269924",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "403504269924",
+          "taken_tick": "404409071353",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "404409071353",
+          "taken_tick": "405304272590",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "405304272590",
+          "taken_tick": "406504263256",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "406504263256",
+          "taken_tick": "407704270589",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "407704270589",
+          "taken_tick": "408609072018",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "408609072018",
+          "taken_tick": "409504273255",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "409504273255",
+          "taken_tick": "410704263921",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "410704263921",
+          "taken_tick": "411904271254",
+          "by_tender": true,
+          "collected_tick": "411928055063"
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "411904271254",
+          "taken_tick": "412809072683",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "412809072683",
+          "taken_tick": "413704273920",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "413704273920",
+          "taken_tick": "414904264586",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "414904264586",
+          "taken_tick": "416104271919",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "416104271919",
+          "taken_tick": "417009073348",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "417009073348",
+          "taken_tick": "417904274585",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "417904274585",
+          "taken_tick": "419104265251",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "419104265251",
+          "taken_tick": "420304272584",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "420304272584",
+          "taken_tick": "421209074013",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "421209074013",
+          "taken_tick": "422104275250",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "422104275250",
+          "taken_tick": "423304265916",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "423304265916",
+          "taken_tick": "424504273249",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "424504273249",
+          "taken_tick": "425409074678",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "425409074678",
+          "taken_tick": "426304259248",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "426304259248",
+          "taken_tick": "427504266581",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "427504266581",
+          "taken_tick": "428704273914",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "428704273914",
+          "taken_tick": "429609075343",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "429609075343",
+          "taken_tick": "430504259913",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "430504259913",
+          "taken_tick": "431704267246",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "431704267246",
+          "taken_tick": "432904274579",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "432904274579",
+          "taken_tick": "433809076008",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "433809076008",
+          "taken_tick": "434704260578",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "434704260578",
+          "taken_tick": "435904267911",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "435904267911",
+          "taken_tick": "437104275244",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "437104275244",
+          "taken_tick": "438009060006",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "438009060006",
+          "taken_tick": "438904261243",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "438904261243",
+          "taken_tick": "440104268576",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "440104268576",
+          "taken_tick": "441304259242",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "441304259242",
+          "taken_tick": "442209060671",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "442209060671",
+          "taken_tick": "443104261908",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "443104261908",
+          "taken_tick": "444304269241",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "444304269241",
+          "taken_tick": "445504259907",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "445504259907",
+          "taken_tick": "446409061336",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "446409061336",
+          "taken_tick": "447304262573",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "447304262573",
+          "taken_tick": "448504269906",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "448504269906",
+          "taken_tick": "449704260572",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "449704260572",
+          "taken_tick": "450609062001",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "450609062001",
+          "taken_tick": "451504263238",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "451504263238",
+          "taken_tick": "452704270571",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "452704270571",
+          "taken_tick": "453904261237",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "453904261237",
+          "taken_tick": "454809062666",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "454809062666",
+          "taken_tick": "455704263903",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "455704263903",
+          "taken_tick": "456904271236",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "456904271236",
+          "taken_tick": "458104261902",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "458104261902",
+          "taken_tick": "459009063331",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "459009063331",
+          "taken_tick": "459904264568",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "459904264568",
+          "taken_tick": "461104271901",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "461104271901",
+          "taken_tick": "462304262567",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "462304262567",
+          "taken_tick": "463209063996",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "463209063996",
+          "taken_tick": "464104265233",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "464104265233",
+          "taken_tick": "465304272566",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "465304272566",
+          "taken_tick": "466504263232",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "466504263232",
+          "taken_tick": "467409064661",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "467409064661",
+          "taken_tick": "468304265898",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "468304265898",
+          "taken_tick": "469504273231",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "469504273231",
+          "taken_tick": "470704263897",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "470704263897",
+          "taken_tick": "471609065326",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "471609065326",
+          "taken_tick": "472504266563",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "472504266563",
+          "taken_tick": "473704273896",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "473704273896",
+          "taken_tick": "474904264562",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "474904264562",
+          "taken_tick": "475809065991",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "475809065991",
+          "taken_tick": "476704267228",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "476704267228",
+          "taken_tick": "477904274561",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "477904274561",
+          "taken_tick": "479104265227",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "479104265227",
+          "taken_tick": "480009066656",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "480009066656",
+          "taken_tick": "480904267893",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "480904267893",
+          "taken_tick": "482104275226",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "482104275226",
+          "taken_tick": "483304265892",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "483304265892",
+          "taken_tick": "484209067321",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "484209067321",
+          "taken_tick": "485104268558",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "485104268558",
+          "taken_tick": "486304259224",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "486304259224",
+          "taken_tick": "487504266557",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "487504266557",
+          "taken_tick": "488409067986",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "488409067986",
+          "taken_tick": "489304269223",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "489304269223",
+          "taken_tick": "490504259889",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "490504259889",
+          "taken_tick": "491704267222",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "491704267222",
+          "taken_tick": "492609068651",
+          "by_tender": true
+        },
+        {
+          "outcrop_id": "crash-crag-w",
+          "rock_kg": 9,
+          "load_tick": "492609068651"
+        }
+      ],
+      "furnace_tender_v1": {
+        "built_tick": "93217714317",
+        "outcrop_id": "crash-crag-w",
+        "dock_m": {
+          "x": 2.5844457825959868,
+          "y": 18.4719947592159,
+          "z": -3.6299999999999999
+        },
+        "via_m": {
+          "x": 2.5844457825959868,
+          "y": 18.4719947592159,
+          "z": -3.6299999999999999
+        },
+        "stop_m": {
+          "x": -2.6294302730275878,
+          "y": 29.235030668947054,
+          "z": -3.6299999999999999
+        },
+        "state": "docked",
+        "working": true,
+        "battery_j": 8140.7172573781681,
+        "cargo_kg": 0,
+        "job_ticks_left": "0",
+        "status": "Waiting for morning light."
+      },
+      "orbit_v1": {
+        "launch_tick": "412118492205",
+        "burn_gas_kg": 1,
+        "burn_s": 211.48474804044835,
+        "orbit_mps": 104.05029885333359,
+        "position_m": [
+          233.18000000000001,
+          -33.759999999999998,
+          22
+        ],
+        "velocity_mps": [
+          0,
+          0,
+          0
+        ],
+        "attitude": [
+          0.44721359549995804,
+          0,
+          0,
+          -0.89442719099991586
+        ],
+        "rate_rps": [
+          0,
+          0,
+          0
+        ],
+        "gas_kg": 400,
+        "scheme": "flight-assist",
+        "stern_found": true,
+        "latched": true,
+        "stern_gas_kg": 0,
+        "hauler": {
+          "state": "docked",
+          "cargo": "rock",
+          "ordered": false,
+          "keep_going": false,
+          "gas_kg": 2,
+          "hold_kg": 0,
+          "bay_plate_kg": 0,
+          "jar_drawn_kg": 13.288562642009371,
+          "burned_kg": 81.56694817701171,
+          "arrive_s": -1,
+          "trips": "16",
+          "rock_kg": 900,
+          "vented_kg": 9.2921458499993292
+        },
+        "weld_s": 300,
+        "ship": {
+          "position_m": [
+            153.37089570053968,
+            -870.7495996997493,
+            93.103774330793655
+          ],
+          "velocity_mps": [
+            0,
+            0,
+            0
+          ],
+          "attitude": [
+            0.67056393795147784,
+            -0.039287795654068099,
+            -0.01913847212217655,
+            -0.74056342950248333
+          ],
+          "rate_rps": [
+            0,
+            0,
+            0
+          ],
+          "rock_found": true
+        },
+        "dock": {
+          "working": false,
+          "print_s": 180,
+          "pieces": "8",
+          "piece_s": 0,
+          "gas_kg": 218.00036000003047,
+          "iron_kg": 0,
+          "given_gas_kg": 10.753346933761556,
+          "given_iron_kg": 9106.5025865015959
+        },
+        "works": {
+          "making": "",
+          "make_s": 0,
+          "diggers": "1",
+          "order": "0",
+          "surveying": true,
+          "paid_iron_kg": 820,
+          "paid_gas_kg": 0,
+          "seen": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "probes": [
+            {
+              "at": "3",
+              "to": "-1",
+              "left_s": 0
+            },
+            {
+              "at": "2",
+              "to": "-1",
+              "left_s": 0
+            }
+          ],
+          "freighters": [
+            {
+              "bound": "3",
+              "leg": "1",
+              "body": "3",
+              "left_s": 5638.168884012106
+            }
+          ],
+          "trips": [
+            "0",
+            "0",
+            "0",
+            "3"
+          ],
+          "engine": true,
+          "successor": {
+            "better": "eye",
+            "task": "look",
+            "name": "Ada",
+            "pieces": "6",
+            "piece_s": 0,
+            "awake": true,
+            "gone_s": 100.00199999999438
+          }
+        }
+      },
+      "salvage_v1": {
+        "taken_kg": {
+          "debris-shield": 60,
+          "main-engine": 105,
+          "main-tankage": 156
+        },
+        "melts": [
+          {
+            "kg": 6,
+            "load_tick": "223367083919",
+            "taken_tick": "234140232711"
+          },
+          {
+            "kg": 6,
+            "load_tick": "234140232711",
+            "taken_tick": "244895681149"
+          },
+          {
+            "kg": 6,
+            "load_tick": "244895681149",
+            "taken_tick": "255679780160"
+          },
+          {
+            "kg": 6,
+            "load_tick": "255679780160",
+            "taken_tick": "266469879291"
+          },
+          {
+            "kg": 6,
+            "load_tick": "266469879291",
+            "taken_tick": "277262011796"
+          },
+          {
+            "kg": 6,
+            "load_tick": "277262011796",
+            "taken_tick": "288054144301"
+          },
+          {
+            "kg": 6,
+            "load_tick": "289868230582",
+            "taken_tick": "300701080568"
+          },
+          {
+            "kg": 6,
+            "load_tick": "300701080568",
+            "taken_tick": "306149489534"
+          },
+          {
+            "kg": 12,
+            "load_tick": "306149489534",
+            "taken_tick": "316894087755"
+          },
+          {
+            "kg": 6,
+            "load_tick": "316894087755",
+            "taken_tick": "319850830222"
+          },
+          {
+            "kg": 24,
+            "load_tick": "319850830222",
+            "taken_tick": "330685780250"
+          },
+          {
+            "kg": 24,
+            "load_tick": "330685780250",
+            "taken_tick": "336142289378"
+          },
+          {
+            "kg": 48,
+            "load_tick": "336142289378",
+            "taken_tick": "346898787837"
+          },
+          {
+            "kg": 39,
+            "load_tick": "346898787837",
+            "taken_tick": "351619382247"
+          },
+          {
+            "kg": 24,
+            "load_tick": "351619382247",
+            "taken_tick": "353486436254"
+          },
+          {
+            "kg": 36,
+            "load_tick": "353486436254",
+            "taken_tick": "356365943843"
+          }
+        ],
+        "parts": {
+          "fan-array": "288246131474",
+          "gas-bottle": "255780782180",
+          "launch-nozzle": "353641839362",
+          "launch-tank": "356526947063",
+          "mirror-row-1": "300766881884",
+          "mirror-row-2": "316965089175",
+          "mirror-row-3": "330782982194",
+          "mirror-row-4": "347029790457",
+          "mirror-row-5": "351744584751",
+          "road-wheels": "245026683769",
+          "tender-sled": "319976632738"
+        }
+      },
+      "opening_upgrades": [
+        "cache-wall",
+        "fine-scan",
+        "hard-faced-bit:awakening-lot-09",
+        "insulated-lead",
+        "scan-mirror",
+        "wide-tray"
+      ],
+      "hop_flights_v1": [
+        {
+          "start_tick": "117172560071",
+          "end_tick": "117179026867",
+          "direction": 1,
+          "from_x": -1.1830757242738301,
+          "distance_m": 1,
+          "gas_kg": 3.3680510899163818,
+          "aborted": false,
+          "landing_speed_mps": 0,
+          "from_y": 18.873252861274391,
+          "heading_deg": 21.915495734253049
+        },
+        {
+          "start_tick": "214444888812",
+          "end_tick": "214455822364",
+          "direction": 1,
+          "from_x": -1.4233565055649948,
+          "distance_m": 4.4500000000000002,
+          "gas_kg": 3.7013645746587565,
+          "aborted": false,
+          "landing_speed_mps": 0,
+          "from_y": 46.294349047936194,
+          "heading_deg": 90.950648755575074
+        },
+        {
+          "start_tick": "214625592426",
+          "end_tick": "214636525978",
+          "direction": 1,
+          "from_x": -4.4840898733417305,
+          "distance_m": 4.4500000000000002,
+          "gas_kg": 3.7013645746587565,
+          "aborted": false,
+          "landing_speed_mps": 0,
+          "from_y": 50.187113632370512,
+          "heading_deg": -90.748125733271081
+        }
+      ],
+      "flight_core_v1": [
+        {
+          "section_id": "main-engine",
+          "start_tick": "141759651803",
+          "end_tick": "142259661803"
+        },
+        {
+          "section_id": "debris-shield",
+          "start_tick": "147090658421",
+          "end_tick": "147490666421"
+        },
+        {
+          "section_id": "main-tankage",
+          "start_tick": "147493666481",
+          "end_tick": "147793672481"
+        }
+      ],
+      "worker_bots": [
+        {
+          "body_id": "crash-bot-01",
+          "kind": "miner",
+          "built_tick": "56672750099",
+          "drill_bit_lot": "awakening-lot-09",
+          "drill_bit_kg": 0.25,
+          "outcrop_id": "crash-outcrop-a",
+          "cache_id": "crash-cache-a",
+          "dock_m": {
+            "x": 2.8599999999999999,
+            "y": -2.9300000000000002,
+            "z": -3.6499999999999999
+          },
+          "cache_point_m": {
+            "x": 2.7999999999999998,
+            "y": -2.5299999999999998,
+            "z": -3.6499999999999999
+          },
+          "outcrop_point_m": {
+            "x": 1.7,
+            "y": -2.4900000000000002,
+            "z": -3.6499999999999999
+          },
+          "state": "docked",
+          "working": false,
+          "battery_j": 674.7975464701384,
+          "cargo_kg": 0,
+          "job_ticks_left": "0",
+          "status": "Cache full; it tipped its load out and stopped work."
+        },
+        {
+          "body_id": "crash-scout-01",
+          "kind": "surveyor",
+          "built_tick": "59611392204",
+          "drill_bit_lot": "",
+          "drill_bit_kg": 0,
+          "outcrop_id": "crash-outcrop-b",
+          "cache_id": "crash-cache-a",
+          "dock_m": {
+            "x": 3.75,
+            "y": -2.2000000000000002,
+            "z": -3.6499999999999999
+          },
+          "cache_point_m": {
+            "x": 3.0699999999999998,
+            "y": -2.3999999999999999,
+            "z": -3.6499999999999999
+          },
+          "outcrop_point_m": {
+            "x": 5.1529999999999996,
+            "y": -3.6349999999999998,
+            "z": -3.6499999999999999
+          },
+          "state": "docked",
+          "working": false,
+          "battery_j": 448.65097199918603,
+          "cargo_kg": 0,
+          "job_ticks_left": "0",
+          "status": "Unloaded 0.50 kg into the cache. Survey complete; returning to dock.",
+          "site_m": {
+            "x": 5.5999999999999996,
+            "y": -3.8999999999999999,
+            "z": -3.7999999999999998
+          },
+          "site_radius_m": 0.34999999999999998
+        }
+      ],
+      "specimen_provenance": [
+        {
+          "lot_id": "awakening-lot-01",
+          "source_body_id": "awakening-specimen-01",
+          "collection_position_m": {
+            "x": 4.3972818942271648,
+            "y": -1.25866818744088,
+            "z": -0.37393569184463699
+          },
+          "grasp_tick": "4983433",
+          "delivery_tick": "9683527",
+          "arm": 0,
+          "collected_mass_kg": 0.41999999999999998,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "23983813",
+          "optical_inspected_mass_kg": 0.41999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "drop_test_v1": "83189813763",
+          "outgas_test_v1": "83278815543",
+          "electrical_tick": "26983873",
+          "electrical_resistance_ohm": 755168,
+          "thermal_tick": "29983933",
+          "thermal_rise_millikelvin": 1825,
+          "phase_v1": {
+            "start_tick": "7236994737",
+            "end_tick": "7296862601",
+            "melted": false,
+            "peak_k": 423.14999999999998,
+            "input_j": 29920.799999999999
+          }
+        },
+        {
+          "lot_id": "awakening-lot-02",
+          "source_body_id": "second-low",
+          "collection_position_m": {
+            "x": 4.3912271955179882,
+            "y": -1.25866818744088,
+            "z": -1.5004022108679833
+          },
+          "grasp_tick": "7302696051",
+          "delivery_tick": "7306196121",
+          "arm": 0,
+          "collected_mass_kg": 0.31,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "7321996437",
+          "optical_inspected_mass_kg": 0.31,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "electrical_tick": "7324996497",
+          "electrical_resistance_ohm": 84,
+          "collector_v1": [
+            {
+              "start_tick": "14126999201",
+              "end_tick": "14127999221",
+              "energy_j": 100,
+              "measurement": 4.2000000000000002
+            },
+            {
+              "start_tick": "14128999241",
+              "end_tick": "14132999321",
+              "energy_j": 400,
+              "measurement": 0
+            },
+            {
+              "start_tick": "14151999701",
+              "end_tick": "14152999721",
+              "energy_j": 100,
+              "measurement": 3.7800000000000002
+            },
+            {
+              "start_tick": "14153999741",
+              "end_tick": "14154999761",
+              "energy_j": 100,
+              "measurement": 0
+            }
+          ],
+          "thermal_tick": "7326996537",
+          "thermal_rise_millikelvin": 879,
+          "phase_v1": {
+            "start_tick": "7328996577",
+            "end_tick": "7402264709",
+            "melted": true,
+            "peak_k": 375,
+            "input_j": 36625.043000000005
+          },
+          "refinement_v1": {
+            "start_tick": "14016997001",
+            "end_tick": "14096465257",
+            "heat_j": 36625.043000000005,
+            "separation_j": 6200,
+            "feed_target_kg": 0.25729999999999997,
+            "retained_target_kg": 0.24443499999999996,
+            "retained_impurity_kg": 0.007905000000000004
+          },
+          "electrical_component_v1": [
+            {
+              "start_tick": "14099998661",
+              "end_tick": "14100998681",
+              "energy_j": 100,
+              "measurement": 0.47999999999999998
+            },
+            {
+              "start_tick": "14101998701",
+              "end_tick": "14105998781",
+              "energy_j": 400,
+              "measurement": 0
+            },
+            {
+              "start_tick": "14124999161",
+              "end_tick": "14125999181",
+              "energy_j": 100,
+              "measurement": 0.52800000000000002
+            }
+          ]
+        },
+        {
+          "lot_id": "awakening-lot-03",
+          "source_body_id": "cast-source",
+          "collection_position_m": {
+            "x": 3.29825665678332,
+            "y": -1.25866818744088,
+            "z": 1.5534827151323554
+          },
+          "grasp_tick": "14160799877",
+          "delivery_tick": "14166399989",
+          "arm": 0,
+          "collected_mass_kg": 0.41999999999999998,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "14177983554",
+          "optical_inspected_mass_kg": 0.41999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "electrical_tick": "14180983614",
+          "electrical_resistance_ohm": 45,
+          "thruster_form_v1": {
+            "start_tick": "83216814303",
+            "end_tick": "83266815303",
+            "energy_j": 5000,
+            "measurement": 0.089999999999999997
+          },
+          "thrust_test_v1": {
+            "start_tick": "92502800019",
+            "end_tick": "92503800039",
+            "energy_j": 100,
+            "measurement": 434
+          },
+          "thruster_install_v1": {
+            "start_tick": "92504800059",
+            "end_tick": "92508800139",
+            "energy_j": 400,
+            "measurement": 0
+          },
+          "thermal_tick": "14182983654",
+          "thermal_rise_millikelvin": 878,
+          "phase_v1": {
+            "start_tick": "18989996459",
+            "end_tick": "19068264691",
+            "melted": true,
+            "peak_k": 353,
+            "input_j": 39131.043000000012
+          },
+          "refinement_v1": {
+            "start_tick": "22677986884",
+            "end_tick": "22764655284",
+            "heat_j": 39131.043000000012,
+            "separation_j": 8400,
+            "feed_target_kg": 0.35699999999999998,
+            "retained_target_kg": 0.33914999999999995,
+            "retained_impurity_kg": 0.0094500000000000001
+          },
+          "electrical_component_v1": [
+            {
+              "start_tick": "22780988944",
+              "end_tick": "22781988964",
+              "energy_j": 100,
+              "measurement": 3390000
+            },
+            {
+              "start_tick": "83191813803",
+              "end_tick": "83195813883",
+              "energy_j": 400,
+              "measurement": 0
+            },
+            {
+              "start_tick": "83214814263",
+              "end_tick": "83215814283",
+              "energy_j": 100,
+              "measurement": 3051000
+            }
+          ]
+        },
+        {
+          "lot_id": "awakening-lot-04",
+          "source_body_id": "awakening-specimen-29",
+          "collection_position_m": {
+            "x": 4.0176972096373289,
+            "y": -1.25866818744088,
+            "z": 0.68666741256429742
+          },
+          "grasp_tick": "22787289070",
+          "delivery_tick": "22792389172",
+          "arm": 0,
+          "collected_mass_kg": 0.25,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "22804989424",
+          "optical_inspected_mass_kg": 0.25,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "electrical_tick": "22807989484",
+          "electrical_resistance_ohm": 901365,
+          "drive_test_v1": {
+            "start_tick": "27129992589",
+            "end_tick": "27130992609",
+            "energy_j": 100,
+            "measurement": 191
+          },
+          "drive_install_v1": {
+            "start_tick": "27131992629",
+            "end_tick": "27135992709",
+            "energy_j": 400,
+            "measurement": 0
+          },
+          "thermal_tick": "22809989524",
+          "thermal_rise_millikelvin": 2778,
+          "phase_v1": {
+            "start_tick": "27016990329",
+            "end_tick": "27042624175",
+            "melted": true,
+            "peak_k": 366,
+            "input_j": 12806.500000000002
+          },
+          "refinement_v1": {
+            "start_tick": "27059991189",
+            "end_tick": "27090625135",
+            "heat_j": 12806.500000000002,
+            "separation_j": 5000,
+            "feed_target_kg": 0.19500000000000001,
+            "retained_target_kg": 0.18525,
+            "retained_impurity_kg": 0.0082499999999999987
+          },
+          "electrical_component_v1": [
+            {
+              "start_tick": "27102992049",
+              "end_tick": "27103992069",
+              "energy_j": 100,
+              "measurement": 0.45000000000000007
+            },
+            {
+              "start_tick": "27104992089",
+              "end_tick": "27108992169",
+              "energy_j": 400,
+              "measurement": 0
+            },
+            {
+              "start_tick": "27127992549",
+              "end_tick": "27128992569",
+              "energy_j": 100,
+              "measurement": 0.49500000000000011
+            }
+          ]
+        },
+        {
+          "lot_id": "awakening-lot-05",
+          "source_body_id": "cell-body-pos",
+          "collection_position_m": {
+            "x": 2.3257353841510637,
+            "y": -1.2586681874408798,
+            "z": 2.1219594975384366
+          },
+          "grasp_tick": "33819143036",
+          "delivery_tick": "33825343160",
+          "arm": 0,
+          "collected_mass_kg": 0.040000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": []
+        },
+        {
+          "lot_id": "awakening-lot-06",
+          "source_body_id": "cell-body-neg",
+          "collection_position_m": {
+            "x": 3.6958951893830738,
+            "y": -1.2586681874408798,
+            "z": 1.1515465100761006
+          },
+          "grasp_tick": "33842343500",
+          "delivery_tick": "33847843610",
+          "arm": 0,
+          "collected_mass_kg": 0.040000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": []
+        },
+        {
+          "lot_id": "awakening-lot-07",
+          "source_body_id": "cell-body-ion",
+          "collection_position_m": {
+            "x": 4.2538849260003389,
+            "y": -1.2586681874408798,
+            "z": 0.17297053873466772
+          },
+          "grasp_tick": "33863943932",
+          "delivery_tick": "33869044034",
+          "arm": 0,
+          "collected_mass_kg": 0.040000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": []
+        },
+        {
+          "lot_id": "awakening-lot-08",
+          "source_body_id": "cell-body-sep-1",
+          "collection_position_m": {
+            "x": 4.4435310700006028,
+            "y": -1.2586681874408798,
+            "z": -0.93743381010536908
+          },
+          "grasp_tick": "33884744348",
+          "delivery_tick": "33888644426",
+          "arm": 0,
+          "collected_mass_kg": 0.040000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "mechanical_model_version": 1,
+          "crush_trials": []
+        },
+        {
+          "lot_id": "awakening-lot-09",
+          "source_body_id": "awakening-specimen-08",
+          "collection_position_m": {
+            "x": 4.2419594975384367,
+            "y": -1.2586681874408798,
+            "z": -2.0457353841510639
+          },
+          "grasp_tick": "33906744788",
+          "delivery_tick": "33910644866",
+          "arm": 0,
+          "collected_mass_kg": 0.25,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "33925745168",
+          "optical_inspected_mass_kg": 0.25,
+          "mechanical_model_version": 1,
+          "crush_trials": [
+            {
+              "tick": "33929745248",
+              "force_n": 250,
+              "fractured": false
+            },
+            {
+              "tick": "33931745288",
+              "force_n": 750,
+              "fractured": false
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-crag-f-portion-01",
+          "source_body_id": "crash-crag-f:portion-01",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "132199860611",
+          "delivery_tick": "132204660707",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "132207660767",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [
+            {
+              "tick": "132211660847",
+              "force_n": 250,
+              "fractured": false
+            },
+            {
+              "tick": "132213660887",
+              "force_n": 750,
+              "fractured": false
+            }
+          ],
+          "electrical_tick": "132216660947",
+          "electrical_resistance_ohm": 617348,
+          "thermal_tick": "132292662467",
+          "thermal_rise_millikelvin": 1220,
+          "phase_v1": {
+            "start_tick": "132294662507",
+            "end_tick": "132317196291",
+            "melted": true,
+            "peak_k": 400,
+            "input_j": 11261.700000000003
+          },
+          "cast_v1": {
+            "start_tick": "135342656799",
+            "end_tick": "135365190583",
+            "input_j": 11261.700000000003
+          },
+          "lens_v1": [
+            {
+              "start_tick": "135385657659",
+              "end_tick": "135386157669",
+              "energy_j": 50,
+              "measurement": 0.91000000000000003
+            }
+          ],
+          "filter_v1": [
+            {
+              "start_tick": "135544660839",
+              "end_tick": "135545060847",
+              "energy_j": 40,
+              "measurement": 0.33000000000000002
+            },
+            {
+              "start_tick": "135546660879",
+              "end_tick": "135549660939",
+              "energy_j": 300,
+              "measurement": 0
+            },
+            {
+              "start_tick": "135569661339",
+              "end_tick": "135570661359",
+              "energy_j": 100,
+              "measurement": 0
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-crag-g-portion-01",
+          "source_body_id": "crash-crag-g:portion-01",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "135624862443",
+          "delivery_tick": "135629662539",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "135633662619",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "thermal_tick": "135636662679",
+          "thermal_rise_millikelvin": 1089,
+          "phase_v1": {
+            "start_tick": "139243651484",
+            "end_tick": "139269218662",
+            "melted": true,
+            "peak_k": 405,
+            "input_j": 12767.830000000004
+          },
+          "cast_v1": {
+            "start_tick": "139286652344",
+            "end_tick": "139312219522",
+            "input_j": 12767.830000000004
+          },
+          "filter_v1": [
+            {
+              "start_tick": "139329653204",
+              "end_tick": "139330053212",
+              "energy_j": 40,
+              "measurement": 0.37
+            },
+            {
+              "start_tick": "139331653244",
+              "end_tick": "139334653304",
+              "energy_j": 300,
+              "measurement": 0
+            },
+            {
+              "start_tick": "139354653704",
+              "end_tick": "139355653724",
+              "energy_j": 100,
+              "measurement": 0
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-crag-u-portion-01",
+          "source_body_id": "crash-crag-u:portion-01",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "215000383255",
+          "delivery_tick": "215004783343",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "215008183411",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "thermal_tick": "215012183491",
+          "thermal_rise_millikelvin": 1136,
+          "phase_v1": {
+            "start_tick": "221619182295",
+            "end_tick": "221631549209",
+            "melted": true,
+            "peak_k": 335,
+            "input_j": 6182.800000000002
+          },
+          "cast_v1": {
+            "start_tick": "221642182755",
+            "end_tick": "221654549669",
+            "input_j": 6182.800000000002
+          },
+          "filter_v1": [
+            {
+              "start_tick": "221665183215",
+              "end_tick": "221665583223",
+              "energy_j": 40,
+              "measurement": 0.26000000000000001
+            },
+            {
+              "start_tick": "221667183255",
+              "end_tick": "221670183315",
+              "energy_j": 300,
+              "measurement": 0
+            },
+            {
+              "start_tick": "221690183715",
+              "end_tick": "221691183735",
+              "energy_j": 100,
+              "measurement": 0
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-outcrop-a-portion-01",
+          "source_body_id": "crash-outcrop-a:portion-01",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "59256035097",
+          "delivery_tick": "59260835193",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "59264835273",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [
+            {
+              "tick": "59268835353",
+              "force_n": 250,
+              "fractured": false
+            },
+            {
+              "tick": "59270835393",
+              "force_n": 750,
+              "fractured": true
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-outcrop-a-portion-02",
+          "source_body_id": "crash-outcrop-a:portion-02",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "75699013950",
+          "delivery_tick": "75703814046",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "75707814126",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "thermal_tick": "75710814186",
+          "thermal_rise_millikelvin": 1541,
+          "phase_v1": {
+            "start_tick": "82979809563",
+            "end_tick": "82997409915",
+            "melted": true,
+            "peak_k": 390,
+            "input_j": 8785.5650000000023
+          },
+          "cast_v1": {
+            "start_tick": "83002810023",
+            "end_tick": "83020410375",
+            "input_j": 8785.5650000000023
+          },
+          "lens_v1": [
+            {
+              "start_tick": "83025810483",
+              "end_tick": "83026310493",
+              "energy_j": 50,
+              "measurement": 0.68000000000000005
+            },
+            {
+              "start_tick": "83027810523",
+              "end_tick": "83033810643",
+              "energy_j": 600,
+              "measurement": 0
+            },
+            {
+              "start_tick": "83050810983",
+              "end_tick": "83051811003",
+              "energy_j": 100,
+              "measurement": 337
+            },
+            {
+              "start_tick": "83052811023",
+              "end_tick": "83053811043",
+              "energy_j": 100,
+              "measurement": 0
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-outcrop-a-portion-03",
+          "source_body_id": "crash-outcrop-a:portion-03",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "83303016027",
+          "delivery_tick": "83307816123",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "83312816223",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [],
+          "outgas_test_v1": "83310816183",
+          "gas_capture_v1": {
+            "start_tick": "83315816283",
+            "end_tick": "83497736588",
+            "energy_j": 18192,
+            "measurement": 0.0052000000000000006
+          }
+        },
+        {
+          "lot_id": "crash-outcrop-b-portion-01",
+          "source_body_id": "crash-outcrop-b:portion-01",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "60051334336",
+          "delivery_tick": "60056134432",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "60060934528",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [
+            {
+              "tick": "60064934608",
+              "force_n": 250,
+              "fractured": false
+            },
+            {
+              "tick": "60066934648",
+              "force_n": 750,
+              "fractured": false
+            }
+          ],
+          "thermal_tick": "75564811266",
+          "thermal_rise_millikelvin": 1815,
+          "phase_v1": {
+            "start_tick": "75566811306",
+            "end_tick": "75581944942",
+            "melted": true,
+            "peak_k": 385,
+            "input_j": 7560.9350000000013
+          },
+          "cast_v1": {
+            "start_tick": "75589811766",
+            "end_tick": "75604945402",
+            "input_j": 7560.9350000000013
+          },
+          "lens_v1": [
+            {
+              "start_tick": "75612812226",
+              "end_tick": "75613312236",
+              "energy_j": 50,
+              "measurement": 0.20999999999999999
+            }
+          ]
+        },
+        {
+          "lot_id": "crash-outcrop-b-portion-02",
+          "source_body_id": "crash-outcrop-b:portion-02",
+          "collection_position_m": {
+            "x": 3.2629999999999999,
+            "y": -1.355,
+            "z": -3.3319999999999999
+          },
+          "grasp_tick": "117492966479",
+          "delivery_tick": "117497766575",
+          "arm": 0,
+          "collected_mass_kg": 0.10000000000000001,
+          "source_radius_m": 0.059999999999999998,
+          "optical_inspection_tick": "117516850290",
+          "optical_inspected_mass_kg": 0.10000000000000001,
+          "mechanical_model_version": 1,
+          "crush_trials": [
+            {
+              "tick": "117520850370",
+              "force_n": 250,
+              "fractured": false
+            },
+            {
+              "tick": "117522850410",
+              "force_n": 750,
+              "fractured": false
+            }
+          ]
+        }
+      ],
+      "port_manipulator_arm": {
+        "is_deployed": false,
+        "is_deploying": false,
+        "is_stowing": false,
+        "deployment_fraction": 0,
+        "angles": {
+          "shoulder_degrees": 0,
+          "elbow_degrees": 0,
+          "wrist_degrees": 0
+        },
+        "commanded_angles": {
+          "shoulder_degrees": 0,
+          "elbow_degrees": 0,
+          "wrist_degrees": 0
+        },
+        "tool_attached": false,
+        "grasped_target_body_id": ""
+      },
+      "starboard_manipulator_arm": {
+        "is_deployed": false,
+        "is_deploying": false,
+        "is_stowing": false,
+        "deployment_fraction": 0,
+        "angles": {
+          "shoulder_degrees": 0,
+          "elbow_degrees": 0,
+          "wrist_degrees": 0
+        },
+        "commanded_angles": {
+          "shoulder_degrees": 0,
+          "elbow_degrees": 0,
+          "wrist_degrees": 0
+        },
+        "tool_attached": false,
+        "grasped_target_body_id": ""
+      },
+      "restoration_objective_cycle": {
+        "state": "idle",
+        "completed_cycles": 0,
+        "damage_observed_this_cycle": false
+      },
+      "restoration_reward": {
+        "rewarded_cycles": 0
+      },
+      "material_processing_job": {
+        "state": "idle",
+        "recipe_id": "",
+        "stage": "processing",
+        "elapsed_s": 0,
+        "material_consumed_kg": 0,
+        "energy_consumed_j": 0
+      }
+    }
+  ],
+  "lineages": [],
+  "generated_regions": []
+}

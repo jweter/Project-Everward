@@ -86,11 +86,10 @@ func run() -> void:
 	eye.terminal.menu.hide()
 	wait(0.5)
 	check(info().is_empty() and not eye.at_living_world(), "before the first child has gone nobody speaks of it")
-	var ready := " ".join(OS.get_cmdline_user_args())
-	if "--gone=" in ready:      # a save from after the child left, to try things out sooner
-		check(sim.load_json(FileAccess.get_file_as_string(ready.get_slice("--gone=", 1).get_slice(" ", 0))), "that save loads")
-	else:
+	if "--grow" in OS.get_cmdline_user_args():      # the whole way there, which takes many minutes
 		grown_up(sim)
+	else:
+		check(sim.load_json(FileAccess.get_file_as_string("res://earned_eye/gone_save.json")), "the game after the first child has gone loads")
 	for one in ["shown_lit", "shown_awake", "shown_gone"]:
 		eye.departure_view.set(one, true)
 	wait(3.0)
@@ -155,6 +154,8 @@ func run() -> void:
 	wait(5.0)
 	check(int(info()["known"]) >= 2 and view.known.size() == int(info()["known"]), "the first notes are made by themselves")
 	study()
+	drive_to("water", Vector2(0, 130))
+	drive_to("leaf", Vector2(52, -76))
 	var there: Dictionary = info()
 	again("on the ground")
 	check(view.on_ground() and (info()["rover"] as Vector3).distance_to(there["rover"]) < 0.01 and int(info()["known"]) == int(there["known"]), "the rover stands where it stood")
@@ -186,6 +187,7 @@ func run() -> void:
 	press(KEY_T)
 	until(func(): return info()["home"], 60.0, "and home it goes")
 	wait(1.0)
+	check(int(info()["known"]) == int(info()["known_most"]), "a year of following the card fills the notes: %d of %d" % [int(info()["known"]), int(info()["known_most"])])
 	check(not eye.at_living_world() and eye.image.texture == eye.feed.get_texture() and view.land == null and eye.free_flight.at_rock(), "the own eye is back, beside the dock")
 	check(next() != "" and eye.terminal.guidance.text.length() > 20, "and the card knows how to go on: " + eye.terminal.guidance.text)
 	again("at home, with what was seen")
@@ -193,6 +195,23 @@ func run() -> void:
 	eye.queue_free()
 	await process_frame
 	quit(1 if failures > 0 else 0)
+
+## Drives straight for a place until what is there has been read.
+func drive_to(reading: String, place: Vector2) -> void:
+	for i in range(700):
+		if float(info()["readings"][reading]) >= 1.0:
+			break
+		var here: Vector3 = info()["rover"]
+		var to := place - Vector2(here.x, here.z)
+		var off := wrapf(atan2(-to.y, to.x) - float(info()["rover_yaw"]), -PI, PI)
+		var arrived: bool = String(info()["reading"]) == reading or to.length() < 2.0
+		press(KEY_A, not arrived and off > 0.12)
+		press(KEY_D, not arrived and off < -0.12)
+		press(KEY_W, not arrived and absf(off) < 0.6)
+		wait(0.2)
+	for code in [KEY_W, KEY_A, KEY_D]:
+		press(code, false)
+	check(float(info()["readings"][reading]) >= 1.0, "the %s can be read by driving to it, from %s" % [reading, info()["rover"]])
 
 ## Goes where the guide points, slowly near the animal, and holds still with it in the picture.
 func study(most := 240.0) -> void:
