@@ -42,6 +42,11 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_strip_blocker","section_id"),&EverwardSim::get_strip_blocker);
     ClassDB::bind_method(D_METHOD("start_strip","section_id"),&EverwardSim::start_strip);
     ClassDB::bind_method(D_METHOD("stop_strip"),&EverwardSim::stop_strip);
+    ClassDB::bind_method(D_METHOD("get_laboratory"),&EverwardSim::get_laboratory);
+    ClassDB::bind_method(D_METHOD("set_lab_test","id","on"),&EverwardSim::set_lab_test);
+    ClassDB::bind_method(D_METHOD("set_lab_kept","lot","keep"),&EverwardSim::set_lab_kept);
+    ClassDB::bind_method(D_METHOD("set_laboratory_working","on"),&EverwardSim::set_laboratory_working);
+    ClassDB::bind_method(D_METHOD("set_laboratory_clear","clear"),&EverwardSim::set_laboratory_clear);
     ClassDB::bind_method(D_METHOD("get_recycler"),&EverwardSim::get_recycler);
     ClassDB::bind_method(D_METHOD("set_recycler_automatic","on"),&EverwardSim::set_recycler_automatic);
     ClassDB::bind_method(D_METHOD("order_recycling","lot","on"),&EverwardSim::order_recycling);
@@ -1795,11 +1800,47 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fine_scan"] = core_.has_upgrade("fine-scan");
     d["strong_press"] = core_.has_upgrade("strong-press");
     d["reaction_cell"] = core_.has_upgrade("reaction-cell");
+    d["sample_changer"] = core_.has_upgrade(everward::simulation::sample_changer_upgrade);
     d["recycler"] = core_.has_upgrade(everward::simulation::recycler_upgrade);
     d["starboard_arm"] = core_.starboard_arm_repaired();
     d["arm_job_time_factor"] = core_.arm_job_seconds(1000000);
     return d;
 }
+// Laboratory Mk I: its program, what is left to do and what it says. Empty until it is built.
+Dictionary EverwardSim::get_laboratory() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.has_upgrade(sample_changer_upgrade)) return d;
+    const auto& p = core_.laboratory();
+    Array tests, samples;
+    for (const char* id : lab_tests) {
+        Dictionary t;
+        t["id"] = id;
+        t["on"] = p.wants(id);
+        t["due"] = static_cast<int64_t>(core_.lab_due_count(id));
+        t["possible"] = std::string(id) == "tap_test" ? core_.vibration_installed() : std::string(id) == "burn" ? core_.has_upgrade("reaction-cell") : true;
+        tests.push_back(t);
+    }
+    for (const auto& [lot, r] : core_.specimen_receipts()) {
+        if (!core_.lab_whole(r)) continue;
+        Dictionary s;
+        s["lot"] = String::utf8(lot.c_str());
+        s["kept"] = p.keeps(lot);
+        samples.push_back(s);
+    }
+    d["tests"] = tests;
+    d["samples"] = samples;
+    d["working"] = p.working;
+    d["reports"] = p.reports;
+    d["busy"] = p.working && p.last_tick > 0 && core_.tick() < p.last_tick + 2 * lab_change_ticks;
+    d["status"] = String::utf8(core_.laboratory_status().c_str());
+    return d;
+}
+bool EverwardSim::set_lab_test(const String& id, bool on) { return core_.set_lab_test(to_std(id), on); }
+bool EverwardSim::set_lab_kept(const String& lot, bool keep) { return core_.set_lab_kept(to_std(lot), keep); }
+bool EverwardSim::set_laboratory_working(bool on) { return core_.set_laboratory_working(on); }
+void EverwardSim::set_laboratory_clear(bool clear) { core_.set_laboratory_clear(clear); }
+
 // Recycler Mk I: its orders, what it could take and what came of it. Empty until it is built.
 Dictionary EverwardSim::get_recycler() const {
     using namespace everward::simulation;

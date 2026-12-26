@@ -148,6 +148,7 @@ var bot_heading: float=0.0
 var bot_parts: Dictionary={}
 var bot2_visual: Node3D
 var station_visual: Node3D
+var changer_visual: Node3D
 var station_lamp: MeshInstance3D
 var cache_visual: Node3D
 var cache_fill: MeshInstance3D
@@ -521,6 +522,30 @@ func sync_cache(sim: Object, online: bool) -> void:
 # A squat rubble-walled instrument plinth with a sample bench on a post at
 # the native bench point and a small status lamp. Drawn only once the native
 # station body exists. Visual only: the native sphere is the collision.
+## The sample changer: a wheel of cups on the station's deck. It turns while a sample is put in.
+func build_changer_visual(at: Vector3, metal: Material, dark: Material) -> void:
+	changer_visual=Node3D.new()
+	changer_visual.name="SampleChanger"
+	station_visual.add_child(changer_visual)
+	changer_visual.position=at
+	for part in [["ChangerWheel",0.075,0.012,Vector3(0,0.05,0),metal],["ChangerAxle",0.012,0.10,Vector3(0,0.05,0),dark]]:
+		changer_visual.add_child(changer_cup(part[0],part[1],part[2],part[3],part[4]))
+	for i in range(6):
+		changer_visual.add_child(changer_cup("ChangerCup%d"%i,0.017,0.03,Vector3(0.055,0.07,0).rotated(Vector3.UP,TAU*i/6.0),dark))
+	changer_visual.hide()
+
+func changer_cup(title: String, radius: float, height: float, at: Vector3, look: Material) -> MeshInstance3D:
+	var cup:=MeshInstance3D.new()
+	cup.name=title
+	var tube:=CylinderMesh.new()
+	tube.top_radius=radius
+	tube.bottom_radius=radius
+	tube.height=height
+	cup.mesh=tube
+	cup.material_override=look
+	cup.position=at
+	return cup
+
 func build_station_visual() -> void:
 	station_visual=Node3D.new()
 	station_visual.name="CrashStationA"
@@ -595,6 +620,7 @@ func build_station_visual() -> void:
 	station_lamp.material_override=glow
 	station_visual.add_child(station_lamp)
 	station_lamp.position=mast_base+Vector3(0,0.23,0)
+	build_changer_visual(Vector3(c.x-0.12,top+0.025,c.z+0.08),metal,dark)
 	station_visual.hide()
 
 func sync_station(sim: Object, online: bool) -> void:
@@ -602,6 +628,11 @@ func sync_station(sim: Object, online: bool) -> void:
 		return
 	var center: PackedFloat64Array=sim.get_body_center(STATION["id"]) if sim!=null and online else PackedFloat64Array()
 	station_visual.visible=center.size()==3 and sim.has_method("get_station") and not sim.get_station(STATION["id"]).is_empty()
+	if station_visual.visible and sim.has_method("get_laboratory"):
+		var lab: Dictionary=sim.get_laboratory()
+		changer_visual.visible=not lab.is_empty()
+		if lab.get("busy",false):
+			changer_visual.rotation.y=float(sim.get_tick())*1e-6*TAU/20.0
 	if station_visual.visible and sim.has_method("get_outcrop_job"):
 		# Lamp shows amber while a portion is being prepared.
 		var busy: bool=String(sim.get_outcrop_job().get("kind",""))=="portion"

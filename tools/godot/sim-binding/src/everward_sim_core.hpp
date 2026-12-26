@@ -138,6 +138,7 @@ public:
         furnace_loads_.clear();
         salvage_={};
         recycler_={}; recycler_status_.clear();
+        lab_={}; lab_status_.clear();
         tender_.reset();
         flyer_.reset();
         departure_.reset();
@@ -227,6 +228,7 @@ public:
                 advance_outcrop_cut();
                 weather_outcrops();
                 advance_propellant_run();
+                advance_laboratory();
                 advance_recycler(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_worker_bots();
                 advance_tender();
@@ -2077,6 +2079,8 @@ public:
         {"reaction-cell", 1.0, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
         // Recycler Mk I (docs/RECYCLER_MK1.md): hard jaws that take the laboratory's leavings.
         {recycler_upgrade, 2.0, 4000.0, 120 * SimulationClock::TicksPerSecond, "hard"},
+        // Laboratory Mk I (docs/LABORATORY_MK1.md): a carousel that feeds the test fixture.
+        {sample_changer_upgrade, 1.5, 3500.0, 100 * SimulationClock::TicksPerSecond, "hard"},
         // Fix_It slice 2: pressed hard-rock bearings free the seized starboard
         // arm. It braces the wreck against the rock, so the port arm's tool can
         // press harder: the same work and energy, in two thirds of the time.
@@ -2199,6 +2203,7 @@ public:
         if (what == "strong-press" && upgrades_.contains("strong-press")) return "The strong press is already fitted";
         if (what == "reaction-cell" && upgrades_.contains("reaction-cell")) return "The reaction cell is already fitted";
         if (what == recycler_upgrade && upgrades_.contains(recycler_upgrade)) return "The recycler is already built";
+        if (what == sample_changer_upgrade && upgrades_.contains(sample_changer_upgrade)) return "The sample changer is already built";
         if (what == "scan-mirror") {
             if (upgrades_.contains("scan-mirror")) return "The scan mirror is already mounted";
             if (!installed_lens()) return "Install Lens Mk I first: the mirror steps its image";
@@ -2243,6 +2248,61 @@ public:
                                       r->ticks, what + "|" + rock};
             return true;
         } catch (const std::exception&) { return false; }
+    }
+
+    // ---- Laboratory Mk I (docs/LABORATORY_MK1.md)
+    [[nodiscard]] const auto& specimen_receipts() const { return specimen_receipts_; }
+    [[nodiscard]] const LabProgram& laboratory() const { return lab_; }
+    [[nodiscard]] const std::string& laboratory_status() const { return lab_status_; }
+    void set_laboratory_clear(bool clear) { lab_clear_ = clear; }
+    bool set_lab_test(const std::string& id, bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade) || !lab_test_known(id)) return false;
+        std::erase(lab_.tests, id);
+        if (on) lab_.tests.push_back(id);
+        const auto place = [](const std::string& t) { return std::find(lab_tests.begin(), lab_tests.end(), t) - lab_tests.begin(); };
+        std::sort(lab_.tests.begin(), lab_.tests.end(), [&](const auto& a, const auto& b) { return place(a) < place(b); });
+        if (lab_.tests.empty()) lab_.working = false;
+        return true;
+    }
+    bool set_lab_kept(const std::string& lot, bool keep) {
+        if (!upgrades_.contains(sample_changer_upgrade) || !specimen_receipts_.contains(lot)) return false;
+        std::erase(lab_.kept, lot);
+        if (keep) lab_.kept.push_back(lot);
+        return true;
+    }
+    bool set_laboratory_working(bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade) || (on && lab_.tests.empty())) return false;
+        lab_.working = on;
+        lab_status_.clear();
+        return true;
+    }
+    [[nodiscard]] bool lab_whole(const SpecimenProvenance& r) const {
+        return r.source_radius_m && r.mechanical_model_version && !r.phase_evidence && inventory_kg(r.lot_id) > 1e-9 &&
+            inventory_kg(r.lot_id) == r.collected_mass_kg && !crushed_specimen(r);
+    }
+    // Whether the program still has this test to do on this sample.
+    [[nodiscard]] bool lab_due(const SpecimenProvenance& r, const std::string& id) const {
+        if (!lab_whole(r)) return false;
+        if (id == "inspect") return !r.optical_inspection_tick;
+        if (!r.optical_inspection_tick) return lab_.wants("inspect");  // after it has been looked at
+        if (id == "electrical") return !r.electrical_tick;
+        if (id == "thermal") return !r.thermal_tick;
+        if (id == "bias_pulse") return !r.bias_pulse;
+        if (id == "tap_test") return !r.tap_test_tick && vibration_installed();
+        if (id == "burn") return !r.reaction_test_tick && upgrades_.contains("reaction-cell");
+        // The press can break a sample, so it only gets drilled portions, there is always more
+        // of, and only until one of them has shown what its rock does at 750 N.
+        if (id != "crush" || r.lot_id.find("-portion-") == std::string::npos) return false;
+        const auto rock = material_source_key(r.source_body_id);
+        return std::none_of(specimen_receipts_.begin(), specimen_receipts_.end(), [&](const auto& other) {
+            const auto& o = other.second;
+            return material_source_key(o.source_body_id) == rock && !o.crush_trials.empty() &&
+                (o.crush_trials.back().fractured || o.crush_trials.back().force_n >= campaign_crusher_force_n(2) - 1e-9);
+        });
+    }
+    [[nodiscard]] std::size_t lab_due_count(const std::string& id) const {
+        return static_cast<std::size_t>(std::count_if(specimen_receipts_.begin(), specimen_receipts_.end(),
+            [&](const auto& e) { return !lab_.keeps(e.first) && lab_due(e.second, id); }));
     }
 
     // ---- Recycler Mk I (docs/RECYCLER_MK1.md)
@@ -2851,6 +2911,9 @@ private:
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
     Recycler recycler_;                                 // Recycler Mk I
     std::string recycler_status_;
+    LabProgram lab_;                                    // Laboratory Mk I
+    std::string lab_status_;
+    bool lab_clear_{true};                              // the player is not using the arm or the fixture
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant.
     struct BulkDegasJob { std::string outcrop; std::int64_t start_tick{}; double input_j{}; double target_j{}; };
     std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
@@ -3339,6 +3402,65 @@ private:
         b.state = "to_cache";
     }
 
+    // One test on one sample, by the player's own steps. Nothing is spent when it is refused.
+    [[nodiscard]] std::string run_lab_test(const std::string& lot, const std::string& id) {
+        const auto& port = rig_.arm(ManipulatorArmId::Port);
+        const auto& starboard = rig_.arm(ManipulatorArmId::Starboard);
+        if (!port.is_deployed || port.is_deploying || port.is_stowing) return "Unfold the port arm";
+        const bool look = id == "inspect", had_tool = port.tool_attached;
+        const bool starboard_free = starboard.is_deployed && !starboard.is_deploying && !starboard.is_stowing && !starboard.tool_attached;
+        if (look && had_tool && !starboard_free && !detach_tool(0)) return "The arm tool does not come off";
+        if (!look && !had_tool && !attach_tool(0)) return "The arm tool does not go on";
+        std::string why;
+        if (look ? !stage_campaign_optics(lot) : !seat_campaign_crusher(lot)) why = specimen_load_blocker(lot);
+        else {
+            if (id == "crush") {
+                const auto& r = specimen_receipts_.at(lot);
+                set_campaign_crusher_load(r.crush_trials.empty() ? 1 : 2);
+                const auto done = run_research_question(lot, r.crush_trials.empty() ? "crush" : "higher_load");
+                if (!done.accepted) why = done.refusal;
+            } else {
+                const auto done = run_research_question(lot, id);
+                if (!done.accepted) why = done.refusal;
+            }
+            campaign_optical_lot_.clear();
+            release_campaign_crusher();
+            if (why.empty()) return {};
+        }
+        if (look && had_tool && !port.tool_attached) attach_tool(0);
+        if (why.starts_with("Question not ready: ")) why.erase(0, 20);
+        return why.empty() ? "The sample could not be loaded" : why;
+    }
+    void advance_laboratory() {
+        if (!lab_.working || !upgrades_.contains(sample_changer_upgrade) || runtime_.tick() % SimulationClock::TicksPerSecond >= kFixedStepTicks) return;
+        if (runtime_.tick() < lab_.last_tick + lab_change_ticks) return;
+        if (in_flight()) { lab_status_ = "Resting while you fly."; return; }
+        if (!lab_clear_ || !campaign_crusher_lot_.empty() || !campaign_optical_lot_.empty() || phase_cycle_ || tray_job_ || bulk_degas_ || strip_ ||
+            outcrop_cut_ || holding_specimen() || !released_specimen_.empty() || !acquisition_target_.empty()) {
+            lab_status_ = "Waiting: the arm or the fixture is in use.";
+            return;
+        }
+        if (stored_energy_j() < lab_reserve * energy_capacity_j() + 1000.0) { lab_status_ = "Waiting for the battery: it leaves 30% alone."; return; }
+        std::string waiting;
+        for (const auto& id : lab_.tests)
+            for (const auto& [lot, r] : specimen_receipts_) {
+                if (lab_.keeps(lot) || !lab_due(r, id)) continue;
+                if (id != "inspect" && !r.optical_inspection_tick) continue;
+                const std::string name = lot;
+                const auto why = run_lab_test(name, id);
+                if (!why.empty()) {
+                    if (waiting.empty()) waiting = why;
+                    break;  // the same thing is missing for the next sample
+                }
+                runtime_.consume_stored_energy_j(lab_change_j);
+                lab_.last_tick = runtime_.tick();
+                ++lab_.reports;
+                lab_status_ = "Report filed: " + id + " on " + name + ".";
+                return;
+            }
+        lab_status_ = waiting.empty() ? "Every sample is done. New ones are tested as they come in." : "Waiting: " + waiting + ".";
+    }
+
     // One lot at a time. The lot stays in stock until the last joule is in, so stopping
     // half way, or needing it after all, loses only the energy.
     void advance_recycler(double seconds) {
@@ -3443,6 +3565,9 @@ private:
                               r->rock_kg, label.c_str(), campaign_crusher_force_n(3));
             else if (what == "reaction-cell")
                 std::snprintf(text, sizeof text, "Reaction cell fitted, lined with %.1f kg of %s rock: a hot spot can now be watched in vacuum and in rock gas.",
+                              r->rock_kg, label.c_str());
+            else if (what == sample_changer_upgrade)
+                std::snprintf(text, sizeof text, "Sample changer built from %.1f kg of %s rock: give the laboratory its program on the Workers screen.",
                               r->rock_kg, label.c_str());
             else if (what == recycler_upgrade)
                 std::snprintf(text, sizeof text, "Recycler built, with jaws of %.1f kg of %s rock: it turns waste back into building rock, at %.0f W.",
@@ -7332,6 +7457,7 @@ private:
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.recycler = recycler_;
+        data.lab_program = lab_;
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
         data.flight_core_strips = strips_;
@@ -7456,6 +7582,8 @@ private:
             fabricators_ = std::move(new_fabricators);
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
             recycler_ = data.recycler;
+            lab_ = data.lab_program;
+            lab_status_.clear();
             recycler_status_.clear();
             readings_ = data.rock_readings;
             furnace_built_ = new_furnace;

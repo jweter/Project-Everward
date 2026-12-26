@@ -195,7 +195,7 @@ var scout_status: Label
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
 const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender","salvage":"salvage","metal_service":"metal_service","cast_part":"cast_part"}
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste","sample-changer":"Sample changer for the lab"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
@@ -533,7 +533,7 @@ func mount(eye: Node) -> void:
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		commands.add_child(b)
 		fab_eye_buttons[recipe]=b
-	for recipe in ["strong-press","reaction-cell","recycler"]:
+	for recipe in ["strong-press","reaction-cell","sample-changer","recycler"]:
 		var b:=Button.new()
 		b.text="Fabricate: "+FAB_RECIPES[recipe]
 		b.pressed.connect(start_fab_job.bind("fabricate",recipe))
@@ -3139,7 +3139,7 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 		if bool(info.get("scan_mirror",false)):
 			var fine: Dictionary=recipes.get("fine-scan",{})
 			line+="\nFine crystal stage (%.1f kg clear crystal, %.0f J, %.0f s): smaller, steadier mirror steps, up to 1920 px across. %s" % [float(fine.get("rock_kg",0.0)),float(fine.get("energy_j",0.0)),float(fine.get("seconds",0.0)),"Mounted; the eye resolves %.0f px."%float(eye_info.get("feed_px",0.0)) if bool(info.get("fine_scan",false)) else "Not yet."]
-		for part in [["strong-press","Strong press","the lab fixture also presses with 1500 N"],["reaction-cell","Reaction cell","shows whether a hot rock reacts with rock gas"],["recycler","Recycler","crushes lab waste into building rock, on the orders you give it in Workers"]]:
+		for part in [["strong-press","Strong press","the lab fixture also presses with 1500 N"],["reaction-cell","Reaction cell","shows whether a hot rock reacts with rock gas"],["sample-changer","Sample changer","runs your list of tests by itself, on the program you give it in Workers"],["recycler","Recycler","crushes lab waste into building rock, on the orders you give it in Workers"]]:
 			var r: Dictionary=recipes.get(part[0],{})
 			line+="\n%s (%.1f kg hard rock, %.0f J, %.0f s): %s. %s" % [part[1],float(r.get("rock_kg",0.0)),float(r.get("energy_j",0.0)),float(r.get("seconds",0.0)),part[2],"Fitted." if bool(info.get(String(part[0]).replace("-","_"),false)) else "Not yet."]
 		var arm: Dictionary=recipes.get("starboard-arm",{})

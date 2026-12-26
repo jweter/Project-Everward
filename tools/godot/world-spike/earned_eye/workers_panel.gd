@@ -21,6 +21,8 @@ var old_body: Dictionary = {}  # the one the player has left
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var builder: Dictionary = {}
 var works: Dictionary = {}     # what the finished dock makes
+const LAB_WORDS := {"inspect":"Look at it", "electrical":"Electrical resistance", "thermal":"Response to heat", "bias_pulse":"Bias pulse, for battery parts", "tap_test":"Tap test", "burn":"Hot reaction, 2 g of gas each", "crush":"Press at 750 N, which can break it. Drilled test portions only, until one shows what its rock does"}
+var laboratory: Dictionary = {}  # runs the player's list of tests
 var recycler: Dictionary = {}  # takes the laboratory's waste
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
@@ -42,6 +44,7 @@ func mount(eye: Node) -> void:
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
+	laboratory = _laboratory_card()
 	recycler = _recycler_card()
 	next_one = _line(self)
 
@@ -346,6 +349,69 @@ func _show_builder() -> void:
 	builder["go"].disabled = not why.is_empty()
 	builder["go"].tooltip_text = why
 
+func _laboratory_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "LABORATORY"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "tests":{}, "rows":{}}
+	card["work"] = _button(inside, run_laboratory)
+	_line(inside).text = "The tests, in this order:"
+	for id in LAB_WORDS:
+		card["tests"][id] = CheckBox.new()
+		card["tests"][id].toggled.connect(func(on): host.sim.set_lab_test(id, on); refresh())
+		inside.add_child(card["tests"][id])
+	card["also"] = _line(inside)
+	card["list"] = HFlowContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func run_laboratory() -> void:
+	var on: bool = not host.sim.get_laboratory()["working"]
+	message = ("The laboratory starts on its list. The reports go to Materials." if on else "The laboratory rests.") if host.sim.set_laboratory_working(on) else "Tick at least one test first."
+	refresh()
+
+func _show_laboratory() -> void:
+	var info: Dictionary = host.sim.get_laboratory() if host.sim.has_method("get_laboratory") else {}
+	laboratory["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var any := false
+	var left := 0
+	for test in info["tests"]:
+		var pick: CheckBox = laboratory["tests"][test["id"]]
+		any = any or test["on"]
+		left += int(test["due"]) if test["on"] else 0
+		pick.set_pressed_no_signal(test["on"])
+		pick.visible = test["possible"]
+		pick.text = "%s (%d to do)" % [LAB_WORDS[test["id"]], int(test["due"])]
+	laboratory["doing"].text = "Resting." if not info["working"] else String(info["status"]) if not String(info["status"]).is_empty() else "Loading the first sample."
+	laboratory["orders"].text = "It loads each whole sample and runs the tests you tick, as you would by hand: the same circuits must be on, and it costs the same energy, plus 40 J a sample. %d tests to do, %d reports filed. Read them in Materials." % [left, int(info["reports"])]
+	laboratory["work"].text = "Stop the program" if info["working"] else "Start the program"
+	laboratory["work"].disabled = not info["working"] and not any
+	laboratory["also"].text = "Untick a sample to keep it out of the program." if not info["samples"].is_empty() else "No whole sample on board."
+	var seen := {}
+	for sample in info["samples"]:
+		var lot := String(sample["lot"])
+		seen[lot] = true
+		if not laboratory["rows"].has(lot):
+			var pick := CheckBox.new()
+			pick.text = lot
+			pick.toggled.connect(func(on): host.sim.set_lab_kept(lot, not on); refresh())
+			laboratory["list"].add_child(pick)
+			laboratory["rows"][lot] = pick
+		laboratory["rows"][lot].set_pressed_no_signal(not sample["kept"])
+	for lot in laboratory["rows"].keys():
+		if not seen.has(lot):
+			laboratory["rows"][lot].queue_free()
+			laboratory["rows"].erase(lot)
+
 func _recycler_card() -> Dictionary:
 	var box := PanelContainer.new()
 	add_child(box)
@@ -576,6 +642,7 @@ func refresh() -> void:
 	_show_builder()
 	_show_works()
 	_show_team(there)
+	_show_laboratory()
 	_show_recycler()
 	for id in cards:
 		cards[id]["box"].visible = id in there

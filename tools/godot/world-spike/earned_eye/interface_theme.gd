@@ -61,6 +61,15 @@ static func _buttons(t: Theme, type: String) -> void:
 	# Still readable: a disabled control often explains what is needed next.
 	t.set_color("font_disabled_color", type, MUTED.darkened(0.14))
 
+## The engine's own empty box is nearly black, so on these panels it could not be seen.
+static func tick_box(ticked: bool, ink: Color) -> ImageTexture:
+	var picture := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	picture.fill_rect(Rect2i(1, 1, 16, 16), ink)
+	picture.fill_rect(Rect2i(3, 3, 12, 12), BASALT)
+	if ticked:
+		picture.fill_rect(Rect2i(5, 5, 8, 8), ink)
+	return ImageTexture.create_from_image(picture)
+
 static func _make() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = BODY
@@ -74,6 +83,10 @@ static func _make() -> Theme:
 		t.set_stylebox("pressed", type, box(Color.TRANSPARENT, 6))
 		t.set_stylebox("hover_pressed", type, box(RAISED, 6))
 		t.set_stylebox("disabled", type, box(Color.TRANSPARENT, 6))
+	for ticked in [false, true]:
+		var state := "checked" if ticked else "unchecked"
+		t.set_icon(state, "CheckBox", tick_box(ticked, AMBER if ticked else MUTED))
+		t.set_icon(state + "_disabled", "CheckBox", tick_box(ticked, MUTED.darkened(0.4)))
 
 	t.set_type_variation("PrimaryButton", "Button")
 	t.set_stylebox("normal", "PrimaryButton", box(AMBER, 16, 7))

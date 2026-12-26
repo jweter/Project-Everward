@@ -24,6 +24,7 @@
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
 #include "everward/simulation/recycling.hpp"
+#include "everward/simulation/lab_program.hpp"
 #include <set>
 #include <tuple>
 
@@ -469,6 +470,8 @@ struct ProbeSaveData {
     std::vector<std::string> opening_upgrades{};
     // Recycler Mk I: its orders, the lot in its jaws and every lot it has taken. Additive, written only when used.
     Recycler recycler{};
+    // Laboratory Mk I: the program of its sample changer. Additive, written only when used.
+    LabProgram lab_program{};
     // Best light reading of each rock (rock_light.hpp). Additive, written only when non-empty.
     std::vector<RockLightReading> rock_readings{};
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
@@ -1533,6 +1536,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("parts", std::move(parts));
         object.set("salvage_v1", std::move(e));
     }
+    if (!data.lab_program.empty()) {
+        const auto& p = data.lab_program;
+        JsonValue e = JsonValue::make_object(), tests = JsonValue::make_array(), kept = JsonValue::make_array();
+        for (const auto& id : p.tests) tests.push_back(JsonValue(id));
+        for (const auto& lot : p.kept) kept.push_back(JsonValue(lot));
+        e.set("working", JsonValue(p.working));
+        e.set("tests", std::move(tests));
+        e.set("kept", std::move(kept));
+        e.set("last_tick", detail::int64_to_json(p.last_tick));
+        e.set("reports", detail::int64_to_json(p.reports));
+        object.set("lab_program_v1", std::move(e));
+    }
     if (!data.recycler.empty()) {
         JsonValue e = JsonValue::make_object(), queue = JsonValue::make_array(), taken = JsonValue::make_array();
         for (const auto& lot : data.recycler.queue) queue.push_back(JsonValue(lot));
@@ -2018,7 +2033,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || id == sample_changer_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -3145,7 +3160,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             throw std::runtime_error("wide tray without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
-            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade) continue;  // checked above
+            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade || u==sample_changer_upgrade) continue;  // checked above
             if (u=="scan-mirror") {
                 if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
                     throw std::runtime_error("scan mirror without an installed lens");
@@ -3642,6 +3657,19 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     // (default-constructed) rather than requiring a schema migration.
     if (const JsonValue* job_value = value.find("material_processing_job")) {
         data.material_processing_job = detail::material_processing_job_status_from_json(*job_value);
+    }
+    if (const JsonValue* e = value.find("lab_program_v1")) {
+        auto& p = data.lab_program;
+        p.working = e->require("working").as_bool();
+        for (const auto& id : e->require("tests").as_array()) p.tests.push_back(id.as_string());
+        for (const auto& lot : e->require("kept").as_array()) p.kept.push_back(lot.as_string());
+        p.last_tick = detail::int64_from_json(e->require("last_tick"));
+        p.reports = detail::int64_from_json(e->require("reports"));
+        const auto distinct = [](const auto& list) { return std::set<std::string>(list.begin(), list.end()).size() == list.size(); };
+        if (std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), sample_changer_upgrade) == data.opening_upgrades.end() ||
+            !std::all_of(p.tests.begin(), p.tests.end(), lab_test_known) || !distinct(p.tests) || !distinct(p.kept) ||
+            p.last_tick < 0 || p.reports < 0 || (p.working && p.tests.empty()))
+            throw std::runtime_error("invalid laboratory program");
     }
     if (!data.recycler.empty()) {
         const auto& r = data.recycler;

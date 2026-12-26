@@ -1025,7 +1025,7 @@ func machines_working() -> bool:
 	for id in [CrashSite.BOT["id"], CrashSite.BOT2["id"], CrashSite.SCOUT["id"]]:
 		if sim.get_bot(id).get("working", false):
 			return true
-	if not String(sim.get_recycler().get("lot", "")).is_empty():
+	if not String(sim.get_recycler().get("lot", "")).is_empty() or sim.get_laboratory().get("busy", false):
 		return true
 	return sim.get_hauler().get("ordered", false) or sim.get_dock().get("working", false) or sim.get_flyer().get("ordered", false)
 
@@ -1048,6 +1048,11 @@ func could_hold() -> bool:
 func flight_rate() -> float:
 	return DepartureView.rate(float(departing["seconds"]),float(departing["burn_s"])) if departing.get("flying",false) else 1.0
 
+## The sample changer keeps its hands off while the player uses the arm or the Research screen.
+func share_the_lab() -> void:
+	if sim.has_method("set_laboratory_clear"):
+		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research"))
+
 func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
@@ -1060,6 +1065,7 @@ func step(delta: float) -> void:
 				free_flight.let_go()
 			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
+		share_the_lab()
 		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
