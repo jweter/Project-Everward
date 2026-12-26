@@ -33,6 +33,19 @@ func busy_checks() -> void:
 	host.sim.bake = false
 	host.sim.cut = "main-engine"
 	check(lapse.blocker().contains("cut"), "not while the arm is cutting")
+	# Long waits go faster in stages, and never faster than the computer can follow.
+	lapse.shown_s = 2.0
+	check(is_equal_approx(lapse.top_rate(), lapse.RATE), "a short wait runs at the usual speed")
+	lapse.shown_s = 9.0
+	check(is_equal_approx(lapse.top_rate(), lapse.HAUL_RATE), "a longer one goes faster")
+	lapse.shown_s = 60.0
+	check(is_equal_approx(lapse.top_rate(), lapse.LONGEST_RATE), "a wait of hours goes fastest")
+	for i in 20:
+		lapse.pace_to_machine(0.012, 0.016)
+	check(lapse.top_rate() >= lapse.RATE and lapse.top_rate() < 0.5*lapse.LONGEST_RATE, "a slow computer gets less speed: %.0f" % lapse.top_rate())
+	for i in 200:
+		lapse.pace_to_machine(0.003, 0.016)
+	check(is_equal_approx(lapse.top_rate(), lapse.LONGEST_RATE), "and gets it back when it can")
 	host.free()
 
 func _initialize() -> void:

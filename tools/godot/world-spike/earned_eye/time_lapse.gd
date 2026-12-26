@@ -6,6 +6,9 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const RATE := 60.0
 const HAUL_RATE := 150.0   # the gas for a launch takes many days: one passes in four seconds
 const LONG_WAIT_S := 4.0   # a wait still going after this many seconds on screen goes faster and faster
+const LONGEST_RATE := 300.0   # a wait of hours that is still going after VERY_LONG_S on screen
+const VERY_LONG_S := 10.0
+const VERY_LONG_GAIN := 15.0
 const LONG_WAIT_GAIN := 30.0   # times faster, more each second, up to HAUL_RATE
 const RAMP := 1.2          # seconds to reach full speed
 const EYE_W := 3.0         # 50 W optics, open about one second in seventeen
@@ -209,9 +212,17 @@ func top_rate() -> float:
 		return DIG_RATE
 	if surveying or freighting or growing:
 		return HAUL_RATE
-	if for_launch and gas_kg > 0.0:
-		return HAUL_RATE
-	return clampf(RATE+(shown_s-LONG_WAIT_S)*LONG_WAIT_GAIN, RATE, HAUL_RATE)
+	var usual := HAUL_RATE if for_launch and gas_kg > 0.0 else clampf(RATE+(shown_s-LONG_WAIT_S)*LONG_WAIT_GAIN, RATE, HAUL_RATE)
+	return minf(ceiling, maxf(usual, minf(HAUL_RATE+(shown_s-VERY_LONG_S)*VERY_LONG_GAIN, LONGEST_RATE)))
+
+## The simulation takes every step, so more speed is more work. A computer that
+## needs over half its time for that gets less speed, never a stuttering picture.
+var ceiling := LONGEST_RATE
+func pace_to_machine(cost_s: float, frame_s: float) -> void:
+	if cost_s > 0.5*frame_s:
+		ceiling = maxf(RATE, ceiling*0.9)
+	elif cost_s < 0.35*frame_s:
+		ceiling = minf(LONGEST_RATE, ceiling*1.02)
 
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:

@@ -967,7 +967,10 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 func _process(delta: float) -> void:
 	if running:
 		work_rate=work_rate_after(delta)
+		var began:=Time.get_ticks_usec()
 		step(0.0 if time_held() else delta)
+		if time_lapse.active:
+			time_lapse.pace_to_machine((Time.get_ticks_usec()-began)/1e6,delta)
 
 ## Work that needs nothing from the player goes faster the longer it runs: a cut
 ## of eight minutes takes well under one to watch. The simulation still takes every
