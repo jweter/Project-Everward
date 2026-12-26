@@ -7,7 +7,7 @@ const BETTER := [
 	["eye", "What it can see", "A second eye under gold, for warmth. It finds what is dark but not cold, and looks closer without being asked."],
 	["hold", "What it can carry", "Two long bays on its flanks, with room to bring the parts of a dock along. It builds in half the time and sends home twice as much."]]
 const TASKS := [
-	["look", "Look, and tell me what is there", "It goes and reports. What it says takes as long to come back as light does."],
+	["look", "Look, and tell me what is there", "It goes as far as its tank allows, and writes to you from every place."],
 	["dock", "Build a dock where you arrive", "It stays where there is ice and iron. Others can fill two tanks there, and you get parcels from it."],
 	["spread", "Go on, and make others", "It stays where there is ice and iron, and makes others there. It will choose who comes after it. You will not."]]
 

@@ -385,7 +385,7 @@ func _dish(ring_m: float) -> Node3D:
 		kit.frame = stand
 	var line: Array = []
 	for i in range(15):
-		var r := lerpf(0.05, WIDE, i/14.0)
+		var r := lerpf(0.004, WIDE, i/14.0)
 		line.append(Vector3(r, DEEP*r*r/(WIDE*WIDE), 0))
 	for i in range(14, -1, -1):
 		line.append(line[i] + Vector3(0, -0.05, 0))
