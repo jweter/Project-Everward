@@ -120,6 +120,8 @@ const FAB := {
 }
 var collision_visuals: Dictionary={}
 var fab_visual: Node3D
+var recycler_visual: Node3D
+var recycler_jaw: MeshInstance3D
 var lead_visual: Node3D
 var fab_ram: MeshInstance3D
 var fab_lamp: MeshInstance3D
@@ -641,8 +643,26 @@ func build_fab_visual() -> void:
 	fab_lamp.material_override=glow
 	fab_visual.add_child(fab_lamp)
 	fab_lamp.position=Vector3(c.x+0.15,top+0.32,c.z)
+	build_recycler_visual(c,top,metal,dark)
 	fab_visual.hide()
 	build_lead_visual()
+
+## The recycler: a hopper over two jaws on the side of the bench, with a chute below.
+## One jaw swings while native has a lot in it.
+func build_recycler_visual(c: Vector3, top: float, metal: Material, dark: Material) -> void:
+	recycler_visual=Node3D.new()
+	recycler_visual.name="Recycler"
+	fab_visual.add_child(recycler_visual)
+	var x: float=c.x-0.29
+	box_mesh(recycler_visual,"RecyclerFrame",Vector3(x,floor_surface_y+0.06,c.z),Vector3(0.18,0.12,0.24),dark)
+	for side in [-1.0,1.0]:
+		box_mesh(recycler_visual,"RecyclerCheek",Vector3(x,floor_surface_y+0.22,c.z+0.11*side),Vector3(0.17,0.22,0.02),metal)
+	box_mesh(recycler_visual,"RecyclerFixedJaw",Vector3(x-0.06,floor_surface_y+0.23,c.z),Vector3(0.03,0.18,0.18),dark)
+	recycler_jaw=box_mesh(recycler_visual,"RecyclerJaw",Vector3(x+0.05,floor_surface_y+0.23,c.z),Vector3(0.03,0.18,0.18),metal)
+	for side in [-1.0,1.0]:
+		var lip:=box_mesh(recycler_visual,"RecyclerHopper",Vector3(x+0.085*side,floor_surface_y+0.37,c.z),Vector3(0.015,0.12,0.24),metal)
+		lip.rotation.z=-0.5*side
+	recycler_visual.hide()
 
 ## Mine slice 11: the insulated charging lead. A dark cable runs along the
 ## floor from the bots' dock toward the wreck, sleeved in pale beads of hard,
@@ -694,6 +714,9 @@ func sync_fab(sim: Object, online: bool) -> void:
 	fab_visual.visible=bool(info.get("exists",false))
 	if not fab_visual.visible:
 		return
+	var recycler: Dictionary=sim.get_recycler() if sim.has_method("get_recycler") else {}
+	recycler_visual.visible=not recycler.is_empty()
+	recycler_jaw.rotation.z=0.18*sin(float(sim.get_tick())*1e-6*TAU) if String(recycler.get("status","")).begins_with("Crushing") else 0.0
 	var job: Dictionary=sim.get_outcrop_job() if sim.has_method("get_outcrop_job") else {}
 	var busy: bool=String(job.get("kind",""))=="fabricate"
 	# The ram strokes with native time while a job runs; rests up otherwise.

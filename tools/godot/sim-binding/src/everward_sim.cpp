@@ -42,6 +42,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_strip_blocker","section_id"),&EverwardSim::get_strip_blocker);
     ClassDB::bind_method(D_METHOD("start_strip","section_id"),&EverwardSim::start_strip);
     ClassDB::bind_method(D_METHOD("stop_strip"),&EverwardSim::stop_strip);
+    ClassDB::bind_method(D_METHOD("get_recycler"),&EverwardSim::get_recycler);
+    ClassDB::bind_method(D_METHOD("set_recycler_automatic","on"),&EverwardSim::set_recycler_automatic);
+    ClassDB::bind_method(D_METHOD("order_recycling","lot","on"),&EverwardSim::order_recycling);
     ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
@@ -1792,10 +1795,45 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fine_scan"] = core_.has_upgrade("fine-scan");
     d["strong_press"] = core_.has_upgrade("strong-press");
     d["reaction_cell"] = core_.has_upgrade("reaction-cell");
+    d["recycler"] = core_.has_upgrade(everward::simulation::recycler_upgrade);
     d["starboard_arm"] = core_.starboard_arm_repaired();
     d["arm_job_time_factor"] = core_.arm_job_seconds(1000000);
     return d;
 }
+// Recycler Mk I: its orders, what it could take and what came of it. Empty until it is built.
+Dictionary EverwardSim::get_recycler() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.has_upgrade(recycler_upgrade)) return d;
+    const auto& r = core_.recycler();
+    Array items;
+    for (const auto& i : core_.recycle_items()) {
+        Dictionary e;
+        e["lot"] = String::utf8(i.lot.c_str());
+        e["from"] = String::utf8(recycle_root(i.lot).c_str());
+        e["kind"] = String::utf8(i.kind.c_str());
+        e["kg"] = i.kg;
+        e["waste"] = i.waste;
+        e["queued"] = i.queued;
+        e["energy_j"] = recycler_need_j(i.kg);
+        items.push_back(e);
+        if (i.lot == r.lot) d["share"] = r.done_j / recycler_need_j(i.kg);
+    }
+    d["items"] = items;
+    d["automatic"] = r.automatic;
+    d["queued"] = static_cast<int64_t>(r.queue.size());
+    d["lot"] = String::utf8(r.lot.c_str());
+    d["status"] = String::utf8(core_.recycler_status().c_str());
+    d["taken"] = static_cast<int64_t>(r.taken.size());
+    d["taken_kg"] = r.taken_kg();
+    d["reclaimed_kg"] = core_.reclaimed_kg();
+    d["yield"] = recycler_yield;
+    d["power_w"] = recycler_power_w;
+    return d;
+}
+bool EverwardSim::set_recycler_automatic(bool on) { return core_.set_recycler_automatic(on); }
+bool EverwardSim::order_recycling(const String& lot, bool on) { return core_.order_recycling(to_std(lot), on); }
+
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
     return String::utf8(core_.fabricator_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());
 }

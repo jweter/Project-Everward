@@ -137,6 +137,7 @@ public:
         furnace_built_.reset();
         furnace_loads_.clear();
         salvage_={};
+        recycler_={}; recycler_status_.clear();
         tender_.reset();
         flyer_.reset();
         departure_.reset();
@@ -226,6 +227,7 @@ public:
                 advance_outcrop_cut();
                 weather_outcrops();
                 advance_propellant_run();
+                advance_recycler(static_cast<double>(kFixedStepTicks)/SimulationClock::TicksPerSecond);
                 advance_worker_bots();
                 advance_tender();
                 advance_flyer();
@@ -1627,7 +1629,7 @@ public:
         std::string best;
         double kg = 0.0;
         for (const auto& [cid, c] : caches_)
-            for (const auto& [key, m] : c.stored) if (m > kg + 1e-12) { best = key; kg = m; }
+            for (const auto& [key, m] : c.stored) if (key != reclaimed_rock_key && m > kg + 1e-12) { best = key; kg = m; }
         return best;
     }
     [[nodiscard]] double cache_rock_kg() const {
@@ -1635,7 +1637,16 @@ public:
         for (const auto& [cid, c] : caches_) for (const auto& [key, m] : c.stored) kg += m;
         return kg;
     }
+    // Reclaimed rock goes first: nobody can prove what it is, and building does not mind.
     void debit_cache_rock(double kg) {
+        for (auto& [cid, c] : caches_) {
+            const auto it = c.stored.find(reclaimed_rock_key);
+            if (it == c.stored.end()) continue;
+            const double take = std::min(kg, it->second);
+            it->second -= take;
+            kg -= take;
+            if (it->second <= 1e-9) c.stored.erase(it);
+        }
         while (kg > 1e-12) {
             const auto key = cache_rock_key();
             if (key.empty()) return;
@@ -2064,6 +2075,8 @@ public:
         // holds a hot spot under vacuum or under rock gas.
         {"strong-press", 1.5, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
         {"reaction-cell", 1.0, 3000.0, 90 * SimulationClock::TicksPerSecond, "hard"},
+        // Recycler Mk I (docs/RECYCLER_MK1.md): hard jaws that take the laboratory's leavings.
+        {recycler_upgrade, 2.0, 4000.0, 120 * SimulationClock::TicksPerSecond, "hard"},
         // Fix_It slice 2: pressed hard-rock bearings free the seized starboard
         // arm. It braces the wreck against the rock, so the port arm's tool can
         // press harder: the same work and energy, in two thirds of the time.
@@ -2185,6 +2198,7 @@ public:
             return "Prove the crystal clear first: a cast blank of it must pass at least 75% of light";
         if (what == "strong-press" && upgrades_.contains("strong-press")) return "The strong press is already fitted";
         if (what == "reaction-cell" && upgrades_.contains("reaction-cell")) return "The reaction cell is already fitted";
+        if (what == recycler_upgrade && upgrades_.contains(recycler_upgrade)) return "The recycler is already built";
         if (what == "scan-mirror") {
             if (upgrades_.contains("scan-mirror")) return "The scan mirror is already mounted";
             if (!installed_lens()) return "Install Lens Mk I first: the mirror steps its image";
@@ -2229,6 +2243,61 @@ public:
                                       r->ticks, what + "|" + rock};
             return true;
         } catch (const std::exception&) { return false; }
+    }
+
+    // ---- Recycler Mk I (docs/RECYCLER_MK1.md)
+    struct RecycleItem { std::string lot, kind; double kg{}; bool waste{}; bool queued{}; };
+    [[nodiscard]] const Recycler& recycler() const { return recycler_; }
+    [[nodiscard]] const std::string& recycler_status() const { return recycler_status_; }
+    [[nodiscard]] double reclaimed_kg() const {
+        double kg = 0.0;
+        for (const auto& [id, c] : caches_) if (const auto it = c.stored.find(reclaimed_rock_key); it != c.stored.end()) kg += it->second;
+        return kg;
+    }
+    // What the jaws may take. Waste is spent for good, so an order for "all waste"
+    // covers it; anything else could still be used and needs the player's own choice.
+    [[nodiscard]] std::vector<RecycleItem> recycle_items() const {
+        std::vector<RecycleItem> out;
+        for (const auto& [lot, kg] : runtime_.snapshot().material_inventory_kg) {
+            if (kg <= 0.0 || kg > recycler_max_lot_kg) continue;
+            RecycleItem item{lot, recycle_kind(lot), kg, lot.starts_with("campaign-residue:") || lot.find("-scrap:") != std::string::npos, false};
+            if (lot.starts_with("campaign-cell:")) {
+                const auto c = std::find_if(experimental_cells_.begin(), experimental_cells_.end(), [&](const auto& x) { return x.lot_id == lot; });
+                if (c == experimental_cells_.end() || !cell_failed(*c)) continue;
+                item.waste = true;
+            } else if (lot.starts_with("campaign-electrical:")) {
+                const auto r = specimen_receipts_.find(recycle_root(lot));
+                item.waste = r != specimen_receipts_.end() && r->second.link_stages.size() == 3 &&
+                    !link_qc_pass(r->second.link_stages[0].measurement, r->second.link_stages[2].measurement);
+                if (!item.waste) continue;
+            } else if (item.kind.empty()) {
+                const auto r = specimen_receipts_.find(lot);
+                if (r == specimen_receipts_.end() || !r->second.source_radius_m || kg >= r->second.collected_mass_kg - 1e-12) continue;
+                item.kind = "part-used specimen";
+            }
+            item.queued = std::find(recycler_.queue.begin(), recycler_.queue.end(), lot) != recycler_.queue.end();
+            out.push_back(std::move(item));
+        }
+        return out;
+    }
+    bool set_recycler_automatic(bool on) {
+        if (!upgrades_.contains(recycler_upgrade)) return false;
+        recycler_.automatic = on;
+        return true;
+    }
+    bool order_recycling(const std::string& lot, bool on) {
+        if (!upgrades_.contains(recycler_upgrade)) return false;
+        auto& q = recycler_.queue;
+        const auto at = std::find(q.begin(), q.end(), lot);
+        if (!on) {
+            if (recycler_.lot == lot) { recycler_.lot.clear(); recycler_.done_j = 0.0; }
+            if (at != q.end()) q.erase(at);
+            return true;
+        }
+        const auto items = recycle_items();
+        if (at != q.end() || std::none_of(items.begin(), items.end(), [&](const auto& i) { return i.lot == lot; })) return false;
+        q.push_back(lot);
+        return true;
     }
 
     // ---- mine slice 7: send the mining bot to another outcrop. Only a parked,
@@ -2780,6 +2849,8 @@ private:
     std::optional<WorkerBotSaveData> pending_bot_;   // route of the bot being assembled
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
+    Recycler recycler_;                                 // Recycler Mk I
+    std::string recycler_status_;
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant.
     struct BulkDegasJob { std::string outcrop; std::int64_t start_tick{}; double input_j{}; double target_j{}; };
     std::optional<BulkDegasJob> bulk_degas_;            // session-only, like a tray job
@@ -3268,6 +3339,48 @@ private:
         b.state = "to_cache";
     }
 
+    // One lot at a time. The lot stays in stock until the last joule is in, so stopping
+    // half way, or needing it after all, loses only the energy.
+    void advance_recycler(double seconds) {
+        if (!upgrades_.contains(recycler_upgrade) || (!recycler_.automatic && recycler_.queue.empty() && recycler_.lot.empty())) return;
+        if (recycler_.lot.empty() && runtime_.tick() % SimulationClock::TicksPerSecond >= kFixedStepTicks) return;
+        if (departure_) { recycler_status_ = "Left behind on the ground."; return; }
+        const auto body = fabricators_.empty() ? std::nullopt : find_body(fabricators_.begin()->first);
+        if (!body || caches_.empty()) return;
+        const auto away = contact_subtract(position(), body->center_m);
+        if (std::sqrt(contact_dot(away, away)) > recycler_reach_m) { recycler_status_ = "Waiting for you to come back: the waste is on board."; return; }
+        if (phase_cycle_ || tray_job_ || !campaign_crusher_lot_.empty()) { recycler_status_ = "Waiting for the laboratory to finish."; return; }
+        const auto items = recycle_items();
+        const auto item = [&](const std::string& lot) { return std::find_if(items.begin(), items.end(), [&](const auto& i) { return i.lot == lot; }); };
+        if (!recycler_.lot.empty() && item(recycler_.lot) == items.end()) { recycler_.lot.clear(); recycler_.done_j = 0.0; }
+        if (recycler_.lot.empty()) {
+            std::erase_if(recycler_.queue, [&](const auto& lot) { return item(lot) == items.end(); });
+            if (!recycler_.queue.empty()) recycler_.lot = recycler_.queue.front();
+            else if (recycler_.automatic)
+                if (const auto w = std::find_if(items.begin(), items.end(), [](const auto& i) { return i.waste; }); w != items.end()) recycler_.lot = w->lot;
+            if (recycler_.lot.empty()) { recycler_status_ = "Idle. No waste to take."; return; }
+        }
+        const auto now = item(recycler_.lot);
+        const double kg = now->kg, back = kg * recycler_yield;
+        double room = 0.0;
+        auto& cache = caches_.begin()->second;
+        for (const auto& [key, m] : cache.stored) room += m;
+        if (cache_capacity_kg() - room + 1e-9 < back) { recycler_status_ = "The cache is full. Build something, or take rock out."; return; }
+        const double need = recycler_need_j(kg), step = std::min(recycler_power_w * seconds, need - recycler_.done_j);
+        if (stored_energy_j() - step < recycler_reserve * energy_capacity_j()) { recycler_status_ = "Waiting for the battery: it leaves 30% alone."; return; }
+        if (step > 0.0) runtime_.consume_stored_energy_j(step);
+        recycler_.done_j += step;
+        recycler_status_ = "Crushing: " + now->kind + ".";
+        if (recycler_.done_j + 1e-6 < need) return;
+        runtime_.consume_stored_material_kg(recycler_.lot, kg);
+        cache.stored[reclaimed_rock_key] += back;
+        recycler_.taken.push_back({recycler_.lot, kg, runtime_.tick()});
+        std::erase(recycler_.queue, recycler_.lot);
+        if (campaign_optical_lot_ == recycler_.lot) campaign_optical_lot_.clear();
+        recycler_.lot.clear();
+        recycler_.done_j = 0.0;
+    }
+
     void finish_station_job(const OutcropCut& c) {
         if (c.kind == OutcropJobKind::FabBuild) {
             if (cache_rock_kg() + 1e-9 < kFabBuildKg || find_body(c.outcrop)) {
@@ -3331,6 +3444,9 @@ private:
             else if (what == "reaction-cell")
                 std::snprintf(text, sizeof text, "Reaction cell fitted, lined with %.1f kg of %s rock: a hot spot can now be watched in vacuum and in rock gas.",
                               r->rock_kg, label.c_str());
+            else if (what == recycler_upgrade)
+                std::snprintf(text, sizeof text, "Recycler built, with jaws of %.1f kg of %s rock: it turns waste back into building rock, at %.0f W.",
+                              r->rock_kg, label.c_str(), recycler_power_w);
             else if (what == "insulated-lead")
                 std::snprintf(text, sizeof text, "Charging lead insulated with %.1f kg of %s rock: bots now charge at %.0f W.",
                               r->rock_kg, label.c_str(), kInsulatedChargeW);
@@ -7215,6 +7331,7 @@ private:
                                    *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,legacy_};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
+        data.recycler = recycler_;
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
         data.flight_core_strips = strips_;
@@ -7338,6 +7455,8 @@ private:
             stations_ = std::move(new_stations);
             fabricators_ = std::move(new_fabricators);
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
+            recycler_ = data.recycler;
+            recycler_status_.clear();
             readings_ = data.rock_readings;
             furnace_built_ = new_furnace;
             furnace_loads_ = data.furnace_loads;

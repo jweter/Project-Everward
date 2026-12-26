@@ -21,6 +21,7 @@ var old_body: Dictionary = {}  # the one the player has left
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var builder: Dictionary = {}
 var works: Dictionary = {}     # what the finished dock makes
+var recycler: Dictionary = {}  # takes the laboratory's waste
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
@@ -41,6 +42,7 @@ func mount(eye: Node) -> void:
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
+	recycler = _recycler_card()
 	next_one = _line(self)
 
 func _line(parent: Node) -> Label:
@@ -344,6 +346,66 @@ func _show_builder() -> void:
 	builder["go"].disabled = not why.is_empty()
 	builder["go"].tooltip_text = why
 
+func _recycler_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "RECYCLER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "rows":{}}
+	card["auto"] = CheckBox.new()
+	card["auto"].text = "Take waste by itself: failed cells, failed parts and scrap"
+	card["auto"].toggled.connect(recycle_waste)
+	inside.add_child(card["auto"])
+	card["also"] = _line(inside)
+	card["list"] = VBoxContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func recycle_waste(on: bool) -> void:
+	host.sim.set_recycler_automatic(on)
+	message = "The recycler takes waste as it appears." if on else "The recycler takes only what you tick."
+	refresh()
+
+func recycle(on: bool, lot: String) -> void:
+	message = ("On its list." if on else "Off its list.") if host.sim.order_recycling(lot, on) else "It cannot take that one."
+	refresh()
+
+func _show_recycler() -> void:
+	var info: Dictionary = host.sim.get_recycler() if host.sim.has_method("get_recycler") else {}
+	recycler["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var idle: bool = not info["automatic"] and int(info["queued"]) == 0 and String(info["lot"]).is_empty()
+	var line := "Resting. Tick what it may take." if idle or String(info["status"]).is_empty() else String(info["status"])
+	if info.has("share"):
+		line += " %.0f%% done." % (100.0*float(info["share"]))
+	recycler["doing"].text = line
+	recycler["orders"].text = "%.0f%% of what goes in comes back as building rock, and the rest is dust. It counts for anything you build. Nobody can prove what it is, so it is no use for tests or upgrades.\nTaken so far: %.2f kg. Reclaimed rock in the cache: %.2f kg." % [100.0*float(info["yield"]), float(info["taken_kg"]), float(info["reclaimed_kg"])]
+	recycler["auto"].set_pressed_no_signal(info["automatic"])
+	recycler["also"].text = "Or choose for yourself. Whatever goes in is gone, but its test reports stay." if not info["items"].is_empty() else "Nothing on board that it could take."
+	var seen := {}
+	for item in info["items"]:
+		var lot := String(item["lot"])
+		seen[lot] = true
+		if not recycler["rows"].has(lot):
+			var pick := CheckBox.new()
+			pick.toggled.connect(recycle.bind(lot))
+			recycler["list"].add_child(pick)
+			recycler["rows"][lot] = pick
+		var row: CheckBox = recycler["rows"][lot]
+		row.text = "%s from %s, %.0f g%s" % [String(item["kind"]).left(1).to_upper() + String(item["kind"]).substr(1), item["from"], 1000.0*float(item["kg"]), ", waste" if item["waste"] else ""]
+		row.set_pressed_no_signal(item["queued"] or lot == String(info["lot"]))
+	for lot in recycler["rows"].keys():
+		if not seen.has(lot):
+			recycler["rows"][lot].queue_free()
+			recycler["rows"].erase(lot)
+
 func _team_card() -> Dictionary:
 	var box := PanelContainer.new()
 	add_child(box)
@@ -514,6 +576,7 @@ func refresh() -> void:
 	_show_builder()
 	_show_works()
 	_show_team(there)
+	_show_recycler()
 	for id in cards:
 		cards[id]["box"].visible = id in there
 		if id in there:

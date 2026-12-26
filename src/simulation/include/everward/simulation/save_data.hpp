@@ -23,6 +23,7 @@
 #include "everward/simulation/colour_filter_component.hpp"
 #include "everward/simulation/electrical_component.hpp"
 #include "everward/simulation/electrochemical_cell.hpp"
+#include "everward/simulation/recycling.hpp"
 #include <set>
 #include <tuple>
 
@@ -466,6 +467,8 @@ struct ProbeSaveData {
     // Mine slice 8: fabricated upgrades ("cache-wall", "hard-faced-bit:<lot>").
     // Additive field, written only when non-empty.
     std::vector<std::string> opening_upgrades{};
+    // Recycler Mk I: its orders, the lot in its jaws and every lot it has taken. Additive, written only when used.
+    Recycler recycler{};
     // Best light reading of each rock (rock_light.hpp). Additive, written only when non-empty.
     std::vector<RockLightReading> rock_readings{};
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
@@ -1530,6 +1533,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("parts", std::move(parts));
         object.set("salvage_v1", std::move(e));
     }
+    if (!data.recycler.empty()) {
+        JsonValue e = JsonValue::make_object(), queue = JsonValue::make_array(), taken = JsonValue::make_array();
+        for (const auto& lot : data.recycler.queue) queue.push_back(JsonValue(lot));
+        for (const auto& t : data.recycler.taken) {
+            JsonValue r = JsonValue::make_object();
+            r.set("lot", JsonValue(t.lot));
+            r.set("kg", JsonValue(t.kg));
+            r.set("tick", detail::int64_to_json(t.tick));
+            taken.push_back(std::move(r));
+        }
+        e.set("automatic", JsonValue(data.recycler.automatic));
+        e.set("queue", std::move(queue));
+        e.set("lot", JsonValue(data.recycler.lot));
+        e.set("done_j", JsonValue(data.recycler.done_j));
+        e.set("taken", std::move(taken));
+        object.set("recycler_v1", std::move(e));
+    }
     if (!data.opening_upgrades.empty()) {
         JsonValue upgrades = JsonValue::make_array();
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
@@ -1887,6 +1907,30 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
 [[nodiscard]] inline ProbeSaveData probe_save_data_from_json(const JsonValue& value) {
     ProbeSaveData data;
     data.probe = detail::probe_state_from_json(value.require("probe"));
+    // What the recycler took is put back on the shelf while the rest of the save is
+    // checked: every ledger below then proves that the lot existed and weighed that
+    // much. It is taken off again at the end.
+    if (const JsonValue* e = value.find("recycler_v1")) {
+        auto& r = data.recycler;
+        r.automatic = e->require("automatic").as_bool();
+        r.lot = e->require("lot").as_string();
+        r.done_j = e->require("done_j").as_double();
+        std::set<std::string> seen;
+        for (const auto& q : e->require("queue").as_array()) {
+            r.queue.push_back(q.as_string());
+            if (r.queue.back().empty() || !seen.insert(r.queue.back()).second) throw std::runtime_error("invalid recycler queue");
+        }
+        auto& stock = data.probe.material_inventory_kg;
+        std::int64_t last = 0;
+        for (const auto& t : e->require("taken").as_array()) {
+            RecycledLot x{t.require("lot").as_string(), t.require("kg").as_double(), detail::int64_from_json(t.require("tick"))};
+            if (!std::isfinite(x.kg) || x.kg <= 0.0 || x.kg > recycler_max_lot_kg || x.tick < last || stock.contains(x.lot))
+                throw std::runtime_error("invalid recycler ledger");
+            last = x.tick;
+            stock[x.lot] = x.kg;
+            r.taken.push_back(std::move(x));
+        }
+    }
     data.integrity = detail::component_integrity_from_json(value.require("integrity"));
     for (const auto& body_value : value.require("static_bodies").as_array()) {
         data.static_bodies.push_back(detail::static_body_from_json(body_value));
@@ -1974,7 +2018,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -3101,7 +3145,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             throw std::runtime_error("wide tray without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
-            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell") continue;  // checked above
+            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade) continue;  // checked above
             if (u=="scan-mirror") {
                 if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
                     throw std::runtime_error("scan mirror without an installed lens");
@@ -3195,6 +3239,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     }
     // Rock in a cache must come from a registered outcrop too.
     for (const auto& st:data.opening_structures) for (const auto& [key,kg]:st.stored_material_kg) {
+        if (key==reclaimed_rock_key) {
+            double back=0.0;
+            for (const auto& other:data.opening_structures)
+                if (const auto c=other.stored_material_kg.find(key); c!=other.stored_material_kg.end()) back+=c->second;
+            if (back>data.recycler.taken_kg()*recycler_yield+1e-9) throw std::runtime_error("reclaimed rock nobody recycled");
+            continue;
+        }
         const auto id=key.substr(5);
         const auto d=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
             [&](const auto& w){return w.body_id==id && w.material_id=="outcrop:"+id;});
@@ -3591,6 +3642,25 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     // (default-constructed) rather than requiring a schema migration.
     if (const JsonValue* job_value = value.find("material_processing_job")) {
         data.material_processing_job = detail::material_processing_job_status_from_json(*job_value);
+    }
+    if (!data.recycler.empty()) {
+        const auto& r = data.recycler;
+        if (std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), recycler_upgrade) == data.opening_upgrades.end())
+            throw std::runtime_error("recycler orders without a recycler");
+        for (const auto& t : r.taken) {
+            const auto root = recycle_root(t.lot);
+            const bool known = std::any_of(data.specimen_provenance.begin(), data.specimen_provenance.end(), [&](const auto& p) {
+                return p.lot_id == root && (t.lot != root || t.kg < p.collected_mass_kg); });
+            const bool cell = std::any_of(data.experimental_cells.begin(), data.experimental_cells.end(),
+                [&](const auto& c) { return c.lot_id == t.lot && cell_failed(c); });
+            const bool is_cell = t.lot.starts_with("campaign-cell:");
+            if (is_cell ? !cell : !known) throw std::runtime_error("recycled lot without a history");
+            data.probe.material_inventory_kg.erase(t.lot);
+        }
+        const auto held = data.probe.material_inventory_kg.find(r.lot);
+        if (!std::isfinite(r.done_j) || r.done_j < 0.0 ||
+            (r.lot.empty() ? r.done_j != 0.0 : held == data.probe.material_inventory_kg.end() || r.done_j > recycler_need_j(held->second)))
+            throw std::runtime_error("invalid recycler job");
     }
     return data;
 }

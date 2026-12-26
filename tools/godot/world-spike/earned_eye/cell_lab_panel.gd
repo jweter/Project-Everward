@@ -255,7 +255,7 @@ func trial_summary(r: PackedStringArray, known: Array) -> String:
 	return "%s %.2f V (needs 0.50 or more: %s), %.0f ohm (65 or less: %s), %.0f K when run hard (320 or less: %s), returns %.0f%% of its charge (55 or more: %s).\n%s" % [
 		"Dry reading:" if not measured.is_empty() else "Your tests of these four say:",
 		t["ocv_v"], mark.call(t["ocv_ok"]), t["internal_ohm"], mark.call(t["ohm_ok"]), t["peak_k"], mark.call(t["heat_ok"]), 100.0 * t["efficiency"], mark.call(t["efficiency_ok"]),
-		"This cell should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed like this would fail, and it cannot be taken apart. Choose others first."]
+		"This cell should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed like this would fail, and only a recycler could take it back. Choose others first."]
 
 ## Every step of a cell needs a later moment than the one before. Time may be held
 ## while the player reads, so one step of the clock is asked for.

@@ -257,6 +257,9 @@ public:
     bool start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock = String(), bool large = false);
     // Mine slice 8: fabricator and upgrades built from proven-hard rock.
     Dictionary get_fabricator(const String& id) const;
+    Dictionary get_recycler() const;
+    bool set_recycler_automatic(bool on);
+    bool order_recycling(const String& lot, bool on);
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);
     String get_fabricate_blocker(int64_t arm, const String& id, const String& recipe, const String& rock) const;

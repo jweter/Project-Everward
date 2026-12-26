@@ -71,7 +71,7 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | G4 | Damaged arm repair | Fixed in #740 |
 | H1 | Battery, solar, metrology, XRF and vibration plans played to the end, with saves | Done by test: each plan, and the fragment screen, is chosen in a new game and followed on the NEXT card alone, with and without saving and reloading (`test_plan_walk.gd`, CI job `plans`) |
 | H2 | Specimens and rock come back after collecting | Fixed, see ROCK_COMES_BACK_MK1.md |
-| H3 | Old parts recycled | Part done, slice 7: crushed leftovers can be baked for gas, and wreckage is cut up and cast. Failed cells and castings are not taken apart: a cell holds 80 g of mixed material, and since rock comes back every day (H2) no step can run out for want of it |
+| H3 | Recycling failed battery cells | Done with the recycler: `docs/RECYCLER_MK1.md`, `test_recycler.gd` |
 
 ## Evidence for slice 1
 

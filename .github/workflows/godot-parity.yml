@@ -103,6 +103,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_orders.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_recycler.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd

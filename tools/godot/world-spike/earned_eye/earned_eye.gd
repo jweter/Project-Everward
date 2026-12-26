@@ -1025,6 +1025,8 @@ func machines_working() -> bool:
 	for id in [CrashSite.BOT["id"], CrashSite.BOT2["id"], CrashSite.SCOUT["id"]]:
 		if sim.get_bot(id).get("working", false):
 			return true
+	if not String(sim.get_recycler().get("lot", "")).is_empty():
+		return true
 	return sim.get_hauler().get("ordered", false) or sim.get_dock().get("working", false) or sim.get_flyer().get("ordered", false)
 
 func could_hold() -> bool:
