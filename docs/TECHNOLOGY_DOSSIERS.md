@@ -120,7 +120,7 @@ They start where experiments end, so nothing measured today is contradicted. Eve
 versioned gameplay number.
 
 1. **Light still wins at home.** Nothing goes out and comes back, or sends word, sooner than light
-   could have made the trip outside. *(Proposed; the owner has been asked.)*
+   could have made the trip outside. *(Owner's decision, 2026-12-26.)*
 2. **Short for you, long for them.** The traveller lives through moments. At home years go by. For a
    mind that does not age this is bearable, and it always costs something.
 3. **Only gravity crosses by itself.** So the neighbour is first felt as weight with nothing there,

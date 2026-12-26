@@ -294,7 +294,7 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Decision:** The last. The probe's own name, its version name and its number are kept apart, and each design remembers its parent. Speculative technology carries a mark for how sure the science is, and what is invented obeys the laws in [Technology dossiers](TECHNOLOGY_DOSSIERS.md).
 
-**Consequences:** [Ship evolution plan](SHIP_EVOLUTION_PLAN.md) holds the build order. No phase gate moves. Whether a crossing may beat light is open and has been put to the owner; the dossiers assume it may not.
+**Consequences:** [Ship evolution plan](SHIP_EVOLUTION_PLAN.md) holds the build order. No phase gate moves. A crossing leads to new realities and never beats light at home (owner's choice, 2026-12-26), so distance and slow news keep their meaning.
 
 **Supersedes / superseded by:** —
 

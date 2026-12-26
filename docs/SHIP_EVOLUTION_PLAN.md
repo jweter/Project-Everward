@@ -18,6 +18,9 @@ its limits and the made-up laws are in [Technology dossiers](TECHNOLOGY_DOSSIERS
 The rest of this document is a proposal for how to do that. The family names (Origin, Prime, Forge,
 Horizon, Nexus, Transcendence) came from ChatGPT and are provisional.
 
+5. An interdimensional ship reaches **new realities with their own rules, and light still wins at
+   home**: no trip or message beats it (chosen on a card, 2026-12-26).
+
 ## Three rules that hold it together
 
 1. **A new version must do something the last one could not.** A bigger number alone is a refit.
@@ -150,7 +153,5 @@ not move them forward, and fixes from the owner's play reports still come first.
 
 ## Open
 
-- **Can a crossing beat light?** Asked of the owner on 2026-12-26. The dossiers are written for the
-  recommended answer, no. A yes changes law 1 there and roadmap Phase 8.
 - **Family names.** Provisional until the owner picks.
 - **What a refit is worth in the count** when many small parts change at once. Settle in slice 2.
