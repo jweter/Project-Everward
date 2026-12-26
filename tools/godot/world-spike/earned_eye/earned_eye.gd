@@ -39,6 +39,9 @@ var saved_at_s := 0.0
 var hold_while_reading := false
 ## "Let time run" on the onboard computer, until it is closed.
 var hold_waived := false
+## Something was done whose next step needs a later moment: one step passes even while time is held.
+var moment_owed := false
+const MOMENT_S := 0.017
 var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
@@ -968,7 +971,7 @@ func _process(delta: float) -> void:
 	if running:
 		work_rate=work_rate_after(delta)
 		var began:=Time.get_ticks_usec()
-		step(0.0 if time_held() else delta)
+		step(held_step() if time_held() else delta)
 		if time_lapse.active:
 			time_lapse.pace_to_machine((Time.get_ticks_usec()-began)/1e6,delta)
 
@@ -1010,6 +1013,11 @@ func time_held() -> bool:
 
 ## The screens where the machines are watched at work. Reading anywhere else stays free.
 const MACHINE_SCREENS := ["Workers", "Recovery"]
+
+func held_step() -> float:
+	var passes := MOMENT_S if moment_owed else 0.0
+	moment_owed = false
+	return passes
 
 func machines_working() -> bool:
 	if time_lapse.furnace_baking() or time_lapse.tender_busy():

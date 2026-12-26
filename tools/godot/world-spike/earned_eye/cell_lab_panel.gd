@@ -258,11 +258,11 @@ func trial_summary(r: PackedStringArray, known: Array) -> String:
 		"This cell should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed like this would fail, and it cannot be taken apart. Choose others first."]
 
 ## Every step of a cell needs a later moment than the one before. Time may be held
-## while the player reads, so the shortest moment there is passes here.
+## while the player reads, so one step of the clock is asked for.
 func _done(accepted: bool, yes: String, no: String) -> void:
 	last_result = yes if accepted else no
 	if accepted:
-		eye.sim.advance_ticks(1)
+		eye.moment_owed = true
 	refresh()
 
 func _assemble() -> void:
