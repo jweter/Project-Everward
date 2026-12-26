@@ -84,7 +84,8 @@ static func _probe(out: Dictionary, sim: Object) -> void:
 	var shop: Dictionary = sim.get_fabricator(CrashSite.FAB["id"])
 	add(out, "bit", 0 if String(sim.get_fitted_drill_bit()).is_empty() else 1, "Drill bit", "You can take what you need from solid rock.", "tools")
 	var upgrades: Array = Array(shop.get("upgrades", PackedStringArray()))
-	add(out, "hard-bit", 1 if upgrades.any(func(u): return String(u).begins_with("hard-faced-bit")) else 0, "Hard-faced drill bit", "It cuts through rock in little more than half the time.", "tools")
+	var faced := hard_faced(upgrades)
+	add(out, "hard-bit", faced, many("Hard-faced drill bit", faced), "It cuts through rock in little more than half the time.", "tools")
 	for id in FITTED:
 		add(out, id, 1 if id in upgrades else 0, FITTED[id][0], FITTED[id][1], FITTED[id][2])
 	for id in ["scan-mirror", "fine-scan"]:
@@ -130,10 +131,9 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "factory", 1 if hall.get("built", false) else 0, "Factory", "From here on, fleets build themselves.")
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}
-	var gone: int = sim.get_family().get("children", []).size() if sim.has_method("get_family") else 0
-	var born := maxi(gone, 1 if child.get("gone", false) else 0) + (1 if child.get("whole", false) and not child.get("gone", false) else 0)
-	add(out, "child", born, String(child.get("name", "")) if not String(child.get("name", "")).is_empty() else "A new probe", "A whole new probe, built by you. It is waiting to wake.")
 	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}
+	var gone: int = sim.get_family().get("children", []).size() if sim.has_method("get_family") else 0
+	add(out, "child", probes_born(child, gone, old), String(child.get("name", "")) if not String(child.get("name", "")).is_empty() else "A new probe", "A whole new probe, built by you. It is waiting to wake.")
 	add(out, "body", 0 if old.is_empty() or old.get("first", false) else 1, "A new body", "You are more than the wreck you woke in.", "core")
 	var world: Dictionary = sim.get_living_world() if sim.has_method("get_living_world") else {}
 	var notes: Dictionary = world.get("notes", {})
@@ -142,6 +142,16 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 		if LivingNotes.IDEAS.has(q["idea_id"]):
 			add(out, "idea-" + String(q["idea_id"]), 1 if q["idea_made"] else 0, LivingNotes.IDEAS[q["idea_id"]][0], LivingNotes.IDEAS[q["idea_id"]][1])
 		add(out, "body-" + String(kind), 1 if q["body_made"] else 0, "%s body" % LivingNotes.NAMES[kind], "You can step into it, and be one of them.")
+
+## Each bit is hard-faced for itself: the probe's own and those of its mining bots.
+static func hard_faced(upgrades: Array) -> int:
+	return upgrades.filter(func(u): return String(u).begins_with("hard-faced-bit:")).size()
+
+## Whole probes ever made: those that left, the one in the ring, and the one the player moved
+## into, which is in neither place any more. old: get_legacy(), empty until that move.
+static func probes_born(child: Dictionary, gone: int, old: Dictionary) -> int:
+	var waiting: bool = child.get("whole", false) and not child.get("gone", false)
+	return maxi(gone, 1 if child.get("gone", false) else 0) + (1 if waiting else 0) + (0 if old.is_empty() else 1)
 
 ## What now has more of than was ever seen before, the great ones first.
 ## best: id -> the most seen so far, brought up to date here.

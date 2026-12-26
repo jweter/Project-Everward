@@ -72,6 +72,13 @@ func run() -> void:
 	two["a"]["n"] = 2
 	check(Achievements.gained(one, two, best).size() == 1, "one more of the same is won too")
 
+	check(Achievements.hard_faced(["cache-wall"]) == 0 and Achievements.hard_faced(["hard-faced-bit:a", "cache-wall", "hard-faced-bit:b"]) == 2, "every bit that is hard-faced counts, also a bot's")
+	var hung := {"whole":true, "gone":false}
+	var moved := {"first":false}
+	check(Achievements.probes_born({}, 0, {}) == 0 and Achievements.probes_born(hung, 0, {}) == 1, "a finished probe counts")
+	check(Achievements.probes_born({"whole":false}, 0, moved) == 1 and Achievements.probes_born({}, 0, {"first":true}) == 1, "and still does once the player lives in it, or has gone back")
+	check(Achievements.probes_born(hung, 0, moved) == 2 and Achievements.probes_born(hung, 1, moved) == 3, "so the next one is won too")
+
 	# Everything the game can make has words of its own.
 	for recipe in sim.get_fabricator(FabSpec["id"])["recipes"]:
 		check(recipe == "hard-faced-bit" or Achievements.FITTED.has(recipe), "the fabricator's %s has words" % recipe)
