@@ -6,12 +6,15 @@
 #include "everward_sim_core.hpp"
 #include "everward/simulation/opening_feedback.hpp"
 
+#include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -118,6 +121,22 @@ public:
     Dictionary get_voyage() const;
     bool plot_voyage(int64_t to, Vector3 side);
     bool forget_voyage();
+    Dictionary get_living_world() const;
+    Dictionary get_world_sky() const;
+    Dictionary get_world_sky_at(double t_s) const;
+    PackedFloat32Array get_world_beasts() const;
+    PackedFloat32Array get_world_ground(PackedVector2Array places) const;
+    PackedFloat32Array get_world_trees(Rect2 part) const;
+    Array get_world_patch(Vector2 corner, int64_t across, int64_t down, double cell, double hole_m) const;
+    PackedFloat32Array get_world_map(int64_t size, double cell) const;
+    PackedVector3Array get_world_brook(double from_z, double to_z, double step) const;
+    PackedFloat32Array get_world_warmth(int64_t bands) const;
+    bool read_world_light(bool on);
+    bool cross_to_world();
+    bool drop_world_lander(bool on);
+    bool name_world(String name);
+    bool light_world_lamp(bool on);
+    void set_world_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;
     Dictionary get_hop_plan(double distance_m) const;

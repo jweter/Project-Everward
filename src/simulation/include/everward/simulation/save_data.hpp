@@ -1512,6 +1512,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             c.set("been", std::move(been)); c.set("dug_kg", std::move(dug));
             e.set("voyage", std::move(c));
         }
+        if (const auto& w = o.world; w.any()) {
+            JsonValue c = JsonValue::make_object(), notes = JsonValue::make_array(), readings = JsonValue::make_array(), seasons = JsonValue::make_array();
+            c.set("light_s", JsonValue(w.light_s)); c.set("stage", JsonValue(w.stage)); c.set("left_s", JsonValue(w.left_s));
+            c.set("lander", JsonValue(w.lander)); c.set("fall_s", JsonValue(w.fall_s)); c.set("crossings", detail::int64_to_json(w.crossings));
+            c.set("paid_own_kg", JsonValue(w.paid_own_kg)); c.set("paid_dock_kg", JsonValue(w.paid_dock_kg)); c.set("name", JsonValue(w.name));
+            c.set("rover", list(std::array<double, 3>{w.rover.x, w.rover.z, w.rover.yaw})); c.set("lamp", JsonValue(w.rover.lamp));
+            for (const auto& n : w.notes) for (const double s : {n.look_s, n.habit_s, n.cold_s}) notes.push_back(JsonValue(s));
+            for (const double r : w.readings) readings.push_back(JsonValue(r));
+            for (const bool b : w.seasons) seasons.push_back(JsonValue(b));
+            c.set("notes", std::move(notes)); c.set("readings", std::move(readings)); c.set("seasons", std::move(seasons));
+            e.set("world", std::move(c));
+        }
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -2198,6 +2210,21 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (been.size() != v.been.size()) throw std::runtime_error("invalid voyage");
             for (std::size_t i = 0; i < been.size(); ++i) v.been[i] = been[i].as_bool();
             from(*c, "dug_kg", v.dug_kg);
+        }
+        if (const JsonValue* c = e->find("world")) {
+            auto& w = o.world;
+            w.light_s = c->require("light_s").as_double(); w.stage = c->require("stage").as_string(); w.left_s = c->require("left_s").as_double();
+            w.lander = c->require("lander").as_string(); w.fall_s = c->require("fall_s").as_double();
+            const auto n = detail::int64_from_json(c->require("crossings"));
+            if (n < 0 || n > 100000) throw std::runtime_error("invalid living world");
+            w.crossings = static_cast<int>(n);
+            w.paid_own_kg = c->require("paid_own_kg").as_double(); w.paid_dock_kg = c->require("paid_dock_kg").as_double(); w.name = c->require("name").as_string();
+            std::array<double, 3> at{}; from(*c, "rover", at); w.rover.x = at[0]; w.rover.z = at[1]; w.rover.yaw = at[2]; w.rover.lamp = c->require("lamp").as_bool();
+            const auto& notes = c->require("notes").as_array(); const auto& seasons = c->require("seasons").as_array();
+            if (notes.size() != 3 * w.notes.size() || seasons.size() != w.seasons.size() || !w.any()) throw std::runtime_error("invalid living world");
+            for (std::size_t i = 0; i < notes.size(); ++i) { auto& k = w.notes[i / 3]; (i % 3 == 0 ? k.look_s : i % 3 == 1 ? k.habit_s : k.cold_s) = notes[i].as_double(); }
+            for (std::size_t i = 0; i < seasons.size(); ++i) w.seasons[i] = seasons[i].as_bool();
+            from(*c, "readings", w.readings);
         }
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
         if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
@@ -3785,7 +3812,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if ((w.child.pieces+w.body.pieces)*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg;
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg;
             if (gas>dig_ice_most*most+fetched.ice+1e-6 || iron>dig_iron_most*most+fetched.iron+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
