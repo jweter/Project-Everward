@@ -382,11 +382,33 @@ static func vibration_project(s: Dictionary) -> Dictionary:
 		item["requirements"]+="\nNative gate: "+String(candidate["question"]["explanation"])
 	return item
 
+## Share of a full battery below which a draining probe should think about sleep.
+const LOW_BATTERY := 0.35
+
 static func lens_summary(s: Dictionary) -> String:
 	var lens: Dictionary = s.get("optical_lens", {})
 	if bool(lens.get("installed", false)):
-		return "Lens Mk I installed: the feed resolves %d px across (was %d)." % [int(lens.get("resolution_px", 0)), int(lens.get("baseline_px", 160))]
+		var left := view_upgrades_left(s)
+		return "Lens Mk I installed: the feed resolves %d px across (was %d). %s" % [int(lens.get("feed_px", lens.get("resolution_px", 0))), int(lens.get("baseline_px", 160)),
+			"Every view upgrade is fitted." if left.is_empty() else "Still to fit: %s." % ", ".join(left)]
 	return "Live camera feed at 160 px. Make Optical Lens Mk I through Research for a sharper view."
+
+## What the eye can still gain: the lens, three colour filters, the scan mirror and the fine stage.
+static func view_upgrades_left(s: Dictionary) -> Array[String]:
+	var lens: Dictionary = s.get("optical_lens", {})
+	var filters: Dictionary = s.get("colour_filters", {})
+	var bands: int = Array(filters.get("bands", [])).size()
+	var mirror := int(lens.get("mirror", 0))
+	var left: Array[String] = []
+	if not bool(lens.get("installed", false)):
+		left.append("Optical Lens Mk I")
+	if bands < 3:
+		left.append("colour filters (%d of 3 fitted)" % bands)
+	if mirror < 1:
+		left.append("scan mirror")
+	if mirror < 2:
+		left.append("fine crystal stage")
+	return left
 
 static func recommend(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
@@ -406,9 +428,11 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		eye_state = "OPERATING"
 	elif ready and known_number(energy) and float(energy) > 0.0 and known_number(sensors) and float(sensors) > 0.0 and known_number(cpu) and float(cpu) > 0.0:
 		eye_state = "POWER TEST AVAILABLE"
-	result.append(project("optics", "Optical head recovery", 25 if online else 100,
-		lens_summary(s) if online else "No visual feed. Test the surviving optical head before assuming it is functional.",
+	result.append(project("optics", "Improve your view", 25 if online else 100,
+		lens_summary(s) if online else "The eye is switched off. Switch it back on to see; the parts you fitted are still there." if bool(s.get("optical_lens", {}).get("installed", false)) else "No visual feed. Test the surviving optical head before assuming it is functional.",
 		"Existing optical head, usable CPU, native sensor power. Lens Mk I: a melted, cast specimen, the fixture and powered optics.", eye_state))
+	# A working camera is only the start of this project.
+	result[-1]["unfinished"] = online and not view_upgrades_left(s).is_empty()
 	var installed_module := false
 	var banked_module := false
 	for cell in s.get("experimental_cells",[]):
@@ -417,8 +441,10 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 	result.append(project("battery", "Additional battery", 20 if installed_module else 85 if draining else 55,
 		"Prototype installed; additional storage does not solve a generation deficit." if installed_module else "Install the banked prototype through Research." if banked_module else "Investigate endurance; qualify a cell and separate electrical parts for the prototype recipe.",
 		"One prototype mount, native energy capacity and explicit installation; rated protection and production battery engineering remain unverified.", "PROTOTYPE INSTALLED" if installed_module else "RESEARCH REQUIRED"))
-	if not power.is_empty() and (power.get("critical",false) or draining):
-		result.append(project("endurance","Preserve energy reserve",120 if power.get("critical",false) else 95,"Native bus deficit or low reserve. Disconnect unused loads; hibernate to recharge through the surviving fragment.","Open Power to control CPU, optics and thermal circuits. Instantaneous estimate excludes process work.","CRITICAL" if power.get("critical",false) else "POWER DEFICIT"))
+	# The probe drains every night. That is a project only once the battery is getting low.
+	var charge := float(power.get("reserve_j",0.0))/maxf(1.0,float(power.get("capacity_j",1.0)))
+	if not power.is_empty() and (power.get("critical",false) or draining and charge<LOW_BATTERY):
+		result.append(project("endurance","Save battery power",120 if power.get("critical",false) else 95,"The battery is low, and the probe uses more power than it makes. Switch off what you do not need, then sleep until the sun has refilled the battery.","Nothing to build. The switches for the computer, the eye and the heater are in Power.","CRITICAL" if power.get("critical",false) else "POWER DEFICIT"))
 	var collector_peak: float=float(power.get("collector_peak_w",0.0))
 	result.append(project("solar", "Solar collector extension", 90 if draining else 50,
 		(solar_array_note(power) if not solar_array_full(power) and power.has("collector_mounts") else "Collector array installed: %.3f W peak. Evaluate remaining generation deficit." % collector_peak) if collector_peak>0 else "Measured native solar output %.1f W; investigate improved generation." % power["generation_w"] if not power.is_empty() else "Investigate the surviving solar fragment and ways to increase charging.",

@@ -31,12 +31,15 @@ func browser_checks(t: CanvasLayer) -> void:
 	var b: Browser = t.projects
 	t.show_module("Engineering")
 	var row: Dictionary = b.rows.filter(func(r): return r["id"] == "optics")[0]
-	check(row["status"] == Browser.AVAILABLE and b.buttons["optics"].text == "Optical head recovery", "the list shows full names, with the status on a badge")
+	check(row["status"] == Browser.AVAILABLE and b.buttons["optics"].text == "Improve your view", "the list shows full names, with the status on a badge")
 	check(b.buttons["optics"].autowrap_mode != TextServer.AUTOWRAP_OFF, "long names wrap")
 	check(b.rows.all(func(r): return r["group"] in Browser.GROUPS and Browser.STATUSES.has(r["status"])), "every project has a group and a known status")
 	b.search.text = "battery"
 	b.rebuild()
 	check(b.buttons.keys() == ["battery"], "search narrows the list")
+	b.search.text = "lens"
+	b.rebuild()
+	check(b.buttons.has("optics"), "the view project is found by what it makes")
 	b.search.text = ""
 	b.rebuild()
 	var before: Node = b.buttons["battery"]
@@ -77,6 +80,19 @@ func browser_checks(t: CanvasLayer) -> void:
 	own.filter.select(1 + Browser.STATUSES.keys().find(Browser.FUTURE))
 	own.rebuild()
 	check(own.buttons.keys() == ["arm"] and not own.list.get_child(0).folded, "a status filter opens what it finds")
+	own.search.text = ""
+	own.filter.select(0)
+	# The view project leaves the list only when all four upgrades are fitted.
+	var seeing := {"ready": true, "eye_online": true, "campaign_research": []}
+	for stage in [[{}, []], [{"installed": true, "mirror": 0}, []], [{"installed": true, "mirror": 0}, ["red", "green", "blue"]], [{"installed": true, "mirror": 1}, ["red", "green", "blue"]], [{"installed": true, "mirror": 2}, ["red"]]]:
+		seeing["optical_lens"] = stage[0]
+		seeing["colour_filters"] = {"bands": stage[1]}
+		own.present(Planner.recommend(seeing), seeing, "", "")
+		var view: Dictionary = own.rows.filter(func(r): return r["id"] == "optics")[0]
+		check(view["group"] == "Sensors" and view["status"] in [Browser.AVAILABLE, Browser.SETUP], "the view project stays listed at %s: %s" % [stage, view["status"]])
+	seeing["colour_filters"] = {"bands": ["red", "green", "blue"]}
+	own.present(Planner.recommend(seeing), seeing, "", "")
+	check(own.rows.filter(func(r): return r["id"] == "optics")[0]["group"] == "Completed projects", "all four view upgrades fitted: the project is complete")
 	own.queue_free()
 	var tip := Label.new()
 	tip.theme_type_variation = "TooltipLabel"

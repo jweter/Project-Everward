@@ -636,16 +636,16 @@ static func endurance_plan(s: Dictionary) -> Array[Dictionary]:
 	var critical := bool(p.get("critical", false))
 	var shed := resting or (not circuit_on(s, 0) and not circuit_on(s, 3))
 	return [
-		step("Turn off unused circuits (optics, thermal)", "Power", DONE if shed else NEXT, "", {} if shed else {"module":"Power"}),
-		step("Hibernate and recharge toward a target reserve", "Recovery", DONE if resting and not critical else (NEXT if shed else TODO), "Passive charging through the surviving solar fragment.", {"module":"Recovery"} if shed and not (resting and not critical) else {}),
-		step("Restart the CPU once reserve has recovered", "Power", NEXT if resting and not critical else TODO, "Circuits never restart automatically.", {"module":"Power"} if resting and not critical else {}),
+		step("Switch off the eye and the heater", "Power", DONE if shed else NEXT, "They use the most power. You can switch the eye back on whenever you want to go on working.", {} if shed else {"module":"Power"}),
+		step("Sleep until the battery has refilled", "Recovery", DONE if resting and not critical else (NEXT if shed else TODO), "It is dark now, so charging starts at sunrise." if p.has("generation_w") and float(p["generation_w"]) <= 0.0 else "The sun charges the battery while the probe sleeps.", {"module":"Recovery"} if shed and not (resting and not critical) else {}),
+		step("Switch the computer back on", "Power", NEXT if resting and not critical else TODO, "It may stay off until you switch it on.", {"module":"Power"} if resting and not critical else {}),
 	]
 
 static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
 	var have := not records(s).is_empty()
 	return [
-		step("Restore optics", "Engineering • Optical head recovery", DONE if online else NEXT, "Arm commands need a working view.", {} if online else {"project":"optics"}),
+		step("Restore optics", "Engineering • Improve your view", DONE if online else NEXT, "Arm commands need a working view.", {} if online else {"project":"optics"}),
 		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {}),
 		arm_repair_step(s),
 	]
