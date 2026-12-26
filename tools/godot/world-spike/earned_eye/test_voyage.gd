@@ -91,6 +91,7 @@ func run() -> void:
 	for key in ["shown_lit", "shown_awake", "shown_gone"]:
 		eye.departure_view.set(key, true)
 	wait(3.0)
+	read_letters()
 	var flight = eye.free_flight
 	for place in range(4):
 		same_ground(place)
@@ -132,11 +133,26 @@ func run() -> void:
 	check(mined.count("H") <= 2, "H is asked for once, and once to come home: " + mined)
 	check(goal != 3 or float(sim.get_works()["heavy_kg"]) > heavy + 5.0, "the dock has the metal you dug: %.1f kg, before %.1f" % [float(sim.get_works()["heavy_kg"]), heavy])
 	check(flight.dock.visible and flight.rock.visible and (flight.ground == null or not flight.ground.visible), "the dock stands where it stood")
-	check("as far as the story goes" in next(), "the end is told only now: " + eye.terminal.guidance.text)
+	read_letters()
+	check("Ada" in next() and not "as far as the story goes" in eye.terminal.guidance.text, "the card goes on with the child that left: " + eye.terminal.guidance.text)
 	print("VOYAGE_DONE %d checks, %d failures; out %s, there %s, back %s; gas left %.0f kg" % [checks, failures, out, mined, back, float(eye.flying_free["gas_kg"])])
 	eye.queue_free()
 	await process_frame
 	quit(1 if failures > 0 else 0)
+
+## Whatever the child wrote in the meantime (test_family.gd is about that).
+func read_letters() -> void:
+	for i in range(20):
+		if not "press I" in next():
+			break
+		eye.terminal.menu.hide()
+		press(KEY_I)
+		while eye.family_desk.next_button.visible:
+			eye.family_desk.next_button.pressed.emit()
+		if eye.family_desk.through.visible:
+			eye.family_desk.through.pressed.emit()
+		eye.family_desk.close()
+		wait(0.2)
 
 ## Picks a place and does what the card says until the ship is still beside its ground.
 func go(goal: int) -> String:

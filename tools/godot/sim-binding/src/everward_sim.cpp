@@ -81,9 +81,13 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
     ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
-    ClassDB::bind_method(D_METHOD("design_successor","better","task","name"),&EverwardSim::design_successor);
+    ClassDB::bind_method(D_METHOD("design_successor","better","task","name","design"),&EverwardSim::design_successor,DEFVAL(""));
+    ClassDB::bind_method(D_METHOD("get_designs"),&EverwardSim::get_designs);
     ClassDB::bind_method(D_METHOD("wake_successor"),&EverwardSim::wake_successor);
     ClassDB::bind_method(D_METHOD("release_successor"),&EverwardSim::release_successor);
+    ClassDB::bind_method(D_METHOD("get_family"),&EverwardSim::get_family);
+    ClassDB::bind_method(D_METHOD("tell_child","which","what"),&EverwardSim::tell_child);
+    ClassDB::bind_method(D_METHOD("read_letter","which"),&EverwardSim::read_letter);
     ClassDB::bind_method(D_METHOD("move_in"),&EverwardSim::move_in);
     ClassDB::bind_method(D_METHOD("order_legacy","digs"),&EverwardSim::order_legacy);
     ClassDB::bind_method(D_METHOD("switch_body"),&EverwardSim::switch_body);
@@ -2303,11 +2307,90 @@ Dictionary EverwardSim::get_dock_field() const {
     return d;
 }
 bool EverwardSim::order_freight(int which, int body) { return core_.order_freight(which, body); }
-bool EverwardSim::design_successor(const String& better, const String& task, const String& name) {
-    return core_.design_successor(better.utf8().get_data(), task.utf8().get_data(), name.utf8().get_data());
+bool EverwardSim::design_successor(const String& better, const String& task, const String& name, const String& design) {
+    return core_.design_successor(better.utf8().get_data(), task.utf8().get_data(), name.utf8().get_data(), design.utf8().get_data());
+}
+// Every version there is (ship_designs.hpp), the first of them version 2, and a free name for the next.
+Dictionary EverwardSim::get_designs() const {
+    using namespace everward::simulation;
+    Dictionary d, free;
+    const auto& w = core_.works();
+    Array all;
+    for (std::size_t i = 0; i < w.designs.size(); ++i) {
+        Dictionary q;
+        q["version"] = design_number(i); q["name"] = String::utf8(w.designs[i].name.c_str());
+        q["better"] = String(w.designs[i].better.c_str()); q["from"] = w.designs[i].from;
+        all.push_back(q);
+    }
+    for (const auto b : successor_betters) free[String(std::string(b).c_str())] = String(design_suggestion(w.designs, b).c_str());
+    d["all"] = all; d["free"] = free; d["mine"] = core_.version(); d["next"] = design_number(w.designs.size());
+    return d;
 }
 bool EverwardSim::wake_successor() { return core_.wake_successor(); }
 bool EverwardSim::release_successor() { return core_.release_successor(); }
+String EverwardSim::tell_child(int which, const String& what) { return String(core_.tell_child(which, what.utf8().get_data()).c_str()); }
+bool EverwardSim::read_letter(int which) { return core_.read_letter(which); }
+// Those that left, and what they wrote (docs/FAR_FAMILY_MK1.md). Empty until the first is gone.
+// A place nobody has written about yet is only its number.
+Dictionary EverwardSim::get_family() const {
+    using namespace everward::simulation;
+    static constexpr const char* legs[] = {"way", "look", "fuel", "ask", "build", "make", "send", "rest"};
+    static constexpr const char* kinds[] = {"arrived", "closer", "asks", "through", "around", "settles", "dock", "parcel", "made", "rests"};
+    Dictionary d;
+    const auto& f = core_.works().family;
+    if (f.children.empty()) return d;
+    Array children, letters, places;
+    int unread = 0, heard = 0;
+    std::array<bool, far_places.size()> told{}, told_deep{};
+    std::vector<bool> known(f.children.size());     // the player has heard that it exists
+    for (std::size_t i = 0; i < f.children.size(); ++i) known[i] = f.children[i].parent < 0;
+    for (const auto& l : f.letters) {
+        Dictionary q;
+        q["who"] = l.who; q["kind"] = kinds[static_cast<int>(l.kind)]; q["place"] = l.place; q["other"] = l.other; q["sent_s"] = l.sent_s;
+        q["heard"] = l.heard(); q["read"] = l.read; q["picture"] = l.picture; q["shown"] = l.shown(); q["words_share"] = std::min(1.0, l.bits / far_words_bits);
+        letters.push_back(q);
+        if (!l.heard()) continue;
+        ++heard;
+        if (!l.read) ++unread;
+        told[static_cast<std::size_t>(l.place)] = true;
+        if (l.kind == FarNews::closer || l.kind == FarNews::through) told_deep[static_cast<std::size_t>(l.place)] = true;
+        if (l.other >= 0) known[static_cast<std::size_t>(l.other)] = true;
+    }
+    bool moving = false, pictures = false;
+    int asking = -1;
+    for (std::size_t i = 0; i < f.children.size(); ++i) {
+        const auto& c = f.children[i];
+        Dictionary q;
+        q["name"] = String::utf8(c.name.c_str()); q["better"] = String(c.better.c_str()); q["task"] = String(c.task.c_str()); q["parent"] = c.parent; q["version"] = c.version;
+        if (const auto* design = design_of(core_.works().designs, c.version)) q["design"] = String::utf8(design->name.c_str());
+        q["at"] = c.at; q["to"] = c.leg == FarLeg::way ? c.to : -1; q["leg"] = legs[static_cast<int>(c.leg)]; q["left_s"] = c.left_s;
+        q["dock"] = c.dock; q["scar"] = c.scar; q["known"] = static_cast<bool>(known[i]); q["gas_kg"] = c.gas_kg; q["reach_mps"] = far_reach_mps(c, far_tank_kg);
+        children.push_back(q);
+        // Whether something new may still come of it by itself.
+        if (c.leg != FarLeg::rest && c.leg != FarLeg::send) moving = true;
+        if (c.leg == FarLeg::ask && asking < 0
+            && std::any_of(f.letters.begin(), f.letters.end(), [&](const auto& l) { return l.kind == FarNews::asks && l.who == static_cast<int>(i) && l.heard(); })) asking = static_cast<int>(i);
+    }
+    for (const auto& l : f.letters) pictures = pictures || (l.heard() && l.picture && l.shown() < 1.0);
+    for (std::size_t p = 0; p < far_places.size(); ++p) {
+        const auto& b = far_places[p];
+        Dictionary q;
+        q["id"] = String(std::string(b.id).c_str()); q["told"] = told[p]; q["deep"] = told_deep[p]; q["step_mps"] = b.step_mps;
+        if (told[p]) {
+            q["far_km"] = b.far_km; q["ice"] = b.ice; q["iron"] = b.iron; q["heavy"] = b.heavy; q["seen_by"] = f.seen_by[p];
+            q["light_s"] = b.far_km / light_kmps; q["rate_bps"] = far_rate_bps(f, static_cast<int>(p)); q["ground"] = far_ground(static_cast<int>(p));
+        }
+        places.push_back(q);
+    }
+    d["children"] = children; d["letters"] = letters; d["places"] = places;
+    d["clock_s"] = f.clock_s; d["ear"] = f.ear; d["ear_iron_kg"] = ear_iron_kg;
+    d["unread"] = unread; d["heard"] = heard; d["coming"] = static_cast<int64_t>(f.letters.size()) - heard; d["moving"] = moving; d["pictures_coming"] = pictures; d["asking"] = asking;
+    d["light_told"] = f.light_told(); d["parcels"] = static_cast<int64_t>(f.parcels); d["family_most"] = static_cast<int64_t>(family_most);
+    d["got_gas_kg"] = f.got_gas_kg; d["got_iron_kg"] = f.got_iron_kg; d["got_heavy_kg"] = f.got_heavy_kg;
+    // What it takes to get to the last place from the one before, for whoever is designed next.
+    d["last_step_mps"] = far_places.back().step_mps; d["last_open"] = f.dock_at(far_last - 1);
+    return d;
+}
 bool EverwardSim::move_in() { return core_.move_in(); }
 bool EverwardSim::order_legacy(bool digs) { return core_.order_legacy(digs); }
 bool EverwardSim::switch_body() { return core_.switch_body(); }
@@ -2318,7 +2401,7 @@ Dictionary EverwardSim::get_legacy() const {
     if (!core_.legacy()) return d;
     const auto& l = *core_.legacy(); const auto& b = core_.works().body;
     const auto three = [](const std::array<double, 3>& v) { return Vector3(v[0], v[1], v[2]); };
-    d["name"] = String::utf8(b.name.c_str()); d["better"] = String(b.better.c_str());
+    d["name"] = String::utf8(b.name.c_str()); d["better"] = String(b.better.c_str()); d["version"] = b.version;
     d["first"] = l.first; d["switch_blocker"] = String(core_.switch_blocker().c_str());
     d["digs"] = l.digs; d["dig_kgps"] = legacy_dig_kgps; d["gas_kg"] = l.gas_kg;
     d["position_m"] = three(whole_front_m(l.at)); d["stern_m"] = three(whole_stern_m(l.at));
@@ -2334,7 +2417,7 @@ Dictionary EverwardSim::get_successor() const {
     if (!core_.dock().done() || !w.engine) return d;
     const auto& c = w.child;
     d["blocker"] = String::utf8(successor_blocker(w).c_str());
-    d["begun"] = c.begun(); d["better"] = String(c.better.c_str()); d["task"] = String(c.task.c_str()); d["name"] = String::utf8(c.name.c_str());
+    d["begun"] = c.begun(); d["better"] = String(c.better.c_str()); d["task"] = String(c.task.c_str()); d["name"] = String::utf8(c.name.c_str()); d["version"] = c.version;
     d["pieces"] = c.pieces; d["pieces_all"] = successor_pieces; d["piece_share"] = c.piece_s / successor_piece_s; d["piece_all_s"] = successor_piece_s;
     d["whole"] = c.whole(); d["awake"] = c.awake; d["gone"] = c.gone_s >= 0.0; d["gone_s"] = std::max(0.0, c.gone_s);
     d["own_reach_mps"] = core_.ship_craft().exhaust_mps * std::log(1.0 + core_.ship_tank_kg() / core_.whole_dry_kg());
@@ -2381,6 +2464,7 @@ Dictionary EverwardSim::get_works() const {
     d["load_kg"] = freight_load_kg; d["fuel_kg"] = freight_fuel_kg; d["heavy_kg"] = w.heavy_kg(); d["engine"] = w.engine;
     d["engine_heavy_kg"] = engine_heavy_kg; d["engine_iron_kg"] = engine_iron_kg;
     d["freighter_blocker"] = String::utf8(core_.make_blocker("freighter").c_str()); d["engine_blocker"] = String::utf8(core_.make_blocker("engine").c_str());
+    d["ear"] = w.family.ear; d["ear_blocker"] = String::utf8(core_.make_blocker("ear").c_str());
     {
         const auto& f = w.factory;
         Dictionary q; Array routes;

@@ -9,6 +9,7 @@ const DustAir = preload("res://earned_eye/dust_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
+const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
@@ -45,6 +46,8 @@ const MOMENT_S := 0.017
 var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
+var family_desk: CanvasLayer
+var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
@@ -231,6 +234,12 @@ func sync_hull() -> void:
 		free_flight.works=sim.get_works() if departing["dock_done"] and sim.has_method("get_works") else {}
 		if not free_flight.works.is_empty() and sim.has_method("get_successor"):
 			free_flight.works["child"]=sim.get_successor()
+		free_flight.family=sim.get_family() if free_flight.works.get("engine",false) and sim.has_method("get_family") else {}
+		departing["family"]=free_flight.family.get("children",[]).size()
+		var heard:=int(free_flight.family.get("heard",0))
+		if heard>letters_heard and letters_heard>=0 and not time_lapse.active and not family_desk.visible:
+			last_command="A letter has come in. I opens it."
+		letters_heard=heard
 		free_flight.voyage=sim.get_voyage() if free_flight.works.get("engine",false) and sim.has_method("get_voyage") else {}
 		free_flight.legacy=sim.get_legacy() if free_flight.works.get("engine",false) and sim.has_method("get_legacy") else {}
 		departing["child"]=free_flight.heir()
@@ -393,7 +402,7 @@ func work_dock(what: String) -> bool:
 				return true
 			last_command="Nobody has found that metal yet."
 			return false
-		"digger","survey","freighter","engine","factory":
+		"digger","survey","freighter","engine","factory","ear":
 			if sim.make_at_dock(what):
 				free_flight.look_at_dock()
 				last_command="The dock makes "+free_flight.DockWorks.MADE[what]+"."
@@ -462,6 +471,16 @@ func change_body() -> bool:
 		return false
 	terminal.hardware_view.forget_news()
 	last_command="You are in %s."%("your old body" if not two["first"] else String(two["name"]))
+	return true
+
+## What the children wrote (docs/FAR_FAMILY_MK1.md).
+func read_letters() -> bool:
+	if free_flight.family.is_empty():
+		last_command="Nobody has left yet who could write to you."
+		return false
+	free_flight.let_go()
+	last_command=""
+	family_desk.open()
 	return true
 
 ## The list of places the whole probe can go (docs/VOYAGE_MK1.md).
@@ -673,6 +692,9 @@ func _mount_terminal() -> void:
 		voyage_desk = VoyageDesk.new()
 		add_child(voyage_desk)
 		voyage_desk.mount(self)
+		family_desk = FamilyDesk.new()
+		add_child(family_desk)
+		family_desk.mount(self)
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
@@ -1664,6 +1686,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
+				elif event.keycode==KEY_I:
+					read_letters()
 				elif event.keycode==KEY_N and free_flight.skin!=null:
 					change_body()
 				elif event.keycode==KEY_F and free_flight.foot_view():
