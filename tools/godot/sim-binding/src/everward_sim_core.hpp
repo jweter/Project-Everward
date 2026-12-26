@@ -4721,7 +4721,9 @@ public:
     // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md): designed, built by the dock, woken, let go.
     [[nodiscard]] double own_iron_kg() const {return beside_rock() ? std::max(0.0,iron_kg()) : 0.0;}
     [[nodiscard]] double own_gas_kg() const {return beside_rock() ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0;}
-    bool design_successor(std::string_view better,std::string_view task,std::string_view name) {return dock_.done() && successor_begin(works_,better,task,name);}
+    bool design_successor(std::string_view better,std::string_view task,std::string_view name,std::string_view design={}) {return dock_.done() && successor_begin(works_,better,task,name,design,version());}
+    // The design of the body the player is in; the wreck is 1.
+    [[nodiscard]] int version() const {return in_new_body() ? works_.body.version : 1;}
     [[nodiscard]] std::string successor_waits_for() const {return successor_wait(works_,dock_,own_iron_kg());}
     [[nodiscard]] std::string wake_blocker() const {return successor_wake_blocker(works_,dock_,own_gas_kg());}
     bool wake_successor() {
@@ -4733,6 +4735,9 @@ public:
         return woke.ok;
     }
     bool release_successor() {return successor_release(works_);}
+    // Far Family Mk I (docs/FAR_FAMILY_MK1.md): those who left write home, and can be asked things.
+    std::string tell_child(int which,std::string_view what) {return far_tell(works_.family,which,what);}
+    bool read_letter(int which) {return far_read(works_.family,which);}
     // Change of Body Mk I (docs/CHANGE_OF_BODY_MK1.md): the player moves into the one in the ring.
     [[nodiscard]] const std::optional<LegacyBody>& legacy() const {return legacy_;}
     [[nodiscard]] std::string body_blocker() const {
@@ -6005,7 +6010,7 @@ public:
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt);}
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);

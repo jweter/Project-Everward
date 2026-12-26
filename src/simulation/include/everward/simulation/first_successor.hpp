@@ -2,7 +2,7 @@
 // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md). Versioned gameplay balance (v1).
 //
 // The first thing the probe makes that is not a tool. Its maker chooses the one thing it does
-// better, what it is told to do first, and its name. The dock builds it a piece at a time inside
+// better, what it is told to do first, its name, and the name of the design it is built to. The dock builds it a piece at a time inside
 // its ring. Whole, it lies there until it is woken; awake, it stays until it is let go. After
 // that nobody steers it.
 #include "everward/simulation/dock_works.hpp"
@@ -19,19 +19,26 @@ inline SuccessorForm successor_form(std::string_view better) {
     return f;
 }
 inline constexpr double successor_dry_kg = successor_pieces * (successor_piece_iron_kg + successor_piece_heavy_kg);
+static_assert(far_dry_kg == successor_dry_kg && far_tank_kg == successor_gas_kg);
 // The speed a full tank gives it.
 inline double successor_reach_mps(const SuccessorForm& f) { return f.exhaust_mps * std::log(1.0 + successor_gas_kg / successor_dry_kg); }
 
 // Why one cannot be designed yet, "" when it can.
 inline std::string successor_blocker(const DockWorks& w) {
-    if (w.child.begun()) return "There is one already: " + w.child.name;
+    if (w.child.begun() && w.child.gone_s < 0.0) return "There is one already: " + w.child.name;
+    if (w.child.begun() && w.child.gone_s < far_seen_leaving_s) return "Let " + w.child.name + " get clear of the dock first";
     if (!w.engine) return "Mend the main engine first";
+    if (w.family.children.size() >= family_most) return "The family is as large as you can listen to";
     return {};
 }
-inline bool successor_begin(DockWorks& w, std::string_view better, std::string_view task, std::string_view name) {
-    if (!successor_blocker(w).empty()) return false;
+inline bool successor_begin(DockWorks& w, std::string_view better, std::string_view task, std::string_view name, std::string_view design = {}, int maker = 1) {
+    if (!successor_blocker(w).empty() || (!design.empty() && !successor_name_ok(design))) return false;
     Successor c; c.better = better; c.task = task; c.name = name;
     if (!c.begun() || !successor_valid(c)) return false;
+    // No two of them answer to one name.
+    if (std::any_of(w.family.children.begin(), w.family.children.end(), [&](const auto& o) { return o.name == name; }) || w.body.name == name) return false;
+    c.version = design_for(w.designs, design, better, maker);
+    if (c.version == 0) return false;
     w.child = std::move(c);
     return true;
 }
@@ -80,6 +87,15 @@ inline SuccessorWoke successor_wake(DockWorks& w, SpaceDock& d, double own_gas_k
 inline bool successor_release(DockWorks& w) {
     if (!w.child.awake || w.child.gone_s >= 0.0) return false;
     w.child.gone_s = 0.0;
+    far_leave(w.family, w.child.better, w.child.task, w.child.name, -1, -1);
+    w.family.children.back().version = w.child.version;
     return true;
+}
+// What those who left are doing. A parcel goes into the dock's stores; what has no room there is lost.
+inline void family_step_v1(DockWorks& w, SpaceDock& d, double dt) {
+    const auto got = far_step_v1(w.family, w.child.name, dt);
+    designs_fill(w);
+    d.gas_kg = std::max(d.gas_kg, std::min(d.gas_room_kg(), d.gas_kg + got.gas_kg));
+    d.iron_kg = std::max(d.iron_kg, std::min(d.iron_room_kg(), d.iron_kg + got.iron_kg));
 }
 }  // namespace everward::simulation

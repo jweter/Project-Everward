@@ -312,11 +312,14 @@ func ending(info: Dictionary, host: Node) -> void:
 		_moved(info["legacy"])
 		return
 	var child: Dictionary = info.get("child", {})
+	if bool(child.get("begun", false)) and not bool(child["awake"]):     # another one is on its way into the world
+		shown_awake = false
+		shown_gone = false
 	if bool(info.get("child_met", false)) and not shown_awake:
 		_awake(child)
 		return
 	if bool(child.get("gone", false)) and float(child["gone_s"]) > 62.0 and not shown_gone:
-		_gone(child)
+		_gone(child, info)
 		return
 	if shown_card or bool(info.get("docking", false)) or not bool(info.get("found", false)):
 		return
@@ -416,9 +419,13 @@ func _moved(old: Dictionary) -> void:
 	words.text = "This is you now.\n\nThat was you, over there. It woke blind in a crater with one working arm, and everything since then began in it.\n\nNobody is in it now. It does what it is told and digs for your dock. The Workers screen has its orders.\n\nYou called this body %s before you knew that it would be you. Both are yours. Once you are out of the ring, N takes you from one to the other." % old["name"]
 	show_card()
 
-func _gone(child: Dictionary) -> void:
+func _gone(child: Dictionary, info: Dictionary) -> void:
 	shown_gone = true
 	beside()
+	if int(info.get("family", 1)) > 1:
+		words.text = "%s is on its way.\n\nIt has read every letter that came in before it woke, so it knows its family by their handwriting. They do not know about it yet.\n\nThe ring of the dock is empty again." % child["name"]
+		show_card()
+		return
 	var task: String = {"look":"It will look, and it will tell you. What it says comes back no faster than light, and from farther off each time.", "dock":"Where it stops, there will be a dock like this one, and somebody will wake in it.", "spread":"It will make others, and they will not ask you what to be."}[child["task"]]
 	words.text = "%s is on its way.\n\n%s\n\nIt was built from a rock, a splinter of iron and buried ice, by something that woke up blind beside a wreck.\n\nYou are still here, and so is the dock. But your own engine burns too, and nothing says that you have to stay." % [child["name"], task]
 	show_card()

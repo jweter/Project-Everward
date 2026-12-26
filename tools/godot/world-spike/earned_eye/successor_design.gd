@@ -3,17 +3,20 @@ extends CanvasLayer
 ## its maker, the first thing it is told, and its name. Nothing is chosen beforehand.
 const Look := preload("res://earned_eye/interface_theme.gd")
 const BETTER := [
-	["engine", "How far it can go", "Three more chambers round the main engine, and a hotter jet."],
-	["eye", "What it can see", "A second eye under gold, for warmth. It finds what is dark but not cold."],
-	["hold", "What it can carry", "Two long bays on its flanks, with room to bring the parts of a dock along."]]
+	["engine", "How far it can go", "Three more chambers round the main engine, and a hotter jet. It is sooner everywhere, and can cross a gap that the others cannot."],
+	["eye", "What it can see", "A second eye under gold, for warmth. It finds what is dark but not cold, and looks closer without being asked."],
+	["hold", "What it can carry", "Two long bays on its flanks, with room to bring the parts of a dock along. It builds in half the time and sends home twice as much."]]
 const TASKS := [
 	["look", "Look, and tell me what is there", "It goes and reports. What it says takes as long to come back as light does."],
-	["dock", "Build a dock where you arrive", "It starts there with what you started with here: a rock and a workshop."],
-	["spread", "Go on, and make others", "It will choose who comes after it. You will not."]]
+	["dock", "Build a dock where you arrive", "It stays where there is ice and iron. Others can fill two tanks there, and you get parcels from it."],
+	["spread", "Go on, and make others", "It stays where there is ice and iron, and makes others there. It will choose who comes after it. You will not."]]
 
 var host: Node
 var shade: ColorRect
 var name_box: LineEdit
+var version_box: LineEdit
+var version_note: Label
+var offered := ""                # the version name that was put there for you
 var missing: Label
 var compare: GridContainer
 var begin_button: Button
@@ -56,6 +59,16 @@ func mount(eye: Node) -> void:
 	name_box.text_changed.connect(func(_t): refresh())
 	name_box.text_submitted.connect(func(_t): begin())
 	line.add_child(name_box)
+	_heading(line, "Its version")
+	version_box = LineEdit.new()
+	version_box.custom_minimum_size.x = 220
+	version_box.placeholder_text = "The name of the design"
+	version_box.max_length = 16
+	version_box.text_changed.connect(func(_t): refresh())
+	version_box.text_submitted.connect(func(_t): begin())
+	line.add_child(version_box)
+	version_note = _words(rows, "")
+	version_note.theme_type_variation = "MutedLabel"
 	compare = GridContainer.new()
 	compare.columns = 3
 	compare.add_theme_constant_override("h_separation", 34)
@@ -114,6 +127,10 @@ func pick(what: String, id: String) -> void:
 
 func open() -> void:
 	focus_before = get_viewport().gui_get_focus_owner()
+	chosen = {"better":"", "task":""}
+	name_box.text = ""
+	version_box.text = ""
+	offered = ""
 	refresh()
 	show()
 	buttons["better"]["engine"].grab_focus()
@@ -127,15 +144,47 @@ func begin() -> void:
 	refresh()
 	if begin_button.disabled:
 		return
-	if not host.sim.design_successor(chosen["better"], chosen["task"], name_box.text.strip_edges()):
+	if not host.sim.design_successor(chosen["better"], chosen["task"], name_box.text.strip_edges(), version_box.text.strip_edges()):
 		missing.text = "The dock cannot begin it now."
 		return
 	close()
-	host.last_command = "The dock begins with %s." % name_box.text.strip_edges()
+	host.last_command = "The dock begins with %s: %s." % [name_box.text.strip_edges(), version_line(version_box.text.strip_edges(), int(host.sim.get_successor()["version"]))]
 	host.free_flight.look_at_dock()
 
 static func name_ok(text: String) -> bool:
 	return RegEx.create_from_string("^[A-Za-z0-9.-]([A-Za-z0-9 .-]{0,14}[A-Za-z0-9.-])?$").search(text) != null
+
+## A version as it is written everywhere: its name and its number.
+static func version_line(called: String, number: int) -> String:
+	return "%s, version %d" % [called, number] if called != "" else "Version %d, unnamed" % number
+
+## The design that name belongs to already, empty for a new one.
+func had(text: String) -> Dictionary:
+	for one in host.sim.get_designs()["all"]:
+		if one["name"] == text and text != "":
+			return one
+	return {}
+
+## What comes of the version name that stands there, and why it cannot be used.
+func _version() -> String:
+	var all: Dictionary = host.sim.get_designs()
+	if chosen["better"] != "" and version_box.text == offered:       # yours is never written over
+		offered = String(all["free"][chosen["better"]])
+		version_box.text = offered
+	var text := version_box.text.strip_edges()
+	var same := had(text)
+	var from := "the wreck you woke in" if int(all["mine"]) == 1 else "the version you are"
+	version_note.text = "A new design is version %d. It comes from version %d, %s." % [int(all["next"]), int(all["mine"]), from]
+	if same.is_empty():
+		return "" if chosen["better"] == "" else "Its version needs a name." if text == "" else "" if name_ok(text) else "A version name has only letters, digits, spaces, hyphens and full stops."
+	version_note.text = "This builds version %d once more. For a new design, give it another name." % int(same["version"])
+	return "" if chosen["better"] in ["", same["better"]] else "%s does something else better. Give this one another name." % text
+
+## No two of them answer to one name.
+func taken(text: String) -> bool:
+	var f: Dictionary = host.sim.get_family() if host.sim.has_method("get_family") else {}
+	var body: Dictionary = host.sim.get_legacy() if host.sim.has_method("get_legacy") else {}
+	return f.get("children", []).any(func(c): return c["name"] == text) or String(body.get("name", "")) == text
 
 func refresh() -> void:
 	for what in chosen:
@@ -146,7 +195,10 @@ func refresh() -> void:
 			if chosen[what] == option[0]:
 				notes[what].text = option[2]
 	var called := name_box.text.strip_edges()
-	missing.text = "Choose what it does better." if chosen["better"] == "" else "Choose what you tell it first." if chosen["task"] == "" else "It needs a name." if called == "" else "" if name_ok(called) else "Only letters, digits, spaces, hyphens and full stops."
+	missing.text = "Choose what it does better." if chosen["better"] == "" else "Choose what you tell it first." if chosen["task"] == "" else "It needs a name." if called == "" else "Somebody has that name already." if taken(called) else "" if name_ok(called) else "Only letters, digits, spaces, hyphens and full stops."
+	var wrong := _version()
+	if missing.text == "":
+		missing.text = wrong
 	begin_button.disabled = missing.text != ""
 	for old in compare.get_children():
 		compare.remove_child(old)
@@ -161,13 +213,17 @@ func refresh() -> void:
 		["Smallest thing it makes out", "as you do", "half as large" if float(it["sight"]) > 1.0 else "as you do"],
 		["Room in its bays", "as you have", "twice as much" if float(it["hold"]) > 1.0 else "as you have"],
 		["What it takes to build", "", "%.0f kg of iron, %.0f kg of heavy metal, %.0f kg of gas" % [float(me["iron_kg"]), float(me["heavy_kg"]), float(me["gas_kg"])]]]
+	var f: Dictionary = host.sim.get_family() if host.sim.has_method("get_family") else {}
+	if not f.is_empty() and f["places"][3]["told"]:
+		var far: bool = f["last_open"] or float(it["reach_mps"]) >= float(f["last_step_mps"])
+		lines.insert(4, ["Gets to the last place out there", "", "yes" if far else "no, it takes %.0f m/s" % float(f["last_step_mps"])])
 	for line in lines:
 		for i in range(3):
 			var label := Label.new()
 			label.text = line[i]
 			if i == 0 or line == lines[0]:
 				label.theme_type_variation = "MutedLabel"
-			elif i == 2 and line[2] != line[1] and line != lines[4]:
+			elif i == 2 and line[2] != line[1] and line != lines[-1]:
 				label.add_theme_color_override("font_color", Look.GREEN)
 			compare.add_child(label)
 

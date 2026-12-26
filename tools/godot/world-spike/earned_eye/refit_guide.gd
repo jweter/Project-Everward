@@ -6,6 +6,7 @@ extends RefCounted
 ## The hearth holds rock or metal, never both, so the tender is called home for
 ## the melts and sent out again after the last one.
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
 const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
@@ -258,6 +259,9 @@ func at_large(up: Node, h: Dictionary) -> Dictionary:
 func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press H to call the hauler home" if h["keep_going"] else "press T to let time pass")
+	var letter:=letters(up)
+	if not letter.is_empty():
+		return letter
 	if int(up.voyage["been"])==0 and up.skin!=null and not up.moved():
 		return t.look_step("Your old engine burns again, and %s waits beside the dock until you want it. The other places round this moon you have only seen through your survey probes."%String(up.legacy["name"]),"press J to choose where to go, or press N to change bodies")
 	if int(up.voyage["been"])==0 and up.moved():
@@ -266,9 +270,48 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 		return t.look_step("%s is on its way, and on its own. Your engine burns as well as its own does, and so far you have only seen the other places through your survey probes."%called,"press J to choose where to go")
 	if not up.arrived():
 		return t.look_step("Home. Your dock takes the metal you brought once you hold still beside it.",up.advice())
+	var news:=far_away(up)
+	if not news.is_empty():
+		return news
 	if up.skin!=null and called.is_empty():
 		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
-	return t.look_step("You went there yourself, and came home with what you dug. This is as far as the story goes for now.","press J to go somewhere else, or press B to go back to the basin. The dock takes more orders on the Workers screen")
+	return t.look_step("Your family has told you about everything that goes round out there, and about one light that does not. This is as far as the story goes for now.","press G to make another of them, or press J to go somewhere yourself. The dock takes more orders on the Workers screen")
+
+## Something to read, or a question that waits for an answer (docs/FAR_FAMILY_MK1.md).
+func letters(up: Node) -> Dictionary:
+	var f: Dictionary=up.family
+	if f.is_empty():
+		return {}
+	var new: Array=f["letters"].filter(func(l): return l["heard"] and not l["read"])
+	if not new.is_empty():
+		var who: String=f["children"][int(new[0]["who"])]["name"]
+		return t.look_step("%s has written to you."%who if new.size()==1 else "%d letters have come in, the first from %s."%[new.size(),who],"press I to read it" if new.size()==1 else "press I to read them")
+	if int(f["asking"])>=0:
+		return t.look_step("%s has asked you something, and waits for an answer."%String(f["children"][int(f["asking"])]["name"]),"press I to answer")
+	return {}
+
+## What is left to hear from those who left. Empty when it is all told.
+func far_away(up: Node) -> Dictionary:
+	var f: Dictionary=up.family
+	if f.is_empty():
+		return {}
+	var c: Dictionary=f["children"][0]
+	var busy: String=up.DockWorks.doing(up.works)
+	if String(up.works["making"])=="ear":
+		return t.look_step(busy+".","press T to let time pass")
+	if up.next_work()=="ear":
+		return t.look_step("Your dock hears %s with a bare wire, and a picture takes hours to come in. A dish would hear a thousand times as much. It takes %.0f kg of iron."%[c["name"],float(f["ear_iron_kg"])],"press G to make it" if up.work_blocker().is_empty() else "press T to let the dock dig the iron")
+	if f["light_told"]:
+		return {}
+	if up.news_coming():
+		for i in range(f["children"].size()):
+			var one: Dictionary=f["children"][i]
+			if one["known"] and not one["leg"] in ["send","rest"]:
+				return t.look_step("%s: %s."%[one["name"],FamilyDesk.line(f,i)],"press T to let time pass until somebody writes")
+		return t.look_step("Something from them is still coming in.","press T to let time pass until it is here")
+	if up.next_work()=="design":
+		return t.look_step("Nobody has told you yet what is farthest out. %s will not get there: it takes %.0f m/s from the last place on the way, and only a stronger engine has that on one tank."%["Those who left" if f["children"].size()>1 else c["name"],float(f["last_step_mps"])],"press G to design another one")
+	return t.look_step("%s."%String(up.heir().get("blocker","")),"press T to let time pass" if int(f["children"].size())<int(f["family_most"]) else "press I to read what they wrote")
 
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var where: String=up.name_of(up.goal_place())
@@ -306,6 +349,9 @@ func for_child(up: Node, h: Dictionary) -> Dictionary:
 		return go_yourself(up,h,called)
 	if up.child_view():
 		return t.look_step("%s opens its eye."%called,"look")
+	var letter:=letters(up)
+	if not letter.is_empty():
+		return letter
 	match up.next_work():
 		"design":
 			return t.look_step("Your own engine burns again, and there are farther places than this moon. You need not go to all of them yourself: the ring of the dock is wide enough for a second probe.","press G to design it")

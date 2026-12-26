@@ -40,6 +40,7 @@ var hauling: Dictionary = {}      # get_hauler
 var building: Dictionary = {}     # get_dock
 var dock: Node3D                 # what the builder makes of the rock's iron
 var works: Dictionary = {}        # get_works
+var family: Dictionary = {}       # get_family, empty until the first child has left
 var voyage: Dictionary = {}       # get_voyage, empty until the main engine is mended
 var ground: Node3D               # the place the ship is at, when that is not the first rock
 var ground_at := -1
@@ -647,8 +648,10 @@ func next_work() -> String:
 
 func _next_for_child() -> String:
 	var c := heir()
-	if c.is_empty() or c["gone"]:
+	if c.is_empty():
 		return ""
+	if c["gone"]:
+		return _next_for_family()
 	if not c["begun"]:
 		return "design"
 	if c["awake"]:
@@ -658,11 +661,21 @@ func _next_for_child() -> String:
 	var idle: bool = not works["freighters"].any(func(f): return int(f["bound"]) >= 0 or f["leg"] != "home")
 	return "haul" if idle and float(c["heavy_left_kg"]) > float(works["heavy_kg"]) + 1e-6 else ""
 
+## A dish once there is something to hear, and then the ring is free for another.
+func _next_for_family() -> String:
+	if int(family.get("heard", 0)) == 0:
+		return ""
+	return "ear" if not family["ear"] else "design" if String(heir()["blocker"]).is_empty() else ""
+
+## Somebody is under way, or a letter or a picture is.
+func news_coming() -> bool:
+	return bool(family.get("moving", false)) or int(family.get("coming", 0)) > 0 or bool(family.get("pictures_coming", false))
+
 func work_blocker() -> String:
 	var what := next_work()
 	if what == "wake":
 		return String(heir()["wake_blocker"])
-	return String(works[what + "_blocker"]) if what in ["digger", "survey", "freighter", "engine"] else ""
+	return String(works[what + "_blocker"]) if what in ["digger", "survey", "freighter", "engine", "ear"] else ""
 
 ## Time can be let go for this.
 func works_wait() -> bool:
@@ -670,7 +683,7 @@ func works_wait() -> bool:
 		return under_way() and not in_sight() or float(voyage["relief_s"]) > 0.0
 	if heir().get("begun", false) and not heir()["whole"] and next_work() != "haul":
 		return true
-	return not works.is_empty() and (String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "")
+	return not works.is_empty() and (String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "" or news_coming())
 
 ## Eight straps cut from the old hull, laid round the break.
 func _weld() -> void:
@@ -949,11 +962,13 @@ func flying_keys() -> Array:
 		elif can_build():
 			keys.append(["G", "make a builder" if not building["builder"] else "go on building"])
 		elif next_work() != "" and work_blocker().is_empty():
-			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine", "design":"design a second probe", "wake":"wake it", "choose":"wake it, or move in", "release":"let it go"}[next_work()]])
+			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine", "ear":"make a dish to listen with", "design":"design a second probe", "wake":"wake it", "choose":"wake it, or move in", "release":"let it go"}[next_work()]])
 		if works_wait() and not held_still():
 			keys.append(["T", "time-lapse"])
 		if can_voyage():
 			keys.append(["J", "where to"])
+		if not family.is_empty():
+			keys.append(["I", "letters" if int(family["unread"]) == 0 else "a new letter" if int(family["unread"]) == 1 else "%d new letters" % int(family["unread"])])
 		if sharp() and own_view():
 			keys.append(["X", "look wide" if closer else "look closer"])
 		if skin != null and String(legacy.get("switch_blocker", "-")).is_empty():

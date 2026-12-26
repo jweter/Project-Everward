@@ -8,7 +8,7 @@ const Freighters := preload("res://earned_eye/freighters.gd")
 const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
-const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room"}
+const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room", "ear":"a dish to listen with"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
@@ -32,6 +32,7 @@ var at_wheel: Dictionary = {}             # get_digger_drive: the one the player
 var field: Dictionary = {}                # get_dock_field
 var clock := 0.0
 var freighters: Freighters
+var dish: Node3D
 var hall: Node3D              # the factory
 var hall_glow: OmniLight3D
 var silos: Array[Node3D] = []   # the store rooms under it
@@ -366,6 +367,55 @@ func _silo(ring_m: float, place: int) -> Node3D:
 	_part(root, iron, Prime.bronze())
 	return root
 
+## The dish that hears those who left (docs/FAR_FAMILY_MK1.md): a paraboloid of ribs and
+## skin on a mast from the ring, its horn on three legs where the light comes together.
+func _dish(ring_m: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Dish"
+	var skin := Prime.Kit.new()
+	var iron := Prime.Kit.new()
+	var brass := Prime.Kit.new()
+	const WIDE := 2.3        # half across
+	const DEEP := 0.95       # from the bowl's floor to its rim
+	var foot := Vector3(ring_m*0.80, ring_m*0.58, 0)
+	var at := foot + Vector3(1.9, 1.7, 0)
+	var way := Vector3(0.55, 0.72, 0.42).normalized()
+	var stand := Transform3D(Basis.looking_at(-way, Vector3.BACK), at)     # +z is where it listens
+	for kit in [skin, iron, brass]:
+		kit.frame = stand
+	var line: Array = []
+	for i in range(15):
+		var r := lerpf(0.05, WIDE, i/14.0)
+		line.append(Vector3(r, DEEP*r*r/(WIDE*WIDE), 0))
+	for i in range(14, -1, -1):
+		line.append(line[i] + Vector3(0, -0.05, 0))
+	skin.turned(line, 0.4, 72)
+	iron.turned([Vector3(WIDE - 0.03, DEEP - 0.07, 0), Vector3(WIDE + 0.05, DEEP - 0.05, 1), Vector3(WIDE + 0.05, DEEP + 0.04, 1), Vector3(WIDE - 0.03, DEEP + 0.05, 0)], 0.6, 72)
+	for i in range(16):
+		var a := TAU*i/16.0
+		var rib: Array = []
+		for k in range(8):
+			var r := lerpf(0.22, WIDE - 0.04, k/7.0)
+			rib.append(Vector3(cos(a)*r, sin(a)*r, DEEP*r*r/(WIDE*WIDE) - 0.10 - 0.16*(1.0 - k/7.0)))
+		iron.pipe(rib, 0.026, 0.5, 6)
+	iron.turned([Vector3(0.02, -0.62, 0), Vector3(0.30, -0.58, 1), Vector3(0.34, -0.20, 1), Vector3(0.24, -0.05, 0)], 0.5, 28)
+	var focus := WIDE*WIDE/(4.0*DEEP)
+	for i in range(3):
+		var a := TAU*(i + 0.25)/3.0
+		brass.pipe([Vector3(cos(a)*WIDE*0.86, sin(a)*WIDE*0.86, DEEP*0.74), Vector3(cos(a)*0.10, sin(a)*0.10, focus + 0.05)], 0.024, 0.6, 8)
+	brass.turned([Vector3(0.02, focus + 0.28, 0), Vector3(0.12, focus + 0.24, 1), Vector3(0.14, focus + 0.02, 1), Vector3(0.20, focus - 0.10, 1), Vector3(0.13, focus - 0.02, 0)], 0.6, 24)
+	for kit in [skin, iron, brass]:
+		kit.frame = Transform3D.IDENTITY
+	var back := stand*Vector3(0, 0, -0.45)
+	iron.pipe([foot, foot + Vector3(0.7, 0.35, 0), back], 0.11, 0.5, 12)
+	iron.pipe([foot + Vector3(0.25, -0.75, 0), back], 0.05, 0.5, 8)
+	for z in [-0.6, 0.6]:
+		iron.pipe([foot + Vector3(-0.1, 0.1, z), back], 0.05, 0.5, 8)
+	_part(root, skin, Prime.tile())
+	_part(root, iron, Prime.metal(Color(0.330, 0.262, 0.215), 0.80, 0.46, 0.8, Color(0.66, 0.58, 0.50), 0.5))
+	_part(root, brass, Prime.bronze())
+	return root
+
 # ------------------------------------------------------------------------- drawing
 
 ## dock: the dock's node; rock: the rock's; building: get_dock.
@@ -387,6 +437,12 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 			_crawl(i, sim, dock, rock, delta)
 	_leave(dock, building)
 	_visit(sim, rock)
+	if dish == null and bool(works.get("ear", false)):
+		dish = _dish(float(building["ring_m"]))
+		dock.add_child(dish)
+		dish.position = Vector3(0, float(building["ring_up_m"]), 0)
+	if dish != null:
+		dish.visible = bool(works.get("ear", false))
 	if hall == null and bool(works.get("factory", {}).get("built", false)) and dock != null:
 		hall = _hall(float(building["ring_m"]))
 		dock.add_child(hall)
