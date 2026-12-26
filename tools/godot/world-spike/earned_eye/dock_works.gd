@@ -411,9 +411,15 @@ func _dish(ring_m: float) -> Node3D:
 	iron.pipe([foot + Vector3(0.25, -0.75, 0), back], 0.05, 0.5, 8)
 	for z in [-0.6, 0.6]:
 		iron.pipe([foot + Vector3(-0.1, 0.1, z), back], 0.05, 0.5, 8)
-	_part(root, skin, Prime.tile())
+	_part(root, skin, Prime.metal(Color(0.62, 0.60, 0.56), 0.30, 0.52, 0.35, Color(0.74, 0.72, 0.68)))
 	_part(root, iron, Prime.metal(Color(0.330, 0.262, 0.215), 0.80, 0.46, 0.8, Color(0.66, 0.58, 0.50), 0.5))
 	_part(root, brass, Prime.bronze())
+	var lamp := OmniLight3D.new()          # by its light the bowl can be seen in the shade
+	lamp.position = stand*Vector3(0, 0, focus - 0.35)
+	lamp.light_color = Color(1.0, 0.80, 0.55)
+	lamp.light_energy = 0.5
+	lamp.omni_range = 4.0
+	root.add_child(lamp)
 	return root
 
 # ------------------------------------------------------------------------- drawing

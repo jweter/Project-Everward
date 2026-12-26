@@ -962,7 +962,7 @@ func flying_keys() -> Array:
 		elif can_build():
 			keys.append(["G", "make a builder" if not building["builder"] else "go on building"])
 		elif next_work() != "" and work_blocker().is_empty():
-			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine", "ear":"make a dish to listen with", "design":"design a second probe", "wake":"wake it", "choose":"wake it, or move in", "release":"let it go"}[next_work()]])
+			keys.append(["G", {"digger":"make a digger", "survey":"make a survey probe", "send":"send the survey probe out", "freighter":"make a freighter", "haul":"send the freighter for heavy metal", "engine":"mend the main engine", "ear":"make a dish to listen with", "design":"design a second probe" if family.is_empty() else "design another probe", "wake":"wake it", "choose":"wake it, or move in", "release":"let it go"}[next_work()]])
 		if works_wait() and not held_still():
 			keys.append(["T", "time-lapse"])
 		if can_voyage():
