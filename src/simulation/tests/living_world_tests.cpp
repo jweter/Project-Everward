@@ -146,6 +146,19 @@ int main() {
         run(w, n, eye, t, 3.0); assert(n.up_m == 0.0); w.notes[0].look_s = world_look_s; w.notes[0].habit_s = world_habit_s;
         run(w, n, eye, t, 8.0); assert(n.up_m == world_balloon_m); eye.balloon = false; run(w, n, eye, t, 8.0); assert(n.up_m == 0.0);
     }
+    // Wherever it drives, a save made there can be loaded: down steep ground and at the edge of the water too.
+    int steep = 0;
+    for (int k = 0; k < 240; ++k) {
+        const double a = 2.4 * k, r = 10.0 + 1.7 * k, x = r * std::cos(a), z = r * std::sin(a);
+        if (!world_can_stand(x, z)) continue;
+        auto w = landed(); WorldNow n; WorldEye eye; eye.on_ground = true; eye.forward = 1.0; w.rover = {x, z, 1.1 * k, 0.0, false};
+        for (int i = 0; i < 600; ++i) {
+            eye.turn = 0.4 * std::sin(0.02 * i + k); world_drive_v1(w, n, eye, 0.05);
+            auto kept = w; kept.rover.mps = 0.0; assert(world_valid(kept));
+            steep += world_slope(w.rover.x, w.rover.z) > world_steep;
+        }
+    }
+    std::printf("steep ground: %d of the steps\n", steep); assert(steep > 20);
     // Forged.
     for (int k = 0; k < 12; ++k) {
         auto w = landed();

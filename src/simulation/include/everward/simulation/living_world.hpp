@@ -65,6 +65,8 @@ inline bool world_name_ok(const std::string& s) {
     for (const char c : s) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-')) return false;
     return true;
 }
+// Where the rover can be at all. It climbs nothing steep, but it does roll down it, and can stop there.
+inline bool world_can_be(double x, double z) { return std::hypot(x, z) <= world_roam_m && world_height(x, z) > -world_wade_m; }
 inline bool world_can_stand(double x, double z) { return std::hypot(x, z) <= world_roam_m && world_height(x, z) > -world_wade_m && world_slope(x, z) <= world_steep; }
 
 inline bool world_valid(const LivingWorld& w) {
@@ -88,7 +90,7 @@ inline bool world_valid(const LivingWorld& w) {
     for (const bool s : w.seasons) learned = learned || s;
     if (learned && !w.landed()) return false;
     if (!std::isfinite(w.rover.x) || !std::isfinite(w.rover.z) || !std::isfinite(w.rover.yaw) || std::abs(w.rover.yaw) > 7.0 || !std::isfinite(w.rover.mps) || w.rover.mps != 0.0) return false;
-    if (w.landed()) return world_can_stand(w.rover.x, w.rover.z);
+    if (w.landed()) return world_can_be(w.rover.x, w.rover.z);
     const WorldRover fresh; return w.rover.x == fresh.x && w.rover.z == fresh.z && w.rover.yaw == fresh.yaw && !w.rover.lamp;
 }
 
