@@ -8,7 +8,7 @@ const Freighters := preload("res://earned_eye/freighters.gd")
 const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
-const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine"}
+const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
@@ -32,6 +32,10 @@ var at_wheel: Dictionary = {}             # get_digger_drive: the one the player
 var field: Dictionary = {}                # get_dock_field
 var clock := 0.0
 var freighters: Freighters
+var hall: Node3D              # the factory
+var hall_glow: OmniLight3D
+var silos: Array[Node3D] = []   # the store rooms under it
+const HALL_MID := Vector3(-3.0, -3.8, 1.4)   # from the ring's left side
 var held_on: Variant = null                # where one holds on, in the axes of the body
 var _machines: Dictionary = {}
 
@@ -107,6 +111,17 @@ static func freighter(w: Dictionary, i: int) -> String:
 	var place := String(NAMES[w["bodies"][int(f["body"])]["id"]])
 	var home := "home in %s" % span(float(f["home_in_s"]))
 	return {"out":"%s is on its way to %s, %s", "dig":"%s breaks metal and stone off %s, %s", "back":"%s comes back loaded from %s, %s"}[f["leg"]] % [who, place, home]
+
+## What the factory is at, in a sentence.
+static func factory(w: Dictionary) -> String:
+	var f: Dictionary = w["factory"]
+	if not f["working"]:
+		return "The factory rests."
+	if String(w["making"]) != "":
+		return doing(w) + "."
+	if String(f["waits_for"]) != "":
+		return "The factory waits. %s." % f["waits_for"]
+	return "Everything on the factory's list is there."
 
 static func span(seconds: float) -> String:
 	return "%.1f h" % (seconds/3600.0) if seconds >= 5400.0 else "%.0f min" % ceilf(seconds/60.0)
@@ -286,6 +301,71 @@ func _surveyor() -> Node3D:
 	jet.add_child(flame)
 	return root
 
+## The factory hall on the ring's side: a ribbed shed, open at both ends, with a crane under
+## its roof and work light inside (docs/FACTORY_MK1.md).
+func _hall(ring_m: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "FactoryHall"
+	var iron := Prime.Kit.new()
+	var skin := Prime.Kit.new()
+	var brass := Prime.Kit.new()
+	var lamp := Prime.Kit.new()
+	var mid := HALL_MID - Vector3(ring_m, 0, 0)
+	const SIZE := Vector3(3.6, 3.0, 5.6)
+	for y in [-0.5, 0.5]:
+		skin.box(mid + Vector3(0, y*SIZE.y, 0), Vector3(SIZE.x, 0.10, SIZE.z), Basis.IDENTITY, 0.45, 0.02)
+	skin.box(mid + Vector3(-SIZE.x*0.5, 0, 0), Vector3(0.10, SIZE.y, SIZE.z), Basis.IDENTITY, 0.4, 0.02)
+	skin.box(mid + Vector3(SIZE.x*0.5, 0, -0.8), Vector3(0.10, SIZE.y, SIZE.z - 1.6), Basis.IDENTITY, 0.4, 0.02)
+	for k in range(5):
+		var z := lerpf(-SIZE.z*0.5, SIZE.z*0.5, k/4.0)
+		for y in [-0.5, 0.5]:
+			iron.box(mid + Vector3(0, y*(SIZE.y + 0.16), z), Vector3(SIZE.x + 0.34, 0.16, 0.18), Basis.IDENTITY, 0.5, 0.02)
+		for x in [-0.5, 0.5]:
+			iron.box(mid + Vector3(x*(SIZE.x + 0.16), 0, z), Vector3(0.16, SIZE.y + 0.30, 0.18), Basis.IDENTITY, 0.5, 0.02)
+	# Arms to the ring.
+	for z in [-0.22, 0.22]:
+		iron.pipe([mid + Vector3(SIZE.x*0.5, 0.6, 1.2 + z), Vector3(-ring_m*0.92, -ring_m*0.32, z)], 0.07, 0.5, 8)
+		iron.pipe([mid + Vector3(SIZE.x*0.5, -0.9, 1.2 + z), Vector3(-ring_m*0.80, -ring_m*0.58, z)], 0.07, 0.5, 8)
+	# The crane on its rails, and what it holds.
+	for x in [-1.5, 1.5]:
+		brass.box(mid + Vector3(x, 1.25, 0.1), Vector3(0.10, 0.10, SIZE.z - 0.4), Basis.IDENTITY, 0.6, 0.015)
+	brass.box(mid + Vector3(0, 1.12, 1.4), Vector3(3.2, 0.16, 0.30), Basis.IDENTITY, 0.6, 0.02)
+	brass.pipe([mid + Vector3(0.3, 1.05, 1.4), mid + Vector3(0.3, 0.1, 1.4)], 0.03, 0.6, 6)
+	iron.box(mid + Vector3(0.3, -0.15, 1.4), Vector3(1.1, 0.45, 1.6), Basis.IDENTITY, 0.4, 0.05)
+	iron.box(mid + Vector3(0, -1.0, 0.6), Vector3(2.4, 0.5, 3.6), Basis.IDENTITY, 0.3, 0.04)
+	for x in [-0.4, 0.4]:
+		lamp.box(mid + Vector3(x*SIZE.x, 1.42, 1.0), Vector3(0.10, 0.04, 3.4), Basis.IDENTITY, 0.5, 0.01)
+	_part(root, iron, Prime.metal(Color(0.330, 0.262, 0.215), 0.80, 0.46, 0.8, Color(0.66, 0.58, 0.50), 0.5))
+	_part(root, skin, Prime.tile())
+	_part(root, brass, Prime.bronze())
+	_part(root, lamp, _light(Color(1.0, 0.82, 0.55), 9.0))
+	hall_glow = OmniLight3D.new()
+	hall_glow.position = mid + Vector3(0, 0.7, -0.6)
+	hall_glow.light_color = Color(1.0, 0.80, 0.52)
+	hall_glow.light_energy = 0.9
+	hall_glow.omni_range = 11.0
+	root.add_child(hall_glow)
+	return root
+
+## A store room: a tank with round ends and hoops, slung under the hall's floor.
+func _silo(ring_m: float, place: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "StoreRoom"
+	var skin := Prime.Kit.new()
+	var iron := Prime.Kit.new()
+	var at := HALL_MID + Vector3(-ring_m, -2.55, -2.1 + 1.4*place)
+	skin.frame = Transform3D(Basis(Vector3.UP, PI*0.5), at)
+	iron.frame = skin.frame
+	skin.turned([[0.02, -1.75], [0.36, -1.66], [0.55, -1.45], [0.62, -1.15], [0.62, 1.15], [0.55, 1.45], [0.36, 1.66], [0.02, 1.75]].map(func(p): return Vector3(p[0], p[1], 0)), 0.45, 28)
+	for z in [-0.95, 0.0, 0.95]:
+		iron.turned([Vector3(0.61, z - 0.06, 0), Vector3(0.66, z - 0.05, 1), Vector3(0.66, z + 0.05, 1), Vector3(0.61, z + 0.06, 0)], 0.5, 28)
+	iron.frame = Transform3D.IDENTITY
+	for x in [-0.95, 0.95]:
+		iron.pipe([at + Vector3(x, 0.55, 0), at + Vector3(x, 1.05, 0)], 0.06, 0.5, 8)
+	_part(root, skin, Prime.tile())
+	_part(root, iron, Prime.bronze())
+	return root
+
 # ------------------------------------------------------------------------- drawing
 
 ## dock: the dock's node; rock: the rock's; building: get_dock.
@@ -307,6 +387,19 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 			_crawl(i, sim, dock, rock, delta)
 	_leave(dock, building)
 	_visit(sim, rock)
+	if hall == null and bool(works.get("factory", {}).get("built", false)) and dock != null:
+		hall = _hall(float(building["ring_m"]))
+		dock.add_child(hall)
+		hall.position = Vector3(0, float(building["ring_up_m"]), 0)
+	if hall != null:
+		var stand := int(works["factory"].get("silos_built", 0))
+		while silos.size() < stand:
+			silos.append(_silo(float(building["ring_m"]), silos.size()))
+			hall.add_child(silos[-1])
+		for i in range(silos.size()):
+			silos[i].visible = i < stand
+		hall.visible = bool(works.get("factory", {}).get("built", false))
+		hall_glow.light_energy = 3.2 + 1.6*absf(sin(clock*7.0)*sin(clock*2.3)) if works["making"] != "" else 2.0
 	if freighters == null:
 		freighters = Freighters.new()
 		add_child(freighters)

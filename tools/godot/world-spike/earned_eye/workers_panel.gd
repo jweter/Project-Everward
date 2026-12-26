@@ -21,6 +21,9 @@ var old_body: Dictionary = {}  # the one the player has left
 var hauler: Dictionary = {}    # the cargo lander's, once in orbit
 var builder: Dictionary = {}
 var works: Dictionary = {}     # what the finished dock makes
+const LAB_WORDS := {"inspect":"Look at it", "electrical":"Electrical resistance", "thermal":"Response to heat", "bias_pulse":"Bias pulse, for battery parts", "tap_test":"Tap test", "burn":"Hot reaction, 2 g of gas each", "crush":"Press at 750 N, which can break it. Drilled test portions only, until one shows what its rock does"}
+var laboratory: Dictionary = {}  # runs the player's list of tests
+var recycler: Dictionary = {}  # takes the laboratory's waste
 var next_one: Label            # a worker that could be built now, and where
 var message := ""
 var status: Label
@@ -41,6 +44,8 @@ func mount(eye: Node) -> void:
 	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
+	laboratory = _laboratory_card()
+	recycler = _recycler_card()
 	next_one = _line(self)
 
 func _line(parent: Node) -> Label:
@@ -216,8 +221,9 @@ func _works_card() -> Dictionary:
 	card["drive"] = _button(row, drive_digger)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
 	card["routes"] = []
-	for i in range(2):
+	for i in range(8):
 		card["routes"].append(_choice(inside, "Freighter %d" % (i + 1), ["Rest at the dock"], func(at): route(i, at)))
+	card["hall"] = _factory_part(inside)
 	card["chart"] = OrbitChart.new()
 	inside.add_child(card["chart"])
 	box.hide()
@@ -260,12 +266,64 @@ static func _goals(info: Dictionary) -> Array:
 			out.append(i)
 	return out
 
+## The factory hall (docs/FACTORY_MK1.md): its list, one line for each thing to keep.
+func _factory_part(inside: Node) -> Dictionary:
+	var part := {"note":_line(inside), "routes":[]}
+	part["build"] = _button(inside, make.bind("factory"))
+	part["work"] = _button(inside, run_factory)
+	part["digger"] = _choice(inside, "Diggers to keep", range(4).map(str), func(n): keep_at_dock("digger", -1, n))
+	part["survey"] = _choice(inside, "Survey probes to keep", range(3).map(str), func(n): keep_at_dock("survey", -1, n))
+	part["silo"] = _choice(inside, "Store rooms to keep", range(5).map(str), func(n): keep_at_dock("silo", -1, n))
+	for i in range(DockWorks.NAMES.size()):
+		part["routes"].append(_choice(inside, "", range(9).map(str), func(n): keep_at_dock("freighter", i, n)))
+	return part
+
+func run_factory() -> void:
+	var on: bool = not host.sim.get_works()["factory"]["working"]
+	host.sim.set_factory_working(on)
+	message = "The factory makes what is missing from its list, and sends the freighters." if on else "The factory rests. The freighters keep their last orders."
+	refresh()
+
+func keep_at_dock(what: String, body: int, n: int) -> void:
+	if host.sim.order_factory(what, body, n):
+		message = "It is on the factory's list."
+	else:
+		message = "The ring has berths for %d freighters in all." % int(host.sim.get_works()["factory"]["fleet_most"])
+	refresh()
+
+func _show_factory(info: Dictionary) -> void:
+	var hall: Dictionary = works["hall"]
+	var f: Dictionary = info["factory"]
+	hall["note"].visible = info["engine"]
+	hall["build"].visible = info["engine"] and not f["built"] and String(info["making"]) != "factory"
+	hall["build"].text = "Build the factory hall"
+	hall["build"].disabled = not String(info["factory_blocker"]).is_empty()
+	hall["build"].tooltip_text = String(info["factory_blocker"])
+	hall["work"].visible = f["built"]
+	hall["work"].text = "Let the factory rest" if f["working"] else "Start the factory"
+	if not f["built"]:
+		hall["note"].text = "FACTORY\nA hall on the ring makes things in half the time and has berths for %d freighters. You write down how many of each to keep, and it does the rest. It takes %.0f kg of iron and %.0f kg of heavy metal.%s" % [int(f["fleet_most"]), float(f["iron_kg"]), float(f["heavy_kg"]), "" if String(info["factory_blocker"]).is_empty() else "\n%s." % info["factory_blocker"]]
+	else:
+		hall["note"].text = "FACTORY\n%s" % DockWorks.factory(info)
+	for what in [["digger", "diggers"], ["survey", "probes"], ["silo", "silos"]]:
+		hall[what[0]].get_parent().visible = f["built"]
+		hall[what[0]].select(int(f[what[1]]))
+	hall["silo"].tooltip_text = "Each takes %.0f kg of iron, and holds as much again as the dock did at first. What does not fit is thrown away." % float(f["silo_iron_kg"])
+	for i in range(hall["routes"].size()):
+		var row: Control = hall["routes"][i].get_parent()
+		row.visible = f["built"] and info["bodies"][i]["seen"]
+		if row.visible:
+			(row.get_child(0) as Label).text = "Freighters to %s" % DockWorks.NAMES[info["bodies"][i]["id"]]
+			hall["routes"][i].tooltip_text = "%s, %s there and back" % [DockWorks.tell(info["bodies"][i]), DockWorks.span(float(info["bodies"][i]["trip_s"]))]
+			hall["routes"][i].select(int(f["routes"][i]))
+
 func _show_freight(info: Dictionary) -> void:
 	var goals := _goals(info)
 	for i in range(works["routes"].size()):
 		var pick: OptionButton = works["routes"][i]
-		pick.get_parent().visible = i < info["freighters"].size()
-		pick.visible = i < info["freighters"].size()
+		# While the factory works, its list says where they go.
+		pick.visible = i < info["freighters"].size() and not info["factory"]["working"]
+		pick.get_parent().visible = pick.visible
 		if not pick.visible:
 			continue
 		var lines: Array = goals.map(func(g): return "Rest at the dock" if g < 0 else "%s, %s there and back" % [DockWorks.tell(info["bodies"][g]), DockWorks.span(float(info["bodies"][g]["trip_s"]))])
@@ -312,6 +370,7 @@ func _show_works() -> void:
 		var lines: Array = range(info["freighters"].size()).map(func(i): return DockWorks.freighter(info, i)).filter(func(line): return line != "" and line != DockWorks.doing(info))
 		works["doing"].text += "\n%d of %d freighters, %.0f kg of heavy metal in store.%s" % [info["freighters"].size(), int(info["freighters_most"]), float(info["heavy_kg"]), "".join(lines.map(func(line): return "\n" + line + "."))]
 	_show_freight(info)
+	_show_factory(info)
 	works["orders"].text = "You have %.0f kg of iron, and %.0f kg more lies in the dock. A digger takes %.0f kg of iron. A survey probe takes %.0f kg of iron and %.0f kg of gas.%s" % [maxf(float(plan["iron_kg"]), 0.0), float(plan["store_iron_kg"]), float(info["digger_iron_kg"]), float(info["survey_iron_kg"]), float(info["survey_gas_kg"]),
 		" A freighter takes %.0f kg of iron and %.0f kg of gas, and %.0f kg of gas for each trip. It brings %.0f kg." % [float(info["freighter_iron_kg"]), float(info["freighter_gas_kg"]), float(info["fuel_kg"]), float(info["load_kg"])] if info["all_seen"] else ""]
 	for what in ["digger", "survey"]:
@@ -343,6 +402,129 @@ func _show_builder() -> void:
 	var why := "" if info["working"] else String(info["blocker"])
 	builder["go"].disabled = not why.is_empty()
 	builder["go"].tooltip_text = why
+
+func _laboratory_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "LABORATORY"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "tests":{}, "rows":{}}
+	card["work"] = _button(inside, run_laboratory)
+	_line(inside).text = "The tests, in this order:"
+	for id in LAB_WORDS:
+		card["tests"][id] = CheckBox.new()
+		card["tests"][id].toggled.connect(func(on): host.sim.set_lab_test(id, on); refresh())
+		inside.add_child(card["tests"][id])
+	card["also"] = _line(inside)
+	card["list"] = HFlowContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func run_laboratory() -> void:
+	var on: bool = not host.sim.get_laboratory()["working"]
+	message = ("The laboratory starts on its list. The reports go to Materials." if on else "The laboratory rests.") if host.sim.set_laboratory_working(on) else "Tick at least one test first."
+	refresh()
+
+func _show_laboratory() -> void:
+	var info: Dictionary = host.sim.get_laboratory() if host.sim.has_method("get_laboratory") else {}
+	laboratory["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var any := false
+	var left := 0
+	for test in info["tests"]:
+		var pick: CheckBox = laboratory["tests"][test["id"]]
+		any = any or test["on"]
+		left += int(test["due"]) if test["on"] else 0
+		pick.set_pressed_no_signal(test["on"])
+		pick.visible = test["possible"]
+		pick.text = "%s (%d to do)" % [LAB_WORDS[test["id"]], int(test["due"])]
+	laboratory["doing"].text = "Resting." if not info["working"] else String(info["status"]) if not String(info["status"]).is_empty() else "Loading the first sample."
+	laboratory["orders"].text = "It loads each whole sample and runs the tests you tick, as you would by hand: the same circuits must be on, and it costs the same energy, plus 40 J a sample. %d tests to do, %d reports filed. Read them in Materials." % [left, int(info["reports"])]
+	laboratory["work"].text = "Stop the program" if info["working"] else "Start the program"
+	laboratory["work"].disabled = not info["working"] and not any
+	laboratory["also"].text = "Untick a sample to keep it out of the program." if not info["samples"].is_empty() else "No whole sample on board."
+	var seen := {}
+	for sample in info["samples"]:
+		var lot := String(sample["lot"])
+		seen[lot] = true
+		if not laboratory["rows"].has(lot):
+			var pick := CheckBox.new()
+			pick.text = lot
+			pick.toggled.connect(func(on): host.sim.set_lab_kept(lot, not on); refresh())
+			laboratory["list"].add_child(pick)
+			laboratory["rows"][lot] = pick
+		laboratory["rows"][lot].set_pressed_no_signal(not sample["kept"])
+	for lot in laboratory["rows"].keys():
+		if not seen.has(lot):
+			laboratory["rows"][lot].queue_free()
+			laboratory["rows"].erase(lot)
+
+func _recycler_card() -> Dictionary:
+	var box := PanelContainer.new()
+	add_child(box)
+	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 6)
+	box.add_child(inside)
+	var title := Label.new()
+	title.theme_type_variation = "HeadingLabel"
+	title.text = "RECYCLER"
+	inside.add_child(title)
+	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "rows":{}}
+	card["auto"] = CheckBox.new()
+	card["auto"].text = "Take waste by itself: failed cells, failed parts and scrap"
+	card["auto"].toggled.connect(recycle_waste)
+	inside.add_child(card["auto"])
+	card["also"] = _line(inside)
+	card["list"] = VBoxContainer.new()
+	inside.add_child(card["list"])
+	box.hide()
+	return card
+
+func recycle_waste(on: bool) -> void:
+	host.sim.set_recycler_automatic(on)
+	message = "The recycler takes waste as it appears." if on else "The recycler takes only what you tick."
+	refresh()
+
+func recycle(on: bool, lot: String) -> void:
+	message = ("On its list." if on else "Off its list.") if host.sim.order_recycling(lot, on) else "It cannot take that one."
+	refresh()
+
+func _show_recycler() -> void:
+	var info: Dictionary = host.sim.get_recycler() if host.sim.has_method("get_recycler") else {}
+	recycler["box"].visible = not info.is_empty()
+	if info.is_empty():
+		return
+	var idle: bool = not info["automatic"] and int(info["queued"]) == 0 and String(info["lot"]).is_empty()
+	var line := "Resting. Tick what it may take." if idle or String(info["status"]).is_empty() else String(info["status"])
+	if info.has("share"):
+		line += " %.0f%% done." % (100.0*float(info["share"]))
+	recycler["doing"].text = line
+	recycler["orders"].text = "%.0f%% of what goes in comes back as building rock, and the rest is dust. It counts for anything you build. Nobody can prove what it is, so it is no use for tests or upgrades.\nTaken so far: %.2f kg. Reclaimed rock in the cache: %.2f kg." % [100.0*float(info["yield"]), float(info["taken_kg"]), float(info["reclaimed_kg"])]
+	recycler["auto"].set_pressed_no_signal(info["automatic"])
+	recycler["also"].text = "Or choose for yourself. Whatever goes in is gone, but its test reports stay." if not info["items"].is_empty() else "Nothing on board that it could take."
+	var seen := {}
+	for item in info["items"]:
+		var lot := String(item["lot"])
+		seen[lot] = true
+		if not recycler["rows"].has(lot):
+			var pick := CheckBox.new()
+			pick.toggled.connect(recycle.bind(lot))
+			recycler["list"].add_child(pick)
+			recycler["rows"][lot] = pick
+		var row: CheckBox = recycler["rows"][lot]
+		row.text = "%s from %s, %.0f g%s" % [String(item["kind"]).left(1).to_upper() + String(item["kind"]).substr(1), item["from"], 1000.0*float(item["kg"]), ", waste" if item["waste"] else ""]
+		row.set_pressed_no_signal(item["queued"] or lot == String(info["lot"]))
+	for lot in recycler["rows"].keys():
+		if not seen.has(lot):
+			recycler["rows"][lot].queue_free()
+			recycler["rows"].erase(lot)
 
 func _team_card() -> Dictionary:
 	var box := PanelContainer.new()
@@ -514,6 +696,8 @@ func refresh() -> void:
 	_show_builder()
 	_show_works()
 	_show_team(there)
+	_show_laboratory()
+	_show_recycler()
 	for id in cards:
 		cards[id]["box"].visible = id in there
 		if id in there:

@@ -42,6 +42,14 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_strip_blocker","section_id"),&EverwardSim::get_strip_blocker);
     ClassDB::bind_method(D_METHOD("start_strip","section_id"),&EverwardSim::start_strip);
     ClassDB::bind_method(D_METHOD("stop_strip"),&EverwardSim::stop_strip);
+    ClassDB::bind_method(D_METHOD("get_laboratory"),&EverwardSim::get_laboratory);
+    ClassDB::bind_method(D_METHOD("set_lab_test","id","on"),&EverwardSim::set_lab_test);
+    ClassDB::bind_method(D_METHOD("set_lab_kept","lot","keep"),&EverwardSim::set_lab_kept);
+    ClassDB::bind_method(D_METHOD("set_laboratory_working","on"),&EverwardSim::set_laboratory_working);
+    ClassDB::bind_method(D_METHOD("set_laboratory_clear","clear"),&EverwardSim::set_laboratory_clear);
+    ClassDB::bind_method(D_METHOD("get_recycler"),&EverwardSim::get_recycler);
+    ClassDB::bind_method(D_METHOD("set_recycler_automatic","on"),&EverwardSim::set_recycler_automatic);
+    ClassDB::bind_method(D_METHOD("order_recycling","lot","on"),&EverwardSim::order_recycling);
     ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
@@ -68,6 +76,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_digger_drive"),&EverwardSim::get_digger_drive);
     ClassDB::bind_method(D_METHOD("get_dock_field"),&EverwardSim::get_dock_field);
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
+    ClassDB::bind_method(D_METHOD("order_factory", "what", "body", "n"), &EverwardSim::order_factory);
+    ClassDB::bind_method(D_METHOD("set_factory_working", "on"), &EverwardSim::set_factory_working);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
     ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
@@ -1792,10 +1802,81 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["fine_scan"] = core_.has_upgrade("fine-scan");
     d["strong_press"] = core_.has_upgrade("strong-press");
     d["reaction_cell"] = core_.has_upgrade("reaction-cell");
+    d["sample_changer"] = core_.has_upgrade(everward::simulation::sample_changer_upgrade);
+    d["recycler"] = core_.has_upgrade(everward::simulation::recycler_upgrade);
     d["starboard_arm"] = core_.starboard_arm_repaired();
     d["arm_job_time_factor"] = core_.arm_job_seconds(1000000);
     return d;
 }
+// Laboratory Mk I: its program, what is left to do and what it says. Empty until it is built.
+Dictionary EverwardSim::get_laboratory() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.has_upgrade(sample_changer_upgrade)) return d;
+    const auto& p = core_.laboratory();
+    Array tests, samples;
+    for (const char* id : lab_tests) {
+        Dictionary t;
+        t["id"] = id;
+        t["on"] = p.wants(id);
+        t["due"] = static_cast<int64_t>(core_.lab_due_count(id));
+        t["possible"] = std::string(id) == "tap_test" ? core_.vibration_installed() : std::string(id) == "burn" ? core_.has_upgrade("reaction-cell") : true;
+        tests.push_back(t);
+    }
+    for (const auto& [lot, r] : core_.specimen_receipts()) {
+        if (!core_.lab_whole(r)) continue;
+        Dictionary s;
+        s["lot"] = String::utf8(lot.c_str());
+        s["kept"] = p.keeps(lot);
+        samples.push_back(s);
+    }
+    d["tests"] = tests;
+    d["samples"] = samples;
+    d["working"] = p.working;
+    d["reports"] = p.reports;
+    d["busy"] = p.working && p.last_tick > 0 && core_.tick() < p.last_tick + 2 * lab_change_ticks;
+    d["status"] = String::utf8(core_.laboratory_status().c_str());
+    return d;
+}
+bool EverwardSim::set_lab_test(const String& id, bool on) { return core_.set_lab_test(to_std(id), on); }
+bool EverwardSim::set_lab_kept(const String& lot, bool keep) { return core_.set_lab_kept(to_std(lot), keep); }
+bool EverwardSim::set_laboratory_working(bool on) { return core_.set_laboratory_working(on); }
+void EverwardSim::set_laboratory_clear(bool clear) { core_.set_laboratory_clear(clear); }
+
+// Recycler Mk I: its orders, what it could take and what came of it. Empty until it is built.
+Dictionary EverwardSim::get_recycler() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.has_upgrade(recycler_upgrade)) return d;
+    const auto& r = core_.recycler();
+    Array items;
+    for (const auto& i : core_.recycle_items()) {
+        Dictionary e;
+        e["lot"] = String::utf8(i.lot.c_str());
+        e["from"] = String::utf8(recycle_root(i.lot).c_str());
+        e["kind"] = String::utf8(i.kind.c_str());
+        e["kg"] = i.kg;
+        e["waste"] = i.waste;
+        e["queued"] = i.queued;
+        e["energy_j"] = recycler_need_j(i.kg);
+        items.push_back(e);
+        if (i.lot == r.lot) d["share"] = r.done_j / recycler_need_j(i.kg);
+    }
+    d["items"] = items;
+    d["automatic"] = r.automatic;
+    d["queued"] = static_cast<int64_t>(r.queue.size());
+    d["lot"] = String::utf8(r.lot.c_str());
+    d["status"] = String::utf8(core_.recycler_status().c_str());
+    d["taken"] = static_cast<int64_t>(r.taken.size());
+    d["taken_kg"] = r.taken_kg();
+    d["reclaimed_kg"] = core_.reclaimed_kg();
+    d["yield"] = recycler_yield;
+    d["power_w"] = recycler_power_w;
+    return d;
+}
+bool EverwardSim::set_recycler_automatic(bool on) { return core_.set_recycler_automatic(on); }
+bool EverwardSim::order_recycling(const String& lot, bool on) { return core_.order_recycling(to_std(lot), on); }
+
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
     return String::utf8(core_.fabricator_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());
 }
@@ -2184,7 +2265,7 @@ Dictionary EverwardSim::get_dock() const {
     d["working"] = k.working; d["builder"] = k.builder(); d["done"] = k.done(); d["pieces"] = k.pieces; d["pieces_all"] = dock_pieces;
     d["print_share"] = k.print_s / builder_print_s; d["piece_s"] = k.piece_s; d["way_s"] = dock_way_s; d["weld_s"] = dock_weld_s;
     d["standing"] = dock_standing(k); d["iron_kg"] = core_.iron_kg(); d["builder_iron_kg"] = builder_iron_kg; d["piece_kg"] = dock_piece_kg;
-    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = dock_gas_room_kg; d["store_iron_max_kg"] = dock_iron_room_kg;
+    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = k.gas_room_kg(); d["store_iron_max_kg"] = k.iron_room_kg();
     d["beside"] = core_.beside_rock(); d["blocker"] = String::utf8(core_.dock_build_blocker().c_str());
     d["base_m"] = three(f.base); d["up"] = three(f.up); d["out"] = three(f.out); d["side"] = three(f.side);
     d["ring_up_m"] = dock_ring_up_m; d["ring_m"] = dock_ring_m;
@@ -2271,6 +2352,8 @@ Dictionary EverwardSim::get_successor_form(const String& better) const {
     d["exhaust_mps"] = f.exhaust_mps; d["sight"] = f.sight; d["hold"] = f.hold; d["reach_mps"] = successor_reach_mps(f); d["dry_kg"] = successor_dry_kg;
     return d;
 }
+bool EverwardSim::order_factory(const String& what, int body, int n) { return core_.order_factory(what.utf8().get_data(), body, n); }
+bool EverwardSim::set_factory_working(bool on) { return core_.set_factory_working(on); }
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
 void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
 // Empty until the dock stands. What has not been visited is known only by its road.
@@ -2294,10 +2377,20 @@ Dictionary EverwardSim::get_works() const {
     d["surveying"] = w.surveying; d["all_seen"] = w.all_seen(); d["probes_most"] = static_cast<int64_t>(survey_most);
     d["digger_iron_kg"] = digger_iron_kg; d["survey_iron_kg"] = survey_iron_kg; d["survey_gas_kg"] = survey_gas_kg;
     d["digger_blocker"] = String::utf8(core_.make_blocker("digger").c_str()); d["survey_blocker"] = String::utf8(core_.make_blocker("survey").c_str());
-    d["freighter_iron_kg"] = freighter_iron_kg; d["freighter_gas_kg"] = freighter_gas_kg; d["freighters_most"] = static_cast<int64_t>(freighter_most);
+    d["freighter_iron_kg"] = freighter_iron_kg; d["freighter_gas_kg"] = freighter_gas_kg; d["freighters_most"] = static_cast<int64_t>(w.freighters_most());
     d["load_kg"] = freight_load_kg; d["fuel_kg"] = freight_fuel_kg; d["heavy_kg"] = w.heavy_kg(); d["engine"] = w.engine;
     d["engine_heavy_kg"] = engine_heavy_kg; d["engine_iron_kg"] = engine_iron_kg;
     d["freighter_blocker"] = String::utf8(core_.make_blocker("freighter").c_str()); d["engine_blocker"] = String::utf8(core_.make_blocker("engine").c_str());
+    {
+        const auto& f = w.factory;
+        Dictionary q; Array routes;
+        for (const int n : f.routes) routes.push_back(n);
+        q["built"] = f.built; q["working"] = f.working; q["diggers"] = f.diggers; q["probes"] = f.probes; q["routes"] = routes;
+        q["missing"] = String(std::string(factory_missing(w).what).c_str()); q["waits_for"] = String::utf8(factory_wait(w, core_.dock()).c_str()); q["fleet_most"] = static_cast<int64_t>(fleet_most);
+        q["silos"] = f.silos; q["silos_built"] = w.silos; q["silos_most"] = silo_most; q["silo_iron_kg"] = silo_iron_kg;
+        q["iron_kg"] = factory_iron_kg; q["heavy_kg"] = factory_heavy_kg;
+        d["factory"] = q; d["factory_blocker"] = String::utf8(core_.make_blocker("factory").c_str());
+    }
     Array freighters;
     for (const auto& f : w.freighters) {
         static constexpr const char* legs[] = {"home", "out", "dig", "back"};

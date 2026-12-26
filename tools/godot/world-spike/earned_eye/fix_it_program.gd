@@ -51,6 +51,8 @@ const RECIPES := {
 	"scan-mirror":{"title":"Give the eye a scan mirror","limit":"The new lens is sharper than the few pixels behind it.","gain":"Every picture has three times the detail across.","trade":"Pictures are only half as sharp while driving.","control":"fab_eye_buttons:scan-mirror"},
 	"fine-scan":{"title":"Give the eye a fine stage","limit":"The scan mirror moves in coarse steps.","gain":"The eye reaches its full sharpness.","trade":"It takes a clear crystal, and pictures soften while driving.","control":"fab_eye_buttons:fine-scan"},
 	"strong-press":{"title":"Fit a strong press","limit":"The test fixture presses with 750 N, and some rock stands that.","gain":"It presses with 1500 N, enough to break any rock found here so far.","trade":"The rock used is gone.","control":"fab_lab_buttons:strong-press"},
+	"sample-changer":{"title":"Build a sample changer","limit":"Every sample has to be loaded and tested by hand.","gain":"The laboratory runs your list of tests on every new sample by itself.","trade":"It spends the same energy as you would, and never the last 30% of your battery.","control":"fab_lab_buttons:sample-changer"},
+	"recycler":{"title":"Build a recycler","limit":"Failed cells, castings and scrap only take up room.","gain":"Nine tenths of their weight comes back as building rock.","trade":"It uses 40 W while it crushes, and never the last 30% of your battery.","control":"fab_lab_buttons:recycler"},
 	"reaction-cell":{"title":"Fit a reaction cell","limit":"Nothing here can show whether a rock reacts when it is hot.","gain":"You can weigh a hot spot in vacuum and in rock gas.","trade":"Each test spends 2 g of captured gas.","control":"fab_lab_buttons:reaction-cell"},
 }
 
@@ -461,7 +463,7 @@ static func upgrade_findings(f: Dictionary, block: Dictionary, out: Array[Dictio
 		return
 	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"starboard-arm":bool(fab.get("starboard_arm",false)),"wide-tray":bool(fab.get("wide_tray",false)),
 		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false)),
-		"strong-press":bool(fab.get("strong_press",false)),"reaction-cell":bool(fab.get("reaction_cell",false))}
+		"strong-press":bool(fab.get("strong_press",false)),"reaction-cell":bool(fab.get("reaction_cell",false)),"recycler":bool(fab.get("recycler",false)),"sample-changer":bool(fab.get("sample_changer",false))}
 	for recipe in fab.get("recipes",{}):
 		if bool(done.get(recipe,false)):
 			continue

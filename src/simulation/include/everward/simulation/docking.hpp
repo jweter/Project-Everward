@@ -168,7 +168,7 @@ inline bool orbit_valid(const OrbitStay& o) {
     if ((h.cargo == "rock" || h.rock_kg > 0.0 || h.vented_kg > 0.0) && !o.rock_found) return false;
     if (h.rock_kg + voyage_got(o.voyage).kg > hold * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + voyage_got(o.voyage).ice + 1e-6) return false;
     if (!dock_valid(o.dock) || ((o.dock.print_s > 0.0 || o.dock.working) && !o.rock_found) || o.iron_kg() < -1e-6) return false;
-    if (!works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
+    if (o.dock.silos != o.works.silos || !works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;
     // It leaves only with the hauler home and empty, and the builder has nothing to do by then.
     if ((o.voyage.plotted() || o.voyage.at != -1) && !o.dock.done()) return false;

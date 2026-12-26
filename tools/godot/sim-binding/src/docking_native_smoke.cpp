@@ -5,6 +5,7 @@
 #include "hauler_check.hpp"
 #include "whole_flight_check.hpp"
 #include "successor_check.hpp"
+#include "factory_check.hpp"
 #include "voyage_check.hpp"
 #include "change_of_body_check.hpp"
 #include "digger_drive_check.hpp"
@@ -20,6 +21,7 @@ int main(int count, char** words) {
     everward::binding::SimCore played;
     assert(played.load_json(save));
     const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
+    check_factory(mended);
     check_successor(mended);
     check_voyage(mended);
     check_change_of_body(mended, "hold");

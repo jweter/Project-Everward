@@ -1175,6 +1175,10 @@ func guidance_state() -> Dictionary:
 		var advice := "Review loads in Power before starting more work."
 		if p["net_w"] < 0:
 			advice = "Power is draining. Sleep until the battery is charged; the same circuits come back on."
+			# A bake begins only with the energy to finish it, and sleep would ruin it.
+			var spoils: String=host.time_lapse.spoils() if host.eye_online else ""
+			if not spoils.is_empty() and not arm_working():
+				return {"text":"Power is low. "+spoils+" Then sleep to recharge.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 			if arm_working():
 				if not host.eye_online:
 					return {"text":"Power is low and the arm has stopped halfway through its job, because it needs the eye.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
@@ -2367,6 +2371,12 @@ func idle_miner_hint() -> String:
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.
 func workers_hint() -> String:
+	var up: Dictionary=host.sim.get_works() if host.sim!=null and host.sim.has_method("get_works") else {}
+	if not up.is_empty() and up["engine"] and String(up["making"])!="factory":
+		if not up["factory"]["built"]:
+			return "The dock can have a factory hall that keeps a fleet for you. It is on the Workers screen."
+		if not up["factory"]["working"]:
+			return "The factory waits for its list. It is on the Workers screen."
 	if workers==null or recovery==null or host.worker_view==null or not host.flying_free.is_empty() or recovery.departure_info().get("flying",false):
 		return ""
 	var there: Array=host.worker_view.built()
