@@ -4847,8 +4847,8 @@ public:
         if (!world_.read()) return "Read its light first";
         if (voyage_.home() && voyage_.plotted()) return "Forget the road first";
         if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
-        if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
-        if (in_ring(*ship_)) return "Fly out of the ring first";
+        // The computer takes the ship out and brings it back to where it lay, so resting against the dock is near enough.
+        if (!beside_rock() || !slow_enough_to_leave(*ship_)) return "Be beside the dock, and still";
         if (inventory_kg(propellant_lot)+1e-9<world_gas_kg()) return "It takes "+std::to_string(static_cast<int>(std::ceil(world_gas_kg())))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
         if (world_.lander=="none" && world_iron_kg()+1e-9<world_lander_iron_kg) return "The lander takes "+std::to_string(static_cast<int>(world_lander_iron_kg))+" kg of iron, and there are "+std::to_string(static_cast<int>(world_iron_kg()))+" kg";
         return {};

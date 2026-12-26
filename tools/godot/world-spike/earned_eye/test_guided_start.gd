@@ -550,7 +550,9 @@ func child_as_told() -> void:
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
 
-## The whole ship goes to a place the survey found, mines it, and comes home, by the card alone.
+## The whole ship goes to a place the survey found, mines it, and comes home, by the card alone. Then the
+## card leads to the blue light, up to the crossing: test_living_world.gd goes on from there.
+const CROSSING := "choose the world with air"
 func voyage_as_told() -> void:
 	var words:=RegEx.create_from_string("press (H|J|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
 	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
@@ -564,7 +566,7 @@ func voyage_as_told() -> void:
 			continue
 		been=maxi(been,int(eye.sim.get_voyage()["at"]))
 		t.refresh()
-		if "as far as the story goes" in t.guidance.text:
+		if CROSSING in t.guidance.text:
 			break
 		var told:=words.search(t.guidance.text)
 		t.menu.hide()
@@ -582,9 +584,12 @@ func voyage_as_told() -> void:
 		press(keys[told.get_string(1)] as Key,true)
 		if eye.voyage_desk.visible:
 			for row in eye.voyage_desk.rows:
-				if row["box"].visible and not row["go"].disabled:
+				if row["box"].visible and not row["go"].disabled and not "look at it" in t.guidance.text:
 					row["go"].pressed.emit()
 					break
+			var light: Dictionary=eye.voyage_desk.world_row
+			if "look at it" in t.guidance.text and light["box"].visible and light["go"].text=="Look at it":
+				light["go"].pressed.emit()
 		settle(1.0)
 		seconds+=1.0
 		var waited:=0.0
@@ -595,8 +600,8 @@ func voyage_as_told() -> void:
 	var dug:=0.0
 	for place in eye.sim.get_voyage()["places"]:
 		dug+=float(place["dug_kg"])
-	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not "as far as the story goes" in t.guidance.text:
-		fail("doing what the card says never takes the ship out and home: "+t.guidance.text)
+	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not CROSSING in t.guidance.text:
+		fail("doing what the card says never takes the ship out and home, and on to the blue light: "+t.guidance.text)
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told(goal:="stern_found") -> void:

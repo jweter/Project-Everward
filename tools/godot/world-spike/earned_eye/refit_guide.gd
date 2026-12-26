@@ -286,14 +286,18 @@ func blue_light(up: Node) -> Dictionary:
 		return t.look_step("Far from this moon there is a blue light that goes round the sun on a road of its own. Its colour is not that of any rock you know.","press J and look at it")
 	var why:=String(it["blocker"])
 	if why.begins_with("It takes") or why.begins_with("The lander takes"):
-		return t.look_step("Over there something is alive, and you can go and see. %s. Your dock works on it."%why,"press T to let time pass" if up.moored() or up.held_still() else up.advice())
+		return t.look_step("Over there something is alive, and you can go and see. %s. Your dock works on it."%why,"press T to let time pass" if up.moored() or up.held_still() else stay_beside(up))
 	if int(it["crossings"])==0:
 		if why.is_empty():
 			return t.look_step("Oxygen and methane in one air: something over there is alive. You can go and see.","press J and choose the world with air")
-		return t.look_step("Oxygen and methane in one air: something over there is alive. %s."%String(it["blocker"]),"press J to see the way there" if up.moored() or up.held_still() else up.advice())
+		return t.look_step("Oxygen and methane in one air: something over there is alive. %s."%String(it["blocker"]),"press J to see the way there" if up.moored() or up.held_still() else stay_beside(up))
 	if int(it["known"])<int(it["known_most"]) and String(it["blocker"]).is_empty():
 		return t.look_step("Your rover stands on %s and waits. You have %d of %d notes on what lives there."%[t.host.living_view.called(),int(it["known"]),int(it["known_most"])],"press J to go back there, or to go somewhere else")
 	return {}
+
+## Beside the dock there is nothing to fly to: the ship only has to stop. Flying advice would push it into the rock.
+func stay_beside(up: Node) -> String:
+	return up.advice() if up.gap()>=36.0 else "hold Space to stop beside the dock" if up.speed()>0.02 else "press T to let time pass"
 
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var where: String=up.name_of(up.goal_place())
