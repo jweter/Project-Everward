@@ -24,6 +24,14 @@ This glossary establishes project terminology so design and implementation discu
 
 **Generation** — A position in a lineage relative to replication events. Generation number is genealogical, not a conventional character level.
 
+**Version name** — The name of a body design, such as "Far Horizon". Several probes can be built to one design. Not the probe's own name, which says who it is.
+
+**Version number** — body.refit, such as 3.2: the third design in the lineage, with two proven new parts fitted since it was built.
+
+**Family** — What kind of machine a ship has shown itself to be. Recognised by the game, never chosen, and not a level.
+
+**Technology dossier** — The record of how a technology works, how sure the science is, what it costs and how it is tested.
+
 **Doctrine** — A reusable set of priorities, constraints, goals, and behavior policies used by autonomous descendants.
 
 **Directive** — A high-level inherited objective or constraint.

@@ -130,6 +130,16 @@ The accepted production standard is `CONTINUOUS_VISUAL_QUALITY.md`. It establish
 
 The milestone proceeds as bounded visual improvements alongside the earliest incomplete gameplay slice; it does **not** authorize skipping missing mechanics, overriding Product Reality gates, replacing Probe A, or creating an entirely separate showcase demo. A physically plausible icy moon below a giant planet is a possible visual composition, not fixed world canon. The existing unattended-first test policy remains in force.
 
+### Cross-phase ship evolution — owner direction, 2026-12-26
+
+The self-probe branches out from the basic probe toward a fully thought-out interdimensional
+spaceship. Every system is future technology resting on the best working theory of how it works,
+every new version of the ship has a version name, and everything keeps being upgraded. The build
+order, naming rule and system table are in the [ship evolution plan](SHIP_EVOLUTION_PLAN.md); the
+science, its limits and the game's invented laws are in the
+[technology dossiers](TECHNOLOGY_DOSSIERS.md). Slices 1 to 6 there fit the game as it stands.
+Interstellar flight and crossings wait for Phases 7, 12, 15 and 19, whose gates are unchanged.
+
 ### Cross-phase procedural world-generation feasibility (gated research; 2026-11-09)
 
 Everward should systematically investigate procedurally generated **3D asteroids, small icy-moon terrain, and distance-sensitive environmental detail** as a route to a visually varied, physically meaningful universe. This extends the existing [world-building craft playbook](WORLD_BUILDING_CRAFT_PLAYBOOK.md), [continuous visual-quality policy](CONTINUOUS_VISUAL_QUALITY.md), deterministic region/save contracts, and the [UE 5.8 PCG pilot](integrations/UNREAL_58_AI_CAPABILITIES_PILOT.md); it does **not** introduce a second engine or supersede its already scoped local mining-patch milestone.

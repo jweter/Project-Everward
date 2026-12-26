@@ -54,6 +54,13 @@ Recipes begin simple and grow in sophistication as the machine earns better mate
 
 Fix_It's advice should connect the probe's need to a meaningful goal, an explicit evidence or material requirement, the next available action, and a measurable result. Discovery must be fun, readable and player-directed, not an opaque recipe grind. See the [evolution doctrine](GENERATION_ORIGIN_AND_EVOLUTION.md#technology-and-recipe-evolution--owner-decision-2026-12-20) and [roadmap](ROADMAP.md#technology-evolution--cross-phase-owner-direction-2026-12-20).
 
+### Toward a ship that can leave this universe — owner direction, 2026-12-26
+
+The basic probe is only the start. Its later versions, each with a name of its own, branch out toward
+a fully thought-out interdimensional spaceship whose every system is technology nobody can build yet,
+explained by the best working theory of how and why it would work. That ship is not the last one
+either. See the [ship evolution plan](SHIP_EVOLUTION_PLAN.md).
+
 ## The experience we are building
 
 Everward should support both analytical play and awe. A player may spend one session optimizing mining throughput and another hiding the HUD to watch an orbital sunrise over a ringed planet.
