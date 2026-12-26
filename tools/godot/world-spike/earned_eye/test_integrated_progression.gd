@@ -1524,6 +1524,7 @@ func battery_campaign() -> bool:
 	var cell_id: String="campaign-cell:"+roles[0]
 	if not check(eye.sim.get_inventory_kg(cell_id)==0.08 and eye.sim.get_stored_energy_j()==reserve-80.0,"sealed cell conserves mass and assembly energy"):
 		return false
+	check(eye.sim.get_cell_step_blocker(cell_id,"measure").is_empty(),"the first test can follow at once, also while time is held: "+eye.sim.get_cell_step_blocker(cell_id,"measure"))
 	check(lab.cell_diagram.visible and lab.diagram_state==eye.sim.get_test_cells()[0],"assembly diagram uses native receipt")
 	check(lab.diagram_measurement.text.contains("not yet measured"),"no fabricated electrical measurement")
 	await battery_capture("01_assembled",lab)

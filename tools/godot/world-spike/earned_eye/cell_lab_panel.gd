@@ -257,28 +257,33 @@ func trial_summary(r: PackedStringArray, known: Array) -> String:
 		t["ocv_v"], mark.call(t["ocv_ok"]), t["internal_ohm"], mark.call(t["ohm_ok"]), t["peak_k"], mark.call(t["heat_ok"]), 100.0 * t["efficiency"], mark.call(t["efficiency_ok"]),
 		"This cell should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed like this would fail, and it cannot be taken apart. Choose others first."]
 
+## Every step of a cell needs a later moment than the one before. Time may be held
+## while the player reads, so the shortest moment there is passes here.
+func _done(accepted: bool, yes: String, no: String) -> void:
+	last_result = yes if accepted else no
+	if accepted:
+		eye.sim.advance_ticks(1)
+	refresh()
+
 func _assemble() -> void:
 	if not _ready_sim():
 		return
 	var r := _roles()
 	if assembly_button.disabled:
 		return
-	last_result = "Cell assembled." if eye.sim.assemble_test_cell(r[0], r[1], r[2], r[3]) else "Assembly refused by native simulation."
-	refresh()
+	_done(eye.sim.assemble_test_cell(r[0], r[1], r[2], r[3]), "Cell assembled.", "Assembly refused by native simulation.")
 
 func _run() -> void:
 	if not _ready_sim():
 		return
 	var cell_id := _selected_text(cell_picker)
 	var step := _selected_text(step_picker)
-	last_result = "Native cell experiment recorded: %s." % step if eye.sim.run_cell_step(cell_id, step) else "Cell experiment refused by native simulation."
-	refresh()
+	_done(eye.sim.run_cell_step(cell_id, step), "Native cell experiment recorded: %s." % step, "Cell experiment refused by native simulation.")
 
 func _pack() -> void:
 	if not _ready_sim():
 		return
-	last_result = "Module manufactured; select install_battery (50 J) on a later tick." if eye.sim.manufacture_battery(_selected_text(cell_picker),_selected_text(conductor_picker),_selected_text(insulator_picker)) else "Module refused by native simulation."
-	refresh()
+	_done(eye.sim.manufacture_battery(_selected_text(cell_picker),_selected_text(conductor_picker),_selected_text(insulator_picker)), "Module manufactured; select install_battery (50 J) on a later tick.", "Module refused by native simulation.")
 
 func refresh_parts(picker: OptionButton, kind: String) -> void:
 	var previous := _selected_text(picker)

@@ -66,6 +66,14 @@ func tender_busy() -> bool:
 func target_j() -> float:
 	return host.terminal.recovery.recharge_target_fraction*host.sim.get_energy_capacity_j()
 
+## What a sleep would ruin: it cuts the power that the work is living on.
+func spoils() -> String:
+	if not String(host.sim.get_flight_core().get("cutting", "")).is_empty():
+		return "Wait for the arm to finish its cut."
+	if CrashSite.rock_ids().any(func(rock): return host.sim.get_bulk_degas(rock).get("baking", false)):
+		return "Wait for the rock to finish baking."
+	return "Wait for the scan to finish." if host.sim.is_scanning() else ""
+
 ## Empty when time can be let go, otherwise what to finish first.
 func blocker() -> String:
 	if not host.eye_online:
@@ -75,10 +83,9 @@ func blocker() -> String:
 	if not host.sim.get_outcrop_job().is_empty():
 		return "Finish the current job first."
 	# Letting time go puts the probe to sleep, and that would ruin either one.
-	if host.sim.get_flight_core().get("cutting", "") != "":
-		return "Wait for the arm to finish its cut."
-	if CrashSite.rock_ids().any(func(rock): return host.sim.get_bulk_degas(rock).get("baking", false)):
-		return "Wait for the rock to finish baking."
+	var ruined := spoils()
+	if not ruined.is_empty():
+		return ruined
 	if host.sim.get_stored_energy_j() <= 2.0*RESERVE_J:
 		return "The battery is too low to watch. Hibernate instead."
 	return ""

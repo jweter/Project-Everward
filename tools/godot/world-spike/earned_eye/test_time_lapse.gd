@@ -14,6 +14,8 @@ func check(ok: bool, label: String) -> void:
 class BusySim:
 	var bake := false
 	var cut := ""
+	var scan := false
+	func is_scanning() -> bool: return scan
 	func get_outcrop_job() -> Dictionary: return {}
 	func get_flight_core() -> Dictionary: return {"cutting":cut}
 	func get_bulk_degas(rock: String) -> Dictionary: return {"baking":bake and rock == "crash-outcrop-b"}

@@ -40,6 +40,7 @@ blocks which specimen, and a dry trial measures an order before anything is used
 | B12 | The finished battery added 0.06 kJ to 120 | Fixed, slice 8: about 55 kJ, and older installed ones are brought up to date |
 | B9 | Is drilling 400 times expected? | Fixed: one press drills enough for the next building; the outcrop's 40 kg is no goal |
 | B14 | Long waits | A new game followed on NEXT alone reaches orbit in 935 steps, about 577 of them real actions (the rest is keeping on driving or watching). Pure waiting was about 32 minutes at 60 to 150 times; waits of hours now build up to 300 times (`test_time_lapse.gd`) |
+| B15 | Time held while reading froze machines and the cell lab, and a sleep could spoil a bake | Fixed (Codex review of PR 739): Workers and Recovery keep time running while a machine works, each cell step is followed by the next at once, and no sleep starts during a bake, cut or scan (`test_outcrop_mining.gd`, `test_integrated_progression.gd`) |
 | B13 | Too many presses on the way to orbit | Slice 8: recharging is one press instead of four, about twenty times (`test_guided_start.gd`, `test_power_screen.gd`), and one press cuts all the scrap the next part needs (`test_salvage.gd`) |
 | C1 | Esc does nothing; no pause, no quit | Fixed in slice 2 |
 | C2 | Reading menus drains the battery | Fixed in slice 2 |

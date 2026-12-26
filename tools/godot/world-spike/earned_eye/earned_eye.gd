@@ -1008,11 +1008,24 @@ func work_rate_after(delta: float) -> float:
 func time_held() -> bool:
 	return hold_while_reading and not hold_waived and terminal.menu.visible and could_hold()
 
+## The screens where the machines are watched at work. Reading anywhere else stays free.
+const MACHINE_SCREENS := ["Workers", "Recovery"]
+
+func machines_working() -> bool:
+	if time_lapse.furnace_baking() or time_lapse.tender_busy():
+		return true
+	for id in [CrashSite.BOT["id"], CrashSite.BOT2["id"], CrashSite.SCOUT["id"]]:
+		if sim.get_bot(id).get("working", false):
+			return true
+	return sim.get_hauler().get("ordered", false) or sim.get_dock().get("working", false) or sim.get_flyer().get("ordered", false)
+
 func could_hold() -> bool:
 	if not opening_available() or time_lapse.active or departing.get("flying",false):
 		return false
 	var power := survival_energy()
 	if power.is_empty() or power["hibernate"] or power["depleted"] or float(power["net_w"]) >= 0.0:
+		return false
+	if terminal.active_module in MACHINE_SCREENS and machines_working():
 		return false
 	var route = terminal.recovery
 	if route.jose_engaged or route.state not in ["idle","complete","blocked"] or folding_arms or arms_moving() or probe_moving():

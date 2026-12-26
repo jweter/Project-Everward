@@ -571,6 +571,10 @@ func bake_checks(eye: Node) -> void:
 	check(panel.bake_status.text.contains("5.2% gas") and panel.bake_status.text.contains("1.00 kg of it in probe storage") and panel.bake_status.text.contains("13.0 g of gas"), "bake status states the measured yield: " + panel.bake_status.text)
 	panel.bake_button.pressed.emit()
 	check(bool(sim.get_bulk_degas(id)["baking"]) and panel.bake_stop_button.visible and panel.bake_status.text.contains("Baking:"), "the bake runs: " + panel.message)
+	# Sleeping would cool the rock and lose the heat already spent (Codex review of PR 739).
+	var at: int = sim.get_tick()
+	eye.terminal.power_screen.sleep_to_target()
+	check(sim.get_tick() == at and bool(sim.get_bulk_degas(id)["baking"]) and eye.terminal.power_screen.note.text.contains("baking"), "a bake is not slept through: " + eye.terminal.power_screen.note.text)
 	check(run_until(eye, func(): return not bool(sim.get_bulk_degas(id)["baking"]), 600.0), "the bake finishes")
 	b = sim.get_bulk_degas(id)
 	check(int(b["batches"]) == 1 and is_equal_approx(float(b["rock_in_storage_kg"]), 0.75) and is_equal_approx(float(b["gas_made_kg"]), 0.013) and String(b["last_result"]).begins_with("Baked"), "one batch: 0.25 kg of rock gave 13.0 g of gas: " + String(b["last_result"]))
@@ -828,6 +832,7 @@ func bot_checks(eye: Node) -> void:
 	panel.refresh()
 	panel.bot_work_button.pressed.emit()
 	check(bool(sim.get_bot(bot_id)["working"]) and panel.bot_work_button.text == "Stop mining bot", "bot started")
+	check(eye.machines_working(), "a bot at work is watched in real time on its own screens")
 	# The probe rests with optics off so its solar surplus can charge the bot.
 	eye.route_optical_power(false)
 	check(run_until(eye, func(): return sim.get_bot(bot_id)["state"] == "to_outcrop", 900.0), "bot charges and sets off: " + String(sim.get_bot(bot_id)["status"]))
