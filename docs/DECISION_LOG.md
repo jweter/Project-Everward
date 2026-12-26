@@ -284,6 +284,20 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Supersedes / superseded by:** —
 
+## ADR-0018 — Ship versions have a name and a number, and speculative technology follows written laws (2026-12-26)
+
+**Status:** ACCEPTED for the direction, which is the owner's (2026-12-26). PROPOSED for the numbering, the families and the laws, which are the agent's design.
+
+**Question / context:** The owner wants the probe to branch out toward an interdimensional spaceship, every system to be future technology explained by the best working theory, each new version to have a version name, and everything to keep being upgraded. The doctrine already forbids a last level and a fixed tree, so named stages must not become either.
+
+**Options:** a fixed ladder of ship classes; free naming with no structure; names for designs, a body.refit number, and families the game recognises from what a ship can do.
+
+**Decision:** The last. The probe's own name, its version name and its number are kept apart, and each design remembers its parent. Speculative technology carries a mark for how sure the science is, and what is invented obeys the laws in [Technology dossiers](TECHNOLOGY_DOSSIERS.md).
+
+**Consequences:** [Ship evolution plan](SHIP_EVOLUTION_PLAN.md) holds the build order. No phase gate moves. Whether a crossing may beat light is open and has been put to the owner; the dossiers assume it may not.
+
+**Supersedes / superseded by:** —
+
 ## ADR template
 
 Copy this section for future decisions:
