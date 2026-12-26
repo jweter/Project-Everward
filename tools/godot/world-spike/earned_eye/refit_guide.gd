@@ -259,7 +259,8 @@ func at_large(up: Node, h: Dictionary) -> Dictionary:
 func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press H to call the hauler home" if h["keep_going"] else "press T to let time pass")
-	var letter:=letters(up)
+	# Nobody reads while the ship is still coming in.
+	var letter:=letters(up) if int(up.voyage["been"])==0 or up.arrived() else {}
 	if not letter.is_empty():
 		return letter
 	if int(up.voyage["been"])==0 and up.skin!=null and not up.moved():
