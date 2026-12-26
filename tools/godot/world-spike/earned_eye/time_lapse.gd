@@ -277,7 +277,7 @@ func step(delta: float) -> bool:
 			stop("Everything on the factory's list is there.")
 	elif making != "" and String(host.sim.get_works()["making"]) == "":
 		stop({"digger":"The digger is made, and crawls off to work.", "survey":"The survey probe is made. It hangs in the ring and waits for its orders.",
-			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "factory":"The factory hall stands. Write its list on the Workers screen."}[making])
+			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made."}[making])
 	elif growing and bool(host.sim.get_successor()["whole"]):
 		stop("%s is whole." % child_name)
 	elif freighting and not growing and _loads(host.sim.get_works()) > loads_home:

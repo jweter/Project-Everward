@@ -12,8 +12,9 @@ Not yet tried by a person. All numbers are a versioned gameplay balance proposal
 
 ## Rules (`dock_works.hpp`)
 - The hall takes 300 kg of iron, 24 kg of heavy metal and 15 minutes. The heavy metal is one more freighter load.
-- Order of work: diggers, survey probes, freighters. One thing at a time, from the dock's own stores. While something is missing, the dock keeps back what it takes, also when the probe lies beside it.
-- Most: three diggers, two survey probes, eight freighters in all.
+- Order of work: diggers, survey probes, freighters, store rooms. One thing at a time, from the dock's own stores. While something is missing, the dock keeps back what it takes, also when the probe lies beside it.
+- Most: three diggers, two survey probes, eight freighters in all, four store rooms.
+- A store room takes 120 kg of iron and 10 minutes, or 5 in the hall. It holds as much again as the dock did at first, 400 kg of gas and 600 kg of iron. With one, the store holds the iron for a whole next probe.
 - While the factory works, its list decides where the freighters go. One too many finishes its trip and rests. Rest the factory, and each freighter takes orders again.
 - Started with an empty list, it takes over what is already there.
 - The next probe comes first: while one grows in the ring, the factory leaves the iron to it, and says so.
@@ -27,5 +28,5 @@ Not yet tried by a person. All numbers are a versioned gameplay balance proposal
 - `test_factory.gd`: from a finished chart to a fleet of four, through the Workers screen, with a save in the middle.
 
 ## Known limits
-- The dock's stores hold 600 kg of iron and 400 kg of gas. What a fleet brings beyond that is thrown away, so eight freighters bring more than Mk I can use.
+- With four store rooms the dock holds 3000 kg of iron and 2000 kg of gas. What a fleet brings beyond that is thrown away.
 - It cannot be told to make other probes by itself: each of those is somebody (`FIRST_SUCCESSOR_MK1.md`).

@@ -1484,6 +1484,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 JsonValue q = JsonValue::make_object(), routes = JsonValue::make_array();
                 for (const int n : f.routes) routes.push_back(detail::int64_to_json(n));
                 q.set("working", JsonValue(f.working)); q.set("diggers", detail::int64_to_json(f.diggers)); q.set("probes", detail::int64_to_json(f.probes));
+                q.set("silos", detail::int64_to_json(w.silos)); q.set("silos_to_keep", detail::int64_to_json(f.silos));
                 q.set("routes", std::move(routes));
                 c.set("factory", std::move(q));
             }
@@ -2167,6 +2168,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if (routes.size() != w.factory.routes.size()) throw std::runtime_error("invalid factory");
                 w.factory.built = true; w.factory.working = q->require("working").as_bool();
                 w.factory.diggers = small(q->require("diggers")); w.factory.probes = small(q->require("probes"));
+                w.factory.silos = small(q->require("silos_to_keep")); w.silos = o.dock.silos = small(q->require("silos"));
                 for (std::size_t i = 0; i < routes.size(); ++i) w.factory.routes[i] = small(routes[i]);
             }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();

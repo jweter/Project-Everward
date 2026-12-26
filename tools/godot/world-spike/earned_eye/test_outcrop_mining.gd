@@ -624,6 +624,16 @@ func bake_checks(eye: Node) -> void:
 		check(not sim.get_strip_blocker("main-engine").is_empty() or sim.start_strip("main-engine"), "a cut is native-gated: " + sim.get_strip_blocker("main-engine"))
 		sim.stop_strip()
 	check(is_equal_approx(float(sim.get_flight_core()["mass_kg"]), 2500.0), "no cut changed the wreck's mass")
+	# On a low battery the card asks for sleep, but not while that would ruin a bake: the button refuses then,
+	# and the card would repeat itself for ever.
+	hibernate_until(eye, 95000.0)
+	check(sim.start_bulk_degas(id), "a bake to run low on: " + String(sim.get_bulk_degas(id)["blocker"]))
+	check(sim.allocate_power(1, 2000.0), "something else drains the battery")
+	check(run_until(eye, func(): return eye.survival_energy()["critical"], 120.0) and bool(sim.get_bulk_degas(id)["baking"]), "until it is low, with the rock still baking")
+	var low: Dictionary = eye.terminal.guidance_state()
+	check(low["module"] == "view" and "baking" in low["text"], "the card says to wait for the rock: " + String(low["text"]))
+	sim.stop_bulk_degas()
+	sim.allocate_power(1, 0.0)
 	check(eye.restore_opening_checkpoint(before) and int(sim.get_bulk_degas(id)["batches"]) == 0, "restore the campaign before baking")
 	eye.route_optical_power(true)
 	panel.refresh()

@@ -273,6 +273,7 @@ func _factory_part(inside: Node) -> Dictionary:
 	part["work"] = _button(inside, run_factory)
 	part["digger"] = _choice(inside, "Diggers to keep", range(4).map(str), func(n): keep_at_dock("digger", -1, n))
 	part["survey"] = _choice(inside, "Survey probes to keep", range(3).map(str), func(n): keep_at_dock("survey", -1, n))
+	part["silo"] = _choice(inside, "Store rooms to keep", range(5).map(str), func(n): keep_at_dock("silo", -1, n))
 	for i in range(DockWorks.NAMES.size()):
 		part["routes"].append(_choice(inside, "", range(9).map(str), func(n): keep_at_dock("freighter", i, n)))
 	return part
@@ -304,9 +305,10 @@ func _show_factory(info: Dictionary) -> void:
 		hall["note"].text = "FACTORY\nA hall on the ring makes things in half the time and has berths for %d freighters. You write down how many of each to keep, and it does the rest. It takes %.0f kg of iron and %.0f kg of heavy metal.%s" % [int(f["fleet_most"]), float(f["iron_kg"]), float(f["heavy_kg"]), "" if String(info["factory_blocker"]).is_empty() else "\n%s." % info["factory_blocker"]]
 	else:
 		hall["note"].text = "FACTORY\n%s" % DockWorks.factory(info)
-	for what in [["digger", "diggers"], ["survey", "probes"]]:
+	for what in [["digger", "diggers"], ["survey", "probes"], ["silo", "silos"]]:
 		hall[what[0]].get_parent().visible = f["built"]
 		hall[what[0]].select(int(f[what[1]]))
+	hall["silo"].tooltip_text = "Each takes %.0f kg of iron, and holds as much again as the dock did at first. What does not fit is thrown away." % float(f["silo_iron_kg"])
 	for i in range(hall["routes"].size()):
 		var row: Control = hall["routes"][i].get_parent()
 		row.visible = f["built"] and info["bodies"][i]["seen"]

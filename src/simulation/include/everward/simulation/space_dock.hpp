@@ -24,6 +24,9 @@ struct SpaceDock {
     double piece_s{};                // into the piece it is on; 0 while it waits in the workshop
     double gas_kg{}, iron_kg{};      // in the dock's own stores
     double given_gas_kg{}, given_iron_kg{};   // handed to the probe, ever
+    int silos{};                     // store rooms the factory added; the count itself is in the works
+    [[nodiscard]] double gas_room_kg() const { return dock_gas_room_kg * (1 + silos); }
+    [[nodiscard]] double iron_room_kg() const { return dock_iron_room_kg * (1 + silos); }
     [[nodiscard]] bool builder() const { return print_s >= builder_print_s; }
     [[nodiscard]] bool done() const { return pieces >= dock_pieces; }
     [[nodiscard]] double iron_used_kg() const { return (print_s > 0.0 ? builder_iron_kg : 0.0) + dock_piece_kg * (pieces + (piece_s > 0.0 ? 1 : 0)); }
@@ -36,7 +39,7 @@ inline bool dock_valid(const SpaceDock& d) {
     if ((d.pieces > 0 || d.piece_s > 0.0) && !d.builder()) return false;
     if (d.done() && (d.piece_s > 0.0 || d.working)) return false;
     if (!d.done() && d.gas_kg + d.iron_kg + d.given_gas_kg + d.given_iron_kg > 0.0) return false;
-    return d.gas_kg <= dock_gas_room_kg + 1e-9 && d.iron_kg <= dock_iron_room_kg + 1e-9;
+    return d.silos >= 0 && d.gas_kg <= d.gas_room_kg() + 1e-9 && d.iron_kg <= d.iron_room_kg() + 1e-9;
 }
 // Why building cannot go on now, "" when it can.
 inline std::string dock_wait(const SpaceDock& d, double iron_kg, bool near) {
@@ -51,8 +54,8 @@ inline std::string dock_wait(const SpaceDock& d, double iron_kg, bool near) {
 inline void dock_build_v1(SpaceDock& d, const DockWorld& w) {
     if (d.done()) {
         const double kg = w.dig_kgps * w.dt;
-        d.gas_kg = std::min(dock_gas_room_kg, d.gas_kg + w.ice * kg);
-        d.iron_kg = std::min(dock_iron_room_kg, d.iron_kg + w.iron * kg);
+        d.gas_kg = std::min(d.gas_room_kg(), d.gas_kg + w.ice * kg);
+        d.iron_kg = std::min(d.iron_room_kg(), d.iron_kg + w.iron * kg);
         if (!w.near) return;
         const double gas = std::clamp(std::min(std::max(0.0, d.gas_kg - w.keep_gas_kg), dock_give_kgps * w.dt), 0.0, std::max(0.0, w.gas_room_kg)), iron = std::min(std::max(0.0, d.iron_kg - w.keep_iron_kg), dock_give_kgps * w.dt);
         d.gas_kg -= gas; d.given_gas_kg += gas; d.iron_kg -= iron; d.given_iron_kg += iron;

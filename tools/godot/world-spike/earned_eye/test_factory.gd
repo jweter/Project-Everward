@@ -96,10 +96,20 @@ func run() -> void:
 			break
 		eye.step(0.1)
 	check(there.call() and works()["freighters"].size() == 4 and "list" in eye.last_command, "and stops when the list is done: " + eye.last_command)
+	# Store rooms: the last thing on the list, and the dock then holds more.
+	var held := float(eye.sim.get_dock()["store_iron_max_kg"])
+	hall["silo"].item_selected.emit(2)
+	check(String(works()["factory"]["missing"]) == "silo" and pass_time(there, 10.0), "store rooms are made when asked for")
+	panel.refresh()
+	check(int(works()["factory"]["silos_built"]) == 2 and is_equal_approx(float(eye.sim.get_dock()["store_iron_max_kg"]), 3.0*held) and "1800 kg of iron" in panel.builder["orders"].text, "and the dock holds three times as much: " + panel.builder["orders"].text)
+	check(pass_time(func(): return float(eye.sim.get_dock()["store_gas_kg"]) > 401.0, 60.0), "which the fleet fills, once the probe itself is full")
+	var full: String = eye.sim.save_json()
+	check(eye.sim.load_json(full) and eye.sim.save_json() == full, "a store beyond the first room loads as it was")
 	hall["work"].pressed.emit()
 	check(not works()["factory"]["working"] and panel.works["routes"][3].visible and eye.sim.order_freight(0, -1), "at rest, each freighter takes orders again")
 	eye.sync_hull()
 	check(eye.free_flight.workers.hall != null and eye.free_flight.workers.hall.visible, "the hall is on the ring")
+	check(eye.free_flight.workers.silos.size() == 2, "with its store rooms")
 	eye.queue_free()
 	await process_frame
 	print("FACTORY_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)

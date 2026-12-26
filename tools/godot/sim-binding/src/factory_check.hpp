@@ -26,6 +26,10 @@ inline std::string check_factory(const std::string& mended) {
     assert(a.advance_ticks(600000000)); for (int i = 0; i < 600; ++i) assert(b.advance_ticks(1000000));
     assert(a.save_json() == b.save_json());
     // Forged: a hall nobody had the metal for, a list for a place nobody has seen, more ships than berths.
+    // Store rooms: a store beyond the first room is only believed when they stand.
+    assert(s.order_factory("silo", -1, 1)); run(s, [&] {return s.works().silos == 1;}, 4000);
+    run(s, [&] {return s.dock().gas_kg > dock_gas_room_kg + 1.0;}, 8000); twice(s.save_json());
+    {auto f = deserialize_save_game(s.save_json()); f.probes[0].orbit->works.silos = 0; SimCore bad; assert(!bad.load_json(serialize_save_game(f)));}
     for (int k = 0; k < 3; ++k) {
         auto f = deserialize_save_game(whole); auto& w = f.probes[0].orbit->works;
         if (k == 0) w.trips[3] = 1;

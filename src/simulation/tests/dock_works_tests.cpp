@@ -99,6 +99,14 @@ int main() {
     assert(factory_order(f, "freighter", 0, 1)); factory_step_v1(f, d);                                 // one too many: it rests
     int rest = 0; for (const auto& s : f.freighters) rest += s.bound == -1;
     assert(rest == 1 && works_valid(f));
+    // Store rooms: the last on the list. Each holds as much again, and the haul then has a place.
+    DockWorks r = f; SpaceDock e = d; e.iron_kg = 200.0; r.freighters.clear(); r.trips = {0, 0, 0, 2}; r.freighters.push_back({3, FreightLeg::back, 3, 1.0}); r.factory.routes = {0, 0, 0, 1};
+    assert(!factory_order(r, "silo", -1, silo_most + 1) && factory_order(r, "silo", -1, 1) && factory_missing(r).what == "silo");
+    factory_step_v1(r, e); assert(r.making == "silo" && e.iron_kg == 80.0 && works_valid(r));
+    while (r.silos == 0) works_step_v1(r, 1.0);
+    factory_step_v1(r, e); assert(e.iron_room_kg() == 2.0 * dock_iron_room_kg && e.gas_room_kg() == 2.0 * dock_gas_room_kg && works_valid(r));
+    e.iron_kg = 590.0; r.freighters[0] = {3, FreightLeg::back, 3, 1.0}; freight_step_v1(r, e, 1.0); assert(e.iron_kg == 590.0 + 0.71 * freight_load_kg);
+    {DockWorks b = r; b.silos = 5; assert(!works_valid(b)); b = r; b.factory = {}; assert(!works_valid(b));}
     // The next probe comes first.
     DockWorks g = f; assert(factory_order(g, "digger", -1, 2)); g.child.better = "eye"; g.child.task = "look"; g.child.name = "Ada"; g.trips[3] += 3;
     d.iron_kg = 500.0; factory_step_v1(g, d); assert(g.making.empty() && factory_wait(g, d).find("Ada") != std::string::npos && factory_keeps(g).what.empty());

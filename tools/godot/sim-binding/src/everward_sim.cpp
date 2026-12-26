@@ -2265,7 +2265,7 @@ Dictionary EverwardSim::get_dock() const {
     d["working"] = k.working; d["builder"] = k.builder(); d["done"] = k.done(); d["pieces"] = k.pieces; d["pieces_all"] = dock_pieces;
     d["print_share"] = k.print_s / builder_print_s; d["piece_s"] = k.piece_s; d["way_s"] = dock_way_s; d["weld_s"] = dock_weld_s;
     d["standing"] = dock_standing(k); d["iron_kg"] = core_.iron_kg(); d["builder_iron_kg"] = builder_iron_kg; d["piece_kg"] = dock_piece_kg;
-    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = dock_gas_room_kg; d["store_iron_max_kg"] = dock_iron_room_kg;
+    d["store_gas_kg"] = k.gas_kg; d["store_iron_kg"] = k.iron_kg; d["store_gas_max_kg"] = k.gas_room_kg(); d["store_iron_max_kg"] = k.iron_room_kg();
     d["beside"] = core_.beside_rock(); d["blocker"] = String::utf8(core_.dock_build_blocker().c_str());
     d["base_m"] = three(f.base); d["up"] = three(f.up); d["out"] = three(f.out); d["side"] = three(f.side);
     d["ring_up_m"] = dock_ring_up_m; d["ring_m"] = dock_ring_m;
@@ -2387,6 +2387,7 @@ Dictionary EverwardSim::get_works() const {
         for (const int n : f.routes) routes.push_back(n);
         q["built"] = f.built; q["working"] = f.working; q["diggers"] = f.diggers; q["probes"] = f.probes; q["routes"] = routes;
         q["missing"] = String(std::string(factory_missing(w).what).c_str()); q["waits_for"] = String::utf8(factory_wait(w, core_.dock()).c_str()); q["fleet_most"] = static_cast<int64_t>(fleet_most);
+        q["silos"] = f.silos; q["silos_built"] = w.silos; q["silos_most"] = silo_most; q["silo_iron_kg"] = silo_iron_kg;
         q["iron_kg"] = factory_iron_kg; q["heavy_kg"] = factory_heavy_kg;
         d["factory"] = q; d["factory_blocker"] = String::utf8(core_.make_blocker("factory").c_str());
     }

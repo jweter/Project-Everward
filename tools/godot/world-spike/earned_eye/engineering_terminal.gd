@@ -1175,6 +1175,10 @@ func guidance_state() -> Dictionary:
 		var advice := "Review loads in Power before starting more work."
 		if p["net_w"] < 0:
 			advice = "Power is draining. Sleep until the battery is charged; the same circuits come back on."
+			# A bake begins only with the energy to finish it, and sleep would ruin it.
+			var spoils: String=host.time_lapse.spoils() if host.eye_online else ""
+			if not spoils.is_empty() and not arm_working():
+				return {"text":"Power is low. "+spoils+" Then sleep to recharge.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 			if arm_working():
 				if not host.eye_online:
 					return {"text":"Power is low and the arm has stopped halfway through its job, because it needs the eye.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
