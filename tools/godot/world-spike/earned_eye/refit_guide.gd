@@ -10,6 +10,7 @@ const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
 const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
+const WORLD := {"id":"living-world","title":"A world with life","why":"Watch it for a year, and take nothing."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
 const WHY := {
@@ -31,6 +32,9 @@ func _init(terminal: Node) -> void:
 	t=terminal
 
 func next() -> Dictionary:
+	if t.host.at_living_world():
+		var there: Array=t.host.living_view.guide.next()
+		return t.look_step(there[0],there[1]).merged({"suggested_project":WORLD})
 	if t.recovery==null or not t.recovery.can_melt():
 		return {}
 	var part:=part_now()
@@ -268,7 +272,28 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 		return t.look_step("Home. Your dock takes the metal you brought once you hold still beside it.",up.advice())
 	if up.skin!=null and called.is_empty():
 		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
+	var blue:=blue_light(up)
+	if not blue.is_empty():
+		return blue
 	return t.look_step("You went there yourself, and came home with what you dug. This is as far as the story goes for now.","press J to go somewhere else, or press B to go back to the basin. The dock takes more orders on the Workers screen")
+
+## The world on a road of its own (docs/LIVING_WORLD_MK1.md). Empty when there is nothing to say of it.
+func blue_light(up: Node) -> Dictionary:
+	var it: Dictionary=t.host.sim.get_living_world() if t.host.sim.has_method("get_living_world") else {}
+	if it.is_empty():
+		return {}
+	if not it["read"]:
+		return t.look_step("Far from this moon there is a blue light that goes round the sun on a road of its own. Its colour is not that of any rock you know.","press J and look at it")
+	var why:=String(it["blocker"])
+	if why.begins_with("It takes") or why.begins_with("The lander takes"):
+		return t.look_step("Over there something is alive, and you can go and see. %s. Your dock works on it."%why,"press T to let time pass" if up.moored() or up.held_still() else up.advice())
+	if int(it["crossings"])==0:
+		if why.is_empty():
+			return t.look_step("Oxygen and methane in one air: something over there is alive. You can go and see.","press J and choose the world with air")
+		return t.look_step("Oxygen and methane in one air: something over there is alive. %s."%String(it["blocker"]),"press J to see the way there" if up.moored() or up.held_still() else up.advice())
+	if int(it["known"])<int(it["known_most"]) and String(it["blocker"]).is_empty():
+		return t.look_step("Your rover stands on %s and waits. You have %d of %d notes on what lives there."%[t.host.living_view.called(),int(it["known"]),int(it["known_most"])],"press J to go back there, or to go somewhere else")
+	return {}
 
 func on_voyage(up: Node, h: Dictionary) -> Dictionary:
 	var where: String=up.name_of(up.goal_place())

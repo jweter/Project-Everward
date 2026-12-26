@@ -10,6 +10,7 @@ const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
+const LivingView = preload("res://earned_eye/living_view.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
@@ -45,6 +46,7 @@ const MOMENT_S := 0.017
 var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
+var living_view: Node
 var waking_desk: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
@@ -673,6 +675,9 @@ func _mount_terminal() -> void:
 		voyage_desk = VoyageDesk.new()
 		add_child(voyage_desk)
 		voyage_desk.mount(self)
+		living_view = LivingView.new()
+		add_child(living_view)
+		living_view.mount(self)
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
@@ -1055,6 +1060,10 @@ func share_the_lab() -> void:
 	if sim.has_method("set_laboratory_clear"):
 		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research"))
 
+## The ship is away to the living world, or looks at it: another picture, other keys, its own pace of time.
+func at_living_world() -> bool:
+	return living_view!=null and living_view.busy()
+
 func step(delta: float) -> void:
 	frame_delta=delta if is_finite(delta) else 0.0
 	if ready_for_boot and sim != null and is_finite(delta) and delta > 0:
@@ -1068,7 +1077,7 @@ func step(delta: float) -> void:
 			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
 		share_the_lab()
-		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
+		var advanced: bool = living_view.step(delta) if at_living_world() else time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
@@ -1527,6 +1536,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	panel.message="Checkpoint restored. Verify systems before continuing."
 	panel.select_recharge_target(int(goal))
 	last_command="Opening checkpoint restored."
+	if living_view!=null:
+		living_view.reset()
 	terminal.research_lot=""
 	terminal.research_id=""
 	terminal.research_message=""
@@ -1605,14 +1616,24 @@ func hibernate() -> bool:
 ## Holding the button takes the nose. Presses reach this only where no panel is in the way;
 ## what follows is caught early, so a release over a panel still lets go.
 func _unhandled_input(event: InputEvent) -> void:
+	if at_living_world():
+		if event is InputEventMouse and eye_online and not terminal.menu.visible:
+			living_view.mouse(event,true)
+		return
 	if event is InputEventMouseButton and event.pressed and not flying_free.is_empty() and eye_online and not time_lapse.active and not terminal.menu.visible and not departure_view.asking():
 		free_flight.mouse(event,markers.feed_rect())
 
 func _input(event: InputEvent) -> void:
+	if living_view!=null and living_view.dragging and event is InputEventMouseButton and not event.pressed:
+		living_view.mouse(event,false)
 	if free_flight!=null and free_flight.aim!=null and event is InputEventMouse:
 		free_flight.mouse(event,markers.feed_rect())
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and at_living_world() and eye_online and not event.echo and not (terminal.menu.visible and event.pressed) and living_view.key(event.keycode,event.pressed):
+		if event.pressed:
+			_refresh()
+		return
 	if event is InputEventKey and worker_view!=null and worker_view.driving() and not event.echo and not (terminal.menu.visible and event.pressed) and worker_view.key(event.keycode,event.pressed):
 		if event.pressed:
 			_refresh()
@@ -1900,6 +1921,10 @@ func _refresh() -> void:
 		action_feedback=worker_view.prompt()
 	if time_lapse.active:
 		action_feedback = time_lapse.text()
+	var at_world: bool=living_view!=null and living_view.sync()
+	if at_world:
+		phase=living_view.phase()
+		action_feedback=living_view.prompt()
 	if interface_cues!=null:
 		var route=terminal.recovery
 		interface_cues.observe(sim if ready_for_boot else null, eye_online, route.state == "blocked", route.recharge_target_fraction)
@@ -1912,13 +1937,13 @@ func _refresh() -> void:
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
 	if markers!=null:
 		markers.refresh()
-		markers.visible=not departing.get("flying",false)
+		markers.visible=not departing.get("flying",false) and not at_world
 		if not flying_free.is_empty():
-			free_flight.marks.visible=eye_online and not terminal.menu.visible and not departure_view.asking()
+			free_flight.marks.visible=not at_world and eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()
 	if hud!=null:
 		if not flying_free.is_empty():
-			status_panel.visible=not terminal.menu.visible and not free_flight.child_view()   # nothing of yours in its picture
+			status_panel.visible=not terminal.menu.visible and not free_flight.child_view() and not (at_world and living_view.bare)   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
 		var key_list: Array=[]
@@ -1963,6 +1988,8 @@ func _refresh() -> void:
 				key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
 			if not flying_free.is_empty():
 				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
-		var waypoint: String=terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
+		if at_world and eye_online:
+			key_list=living_view.key_list()
+		var waypoint: String="" if at_world else terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
 		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,"" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text))
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: sound" if interface_cues!=null else "")

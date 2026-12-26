@@ -132,7 +132,7 @@ func run() -> void:
 	check(mined.count("H") <= 2, "H is asked for once, and once to come home: " + mined)
 	check(goal != 3 or float(sim.get_works()["heavy_kg"]) > heavy + 5.0, "the dock has the metal you dug: %.1f kg, before %.1f" % [float(sim.get_works()["heavy_kg"]), heavy])
 	check(flight.dock.visible and flight.rock.visible and (flight.ground == null or not flight.ground.visible), "the dock stands where it stood")
-	check("as far as the story goes" in next(), "the end is told only now: " + eye.terminal.guidance.text)
+	check("blue light" in next(), "and only now the card points at something farther off: " + eye.terminal.guidance.text)
 	print("VOYAGE_DONE %d checks, %d failures; out %s, there %s, back %s; gas left %.0f kg" % [checks, failures, out, mined, back, float(eye.flying_free["gas_kg"])])
 	eye.queue_free()
 	await process_frame

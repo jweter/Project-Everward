@@ -163,7 +163,7 @@ void fragment() {
 	// Small things in it answer every touch with light.
 	float stir = max(foam*0.9, smoothstep(9.0, 0.0, distance(at.xz, rover.xz)));
 	float specks = smoothstep(0.62, 0.80, texture(noise, at.xz*0.9 + drift*4.0).r);
-	EMISSION = vec3(0.05, 0.75, 0.85)*glow*night*(1.0 - sheet)*(stir*0.42 + 0.10*smoothstep(0.66, 0.84, lace)*fade + 0.30*specks*stir);
+	EMISSION = vec3(0.05, 0.75, 0.85)*glow*night*(1.0 - sheet)*(stir*(0.10 + 0.26*lace) + 0.10*smoothstep(0.66, 0.84, lace)*fade + 0.30*specks*stir);
 	BACKLIGHT = col*0.35*(1.0 - sheet);
 }
 """
@@ -220,6 +220,8 @@ void fragment() {
 	ALBEDO = mix(c, vec3(0.80, 0.85, 0.92), pale*0.75);
 	BACKLIGHT = c*0.55*high;
 	ROUGHNESS = 0.85;
+	// A blade has no dark side: both faces take the light of the meadow.
+	if (!FRONT_FACING) NORMAL = -NORMAL;
 	AO = mix(0.35, 1.0, high); AO_LIGHT_AFFECT = 0.5;
 }
 """
@@ -318,17 +320,7 @@ void fragment() {
 }
 """
 
-const SKY := """
-shader_type sky;
-uniform vec3 sun = vec3(0.0, 1.0, 0.0);
-uniform float cloud = 0.3;
-uniform float wet = 0.0;
-uniform float clock = 0.0;
-uniform vec2 wind = vec2(0.3, 0.1);
-uniform vec3 pole = vec3(0.0, 0.7, -0.7);   // what the stars turn round
-uniform float turned = 0.0;
-uniform float cold = 0.0;
-uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+const STARS := """
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))*43758.5453); }
 vec3 stars(vec3 d, float cells, float size, float share, float rarity) {
 	vec3 a = abs(d); vec2 p; float side;
@@ -341,6 +333,20 @@ vec3 stars(vec3 d, float cells, float size, float share, float rarity) {
 	float r = length(p - at)/size;
 	return mix(vec3(1.0, 0.80, 0.62), vec3(0.74, 0.85, 1.0), smoothstep(0.1, 0.5, hash(key + 12.7)))*exp(-r*r)*(0.012 + pow(hash(key + 8.9), rarity))*0.9;
 }
+"""
+
+const SKY := """
+shader_type sky;
+uniform vec3 sun = vec3(0.0, 1.0, 0.0);
+uniform float cloud = 0.3;
+uniform float wet = 0.0;
+uniform float clock = 0.0;
+uniform vec2 wind = vec2(0.3, 0.1);
+uniform vec3 pole = vec3(0.0, 0.7, -0.7);   // what the stars turn round
+uniform float turned = 0.0;
+uniform float cold = 0.0;
+uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+""" + STARS + """
 vec3 around(vec3 v, vec3 k, float a) { return v*cos(a) + cross(k, v)*sin(a) + k*dot(k, v)*(1.0 - cos(a)); }
 vec3 air(vec3 d, float high) {
 	float h = max(d.y, 0.0), day = smoothstep(-0.10, 0.28, high), dusk = smoothstep(-0.24, 0.02, high)*(1.0 - smoothstep(0.06, 0.42, high));
@@ -387,6 +393,7 @@ void sky() {
 		float shade = clamp(0.62 + (lump - lit)*4.5, 0.0, 1.25)*mix(1.0, 0.55, smoothstep(line + 0.05, line + 0.38, lump));
 		float day = smoothstep(-0.14, 0.25, high);
 		vec3 lamp = mix(mix(vec3(0.95, 0.34, 0.20), vec3(1.0, 0.72, 0.52), smoothstep(-0.05, 0.12, high)), vec3(1.0, 0.98, 0.95), smoothstep(0.08, 0.40, high));
+		lamp = mix(vec3(0.42, 0.52, 0.72), lamp, smoothstep(-0.26, -0.10, high));
 		vec3 body = lamp*shade*mix(0.012, 0.92, day)*mix(1.0, 0.45, wet) + air(vec3(0.0, 0.5, 0.0), high)*0.35;
 		body += tint*up*pow(ahead, 14.0)*(1.0 - thick)*1.6;
 		c = mix(c, body, thick*smoothstep(0.0, 0.10, d.y)*0.96);
@@ -441,3 +448,127 @@ static func material(code: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = shader
 	return m
+
+## What stands behind the world while the ship is out there: stars, their band, and the sun.
+const SPACE := """
+shader_type sky;
+uniform vec3 sun = vec3(1.0, 0.0, 0.0);
+uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+""" + STARS + """
+void sky() {
+	vec3 d = EYEDIR;
+	vec3 c = stars(d, 42.0, 0.0011, 0.55, 9.0) + stars(d, 110.0, 0.0008, 0.45, 14.0);
+	float band = exp(-pow(dot(d, normalize(vec3(0.5, 0.6, 0.35))), 2.0)*16.0);
+	c += vec3(0.020, 0.023, 0.033)*band*smoothstep(0.15, 1.2, texture(noise, d.xz*0.7 + d.y).r + 0.3*texture(noise, d.zy*1.9).g);
+	float ahead = max(dot(d, sun), 0.0);
+	c += vec3(1.0, 0.95, 0.86)*(smoothstep(0.99985, 0.99993, ahead)*18.0 + pow(ahead, 2200.0)*0.9 + pow(ahead, 90.0)*0.05);
+	COLOR = c;
+}
+"""
+
+const LUMPS := """
+float h3(vec3 p) { p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x + p.y + p.z)); }
+float lump(vec3 x) {
+	vec3 i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f);
+	return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+		mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float lumps(vec3 p, int n) { float s = 0.0, a = 0.5; for (int i = 0; i < n; i++) { s += a*lump(p); p = p*2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+"""
+
+## The whole world from outside. Its own light is worked out here: the sun is a uniform, so the
+## picture is right whatever else is lit. warmth: the mean of the season for every latitude, south to north.
+const GLOBE := """
+shader_type spatial;
+render_mode unshaded, cull_back;
+uniform vec3 sun = vec3(1.0, 0.0, 0.0);     // in the world's own frame, its axis up
+uniform vec3 site = vec3(0.7, 0.7, 0.0);    // turns with the ground
+uniform float turned = 0.0;
+uniform float clock = 0.0;
+uniform float turn = 0.0;                   // the leaves of the northern half
+uniform float turn_south = 0.0;
+uniform sampler2D warmth : filter_linear, repeat_disable;
+varying vec3 rest;
+""" + LUMPS + """
+vec3 spun(vec3 v, float a) { return vec3(v.x*cos(a) - v.z*sin(a), v.y, v.x*sin(a) + v.z*cos(a)); }
+float land_of(vec3 g) {
+	vec3 w = g + 0.35*vec3(lump(g*2.1 + 4.0), lump(g*2.1 + 9.0), lump(g*2.1 + 17.0)) - 0.17;
+	float l = lumps(w*1.55 + 2.3, 7) - 0.492;
+	// The bay opens south.
+	float near = smoothstep(0.42, 0.06, distance(g, site));
+	return mix(l, clamp((g.y - site.y)*0.8, -0.2, 0.055) + 0.004 + 0.10*(lumps(g*11.0, 4) - 0.47), near);
+}
+void vertex() { rest = normalize(VERTEX); }
+void fragment() {
+	vec3 n = normalize(rest), g = spun(n, turned);
+	vec3 seen = normalize((inverse(MODEL_MATRIX)*vec4((INV_VIEW_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz, 1.0)).xyz - rest);
+	float l = land_of(g), up = dot(n, sun);
+	float c = texture(warmth, vec2(asin(clamp(n.y, -1.0, 1.0))/3.14159 + 0.5, 0.5)).r;
+	float rough = lumps(g*9.0, 5) - 0.48;
+	float high = smoothstep(0.02, 0.22, l)*(0.35 + 1.6*max(rough, 0.0)*2.0);
+	float ground_c = c - 26.0*high*high + 5.0*rough;
+	// Sea: deep teal, shallows bright, ice where it stays under what salt water bears.
+	float shore = smoothstep(-0.055, 0.0, l);
+	vec3 sea = mix(vec3(0.006, 0.036, 0.062), vec3(0.030, 0.185, 0.185), shore*shore);
+	float ice = smoothstep(-1.5, -5.5, c + 7.0*(lumps(g*6.0 + 3.0, 4) - 0.47));
+	float wetland = lumps(g*3.1 + 7.0, 4) + 0.12*smoothstep(0.45, 0.1, distance(g, site));
+	vec3 bare = mix(vec3(0.30, 0.215, 0.150), vec3(0.150, 0.120, 0.110), smoothstep(0.35, 0.60, wetland));
+	vec3 plum = mix(vec3(0.245, 0.055, 0.105), vec3(0.150, 0.045, 0.130), smoothstep(0.40, 0.60, lumps(g*7.0, 3)));
+	vec3 rust = vec3(0.330, 0.110, 0.035);
+	float t = n.y > 0.0 ? turn : turn_south;
+	plum = mix(plum, rust, t*smoothstep(0.35, 0.65, abs(n.y))*smoothstep(0.98, 0.85, abs(n.y)));
+	float grows = smoothstep(1.0, 9.0, ground_c)*smoothstep(0.34, 0.50, wetland + 0.10*smoothstep(0.3, 0.7, abs(n.y)))*smoothstep(0.95, 0.35, high);
+	float hot = smoothstep(26.0, 33.0, ground_c);
+	vec3 ground = mix(mix(bare, vec3(0.42, 0.29, 0.17), hot), plum, grows*(1.0 - 0.8*hot));
+	float snow = smoothstep(1.0, -4.0, ground_c);
+	ground = mix(ground, vec3(0.80, 0.84, 0.90), snow);
+	float is_land = smoothstep(-0.002, 0.003, l);
+	float slope = lumps((g + spun(sun, turned)*0.012)*9.0, 5) - 0.48 - rough;
+	ground *= clamp(1.0 - 5.0*slope*smoothstep(0.0, 0.1, l), 0.45, 1.6);
+	vec3 low = mix(mix(sea, vec3(0.62, 0.74, 0.80)*(0.8 + 0.4*rough), ice), ground, is_land);
+	// Clouds drawn out by the winds of each band, wound up round the lows.
+	float lat = n.y; vec3 w = spun(g, 0.25*sin(lat*9.0) + 0.16*sin(clock*0.0006 + lat*4.0));
+	vec3 q = w*vec3(3.4, 6.6, 3.4); q += 1.3*vec3(lump(w*3.0 + 5.0), lump(w*3.0 + 11.0), lump(w*3.0 + 1.0));
+	float lumpy = lumps(q, 6);
+	float damp = 0.030*cos(lat*9.5) + 0.022*smoothstep(0.5, 0.9, abs(lat)) - 0.10*smoothstep(0.75, 0.15, distance(g, site));
+	float cloud = smoothstep(0.50, 0.66, lumpy + damp);
+	float over = lumps(q + spun(sun, turned)*0.10, 4) + damp;
+	float day = smoothstep(-0.06, 0.20, up), lit = max(up, 0.0);
+	vec3 sunny = mix(vec3(1.0, 0.44, 0.20), vec3(1.0, 0.97, 0.92), smoothstep(-0.02, 0.32, up));
+	vec3 light = sunny*(0.06*day + 1.55*pow(lit, 0.85));
+	vec3 half_way = normalize(seen + sun);
+	float gleam = pow(max(dot(n, half_way), 0.0), 260.0)*0.9 + pow(max(dot(n, half_way), 0.0), 26.0)*0.09;
+	vec3 col = low*light*(1.0 - 0.45*smoothstep(0.52, 0.68, over)) + sunny*gleam*(1.0 - is_land)*(1.0 - ice)*lit;
+	vec3 white = vec3(0.86, 0.88, 0.90)*light*clamp(1.0 - 2.6*(over - lumpy - damp), 0.55, 1.15);
+	col = mix(col, white, cloud*0.90);
+	// At night the water along the coasts answers the waves.
+	float dark = 1.0 - smoothstep(-0.16, -0.02, up);
+	float bloom = smoothstep(0.52, 0.70, lumps(g*13.0 + 2.0, 4))*shore*(1.0 - is_land)*(1.0 - ice);
+	col += vec3(0.02, 0.42, 0.50)*bloom*dark*(1.0 - 0.8*cloud)*0.55;
+	// Thick air, thicker toward the rim.
+	float rim = 1.0 - max(dot(n, seen), 0.0);
+	vec3 air = mix(vec3(0.85, 0.32, 0.14), vec3(0.24, 0.52, 0.66), smoothstep(-0.04, 0.30, up));
+	col = mix(col, air*smoothstep(-0.16, 0.25, up)*(0.75 + 0.5*lit), clamp(0.07 + 0.80*pow(rim, 2.6), 0.0, 0.92)*smoothstep(-0.2, 0.05, up));
+	ALBEDO = col;
+}
+"""
+
+## The air standing over its edge.
+const RIM := """
+shader_type spatial;
+render_mode unshaded, cull_front, blend_add, depth_draw_never;
+uniform vec3 sun = vec3(1.0, 0.0, 0.0);
+uniform float across = 1.06;    // this shell, in radii of the world
+varying vec3 at;
+void vertex() { at = VERTEX; }
+void fragment() {
+	vec3 eye = (inverse(MODEL_MATRIX)*vec4((INV_VIEW_MATRIX*vec4(0.0,0.0,0.0,1.0)).xyz, 1.0)).xyz;
+	vec3 ray = normalize(at - eye);
+	vec3 near = eye - ray*dot(eye, ray);
+	float b = length(near), h = max(b - 1.0, 0.0)/(across - 1.0);
+	float up = dot(near/max(b, 0.001), sun);
+	float thick = exp(-h*4.6)*(1.0 - smoothstep(0.80, 1.0, h));
+	vec3 c = mix(vec3(0.95, 0.30, 0.10), vec3(0.22, 0.56, 0.78), smoothstep(-0.06, 0.28, up));
+	ALBEDO = c*thick*smoothstep(-0.24, 0.16, up)*0.95;
+}
+"""

@@ -111,6 +111,7 @@ var growing := false      # the dock builds the first child
 var child_name := ""
 var voyaging := false     # the whole probe is on its way (docs/VOYAGE_MK1.md)
 var relief := false       # it waits for gas from the dock
+var short := false        # of gas or iron for the living world (docs/LIVING_WORLD_MK1.md)
 func start() -> bool:
 	var why := blocker()
 	if why.is_empty():
@@ -140,6 +141,7 @@ func start() -> bool:
 		if voyaging and _sight_in_s() <= 5.0:
 			host.last_command = "You are nearly there."
 			return false
+		short = _short_of_world()
 		surveying = false
 		freighting = false
 		growing = false
@@ -205,6 +207,11 @@ func stop(why: String) -> void:
 	restore()
 	host.last_command = why
 
+func _short_of_world() -> bool:
+	var it: Dictionary = host.sim.get_living_world() if host.sim.has_method("get_living_world") else {}
+	var why := String(it.get("blocker", ""))
+	return why.begins_with("It takes") or why.begins_with("The lander takes")
+
 func _no_longer_wanting() -> bool:
 	return String((host.sim.get_successor() if wanting == "wake" else host.sim.get_works())[wanting + "_blocker"]).is_empty()
 
@@ -219,7 +226,7 @@ func _sight_in_s() -> float:
 func top_rate() -> float:
 	if voyaging or relief:
 		return HAUL_RATE
-	if listing:
+	if listing or short:
 		return HAUL_RATE
 	if digging or building or making != "" or wanting != "":
 		return DIG_RATE
@@ -267,6 +274,8 @@ func step(delta: float) -> bool:
 		stop("It is light again.")
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:
 		stop("The mining bot has brought enough rock.")
+	elif short and not _short_of_world():
+		stop("There is enough on board to go to the living world.")
 	elif welding and bool(host.sim.get_hauler().get("welded", false)):
 		stop("The break is welded.")
 	elif surveying and int(host.sim.get_works()["seen"]) > seen:

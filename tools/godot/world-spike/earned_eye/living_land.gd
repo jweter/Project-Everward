@@ -65,7 +65,7 @@ func _light() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_paint
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
-	sky.process_mode = Sky.PROCESS_MODE_REALTIME if false else Sky.PROCESS_MODE_INCREMENTAL
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -441,9 +441,9 @@ func present(sky: Dictionary, eye: Vector3, rover: Vector3) -> void:
 	sun.light_color = sunlight(up)
 	sun.light_energy = 4.2*smoothstep(-0.01, 0.20, up)*through
 	sun.light_volumetric_fog_energy = 1.3
-	moonlight.light_energy = 0.045*night*(1.0 - 0.6*cloud)
+	moonlight.light_energy = 0.17*night*(1.0 - 0.6*cloud)
 	# The eye opens as it gets dark, not so far that night stops being night.
-	environment.tonemap_exposure = lerpf(1.02, 3.4, smoothstep(0.12, -0.20, up))*lerpf(1.0, 1.25, wet)
+	environment.tonemap_exposure = lerpf(1.02, 3.0, smoothstep(0.12, -0.20, up))*lerpf(1.0, 1.25, wet)
 	var day := smoothstep(-0.12, 0.25, up)
 	var haze := Color(0.012, 0.018, 0.028).lerp(Color(0.50, 0.63, 0.68), day)
 	haze = haze.lerp(Color(0.52, 0.32, 0.26), 0.55*smoothstep(-0.12, 0.03, up)*(1.0 - smoothstep(0.08, 0.32, up)))
