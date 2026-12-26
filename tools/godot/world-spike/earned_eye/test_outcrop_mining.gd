@@ -626,14 +626,13 @@ func bake_checks(eye: Node) -> void:
 	check(is_equal_approx(float(sim.get_flight_core()["mass_kg"]), 2500.0), "no cut changed the wreck's mass")
 	# On a low battery the card asks for sleep, but not while that would ruin a bake: the button refuses then,
 	# and the card would repeat itself for ever.
-	hibernate_until(eye, 95000.0)
-	check(sim.start_bulk_degas(id), "a bake to run low on: " + String(sim.get_bulk_degas(id)["blocker"]))
-	check(sim.allocate_power(1, 2000.0), "something else drains the battery")
-	check(run_until(eye, func(): return eye.survival_energy()["critical"], 120.0) and bool(sim.get_bulk_degas(id)["baking"]), "until it is low, with the rock still baking")
+	var need := float(sim.get_bulk_degas(id)["reserve_j"])
+	var stored := RegEx.create_from_string("\"stored_energy_j\":\\s*[-0-9.e+]+")
+	check(sim.load_json(stored.sub(sim.save_json(), "\"stored_energy_j\":%.1f" % (need + 500.0))) and sim.start_bulk_degas(id), "a bake begins with just enough: " + String(sim.get_bulk_degas(id)["blocker"]))
+	check(run_until(eye, func(): return eye.survival_energy()["critical"] and eye.survival_energy()["net_w"] < 0.0, 600.0) and bool(sim.get_bulk_degas(id)["baking"]), "the battery runs low with the rock still baking")
 	var low: Dictionary = eye.terminal.guidance_state()
 	check(low["module"] == "view" and "baking" in low["text"], "the card says to wait for the rock: " + String(low["text"]))
 	sim.stop_bulk_degas()
-	sim.allocate_power(1, 0.0)
 	check(eye.restore_opening_checkpoint(before) and int(sim.get_bulk_degas(id)["batches"]) == 0, "restore the campaign before baking")
 	eye.route_optical_power(true)
 	panel.refresh()
