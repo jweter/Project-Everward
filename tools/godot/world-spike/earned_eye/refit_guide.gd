@@ -276,7 +276,7 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 		return news
 	if up.skin!=null and called.is_empty():
 		return t.look_step("You went there yourself, and the ring of the dock is empty again. The next one in it can only be woken: it will be somebody else.","press G to design it, or press J to go somewhere else")
-	return t.look_step("Your family has told you about everything that goes round out there, and about one light that does not. This is as far as the story goes for now.","press G to make another of them, or press J to go somewhere yourself. The dock takes more orders on the Workers screen")
+	return t.look_step("Your family has told you about everything that goes round out there, and about one light that does not. This is as far as the story goes for now.","press G to make another of them, press J to go somewhere yourself, or press B to go back to the basin. The dock takes more orders on the Workers screen")
 
 ## Something to read, or a question that waits for an answer (docs/FAR_FAMILY_MK1.md).
 func letters(up: Node) -> Dictionary:

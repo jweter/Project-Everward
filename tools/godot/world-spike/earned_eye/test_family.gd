@@ -92,6 +92,7 @@ func run() -> void:
 	var f: Dictionary = sim.get_family()
 	check(f["light_told"], "the card leads to the last light: %s, then: %s" % [walked, next()])
 	check("as far as the story goes" in next(), "and only then the story ends: " + eye.terminal.guidance.text)
+	check("press B" in next(), "and the card says how to go back to the basin: " + eye.terminal.guidance.text)
 	check(int(f["unread"]) == 0 and f["ear"], "every letter is read, and the dish stands")
 	check(eye.free_flight.workers.dish != null and eye.free_flight.workers.dish.visible, "and can be seen")
 	check("G" in walked and walked.count("G") <= 8, "G is asked for only when it does something: " + walked)
