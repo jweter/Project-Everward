@@ -1125,6 +1125,8 @@ func refresh_survival_buttons() -> void:
 func guidance_state() -> Dictionary:
 	if not host.ready_for_boot or host.sim==null:
 		return {"text":"Waiting for native computer initialization.","label":"Unavailable","module":"","enabled":false}
+	if recovery!=null:
+		recovery.wanted_portion_rock=""   # take_portion() names it again if it is still wanted
 	var p: Dictionary=host.survival_energy()
 	if p.is_empty():
 		return {"text":"Read engineering diagnostics.","label":"Engineering","module":"Engineering","enabled":true}
@@ -1337,6 +1339,8 @@ func take_portion(title: String, rocks: Array, why: String) -> Dictionary:
 	# The bench takes from the largest stock unless a rock is chosen.
 	var pick: String=recovery.portion_rock
 	if not rocks.has(pick) and (not pick.is_empty() or recovery.portion_rocks().size()>1):
+		recovery.wanted_portion_rock=rocks[0]
+		recovery.portion_rock_button.text=recovery.portion_rock_words()
 		return build_step(title,"Choose rock that has not been tested yet: %s."%recovery.rock_label(rocks[0]),"portion_rock_button")
 	return build_step(title,why,"portion_button")
 

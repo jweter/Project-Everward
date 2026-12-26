@@ -905,6 +905,15 @@ func scout_checks(eye: Node) -> void:
 	# Test outcrop B: choose its rock at the station.
 	panel.refresh()
 	check(panel.portion_rock_button.visible, "the station offers a choice of rock")
+	# One press goes to the rock the NEXT card names; after that the choice is free.
+	panel.wanted_portion_rock = site["id"]
+	panel.refresh()
+	check(panel.portion_rock_button.text.contains("change to outcrop B"), "the button names the rock NEXT asks for: " + panel.portion_rock_button.text)
+	panel.portion_rock_button.pressed.emit()
+	check(panel.portion_rock == site["id"], "one press chooses the rock NEXT asks for")
+	panel.portion_rock_button.pressed.emit()
+	panel.wanted_portion_rock = site["id"]
+	check(panel.portion_rock != site["id"] and not panel.portion_rock_asked(), "a player who moves on from it is not sent back")
 	while panel.portion_rock != site["id"]:
 		panel.portion_rock_button.pressed.emit()
 	check(panel.portion_rock_button.text.contains("outcrop B"), "outcrop B rock chosen: " + panel.portion_rock_button.text)

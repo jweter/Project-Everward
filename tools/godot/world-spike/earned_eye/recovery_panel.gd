@@ -178,6 +178,9 @@ const STATION_JOBS := ["station","portion","bot","scout","bot2"]
 ## Mine slice 6: which outcrop's cache rock the next portion uses ("" = most).
 var portion_rock := ""
 var portion_rock_button: Button
+## The rock the NEXT card is asking for: one press goes straight to it.
+var wanted_portion_rock := ""
+var passed_portion_rock := ""   # ... unless the player has just moved on from it
 ## Mine slice 9: bank each new test portion with the arm as soon as it is ready.
 var bank_portion: CheckBox
 ## Mine slice 6: the survey bot (built at the station; one trip to a new site).
@@ -2616,6 +2619,7 @@ func begin_station_job() -> bool:
 	else:
 		refusal=host.sim.get_portion_blocker(0,c["id"],b[0],b[1],b[2],portion_rock)
 		ok=refusal.is_empty() and host.sim.start_portion(0,c["id"],b[0],b[1],b[2],portion_rock)
+		passed_portion_rock=""
 	if not ok:
 		block("Native station job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
 		resume_state="cut_deploy"
@@ -2640,7 +2644,7 @@ func refresh_station() -> void:
 	if not portion_rock.is_empty() and not stocked.has(portion_rock):
 		portion_rock=""
 	portion_rock_button.visible=not info.is_empty() and stocked.size()>1
-	portion_rock_button.text="Portion rock: "+(rock_label(portion_rock) if not portion_rock.is_empty() else "largest stock")
+	portion_rock_button.text=portion_rock_words()
 	if not optical_online() or outcrop_info().is_empty() or cache_info().is_empty():
 		station_status.text=""
 		station_build_button.visible=false
@@ -2789,9 +2793,22 @@ func portion_rocks() -> Array:
 			out.append(rock)
 	return out
 
+func portion_rock_asked() -> bool:
+	return not wanted_portion_rock.is_empty() and not wanted_portion_rock in [portion_rock,passed_portion_rock] and portion_rocks().has(wanted_portion_rock)
+
+func portion_rock_words() -> String:
+	if portion_rock_asked():
+		return "Portion rock: change to "+rock_label(wanted_portion_rock)
+	return "Portion rock: "+(rock_label(portion_rock) if not portion_rock.is_empty() else "largest stock")
+
 func cycle_portion_rock() -> void:
 	var options: Array=[""]+portion_rocks()
-	portion_rock=options[(options.find(portion_rock)+1)%options.size()]
+	if portion_rock_asked():
+		portion_rock=wanted_portion_rock
+	else:
+		passed_portion_rock=portion_rock
+		portion_rock=options[(options.find(portion_rock)+1)%options.size()]
+	wanted_portion_rock=""
 	refresh()
 
 func scout_info() -> Dictionary:
