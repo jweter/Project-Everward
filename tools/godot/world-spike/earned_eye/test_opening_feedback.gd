@@ -64,7 +64,7 @@ func run() -> void:
 		root.size = dimensions
 		await process_frame
 		await process_frame
-		t.module_scroll.ensure_control_visible(cues.alert_picker)
+		t.module_scroll.ensure_control_visible(cues.wins_picker)
 		await process_frame
 		var bounds := Rect2(Vector2.ZERO, Vector2(dimensions))
 		check(bounds.encloses(t.menu.get_global_rect()) and bounds.encloses(meter.get_global_rect()), "pinned power readout fits " + str(dimensions))

@@ -1,0 +1,165 @@
+extends RefCounted
+## Everything the player can build for the probe and its family, read from the native
+## state (docs/ACHIEVEMENTS_MK1.md). Each is counted, so that one more of it is a gain that
+## achievement_show.gd can celebrate. Nothing here changes the simulation or a save.
+const CrashSite := preload("res://earned_eye/crash_site.gd")
+const LivingNotes := preload("res://earned_eye/living_notes.gd")
+
+## What the fabricator makes: title, what it gives, part of the probe it belongs to.
+const FITTED := {
+	"cache-wall":["Cache wall", "The storage cache holds half as much again.", ""],
+	"insulated-lead":["Insulated charging lead", "Your bots charge twice as fast.", ""],
+	"starboard-arm":["Second arm", "It moves again. It braces the wreck, and every arm job takes a third less time.", "arms"],
+	"wide-tray":["Wide cargo trays", "Each mining bot brings home half as much again.", ""],
+	"scan-mirror":["Scan mirror", "Your eye sees three times the detail.", "eye"],
+	"fine-scan":["Fine crystal stage", "Your eye is as sharp as it can be made.", "eye"],
+	"strong-press":["Strong press", "The laboratory presses twice as hard.", "head"],
+	"reaction-cell":["Reaction cell", "You can see what a hot rock does in gas.", "head"],
+	"sample-changer":["Laboratory", "It works through your list of tests by itself.", "head"],
+	"recycler":["Recycler", "Waste turns back into something to build with.", "head"]}
+## What is cast from the wreck's metal.
+const CAST := {
+	"road-wheels":["Road wheels", "The whole basin is closer now.", "wheels"],
+	"gas-bottle":["Gas bottle", "You can carry far more gas.", "drive"],
+	"fan-array":["Fan array", "Your upper fan is whole, and full of sunlight.", "dorsal"],
+	"flyer":["Flyer", "Something you made can fly.", ""],
+	"tender-sled":["Tender sled", "The furnace tender hauls bigger loads.", ""],
+	"mirror-row-1":["First mirrors", "More sun falls on the furnace.", ""],
+	"mirror-row-2":["Second mirror row", "The field doubles.", ""],
+	"mirror-row-3":["Third mirror row", "The field doubles again.", ""],
+	"mirror-row-4":["Fourth mirror row", "The field is brighter than the sky.", ""],
+	"mirror-row-5":["Last mirror row", "The mirror field is complete.", ""],
+	"launch-tank":["Launch tank", "Room for all the gas that leaving takes.", "drive"],
+	"launch-nozzle":["Launch nozzle", "Two engines, side by side. Enough to leave.", "drive"]}
+## The ones that change what kind of machine you are get the long fanfare.
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "child", "body"]
+
+## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
+## so that a number can be shown as it was before.
+static func read(host: Object) -> Dictionary:
+	var out := {}
+	var sim: Object = host.get("sim")
+	if sim == null or not sim.has_method("get_research_knowledge") or sim.is_research_bench():
+		return out
+	_probe(out, sim)
+	_ground(out, sim)
+	if sim.has_method("get_flight"):
+		_orbit(out, sim)
+	return out
+
+static func add(out: Dictionary, id: String, n: int, title: String, line: String, part := "", what := "", value := "") -> void:
+	out[id] = {"n":n, "title":title, "line":line, "part":part, "what":what, "value":value}
+
+static func many(title: String, n: int) -> String:
+	return title if n < 2 else "%s %d" % [title, n]
+
+static func _probe(out: Dictionary, sim: Object) -> void:
+	var have := {}
+	for r in sim.get_research_knowledge():
+		for key in ["tray_installed", "metrology_installed", "drive_installed", "thruster_installed", "collector_installed", "fragment_screen_installed"]:
+			if r.get(key, false):
+				have[key] = int(have.get(key, 0)) + 1
+		for key in ["xrf_install_tick", "vibration_install_tick"]:
+			if r.has(key):
+				have[key] = 1
+	var got := func(key: String) -> int: return int(have.get(key, 0))
+	var power: Dictionary = sim.get_awakening_energy()
+	add(out, "drive", got.call("drive_installed"), "Ground drive", "You can move. The crash site is not all there is any more.", "wheels", "Push", "%.0f N" % float(power.get("drive_force_n", 0.0)))
+	add(out, "tray", got.call("tray_installed"), "Storage tray", "There is room for more on board.", "core", "Room", "%.1f kg" % sim.get_storage_capacity_kg())
+	add(out, "metrology", got.call("metrology_installed"), "Density instrument", "You can tell what a rock weighs for its size.", "head")
+	add(out, "screen", got.call("fragment_screen_installed"), "Fragment screen", "You can sort what you crush.", "head")
+	add(out, "xrf", got.call("xrf_install_tick"), "X-ray instrument", "You can see which elements a rock is made of.", "tools")
+	add(out, "vibration", got.call("vibration_install_tick"), "Vibration sensor", "You can hear what a rock is like inside.", "head")
+	add(out, "thruster", got.call("thruster_installed"), "Cold-gas thruster", "You can leave the ground. You made that out of rock.", "drive")
+	var sun: int = got.call("collector_installed")
+	add(out, "collector", sun, many("Solar collector", sun), "More of the sun is yours.", "core", "Collectors", "%.1f W" % float(power.get("collector_peak_w", 0.0)))
+	var cells: int = sim.get_test_cells().filter(func(c): return c["module_installed"]).size()
+	add(out, "battery", cells, many("Battery", cells), "You can do more before you have to rest.", "core", "Reserve", "%.0f kJ" % (float(power.get("capacity_j", 0.0))/1000.0))
+	var lens: Dictionary = sim.get_optical_lens()
+	add(out, "lens", 1 if lens.get("installed", false) else 0, "Optical lens", "The world comes into focus.", "eye", "Picture", "%.0f pixels wide" % float(lens.get("feed_px", 0.0)))
+	for band in ["red", "green", "blue"]:
+		var fitted: Array = sim.get_colour_filters().get("bands", [])
+		add(out, "filter-" + band, 1 if band in fitted else 0, band.capitalize() + " filter",
+			"Hold still, and you see in full colour." if fitted.size() == 3 else "One colour of the world comes back.", "filters", "Colours", "%d of 3" % fitted.size())
+	var shop: Dictionary = sim.get_fabricator(CrashSite.FAB["id"])
+	add(out, "bit", 0 if String(sim.get_fitted_drill_bit()).is_empty() else 1, "Drill bit", "You can take what you need from solid rock.", "tools")
+	var upgrades: Array = Array(shop.get("upgrades", PackedStringArray()))
+	add(out, "hard-bit", 1 if upgrades.any(func(u): return String(u).begins_with("hard-faced-bit")) else 0, "Hard-faced drill bit", "It cuts through rock in little more than half the time.", "tools")
+	for id in FITTED:
+		add(out, id, 1 if id in upgrades else 0, FITTED[id][0], FITTED[id][1], FITTED[id][2])
+	for id in ["scan-mirror", "fine-scan"]:
+		out[id].merge({"what":out["lens"]["what"], "value":out["lens"]["value"]}, true)
+
+static func _ground(out: Dictionary, sim: Object) -> void:
+	var cache: Dictionary = sim.get_cache(CrashSite.CACHE["id"])
+	add(out, "cache", 0 if cache.is_empty() else 1, "Storage cache", "What you dig up has a home.", "", "Room", "%.0f kg" % float(cache.get("capacity_kg", 0.0)))
+	out["cache-wall"].merge({"what":"Room", "value":out["cache"]["value"]}, true)
+	add(out, "station", 0 if sim.get_station(CrashSite.STATION["id"]).is_empty() else 1, "Research station", "You have a place to find things out.")
+	add(out, "fabricator", 1 if sim.get_fabricator(CrashSite.FAB["id"]).get("exists", false) else 0, "Fabricator", "Now you can make the things that make things.")
+	var bots := [CrashSite.BOT, CrashSite.BOT2].filter(func(b): return not sim.get_bot(b["id"]).is_empty()).size()
+	add(out, "bot", bots, many("Mining bot", bots), "You are not alone at work any more." if bots < 2 else "Two of them, digging side by side.")
+	add(out, "scout", 0 if sim.get_bot(CrashSite.SCOUT["id"]).is_empty() else 1, "Survey bot", "It goes where you have not been, and comes back to tell you.")
+	if sim.has_method("get_furnace"):
+		add(out, "furnace", 1 if sim.get_furnace(0).get("built", false) else 0, "Sun furnace", "You hold the heat of the sun in one place.")
+	if sim.has_method("get_tender"):
+		add(out, "tender", 1 if sim.get_tender(0).get("built", false) else 0, "Furnace tender", "The fire is looked after, whether you are there or not.")
+	if sim.has_method("get_salvage"):
+		var metal: Dictionary = sim.get_salvage(0)
+		for part in metal.get("parts", []):
+			var words: Array = CAST.get(String(part["id"]), [String(part["name"]), "Cast from what was wreckage.", ""])
+			add(out, part["id"], 1 if part["cast"] else 0, words[0], words[1], words[2])
+		var power: Dictionary = sim.get_awakening_energy()
+		if out.has("road-wheels"):
+			out["road-wheels"].merge({"what":"Top speed", "value":"%.2f m/s" % float(metal.get("drive_mps", 0.0))}, true)
+		if out.has("fan-array"):
+			out["fan-array"].merge({"what":"In full light", "value":"%.0f W" % float(power.get("fan_peak_w", 0.0))}, true)
+
+static func _orbit(out: Dictionary, sim: Object) -> void:
+	add(out, "weld", 1 if sim.get_flight().get("whole", false) else 0, "Whole again", "The break is welded. Both halves of you fly as one.", "payload")
+	var dock: Dictionary = sim.get_dock()
+	add(out, "builder", 1 if dock.get("builder", false) or dock.get("done", false) else 0, "Builder", "It has two hands, and it starts on your dock.")
+	add(out, "dock", 1 if dock.get("done", false) else 0, "Space dock", "A gate of new iron, on a rock nobody had ever touched.")
+	var works: Dictionary = sim.get_works()
+	var hall: Dictionary = works.get("factory", {})
+	for kind in [["digger", int(works.get("diggers", 0)), "Digger", "It lives on the rock, and brings up ice and iron."],
+			["probe", works.get("probes", []).size(), "Survey probe", "One more eye out there, and it is yours."],
+			["freighter", works.get("freighters", []).size(), "Freighter", "What is far away can come to you."],
+			["silo", int(hall.get("silos_built", 0)), "Silo", "The dock can keep more in store."]]:
+		add(out, kind[0], kind[1], many(kind[2], kind[1]), kind[3])
+	add(out, "engine", 1 if works.get("engine", false) else 0, "Main engine", "Your own engine, cold since before you woke, can burn again.", "drive")
+	add(out, "factory", 1 if hall.get("built", false) else 0, "Factory", "From here on, fleets build themselves.")
+	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
+	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}
+	var gone: int = sim.get_family().get("children", []).size() if sim.has_method("get_family") else 0
+	var born := maxi(gone, 1 if child.get("gone", false) else 0) + (1 if child.get("whole", false) and not child.get("gone", false) else 0)
+	add(out, "child", born, String(child.get("name", "")) if not String(child.get("name", "")).is_empty() else "A new probe", "A whole new probe, built by you. It is waiting to wake.")
+	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}
+	add(out, "body", 0 if old.is_empty() or old.get("first", false) else 1, "A new body", "You are more than the wreck you woke in.", "core")
+	var world: Dictionary = sim.get_living_world() if sim.has_method("get_living_world") else {}
+	var notes: Dictionary = world.get("notes", {})
+	for kind in notes:
+		var q: Dictionary = notes[kind]
+		if LivingNotes.IDEAS.has(q["idea_id"]):
+			add(out, "idea-" + String(q["idea_id"]), 1 if q["idea_made"] else 0, LivingNotes.IDEAS[q["idea_id"]][0], LivingNotes.IDEAS[q["idea_id"]][1])
+		add(out, "body-" + String(kind), 1 if q["body_made"] else 0, "%s body" % LivingNotes.NAMES[kind], "You can step into it, and be one of them.")
+
+## What now has more of than was ever seen before, the great ones first.
+## best: id -> the most seen so far, brought up to date here.
+static func gained(before: Dictionary, now: Dictionary, best: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for id in now:
+		var n: int = now[id]["n"]
+		if n <= int(best.get(id, 0)):
+			continue
+		best[id] = n
+		var win: Dictionary = now[id].duplicate()
+		win["id"] = id
+		win["great"] = id in GREAT and (n == 1 or id == "child")
+		win["was"] = before.get(id, {}).get("value", "")
+		out.append(win)
+	out.sort_custom(func(a, b): return a["great"] and not b["great"])
+	return out
+
+## How many things the player has built in this game.
+static func count(best: Dictionary) -> int:
+	return best.values().reduce(func(sum, n): return sum + int(n), 0)
