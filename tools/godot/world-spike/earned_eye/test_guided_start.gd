@@ -551,12 +551,13 @@ func child_as_told() -> void:
 	eye.departure_view.stay.pressed.emit()
 	settle(1.0)
 
-## The whole ship goes to a place the survey found, mines it, and comes home, by the card alone. Then the
-## card leads to the blue light, up to the crossing: test_living_world.gd goes on from there.
+## The whole ship goes to a place the survey found, mines it, comes home, and hears from everybody who
+## left, by the card alone. Then the card leads to the blue light one of them told about, up to the
+## crossing: test_living_world.gd goes on from there.
 const CROSSING := "choose the world with air"
 func voyage_as_told() -> void:
-	var words:=RegEx.create_from_string("press (H|J|T)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
-	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
+	var words:=RegEx.create_from_string("press (H|J|T|I|G)\\b|[Hh]old (W|A|D|Z|C|R|F|Space|the up arrow|the down arrow)")
+	var keys:={"H":KEY_H,"J":KEY_J,"T":KEY_T,"I":KEY_I,"G":KEY_G,"W":KEY_W,"A":KEY_A,"D":KEY_D,"Z":KEY_Z,"C":KEY_C,"R":KEY_R,"F":KEY_F,"Space":KEY_SPACE,"the up arrow":KEY_UP,"the down arrow":KEY_DOWN}
 	var pressed:=""
 	var seconds:=0.0
 	var been:=-1
@@ -591,6 +592,16 @@ func voyage_as_told() -> void:
 			var light: Dictionary=eye.voyage_desk.world_row
 			if "look at it" in t.guidance.text and light["box"].visible and light["go"].text=="Look at it":
 				light["go"].pressed.emit()
+		if eye.family_desk!=null and eye.family_desk.visible:
+			read_letters()
+		if eye.successor_design.visible:
+			eye.successor_design.pick("better","engine")
+			eye.successor_design.pick("task","look")
+			eye.successor_design.name_box.text="Third"
+			eye.successor_design.refresh()
+			eye.successor_design.begin_button.pressed.emit()
+		if eye.waking_desk!=null and eye.waking_desk.visible:
+			eye.waking_desk.wake_button.pressed.emit()
 		settle(1.0)
 		seconds+=1.0
 		var waited:=0.0
@@ -603,6 +614,20 @@ func voyage_as_told() -> void:
 		dug+=float(place["dug_kg"])
 	if been<0 or not bool(eye.sim.get_voyage()["home"]) or dug<100.0 or not CROSSING in t.guidance.text:
 		fail("doing what the card says never takes the ship out and home, and on to the blue light: "+t.guidance.text)
+	if not eye.sim.get_family().get("light_told",false):
+		fail("the story ends before anybody has told about the last light")
+
+## All that came in, and the answer to a question.
+func read_letters() -> void:
+	var desk=eye.family_desk
+	while true:
+		if desk.through.visible:
+			desk.through.pressed.emit()
+		if not desk.next_button.visible:
+			break
+		desk.next_button.pressed.emit()
+	desk.close()
+
 
 ## Holds whatever key the view names, for as long as it names it, as a person would.
 func fly_as_told(goal:="stern_found") -> void:

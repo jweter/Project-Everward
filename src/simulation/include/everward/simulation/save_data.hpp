@@ -70,6 +70,7 @@
 #include "everward/simulation/impact_damage.hpp"
 #include "everward/simulation/json_value.hpp"
 #include "everward/simulation/change_of_body.hpp"
+#include "everward/simulation/far_family_save.hpp"
 #include "everward/simulation/manipulator.hpp"
 #include "everward/simulation/material_intake_layout.hpp"
 #include "everward/simulation/material_processing.hpp"
@@ -1472,13 +1473,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 JsonValue q = JsonValue::make_object();
                 q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
                 q.set("pieces", detail::int64_to_json(n.pieces)); q.set("piece_s", JsonValue(n.piece_s));
-                q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s));
+                q.set("awake", JsonValue(n.awake)); q.set("gone_s", JsonValue(n.gone_s)); q.set("version", detail::int64_to_json(n.version));
                 c.set("successor", std::move(q));
             }
+            if (const auto& f = w.family; !f.children.empty()) c.set("family", far_family_to_json(f));
             if (const auto& n = w.body; n.begun()) {
                 JsonValue q = JsonValue::make_object();
-                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name));
+                q.set("better", JsonValue(n.better)); q.set("task", JsonValue(n.task)); q.set("name", JsonValue(n.name)); q.set("version", detail::int64_to_json(n.version));
                 c.set("body", std::move(q));
+            }
+            if (!w.designs.empty()) {
+                JsonValue all = JsonValue::make_array();
+                for (const auto& n : w.designs) {
+                    JsonValue q = JsonValue::make_object();
+                    q.set("name", JsonValue(n.name)); q.set("better", JsonValue(n.better)); q.set("from", detail::int64_to_json(n.from));
+                    all.push_back(std::move(q));
+                }
+                c.set("designs", std::move(all));
             }
             if (const auto& f = w.factory; f.built) {
                 JsonValue q = JsonValue::make_object(), routes = JsonValue::make_array();
@@ -2169,12 +2180,19 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const JsonValue* q = c->find("successor")) {
                 w.child = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), small(q->require("pieces")),
                     q->require("piece_s").as_double(), q->require("awake").as_bool(), q->require("gone_s").as_double()};
+                if (const JsonValue* v = q->find("version")) w.child.version = small(*v);
                 if (!w.child.begun()) throw std::runtime_error("invalid successor");
             }
+            if (const JsonValue* q = c->find("family")) w.family = far_family_from_json(*q);
+            else if (w.child.gone_s >= 0.0) far_leave(w.family, w.child.better, w.child.task, w.child.name, -1, -1);   // it left before anybody wrote home
             if (const JsonValue* q = c->find("body")) {
                 w.body = {q->require("better").as_string(), q->require("task").as_string(), q->require("name").as_string(), successor_pieces, 0.0, true, -1.0};
+                if (const JsonValue* v = q->find("version")) w.body.version = small(*v);
                 if (!w.body.begun()) throw std::runtime_error("invalid new body");
             }
+            if (const JsonValue* all = c->find("designs"))
+                for (const auto& q : all->as_array()) w.designs.push_back({q.require("name").as_string(), q.require("better").as_string(), small(q.require("from"))});
+            else designs_fill(w);     // it was saved before designs had numbers
             if (const JsonValue* q = c->find("factory")) {
                 const auto& routes = q->require("routes").as_array();
                 if (routes.size() != w.factory.routes.size()) throw std::runtime_error("invalid factory");
@@ -3809,11 +3827,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
             const double most=dig_most_kgps(w,dock_dig_kgps+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
-            if ((w.child.pieces+w.body.pieces)*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
+            if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
+            if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
             const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg;
-            if (gas>dig_ice_most*most+fetched.ice+1e-6 || iron>dig_iron_most*most+fetched.iron+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+            if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>dig_iron_most*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)

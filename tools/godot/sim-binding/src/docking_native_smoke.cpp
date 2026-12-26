@@ -5,6 +5,7 @@
 #include "hauler_check.hpp"
 #include "whole_flight_check.hpp"
 #include "successor_check.hpp"
+#include "family_check.hpp"
 #include "factory_check.hpp"
 #include "living_world_check.hpp"
 #include "voyage_check.hpp"
@@ -24,8 +25,9 @@ int main(int count, char** words) {
     const auto mended = check_freight(check_dock_works(check_space_dock(check_whole_flight(check_hauler(check_docking(played.save_json()))))));
     check_factory(mended);
     const auto gone = check_successor(mended);
+    check_family(gone);
     check_voyage(mended);
-    check_living_world(mended, gone);
+    check_living_world(gone);
     check_change_of_body(mended, "hold");
     check_change_of_body(mended, "engine");
     check_digger_drive(mended);

@@ -153,23 +153,46 @@ inline void world_drive_v1(LivingWorld& w, WorldNow& n, const WorldEye& eye, dou
     if (std::abs(want) < 1e-9 && std::abs(r.mps) < 0.03) r.mps = 0.0;
     if (go != 0.0) n.stopped.clear();
     if (r.mps == 0.0) return;
-    const double x = r.x + r.mps * dt * std::cos(r.yaw), z = r.z - r.mps * dt * std::sin(r.yaw);
-    std::string why;
-    if (std::hypot(x, z) > world_roam_m) why = "The ship can barely hear the rover out here.";
-    else if (world_height(x, z) <= -world_wade_m) why = "Too deep for the wheels.";
-    else if (world_slope(x, z) > world_steep && world_height(x, z) > world_height(r.x, r.z)) why = "Too steep.";
-    else if (std::hypot(x, z) < 2.3 && std::hypot(x, z) < std::hypot(r.x, r.z)) why = "The lander is in the way.";
-    else {
+    // Where a bank or the water ends the way, the wheels find along it, if it is not straight across.
+    const auto ground = [&](double px, double pz) -> const char* {
+        if (world_height(px, pz) <= -world_wade_m) return "Too deep for the wheels.";
+        if (world_slope(px, pz) > world_steep && world_height(px, pz) > world_height(r.x, r.z)) return "Too steep.";
+        return nullptr;
+    };
+    double x = r.x + r.mps * dt * std::cos(r.yaw), z = r.z - r.mps * dt * std::sin(r.yaw);
+    const char* const bank = ground(x, z);
+    if (bank) for (const double off : {0.35, -0.35, 0.7, -0.7, 1.05, -1.05}) {
+        const double part = r.mps * dt * std::cos(off), px = r.x + part * std::cos(r.yaw + off), pz = r.z - part * std::sin(r.yaw + off);
+        if (!ground(px, pz)) { x = px; z = pz; break; }
+    }
+    // What stands in the way: only what one comes nearer to, so that the way out is always free.
+    double ox = 0.0, oz = 0.0;
+    const auto meets = [&]() -> const char* {
         for (const auto& t : world_trees(x - 3.0, z - 3.0, x + 3.0, z + 3.0)) {
             const double d = std::hypot(t.x - x, t.z - z);
-            if (d < world_stem_m(t) + 0.75 && d < std::hypot(t.x - r.x, t.z - r.z)) { why = t.kind == 2 ? "A stone is in the way." : "A tree is in the way."; break; }
+            if (d < world_stem_m(t) + 0.75 && d < std::hypot(t.x - r.x, t.z - r.z) - 1e-9) { ox = t.x; oz = t.z; return t.kind == 2 ? "A stone is in the way." : "A tree is in the way."; }
         }
-        for (std::size_t i = 0; why.empty() && i < world_beast_count; ++i) {
+        for (std::size_t i = 0; i < world_beast_count; ++i) {
             const auto& b = n.beasts[i];
             const double d = std::hypot(b.x - x, b.z - z);
-            if (b.here && (b.kind == 1 || b.kind == 3 || b.kind == 4) && d < (b.kind == 1 ? 2.6 : 0.9) && d < std::hypot(b.x - r.x, b.z - r.z)) why = "Something alive is in the way.";
+            if (b.here && (b.kind == 1 || b.kind == 3) && d < (b.kind == 1 ? 2.6 : 0.9) && d < std::hypot(b.x - r.x, b.z - r.z) - 1e-9) { ox = b.x; oz = b.z; return "Something alive is in the way."; }
         }
+        return nullptr;
+    };
+    // What is met at the side is slid past. Straight on, it stops the rover.
+    const double step = std::abs(r.mps) * dt;
+    const char* met = meets();
+    for (int again = 0; met && again < 3; ++again) {
+        const double ux = r.x - ox, uz = r.z - oz, u = std::max(0.01, std::hypot(ux, uz)), in = std::min(0.0, ((x - r.x) * ux + (z - r.z) * uz) / u);
+        x -= in * ux / u; z -= in * uz / u;
+        if (std::hypot(x - r.x, z - r.z) < 0.3 * step) break;
+        met = meets();
     }
+    std::string why;
+    if (std::hypot(x, z) > world_roam_m) why = "The ship can barely hear the rover out here.";
+    else if (const char* const still = ground(x, z)) why = still;
+    else if (std::hypot(x, z) < 2.3 && std::hypot(x, z) < std::hypot(r.x, r.z)) why = "The lander is in the way.";
+    else if (met) why = met;
     if (why.empty()) { r.x = x; r.z = z; }
     else { r.mps = 0.0; n.stopped = why; }
 }

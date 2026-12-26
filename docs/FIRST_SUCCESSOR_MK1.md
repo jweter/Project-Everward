@@ -21,13 +21,14 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 ## Rules (`first_successor.hpp`)
 
-- One child, and only after the main engine burns.
+- One at a time, and only after the main engine burns. When it has left, the ring is free again.
 - Six pieces, each 150 kg of iron, 12 kg of heavy metal and 8 minutes. That is 900 kg and 72 kg:
   two trips of a freighter to the iron splinter. The dock's iron goes first, then the probe's own
   if it lies beside the rock.
 - It wakes with 200 kg of gas, taken the same way.
 - A full tank gives it 842 m/s, or 1216 m/s with the better engine.
-- What it does better and what it is told are kept, but have no effect yet once it is out of sight.
+- What it does better and what it is told decide what becomes of it: `FAR_FAMILY_MK1.md`.
+- The design has a version name and a number, beside the name of the probe itself.
 
 ## What it is
 
@@ -50,5 +51,5 @@ before it is whole.
 
 ## Known limits
 
-- There can be only one, and nothing is heard from it afterwards.
+- What it does after it has left is told in letters, not seen.
 - Once awake it cannot be moved into. Before that it can: `CHANGE_OF_BODY_MK1.md`.

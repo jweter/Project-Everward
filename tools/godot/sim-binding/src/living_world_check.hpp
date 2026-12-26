@@ -2,17 +2,35 @@
 // Living World Mk I on a game whose main engine is mended (docs/LIVING_WORLD_MK1.md).
 #include "voyage_check.hpp"
 
-// gone: the same game after the first child has left.
-inline void check_living_world(const std::string& mended, const std::string& gone) {
+// gone: a game whose first child has just left. Gives it back once somebody has written about the blue light.
+inline std::string told_of_light(const std::string& gone) {
+    using namespace everward::binding;
+    SimCore s; assert(s.load_json(gone)); s.keep_station(true);
+    bool ear = false, asked = false, away = false;
+    for (int n = 0; n < 12000 && !s.works().family.light_told(); ++n) {
+        // The first cannot get there: a stronger one goes after it.
+        if (!ear) ear = s.make_at_dock("ear");
+        else if (!asked) asked = s.design_successor("engine", "look", "Eve", "Far Horizon");
+        else if (!away) away = s.wake_successor() && s.release_successor();
+        assert(s.advance_ticks(20000000));
+    }
+    assert(s.works().family.light_told());
+    for (int i = 0; i < static_cast<int>(s.works().family.letters.size()); ++i) s.read_letter(i);
+    s.keep_station(false);
+    return s.save_json();
+}
+
+inline void check_living_world(const std::string& gone) {
     using namespace everward::binding; using namespace everward::simulation;
     const auto twice = [](const std::string& json) {SimCore again; assert(again.load_json(json)); assert(again.save_json() == json);};
     const auto run = [](SimCore& s, auto done, int most) {int n = 0; while (!done() && n < most) {assert(s.advance_ticks(20000000)); ++n;} assert(done());};
-    // Nobody points it out before the first child has gone.
+    // Nobody knows of it before one of the family has written.
     {
-        SimCore before; assert(before.load_json(mended) && gone.find("\"world\"") == std::string::npos);
+        SimCore before; assert(before.load_json(gone) && gone.find("\"world\"") == std::string::npos);
         assert(!before.world_in_sight() && !before.read_world_light(true) && !before.cross_to_world());
     }
-    SimCore s; assert(s.load_json(gone));
+    const std::string told = told_of_light(gone); twice(told);
+    SimCore s; assert(s.load_json(told));
     assert(s.world_in_sight() && !s.living_world().any() && !s.cross_to_world());
     s.keep_station(true);
     assert(s.read_world_light(true)); assert(s.advance_ticks(30000000)); twice(s.save_json());

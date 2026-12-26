@@ -4,6 +4,8 @@
 // The finished dock makes workers of its own: diggers that stay on the rock, and survey probes
 // that go out to the lights nobody has looked at yet and stay there as eyes. Freighters then
 // fetch what is worth having out there (docs/FREIGHT_MK1.md): the metal that mends the main engine.
+#include "everward/simulation/far_family.hpp"
+#include "everward/simulation/ship_designs.hpp"
 #include "everward/simulation/space_dock.hpp"
 #include <algorithm>
 #include <array>
@@ -80,6 +82,7 @@ struct Successor {
     double piece_s{};                // into the piece being made
     bool awake{};
     double gone_s{-1.0};             // since it left; below zero while it is here
+    int version{};                   // the design it is built to (ship_designs.hpp)
     [[nodiscard]] bool begun() const { return !name.empty(); }
     [[nodiscard]] bool whole() const { return pieces >= successor_pieces; }
     [[nodiscard]] int paid_pieces() const { return pieces + (piece_s > 0.0 ? 1 : 0); }
@@ -109,7 +112,7 @@ struct Factory {
     [[nodiscard]] bool plain() const { return !built && !working && diggers == 0 && probes == 0 && silos == 0 && freighters() == 0; }
 };
 struct DockWorks {
-    std::string making;              // "", "digger", "survey", "freighter", "engine", "factory" or "silo"
+    std::string making;              // "", "digger", "survey", "freighter", "engine", "factory", "silo" or "ear"
     double make_s{};
     int diggers{};
     std::size_t order{};             // of dig_orders
@@ -124,19 +127,25 @@ struct DockWorks {
     Factory factory;
     int silos{};                     // store rooms that stand
     Successor child;
+    FarFamily family;                // those that have left (far_family.hpp)
     Successor body;                  // the one the player moved into (change_of_body.hpp)
+    std::vector<ShipDesign> designs; // version 2 and on
+    // Children the player let go before the one in the ring, or before the last that left it.
+    [[nodiscard]] int gone_before() const { return std::max(0, family.own() - (child.gone_s >= 0.0 ? 1 : 0)); }
     double paid_iron_kg{}, paid_gas_kg{};   // of what it cost, from the probe; the rest came from the dock's stores
     [[nodiscard]] double cost_iron_kg() const {
         return digger_iron_kg * (diggers + (making == "digger")) + survey_iron_kg * (static_cast<double>(probes.size()) + (making == "survey"))
              + freighter_iron_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (engine || making == "engine" ? engine_iron_kg : 0.0)
              + (factory.built || making == "factory" ? factory_iron_kg : 0.0) + silo_iron_kg * (silos + (making == "silo"))
-             + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces());
+             + (family.ear || making == "ear" ? ear_iron_kg : 0.0)
+             + successor_piece_iron_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
     }
-    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0); }
+    [[nodiscard]] double cost_gas_kg() const { return survey_gas_kg * (static_cast<double>(probes.size()) + (making == "survey")) + freighter_gas_kg * (static_cast<double>(freighters.size()) + (making == "freighter")) + (child.awake ? successor_gas_kg : 0.0) + (body.awake ? successor_gas_kg : 0.0) + successor_gas_kg * gone_before(); }
     // Heavy metal at the dock: what came, less what the engine and the child took.
     [[nodiscard]] double heavy_kg() const {
         double kg = hauled_heavy_kg - (engine || making == "engine" ? engine_heavy_kg : 0.0) - (factory.built || making == "factory" ? factory_heavy_kg : 0.0);
-        kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces());
+        kg += family.got_heavy_kg;
+        kg -= successor_piece_heavy_kg * (child.paid_pieces() + body.paid_pieces() + successor_pieces * gone_before());
         for (std::size_t i = 0; i < trips.size(); ++i) kg += static_cast<double>(trips[i]) * freight_load_kg * orbit_bodies[i].heavy;
         return std::abs(kg) < 1e-9 ? 0.0 : kg;
     }
@@ -144,8 +153,39 @@ struct DockWorks {
     [[nodiscard]] double dig_kgps(double arm) const { return arm + digger_dig_kgps * diggers; }
     [[nodiscard]] bool all_seen() const { return seen[0] && seen[1] && seen[2] && seen[3]; }
 };
+// Everybody who has no version yet gets one: those the children made, and all of them in a game
+// from before there were versions. One like its maker is built to its maker's design.
+inline void designs_fill(DockWorks& w) {
+    const auto lay = [&](std::string name, std::string_view better, int from) {
+        w.designs.push_back({std::move(name), std::string(better), from});
+        return design_number(w.designs.size() - 1);
+    };
+    if (w.body.begun() && w.body.version == 0) w.body.version = lay("", w.body.better, 1);
+    for (auto& c : w.family.children) {
+        if (c.version != 0) continue;
+        if (c.parent < 0) { c.version = lay("", c.better, 1); continue; }
+        const int from = w.family.children.at(static_cast<std::size_t>(c.parent)).version;
+        const auto same = std::find_if(w.designs.begin(), w.designs.end(), [&](const auto& d) { return d.better == c.better && d.from == from; });
+        const auto* maker = design_of(w.designs, from);
+        c.version = maker && maker->better == c.better ? from : same != w.designs.end() ? design_number(static_cast<std::size_t>(same - w.designs.begin()))
+                  : lay(design_suggestion(w.designs, c.better), c.better, from);
+    }
+    if (!w.child.begun() || w.child.version != 0) return;
+    for (const auto& c : w.family.children) if (w.child.gone_s >= 0.0 && c.name == w.child.name) w.child.version = c.version;
+    if (w.child.version == 0) w.child.version = lay("", w.child.better, 1);
+}
+inline bool designs_valid(const DockWorks& w) {
+    if (w.designs.size() > designs_most) return false;
+    for (std::size_t i = 0; i < w.designs.size(); ++i) {
+        const auto& d = w.designs[i];
+        if ((!d.name.empty() && (!successor_name_ok(d.name) || design_named(w.designs, d.name) != design_number(i))) || d.from < 1 || d.from >= design_number(i)
+            || std::find(successor_betters.begin(), successor_betters.end(), d.better) == successor_betters.end()) return false;
+    }
+    const auto fits = [&](const auto& c) { const auto* d = design_of(w.designs, c.version); return d && d->better == c.better; };
+    return (!w.child.begun() || fits(w.child)) && (!w.body.begun() || fits(w.body)) && std::all_of(w.family.children.begin(), w.family.children.end(), fits);
+}
 inline double works_make_s(std::string_view what) {
-    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : 0.0;
+    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : what == "ear" ? ear_make_s : 0.0;
 }
 // There, a load dug, and home again.
 inline double freight_trip_s(int body) { return 2.0 * survey_way_s(-1, body) + freight_dig_s; }
@@ -175,6 +215,14 @@ inline bool factory_valid(const DockWorks& w) {
 inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w.making) <= 0.0) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
+    if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
+    for (const auto& c : w.family.children)
+        if (!successor_name_ok(c.name) || std::find(successor_betters.begin(), successor_betters.end(), c.better) == successor_betters.end()
+            || std::find(successor_tasks.begin(), successor_tasks.end(), c.task) == successor_tasks.end()) return false;
+    // The place in the ring stays taken until the next is designed, or until you moved into one.
+    if (!w.family.children.empty() && !w.child.begun() && !w.body.begun()) return false;
+    if (w.making == "ear" && (w.family.ear || w.family.children.empty())) return false;
+    if (!designs_valid(w)) return false;
     if (!successor_valid(w.child) || (w.child.begun() && !w.engine)) return false;
     if (!successor_valid(w.body) || (w.body.begun() && (!w.engine || !w.body.awake || w.body.gone_s != -1.0))) return false;
     if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w) || !factory_valid(w)) return false;
@@ -196,7 +244,7 @@ inline bool works_valid(const DockWorks& w) {
 }
 // Why it cannot make one now, "" when it can.
 inline std::string works_blocker(const DockWorks& w, std::string_view what, double iron_kg, double gas_kg) {
-    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : "the parts for the main engine") + " already";
+    if (!w.making.empty()) return "It is making " + std::string(w.making == "digger" ? "a digger" : w.making == "survey" ? "a survey probe" : w.making == "freighter" ? "a freighter" : w.making == "factory" ? "the factory hall" : w.making == "silo" ? "a store room" : w.making == "ear" ? "a dish to listen with" : "the parts for the main engine") + " already";
     if (what == "digger") {
         if (w.diggers >= digger_most) return "There is room for three diggers, and it has them";
         if (iron_kg + 1e-9 < digger_iron_kg) return "A digger takes " + std::to_string(static_cast<int>(digger_iron_kg)) + " kg of iron";
@@ -228,6 +276,12 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
         if (iron_kg + 1e-9 < silo_iron_kg) return "A store room takes " + kg(silo_iron_kg) + " of iron";
         return {};
     }
+    if (what == "ear") {
+        if (w.family.ear) return "The dish stands";
+        if (w.family.children.empty()) return "Nobody is out there to listen to";
+        if (iron_kg + 1e-9 < ear_iron_kg) return "The dish takes " + kg(ear_iron_kg) + " of iron";
+        return {};
+    }
     if (what != "survey") return "It cannot make that";
     if (w.probes.size() >= survey_most) return "Both survey probes are made";
     if (iron_kg + 1e-9 < survey_iron_kg) return "A survey probe takes " + std::to_string(static_cast<int>(survey_iron_kg)) + " kg of iron";
@@ -237,7 +291,7 @@ inline std::string works_blocker(const DockWorks& w, std::string_view what, doub
 // Begins one. The dock's stores are used first; the return is what the probe gives.
 struct WorksBill { double iron_kg{}, gas_kg{}; };
 inline WorksBill works_begin(DockWorks& w, SpaceDock& d, std::string_view what) {
-    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : what == "factory" ? factory_iron_kg : what == "silo" ? silo_iron_kg : engine_iron_kg;
+    const double iron = what == "digger" ? digger_iron_kg : what == "survey" ? survey_iron_kg : what == "freighter" ? freighter_iron_kg : what == "factory" ? factory_iron_kg : what == "silo" ? silo_iron_kg : what == "ear" ? ear_iron_kg : engine_iron_kg;
     const double gas = what == "survey" ? survey_gas_kg : what == "freighter" ? freighter_gas_kg : 0.0;
     const WorksBill own{std::min(d.iron_kg, iron), std::min(d.gas_kg, gas)};
     d.iron_kg -= own.iron_kg; d.gas_kg -= own.gas_kg;
@@ -256,6 +310,7 @@ inline void works_step_v1(DockWorks& w, double dt) {
             else if (w.making == "freighter") w.freighters.push_back({});
             else if (w.making == "factory") w.factory.built = true;
             else if (w.making == "silo") ++w.silos;
+            else if (w.making == "ear") w.family.ear = true;
             else w.engine = true;
             w.making.clear(); w.make_s = 0.0;
         }

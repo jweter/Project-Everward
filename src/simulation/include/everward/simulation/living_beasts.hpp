@@ -168,11 +168,16 @@ inline Beast beast_step_v1(std::size_t i, const WorldMoment& now, const RoverSee
             double vx = 0.0, vz = 0.0;
             if (m.fright > 0.3) { const double run = (b.kind == 4 ? 2.6 : b.kind == 1 ? 1.5 : 1.8) * m.fright; vx = run * dx / d; vz = run * dz / d; }
             // A crab comes to look at a thing that shines and keeps still.
-            else if (b.kind == 4 && d < 36.0 && d > 1.5 + 0.11 * b.which && rover.still_s > 3.0) { const double come = 0.8 + 0.3 * hash(b.which, 1, 53); vx = -come * dx / d; vz = -come * dz / d; }
+            else if (b.kind == 4 && d < 36.0 && rover.still_s > 3.0) {   // each has its own place in the ring round the rover
+                const double a = 2.0 * pi * (b.which + 0.4 * hash(b.which, 2, 53)) / 12.0, r = 1.5 + 0.11 * b.which, tx = (d < 6.0 ? r * std::cos(a) : 0.0) - dx, tz = (d < 6.0 ? r * std::sin(a) : 0.0) - dz;
+                const double gap = std::max(0.01, std::hypot(tx, tz)), come = std::min(0.8 + 0.3 * hash(b.which, 1, 53), 2.0 * gap); vx = come * tx / gap; vz = come * tz / gap;
+            }
             else if (!(b.kind == 4 && rover.still_s > 3.0 && d < 36.0)) { const double back = std::hypot(m.aside_x, m.aside_z); if (back > 0.05) { const double home = std::min(0.45, back); vx = -home * m.aside_x / back; vz = -home * m.aside_z / back; } }
             if (b.kind == 4 && rover.still_s > 3.0 && m.fright <= 0.3 && d < 36.0) {   // it no longer follows its own way, only yours
                 const Beast then = world_beast(i, now.t_s - dt); vx -= (b.x - then.x) / dt; vz -= (b.z - then.z) / dt;
             }
+            // Nobody waits to be run over, and nobody is: a crab is out of the way before the wheel is there.
+            if (b.kind == 4 && d < 1.0) { vx += 5.0 * dx / d; vz += 5.0 * dz / d; }
             m.aside_x = std::clamp(m.aside_x + vx * dt, -40.0, 40.0); m.aside_z = std::clamp(m.aside_z + vz * dt, -40.0, 40.0);
             const double go = std::hypot(vx, vz);
             if (go > 0.15 && b.kind != 0) { b.mps = go; b.yaw = std::atan2(-vz, vx); }

@@ -9,8 +9,8 @@ the animals and the player will be to each other later is left open on purpose.
 
 ## How it plays
 
-1. After the first child has left, a blue light stands among the stars on a road of its own. The NEXT
-   card leads to it: **J** opens *Where to*, and *Look at it* turns the telescope there.
+1. One of the family writes home about a blue light on a road of its own round the sun
+   ([Far Family](FAR_FAMILY_MK1.md)). Then the NEXT card leads to it: **J** opens *Where to*, and *Look at it* turns the telescope there.
 2. Ninety seconds of steady looking spread its light into colours. Oxygen, water, methane and a dent
    in the green show up one after another. **J** looks away, and what was gathered is kept.
 3. The crossing takes gas for the engine and 180 kg of iron for the lander, which is made on the way.
@@ -87,7 +87,7 @@ spaces and hyphens.
 - `living_world_tests.cpp`: sun and seasons, ground, animals, rules of the trip, refused saves.
 - `living_world_check.hpp` in the docking smoke test: there and back in a whole game.
 - `test_living_world.gd`: the trip in the game by what the card says, saves in every stage, a whole
-  year, and all notes. It starts from `gone_save.json`; `-- --grow` plays up to there first.
+  year, and all notes. It starts from `told_save.json`; `-- --grow` plays up to there first.
 
 ## Not built
 

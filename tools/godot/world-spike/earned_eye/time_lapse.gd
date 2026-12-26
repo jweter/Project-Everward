@@ -110,6 +110,8 @@ var seen := 0
 var growing := false      # the dock builds the first child
 var child_name := ""
 var voyaging := false     # the whole probe is on its way (docs/VOYAGE_MK1.md)
+var listening := false    # those who left may write (docs/FAR_FAMILY_MK1.md)
+var heard := 0
 var relief := false       # it waits for gas from the dock
 var short := false        # of gas or iron for the living world (docs/LIVING_WORLD_MK1.md)
 func start() -> bool:
@@ -145,6 +147,8 @@ func start() -> bool:
 		surveying = false
 		freighting = false
 		growing = false
+		listening = host.free_flight != null and host.free_flight.news_coming() and not host.free_flight.away()
+		heard = int(host.free_flight.family.get("heard", 0)) if listening else 0
 		if plan.get("done", false) and host.sim.has_method("get_works"):
 			var works: Dictionary = host.sim.get_works()
 			making = works["making"]
@@ -228,6 +232,8 @@ func top_rate() -> float:
 		return HAUL_RATE
 	if listing or short:
 		return HAUL_RATE
+	if listening and not (digging or building or growing or making != "" or wanting != ""):
+		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))
 	if digging or building or making != "" or wanting != "":
 		return DIG_RATE
 	if surveying or freighting or growing:
@@ -280,16 +286,20 @@ func step(delta: float) -> bool:
 		stop("The break is welded.")
 	elif surveying and int(host.sim.get_works()["seen"]) > seen:
 		stop("A survey probe has come to one of them.")
+	elif listening and int(host.sim.get_family()["heard"]) > heard:
+		stop("A letter has come in.")
+	elif listening and not host.free_flight.news_coming():
+		stop("Everything they sent is here.")
 	elif listing and not growing:
 		var works: Dictionary = host.sim.get_works()
 		if String(works["factory"]["missing"]) == "" and String(works["making"]) == "":
 			stop("Everything on the factory's list is there.")
 	elif making != "" and String(host.sim.get_works()["making"]) == "":
 		stop({"digger":"The digger is made, and crawls off to work.", "survey":"The survey probe is made. It hangs in the ring and waits for its orders.",
-			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made."}[making])
+			"freighter":"The freighter is made, and moored beside the ring.", "engine":"The main engine is mended.", "factory":"The factory hall stands. Write its list on the Workers screen.", "silo":"The store room is made.", "ear":"The dish stands, and your dock can hear them."}[making])
 	elif growing and bool(host.sim.get_successor()["whole"]):
 		stop("%s is whole." % child_name)
-	elif freighting and not growing and _loads(host.sim.get_works()) > loads_home:
+	elif freighting and not growing and not listening and _loads(host.sim.get_works()) > loads_home:
 		stop("A freighter is back with its load.")
 	elif wanting != "" and _no_longer_wanting():
 		stop("There is enough for "+host.free_flight.DockWorks.MADE.get(wanting,child_name)+".")

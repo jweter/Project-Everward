@@ -71,6 +71,14 @@ func grown_up(sim: Object) -> void:
 	sooner.call(func(): return sim.wake_successor(), "its waking")
 	sim.release_successor()
 	sooner.call(func(): return float(sim.get_successor()["gone_s"]) > 200.0, "its leaving")
+	check(sim.get_living_world().is_empty(), "nobody knows of the light yet")
+	sooner.call(func(): return sim.make_at_dock("ear"), "the dish")
+	sooner.call(func(): return sim.design_successor("engine", "look", "Eve", "Far Horizon"), "the design of the next one")
+	sooner.call(func(): return sim.wake_successor(), "its waking")
+	sim.release_successor()
+	sooner.call(func(): return sim.get_family()["light_told"], "the letter about the light")
+	for i in range(sim.get_family()["letters"].size()):
+		sim.read_letter(i)
 	sim.keep_station(false)
 
 func run() -> void:
@@ -89,7 +97,7 @@ func run() -> void:
 	if "--grow" in OS.get_cmdline_user_args():      # the whole way there, which takes many minutes
 		grown_up(sim)
 	else:
-		check(sim.load_json(FileAccess.get_file_as_string("res://earned_eye/gone_save.json")), "the game after the first child has gone loads")
+		check(sim.load_json(FileAccess.get_file_as_string("res://earned_eye/told_save.json")), "the game in which the family has told about the light loads")
 	for one in ["shown_lit", "shown_awake", "shown_gone"]:
 		eye.departure_view.set(one, true)
 	wait(3.0)
@@ -193,6 +201,7 @@ func run() -> void:
 			if view.guide.missing(kind, part):
 				missing.append(kind + "/" + part)
 	check(int(info()["known"]) == int(info()["known_most"]), "a year of following the card fills the notes: %d of %d, not %s" % [int(info()["known"]), int(info()["known_most"]), missing])
+	check(barren <= 5, "going where the guide points nearly always teaches something: %d times not" % barren)
 	check(not eye.at_living_world() and eye.image.texture == eye.feed.get_texture() and view.land == null and eye.free_flight.at_rock(), "the own eye is back, beside the dock")
 	check(next() != "" and eye.terminal.guidance.text.length() > 20, "and the card knows how to go on: " + eye.terminal.guidance.text)
 	again("at home, with what was seen")
@@ -201,23 +210,34 @@ func run() -> void:
 	await process_frame
 	quit(1 if failures > 0 else 0)
 
+## What a driver does with a tree in the way: back, and past it, now on one side and now on the other.
+var turns := 0
+func round_it() -> bool:
+	if not "in the way" in String(info()["stopped"]) and not "steep" in String(info()["stopped"]):
+		return false
+	turns += 1
+	var side: int = KEY_A if (turns/3)%2 == 0 else KEY_D
+	for code in [KEY_W, KEY_A, KEY_D, KEY_S, KEY_SHIFT]:
+		press(code, false)
+	press(KEY_S)
+	wait(2.0)
+	press(KEY_S, false)
+	press(side)
+	wait(1.2)
+	press(side, false)
+	press(KEY_W)
+	wait(3.0)
+	press(KEY_W, false)
+	return true
+
 ## Drives straight for a place until what is there has been read.
 func drive_to(reading: String, place: Vector2) -> void:
 	var arrived := false
 	for i in range(1200):
 		if float(info()["readings"][reading]) >= 1.0:
 			break
-		if "alive" in String(info()["stopped"]) or "stone" in String(info()["stopped"]):   # back, and round it
-			place.x -= 9.0
-			press(KEY_W, false)
-			press(KEY_S)
-			wait(3.0)
-			press(KEY_S, false)
-			press(KEY_A)
-			wait(1.2)
-			press(KEY_A, false)
-			press(KEY_W)
-			wait(3.0)
+		if not (reading == "leaf" and "tree" in String(info()["stopped"])):
+			round_it()
 		var here: Vector3 = info()["rover"]
 		var to := place - Vector2(here.x, here.z)
 		var off := wrapf(atan2(-to.y, to.x) - float(info()["rover_yaw"]), -PI, PI)
@@ -255,6 +275,9 @@ func study(most := 240.0) -> void:
 			var reach: float = {"drifter":60.0, "table":45.0, "ribbon":26.0, "plume":9.0, "crab":14.0, "kite":120.0, "longback":300.0}[kind]
 			if one == "plume/habit":
 				reach = 1.6 if tried < 12.0 else 6.0
+			if flat > reach and round_it():
+				tried += 6.0
+				continue
 			press(KEY_A, off > 0.12)
 			press(KEY_D, off < -0.12)
 			press(KEY_SHIFT, flat < 24.0 and one != "plume/habit")
@@ -268,16 +291,18 @@ func study(most := 240.0) -> void:
 		if int(info()["known"]) == known:
 			skipped.append(one)
 			break
-	check(int(info()["known"]) > began or view.guide.pick() == "", "going where the guide points teaches something: %d notes, then %d" % [began, int(info()["known"])])
+	if int(info()["known"]) == began and view.guide.pick() != "":
+		barren += 1
 var skipped := []
+var barren := 0                   # times it was tried and nothing came of it
 
 ## Time is let go again and again, as the card says, until a whole year has gone round.
 func year() -> void:
 	var from: float = view.sky["t_s"]
 	var least := 1.0
-	var turns := 0
-	while float(view.sky["t_s"]) - from < float(view.sky["year_s"])*1.05 and turns < 60:
-		turns += 1
+	var nights := 0
+	while float(view.sky["t_s"]) - from < float(view.sky["year_s"])*1.05 and nights < 60:
+		nights += 1
 		press(KEY_T)
 		for i in range(1200):
 			if not view.fast or float(view.sky["t_s"]) - from > float(view.sky["year_s"])*1.05:

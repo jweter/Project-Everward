@@ -103,9 +103,13 @@ public:
     bool order_freight(int which, int body);
     godot::Dictionary get_successor() const;
     godot::Dictionary get_successor_form(const godot::String& better) const;
-    bool design_successor(const godot::String& better, const godot::String& task, const godot::String& name);
+    bool design_successor(const godot::String& better, const godot::String& task, const godot::String& name, const godot::String& design);
+    godot::Dictionary get_designs() const;
     bool wake_successor();
     bool release_successor();
+    godot::Dictionary get_family() const;
+    godot::String tell_child(int which, const godot::String& what);
+    bool read_letter(int which);
     bool move_in();
     bool order_legacy(bool digs);
     bool switch_body();
