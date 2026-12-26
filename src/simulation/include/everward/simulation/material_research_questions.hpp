@@ -57,7 +57,7 @@ struct MaterialResearchQuestion {
             questions.push_back({"fragments", "Can I separate the fragments?",
                 ResearchQuestionState::FutureInstrument, std::nullopt,
                 "Investigate recovered fragment lot " + fractured->resulting_lot_id +
-                    "; separation equipment and method not yet modeled.", std::nullopt});
+                    ": a fragment screen sorts them by size. Build one from a QC-passed conductor.", std::nullopt});
     } else if (strongest_negative) {
         questions.push_back({"crush", "Can I crush it?", ResearchQuestionState::Investigated,
             PrimitiveTest::Crush, strongest_negative->detail, strongest_negative->applied_force_n});

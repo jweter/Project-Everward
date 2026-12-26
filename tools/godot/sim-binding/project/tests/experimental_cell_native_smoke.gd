@@ -21,7 +21,7 @@ func _run() -> void:
 	if not _check(sim.call("get_test_cells").is_empty() and not sim.call("assemble_test_cell","x","x","x","x"), "no free cell"):
 		return
 	var roles: PackedStringArray = ["cell-pos","cell-neg","cell-ion","cell-sep"]
-	var sources: PackedStringArray = ["cell-body-pos","cell-body-neg","cell-body-ion","cell-body-sep-1"]
+	var sources: PackedStringArray = ["cast-source","awakening-specimen-08","cell-body-ion","cell-body-sep-1"]
 	if not _check(sim.call("toggle_arm",0) and sim.call("advance_ticks",5000000), "deploy physical collection arm"):
 		return
 	if not _check(sim.call("allocate_power",0,50.0) and sim.call("allocate_power",2,25.0) and sim.call("allocate_power",3,25.0), "allocate real instrument power"):

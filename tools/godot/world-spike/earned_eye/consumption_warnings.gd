@@ -29,7 +29,7 @@ const CHANGES := {
 	"crush":"It may break for good. A broken specimen can no longer be cast, refined or built into a battery cell. Do the tests that keep it whole first.",
 	"higher_load":"It may break for good. A broken specimen can no longer be cast, refined or built into a battery cell.",
 	"melt":"Heating it to its limit ends its untreated state, so it can no longer go into a battery cell. Casting and refining need this test.",
-	"capture_gas":"Drying it ends its untreated state, so it can no longer go into a battery cell.",
+	"capture_gas":"Drying a whole specimen ends its untreated state, so it can no longer go into a battery cell. Fragments that were baked can no longer be sorted by the fragment screen.",
 }
 # Steps that spend the one formed electrical part on a different goal.
 const CONFLICTS := {

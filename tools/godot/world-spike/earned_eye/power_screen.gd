@@ -12,6 +12,7 @@ const FRAGMENT_PEAK_W := 50.0
 const DAYLIGHT := 150.0
 const SLEEP_STEP_TICKS := 20_000_000
 const SLEEP_LIMIT := 600
+const NEARLY_FULL := 0.98
 const CIRCUITS := [[2, "Computer", 25.0, "Thinking, planning and every lab step"], [0, "Optics", 50.0, "The eye, the camera feed and looking at specimens"],
 	[3, "Thermal", 25.0, "Heating tests, melting and gas capture"], [1, "Propulsion", 0.0, "Hops and flight"]]
 
@@ -172,6 +173,14 @@ func load_rows() -> Array:
 func target() -> float:
 	return host.terminal.recovery.recharge_target_fraction if host.terminal.recovery != null else 0.9
 
+func charge_words() -> String:
+	return "Recharge to %.0f%%" % (100.0*goal())
+
+## The player's own target, or nearly full once the battery is past it: a job may need more.
+func goal() -> float:
+	var charge: float = host.sim.get_stored_energy_j()/host.sim.get_energy_capacity_j()
+	return target() if charge < target() or charge >= NEARLY_FULL else NEARLY_FULL
+
 func present(p: Dictionary) -> void:
 	power = p
 	visible = not p.is_empty()
@@ -185,9 +194,9 @@ func present(p: Dictionary) -> void:
 		shown = key
 		_fill(sources, source_rows())
 		_fill(loads, load_rows())
-	var full: bool = float(p["reserve_j"]) >= target()*float(p["capacity_j"])
+	var full: bool = float(p["reserve_j"]) >= goal()*float(p["capacity_j"])
 	var light := float(p["irradiance_w_m2"]) >= DAYLIGHT
-	to_target.text = "Recharge to %.0f%%" % (100.0*target())
+	to_target.text = charge_words()
 	to_target.disabled = full
 	to_target.tooltip_text = "The battery is already there. Choose another target in Recovery." if full else "Turns everything off, lets time pass until the battery is there, then turns the same circuits back on"
 	to_light.disabled = light
@@ -219,7 +228,8 @@ func wake_up() -> void:
 	_done("The same circuits are on again.")
 
 func sleep_to_target() -> void:
-	sleep_until(func(): return host.sim.get_stored_energy_j() >= target()*host.sim.get_energy_capacity_j(), "The battery is at %.0f%%.", true)
+	var wanted := goal()
+	sleep_until(func(): return host.sim.get_stored_energy_j() >= wanted*host.sim.get_energy_capacity_j(), "The battery is at %.0f%%.", true)
 
 func sleep_to_light() -> void:
 	sleep_until(func(): return float(host.survival_energy()["irradiance_w_m2"]) >= DAYLIGHT, "It is light. The battery is at %.0f%%.", false)

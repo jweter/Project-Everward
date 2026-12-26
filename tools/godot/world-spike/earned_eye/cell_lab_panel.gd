@@ -5,15 +5,15 @@ const ROLES := ["Positive electrode", "Negative electrode", "Electrolyte", "Sepa
 const STEPS := ["measure", "charge", "discharge", "thermal", "install_battery"]
 ## What each part has to do, and what the player has measured that bears on it.
 const ROLE_JOBS := [
-	"Takes in electrons and ions when the cell runs. It should pass current.",
-	"Gives up electrons and ions when the cell runs. It should pass current.",
-	"Lets ions cross between the electrodes but should not carry electrons.",
-	"Keeps the electrodes apart so they cannot short, while ions still pass through."]
+	"Takes in electrons when the cell runs. It has to keep a higher voltage after the bias pulse than the negative one: the difference is what gives the cell its voltage. Passing current well helps.",
+	"Gives up electrons when the cell runs. It has to keep a lower voltage after the bias pulse. Passing current well helps.",
+	"Lets charge cross slowly between the electrodes. The more it let through in the bias test the better, but it must block electrons, or the cell drains itself.",
+	"Keeps the electrodes apart so they cannot short. It must block electrons."]
+const Rule = preload("res://earned_eye/cell_rule.gd")
 const Look = preload("res://earned_eye/interface_theme.gd")
 var role_status: Array[Label] = []
 var chosen: Array[bool] = [false, false, false, false]   # the player picked this one
 var trial_button: Button
-var trial_all_button: Button
 var trial_text: Label
 var trials: Dictionary = {}       # arrangement -> reading, this session only
 var use_best_button: Button
@@ -74,8 +74,8 @@ func mount(host: Node) -> void:
 	overall = Label.new()
 	overall.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(overall)
-	# Nothing the single-specimen tests measure says which order works, so the
-	# order is tried dry first instead of being guessed with sealed material.
+	# The single-specimen tests say what a cell of these four will read. A dry
+	# trial checks that before any material is sealed in.
 	var trial_row := HBoxContainer.new()
 	add_child(trial_row)
 	trial_button = Button.new()
@@ -83,13 +83,9 @@ func mount(host: Node) -> void:
 	trial_button.tooltip_text = "Clamps the four specimens together without cutting or sealing them. Uses no material."
 	trial_button.pressed.connect(_trial)
 	trial_row.add_child(trial_button)
-	trial_all_button = Button.new()
-	trial_all_button.text = "Try all 24 orders (120 J)"
-	trial_all_button.tooltip_text = "Tries every order of these four specimens. Uses no material."
-	trial_all_button.pressed.connect(_trial_all)
-	trial_row.add_child(trial_all_button)
 	use_best_button = Button.new()
-	use_best_button.text = "Use the best order"
+	use_best_button.text = "Fill in the best tested four"
+	use_best_button.tooltip_text = "Picks from every specimen you have tested, small ones first, so the larger ones stay free for cast parts."
 	use_best_button.pressed.connect(_use_best)
 	trial_row.add_child(use_best_button)
 	trial_text = Label.new()
@@ -189,7 +185,7 @@ func show_cell_receipt(record: Dictionary) -> void:
 		diagram_energy.text+=" | %.1f K peak"%record["peak_k"]
 	diagram_package.text="Prototype qualified; packaging not yet recorded" if record.get("qualified_candidate",false) else "Prototype not qualified"
 	if record.get("module_manufactured",false):
-		diagram_package.text="Module %s | %.3f kg | %.2f J derated capacity\nConductor: %s | Insulator: %s"%["INSTALLED" if record.get("module_installed",false) else "BANKED / NOT INSTALLED",record["module_mass_kg"],record["module_capacity_j"],record["conductor_lot"],record["insulator_lot"]]
+		diagram_package.text="Module %s | %.3f kg | %.1f kJ capacity\nConductor: %s | Insulator: %s"%["INSTALLED" if record.get("module_installed",false) else "BANKED / NOT INSTALLED",record["module_mass_kg"],record["module_capacity_j"]/1000.0,record["conductor_lot"],record["insulator_lot"]]
 	cell_diagram.show()
 
 func _ready_sim() -> bool:
@@ -206,7 +202,7 @@ func _roles() -> PackedStringArray:
 
 ## The button a plan step means, in the words on it.
 static func button_name(action: String) -> String:
-	return {"assemble":"choose four specimens, try the order dry, then Assemble","manufacture":"Manufacture battery module"}.get(action, "%s → Run cell experiment" % action)
+	return {"assemble":"choose four specimens, then Assemble","manufacture":"Manufacture battery module"}.get(action, "%s → Run cell experiment" % action)
 
 func _specimens(r: PackedStringArray) -> bool:
 	return r.size() == 4 and not r.has("") and r[0] != r[1] and r[0] != r[2] and r[0] != r[3] and r[1] != r[2] and r[1] != r[3] and r[2] != r[3]
@@ -220,42 +216,25 @@ func _trial() -> void:
 		trials["|".join(r)] = reading
 	refresh()
 
-func _orders(r: PackedStringArray) -> Array[PackedStringArray]:
-	var out: Array[PackedStringArray] = []
-	for a in 4:
-		for b in 4:
-			for c in 4:
-				if a != b and b != c and a != c:
-					out.append(PackedStringArray([r[a], r[b], r[c], r[6 - a - b - c]]))
+## The knowledge records of the specimens that can still go into a cell.
+func usable_records() -> Array:
+	return eye.sim.get_research_knowledge().filter(func(r): return eye.sim.get_inventory_kg(String(r.get("lot", ""))) > 0.0 and eye.sim.get_cell_role_status(String(r["lot"]))["ready"])
+
+func records_of(lots: PackedStringArray, known: Array) -> Array:
+	var out: Array = []
+	for lot in lots:
+		for r in known:
+			if r["lot"] == lot:
+				out.append(r)
+				break
 	return out
 
-func _trial_all() -> void:
-	if not _ready_sim() or trial_all_button.disabled:
-		return
-	for order in _orders(_roles()):
-		if trials.has("|".join(order)):
-			continue
-		var reading: Dictionary = eye.sim.trial_cell_stack(order)
-		if reading.is_empty():
-			break
-		trials["|".join(order)] = reading
-	refresh()
-
-## Passing orders first, then the one that returns most of its charge.
-func best_order(r: PackedStringArray) -> PackedStringArray:
-	var best := PackedStringArray()
-	for order in _orders(r):
-		var t: Dictionary = trials.get("|".join(order), {})
-		if t.get("pass", false) and (best.is_empty() or t["efficiency"] > trials["|".join(best)]["efficiency"]):
-			best = order
-	return best
-
 func _use_best() -> void:
-	var best := best_order(_roles())
+	var best := Rule.best(usable_records())
 	if best.is_empty():
 		return
 	for i in 4:
-		chosen[i] = pick_lot(role_pickers[i], best[i])
+		chosen[i] = pick_lot(role_pickers[i], best[i]["lot"])
 	refresh()
 
 func pick_lot(picker: OptionButton, lot: String) -> bool:
@@ -265,24 +244,18 @@ func pick_lot(picker: OptionButton, lot: String) -> bool:
 			return true
 	return false
 
-func trial_summary(r: PackedStringArray) -> String:
+func trial_summary(r: PackedStringArray, known: Array) -> String:
 	if not _specimens(r):
 		return ""
-	var t: Dictionary = trials.get("|".join(r), {})
-	var tried := 0
-	var passed := 0
-	for order in _orders(r):
-		var one: Dictionary = trials.get("|".join(order), {})
-		tried += 1 if not one.is_empty() else 0
-		passed += 1 if one.get("pass", false) else 0
+	var measured: Dictionary = trials.get("|".join(r), {})
+	var t := measured if not measured.is_empty() else Rule.expect(records_of(r, known))
+	if t.is_empty():
+		return ""
 	var mark := func(ok: bool) -> String: return "good" if ok else "FAILS"
-	var text := "This order has not been tried dry yet. The tests so far measure each specimen alone. How four of them work together depends on the order, and a sealed cell cannot be taken apart." if t.is_empty() else \
-		"Dry reading: %.2f V (needs 0.50 or more: %s), %.0f ohm (65 or less: %s), %.0f K when run hard (320 or less: %s), returns %.0f%% of its charge (55 or more: %s).\n%s" % [
+	return "%s %.2f V (needs 0.50 or more: %s), %.0f ohm (65 or less: %s), %.0f K when run hard (320 or less: %s), returns %.0f%% of its charge (55 or more: %s).\n%s" % [
+		"Dry reading:" if not measured.is_empty() else "Your tests of these four say:",
 		t["ocv_v"], mark.call(t["ocv_ok"]), t["internal_ohm"], mark.call(t["ohm_ok"]), t["peak_k"], mark.call(t["heat_ok"]), 100.0 * t["efficiency"], mark.call(t["efficiency_ok"]),
-		"This order should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed in this order would fail. Try another order."]
-	if tried > 0:
-		text += "\n%d of 24 orders of these four tried, %d would qualify." % [tried, passed]
-	return text
+		"This cell should qualify. Only the sealed cell's own tests prove it." if t["pass"] else "A cell sealed like this would fail, and it cannot be taken apart. Choose others first."]
 
 func _assemble() -> void:
 	if not _ready_sim():
@@ -322,7 +295,7 @@ func refresh_parts(picker: OptionButton, kind: String) -> void:
 
 ## Fills the four lists: specimens that can go in, those that still need a test,
 ## then those that never can, with the reason under each choice.
-func refresh_roles(samples: PackedStringArray) -> PackedStringArray:
+func refresh_roles(samples: PackedStringArray, known: Array) -> PackedStringArray:
 	var ready: Array[String] = []
 	var waiting: Array[String] = []
 	var spent: Array[String] = []
@@ -330,6 +303,8 @@ func refresh_roles(samples: PackedStringArray) -> PackedStringArray:
 	for lot in samples:
 		status[lot] = eye.sim.get_cell_role_status(lot)
 		(ready if status[lot]["ready"] else waiting if not String(status[lot]["test"]).is_empty() else spent).append(lot)
+	var best := Rule.best(known)
+	var untouched := not chosen.has(true)
 	var taken: Array[String] = []
 	for i in role_pickers.size():
 		var picker := role_pickers[i]
@@ -354,7 +329,9 @@ func refresh_roles(samples: PackedStringArray) -> PackedStringArray:
 				if status.has(lot):
 					picker.set_item_disabled(k, spent.has(lot))
 		# Keep the player's choice; otherwise offer a usable specimen no other role has.
-		if previous.is_empty() or not status.has(previous) or spent.has(previous) or not chosen[i] and waiting.has(previous) and not ready.is_empty():
+		if untouched and not best.is_empty():
+			previous = best[i]["lot"]
+		elif previous.is_empty() or not status.has(previous) or spent.has(previous) or not chosen[i] and waiting.has(previous) and not ready.is_empty():
 			chosen[i] = false
 			previous = ""
 			for lot in ready + waiting:
@@ -381,10 +358,20 @@ func refresh_roles(samples: PackedStringArray) -> PackedStringArray:
 			else:
 				line = "%s." % s["reason"]
 				color = Look.AMBER
-			line += "\n" + evidence(r[i])
+			var record := records_of([r[i]], known)
+			var other := records_of([r[1 - i]], known) if i < 2 else []
+			var fit := Rule.fit(i, record[0], other[0] if not other.is_empty() else {}) if not record.is_empty() else {}
+			if fit.is_empty():
+				line += "\n" + evidence(r[i])
+			else:
+				line += "\n" + fit["text"]
+				if not fit["good"] and color == Look.GREEN:
+					color = Look.AMBER
 		role_status[i].text = line
 		role_status[i].add_theme_color_override("font_color", color)
 	overall.text = "%d of 4 roles ready. %d specimens can be used, %d need tests first, %d cannot be used." % [good, ready.size(), waiting.size(), spent.size()]
+	if best.is_empty() and ready.size() >= 4:
+		overall.text += "\nNo four of your tested specimens make a working cell yet. " + Rule.missing(known)
 	return r
 
 func _chosen_elsewhere(lot: String, role: int) -> bool:
@@ -414,20 +401,20 @@ func refresh(auto_select: bool = true) -> void:
 		return
 	show_cell_receipt({})
 	if not _ready_sim():
-		for button in [assembly_button,run_button,pack_button,trial_button,trial_all_button,use_best_button]:
+		for button in [assembly_button,run_button,pack_button,trial_button,use_best_button]:
 			button.disabled = true
 		status_text.text = "Campaign experimental cell laboratory unavailable; physical intake and powered instruments required."
 		return
-	var r := refresh_roles(eye.sim.get_research_samples())
+	var known := usable_records()
+	var r := refresh_roles(eye.sim.get_research_samples(), known)
 	var assembly_reason: String = eye.sim.get_cell_assembly_blocker(r[0],r[1],r[2],r[3])
 	assembly_button.disabled = not assembly_reason.is_empty()
 	assembly_button.tooltip_text = assembly_reason
 	var trial_reason: String = eye.sim.get_cell_trial_blocker(r)
 	trial_button.disabled = not trial_reason.is_empty() or trials.has("|".join(r))
-	var untried := _orders(r).filter(func(o): return not trials.has("|".join(o))).size() if _specimens(r) else 0
-	trial_all_button.disabled = not trial_reason.is_empty() or untried == 0 or eye.sim.get_stored_energy_j() < 5.0 * untried
-	use_best_button.disabled = not _specimens(r) or best_order(r).is_empty() or best_order(r) == r
-	trial_text.text = trial_summary(r)
+	var best := Rule.best(known)
+	use_best_button.disabled = best.is_empty() or PackedStringArray(best.map(func(x): return x["lot"])) == r
+	trial_text.text = trial_summary(r, known)
 	trial_text.visible = not trial_text.text.is_empty()
 	var cells: Array = eye.sim.get_test_cells()
 	var previous_id := _selected_text(cell_picker)
@@ -487,6 +474,7 @@ func focus_plan_action(cell_id: String, action: String) -> void:
 				if step_picker.get_item_text(j) == action:
 					step_picker.select(j)
 					refresh(false)
-					step_picker.grab_focus()
+					# The button itself, not the list beside it, is the next thing to press.
+					(step_picker if run_button.disabled else run_button).grab_focus()
 					return
 	status_text.text += "\nPlanned cell or action unavailable; review current receipts."

@@ -214,8 +214,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_station", "id"), &EverwardSim::get_station);
     ClassDB::bind_method(D_METHOD("get_station_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_station_build_blocker);
     ClassDB::bind_method(D_METHOD("start_station_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_station_build);
-    ClassDB::bind_method(D_METHOD("get_portion_blocker", "arm", "id", "x", "y", "z", "rock"), &EverwardSim::get_portion_blocker, DEFVAL(String()));
-    ClassDB::bind_method(D_METHOD("start_portion", "arm", "id", "x", "y", "z", "rock"), &EverwardSim::start_portion, DEFVAL(String()));
+    ClassDB::bind_method(D_METHOD("get_portion_blocker", "arm", "id", "x", "y", "z", "rock", "large"), &EverwardSim::get_portion_blocker, DEFVAL(String()), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("start_portion", "arm", "id", "x", "y", "z", "rock", "large"), &EverwardSim::start_portion, DEFVAL(String()), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("get_fabricator", "id"), &EverwardSim::get_fabricator);
     ClassDB::bind_method(D_METHOD("get_fabricator_build_blocker", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::get_fabricator_build_blocker);
     ClassDB::bind_method(D_METHOD("start_fabricator_build", "arm", "id", "x", "y", "z", "radius"), &EverwardSim::start_fabricator_build);
@@ -336,7 +336,7 @@ bool EverwardSim::stage_campaign_optics(const String& lot) { return core_.stage_
 bool EverwardSim::can_stage_campaign_optics(const String& lot) const { return core_.campaign_optics_can_stage(lot.utf8().get_data()); }
 bool EverwardSim::can_seat_campaign_crusher(const String& lot) const { return core_.can_seat_campaign_crusher(lot.utf8().get_data()); }
 bool EverwardSim::seat_campaign_crusher(const String& lot) { return core_.seat_campaign_crusher(lot.utf8().get_data()); }
-bool EverwardSim::set_campaign_crusher_load(int64_t step) { return step >= 0 && step <= 2 && core_.set_campaign_crusher_load(static_cast<int>(step)); }
+bool EverwardSim::set_campaign_crusher_load(int64_t step) { return step >= 0 && step <= 3 && core_.set_campaign_crusher_load(static_cast<int>(step)); }
 bool EverwardSim::release_campaign_crusher() { return core_.release_campaign_crusher(); }
 String EverwardSim::get_campaign_crusher_lot() const { return String(core_.campaign_crusher_lot().c_str()); }
 double EverwardSim::get_campaign_crusher_load_n() const { return core_.campaign_crusher_load_n(); }
@@ -360,12 +360,13 @@ Dictionary EverwardSim::get_phase_cycle() const {
             d["state"]="heating the sealed specimen to 373 K";
             d["input_j"]=job->input_j;
             if (const auto r=core_.specimen_provenance(core_.campaign_crusher_lot())) {
-                const double done=job->input_j/everward::simulation::capture_energy_j_v1(r->source_body_id,r->collected_mass_kg);
+                const bool crushed=!r->crush_trials.empty() && r->crush_trials.back().fractured;
+                const double done=job->input_j/everward::simulation::leftover_energy_j_v1(r->source_body_id,r->collected_mass_kg,crushed);
                 d["work_fraction"]=done;
                 // Heat and gas release share the energy evenly over the job, so both rise with it.
                 d["sample_k"]=everward::simulation::thermal_baseline_k+done*(everward::simulation::capture_peak_k-everward::simulation::thermal_baseline_k);
-                d["gas_g"]=1000.0*done*everward::simulation::capture_gas_kg_v1(r->source_body_id,r->collected_mass_kg);
-                d["gas_total_g"]=1000.0*everward::simulation::capture_gas_kg_v1(r->source_body_id,r->collected_mass_kg);
+                d["gas_g"]=1000.0*done*everward::simulation::leftover_gas_kg_v1(r->source_body_id,r->collected_mass_kg,crushed);
+                d["gas_total_g"]=1000.0*everward::simulation::leftover_gas_kg_v1(r->source_body_id,r->collected_mass_kg,crushed);
                 d["heater_w"]=everward::simulation::capture_power_w;
             }
             return d;
@@ -500,7 +501,7 @@ Array EverwardSim::get_test_cells() const {
         if (c.module_tick) {
             d["module_lot"]=String(everward::simulation::campaign_battery_lot(c.lot_id).c_str());
             d["module_mass_kg"]=c.module_mass_kg;
-            d["module_capacity_j"]=everward::simulation::battery_capacity_v1(c);
+            d["module_capacity_j"]=everward::simulation::battery_capacity_v2(c);
             d["conductor_lot"]=String(c.conductor_lot.c_str());
             d["insulator_lot"]=String(c.insulator_lot.c_str());
         }
@@ -1062,6 +1063,14 @@ Array EverwardSim::get_research_knowledge() const {
                 d["volatile_fraction"]=everward::simulation::outgas_measured_fraction_v1(r->source_body_id);
             }
             if (r->vibration_install_tick) d["vibration_install_tick"]=*r->vibration_install_tick;
+            if (r->reaction_test_tick) {
+                const auto x=everward::binding::SimCore::reaction_reading(*r);
+                d["reaction_test_tick"]=*r->reaction_test_tick;
+                d["reaction_loss_mg"]=x.loss_mg;
+                d["reaction_gain_mg"]=x.gain_mg;
+                d["reaction_heat_j"]=x.heat_j;
+                d["reaction_onset_k"]=x.onset_k;
+            }
             if (r->tap_test_tick) {
                 d["tap_test_tick"]=*r->tap_test_tick;
                 d["tap_frequency_hz"]=everward::simulation::tap_frequency_hz_v1(r->source_body_id);
@@ -1716,6 +1725,7 @@ Dictionary EverwardSim::get_station(const String& id) const {
     d["source_outcrop"] = String::utf8(c.source_outcrop.c_str());
     d["portions"] = c.portions;
     d["loose_portion"] = String::utf8(c.loose_portion.c_str());
+    d["loose_portion_kg"] = c.loose_portion_kg;
     d["next_portion"] = String::utf8(c.next_portion.c_str());
     d["next_lot"] = String::utf8(c.next_lot.c_str());
     d["cache_rock_kg"] = c.cache_rock_kg;
@@ -1726,6 +1736,7 @@ Dictionary EverwardSim::get_station(const String& id) const {
     d["rock_cache_kg"] = rock_kg;
     d["build_kg"] = SimCore::kStationBuildKg;
     d["portion_kg"] = SimCore::kPortionKg;
+    d["large_portion_kg"] = SimCore::kLargePortionKg;
     d["portion_energy_j"] = SimCore::kPortionJ;
     d["portion_seconds"] = core_.arm_job_seconds(SimCore::kPortionTicks);
     return d;
@@ -1779,6 +1790,8 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["wide_tray_kg"] = SimCore::kWideTrayKg;
     d["scan_mirror"] = core_.has_upgrade("scan-mirror");
     d["fine_scan"] = core_.has_upgrade("fine-scan");
+    d["strong_press"] = core_.has_upgrade("strong-press");
+    d["reaction_cell"] = core_.has_upgrade("reaction-cell");
     d["starboard_arm"] = core_.starboard_arm_repaired();
     d["arm_job_time_factor"] = core_.arm_job_seconds(1000000);
     return d;
@@ -1801,11 +1814,11 @@ String EverwardSim::get_station_build_blocker(int64_t arm, const String& id, dou
 bool EverwardSim::start_station_build(int64_t arm, const String& id, double x, double y, double z, double radius) {
     return core_.start_station_build(static_cast<int>(arm), to_std(id), {x, y, z}, radius);
 }
-String EverwardSim::get_portion_blocker(int64_t arm, const String& id, double x, double y, double z, const String& rock) const {
-    return String::utf8(core_.portion_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, to_std(rock)).c_str());
+String EverwardSim::get_portion_blocker(int64_t arm, const String& id, double x, double y, double z, const String& rock, bool large) const {
+    return String::utf8(core_.portion_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, to_std(rock), large).c_str());
 }
-bool EverwardSim::start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock) {
-    return core_.start_portion(static_cast<int>(arm), to_std(id), {x, y, z}, to_std(rock));
+bool EverwardSim::start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock, bool large) {
+    return core_.start_portion(static_cast<int>(arm), to_std(id), {x, y, z}, to_std(rock), large);
 }
 namespace {
 bool bot_route(const PackedFloat64Array& r, everward::simulation::Vector3d out[3]) {

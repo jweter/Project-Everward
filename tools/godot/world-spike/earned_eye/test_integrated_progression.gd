@@ -1179,14 +1179,14 @@ func run() -> void:
 		t.research_unlock_go.pressed.emit()
 		check(eye.sim.save_json()==before_ack and not t.newly_ready_questions.has(t.research_lot+":"+t.research_id),"D03 unlock shortcut only selects and acknowledges")
 	var p: Dictionary=eye.sim.get_awakening_energy()
-	check(absf(p["collector_peak_w"]-1.42884)<1e-8,"earned first collector contribution")
+	check(absf(p["collector_peak_w"]-3.92931)<1e-8,"earned first collector contribution")
 	check(p["collector_mounts_used"]==1 and p["collector_mounts"]==3,"one of three opening collector mounts used: "+str(p))
 	var installed_goal: Dictionary=t.active_goal_guidance()
 	var installed_text: String=String(installed_goal.get("text",""))
 	if installed_goal.get("module")=="Power":
-		check(installed_text.contains("1.429 W peak rating") and installed_text.contains("see Power") and installed_text.contains("1 of 3 collectors"),"D11 names the peak rating and how to extend the array: "+installed_text)
+		check(installed_text.contains("3.929 W peak rating") and installed_text.contains("see Power") and installed_text.contains("1 of 3 collectors"),"D11 names the peak rating and how to extend the array: "+installed_text)
 	else:
-		check(installed_goal.get("module")=="goal_research" and installed_text.contains("1 of 3 collectors installed (1.429 W peak)"),"with another usable lot, guidance continues to the next collector and names the installed array: "+installed_text)
+		check(installed_goal.get("module")=="goal_research" and installed_text.contains("1 of 3 collectors installed (3.929 W peak)"),"with another usable lot, guidance continues to the next collector and names the installed array: "+installed_text)
 	t.chosen_id=""
 	t.refresh()
 	check(eye.installed_hardware.parts["collector"].visible,"earned collector visible")
@@ -1508,11 +1508,17 @@ func battery_campaign() -> bool:
 			return false
 	if not check(not lab.assembly_button.disabled,"four distinct screened physical roles"):
 		return false
+	# What the tests promise, the dry trial reads.
+	var promised: Dictionary=lab.Rule.expect(lab.records_of(PackedStringArray(roles),lab.usable_records()))
+	check(promised.get("pass",false) and lab.Rule.best(lab.usable_records()).size()==4,"the tests of these four say they make a working cell")
 	# Trying the order dry costs energy only, and reads what the sealed cell will.
 	var before_trial: float=eye.sim.get_stored_energy_j()
 	lab.trial_button.pressed.emit()
 	var dry: Dictionary=lab.trials.get("|".join(roles),{})
 	check(not dry.is_empty() and is_equal_approx(before_trial-eye.sim.get_stored_energy_j(),5.0) and roles.all(func(l): return eye.sim.get_inventory_kg(l)==0.04),"a dry trial costs 5 J and no material")
+	for key in ["ocv_v","internal_ohm","peak_k","efficiency"]:
+		check(is_equal_approx(promised.get(key,-1.0),dry.get(key,-2.0)),"the tests foretell the dry trial: "+key)
+	check(not lab.Rule.expect(lab.records_of(PackedStringArray([roles[1],roles[0],roles[2],roles[3]]),lab.usable_records()))["pass"],"swapped electrodes give no voltage")
 	var reserve: float=eye.sim.get_stored_energy_j()
 	lab.assembly_button.pressed.emit()
 	var cell_id: String="campaign-cell:"+roles[0]
@@ -1590,7 +1596,7 @@ func battery_campaign() -> bool:
 	check(cell["module_installed"] and eye.sim.get_inventory_kg(cell["module_lot"])==0.0,"native installation consumes banked module")
 	check(eye.sim.get_energy_capacity_j()==capacity+cell["module_capacity_j"] and eye.sim.get_stored_energy_j()==reserve-50.0,"empty capacity increase only")
 	check(eye.installed_hardware.parts["battery"].visible and eye.installed_hardware.parts["metrology"].visible and eye.installed_hardware.parts["collector"].visible,"three earned components coexist")
-	check(cell["load_output_j"]==258.0 and cell["charge_input_j"]==400.0 and cell["module_capacity_j"]==64.5,"capacity derives from measured discharge and derating")
+	check(cell["charge_input_j"]==400.0 and is_equal_approx(cell["module_capacity_j"],80000.0*cell["load_output_j"]/400.0) and cell["module_capacity_j"]>50000.0,"capacity derives from measured discharge and derating")
 	check(not eye.sim.run_cell_step(cell_id,"install_battery"),"duplicate installation refused")
 	check(lab.diagram_package.text.contains("Module INSTALLED") and lab.diagram_state==cell,"installed module receipt")
 	await battery_capture("04_installed",lab)

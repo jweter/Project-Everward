@@ -187,6 +187,7 @@ func run() -> void:
 	lead_checks(eye)
 	bot2_checks(eye)
 	tray_checks(eye)
+	lab_part_checks(eye)
 	arm_checks(eye)
 	fix_it_final(eye)
 	print("OUTCROP_MINING_", "PASS" if failures == 0 else "FAIL", " checks=", checks)
@@ -301,7 +302,7 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	panel.refresh()
 	check(panel.drill_button.disabled and panel.drill_request_blocker().contains("drill bit"), "drilling needs a drill bit")
 	check(panel.bit_button.disabled and panel.drill_bit_candidate()["lot"] == "", "the soft cut sample cannot become a bit")
-	check(sim.get_drill_bit_blocker(id + "-cut-01") == "Needs a crush test with no fracture at 750 N", "bit gate names the missing evidence")
+	check(sim.get_drill_bit_blocker(id + "-cut-01") == "Needs a crush test with no fracture at 250 N or more", "bit gate names the missing evidence")
 	# Bank "second-low" (fracture threshold above 750 N) with the ordinary route.
 	var hard_lot := ""
 	for i in panel.sources().size():
@@ -323,7 +324,18 @@ func drill_checks(eye: Node, banked_checkpoint: String) -> void:
 	var before_j: float = sim.get_stored_energy_j()
 	panel.bit_button.pressed.emit()
 	check(sim.get_outcrop_job().get("kind", "") == "bit", "bit grinding runs")
+	# Work that needs nothing from the player goes faster the longer it runs
+	# (docs/TIME_LAPSE_MK1.md). Frames drive it, so step() alone stays at true speed.
+	check(eye.work_rate_after(0.5) == 1.0, "work begins at true speed")
+	for i in range(8):
+		eye.work_rate = eye.work_rate_after(1.0)
+	check(is_equal_approx(eye.work_rate, eye.WORK_RATE), "a long job speeds up: %.1f" % eye.work_rate)
+	var tick_before: int = sim.get_tick()
+	eye.step(0.05)
+	check(absf(float(sim.get_tick()-tick_before)-0.05e6*eye.WORK_RATE) <= 16667.0 and eye.status.text.contains("TIME ×"), "the simulation takes every step of the faster time and the picture says so: %d" % (sim.get_tick()-tick_before))
+	eye.work_rate = 1.0
 	check(run_until(eye, func(): return sim.get_outcrop_job().is_empty(), 40.0), "bit grinding finishes")
+	check(eye.work_rate_after(1.0) == 1.0, "true speed again once the job is done")
 	check(sim.get_fitted_drill_bit() == hard_lot and sim.get_inventory_kg(hard_lot) == 0.0 and is_equal_approx(sim.get_inventory_kg("drill-bit:" + hard_lot), 0.31), "the whole lot became the bit")
 	check(before_j - sim.get_stored_energy_j() >= 399.0, "the bit cost its prepaid energy")
 	panel.refresh()
@@ -1355,6 +1367,135 @@ func tray_checks(eye: Node) -> void:
 	native["probes"][0]["opening_upgrades"].erase("wide-tray")
 	var probe = ClassDB.instantiate("EverwardSim")
 	check(not probe.load_json(JSON.stringify(native)), "a 1.5 kg load without the wide tray is rejected")
+
+## Enough rock gas in the tank for a reaction test, from whatever drilled rock is
+## at hand. Dry rock gives under a gram a batch, so it can take a few.
+func bake_gas(eye: Node) -> void:
+	var sim = eye.sim
+	var panel = eye.terminal.recovery
+	# The mining bot brings rock that holds gas; outcrop B is too dry to bake.
+	var bot: String = CrashSite.BOT["id"]
+	var wet: String = CrashSite.OUTCROP["id"]
+	sim.set_bot_working(bot, false)
+	check(run_until(eye, func(): return sim.get_bot(bot)["state"] == "docked", 900.0), "the mining bot docks")
+	for stop in panel.miner_stops():
+		if stop[0] == wet and String(sim.get_bot(bot)["outcrop_id"]) != wet:
+			check(sim.set_bot_target(bot, wet, stop[1]), "the mining bot works outcrop A")
+	var stock := func() -> float: return float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(wet, 0.0))
+	sim.set_bot_working(bot, true)
+	check(work_until(eye, func(): return stock.call() >= 1.0), "outcrop A rock is in the cache: %.1f kg" % stock.call())
+	sim.set_bot_working(bot, false)
+	hibernate_until(eye, 95000.0)
+	# The arm takes the rock with the most measured gas out of the cache, so measure it.
+	eye.route_optical_power(true)
+	sim.allocate_power(2, 25.0)
+	sim.release_campaign_crusher()
+	var piece: String = wet + "-cut-01"
+	if not sim.get_research_knowledge().any(func(r): return r["lot"] == piece and r.has("outgas_test_tick")):
+		var measured: Dictionary = sim.run_research_question(piece, "outgas_test")
+		check(measured.get("accepted", false), "outcrop A's gas is measured: " + str(measured))
+	for attempt in 12:
+		var baked := false
+		for rock in CrashSite.rock_ids():
+			if String(sim.get_bulk_degas_blocker(rock)).is_empty() and sim.start_bulk_degas(rock):
+				check(run_until(eye, func(): return not bool(sim.get_bulk_degas(rock)["baking"]), 900.0), "a batch of rock is baked for gas")
+				baked = true
+				break
+		if sim.get_inventory_kg("propellant:gas") >= 0.002:
+			return
+		if baked:
+			hibernate_until(eye, 95000.0)
+			continue
+		eye.route_optical_power(true)
+		panel.refresh()
+		check(not panel.cache_take_button.disabled, "rock comes from the cache for a bake: " + panel.cache_request_blocker("take"))
+		panel.cache_take_button.pressed.emit()
+		run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "take", 120.0)
+		run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 120.0)
+		hibernate_until(eye, 95000.0)
+	check(false, "some rock can be baked: " + str(CrashSite.rock_ids().map(func(rock): return sim.get_bulk_degas_blocker(rock))))
+
+# Strong press and reaction cell (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md), by
+# the buttons and the NEXT card a player would use.
+func lab_part_checks(eye: Node) -> void:
+	var sim = eye.sim
+	var t = eye.terminal
+	var panel = t.recovery
+	var fab_id: String = CrashSite.FAB["id"]
+	eye.route_optical_power(true)
+	for part in [["strong-press", "strong_press", "instrument:higher_load"], ["reaction-cell", "reaction_cell", "instrument:burn"]]:
+		var rock: String = panel.fab_rock(part[0])
+		var needed: float = float(panel.fab_info()["recipes"][part[0]]["rock_kg"])
+		var bot: String = CrashSite.BOT2["id"]
+		var stock := func() -> float: return float(sim.get_station(CrashSite.STATION["id"])["rock_cache_kg"].get(rock, 0.0))
+		if stock.call() < needed:
+			sim.set_bot_working(bot, true)
+			work_until(eye, func(): return stock.call() >= needed or not panel.fab_rock(part[0]) == rock)
+			sim.set_bot_working(bot, false)
+			run_until(eye, func(): return sim.get_bot(bot)["state"] == "docked", 900.0)
+		hibernate_until(eye, 60000.0)
+		eye.route_optical_power(true)
+		panel.refresh()
+		var button: Button = panel.fab_lab_buttons[part[0]]
+		check(button.visible and not button.disabled, "%s is offered: %s" % [part[0], button.tooltip_text])
+		t.refresh()
+		t.chosen_id = part[2]
+		var card: Dictionary = t.guidance_state()
+		check(String(card.get("control", "")).contains(button.text), "the chosen project leads to that button: " + str(card))
+		button.pressed.emit()
+		check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)[part[1]]) and panel.state != "cutting", 400.0), "%s is made: %s" % [part[0], panel.message])
+		panel.refresh()
+		check(not button.visible, "a fitted part is not offered twice")
+	t.show_module("Research")
+	t.refresh()
+	check(t.crusher_top.visible, "the fixture shows its 1500 N button")
+	var stood: Array = sim.get_research_knowledge().filter(func(r): return r.get("provenance") == "physical intake receipt" and float(r.get("no_fracture_at_n", 0.0)) >= 750.0 and float(r.get("intact_mass_kg", 0.0)) >= 0.05)
+	check(not stood.is_empty(), "a specimen that stood 750 N is still whole")
+	if stood.is_empty():
+		return
+	var lot: String = stood[0]["lot"]
+	bake_gas(eye)
+	hibernate_until(eye, 60000.0)
+	t.chosen_id = "instrument:burn"
+	t.refresh()
+	var burn: Dictionary = t.guidance_state()
+	check(burn.get("target", {}).get("question_id", "") == "burn", "the card goes on to the reaction test: " + str(burn))
+	# The reaction test itself, saved and loaded with the gas it spent.
+	var gas: float = sim.get_inventory_kg("propellant:gas")
+	check(gas >= 0.002, "the tank holds rock gas for the test: %.4f kg" % gas)
+	if burn.get("target", {}).is_empty():
+		return
+	var tested: String = burn["target"]["lot"]
+	check(sim.run_research_question(tested, "burn").get("accepted", false), "reaction test runs")
+	check(is_equal_approx(gas - sim.get_inventory_kg("propellant:gas"), 0.002), "2 g of gas spent")
+	var saved: String = eye.capture_opening_checkpoint()
+	check(not saved.is_empty() and eye.restore_opening_checkpoint(saved), "the result survives a save and a load")
+	sim = eye.sim
+	eye.route_optical_power(true)
+	var known: Dictionary = sim.get_research_knowledge().filter(func(r): return r["lot"] == tested)[0]
+	check(known.has("reaction_test_tick") and float(known["reaction_loss_mg"]) >= 0.0, "the record keeps the reading")
+	var native: Dictionary = JSON.parse_string(JSON.parse_string(saved)["native"])
+	native["probes"][0]["opening_upgrades"].erase("reaction-cell")
+	check(not ClassDB.instantiate("EverwardSim").load_json(JSON.stringify(native)), "a reaction test without the cell is rejected")
+	var rows: Array = sim.get_research_questions(lot)
+	var higher: Dictionary = rows.filter(func(q): return q["id"] == "higher_load")[0]
+	check(higher["state"] == "blocked" and not String(higher["explanation"]).contains("Build"), "the press is known to the specimen: " + str(higher))
+	t.active_module = "Research"
+	t.refresh()
+	t.research_lot = lot
+	t.crusher_command("seat")
+	t.crusher_command("top")
+	check(is_equal_approx(sim.get_campaign_crusher_load_n(), 1500.0), "1500 N by its button: " + t.research_message)
+	var held: String = eye.capture_opening_checkpoint()
+	check(not held.is_empty() and is_equal_approx(sim.get_campaign_crusher_load_n(), 1500.0), "saving keeps the 1500 N load")
+	var broke: Dictionary = sim.run_research_question(lot, "higher_load")
+	check(broke.get("accepted", false), "pressed: " + str(broke))
+	var after: Dictionary = sim.get_research_knowledge().filter(func(r): return r["lot"] == lot)[0]
+	check(is_equal_approx(float(after.get("fracture_at_n", 0.0)), 1500.0), "it breaks at 1500 N")
+	sim.release_campaign_crusher()
+	check(sim.get_fabricator(fab_id)["rock_proven_hard"].values().has(true), "the rock stays proven hard")
+	t.chosen_id = ""
+	t.refresh()
 
 ## Alternate probe recharges and bot work until done (bots draw the probe
 ## down to its 20 kJ floor while they charge).

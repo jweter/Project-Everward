@@ -349,8 +349,41 @@ static func verify() -> Array[Dictionary]:
 	tapped_s["campaign_research"] = [built, intact]
 	var tap_plan := Plan.for_item(item(Planner.recommend(tapped_s), "acoustics"), tapped_s)
 	results.append({"name":"installed sensor: the next step taps an intact specimen","ok":tap_plan["done"] == 2 and tap_plan["next"].get("question_id") == "tap_test" and tap_plan["next"].get("lot") == "lot-01" and audit(tapped_s).is_empty()})
+	# Lab parts: fabricator, a hard rock, the part, then the test it is for.
+	var stood := {"lot":"stood","provenance":"physical intake receipt","intact_mass_kg":0.1,"collected_mass_kg":0.1,"optical_observation":"grey","no_fracture_at_n":750.0,"questions":[
+		{"id":"higher_load","state":"blocked","explanation":"It stood 750 N, the most this fixture can press. Build the strong press (1500 N) at the fabricator."},
+		GoalChecks.question("burn","future instrument")]}
+	var lab_s := {"ready":true,"campaign_research":[stood],"fabricator":{"exists":false}}
+	var lab_plan := func(id: String) -> Dictionary: return Plan.for_item(item(Planner.recommend(lab_s), id), lab_s)
+	results.append({"name":"a specimen that stood 750 N leads to the strong press, first of all to a fabricator","ok":lab_plan.call("instrument:higher_load")["next"].get("title") == "Build the fabricator" and audit(lab_s).is_empty()})
+	results.append({"name":"nothing a specimen can be asked is marked as not in the game","ok":Planner.recommend(lab_s).all(func(e): return e.get("lot","") != "stood" or not states(Plan.for_item(e, lab_s)).has(Plan.FUTURE))})
+	lab_s["fabricator"] = {"exists":true,"rock_proven_hard":{"rock":true}}
+	results.append({"name":"with a fabricator and hard rock the next step names the recipe","ok":lab_plan.call("instrument:higher_load")["next"].get("recipe") == "strong-press" and lab_plan.call("instrument:burn")["next"].get("recipe") == "reaction-cell" and audit(lab_s).is_empty()})
+	lab_s["fabricator"].merge({"strong_press":true,"reaction_cell":true})
+	stood["questions"] = [GoalChecks.question("higher_load","ready"), GoalChecks.question("burn","ready")]
+	results.append({"name":"a fitted part leads to its test","ok":lab_plan.call("instrument:higher_load")["next"].get("question_id") == "higher_load" and lab_plan.call("instrument:burn")["next"].get("question_id") == "burn" and audit(lab_s).is_empty()})
+	# A specimen that stands 1500 N too has been answered: pressing it again teaches nothing.
+	var firm := stood.duplicate(true)
+	firm["no_fracture_at_n"] = 1500.0
+	firm["questions"] = [GoalChecks.question("higher_load","blocked","A higher verified force is required; the existing result is bounded."), GoalChecks.question("burn","ready")]
+	var firm_s := lab_s.duplicate(true)
+	firm_s["campaign_research"] = [firm]
+	var firm_plan := Plan.for_item(item(Planner.recommend(firm_s), "instrument:higher_load"), firm_s)
+	results.append({"name":"a specimen that stood 1500 N finishes the press plan","ok":firm_plan["done"] == firm_plan["steps"].size() and audit(firm_s).is_empty()})
+	# Sorting is in the game: a broken specimen without a screen gets the screen's plan.
+	var broken := {"lot":"broken","provenance":"physical intake receipt","intact_mass_kg":0.0,"collected_mass_kg":0.42,"fragment_mass_kg":0.42,"optical_observation":"grey","fracture_at_n":750.0,"questions":[GoalChecks.question("fragments","future instrument")]}
+	var broken_s := {"ready":true,"campaign_research":[broken]}
+	var sorting := Planner.recommend(broken_s).filter(func(e): return e.get("question_id","") == "fragments")
+	results.append({"name":"a broken specimen's plan is to build the fragment screen, not to wait for it","ok":not sorting.is_empty() and sorting.all(func(e): return not states(Plan.for_item(e, broken_s)).has(Plan.FUTURE) and not Plan.for_item(e, broken_s)["next"].is_empty()) and audit(broken_s).is_empty()})
 	# A portion that was ground into a drill bit is gone: no guide may send the player to test it.
 	results.append({"name":"a used-up sample counts as spent","ok":Planner.lot_spent("sample not in inventory") and not Planner.lot_spent("powered thermal circuit required")})
+	# Leftovers baked for their gas are done: no plan sends the player to sort them.
+	var baked := broken.duplicate(true)
+	baked["questions"] = [GoalChecks.question("fragments","blocked","Complete original fragment lot required"), GoalChecks.question("capture_gas","investigated")]
+	results.append({"name":"baked fragments are not offered for sorting","ok":Planner.research_project(baked, baked["questions"]).is_empty() and Plan.question_target({"campaign_research":[baked]},"fragments").is_empty()})
+	var gassy_bits := broken.duplicate(true)
+	gassy_bits["questions"] = [GoalChecks.question("fragments","blocked","Install fragment screen from QC-passed conductor"), {"id":"capture_gas","state":"blocked","explanation":"Seat the specimen at the fixture"}]
+	results.append({"name":"fragments of gassy rock may be baked instead","ok":String(Planner.research_project(gassy_bits, gassy_bits["questions"])["requirements"]).contains("bake the fragments") and Plan.gas_question(gassy_bits,"capture_gas") == "capture_gas"})
 	# Battery: the playable cell-bench route, not the production evidence tree.
 	var untreated := func(name: String, screened: bool) -> Dictionary:
 		var qs: Array = []
@@ -364,7 +397,7 @@ static func verify() -> Array[Dictionary]:
 	cells["campaign_research"] = [untreated.call("lot-05", true), untreated.call("lot-06", true), untreated.call("lot-07", false), lot]
 	var bat := Plan.for_item(item(Planner.recommend(cells), "battery"), cells)
 	results.append({"name":"battery plan follows the cell bench: recover four specimens, screen them, then the cell steps","ok":bat["steps"][0]["module"] == "Recovery" and String(bat["steps"][0]["note"]).begins_with("3 of 4") and bat["steps"][1]["lot"] == "lot-07" and bat["steps"][1]["question_id"] == "inspect" and bat["steps"][-1]["state"] == Plan.FUTURE and states(bat).count(Plan.FUTURE) == 1})
-	cells["experimental_cells"] = [{"lot":"campaign-cell:lot-05","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":true,"module_manufactured":true,"module_installed":true,"module_capacity_j":64.5}]
+	cells["experimental_cells"] = [{"lot":"campaign-cell:lot-05","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":true,"module_manufactured":true,"module_installed":true,"module_capacity_j":54600.0}]
 	var bat_done := Plan.for_item(item(Planner.recommend(cells), "battery"), cells)
 	results.append({"name":"installed battery: every step done, only the production design is future","ok":bat_done["done"] == bat_done["total"] - 1 and bat_done["next"].is_empty()})
 	# Heat can be recorded before resistance, but bias requires both.
@@ -374,6 +407,22 @@ static func verify() -> Array[Dictionary]:
 	screen_s["campaign_research"] = [out_of_order, untreated.call("lot-12", true), untreated.call("lot-13", true), untreated.call("lot-14", true)]
 	var screen_plan := Plan.for_item(item(Planner.recommend(screen_s), "battery"), screen_s)
 	results.append({"name":"thermal-before-electrical still directs the player to resistance","ok":screen_plan["next"].get("question_id") == "electrical" and screen_plan["next"].get("lot") == "lot-11"})
+	# Four tested specimens only count when some order of them would work.
+	var with_tests := func(name: String, ohm: float, plus: float, minus: float, kept: float) -> Dictionary:
+		var r: Dictionary = untreated.call(name, true)
+		r.merge({"resistance_ohm":ohm,"bias_pulse_positive_microamp":plus,"bias_pulse_negative_microamp":minus,"bias_pulse_relaxation_mv":kept}, true)
+		return r
+	var fit_s := stocked.duplicate(true)
+	fit_s["campaign_research"] = [with_tests.call("sep", 194291.0, 185.0, -259.0, 27.4), with_tests.call("neg", 936258.0, 295.0, -404.0, 10.6), with_tests.call("pos", 564584.0, 385.0, -440.0, 16.6), with_tests.call("ion", 934908.0, 343.0, -298.0, 21.6)]
+	var fit_plan := Plan.for_item(item(Planner.recommend(fit_s), "battery"), fit_s)
+	results.append({"name":"the plan names the four the tests fit, and why is measurable","ok":fit_plan["next"].get("cell_action") == "assemble" and String(fit_plan["next"]["note"]).contains("as separator")})
+	var alike_s := stocked.duplicate(true)
+	alike_s["campaign_research"] = ["a","b","c","d"].map(func(n): return with_tests.call(n, 500000.0, 300.0, -300.0, 12.0))
+	var alike_plan := Plan.for_item(item(Planner.recommend(alike_s), "battery"), alike_s)
+	results.append({"name":"four alike specimens send the player for another rock instead of a doomed cell","ok":alike_plan["next"].get("module") == "Recovery" and String(alike_plan["next"]["note"]).contains("mV apart")})
+	alike_s["campaign_research"].append(untreated.call("e", false))
+	alike_plan = Plan.for_item(item(Planner.recommend(alike_s), "battery"), alike_s)
+	results.append({"name":"an untested fifth specimen is tested before looking for another rock","ok":alike_plan["next"].get("lot") == "e" and alike_plan["next"].get("question_id") == "inspect"})
 	# A completed failed cell is not a candidate for irreversible manufacture.
 	var failed := {"lot":"failed-cell","measured_tick":5,"cycles":2,"thermal_tested":true,"qualified_candidate":false}
 	var replacement := {"lot":"replacement-cell","measured_tick":0,"cycles":0,"thermal_tested":false,"qualified_candidate":false}
@@ -497,10 +546,16 @@ static func verify() -> Array[Dictionary]:
 				qs.append(GoalChecks.question(Planner.COMPONENT_PATH[i], state, why))
 		return qs
 	var short := {"lot":"short","provenance":"physical intake receipt","intact_mass_kg":0.004,"collected_mass_kg":0.004,"questions":path_q.call(3, "blocked", "Shortfall: 2.0 g below the 6.0 g melt charge")}
-	var fresh := {"lot":"fresh","provenance":"physical intake receipt","intact_mass_kg":0.04,"collected_mass_kg":0.04,"questions":path_q.call(0, "ready", "")}
+	var fresh := {"lot":"fresh","provenance":"physical intake receipt","intact_mass_kg":0.42,"collected_mass_kg":0.42,"questions":path_q.call(0, "ready", "")}
 	for receipts in [[short,fresh],[fresh,short]]:
 		var target := Plan.component_target({"campaign_research":receipts}, "conductor")
 		results.append({"name":"component target skips a permanent recipe failure after " + String(receipts[0]["lot"]),"ok":target.get("lot") == "fresh"})
+	# One tested sample speaks for its whole rock: a piece that came loose later
+	# is not melted again to learn what is already known.
+	var dud := {"lot":"rock-a","provenance":"physical intake receipt","intact_mass_kg":0.0,"collected_mass_kg":0.42,"phase_melted":false}
+	var again := {"lot":"rock-a-fresh-02","provenance":"physical intake receipt","intact_mass_kg":0.42,"collected_mass_kg":0.42,"questions":path_q.call(0, "ready", "")}
+	var other := {"lot":"rock-b-fresh-02","provenance":"physical intake receipt","intact_mass_kg":0.42,"collected_mass_kg":0.42,"questions":path_q.call(0, "ready", "")}
+	results.append({"name":"a fresh piece of a rock that never melted is left alone","ok":Plan.component_target({"campaign_research":[dud,again]}, "conductor").is_empty() and Plan.component_target({"campaign_research":[dud,again,other]}, "conductor").get("lot") == "rock-b-fresh-02" and Planner.prototype_goal("solar", {"campaign_research":[dud,again],"survival_energy":{}})["state"] == "acquire"})
 	var nothing := Plan.component_target({"campaign_research":[short]}, "conductor")
 	results.append({"name":"component target is empty when only failed lots remain","ok":nothing.is_empty()})
 	# EP-02: part of a specimen went into a test cell; the crusher cannot seat

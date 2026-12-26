@@ -966,7 +966,38 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	if running:
+		work_rate=work_rate_after(delta)
 		step(0.0 if time_held() else delta)
+
+## Work that needs nothing from the player goes faster the longer it runs: a cut
+## of eight minutes takes well under one to watch. The simulation still takes every
+## one of its own steps, and the work costs the same energy.
+const WORK_RATE := 12.0
+const ARM_RATE := 3.0          # an arm on its way is worth watching, and is steered as it goes
+const WORK_REAL_S := 1.5       # at true speed first, so it is clear what began
+const WORK_RAMP := 4.0         # times faster, more each second
+var work_rate := 1.0
+var work_seen_s := 0.0
+
+## How fast the work going on now may run: 1 when the player has a hand in it.
+func work_pace() -> float:
+	if not opening_available() or time_lapse.active or departing.get("flying",false) or not flying_free.is_empty():
+		return 1.0
+	var route=terminal.recovery
+	if route.jose_engaged or probe_moving() or route.surveying or sim.get_hop().get("in_flight",false):
+		return 1.0
+	var power:=survival_energy()
+	if power.is_empty() or power["critical"] or power["hibernate"]:
+		return 1.0
+	var phase: Dictionary=sim.get_phase_cycle()
+	if not phase.is_empty() or not sim.get_outcrop_job().is_empty() or not String(sim.get_flight_core().get("cutting","")).is_empty():
+		return WORK_RATE
+	return ARM_RATE if route.state not in ["idle","complete","blocked"] else 1.0
+
+func work_rate_after(delta: float) -> float:
+	var pace:=work_pace()
+	work_seen_s=work_seen_s+delta if pace>1.0 else 0.0
+	return clampf(1.0+WORK_RAMP*(work_seen_s-WORK_REAL_S),1.0,pace)
 
 ## Time stands still while the onboard computer is open, the battery is draining
 ## and nothing the player started is running. Charging, experiments, arm work and
@@ -1003,7 +1034,7 @@ func step(delta: float) -> void:
 				free_flight.let_go()
 			free_flight.wheel.steer(sim,terminal.menu.visible or not eye_online)
 			free_flight.steer(sim)
-		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * 1_000_000.0)))
+		var advanced: bool = time_lapse.step(delta) if time_lapse.active else sim.advance_ticks(int(round(minf(delta, 0.25) * flight_rate() * work_rate * 1_000_000.0)))
 		if not advanced:
 			ready_for_boot = false
 			last_command = "Native simulation tick refused. Optical feed disabled."
@@ -1081,7 +1112,7 @@ func capture_opening_checkpoint() -> String:
 	# The native save has no seated specimen, so it is unloaded for the instant
 	# of the save and loaded again. No simulation time passes in between.
 	var seated: String=sim.get_campaign_crusher_lot()
-	var step: int=[0.0,250.0,750.0].find(sim.get_campaign_crusher_load_n()) if not seated.is_empty() else 0
+	var step: int=[0.0,250.0,750.0,1500.0].find(sim.get_campaign_crusher_load_n()) if not seated.is_empty() else 0
 	if not seated.is_empty():
 		sim.release_campaign_crusher()
 	var native: String=sim.save_json()
@@ -1097,7 +1128,13 @@ func capture_opening_checkpoint() -> String:
 		"active_project":terminal.chosen_id,"basin_waypoint":waypoint}
 	if not seated.is_empty():
 		checkpoint["seated_specimen"]=seated
+	if not terminal.map_screen.notes.is_empty():
+		checkpoint["map_notes"]=terminal.map_screen.notes
 	return JSON.stringify(checkpoint)
+
+## The station cuts two sizes: a test portion and a large sample.
+static func portion_mass_ok(value: Variant, station: Dictionary) -> bool:
+	return checkpoint_scalar_matches(value,float(station["portion_kg"])) or checkpoint_scalar_matches(value,float(station["large_portion_kg"]))
 
 static func checkpoint_scalar_matches(value: Variant, expected: float) -> bool:
 	if not (value is float or value is int):
@@ -1316,13 +1353,13 @@ func checkpoint_world_matches(probe: Object) -> bool:
 			if bodies.has(portion_id):
 				portion_loose+=1
 				var portion_center: PackedFloat64Array=probe.get_body_center(portion_id)
-				if not portion_receipt.is_empty() or bodies[portion_id].get("material_id")!=portion_lot or portion_center.size()!=3 or not checkpoint_scalar_matches(bodies[portion_id].get("sample_mass_kg"),float(station["portion_kg"])):
+				if not portion_receipt.is_empty() or bodies[portion_id].get("material_id")!=portion_lot or portion_center.size()!=3 or not portion_mass_ok(bodies[portion_id].get("sample_mass_kg"),station):
 					return false
 				for axis in range(3):
 					if not is_equal_approx(portion_center[axis],float(CrashSite.STATION["bench"][axis])):
 						return false
 				expected_bodies[portion_id]=true
-			elif portion_receipt.get("source_body_id")!=portion_id or not is_equal_approx(float(portion_receipt.get("collected_mass_kg",-1.0)),float(station["portion_kg"])):
+			elif portion_receipt.get("source_body_id")!=portion_id or not portion_mass_ok(portion_receipt.get("collected_mass_kg"),station):
 				return false
 	if portion_loose>1:
 		return false
@@ -1408,6 +1445,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	var active_project: Variant=data.get("active_project","")
 	var waypoint: Variant=data.get("basin_waypoint","")
 	var seated: Variant=data.get("seated_specimen","")
+	var map_notes: Variant=data.get("map_notes",[])
+	if not EngineeringTerminal.MapScreen.valid_notes(map_notes):
+		return false
 	if not waypoint is String or waypoint.length()>128 or not seated is String or seated.length()>128:
 		return false
 	if not active_project is String or active_project.length()>128:
@@ -1438,6 +1478,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		sim.seat_campaign_crusher(seated)
 	if interface_cues != null:
 		interface_cues.stop()
+	terminal.map_screen.load_notes(map_notes)
 	var panel=terminal.recovery
 	panel.selected=int(source)
 	if panel.navigation != null:
@@ -1784,6 +1825,8 @@ func _refresh() -> void:
 	var phase := OpticalFeed.phase_label(lens, colour, moving) if eye_online else "FIX_IT // OPTICAL FEED OFFLINE // LOCATION UNKNOWN"
 	if eye_online and integrated_awakening and not research_demo:
 		phase += " // WORK VIEW" if work_view else " // FORWARD VIEW"
+		if work_rate>1.5:
+			phase += " // TIME × %.0f" % work_rate
 		if float(power.get("drive_force_n",0.0))>0.0 and not departing.get("flying",false):
 			phase += " // HEADING "+EngineeringTerminal.heading_text(float(power.get("heading_degrees",0.0))).to_upper()
 			if power.get("off_spine",false) and not departing.get("flying",false):

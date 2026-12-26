@@ -46,19 +46,24 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 	elif known_number(fracture) and float(fracture) > 0.0:
 		if not known_number(fragments) or float(fragments) <= 0.0:
 			return {}
+		# Baked for their gas: the fragments are no longer the complete lot the screen sorts.
+		if questions.any(func(q): return q.get("id") == "capture_gas" and q.get("state") == "investigated"):
+			return {}
 		question_id = "fragments"
 		title = "Investigate fragment separation"
 		why = "%s fractured at %.0f N under the tested conditions. %.3f kg of fragments remain; investigate separation before choosing a processing method." % [lot, fracture, fragments]
 		requirements = "Install primitive fragment screen from a QC-passed conductor. Complete original fragment lot, deployed port tool, powered optics and CPU; 50 J for modeled classification. Composition, purity and suitability remain unknown."
+		if questions.any(func(q): return q.get("id") == "capture_gas"):
+			requirements += " Or bake the fragments for the gas still in them; after that they cannot be sorted."
 		score = 65
 	elif not whole_specimen(record):
 		return {}
-	elif known_number(negative) and float(negative) > 0.0:
+	elif known_number(negative) and float(negative) > 0.0 and not stood_strong_press(record):
 		question_id = "higher_load"
 		if float(negative) >= 750.0:
-			title = "Investigate stronger test fixture"
-			why = "%s did not fracture at %.0f N, the highest current campaign detent. This does not establish hardness or structural suitability." % [lot, negative]
-			requirements = "A verified stronger fixture, safe restraint and calibrated load; no design or recipe available."
+			title = "Find the load that breaks it"
+			why = "%s did not fracture at %.0f N, the most the plain fixture presses. The strong press doubles that. Neither figure is a hardness or a building strength." % [lot, negative]
+			requirements = "The strong press (1500 N), made at the fabricator from rock proven hard; then the whole specimen seated in it."
 		else:
 			title = "Investigate higher mechanical load"
 			why = "%s did not fracture at %.0f N under the tested conditions. Test a higher load before choosing a processing method." % [lot, negative]
@@ -84,6 +89,9 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 		title = "Manufacture a primitive cast blank"
 		why = "%s melted and resolidified in a completed experiment. Casting is now possible; it consumes the intact sample and prevents further intact-sample tests." % lot
 		requirements = "Sealed zero-load logical mold, computation, thermal power and stored energy. Purity and engineering suitability remain unknown. Alternatively, choose Separate and refine material in Research to investigate binary separation instead of casting this lot."
+	elif stood_strong_press(record):
+		# The strongest press there is did not break it, so there is nothing left to press.
+		return {}
 	elif record.has("optical_observation") and partly_used(record):
 		# The crusher seats only a whole specimen (everward_sim_core
 		# can_seat_campaign_crusher); cell feed and cut lots are past it.
@@ -108,7 +116,7 @@ static func research_project(record: Dictionary, questions: Array) -> Dictionary
 			return {}
 		found = true
 		requirements += "\nNative gate: " + String(q.get("explanation", "Unavailable"))
-		if question_id == "higher_load" and known_number(negative) and float(negative) >= 750.0:
+		if question_id == "higher_load" and String(q.get("explanation","")).contains("strong press"):
 			state = "INSTRUMENT REQUIRED"
 		elif q.get("state") == "ready":
 			state = "EXPERIMENT AVAILABLE"
@@ -207,6 +215,8 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 		# Melting and refining need the whole intact specimen.
 		if stage<5 and not whole_specimen(record):
 			continue
+		if too_small_for_part(record) or permanent_recipe_failure(String(q.get("explanation",""))):
+			continue
 		# Require the appropriate live input inventory, not historical mass.
 		var input_key: String="intact_mass_kg" if stage<5 else ("refined_available_kg" if stage<7 else "electrical_available_kg")
 		if not known_number(record.get(input_key)) or record[input_key]<=0.0:
@@ -275,43 +285,70 @@ static func instrument_projects(s: Dictionary) -> Array[Dictionary]:
 				screening["question_id"]="scan_xrf"
 				result.append(screening)
 				break
-	if has_fragments or not screen_installed.is_empty():
-		var screen:=project("instrument:fragments","Primitive fragment screen",67,
-			"Fractured material can be separated into modeled fine and coarse fractions.",
-			"Separate QC-passed conductor, existing zero-load fixture, powered CPU/optics and 200 J. Sorting costs 50 J. Particle size does not establish composition.",
-			"RESEARCH REQUIRED")
-		if not screen_installed.is_empty():
-			screen["state"]="PROTOTYPE INSTALLED"
-			screen["score"]=18
-			screen["why"]="Native installation receipt: "+String(screen_installed["lot"])
-		else:
-			for record in records:
-				if not known_number(record.get("electrical_available_kg")) or record["electrical_available_kg"]<=0:
-					continue
-				if record.get("electrical_kind")!="conductor" or not record.get("electrical_qc_pass",false):
-					continue
-				for q in record.get("questions",[]):
-					if q.get("id")=="install_fragment_screen" and q.get("state") in ["ready","blocked"]:
-						if screen.has("question_id") and (screen["state"]=="EXPERIMENT AVAILABLE" or q["state"]!="ready"):
-							continue
-						screen["lot"]=record["lot"]
-						screen["question_id"]=q["id"]
-						screen["state"]="EXPERIMENT AVAILABLE" if q["state"]=="ready" else "RESEARCH BLOCKED"
-						screen["requirements"]+="\nNative gate: "+String(q["explanation"])
-		result.append(screen)
-	for spec in [["burn","Reaction observation fixture","Controlled heating and an appropriate oxidizing environment; reaction observation, containment and calibration are not yet implemented."],["higher_load","Higher-force mechanical fixture","A stronger verified load path, calibrated force and sample restraint are needed. No executable upgrade recipe."]]:
-		var lots: Array[String]=[]
+	# Listed before anything is broken too: its plan leads from the conductor to the fracture.
+	var screen:=project("instrument:fragments","Primitive fragment screen",67 if has_fragments else 22,
+		"Fractured material can be separated into modeled fine and coarse fractions.",
+		"Separate QC-passed conductor, existing zero-load fixture, powered CPU/optics and 200 J. Sorting costs 50 J. Particle size does not establish composition.",
+		"RESEARCH REQUIRED")
+	if not screen_installed.is_empty():
+		screen["state"]="PROTOTYPE INSTALLED"
+		screen["score"]=18
+		screen["why"]="Native installation receipt: "+String(screen_installed["lot"])
+	else:
 		for record in records:
+			if not known_number(record.get("electrical_available_kg")) or record["electrical_available_kg"]<=0:
+				continue
+			if record.get("electrical_kind")!="conductor" or not record.get("electrical_qc_pass",false):
+				continue
+			for q in record.get("questions",[]):
+				if q.get("id")=="install_fragment_screen" and q.get("state") in ["ready","blocked"]:
+					if screen.has("question_id") and (screen["state"]=="EXPERIMENT AVAILABLE" or q["state"]!="ready"):
+						continue
+					screen["lot"]=record["lot"]
+					screen["question_id"]=q["id"]
+					screen["state"]="EXPERIMENT AVAILABLE" if q["state"]=="ready" else "RESEARCH BLOCKED"
+					screen["requirements"]+="\nNative gate: "+String(q["explanation"])
+	result.append(screen)
+	result.append_array(lab_part_projects(s))
+	return result
+
+## Strong press and reaction cell (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md):
+## the fabricator makes both from rock proven hard. Each is listed once a
+## specimen has a question that only it can answer.
+const LAB_PARTS := [
+	["higher_load","strong_press","Strong press, 1500 N",62,"Some rock stands the full 750 N of the fixture. Twice the force finds the load that breaks it, and gives you fragments of rock too hard to crush today.",
+		"1.5 kg of rock proven hard, 3000 J and 90 s at the fabricator. The load that breaks a specimen is not its hardness or its strength as a building material."],
+	["burn","reaction_cell","Reaction cell",35,"Find out whether a rock changes chemically when hot. A spot is heated in vacuum, then in rock gas: weight lost is gas leaving, weight gained is oxygen taken up.",
+		"1.0 kg of rock proven hard, 3000 J and 90 s at the fabricator, then 900 J and 2 g of captured gas for each test. It shows that something reacts, not which compound forms."]]
+## It stood more than the plain fixture's 750 N: the strong press has given its answer.
+static func stood_strong_press(record: Dictionary) -> bool:
+	return positive_value(record.get("no_fracture_at_n")) and float(record["no_fracture_at_n"])>750.0
+
+static func lab_part_projects(s: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary]=[]
+	for spec in LAB_PARTS:
+		var built: bool=s.get("fabricator",{}).get(spec[1],false)
+		var waiting: Array[String]=[]
+		var target: Dictionary={}
+		for record in s.get("campaign_research",[]):
 			for q in record.get("questions",[]):
 				if q.get("id")!=spec[0]:
 					continue
-				var gap: bool=q.get("state")=="future instrument" or (spec[0]=="higher_load" and q.get("state")=="blocked" and known_number(record.get("no_fracture_at_n")) and record["no_fracture_at_n"]>=750.0)
-				if gap:
-					lots.append(record["lot"])
-		if not lots.is_empty():
-			result.append(project("instrument:"+String(spec[0]),spec[1],62 if spec[0]!="burn" else 35,
-				"Unanswered native question for: "+", ".join(lots),spec[2],"INSTRUMENT REQUIRED"))
-	return result
+				var stood: bool=positive_value(record.get("no_fracture_at_n")) and float(record["no_fracture_at_n"])>=750.0 and not stood_strong_press(record)
+				if q.get("state")=="future instrument" or String(q.get("explanation","")).contains("strong press"):
+					waiting.append(record["lot"])
+				elif built and q.get("state") in ["ready","blocked"] and (spec[0]=="burn" or stood) and not lot_spent(String(q.get("explanation",""))) and (target.is_empty() or (target["state"]!="ready" and q["state"]=="ready")):
+					target={"lot":record["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+		if not built and waiting.is_empty():
+			continue
+		var item:=project("instrument:"+String(spec[0]),spec[2],spec[3],spec[4],spec[5],"PROTOTYPE INSTALLED" if built else "RESEARCH REQUIRED")
+		if not target.is_empty():
+			item["state"]="EXPERIMENT AVAILABLE" if target["state"]=="ready" else "RESEARCH BLOCKED"
+			item["lot"]=target["lot"]
+			item["question_id"]=spec[0]
+			item["requirements"]+="\nNative gate: "+String(target["reason"])
+		out.append(item)
+	return out
 
 ## Vibration Sensor Mk I (docs/VIBRATION_SENSOR_MK1.md): a QC-passed conductor
 ## becomes a contact transducer; then non-destructive tap tests per specimen.
@@ -418,7 +455,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 # Only earned observations, live inventory and native question gates participate.
 const COMPONENT_PATH := ["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical"]
 const PROTOTYPE_PATHS := {"solar":["qualify_pv","form_collector","inspect_collector","install_collector"],"propulsion":["qualify_drive","install_drive"]}
-const PURPOSES := {"inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution.","drop_test":"Drop an intact specimen 0.30 m and time the fall: g = 2h/t². Flight needs thrust greater than mass times this gravity.","outgas_test":"Warm a sealed specimen to 373 K and measure the gas it releases. Rock with at least 2% gas by mass is worth capturing as thruster propellant.","capture_gas":"Seat the whole gas-rich specimen and heat it to 373 K in the sealed fixture; its gas goes into the propellant tank and the degassed rock stays in storage. It can no longer be melted or cast as a whole specimen.","form_thruster":"Machine 90 g of a QC-passed electrical part into a nozzle and valve; the rest is scrap and the part can no longer become anything else.","test_thruster":"Fire a 5 g pulse of captured gas through the nozzle on the fixture and measure thrust; it must exceed the wreck's weight at measured gravity.","install_thruster":"Mount the tested thruster on the wreck; its thrust must exceed the wreck's weight now, so strip dead structure first if it falls short. A guided hop then needs kilograms of gas from baked drilled rock; specimen gas covers only grams.","measure_filter":"Measure how strongly the cast glass prefers red, green or blue; neutral or weak glass cannot make a filter.","cut_filter":"Cut 5 g of the blank into a filter disc for its colour band.","install_filter":"Mount the filter after the lens; standing still, the feed then shows that colour band.","install_vibration":"Turn a QC-passed conductor into a contact transducer; it can no longer become a collector, drive or other instrument.","tap_test":"Tap the intact specimen and record its ring frequency and decay (Q); non-destructive, a screen for flaws, not proof of strength."}
+const PURPOSES := {"burn":"Heat a small spot in vacuum, then in rock gas, and weigh it: does this rock react?","inspect":"Record appearance before testing the material.","electrical":"Screen contact resistance for a possible electrical precursor.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate a usable fraction; this consumes the original intact specimen.","qualify_electrical":"Check the refined feed against the scoped electrical recipe; this commits the lot to electrical rather than tray fabrication.","form_electrical":"Form a part from the refined feed, consuming that stock.","inspect_electrical":"Check the formed electrical part before using it.","qualify_pv":"Measure the qualified conductor's response to light; suitability is not known beforehand.","form_collector":"Convert the electrical part into a collector; it cannot also become a drive or instrument.","inspect_collector":"Measure collector response under load before installation.","install_collector":"Install the checked collector to increase native solar generation.","qualify_drive":"Measure the qualified conductor's actuator force proxy.","install_drive":"Consume the checked conductor in a ground drive; flight remains locked.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution.","drop_test":"Drop an intact specimen 0.30 m and time the fall: g = 2h/t². Flight needs thrust greater than mass times this gravity.","outgas_test":"Warm a sealed specimen to 373 K and measure the gas it releases. Rock with at least 2% gas by mass is worth capturing as thruster propellant.","capture_gas":"Seat the whole gas-rich specimen and heat it to 373 K in the sealed fixture; its gas goes into the propellant tank and the degassed rock stays in storage. It can no longer be melted or cast as a whole specimen.","form_thruster":"Machine 90 g of a QC-passed electrical part into a nozzle and valve; the rest is scrap and the part can no longer become anything else.","test_thruster":"Fire a 5 g pulse of captured gas through the nozzle on the fixture and measure thrust; it must exceed the wreck's weight at measured gravity.","install_thruster":"Mount the tested thruster on the wreck; its thrust must exceed the wreck's weight now, so strip dead structure first if it falls short. A guided hop then needs kilograms of gas from baked drilled rock; specimen gas covers only grams.","measure_filter":"Measure how strongly the cast glass prefers red, green or blue; neutral or weak glass cannot make a filter.","cut_filter":"Cut 5 g of the blank into a filter disc for its colour band.","install_filter":"Mount the filter after the lens; standing still, the feed then shows that colour band.","install_vibration":"Turn a QC-passed conductor into a contact transducer; it can no longer become a collector, drive or other instrument.","tap_test":"Tap the intact specimen and record its ring frequency and decay (Q); non-destructive, a screen for flaws, not proof of strength."}
 
 static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if not PROTOTYPE_PATHS.has(id):
@@ -464,6 +501,8 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 			why="electrical part already consumed or unavailable"
 		elif not record.has("refined_lot") and not positive_value(record.get("intact_mass_kg")):
 			why="no intact precursor remains"
+		elif record.get("electrical_stage_count",0)==0 and rock_never_makes(records,rock_of(lot),"conductor"):
+			why="another piece of this rock was tried and makes no conductor"
 		if not why.is_empty():
 			rejected.append(lot+": "+why)
 			continue
@@ -474,6 +513,9 @@ static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 		var q: Dictionary=at["question"]
 		if stage<=route.find("refine") and not whole_specimen(record):
 			rejected.append(lot+": "+PARTLY_USED)
+			continue
+		if too_small_for_part(record):
+			rejected.append(lot+": too small to become a part (%.0f g needed)"%(1000.0*PART_LOT_KG))
 			continue
 		var reason: String=q.get("explanation","")
 		# Native gate explicitly reports recipe/observed qualification failure;
@@ -506,7 +548,7 @@ static func solar_array_full(power: Dictionary) -> bool:
 		return true
 	return int(power.get("collector_mounts_used",0))>=int(power["collector_mounts"])
 
-## "1 of 3 collectors installed (1.429 W peak)." or empty before the first.
+## "1 of 3 collectors installed (3.929 W peak)." or empty before the first.
 static func solar_array_note(power: Dictionary) -> String:
 	if not positive_value(power.get("collector_peak_w")) or not power.has("collector_mounts"):
 		return ""
@@ -514,6 +556,35 @@ static func solar_array_note(power: Dictionary) -> String:
 
 ## Native recipe/qualification explanations that no later action clears for
 ## the same lot: its mass, purity or fit is simply wrong for the recipe.
+## Refining keeps about two thirds of a rough specimen, and a part needs 100 g of
+## refined feed, so a smaller specimen can never become one.
+const PART_LOT_KG := 0.16
+
+static func too_small_for_part(record: Dictionary) -> bool:
+	return not record.has("refined_lot") and known_number(record.get("collected_mass_kg")) and float(record["collected_mass_kg"])<PART_LOT_KG-1e-9
+
+## The rock a lot came from. A cut, a portion and a piece that came loose later
+## are the same material as the rest of it.
+static func rock_of(lot: String) -> String:
+	for mark: String in ["-fresh-","-cut-","-portion-"]:
+		var at:=lot.find(mark)
+		if at>=0:
+			return lot.substr(0,at)
+	return lot
+
+static func same_rock(records: Array, rock: String) -> Array:
+	return records.filter(func(r): return rock_of(String(r.get("lot","")))==rock)
+
+## One tested sample speaks for all of its rock: has it made a good part of this
+## kind, or shown that it never will?
+static func rock_makes(records: Array, rock: String, kind: String) -> bool:
+	return same_rock(records,rock).any(func(r): return r.get("electrical_kind")==kind and r.get("electrical_qc_pass",false))
+
+static func rock_never_makes(records: Array, rock: String, kind: String) -> bool:
+	return same_rock(records,rock).any(func(r):
+		var stages:=int(r.get("electrical_stage_count",0))
+		return r.get("phase_melted",true)==false or stages>0 and r.get("electrical_kind")!=kind or stages>=3 and not r.get("electrical_qc_pass",false))
+
 const RECIPE_FAILURES := ["Shortfall:","Feed exceeds fixture capacity","Target fraction below requirement","No light response measured","Passed load QC","Passed 125 N proxy"]
 
 static func permanent_recipe_failure(reason: String) -> bool:
@@ -526,7 +597,7 @@ static func permanent_recipe_failure(reason: String) -> bool:
 static func hard_rock_steps(records: Array, purpose: String="Find a specimen hard enough to survive 750 N, so it can become a drill bit.") -> Array[Dictionary]:
 	var out: Array[Dictionary]=[]
 	for record in records:
-		if not bit_sized(record) or record.has("phase_melted") or positive_value(record.get("fracture_at_n")):
+		if not bit_sized(record) or record.has("phase_melted") or positive_value(record.get("fracture_at_n")) or known_soft(record,records):
 			continue
 		var held: Variant=record.get("no_fracture_at_n")
 		if positive_value(held) and float(held)>=750.0:
@@ -542,13 +613,34 @@ static func hard_rock_steps(records: Array, purpose: String="Find a specimen har
 	out.sort_custom(func(a,b): return HARD_ORDER.find(a["question_id"])>HARD_ORDER.find(b["question_id"]) if a["question_id"]!=b["question_id"] else String(a["lot"])<String(b["lot"]))
 	return out
 
+## Another sample of the same rock already broke at or below 750 N.
+static func known_soft(record: Dictionary, records: Array) -> bool:
+	var rock:=rock_of(String(record.get("lot","")))
+	return not rock.is_empty() and records.any(func(r): return rock_of(String(r.get("lot","")))==rock and positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"])<=750.0)
+
+## With no hard rock left to find, a sample that stands 250 N still makes a
+## slower bit, so the probe can always drill again.
+static func soft_bit_steps(records: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary]=[]
+	for record in records:
+		if not bit_sized(record) or record.has("phase_melted") or positive_value(record.get("fracture_at_n")) or positive_value(record.get("no_fracture_at_n")):
+			continue
+		for id in ["inspect","crush"]:
+			if record.get("questions",[]).any(func(q): return q["id"]==id and q["state"] in ["ready","blocked"]):
+				out.append({"lot":record["lot"],"question_id":id,"why":"","purpose":"See if this sample stands 250 N. Then it can become a drill bit: slower than one of hard rock, but it cuts."})
+				break
+	return out
+
+static func soft_lot_in(records: Array) -> bool:
+	return records.any(func(r): return bit_sized(r) and not r.has("phase_melted") and positive_value(r.get("no_fracture_at_n")) and not positive_value(r.get("fracture_at_n")))
+
 ## Test portions banked from one outcrop's drilled rock.
 static func portions_of(rock: String, records: Array) -> Array:
 	return records.filter(func(r): return String(r.get("lot","")).begins_with(rock+"-portion-"))
 
 ## This outcrop's rock broke below 750 N, so no more portions of it can help.
 static func rock_broke(rock: String, records: Array) -> bool:
-	return portions_of(rock,records).any(func(r): return positive_value(r.get("fracture_at_n")))
+	return portions_of(rock,records).any(func(r): return positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"])<=750.0)
 
 ## The native grinder needs a whole lot of at least 50 g (kDrillBitMinKg).
 static func bit_sized(record: Dictionary) -> bool:
@@ -561,7 +653,7 @@ const HARD_ORDER := ["inspect","crush","higher_load"]
 
 # This lot can never run the experiment, whatever the player sets up.
 # Refusals from the drop, gas and thruster work that nothing done later clears.
-const SPENT := ["sample not in inventory","Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
+const SPENT := ["sample not in inventory","All the fragments of this specimen","Complete original fragment lot required","Untreated specimen required","Intact unprocessed specimen required","Melting already drove off","Melted specimens are no longer","Fractured specimens","Intact specimen must be in storage","Too little gas","The whole intact specimen","Available QC-passed electrical part","Part is "]
 static func lot_spent(reason: String) -> bool:
 	return permanent_recipe_failure(reason) or SPENT.any(func(p): return reason.begins_with(p))
 

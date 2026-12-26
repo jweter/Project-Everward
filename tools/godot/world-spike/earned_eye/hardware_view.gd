@@ -207,7 +207,7 @@ func watch_news(installed: Dictionary) -> void:
 static func capability(kind: String, item: Dictionary) -> String:
 	match kind:
 		"tray": return "+%.2f kg storage" % item["capacity_kg"]
-		"battery": return "+%.2f J reserve capacity" % item["capacity_j"]
+		"battery": return "+%.1f kJ reserve capacity" % (item["capacity_j"]/1000.0)
 		"collector": return "+%.3f W peak" % item["peak_w"]
 		"drive": return "%.0f N force proxy" % item["force_n"]
 		"screen": return "fragment classification attachment"

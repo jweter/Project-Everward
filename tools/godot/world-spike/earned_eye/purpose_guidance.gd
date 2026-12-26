@@ -14,6 +14,9 @@ static func need(project: Dictionary) -> String:
 	return String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair.")))
 
 # Unknown blockers remain native explanations, never guessed recipes.
+## One press does every quick step a test still needs (engineering_terminal.gd, set_up_experiment).
+const SET_UP := "Set up for this test"
+
 static func experiment_step(target: Dictionary, setup: String = "") -> String:
 	var question: String=String(target.get("question",target.get("question_id","Experiment")))
 	var path: String="Research → %s → %s"%[target.get("lot","Choose specimen"),question]
@@ -38,7 +41,7 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 		if not purpose.is_empty() and not (not project.is_empty() and purpose==need(project)):
 			lines.append("NEED: "+purpose)
 		if target.get("state")=="blocked" and not String(target.get("reason","")).is_empty():
-			lines.append("BLOCKED: "+String(target["reason"]))
+			lines.append(("NEEDS: " if setup==SET_UP else "BLOCKED: ")+String(target["reason"]))
 		if target.has("stage") and target.has("total"):
 			lines.append("NEXT (%d/%d): %s"%[target["stage"],target["total"],experiment_step(target,setup)])
 		else:
@@ -66,12 +69,16 @@ static func setup_control(target: Dictionary, setup: Dictionary) -> String:
 	if id=="inspect" and "sample visibility" in reason:
 		if setup.get("can_stage",false):
 			return "Stage specimen for optical inspection"
+		if setup.get("can_release",false):
+			return "Release"
 		if setup.get("can_remove_tool",false):
 			return "Remove tool"
 	var heavier: bool=id=="higher_load" and reason.contains("higher verified force")
 	var seat_required: bool=reason.begins_with("seat ") or reason.contains("working port tool and secured sample")
 	seat_required=seat_required or heavier
 	var tool_required: bool=reason.contains("deployed port tool") or seat_required
+	if heavier and setup.get("can_top",false):
+		return "1500 N"
 	if heavier and setup.get("can_raise",false):
 		return "750 N"
 	if tool_required and setup.get("can_unfold",false):

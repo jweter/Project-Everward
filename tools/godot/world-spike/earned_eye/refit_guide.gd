@@ -87,6 +87,15 @@ func all_wanted() -> float:
 		left=left.slice(0,2)
 	return left.reduce(func(sum,part): return sum+float(part["metal_kg"]),0.0)
 
+## Metal still to cut before the next part can be cast, or for the parts after it.
+func metal_short() -> float:
+	var metal: Dictionary=t.recovery.salvage_info()
+	if metal.is_empty() or missing().is_empty():
+		return 0.0
+	var have:=float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))+float(metal["scrap_kg"])
+	var now:=metal_wanted()-have
+	return now if now>1e-6 else maxf(0.0,all_wanted()-have)
+
 func work(goal: Dictionary, part: Dictionary, p: Dictionary) -> Dictionary:
 	if bool(t.host.sim.get_hop().get("in_flight",false)):
 		return t.look_step("The wreck is in the air.","wait for it to land")

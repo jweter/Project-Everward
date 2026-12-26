@@ -578,6 +578,39 @@ int main() {
             }
             // The whole 0.25 kg sample of the playtest's rock fits one opening battery with CPU, sensors and heater duty on.
             assert(capture_energy_j_v1("awakening-specimen-08",.25)*(1.0+200.0/capture_power_w)<108000.0);
+            // Leftovers: a crushed specimen's fragments still give three quarters of their gas.
+            {
+                assert(campaign_fracture_threshold_v1("drop-one")<=750.0);
+                SimCore bin;
+                assert(bin.load_json(gassed));
+                assert(bin.stage_campaign_optics("lot-drop") && bin.run_research_question("lot-drop","inspect").accepted);
+                bin.attach_tool(arm);
+                assert(bin.seat_campaign_crusher("lot-drop"));
+                for (int step=1;step<=2 && bin.inventory_kg("lot-drop")>0.0;++step) {
+                    assert(bin.set_campaign_crusher_load(step));
+                    assert(bin.run_research_question("lot-drop",step==1?"crush":"higher_load").accepted);
+                }
+                bin.release_campaign_crusher();
+                const auto rubble=campaign_fragment_lot("lot-drop");
+                assert(bin.inventory_kg("lot-drop")==0.0 && bin.inventory_kg(rubble)==.2);
+                assert(bin.gas_capture_blocker("lot-drop")=="Seat the specimen at the fixture");
+                assert(bin.specimen_load_blocker("lot-drop").empty() && bin.seat_campaign_crusher("lot-drop"));
+                assert(!bin.run_research_question("lot-drop","electrical").accepted && !bin.run_research_question("lot-drop","drop_test").accepted);
+                assert(bin.run_research_question("lot-drop","capture_gas").accepted);
+                for (int i=0;i<200 && bin.tray_job();++i) assert(bin.advance_ticks(1000000));
+                const double gas=.75*capture_gas_kg_v1("drop-one",.2);
+                assert(bin.specimen_provenance("lot-drop")->gas_capture->measurement==gas);
+                assert(std::abs(bin.inventory_kg(propellant_lot)-gas)<1e-12 && std::abs(bin.inventory_kg(rubble)-(.2-gas))<1e-12);
+                assert(!bin.specimen_load_blocker("lot-drop").empty() && !bin.run_research_question("lot-drop","capture_gas").accepted);
+                const auto baked=bin.save_json();
+                assert(!baked.empty() && bin.load_json(baked) && bin.save_json()==baked);
+                auto whole=deserialize_save_game(baked);
+                whole.probes[0].probe.material_inventory_kg[rubble]=.2;
+                assert(!bin.load_json(serialize_save_game(whole)));
+                auto unmeasured=deserialize_save_game(baked);
+                for (auto& r:unmeasured.probes[0].specimen_provenance) if (r.lot_id=="lot-drop") r.outgas_test_tick.reset();
+                assert(!bin.load_json(serialize_save_game(unmeasured)) && bin.save_json()==baked);
+            }
             // Slice 3: capture the 4.3 % gas of lot-drop into the propellant tank (mass conserved).
             {
                 const double gas=capture_gas_kg_v1("drop-one",.2), energy=capture_energy_j_v1("drop-one",.2);
@@ -1418,10 +1451,17 @@ int main() {
             assert(!save.empty() && solar.load_json(save) && solar.save_json()==save);
         }
         const double peak=solar.collector_peak();
-        assert(std::abs(peak-1.42884)<1e-8);
+        assert(std::abs(peak-3.92931)<1e-8);
         assert(!solar.run_research_question("lot-second","install_collector").accepted);
         // Opening solar array: one of three mounts used; a second lot can add another.
         assert(solar.installed_collector_count()==1 && solar.collector_peak()==peak);
+        // One installed when a collector was rated as a single coupon gives its full power after loading.
+        {
+            auto older=deserialize_save_game(solar.save_json());
+            older.probes[0].probe.awakening_collector_peak_w/=collector_coupons;
+            SimCore updated;
+            assert(updated.load_json(serialize_save_game(older)) && updated.collector_peak()==peak);
+        }
         auto solar_saved=solar.save_json();
         auto invalid_solar=deserialize_save_game(solar_saved);
         invalid_solar.probes[0].probe.awakening_collector_peak_w+=1;
@@ -2368,7 +2408,7 @@ int main() {
         info=site.outcrop_info("crash-outcrop-a");
         assert(std::abs(info.remaining_kg+info.extracted_kg-40.0)<1e-9 && info.cuts==1);
         assert(site.drill_blocker(0,"crash-outcrop-a")=="Grind a drill bit from a hard lot first");
-        assert(site.drill_bit_blocker("crash-outcrop-a-cut-01")=="Needs a crush test with no fracture at 750 N");
+        assert(site.drill_bit_blocker("crash-outcrop-a-cut-01")=="Needs a crush test with no fracture at 250 N or more");
         // Same source poses as recovery_panel.gd SOURCES "second-low" (fracture threshold above 750 N).
         assert(site.add_specimen("second-low",4.391227195517988,-1.25866818744088,-1.5004022108679833,0.06,"awakening-lot-02",0.31));
         assert(site.begin_specimen_acquisition(0,"second-low"));
@@ -2381,11 +2421,26 @@ int main() {
             assert(site.advance_ticks(3000000));
         }
         assert(site.deliver_specimen(0));
-        assert(site.drill_bit_blocker("awakening-lot-02")=="Needs a crush test with no fracture at 750 N");
+        assert(site.drill_bit_blocker("awakening-lot-02")=="Needs a crush test with no fracture at 250 N or more");
         assert(site.stage_campaign_optics("awakening-lot-02") && site.run_research_question("awakening-lot-02","inspect").accepted);
         assert(site.attach_tool(0));
         assert(site.seat_campaign_crusher("awakening-lot-02") && site.set_campaign_crusher_load(1));
         assert(site.run_research_question("awakening-lot-02","crush").accepted);
+        {
+            // Rock that only stood 250 N still makes a bit, at half the speed.
+            assert(site.release_campaign_crusher());
+            const auto held=site.save_json();
+            SimCore soft;
+            assert(!held.empty() && soft.load_json(held));
+            assert(soft.drill_bit_blocker("awakening-lot-02").empty() && soft.start_drill_bit("awakening-lot-02"));
+            assert(soft.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks) && soft.fitted_drill_bit()=="awakening-lot-02");
+            assert(soft.soft_bit("awakening-lot-02") && soft.drill_pass_ticks("awakening-lot-02")==2*SimCore::kDrillPassTicks);
+            assert(soft.drill_pass_j("awakening-lot-02")==SimCore::kDrillPassJ);
+            const auto fitted=soft.save_json();
+            SimCore again;
+            assert(!fitted.empty() && again.load_json(fitted) && again.save_json()==fitted && again.soft_bit("awakening-lot-02"));
+            assert(site.seat_campaign_crusher("awakening-lot-02"));
+        }
         assert(site.set_campaign_crusher_load(2));
         const auto hard=site.run_research_question("awakening-lot-02","higher_load");
         assert(hard.accepted && hard.observation->outcome==PrimitiveOutcome::NoFracture);
@@ -2394,7 +2449,7 @@ int main() {
         assert(site.start_drill_bit("awakening-lot-02") && site.outcrop_job_kind()=="bit");
         assert(site.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks));
         assert(site.fitted_drill_bit()=="awakening-lot-02" && site.inventory_kg("awakening-lot-02")==0.0);
-        assert(site.inventory_kg(SimCore::drill_bit_key("awakening-lot-02"))==0.31);
+        assert(site.inventory_kg(SimCore::drill_bit_key("awakening-lot-02"))==0.31 && !site.soft_bit("awakening-lot-02"));
         assert(site.drill_bit_blocker("awakening-lot-02")=="A drill bit is already fitted");
         follow(70,60,60);
         assert(site.drill_blocker(0,"crash-outcrop-a").empty());
@@ -3024,6 +3079,23 @@ int main() {
         assert(std::abs(site.station_info("crash-station-a").cache_rock_kg-1.0)<1e-9 && site.station_info("crash-station-a").portions==0);
         assert(site.attach_tool(0));
         recharge(2000.0);
+        {
+            // A large sample holds enough rock for one part; it saves and loads.
+            SimCore big;
+            assert(big.load_json(site.save_json()));
+            if (big.arm_info(0).deployment_fraction==0) assert(big.toggle_arm(0) && big.advance_ticks(4000000));
+            if (!big.arm_info(0).tool_attached) assert(big.attach_tool(0));
+            const auto why=big.portion_blocker(0,"crash-station-a",bench,{},true);
+            if (!why.empty()) { std::fprintf(stderr,"LARGE %s\n",why.c_str()); std::abort(); }
+            assert(big.start_portion(0,"crash-station-a",bench,{},true) && big.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
+            assert(std::abs(big.station_info("crash-station-a").cache_rock_kg-0.7)<1e-9 && big.station_info("crash-station-a").portions==1);
+            const auto large=big.save_json();
+            SimCore again;
+            assert(!large.empty() && again.load_json(large) && again.save_json()==large);
+            auto forged=deserialize_save_game(large);
+            for (auto& b:forged.probes[0].static_bodies) if (b.body_id=="crash-outcrop-a:portion-01") b.sample_mass_kg=0.2;
+            assert(!again.load_json(serialize_save_game(forged)));
+        }
         assert(site.start_portion(0,"crash-station-a",bench) && site.advance_ticks(SimCore::kPortionTicks+SimCore::kFixedStepTicks));
         sinfo=site.station_info("crash-station-a");
         assert(sinfo.portions==1 && sinfo.loose_portion=="crash-outcrop-a:portion-01" && std::abs(sinfo.cache_rock_kg-0.9)<1e-9);
@@ -3356,6 +3428,81 @@ int main() {
         for (auto& r:fx.probes[0].specimen_provenance) if (r.lot_id==blot) for (auto& t:r.crush_trials) t.fractured=true;
         assert(!twelfth.load_json(serialize_save_game(fx)));
         assert(twelfth.load_json(fabbed) && twelfth.save_json()==fabbed);
+        // Strong press and reaction cell (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md),
+        // on a copy: the rest of this campaign keeps its rock and its specimen.
+        {
+            const auto kept=site.save_json();
+            assert(!kept.empty());
+            const auto question=[&](const char* id) {
+                for (const auto& q:site.research_questions(blot)) if (q.id==id) return q;
+                std::fprintf(stderr,"NO QUESTION %s\n",id); std::abort();
+            };
+            assert(question("higher_load").state==ResearchQuestionState::Blocked && question("higher_load").explanation.find("strong press")!=std::string::npos);
+            assert(question("burn").state==ResearchQuestionState::FutureInstrument);
+            assert(!site.run_research_question(blot,"burn").accepted);
+            assert(site.seat_campaign_crusher(blot) && !site.set_campaign_crusher_load(3));
+            if (!site.specimen_provenance(blot)->electrical_tick) assert(site.run_research_question(blot,"electrical").accepted);
+            site.release_campaign_crusher();
+            assert(site.set_bot_working("crash-bot-01",true));
+            for (int guard=0; site.station_info("crash-station-a").rock_cache_kg.at(bid)<2.5+1e-9; ++guard) {
+                assert(guard<40000);
+                recharge(60000.0);
+                assert(site.advance_ticks(1000000));
+            }
+            assert(site.set_bot_working("crash-bot-01",false));
+            for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) { assert(guard<400); assert(site.advance_ticks(1000000)); }
+            for (const char* part:{"strong-press","reaction-cell"}) {
+                recharge(5000.0);
+                const auto blk=site.fabricate_blocker(0,"crash-fab-a",part,bid);
+                if (!blk.empty()) { std::fprintf(stderr,"LAB PART BLOCKER %s\n",blk.c_str()); std::abort(); }
+                assert(site.start_fabricate(0,"crash-fab-a",part,bid) && site.advance_ticks(90*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
+                assert(site.has_upgrade(part) && site.fabricate_blocker(0,"crash-fab-a",part,bid).ends_with("already fitted"));
+            }
+            recharge(5000.0);
+            // The reaction test: 2 g of gas, and the specimen stays whole.
+            assert(question("burn").explanation=="Needs 2 g of captured gas in the tank");
+            // Exactly one test of gas: a save refuses gas that nobody captured.
+            site.test_only_add_propellant_kg(everward::simulation::reaction_gas_kg);
+            const double whole=site.inventory_kg(blot), gas=site.inventory_kg("propellant:gas"), charge=site.stored_energy_j();
+            assert(question("burn").state==ResearchQuestionState::Ready && site.run_research_question(blot,"burn").accepted);
+            assert(site.inventory_kg(blot)==whole && std::abs(gas-site.inventory_kg("propellant:gas")-0.002)<1e-12);
+            assert(std::abs(charge-site.stored_energy_j()-everward::simulation::reaction_test_j)<1e-6);
+            assert(question("burn").state==ResearchQuestionState::Investigated && !site.run_research_question(blot,"burn").accepted);
+            // B conducts, so it takes up oxygen and warms; an inert insulator does neither.
+            const auto metal=everward::simulation::reaction_reading_v1(bid,true);
+            assert(metal.gain_mg>=40.0 && metal.heat_j>0.0 && metal.onset_k>=550.0 && metal.onset_k<everward::simulation::reaction_peak_k);
+            int inert=0;
+            for (int i=0;i<40;++i) {
+                const auto x=everward::simulation::reaction_reading_v1("reaction-probe-"+std::to_string(i),false);
+                assert(x.gain_mg==0.0 ? x.heat_j==0.0 && x.onset_k==0.0 : x.gain_mg>=5.0 && x.gain_mg<=30.0);
+                inert+=x.gain_mg==0.0;
+            }
+            assert(inert>10 && inert<35);
+            // This gas was conjured, and a save refuses a test nobody captured the
+            // gas for. test_outcrop_mining.gd saves and loads an honest one.
+            SimCore again;
+            assert(!again.load_json(site.save_json()));
+            // 1500 N breaks what 750 N could not, and the rock stays proven hard.
+            assert(site.seat_campaign_crusher(blot) && site.set_campaign_crusher_load(3) && site.campaign_crusher_load_n()==1500.0);
+            assert(question("higher_load").state==ResearchQuestionState::Ready);
+            const auto broke=site.run_research_question(blot,"higher_load");
+            assert(broke.accepted && broke.observation->outcome==PrimitiveOutcome::Fractured && *broke.observation->applied_force_n==1500.0);
+            assert(site.inventory_kg(blot)==0.0 && std::abs(site.inventory_kg("campaign-fragments:"+blot)-whole)<1e-12);
+            assert(site.rock_proven_hard(bid));
+            auto broken=site.save_json();
+            const auto tick=broken.find("\"reaction_test_v1\"");
+            assert(tick!=std::string::npos);
+            broken.erase(tick,broken.find_first_of(",}",tick)-tick+(broken[broken.find_first_of(",}",tick)]==','));
+            if (!again.load_json(broken)) {
+                try { (void)deserialize_save_game(broken); } catch (const std::exception& e) { std::fprintf(stderr,"PRESSED SAVE %s\n",e.what()); }
+                std::abort();
+            }
+            // The load cannot be in a save without the press that made it.
+            auto forged=deserialize_save_game(again.save_json());
+            std::erase(forged.probes[0].opening_upgrades,std::string("strong-press"));
+            assert(!again.load_json(serialize_save_game(forged)));
+            assert(site.load_json(kept) && site.save_json()==kept);
+        }
         // The hard-faced miner drills cheaper passes.
         const double before_b=site.station_info("crash-station-a").rock_cache_kg.at(bid);
         recharge(80000.0);

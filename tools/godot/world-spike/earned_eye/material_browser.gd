@@ -7,6 +7,8 @@ const Reports = preload("res://earned_eye/lab_reports.gd")
 const Readout = preload("res://earned_eye/readout.gd")
 
 signal research_asked(lot: String)
+signal picture_asked(lot: String, test: String, tick: int)
+const TestBench = preload("res://earned_eye/test_bench.gd")
 
 const COLUMNS := ["Specimen", "Original left", "Made from it", "Condition", "Resistance", "Melts", "Fracture", "To test"]
 const WIDTHS := [186, 96, 104, 92, 84, 52, 92, 60]
@@ -22,6 +24,8 @@ var count_label: Label
 var heading: Label
 var compare_button: Button
 var research_button: Button
+var picture_button: Button
+var shown_report: Dictionary = {}
 var report_picker: OptionButton
 var left_text: Readout
 var right_box: VBoxContainer
@@ -127,6 +131,12 @@ func _init() -> void:
 	research_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	research_button.pressed.connect(func(): research_asked.emit(selected_lot))
 	actions.add_child(research_button)
+	picture_button = Button.new()
+	picture_button.text = "See this test"
+	picture_button.tooltip_text = "Opens Observe with the fixture as it stood for this test"
+	picture_button.pressed.connect(func(): picture_asked.emit(selected_lot, String(shown_report["test"]), int(shown_report["tick"])))
+	actions.add_child(picture_button)
+	picture_button.hide()
 
 func present(all: Array, log_rows: Array, storage_text: String) -> void:
 	records = all.filter(func(r): return r.get("provenance") == "physical intake receipt" and not String(r.get("lot", "")).is_empty())
@@ -285,4 +295,6 @@ func show_detail() -> void:
 		right_head.text = pinned_lot
 		var twin: Array = Reports.reports_for(other, observations).filter(func(o): return picked > 0 and o["test"] == reports[picked - 1]["test"])
 		right_text.present(summary(other) if picked == 0 else Reports.text(twin[-1], other) if not twin.is_empty() else "This specimen has not had this test.")
+	shown_report = {} if picked == 0 else reports[picked - 1]
+	picture_button.visible = not shown_report.is_empty() and TestBench.PICTURES.has(shown_report["test"])
 	left_text.present(summary(r) if picked == 0 else Reports.text(reports[picked - 1], r))

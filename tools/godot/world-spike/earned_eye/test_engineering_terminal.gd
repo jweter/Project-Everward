@@ -52,23 +52,31 @@ func browser_checks(t: CanvasLayer) -> void:
 	check(Browser.status_of(item, plan.call("blocked", "Measure resistance first")) == Browser.RESEARCH, "an open question is research")
 	check(Browser.status_of(item, plan.call("blocked", "x"), "a-lot") == Browser.RUNNING, "a running test shows as in progress")
 	check(Browser.status_of({"id": "endurance", "state": "CRITICAL"}, {}) == Browser.CRITICAL and Browser.status_of({"id": "endurance", "state": "POWER DEFICIT"}, {}) == Browser.AVAILABLE, "only a real emergency is red")
-	check(Browser.status_of({"id": "instrument:burn", "state": "INSTRUMENT REQUIRED"}, {}) == Browser.FUTURE, "what the game cannot do yet says so")
+	check(Browser.status_of({"id": "arm", "state": "RESEARCH REQUIRED"}, {"steps": [{"state": "future"}], "next": {}}) == Browser.FUTURE, "what the game cannot do yet says so")
+	check(Browser.status_of({"id": "instrument:burn", "state": "RESEARCH REQUIRED"}, {"steps": [], "next": {"state": "next", "module": "Recovery"}}) == Browser.AVAILABLE, "a lab part you can build is not future work")
 	check(Browser.method_of(item) == "Investigate phase transition", "specimen research goes under its method")
 	var own := Browser.new()
 	root.add_child(own)
 	var entries: Array = []
 	for lot in ["awakening-lot-10", "crash-outcrop-a-cut-01"]:
 		entries.append({"id": "research:" + lot, "lot": lot, "title": "Investigate phase transition [%s]" % lot, "question_id": "melt", "state": "RESEARCH BLOCKED", "score": 60, "requirements": "", "why": ""})
-	entries.append({"id": "instrument:burn", "title": "Reaction observation fixture", "state": "INSTRUMENT REQUIRED", "score": 90, "requirements": "", "why": ""})
-	own.present(entries, {}, "", "")
+	entries.append({"id": "arm", "title": "Manipulator recovery", "state": "RESEARCH REQUIRED", "score": 90, "requirements": "", "why": ""})
+	own.present(entries, {"eye_online": true, "campaign_research": [{"lot": "x", "provenance": "physical intake receipt"}]}, "", "")
 	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "crash-outcrop-a-cut-01", "two specimens under one method show their full ids")
 	check(own.list.get_child_count() == 2 and own.list.get_child(1).title.begins_with("Future") and own.list.get_child(1).folded, "future work sits last, folded")
+	check(own.best_step().is_empty(), "no step is praised when none helps two projects")
+	for spec in [["battery", "Make a conductor", "a-lot"], ["vibration", "Make a conductor", "a-lot"], ["solar", "Make a conductor", "b-lot"]]:
+		own.rows.append({"id": spec[0], "title": spec[0], "lot": "", "method": "", "status": Browser.AVAILABLE, "group": "Energy storage", "score": 1, "done": 0, "total": 1, "order": 9,
+			"step": Browser.step_key({"next": {"title": spec[1], "lot": spec[2]}}), "next": spec[1], "next_lot": spec[2]})
+	own.rebuild()
+	check(own.best_step().get("projects") == ["battery", "vibration"] and own.summary.text.contains("2 projects at once: Make a conductor (a-lot)."), "the step that helps the most projects is named: " + own.summary.text)
+	own.rows.resize(own.rows.size() - 3)
 	own.sorting.select(4)
 	own.rebuild()
 	check(own.visible_rows()[0]["id"] == "research:awakening-lot-10", "sorting by name")
 	own.filter.select(1 + Browser.STATUSES.keys().find(Browser.FUTURE))
 	own.rebuild()
-	check(own.buttons.keys() == ["instrument:burn"] and not own.list.get_child(0).folded, "a status filter opens what it finds")
+	check(own.buttons.keys() == ["arm"] and not own.list.get_child(0).folded, "a status filter opens what it finds")
 	own.queue_free()
 	var tip := Label.new()
 	tip.theme_type_variation = "TooltipLabel"
@@ -153,7 +161,7 @@ func run() -> void:
 	var ranked := Planner.recommend(observed)
 	check(ranked[0]["id"] == "solar" and ranked[1]["id"] == "battery", "observed deficit prioritizes generation and storage")
 	var installed_snapshot := observed.duplicate(true)
-	installed_snapshot["experimental_cells"] = [{"module_installed":true,"module_manufactured":true,"module_capacity_j":64.5}]
+	installed_snapshot["experimental_cells"] = [{"module_installed":true,"module_manufactured":true,"module_capacity_j":54600.0}]
 	var installed_projects := Planner.recommend(installed_snapshot)
 	var installed_battery: Dictionary = {}
 	for entry in installed_projects:

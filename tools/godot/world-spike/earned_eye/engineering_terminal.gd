@@ -30,9 +30,12 @@ var fix_it: VBoxContainer
 var expedition:=ExpeditionGuide.new(self)
 var refit:=RefitGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
+const LabReports = preload("res://earned_eye/lab_reports.gd")
+const MapScreen = preload("res://earned_eye/map_screen.gd")
 const WorkersPanel = preload("res://earned_eye/workers_panel.gd")
 var workers: VBoxContainer
 var saves: VBoxContainer
+var map_screen: MapScreen
 var survival_buttons: HBoxContainer
 var cpu_button: Button
 var sensor_button: Button
@@ -100,12 +103,18 @@ var comparison_options: PackedStringArray=[]
 var specimen_next: Button
 var specimen_view_button: Button
 var observed_specimen_lot:=""
+## The finished test that Observe shows: the newest one, or the one asked for.
+var observed_test: Dictionary={}
+var observed_due:=true
+## Cell lot to [what Observe last showed of it, the newest test when it last changed].
+var seen_cells: Dictionary={}
 var specimen_next_id:=""
 var research_run: Button
 var research_stage: Button
 var crusher_seat: Button
 var crusher_low: Button
 var crusher_high: Button
+var crusher_top: Button
 var crusher_release: Button
 var crusher_status: Label
 var research_lot := ""
@@ -228,7 +237,7 @@ func mount(eye: Node) -> void:
 	layout = VBoxContainer.new()
 	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(layout)
-	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Recovery", "Workers", "Saves"] if host.integrated_awakening else []):
+	for module in (["Fix_It"] if host.integrated_awakening else []) + MODULES + (["Map", "Recovery", "Workers", "Saves"] if host.integrated_awakening else []):
 		var button := Button.new()
 		button.text = "Saves [F5]" if module == "Saves" else module
 		button.set_meta("module", module)
@@ -253,6 +262,9 @@ func mount(eye: Node) -> void:
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	module_scroll.add_child(content)
+	# Wrapped texts can grow the page after the scroll area has measured it. It then
+	# keeps the old length, and the end of the page cannot be reached. Measure again.
+	content.resized.connect(func(): module_scroll.queue_sort.call_deferred())
 	# The player drags the bar between the list and the plan.
 	var body := HSplitContainer.new()
 	body.add_theme_constant_override("separation", 14)
@@ -311,6 +323,7 @@ func mount(eye: Node) -> void:
 	right.add_child(research_link)
 	material_browser=MaterialBrowser.new()
 	material_browser.research_asked.connect(test_specimen)
+	material_browser.picture_asked.connect(show_test_picture)
 	content.add_child(material_browser)
 	material_browser.hide()
 	material_filter_row=material_browser.toolbar
@@ -604,6 +617,12 @@ func mount(eye: Node) -> void:
 	crusher_high.text = "750 N"
 	crusher_high.pressed.connect(func(): crusher_command("high"))
 	crusher_row.add_child(crusher_high)
+	crusher_top = Button.new()
+	crusher_top.text = "1500 N"
+	crusher_top.tooltip_text = "The strong press. No rock found here so far should stand this."
+	crusher_top.pressed.connect(func(): crusher_command("top"))
+	crusher_top.hide()
+	crusher_row.add_child(crusher_top)
 	crusher_release = Button.new()
 	crusher_release.text = "Release"
 	crusher_release.pressed.connect(func(): crusher_command("release"))
@@ -667,6 +686,10 @@ func mount(eye: Node) -> void:
 		workers = WorkersPanel.new()
 		content.add_child(workers)
 		workers.hide()
+		map_screen = MapScreen.new()
+		content.add_child(map_screen)
+		map_screen.mount(host)
+		map_screen.hide()
 		saves = SavePanel.new()
 		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(saves)
@@ -777,6 +800,8 @@ func snapshot() -> Dictionary:
 			s["flight_readiness"] = host.sim.get_flight_readiness()
 		if host.sim.has_method("get_propellant_run"):
 			s["propellant_run"] = host.sim.get_propellant_run()
+		if host.sim.has_method("get_fabricator"):
+			s["fabricator"] = host.sim.get_fabricator(CrashSite.FAB["id"])
 		if host.sim.has_method("get_flight_core"):
 			s["flight_core"] = host.sim.get_flight_core()
 		if host.sim.has_method("get_bulk_degas"):
@@ -900,22 +925,25 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module in ["Recovery", "Workers", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
+	if not module in MODULES and not (module in ["Map", "Recovery", "Workers", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
 	if module!="Observe":
 		observed_specimen_lot=""
+		observed_test={}
+	observed_due=observed_due or module!=active_module
 	active_module = module
 	material_browser.visible=module=="Materials"
 	power_screen.hide()
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Fix_It"
+	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Map" and module != "Fix_It"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
 		workers.visible = module == "Workers"
 		if module == "Workers":
 			_mount_workers()
+		map_screen.visible = module == "Map"
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
@@ -1146,22 +1174,22 @@ func guidance_state() -> Dictionary:
 	if p["critical"]:
 		var advice := "Review loads in Power before starting more work."
 		if p["net_w"] < 0:
-			advice = "Power is draining. Review loads before hibernating. Active work may stop."
+			advice = "Power is draining. Sleep until the battery is charged; the same circuits come back on."
 			if arm_working():
 				if not host.eye_online:
 					return {"text":"Power is low and the arm has stopped halfway through its job, because it needs the eye.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
-				return {"text":"Power is low. Let the arm finish this job, then hibernate to recharge.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
+				return {"text":"Power is low. Let the arm finish this job, then sleep to recharge.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 			if host.sim.get_phase_cycle().is_empty():
 				if not host.sim.get_campaign_crusher_lot().is_empty():
 					return {"text":"Power is low. Take the sample out of the fixture, so the probe can hibernate and recharge.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
-				return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+				return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":charge_control()}
 		return {"text":advice,"label":"Power","module":"Power","enabled":true,"control":"Power → review reserve and turn off unused loads"}
 	if host.sim.get_power_allocations()[2]<25.0:
 		return {"text":"Computation is isolated. Restore the computer before using the eye.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
 	if not host.eye_online:
 		return {"text":"NEED: A working optical feed so the probe can find materials. Test the surviving camera; no new optical hardware is available yet.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
 	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
-		return {"text":recovery.drill_progress() if not recovery.drill_progress().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
+		return {"text":recovery.drill_progress() if not recovery.drill_progress().is_empty() else recovery.salvage_progress() if not recovery.salvage_progress().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 	if recovery!=null and recovery.state=="blocked":
 		return {"text":"Acquisition interrupted. Read the native refusal before retrying.","label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
@@ -1204,7 +1232,7 @@ func first_outing(p: Dictionary) -> Dictionary:
 		return {"text":"The eye is turning a full circle to look for rock.","label":"View eye","module":"look","enabled":true,"control":"View eye (button here)"}
 	if not p.get("off_spine",false):
 		if float(p["reserve_j"])<0.5*float(p["capacity_j"]):
-			return {"text":"The ground drive works. Charge the battery before you set out: a trip into the basin and back uses about half of it.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+			return {"text":"The ground drive works. Charge the battery before you set out: a trip into the basin and back uses about half of it.","label":"Power","module":"Power","enabled":true,"control":charge_control()}
 		return {"text":"The ground drive works, and the open basin lies below. The ramp starts to the right of where you crashed.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold D to turn right to about 90°, then hold W to drive down the ramp","to":RAMP_FOOT}
 	if not p.get("on_level_ground",true):
 		return {"text":"You are on the ramp.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to reach the basin floor","to":RAMP_FOOT}
@@ -1263,10 +1291,29 @@ func hard_rock_guidance() -> Dictionary:
 		var target:=live_project_target(step)
 		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
 			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
-	if next_goal_source().has("index"):
-		var fetch:=acquire_guidance("Drill bit",{})
+	var known: Array=latest_snapshot.get("campaign_research",[])
+	var untried:=next_goal_source(0,func(s): return not Planner.known_soft(s,known))
+	if untried.has("index"):
+		var fetch:=acquire_guidance("Drill bit",{},untried)
 		fetch["suggested_project"]=goal
 		return fetch
+	# Every hard specimen is spent. Softer rock still makes a bit, only a slower
+	# one, and the outcrop always has another sample of that.
+	var records: Array=latest_snapshot.get("campaign_research",[])
+	if not String(recovery.drill_bit_candidate()["lot"]).is_empty():
+		var grind:=build_step("Drill bit","No specimen left stands 750 N. This one stood 250 N, so it makes a bit that cuts at half the speed.","bit_button")
+		grind["suggested_project"]=goal
+		return grind
+	if Planner.soft_lot_in(records) and not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":"This sample stood 250 N, so it can become a drill bit. Take it out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"suggested_project":goal,"control":"Research → Release"}
+	for step in Planner.soft_bit_steps(records):
+		var target:=live_project_target(step)
+		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
+			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
+	if not recovery.outcrop_info().is_empty():
+		var cut:=build_step("Drill bit","No specimen left can become one. Cut a fresh sample from the outcrop.","outcrop_button")
+		cut["suggested_project"]=goal
+		return cut
 	return {}
 
 # Fix_It already ranks what to build next and knows the button that does it.
@@ -1284,7 +1331,7 @@ func next_build() -> Dictionary:
 		# and an outcrop running low once rock is wanted from the next one.
 		if job["id"] in ["cache-full","depletion"]:
 			continue
-		var step:=build_step(job["title"],job["why"],job["control"])
+		var step:=build_step(job["title"],String(job["why"])+(" "+String(job["limit"]) if job["id"]=="drill" else ""),job["control"])
 		var blocker: String=job["blocker"]
 		# Fix_It speaks of the job, not of the moment: the button may still be off.
 		if blocker.is_empty() and not host.survival_energy().get("off_spine",false) and recovery_control(job["control"]).disabled:
@@ -1326,7 +1373,7 @@ func prove_hard(job: Dictionary) -> Dictionary:
 	return take_portion(job["title"],untested,"Take a test portion from the cache, then crush it in Research.")
 
 # A test portion of one of these rocks, from the cache by way of the bench.
-func take_portion(title: String, rocks: Array, why: String) -> Dictionary:
+func take_portion(title: String, rocks: Array, why: String, large: bool=false) -> Dictionary:
 	if low_for_arm_job():
 		return charge_for(title+".")
 	var refusal: String=recovery.station_request_blocker("portion")
@@ -1341,8 +1388,8 @@ func take_portion(title: String, rocks: Array, why: String) -> Dictionary:
 	if not rocks.has(pick) and (not pick.is_empty() or recovery.portion_rocks().size()>1):
 		recovery.wanted_portion_rock=rocks[0]
 		recovery.portion_rock_button.text=recovery.portion_rock_words()
-		return build_step(title,"Choose rock that has not been tested yet: %s."%recovery.rock_label(rocks[0]),"portion_rock_button")
-	return build_step(title,why,"portion_button")
+		return build_step(title,("Choose %s for the large sample." if large else "Choose rock that has not been tested yet: %s.")%recovery.rock_label(rocks[0]),"portion_rock_button")
+	return build_step(title,why,"large_button" if large else "portion_button")
 
 # The next experiment on one lot, or nothing when that lot cannot do it.
 func research_step(lot: String, question: String, goal: Dictionary) -> Dictionary:
@@ -1374,17 +1421,13 @@ func sizeable(record: Dictionary) -> bool:
 	return float(record.get("collected_mass_kg",0.0))>=0.1-1e-9 or record.has("cast_lot")
 
 # The nearest uncollected specimen that is heavy enough for the job.
-func fetch_specimen(goal: Dictionary, least_kg: float) -> Dictionary:
-	var source:=next_goal_source()
-	while source.has("index"):
-		if float(recovery.sources()[source["index"]]["mass"])+1e-9>=least_kg:
-			var fetch:=acquire_guidance(goal["title"],{},source)
-			fetch["suggested_project"]=goal
-			return fetch
-		if not source["local"]:
-			break
-		source=next_goal_source(int(source["index"])+1)
-	return {}
+func fetch_specimen(goal: Dictionary, least_kg: float, wanted: Callable=Callable()) -> Dictionary:
+	var source:=next_goal_source(0,func(s): return float(s["mass"])+1e-9>=least_kg and (not wanted.is_valid() or wanted.call(Planner.rock_of(String(s["lot"])))))
+	if not source.has("index"):
+		return {}
+	var fetch:=acquire_guidance(goal["title"],{},source)
+	fetch["suggested_project"]=goal
+	return fetch
 
 # A cold-gas thruster, in the order the machine shop needs it: gravity, a
 # part to machine, gas to fire, less wreck to lift, then the mount.
@@ -1668,6 +1711,30 @@ func clear_to_wait(g: Dictionary) -> Dictionary:
 	return {"text":String(g["text"])+" Take the sample out of the fixture before you speed up time.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 
 # What the fabricator can add now, or the rock it needs for that.
+func upgrade_step(job: Dictionary, chosen:=false) -> Dictionary:
+	var recipe:=String(job["id"]).trim_prefix("upgrade:")
+	var rock: String=recovery.fab_rock(recipe)
+	var needed:=float(recovery.fab_info().get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
+	# The rock comes first: the mining bot that fetches it may have to be
+	# parked for the upgrade itself.
+	if rock.is_empty():
+		return {}
+	if rock_in_cache(rock)+1e-6<needed:
+		# Rock from the basin is worth a drive only for a part the player asked for.
+		if chosen and not recovery.miner_reaches(rock):
+			return basin_trip(job,rock,needed)
+		return fetch_rock(job,rock,needed)
+	var blocker: String=job["blocker"]
+	if blocker.is_empty() and low_for_arm_job():
+		return charge_for("%s. %s"%[job["title"],job["gain"]])
+	if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
+		return build_step(job["title"],job["gain"],job["control"])
+	if blocker.begins_with("Return to the crash site"):
+		return go_to_crash_site("%s. %s"%[job["title"],job["gain"]])
+	if blocker.begins_with("Fit a drill bit to the probe, or park"):
+		return park_miner(job["title"],"The bot has to stand still at its dock for this.")
+	return {}
+
 func next_upgrade() -> Dictionary:
 	if fix_it==null or recovery==null:
 		return {}
@@ -1676,27 +1743,12 @@ func next_upgrade() -> Dictionary:
 	if recovery.departure_info().get("in_orbit",false):
 		return {}
 	for job in fix_it.upgrades():
-		var recipe:=String(job["id"]).trim_prefix("upgrade:")
-		var rock: String=recovery.fab_rock(recipe)
-		var needed:=float(recovery.fab_info().get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
-		# The rock comes first: the mining bot that fetches it may have to be
-		# parked for the upgrade itself.
-		if rock.is_empty():
+		# Lab parts answer a question the player chooses to ask, in Engineering.
+		if PART_RECIPES.values().has(String(job["id"]).trim_prefix("upgrade:")):
 			continue
-		if rock_in_cache(rock)+1e-6<needed:
-			var step:=fetch_rock(job,rock,needed)
-			if not step.is_empty():
-				return step
-			continue
-		var blocker: String=job["blocker"]
-		if blocker.is_empty() and low_for_arm_job():
-			return charge_for("%s. %s"%[job["title"],job["gain"]])
-		if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
-			return build_step(job["title"],job["gain"],job["control"])
-		if blocker.begins_with("Return to the crash site"):
-			return go_to_crash_site("%s. %s"%[job["title"],job["gain"]])
-		if blocker.begins_with("Fit a drill bit to the probe, or park"):
-			return park_miner(job["title"],"The bot has to stand still at its dock for this.")
+		var step:=upgrade_step(job)
+		if not step.is_empty():
+			return step
 	var bot: Dictionary=recovery.bot_info()
 	var cache: Dictionary=recovery.cache_info()
 	if not bot.is_empty() and not bot.get("working",false) and float(cache.get("stored_kg",0.0))+float(bot.get("cargo_capacity_kg",1.0))<=float(cache.get("capacity_kg",0.0)):
@@ -1760,8 +1812,14 @@ func low_for_drive(metres: float) -> bool:
 	var p: Dictionary=host.survival_energy()
 	return float(p["reserve_j"])<minf(float(p["critical_reserve_j"])+8000.0+DRIVE_J_PER_M*metres,0.75*float(p["capacity_j"]))
 
+## One press sleeps until the battery is there and turns the same circuits back on.
+## Hibernate, Recharge, CPU ON and Restore eye used to be four presses, some twenty
+## times on the way to orbit.
+func charge_control() -> String:
+	return "Power → "+power_screen.charge_words()
+
 func charge_for(why: String) -> Dictionary:
-	return {"text":why+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+	return {"text":why+" Charge the battery first.","label":"Power","module":"Power","enabled":true,"control":charge_control()}
 
 func go_to_crash_site(why: String) -> Dictionary:
 	return {"text":why,"label":"Recovery","module":"Recovery","enabled":true,"place":0,"control":"Recovery → José, take the wheel"}
@@ -1853,7 +1911,7 @@ func charge_first(g: Dictionary, p: Dictionary) -> Dictionary:
 	if target.is_empty() or not PurposeGuide.needs_charge(target,p):
 		return g
 	var why: String="The battery is too low for the next experiment (%s). Charge it first, or the work is lost half done."%String(target["question"])
-	var advice: Dictionary={"text":why,"label":"Power","module":"Power","enabled":true,"control":"Power → Hibernate, then recharge"}
+	var advice: Dictionary={"text":why,"label":"Power","module":"Power","enabled":true,"control":charge_control()}
 	if not host.sim.get_campaign_crusher_lot().is_empty():
 		advice={"text":why,"label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 	if g.has("suggested_project"):
@@ -1866,8 +1924,13 @@ func live_project_target(item: Dictionary) -> Dictionary:
 	var target:=Planner.project_target(item).duplicate()
 	if not research_available() or not target.has("lot") or not target.has("question_id") or not host.sim.get_research_samples().has(target["lot"]):
 		return {}
-	for q in host.sim.get_research_questions(target["lot"]):
+	var questions: Array=host.sim.get_research_questions(target["lot"])
+	for q in questions:
 		if q["id"]==target["question_id"] and q["state"] in ["ready","blocked"]:
+			# The fixture only takes a specimen that has been looked at.
+			var unseen: bool=questions.any(func(o): return o["id"]=="inspect" and o["state"] in ["ready","blocked"])
+			if unseen and q["id"]!="inspect" and q["state"]=="blocked" and (String(q["explanation"]).to_lower().begins_with("seat ") or String(q["explanation"]).contains("secured sample")):
+				return live_project_target({"lot":target["lot"],"question_id":"inspect","why":item["why"]})
 			target["question"]=q["question"]
 			target["state"]=q["state"]
 			target["reason"]=q["explanation"]
@@ -1887,6 +1950,11 @@ func active_goal_guidance() -> Dictionary:
 			continue
 		var title: String=item["title"]
 		var route: Dictionary=item.get("prototype",{})
+		if item["state"]=="PROTOTYPE INSTALLED" and chosen_id in PLAN_LED:
+			# An installed instrument still has its first measurement to make.
+			var use:=plan_step(item)
+			if not use.is_empty():
+				return use
 		if item["state"]=="PROTOTYPE INSTALLED" and route.is_empty():
 			# D11: name what the installed milestone actually unlocks, reusing
 			# the project's own already-written explanation instead of a
@@ -1899,12 +1967,20 @@ func active_goal_guidance() -> Dictionary:
 		if not onward.is_empty():
 			return clear_to_wait(onward)
 		if not route.is_empty():
+			if route["state"]=="acquire" or (chosen_id=="solar" and int(latest_snapshot["survival_energy"].get("collector_mounts_used",0))<int(latest_snapshot["survival_energy"].get("collector_mounts",0)) and route["state"]=="complete"):
+				var rock:=part_rock({"id":chosen_id,"title":title,"why":String(item["why"])},"conductor")
+				if not rock.is_empty():
+					return rock
 			if route["state"]=="complete":
 				return {"text":"GOAL: "+title+" — "+route["reason"],"label":"Power","module":"Power","enabled":true,"control":"Power → review installed capability"}
 			if route["state"]=="acquire":
 				return acquire_guidance(title,route)
-		if chosen_id=="battery":
-			var step:=battery_step(item)
+		if PART_RECIPES.has(chosen_id):
+			var part:=lab_part_step(item)
+			if not part.is_empty():
+				return part
+		if chosen_id in PLAN_LED:
+			var step:=plan_step(item)
 			if not step.is_empty():
 				return step
 		var target:=live_project_target(item)
@@ -1920,27 +1996,183 @@ func active_goal_guidance() -> Dictionary:
 		return alternative_goal_guidance(title, "No runnable experiment for this project yet.")
 	return {"text":"Selected project no longer has an actionable recommendation. Review Engineering or choose a new goal.","label":"Engineering","module":"Engineering","enabled":true}
 
-# The battery follows its own plan, the one Engineering shows. The evidence tree
-# behind it once sent the card to a crushed specimen for ever (report 17).
-func battery_step(item: Dictionary) -> Dictionary:
+## Lab parts the fabricator makes, and the project each belongs to.
+const PART_RECIPES := {"instrument:higher_load":"strong-press","instrument:burn":"reaction-cell"}
+
+func lab_parts() -> Dictionary:
+	return host.sim.get_fabricator(CrashSite.FAB["id"]) if host.sim.has_method("get_fabricator") else {}
+
+func stood_top(lot: String) -> bool:
+	return latest_snapshot.get("campaign_research",[]).any(func(r): return r["lot"]==lot and Planner.positive_value(r.get("no_fracture_at_n")) and float(r["no_fracture_at_n"])>=750.0)
+
+# A lab part follows its plan: the fabricator and a proven rock first, by the
+# same steps as every other building, then the part, then the test it is for.
+func lab_part_step(item: Dictionary) -> Dictionary:
+	var next: Dictionary=Plan.for_item(item,latest_snapshot)["next"]
+	var goal: Dictionary={"id":item["id"],"title":String(item["title"]),"why":String(next.get("title",""))+"."}
+	var out: Dictionary={}
+	if next.has("question_id"):
+		out=research_step(next["lot"],next["question_id"],goal)
+	elif next.has("recipe") and fix_it!=null and recovery!=null:
+		for job in fix_it.upgrades():
+			if job["id"]=="upgrade:"+String(next["recipe"]):
+				out=upgrade_step(job,true)
+	elif next.get("module","")=="Recovery" and next.has("building"):
+		out=hard_rock_guidance()
+		if out.is_empty():
+			out=next_build()
+	out.erase("suggested_project")
+	return way_home(out,host.survival_energy()) if out.get("module","")=="fix_it_step" else out
+
+## Projects whose card follows the plan that Engineering shows. The evidence tree
+## behind the battery once sent the card to a crushed specimen for ever (report 17).
+const PLAN_LED := ["battery","acoustics","instrument:metrology","instrument:xrf","instrument:fragments"]
+
+func plan_step(item: Dictionary) -> Dictionary:
 	var next: Dictionary=Plan.for_item(item,latest_snapshot)["next"]
 	if next.is_empty():
 		return {}
-	var goal: Dictionary={"id":"battery","title":String(item["title"]),"why":String(next["title"])+"."}
+	var goal: Dictionary={"id":item["id"],"title":String(item["title"]),"why":String(next["title"])+"."}
 	if next.has("cell_action"):
-		return {"text":"GOAL: %s — %s. %s"%[item["title"],next["title"],next["note"]],"label":"Go to cell lab","module":"cell_step","enabled":true,"step":next,"control":"Research → Experimental Cell Lab → "+CellLabPanel.button_name(String(next["cell_action"]))}
+		return cell_guidance(item,next)
 	if next.has("question_id"):
 		var research:=research_step(next["lot"],next["question_id"],goal)
 		if not research.is_empty():
 			research.erase("suggested_project")
 			return research
+	if next.has("part"):
+		return part_rock(goal,String(next["part"]))
+	if next.get("module","")!="Recovery":
+		return {}
 	var fetch:=fetch_specimen(goal,0.02)
 	if fetch.is_empty() and recovery!=null and not recovery.portion_rocks().is_empty():
 		fetch=take_portion(item["title"],recovery.portion_rocks(),String(next["title"])+". Take a portion of rock from the cache.")
 	if fetch.is_empty() and recovery!=null:
 		fetch={"text":"GOAL: %s — %s. Every loose specimen here is collected, so cut a fresh one from the outcrop: each cut gives one whole 100 g specimen."%[item["title"],next["title"]],"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Cut outcrop sample"}
-	fetch.erase("suggested_project")
-	return way_home(fetch,host.survival_energy()) if fetch.get("module","") in ["goal_recovery","Recovery"] and not fetch.has("place") else fetch
+	return at_crash_site(fetch)
+
+# The cell lab, or whatever stands in its way: a seated sample, a dark circuit,
+# a folded arm or a flat battery.
+func cell_guidance(item: Dictionary, next: Dictionary) -> Dictionary:
+	var action:=String(next["cell_action"])
+	var why:="GOAL: %s — %s."%[item["title"],next["title"]]
+	if not host.sim.get_campaign_crusher_lot().is_empty():
+		return {"text":why+" Take the sample out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	var watts: PackedFloat64Array=host.sim.get_power_allocations()
+	if watts[0]<50.0:
+		return power_step(why+" The lab needs the optics.","sensor_button")
+	if watts[3]<=0.0:
+		return power_step(why+" The lab needs its thermal circuit.","thermal_button")
+	if action in ["manufacture","install_battery"] and not bool(host.sim.get_arm_state(0).get("tool_attached",false)):
+		return {"text":why+" The arm does this job, with its tool fitted.","label":"Research","module":"arm_step","enabled":true,"control":"Research → "+research_tool_button.text}
+	if float(latest_snapshot["survival_energy"].get("reserve_j",0.0))<float(latest_snapshot["survival_energy"].get("critical_reserve_j",0.0))+CELL_WORK_J:
+		return charge_for(why)
+	return {"text":why+" "+String(next["note"]),"label":"Go to cell lab","module":"cell_step","enabled":true,"step":next,"control":"Research → Experimental Cell Lab → "+CellLabPanel.button_name(action)}
+
+## More than any one cell lab step takes.
+const CELL_WORK_J := 400.0
+
+# ------------------------------------------------------- rock for a made part
+## Enough of one rock for two large samples.
+const PART_LOAD_KG := 0.6
+
+func at_crash_site(step: Dictionary) -> Dictionary:
+	step.erase("suggested_project")
+	if step.get("module","") in ["goal_recovery","Recovery","fix_it_step"] and not step.get("on_floor",false) and not step.has("place"):
+		return way_home(step,host.survival_energy())
+	return clear_to_wait(step)
+
+func makes_part(rock: String, kind: String) -> bool:
+	return Planner.rock_makes(latest_snapshot.get("campaign_research",[]),rock,kind)
+
+func cannot_make_part(rock: String, kind: String) -> bool:
+	return Planner.rock_never_makes(latest_snapshot.get("campaign_research",[]),rock,kind)
+
+# A specimen big enough to become a part: one lying about, else a large sample
+# of cache rock, else the next step toward having such rock in the cache.
+func part_rock(goal: Dictionary, kind: String) -> Dictionary:
+	if recovery==null:
+		return {}
+	var proven:=fetch_specimen(goal,Planner.PART_LOT_KG,func(rock): return makes_part(rock,kind))
+	if not proven.is_empty():
+		return at_crash_site(proven)
+	var untried:=fetch_specimen(goal,Planner.PART_LOT_KG,func(rock): return not cannot_make_part(rock,kind))
+	if not untried.is_empty() and recovery.portion_rocks(true).filter(func(rock): return makes_part(rock,kind)).is_empty():
+		return at_crash_site(untried)
+	var why:="%s. It needs a %s"%[goal["title"],kind]
+	if recovery.station_info().is_empty():
+		var hard:=hard_rock_guidance()
+		var build:=hard if not hard.is_empty() else next_build()
+		if not build.is_empty() and build.has("text") and not String(build["text"]).is_empty():
+			build["text"]="%s, and no loose specimen is big enough to make one. The research station cuts large samples of rock. %s"%[why,build["text"]]
+		return at_crash_site(build)
+	var p: Dictionary=host.survival_energy()
+	var stocked: Array=recovery.portion_rocks(true).filter(func(rock): return not cannot_make_part(rock,kind))
+	var known: Array=stocked.filter(func(rock): return makes_part(rock,kind))
+	if not known.is_empty():
+		return at_crash_site(take_portion(goal["title"],known,"This rock has made a good %s before. Take a large sample of it."%kind,true))
+	var basin: Dictionary=basin_rock(kind,true)
+	var bot_rock:=mined_rock(kind,true)
+	if basin.is_empty() and bot_rock.is_empty():
+		if not stocked.is_empty():
+			return at_crash_site(take_portion(goal["title"],stocked,"It needs a %s. Take a large sample of rock that has not been tried, then melt, refine and test it."%kind,true))
+		bot_rock=mined_rock(kind,false)
+		basin=basin_rock(kind,false)
+	# Rock on board goes into the cache before anything else is fetched.
+	if not basin.is_empty() and expedition.on_board_kg(basin["id"])+rock_in_cache(basin["id"])+1e-6>=PART_LOAD_KG and expedition.on_board_kg(basin["id"])>=0.1:
+		return at_crash_site(expedition.store_step([basin["id"]]))
+	if not bot_rock.is_empty():
+		var fetched:=fetch_rock({"title":"%s, made from %s"%[why,recovery.rock_label(bot_rock)]},bot_rock,PART_LOAD_KG)
+		if not fetched.is_empty():
+			return at_crash_site(fetched)
+	if basin.is_empty():
+		return {}
+	var drill:=expedition.drill_step(goal)
+	if not drill.is_empty() or host.sim.get_fitted_drill_bit().is_empty():
+		return at_crash_site(drill)
+	return clear_to_wait(expedition.trip_to(basin,p,"%s. %s %s."%[why,CrashSite.rock_name(basin["id"]).capitalize(),"has made one before" if makes_part(basin["id"],kind) else "has not been tried yet"],PART_LOAD_KG))
+
+## Rock the mining bot can fetch: proven for this part, or not yet tried.
+func mined_rock(kind: String, proven: bool) -> String:
+	if recovery.bot_info().is_empty():
+		return ""
+	for rock in [CrashSite.OUTCROP["id"],CrashSite.SCOUT["site"]["id"],CrashSite.SCOUT["next_site"]["id"]]:
+		if rock_left(rock) and (makes_part(rock,kind) if proven else not cannot_make_part(rock,kind)):
+			return rock
+	return ""
+
+## Rock down in the basin that the probe drives to: outcrop E first, then the
+## crags a survey has found on this side of the rift.
+func basin_rock(kind: String, proven: bool) -> Dictionary:
+	if float(host.survival_energy().get("drive_force_n",0.0))<=0.0:
+		return {}
+	var spots: Array=[]
+	if not host.sim.get_outcrop(CrashSite.FLOOR["id"]).is_empty():
+		spots.append({"id":CrashSite.FLOOR["id"],"position":CrashSite.FLOOR["native"]})
+	for crag in expedition.crags():
+		if expedition.beyond(expedition.spot(crag))==expedition.beyond(expedition.here()):
+			spots.append(crag)
+	for spot in spots:
+		var rock:=String(spot["id"])
+		if (rock_left(rock) or expedition.on_board_kg(rock)>=0.1) and (makes_part(rock,kind) if proven else not cannot_make_part(rock,kind)):
+			return spot
+	return {}
+
+## The probe brings basin rock home for the fabricator: store what is on board, else drive out and drill.
+func basin_trip(job: Dictionary, rock: String, needed: float) -> Dictionary:
+	if float(host.survival_energy().get("drive_force_n",0.0))<=0.0:
+		return {}
+	if expedition.on_board_kg(rock)+rock_in_cache(rock)+1e-6>=needed and expedition.on_board_kg(rock)>=0.1:
+		return expedition.store_step([rock])
+	var spots: Array=expedition.crags().filter(func(crag): return crag["id"]==rock)
+	if rock==CrashSite.FLOOR["id"]:
+		spots=[{"id":rock,"position":CrashSite.FLOOR["native"]}]
+	if spots.is_empty() or not rock_left(rock):
+		return {}
+	var drill:=expedition.drill_step({"title":job["title"]})
+	if not drill.is_empty() or host.sim.get_fitted_drill_bit().is_empty():
+		return drill
+	return clear_to_wait(expedition.trip_to(spots[0],host.survival_energy(),"%s. It needs %.1f kg of %s."%[job["title"],needed,recovery.rock_label(rock)],maxf(0.5,needed-rock_in_cache(rock))))
 
 func acquire_guidance(title: String, route: Dictionary, source: Dictionary = next_goal_source()) -> Dictionary:
 	var excluded: Array=route.get("excluded",[])
@@ -1966,7 +2198,7 @@ func alternative_goal_guidance(title: String, reason: String) -> Dictionary:
 			return PurposeGuide.alternative_advice(title,reason,alternative,target)
 	return {"text":reason+" No other ready project experiment found.","label":"Engineering","module":"Engineering","enabled":true,"control":"Engineering → "+title+" → prerequisites"}
 
-func next_goal_source(first_index: int = 0) -> Dictionary:
+func next_goal_source(first_index: int = 0, wanted: Callable=Callable()) -> Dictionary:
 	if recovery==null or not recovery.optical_online():
 		return {"unavailable":true}
 	var remote: Dictionary={}
@@ -1976,6 +2208,8 @@ func next_goal_source(first_index: int = 0) -> Dictionary:
 	for i in range(first_index,available_sources.size()):
 		if host.sim.get_body_center(available_sources[i]["id"]).size()!=3:
 			recovered+=1
+			continue
+		if wanted.is_valid() and not wanted.call(available_sources[i]):
 			continue
 		var source: Dictionary={"index":i,"name":recovery.source_name(i),"local":recovery.at_source_station(i),"station":float(available_sources[i].get("station_x",0.0)),"position":pos[0],"recovered_count":recovered}
 		if source["local"]:
@@ -1997,7 +2231,7 @@ func focus_research_target(target: Dictionary) -> bool:
 			show_module("Research")
 			question_picker.ensure_current_is_visible()
 			var focus: Control=question_picker
-			if q["state"]=="ready" and not research_run.disabled:
+			if not research_run.disabled:
 				focus=research_run
 			else:
 				var live: Dictionary=target.duplicate()
@@ -2028,6 +2262,9 @@ func focus_research_target(target: Dictionary) -> bool:
 					"750 N":
 						if not crusher_high.disabled:
 							focus=crusher_high
+					"1500 N":
+						if not crusher_top.disabled:
+							focus=crusher_top
 			reveal(focus)
 			return true
 	return false
@@ -2035,6 +2272,37 @@ func focus_research_target(target: Dictionary) -> bool:
 # Only name a known setup control when the native target is blocked and the
 # corresponding observed setup is available. All other refusals stay visible
 # in the native selected question; never advertise a guessed recipe.
+const SET_UP := PurposeGuide.SET_UP
+## What one press can do at once: nothing here takes time or uses material.
+const QUICK_SETUP := {"Thermal OFF (turn on)":"thermal circuit on","Optics OFF (turn on)":"optics on",
+	"Stage specimen for optical inspection":"specimen in view","Release":"fixture emptied","Seat / test contacts":"specimen in the fixture",
+	"250 N":"250 N applied","750 N":"750 N applied","1500 N":"1500 N applied"}
+
+## Every quick step the selected test still needs, in the order the card would ask for them.
+## The test itself stays a separate press.
+func set_up_experiment() -> void:
+	var done: Array[String]=[]
+	for i in 8:
+		var row: Array=host.sim.get_research_questions(research_lot).filter(func(q): return q["id"]==research_id)
+		if row.is_empty() or row[0]["state"]!="blocked":
+			break
+		var next:=research_setup_step({"state":"blocked","reason":row[0]["explanation"],"lot":research_lot,"question_id":research_id})
+		var ok:=false
+		match next:
+			"Thermal OFF (turn on)": ok=host.set_survival_circuit(3,true)
+			"Optics OFF (turn on)": ok=host.set_survival_circuit(0,true)
+			"Stage specimen for optical inspection": ok=host.sim.stage_campaign_optics(research_lot)
+			"Release": ok=host.sim.release_campaign_crusher()
+			"Seat / test contacts": ok=host.sim.seat_campaign_crusher(research_lot)
+			"250 N": ok=host.sim.set_campaign_crusher_load(1)
+			"750 N": ok=host.sim.set_campaign_crusher_load(2)
+			"1500 N": ok=host.sim.set_campaign_crusher_load(3)
+		if not ok:
+			break
+		done.append(QUICK_SETUP[next])
+	research_message="Set up: %s."%", ".join(done) if not done.is_empty() else "The setup was refused. "+load_refusal(research_lot)
+	refresh()
+
 func research_setup_step(target: Dictionary) -> String:
 	if target.get("state")!="blocked" or not research_available() or not host.integrated_awakening or host.sim.is_research_bench():
 		return ""
@@ -2054,6 +2322,7 @@ func research_setup_step(target: Dictionary) -> String:
 		"can_remove_tool":tool_available and arm.get("tool_attached",false),
 		"can_seat":fixture.is_empty() and host.sim.can_seat_campaign_crusher(lot),
 		"can_load":idle and fixture==lot and host.sim.get_campaign_crusher_load_n()<=0,
+		"can_top":idle and fixture==lot and lab_parts().get("strong_press",false) and stood_top(lot) and host.sim.get_campaign_crusher_load_n()<1500.0,
 		"can_raise":idle and fixture==lot and host.sim.get_campaign_crusher_load_n()<750.0,
 		"can_release":idle and not fixture.is_empty() and (fixture!=lot or host.sim.get_campaign_crusher_load_n()>0 or String(target.get("reason","")).to_lower().begins_with("release "))
 	}
@@ -2070,6 +2339,8 @@ func refresh_guidance() -> void:
 			break
 	var target: Dictionary=g.get("target",{})
 	var setup: String=research_setup_step(target)
+	if setup in QUICK_SETUP:
+		setup=SET_UP
 	drive_goal=g.get("to",Vector2.INF)
 	guidance.text=PurposeGuide.describe(g,project,not chosen_id.is_empty(),setup)
 	guidance.tooltip_text=String(target.get("reason",""))
@@ -2178,7 +2449,7 @@ func follow_guidance() -> void:
 				recovery.select_jose_place(g["place"])
 				reveal(recovery.jose_button)
 			elif g["module"]=="Power":
-				reveal(sleep_button if "Hibernate" in String(g.get("control","")) else cpu_button)
+				reveal(power_screen.to_target if "Recharge" in String(g.get("control","")) else cpu_button)
 			elif g["module"]=="Recovery" and "Recharge" in String(g.get("control","")):
 				reveal(recovery.recharge_target_button)
 			elif g["module"]=="Recovery" and "Acquire" in String(g.get("control","")):
@@ -2199,6 +2470,8 @@ func refresh_module() -> void:
 		fix_it.refresh()
 	elif active_module == "Workers" and workers != null:
 		workers.refresh()
+	elif active_module == "Map" and map_screen != null:
+		map_screen.refresh()
 	elif active_module == "Saves" and saves != null:
 		saves.refresh()
 	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:
@@ -2265,7 +2538,56 @@ func refresh_process_view() -> void:
 			if record.get("lot")==selected:
 				cell=record
 				break
+	if not phase.is_empty():
+		observed_due=true
+	elif online and not host.sim.is_research_bench():
+		if observed_due and not observed_test.has("asked"):
+			observed_test=newest_test()
+			observed_due=false
+		if not observed_test.is_empty() and (observed_test.has("asked") or int(observed_test["row"]["tick"])>cell_news(cell)):
+			process_view.present_test(observed_test["record"],observed_test["row"])
+			return
 	process_view.present(true,online,phase,cell)
+
+func newest_test() -> Dictionary:
+	var best: Dictionary={}
+	var rows: Array=host.sim.get_research_observations()
+	for record in host.sim.get_research_knowledge():
+		if not record.has("lot"):
+			continue
+		for row in LabReports.rows_for(record,rows):
+			if best.is_empty() or int(row.get("tick",0))>=int(best["row"]["tick"]):
+				best={"record":record,"row":row}
+	return best
+
+## When a cell last had news. Packing and installing leave no tick of their own,
+## so a record that differs from the one shown before counts as new.
+func cell_news(cell: Dictionary) -> int:
+	var tick:=newest_tick(cell)
+	if cell.is_empty():
+		return tick
+	var before: Array=seen_cells.get(cell["lot"],[cell.hash(),-1])
+	var changed: int=before[1] if before[0]==cell.hash() else int(newest_test().get("row",{}).get("tick",-1))
+	seen_cells[cell["lot"]]=[cell.hash(),changed]
+	return maxi(tick,changed)
+
+static func newest_tick(record: Dictionary) -> int:
+	var newest:=-1
+	for key in record:
+		if String(key).ends_with("_tick"):
+			newest=maxi(newest,int(record[key]))
+	return newest
+
+## Materials asks for the picture that belongs to one report.
+func show_test_picture(lot: String,test: String,tick: int) -> void:
+	for record in host.sim.get_research_knowledge():
+		if record.get("lot","")==lot:
+			for row in LabReports.rows_for(record,host.sim.get_research_observations()):
+				if row["test"]==test and int(row.get("tick",0))==tick:
+					show_module("Observe")
+					observed_test={"record":record,"row":row,"asked":true}
+					refresh_process_view()
+					return
 
 ## Focus the control a step names and bring it to the middle of the panel.
 ## The module just opened, so its rows only get their final places on the next
@@ -2294,6 +2616,15 @@ func reveal(control: Control) -> void:
 	if not (control is Button and control.disabled):
 		control.grab_focus()
 	await get_tree().process_frame
+	centre(control)
+	# A page that only just opened may still be settling; look once more. A player
+	# who has started to scroll by then is left alone.
+	var left_at:=module_scroll.scroll_vertical
+	await get_tree().process_frame
+	if module_scroll.scroll_vertical==left_at:
+		centre(control)
+
+func centre(control: Control) -> void:
 	if is_instance_valid(control) and control.is_visible_in_tree() and module_scroll.is_ancestor_of(control):
 		module_scroll.scroll_vertical+=int(control.get_global_rect().get_center().y-module_scroll.get_global_rect().get_center().y)
 
@@ -2403,7 +2734,7 @@ func refresh_research() -> void:
 	if not research_available() or host.sim.get_research_samples().is_empty():
 		load_row.hide()
 		load_note.hide()
-		for button in [specimen_next,research_run,research_stage,crusher_seat,crusher_low,crusher_high,crusher_release]:
+		for button in [specimen_next,research_run,research_stage,crusher_seat,crusher_low,crusher_high,crusher_top,crusher_release]:
 			button.disabled=true
 	if not research_available():
 		sample_picker.clear()
@@ -2454,6 +2785,8 @@ func refresh_research() -> void:
 		crusher_seat.disabled = not seated.is_empty() or not host.sim.can_seat_campaign_crusher(research_lot)
 		crusher_low.disabled = seated != research_lot
 		crusher_high.disabled = seated != research_lot
+		crusher_top.disabled = seated != research_lot
+		crusher_top.visible = bool(lab_parts().get("strong_press", false))
 		crusher_release.disabled = seated.is_empty()
 		crusher_status.text = "Fixture: %s | %.0f N" % ["empty" if seated.is_empty() else seated, host.sim.get_campaign_crusher_load_n()]
 		if host.sim.has_method("get_phase_cycle"):
@@ -2465,6 +2798,7 @@ func refresh_research() -> void:
 					crusher_status.text = "%s (%s): %s | %.2f K | %.1f%% liquid | %.1f J" % [cycle["lot"],cycle["operation"],cycle["state"],cycle["temperature_k"],100.0*cycle["liquid_fraction"],cycle["input_j"]]
 				crusher_low.disabled = true
 				crusher_high.disabled = true
+				crusher_top.disabled = true
 				crusher_release.text = "Abort" if not cycle.has("temperature_k") else "Abort / cool"
 			else:
 				crusher_release.text = "Release"
@@ -3029,8 +3363,9 @@ func pick_question(index: int) -> void:
 		var power: Dictionary=latest_snapshot["survival_energy"]
 		var active: bool=host.sim.has_method("get_phase_cycle") and not host.sim.get_phase_cycle().is_empty()
 		research_work_label.text=ResearchEnergy.describe(power,q,active)
-	research_run.disabled = state != "ready"
-	research_run.text = Consumption.run_label(research_id) if state != "investigated" else "Run selected experiment"
+	var setup := research_setup_step({"state":state,"reason":q["explanation"],"lot":research_lot,"question_id":research_id})
+	research_run.disabled = state != "ready" and not setup in QUICK_SETUP
+	research_run.text = SET_UP if setup in QUICK_SETUP else Consumption.run_label(research_id) if state != "investigated" else "Run selected experiment"
 	research_consumption.visible = false
 	if state != "investigated" and Consumption.consumes(research_id):
 		var active_title := ""
@@ -3120,8 +3455,9 @@ func crusher_command(action: String) -> void:
 		"seat": ok = host.sim.seat_campaign_crusher(research_lot)
 		"low": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(1)
 		"high": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(2)
+		"top": ok = host.sim.get_campaign_crusher_lot() == research_lot and host.sim.set_campaign_crusher_load(3)
 		"release": ok = host.sim.release_campaign_crusher()
-	var done: String = {"seat":"%s is in the fixture."%research_lot,"low":"Pressing with 250 N.","high":"Pressing with 750 N.","release":"The fixture is empty."}[action]
+	var done: String = {"seat":"%s is in the fixture."%research_lot,"low":"Pressing with 250 N.","high":"Pressing with 750 N.","top":"Pressing with 1500 N.","release":"The fixture is empty."}[action]
 	research_message = done if ok else "The fixture refused that. "+load_refusal(research_lot)
 	refresh()
 
@@ -3133,6 +3469,9 @@ func stage_research() -> void:
 
 func run_research() -> void:
 	if active_module != "Research" or not research_available() or research_run.disabled:
+		return
+	if research_run.text==SET_UP:
+		set_up_experiment()
 		return
 	var result: Dictionary = host.sim.run_research_question(research_lot,research_id)
 	if result["accepted"]:

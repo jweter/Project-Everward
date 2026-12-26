@@ -47,4 +47,15 @@ inline double capture_energy_j_v1(const std::string& source_id, double mass_kg) 
     return mass_kg * campaign_heat_capacity_v1(material_source_key(source_id)) * (capture_peak_k - thermal_baseline_k)
         + capture_gas_kg_v1(source_id, mass_kg) * capture_desorption_j_kg;
 }
+// Leftovers of a crushed specimen can be baked too. Breaking the rock let the
+// loosely trapped quarter of its gas escape; what is bound in the grains stays.
+inline constexpr double crushed_gas_share = 0.75;
+inline double leftover_gas_kg_v1(const std::string& source_id, double mass_kg, bool crushed) {
+    return capture_gas_kg_v1(source_id, mass_kg) * (crushed ? crushed_gas_share : 1.0);
+}
+inline double leftover_energy_j_v1(const std::string& source_id, double mass_kg, bool crushed) {
+    if (!crushed) return capture_energy_j_v1(source_id, mass_kg);
+    return mass_kg * campaign_heat_capacity_v1(material_source_key(source_id)) * (capture_peak_k - thermal_baseline_k)
+        + leftover_gas_kg_v1(source_id, mass_kg, true) * capture_desorption_j_kg;
+}
 }  // namespace everward::simulation

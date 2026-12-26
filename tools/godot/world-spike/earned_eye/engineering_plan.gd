@@ -7,6 +7,7 @@ extends RefCounted
 ## hardware, and a step that has no implemented recipe says so instead of
 ## pretending to be reachable.
 const Planner = preload("res://earned_eye/engineering_planner.gd")
+const CellRule = preload("res://earned_eye/cell_rule.gd")
 const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 
 const DONE := "done"
@@ -54,6 +55,7 @@ const STEP_TITLES := {
 	"install_filter":"Mount the filter in the wheel",
 	"install_vibration":"Build the vibration sensor (tap test)",
 	"tap_test":"Tap-test an intact specimen",
+	"burn":"Heat a spot in vacuum and in rock gas",
 }
 
 ## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
@@ -178,6 +180,7 @@ static func prototype_plan(id: String, item: Dictionary, s: Dictionary) -> Array
 	else:
 		var why := String(proto.get("reason", "No current lot can advance this route."))
 		steps.append(acquire_step(s, true, why))
+		steps[-1]["part"] = "conductor"
 		for qid in route:
 			steps.append(step(String(STEP_TITLES.get(qid, qid)), "Research", TODO, String(Planner.PURPOSES.get(qid, ""))))
 	if id == "solar":
@@ -647,6 +650,26 @@ static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 		arm_repair_step(s),
 	]
 
+## A lab part made at the fabricator, then the test it is for.
+static func lab_part_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
+	var press: bool = item["id"] == "instrument:higher_load"
+	var fab: Dictionary = s.get("fabricator", {})
+	var built: bool = fab.get("strong_press" if press else "reaction_cell", false)
+	var bench: bool = built or fab.get("exists", false)
+	var hard: bool = built or fab.get("rock_proven_hard", {}).values().has(true)
+	var name := "strong press" if press else "reaction cell"
+	var steps: Array[Dictionary] = [
+		step("Build the fabricator", "Recovery", DONE if bench else NEXT, "" if bench else "It stands beside the research station and the storage cache, and takes 6 kg of drilled rock.", {} if bench else {"module":"Recovery","building":true}),
+		step("Prove a rock hard", "Research", DONE if hard else (NEXT if bench else TODO), "" if hard else "Bank a test portion of rock from the cache and crush it at 750 N. If it does not break, the fabricator can use that rock.", {"module":"Recovery","building":true} if bench and not hard else {}),
+		step("Fabricate the " + name, "Recovery", DONE if built else (NEXT if bench and hard else TODO), "" if built else String(item.get("requirements", "")), {"module":"Recovery","recipe":"strong-press" if press else "reaction-cell"} if bench and hard and not built else {})]
+	var used: bool = records(s).any(func(r): return Planner.stood_strong_press(r) or (Planner.positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"]) > 750.0) if press else r.has("reaction_test_tick"))
+	var title := "Press a specimen that stood 750 N" if press else String(STEP_TITLES["burn"])
+	if item.has("question_id"):
+		steps.append(step(title, "Research • " + String(item["lot"]), NEXT if item["state"] == "EXPERIMENT AVAILABLE" else BLOCKED, String(item.get("requirements", "")), {"lot":item["lot"],"question_id":item["question_id"]}))
+	else:
+		steps.append(step(title, "Research", DONE if used else TODO, "" if used else "Needs a whole specimen that has already stood 750 N." if press else "Needs a whole specimen with its resistance measured."))
+	return steps
+
 static func vibration_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var installed: bool = item.get("state") == "PROTOTYPE INSTALLED"
 	var steps: Array[Dictionary] = []
@@ -734,7 +757,7 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 	var best_rank := -1
 	for r in records(s):
 		var stage := int(r.get("electrical_stage_count", 0))
-		if stage == 0 and avoid.has(r["lot"]):
+		if stage == 0 and (avoid.has(r["lot"]) or Planner.rock_never_makes(records(s), Planner.rock_of(String(r["lot"])), kind)):
 			continue
 		if stage > 0 and r.get("electrical_kind") != kind:
 			continue
@@ -748,6 +771,8 @@ static func component_target(s: Dictionary, kind: String, avoid: Array = []) -> 
 		if at.is_empty():
 			continue
 		if Planner.permanent_recipe_failure(String(at["question"].get("explanation",""))):
+			continue
+		if Planner.too_small_for_part(r):
 			continue
 		var index: int = at["index"]
 		if index <= Planner.COMPONENT_PATH.find("refine") and not Planner.whole_specimen(r):
@@ -768,7 +793,7 @@ static func component_step(kind: String, s: Dictionary, note: String = "", avoid
 	if t.get("done", false):
 		return step(title, "Research • " + String(t["lot"]), DONE)
 	if t.is_empty():
-		return step(title, "Recovery", NEXT, "No current lot can become one: recover an unspent specimen, then inspect, melt, refine, qualify, form and check it." + ("\n" + note if not note.is_empty() else ""), {"module":"Recovery"})
+		return step(title, "Recovery", NEXT, "No current lot can become one: recover an unspent specimen of at least %.0f g, or cut a large sample at the research station. Then inspect, melt, refine, qualify, form and check it." % (1000.0 * Planner.PART_LOT_KG) + ("\n" + note if not note.is_empty() else ""), {"module":"Recovery","part":kind})
 	var blocked: bool = t["state"] != "ready"
 	var detail := "Next: %s on %s." % [String(STEP_TITLES.get(t["question_id"], t["question_id"])), t["lot"]]
 	if blocked and not String(t["reason"]).is_empty():
@@ -822,6 +847,12 @@ static func best_cell(s: Dictionary) -> Dictionary:
 			best = c
 	return best
 
+## What the battery is worth to the player, from the cell's own two cycles.
+static func module_worth(cell: Dictionary) -> String:
+	if int(cell.get("cycles", 0)) < 2 or float(cell.get("charge_input_j", 0.0)) <= 0.0:
+		return ""
+	return "It will add about %.0f kJ to your battery. " % (80.0 * float(cell["load_output_j"]) / float(cell["charge_input_j"]))
+
 static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var cell := best_cell(s)
 	var assembled := not cell.is_empty()
@@ -833,14 +864,19 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 			if r.has("bias_pulse_tick"):
 				screened += 1
 	var steps: Array[Dictionary] = []
-	var have_all := assembled or candidates.size() >= CELL_ROLES
+	# Four tested specimens are not enough if no order of them would work.
+	var best: Array = [] if assembled else CellRule.best(candidates)
+	var short: String = CellRule.missing(candidates) if not assembled and screened >= CELL_ROLES and best.is_empty() else ""
+	var have_all := assembled or candidates.size() >= CELL_ROLES and (short.is_empty() or screened < candidates.size())
 	var recovery_note := "%d of %d on hand. Melting, refining, casting or crushing a specimen rules it out as a cell role." % [candidates.size(), CELL_ROLES]
+	if not short.is_empty():
+		recovery_note = short + " Collect or cut a rock you have not tested, or test a fresh piece."
 	if not assembled and s.get("experimental_cells", []).any(func(c): return failed_cell(c)):
 		recovery_note += " Previous cell failed qualification; test a replacement."
 	steps.append(step("Recover four untreated specimens for the cell roles", "Recovery", DONE if have_all else NEXT,
 		"" if have_all else recovery_note,
 		{} if have_all else {"module":"Recovery"}))
-	var screened_all := assembled or screened >= CELL_ROLES
+	var screened_all := assembled or screened >= CELL_ROLES and short.is_empty()
 	if screened_all:
 		steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", DONE))
 	else:
@@ -853,11 +889,11 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 			var at := first_missing_cell_screen(r)
 			if at.is_empty():
 				continue
-			var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
+			var rank: int = int(at["index"]) * 4 + (2 if Planner.too_small_for_part(r) else 0) + (1 if at["question"].get("state") == "ready" else 0)
 			if rank > best_rank:
 				best_rank = rank
 				target = {"lot":r["lot"],"question_id":CELL_SCREEN[at["index"]],"state":at["question"].get("state"),"reason":String(at["question"].get("explanation",""))}
-		var note := "%d of %d role specimens screened." % [screened, CELL_ROLES]
+		var note := "%d of %d role specimens screened." % [screened, CELL_ROLES] if short.is_empty() else "%d screened, but no four of them make a working cell. %s" % [screened, short]
 		if target.is_empty():
 			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", TODO, note))
 		else:
@@ -869,7 +905,7 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var bench := "Research • cell bench"
 	var cycles := int(cell.get("cycles", 0))
 	var cell_rows := [
-		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role (two electrodes, electrolyte, separator); 80 J."],
+		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role; 80 J." if best.is_empty() else "Your tests fit %s as positive electrode, %s as negative electrode, %s as electrolyte and %s as separator; 80 J." % best.map(func(r): return r["lot"])],
 		["Measure the cell's voltage and load response", int(cell.get("measured_tick", 0)) > 0, "Run the 'measure' cell experiment."],
 		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles],
 		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge."],
@@ -891,8 +927,13 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			var ra := screen_progress(a)
 			var rb := screen_progress(b)
-			return ra > rb if ra != rb else String(a["lot"]) < String(b["lot"]))
-		for r in ranked.slice(0, CELL_ROLES):
+			if ra != rb:
+				return ra > rb
+			# Small specimens can do nothing bigger, so the cell takes those first.
+			if Planner.too_small_for_part(a) != Planner.too_small_for_part(b):
+				return Planner.too_small_for_part(a)
+			return String(a["lot"]) < String(b["lot"]))
+		for r in ranked.slice(0, CELL_ROLES) if best.is_empty() else best:
 			roles.append(r["lot"])
 	for kind in ["conductor","insulator"]:
 		if banked:
@@ -902,10 +943,10 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
 	var manufacture_ready: bool = ready and parts_ready and bool(cell.get("qualified_candidate", false))
 	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if manufacture_ready else TODO),
-		"" if banked else "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research","cell_action":"manufacture","cell_lot":cell.get("lot", "")} if manufacture_ready and not banked else {}))
+		"" if banked else module_worth(cell) + "Choose the qualified cell, conductor and insulator; 150 J. The module is banked, not yet installed.", {"module":"Research","cell_action":"manufacture","cell_lot":cell.get("lot", "")} if manufacture_ready and not banked else {}))
 	var installed := bool(cell.get("module_installed", false))
 	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
-		"" if installed else "Run 'install_battery' on the cell; 50 J. Adds the module's measured capacity.", {"module":"Research","cell_action":"install_battery","cell_lot":cell.get("lot", "")} if banked and not installed else {}))
+		"" if installed else "Run 'install_battery' on the cell; 50 J. " + module_worth(cell), {"module":"Research","cell_action":"install_battery","cell_lot":cell.get("lot", "")} if banked and not installed else {}))
 	steps.append(step("Production battery design", "—", FUTURE, "Long-cycle safety, rated protection circuitry and production mounting have no recipe yet."))
 	return steps
 
@@ -965,14 +1006,17 @@ static func fracture_step(s: Dictionary) -> Dictionary:
 		if not Planner.whole_specimen(r):
 			continue
 		var q := question_of(r, "crush")
+		# It stood 250 N: the same specimen can still break at a higher load.
+		if q.get("state") == "investigated" and not (Planner.positive_value(r.get("no_fracture_at_n")) and float(r["no_fracture_at_n"]) >= 750.0):
+			q = question_of(r, "higher_load")
 		if q.get("state") in ["ready","blocked"] and (crush.is_empty() or (crush["state"] != "ready" and q["state"] == "ready")):
-			crush = {"lot":r["lot"],"state":q["state"],"reason":String(q.get("explanation",""))}
+			crush = {"lot":r["lot"],"question_id":q["id"],"state":q["state"],"reason":String(q.get("explanation",""))}
 	var note := "The fragment screen sorts only the complete fragments of one fractured lot."
 	if crush.is_empty():
 		return step(title, "Recovery", NEXT, "No whole specimen is left to fracture. Recover one. " + note, {"module":"Recovery"})
 	var blocked: bool = crush["state"] != "ready"
 	return step(title, "Research • " + String(crush["lot"]), BLOCKED if blocked else NEXT,
-		("Blocked: " + String(crush["reason"]) + "\n" if blocked and not String(crush["reason"]).is_empty() else "") + note, {"lot":crush["lot"],"question_id":"crush"})
+		("Blocked: " + String(crush["reason"]) + "\n" if blocked and not String(crush["reason"]).is_empty() else "") + note, {"lot":crush["lot"],"question_id":crush["question_id"]})
 
 static func question_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var steps: Array[Dictionary] = [acquire_step(s, false)]
@@ -980,7 +1024,17 @@ static func question_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var qid := String(item.get("question_id",""))
 	var state := String(item.get("state",""))
 	var note := String(item.get("requirements",""))
+	if qid == "fragments":
+		# Sorting needs the fragment screen, which has its own plan.
+		for part in Planner.recommend(s):
+			if part["id"] == "instrument:fragments":
+				return fragment_screen_plan(part, s)
 	if state == "INSTRUMENT REQUIRED":
+		# Everything a specimen can still be asked has a part you can make.
+		for part in Planner.recommend(s):
+			if part["id"] == "instrument:" + qid:
+				steps.append_array(for_item(part, s)["steps"])
+				return steps
 		steps.append(step(String(item["title"]), "—", FUTURE, note))
 	else:
 		var s_state := NEXT if state == "EXPERIMENT AVAILABLE" else BLOCKED
@@ -1003,6 +1057,8 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 		steps = fragment_screen_plan(item, s)
 	elif id == "arm":
 		steps = arm_plan(s)
+	elif id in ["instrument:higher_load", "instrument:burn"]:
+		steps = lab_part_plan(item, s)
 	elif id == "acoustics":
 		steps = vibration_plan(item, s)
 	elif id == "instrument:xrf":
@@ -1017,6 +1073,7 @@ static func for_item(item: Dictionary, s: Dictionary) -> Dictionary:
 			steps.append_array(lot_route(record_for(s, String(item["lot"])), Planner.COMPONENT_PATH + ["install_metrology"], current))
 		else:
 			steps.append(acquire_step(s, true, String(item.get("requirements",""))))
+			steps[-1]["part"] = "conductor"
 	elif item.has("dependencies"):
 		steps = dependency_plan(item["dependencies"], s)
 	elif item.has("question_id"):

@@ -253,8 +253,8 @@ public:
     Dictionary get_station(const String& id) const;
     String get_station_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_station_build(int64_t arm, const String& id, double x, double y, double z, double radius);
-    String get_portion_blocker(int64_t arm, const String& id, double x, double y, double z, const String& rock = String()) const;
-    bool start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock = String());
+    String get_portion_blocker(int64_t arm, const String& id, double x, double y, double z, const String& rock = String(), bool large = false) const;
+    bool start_portion(int64_t arm, const String& id, double x, double y, double z, const String& rock = String(), bool large = false);
     // Mine slice 8: fabricator and upgrades built from proven-hard rock.
     Dictionary get_fabricator(const String& id) const;
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;

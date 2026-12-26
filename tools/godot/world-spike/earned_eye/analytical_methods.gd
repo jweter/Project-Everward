@@ -8,7 +8,7 @@ const METHODS = {
 	"crush":["Mechanical compression / fracture test","Apply a known fixture load; record force in N and fracture or survival.","Not hardness or compressive strength without geometry and stress measurement."],
 	"higher_load":["Mechanical compression / fracture test","Repeat at a higher verified load; record force in N.","Survival at a given load is not a universal strength rating."],
 	"fragments":["Sieve classification","Separate fragmented material into modeled fine and coarse mass fractions in kg.","No measured aperture or particle-size distribution; composition unknown."],
-	"burn":["Controlled oxidation test","Investigate reaction under controlled heating and oxidizing conditions.","Future method; no executable reaction model."],
+	"burn":["Controlled oxidation test","Weigh a hot spot in vacuum (gas leaving: physical), then in rock gas (oxygen taken up: chemical).","Shows that a reaction happens, not which compound forms."],
 	"melt":["Controlled heating / phase observation","Observe melting or survival under a bounded heat/cool cycle.","Not DSC or a precise melting-point determination."],
 	"electrical":["Two-terminal DC resistance test","Apply modeled 1 V bias; measure contact resistance in ohms.","Contact geometry affects resistance; not bulk conductivity."],
 	"thermal":["Controlled heat-pulse test","Apply modeled heat input and observe temperature rise in K.","Not differential scanning calorimetry (DSC); intrinsic heat capacity unknown."],
