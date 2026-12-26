@@ -3140,6 +3140,7 @@ int main() {
             if (site.bot_info("crash-bot-01").bot.cargo_kg<=1e-9) site.set_bot_working("crash-bot-01",false);
             assert(site.advance_ticks(everward::simulation::SimulationClock::TicksPerSecond));
         }
+        site.set_bot_working("crash-bot-01",false);
         const double cache_pre=site.cache_info("crash-cache-a").stored_kg;
         recharge(80000.0);
         assert(site.set_bot_working("crash-scout-01",true));
@@ -3154,7 +3155,7 @@ int main() {
         assert(!sc.bot.working && sc.bot.cargo_kg==0.0 && std::abs(sc.position.x-sdock.x)<1e-9);
         const auto binfo2=site.outcrop_info(bid);
         assert(std::abs(binfo2.remaining_kg-(everward::simulation::kSurveySiteKg-0.5))<1e-9 && std::abs(binfo2.extracted_kg-0.5)<1e-9);
-        assert(std::abs(site.cache_info("crash-cache-a").stored_kg-(cache_pre+0.5))<1e-9);
+        assert(std::abs(site.cache_info("crash-cache-a").stored_kg-std::min(site.cache_info("crash-cache-a").capacity_kg,cache_pre+0.5))<1e-9);
         assert(!site.set_bot_working("crash-scout-01",true) && site.bot_info("crash-scout-01").bot.status.starts_with("Survey done"));
         // B is a different material: hard enough for a drill bit.
         assert(everward::simulation::campaign_fracture_threshold_v1(bid)>=750.0);
@@ -3526,6 +3527,30 @@ int main() {
             }
             // The second bot now fills a 1.5 kg tray before it heads to the cache.
             recharge(80000.0);
+            // Rock carried home goes into a full cache when the cache has less of it, and only then.
+            SimCore carrier;
+            assert(carrier.load_json(site.save_json()));
+            if (carrier.probe_bulk_kg()<0.5) assert(carrier.start_cache_transfer(0,"crash-cache-a",false) &&
+                carrier.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+            for (const bool scarce:{true,false}) {
+                auto brim=deserialize_save_game(carrier.save_json());
+                auto& pr=brim.probes[0];
+                const std::string mine=carrier.probe_bulk_key(), other=mine=="bulk:"+bid?"bulk:crash-outcrop-a":"bulk:"+bid;
+                const double load=std::min(SimCore::kCacheTransferKg,carrier.probe_bulk_kg());
+                assert(load>0.5);
+                for (auto& d:pr.world_deposits) if ("bulk:"+d.body_id==mine || "bulk:"+d.body_id==other) d.extracted_kg+=100.0;
+                for (auto& st:pr.opening_structures) if (st.kind=="cache")
+                    st.stored_material_kg={{mine,scarce?5.0:st.capacity_kg-5.0},{other,scarce?st.capacity_kg-5.0:5.0}};
+                SimCore packed;
+                assert(packed.load_json(serialize_save_game(brim)));
+                assert(packed.cache_takes_load("crash-cache-a")==scarce);
+                if (!scarce) { assert(packed.cache_transfer_blocker(0,"crash-cache-a",true)=="Cache is full"); continue; }
+                assert(packed.start_cache_transfer(0,"crash-cache-a",true) && packed.advance_ticks(SimCore::kCacheTransferTicks+SimCore::kFixedStepTicks));
+                const auto after=packed.cache_info("crash-cache-a");
+                assert(std::abs(after.stored_kg-after.capacity_kg)<1e-9 && std::abs(after.stored.at(mine)-(5.0+load))<1e-9);
+                SimCore again;
+                assert(again.load_json(packed.save_json()));
+            }
             assert(site.set_bot_working("crash-bot-02",true));
             double most=0.0;
             std::string full;
@@ -3538,6 +3563,29 @@ int main() {
             assert(std::abs(most-SimCore::kWideTrayKg)<1e-9 && !full.empty());
             SimCore check3;
             assert(check3.load_json(full) && check3.save_json()==full);
+            // A full cache: a load of scarcer rock pushes some of the most plentiful kind out,
+            // and the miner of the plentiful kind tips its load out, so it is not parked with it.
+            for (const bool scarce:{true,false}) {
+                auto crowded=deserialize_save_game(full);
+                auto& pr=crowded.probes[0];
+                const std::string mine="bulk:"+site.bot_info("crash-bot-02").bot.outcrop_id, other="bulk:crash-outcrop-a";
+                assert(mine!=other);
+                for (auto& d:pr.world_deposits) if ("bulk:"+d.body_id==mine || "bulk:"+d.body_id==other) d.extracted_kg+=100.0;
+                for (auto& st:pr.opening_structures) if (st.kind=="cache") {
+                    st.stored_material_kg.clear();
+                    st.stored_material_kg[mine]=scarce?5.0:st.capacity_kg-5.0;
+                    st.stored_material_kg[other]=scarce?st.capacity_kg-5.0:5.0;
+                }
+                SimCore packed;
+                assert(packed.load_json(serialize_save_game(crowded)));
+                const double cap=packed.cache_info("crash-cache-a").capacity_kg;
+                const auto kg=[&](const std::string& k){ const auto c=packed.cache_info("crash-cache-a"); return c.stored.at(k); };
+                for (int guard=0; packed.bot_info("crash-bot-02").bot.cargo_kg>0.0; ++guard) { assert(guard<4000); assert(packed.advance_ticks(1000000)); }
+                assert(std::abs(packed.cache_info("crash-cache-a").stored_kg-cap)<1e-9);
+                if (scarce) assert(std::abs(kg(mine)-6.5)<1e-9 && packed.bot_info("crash-bot-02").bot.working);
+                else assert(std::abs(kg(other)-5.0)<1e-9 && !packed.bot_info("crash-bot-02").bot.working && packed.bot_info("crash-bot-02").bot.status.starts_with("Cache full"));
+                assert(!packed.save_json().empty() && check3.load_json(packed.save_json()));
+            }
             // Forged: a 1.5 kg load without the widened tray is refused.
             auto ft=deserialize_save_game(full);
             std::erase(ft.probes[0].opening_upgrades,std::string("wide-tray"));

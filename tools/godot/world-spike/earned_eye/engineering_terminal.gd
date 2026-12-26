@@ -1716,7 +1716,8 @@ func next_outcrop(bot: Dictionary) -> Dictionary:
 # Only one outcrop's rock will do, so the mining bot is sent to that outcrop.
 func fetch_rock(job: Dictionary, rock: String, needed: float) -> Dictionary:
 	var bot: Dictionary=recovery.bot_info()
-	if rock.is_empty() or bot.is_empty():
+	# The mining bot stays on the ledge: rock from out in the basin only comes home with the probe.
+	if rock.is_empty() or bot.is_empty() or not recovery.miner_reaches(rock):
 		return {}
 	var named: String=recovery.rock_label(rock)
 	var why: String="It needs %.1f kg of %s in the cache."%[needed,named]

@@ -14,6 +14,8 @@ What sticks out of the ground is the tip of far more rock. The surface heats up 
 ## Outcrops, crags and the ice seam
 - At each new light cycle, everything that was dug into gets a fifth of its full amount back (8 kg for a 40 kg outcrop, 180 kg for the ice seam), up to full.
 - Bots and teams that wait at a rock that ran dry go on by themselves when it has rock again.
+- So the cache fills up sooner or later. A full cache makes room for a rock it has less of: some of the most plentiful kind is tipped out, for the mining bot's loads and for rock the probe carries home. When the bot brings more of the plentiful kind itself, it tips out that load and stops.
+- The mining bot stays on the ledge. The card never sends it for rock from the basin, and the fabricator prefers rock that the bot can fetch.
 
 ## Saves
 - No new save fields. The pieces are ordinary receipts and bodies, and older saves load. An old save starts to get rock back at its next light cycle.

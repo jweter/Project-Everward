@@ -1688,6 +1688,7 @@ Dictionary EverwardSim::get_cache(const String& id) const {
     d["built_tick"] = static_cast<int64_t>(c.built_tick);
     d["tool_gap_m"] = c.tool_gap_m;
     d["build_kg"] = SimCore::kCacheBuildKg;
+    d["takes_load"] = core_.cache_takes_load(to_std(id));
     d["transfer_kg"] = SimCore::kCacheTransferKg;
     d["transfer_energy_j"] = SimCore::kCacheTransferJ;
     d["transfer_seconds"] = core_.arm_job_seconds(SimCore::kCacheTransferTicks);

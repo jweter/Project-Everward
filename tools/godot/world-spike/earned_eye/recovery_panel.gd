@@ -2447,7 +2447,7 @@ func cache_request_blocker(job: String) -> String:
 				return "Build the storage cache first."
 			if bulk_in_probe_kg()<=1e-9:
 				return "No drilled rock in probe storage."
-			if float(info["stored_kg"])+1e-9>=float(info["capacity_kg"]):
+			if not info["takes_load"]:
 				return "The cache is full."
 		"take":
 			if info.is_empty():
@@ -2506,7 +2506,7 @@ func refresh_cache() -> void:
 	if info.is_empty():
 		cache_status.text="CACHE: not built. A rubble-walled bin beside the outcrop takes 5.0 kg of drilled rock, 3000 J and 60 simulated s; it holds 30 kg."
 	else:
-		cache_status.text="CACHE: %.1f of %.0f kg stored. Each arm load moves up to %.1f kg for %.0f J and %.0f s; Store keeps going until the rock is stored or the cache is full." % [float(info["stored_kg"]),float(info["capacity_kg"]),float(info["transfer_kg"]),float(info["transfer_energy_j"]),float(info["transfer_seconds"])]
+		cache_status.text="CACHE: %.1f of %.0f kg stored. Each arm load moves up to %.1f kg for %.0f J and %.0f s; Store keeps going until the rock is stored. A full cache makes room for a rock it has less of." % [float(info["stored_kg"]),float(info["capacity_kg"]),float(info["transfer_kg"]),float(info["transfer_energy_j"]),float(info["transfer_seconds"])]
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in CACHE_JOBS:
 		cache_status.text+="\n%s: %.1f s left. Stop arm job forfeits the prepaid energy." % ["Building" if kind=="build" else "Transferring",float(host.sim.get_outcrop_job().get("remaining_s",0.0))]
@@ -2719,6 +2719,9 @@ func miner_stops() -> Array:
 			known.append([pair[0],PackedFloat64Array(pair[1])])
 	return known
 
+func miner_reaches(rock: String) -> bool:
+	return miner_stops().any(func(stop): return stop[0]==rock)
+
 func bot_other_target() -> Array:
 	var info:=bot_info()
 	if info.is_empty():
@@ -2871,10 +2874,14 @@ func fab_rock(recipe: String) -> String:
 	var station:=station_info()
 	var proof:=String(info.get("recipes",{}).get(recipe,{}).get("proof",""))
 	var needs_insulator:=proof in ["insulator","crystal"]
+	var needed:=float(info.get("recipes",{}).get(recipe,{}).get("rock_kg",0.0))
 	var best:=""
-	var best_kg:=-1.0
+	var best_kg:=-INF
 	for rock in info.get("rock_proven_hard",{}):
 		var kg: float=float(station.get("rock_cache_kg",{}).get(rock,0.0))
+		# Too little of it, and the mining bot cannot fetch more: only if nothing else will do.
+		if kg+1e-6<needed and not miner_reaches(rock):
+			kg-=1000.0
 		if needs_insulator and not bool(info.get("rock_proven_insulator",{}).get(rock,false)):
 			continue
 		if proof=="crystal" and not bool(info.get("rock_proven_clear",{}).get(rock,false)):

@@ -1524,6 +1524,33 @@ public:
         } catch (const std::exception&) { return false; }
     }
 
+    // A full cache makes room for a rock there is less of: some of the most plentiful
+    // kind is tipped out. Returns how much of it that takes, or 0 when there is room
+    // already or the new rock is itself the plentiful one.
+    [[nodiscard]] double cache_tip_kg(const std::map<std::string, double>& stored, const std::string& key, double load_kg) const {
+        double total = 0.0;
+        for (const auto& [k, kg] : stored) total += kg;
+        const double need = total + load_kg - cache_capacity_kg();
+        if (need <= 1e-9 || load_kg <= 1e-9 || stored.empty()) return 0.0;
+        const auto most = std::max_element(stored.begin(), stored.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+        const auto own = stored.find(key);
+        return most->first != key && (own == stored.end() ? 0.0 : own->second) + load_kg <= most->second - need ? need : 0.0;
+    }
+    void make_cache_room(std::map<std::string, double>& stored, const std::string& key, double load_kg) {
+        const double need = cache_tip_kg(stored, key, load_kg);
+        if (need <= 0.0) return;
+        std::max_element(stored.begin(), stored.end(), [](const auto& x, const auto& y) { return x.second < y.second; })->second -= need;
+    }
+    [[nodiscard]] bool cache_takes_load(const std::string& id) const {
+        const auto it = caches_.find(id);
+        const auto key = probe_bulk_key();
+        if (it == caches_.end() || key.empty()) return false;
+        double total = 0.0;
+        for (const auto& [k, kg] : it->second.stored) total += kg;
+        return total + 1e-9 < cache_capacity_kg() ||
+            cache_tip_kg(it->second.stored, key, std::min(kCacheTransferKg, inventory_kg(key))) > 0.0;
+    }
+
     // to_cache: probe storage -> cache; otherwise cache -> probe storage.
     [[nodiscard]] std::string cache_transfer_blocker(int arm, const std::string& id, bool to_cache) const {
         const auto it = caches_.find(id);
@@ -1531,9 +1558,7 @@ public:
         if (it == caches_.end() || !body) return "No cache built";
         if (to_cache) {
             if (probe_bulk_key().empty()) return "No drilled rock in probe storage";
-            double stored = 0.0;
-            for (const auto& [k, kg] : it->second.stored) stored += kg;
-            if (stored + 1e-9 >= cache_capacity_kg()) return "Cache is full";
+            if (!cache_takes_load(id)) return "Cache is full";
         } else {
             if (it->second.stored.empty()) return "Cache is empty";
             const auto& s = runtime_.snapshot();
@@ -2630,6 +2655,8 @@ public:
         const auto it = bots_.find(id);
         if (it == bots_.end()) return false;
         auto& b = it->second;
+        // Told to stay parked: it does not go back to work by itself when more rock comes loose.
+        if (!working && !b.working && b.status == kRockGoneMiner) b.status = "Parked.";
         if (b.working == working) return true;
         if (working && b.kind == "miner" && b.cargo_kg <= 1e-9 && b.orders.stop_when_met && worker_order_met(b.orders, bot_stock_kg(b))) {
             say_order_met(b);
@@ -2864,10 +2891,14 @@ private:
         // cache
         if (b.cargo_kg > 1e-9) {
             const auto c = caches_.find(b.cache_id);
+            // More of what fills the cache is no use: its own miner stops instead, and tips
+            // out its load, as a parked bot with rock on board can do nothing else.
+            if (c != caches_.end()) make_cache_room(c->second.stored, bulk_key(b.outcrop_id), b.cargo_kg);
             double stored = 0.0;
             if (c != caches_.end()) for (const auto& [k, kg] : c->second.stored) stored += kg;
             if (c == caches_.end() || stored + 1e-9 >= cache_capacity_kg()) {
-                b.status = "Cache full; work stopped.";
+                b.status = "Cache full; it tipped its load out and stopped work.";
+                b.cargo_kg = 0.0;
                 b.working = false;
                 b.state = "to_dock";
                 return;
@@ -3413,6 +3444,7 @@ private:
         auto& stored = it->second.stored;
         if (c.kind == OutcropJobKind::Store) {
             const auto key = probe_bulk_key();
+            if (!key.empty()) make_cache_room(stored, key, std::min(kCacheTransferKg, inventory_kg(key)));
             double total = 0.0;
             for (const auto& [k, kg] : stored) total += kg;
             const double kg = std::min({kCacheTransferKg, key.empty() ? 0.0 : inventory_kg(key), cache_capacity_kg() - total});
