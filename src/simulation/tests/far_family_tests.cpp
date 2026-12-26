@@ -166,6 +166,24 @@ int main() {
         }
     }
 
+    // However fast the player lets them go while others are being made far away, the family stays within its size.
+    for (const char* task : {"look", "spread"}) {
+        DockWorks w; SpaceDock d; d.print_s = builder_print_s; d.pieces = dock_pieces;
+        w.probes = {{3, -1, 0.0}}; w.seen = {true, true, true, true}; w.freighters = {{}}; w.trips = {0, 0, 0, 40}; w.engine = true;
+        int n = 0;
+        for (double t = 0.0; t < 400000.0; t += 10.0) {
+            if (successor_blocker(w).empty()) {
+                const std::string name = "N" + std::to_string(n);
+                assert(successor_begin(w, "engine", n == 0 ? "spread" : task, name, "Far Horizon")); ++n;
+            }
+            d.iron_kg = 600.0; successor_step_v1(w, d, 0.0, 10.0);
+            if (w.child.whole() && !w.child.awake) {d.gas_kg = 200.0; assert(successor_wake(w, d, 0.0).ok && successor_release(w));}
+            family_step_v1(w, d, 10.0);
+            assert(w.family.children.size() <= family_most);
+        }
+        assert(w.family.children.size() == family_most && works_valid(w) && !successor_blocker(w).empty());
+    }
+
     // Forged.
     auto good = leave("hold", "dock"); until(good, [&] {return good.parcels == 2;}); assert(far_valid(good));
     for (int k = 0; k < 14; ++k) {

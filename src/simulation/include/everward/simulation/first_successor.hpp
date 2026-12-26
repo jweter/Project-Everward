@@ -28,7 +28,7 @@ inline std::string successor_blocker(const DockWorks& w) {
     if (w.child.begun() && w.child.gone_s < 0.0) return "There is one already: " + w.child.name;
     if (w.child.begun() && w.child.gone_s < far_seen_leaving_s) return "Let " + w.child.name + " get clear of the dock first";
     if (!w.engine) return "Mend the main engine first";
-    if (w.family.children.size() >= family_most) return "The family is as large as you can listen to";
+    if (w.family.places_taken() >= family_most) return "The family is as large as you can listen to";
     return {};
 }
 inline bool successor_begin(DockWorks& w, std::string_view better, std::string_view task, std::string_view name, std::string_view design = {}, int maker = 1) {

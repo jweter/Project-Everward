@@ -73,6 +73,8 @@ struct FarFamily {
     std::int64_t parcels{};
     double got_gas_kg{}, got_iron_kg{}, got_heavy_kg{};
     [[nodiscard]] int own() const { return static_cast<int>(std::count_if(children.begin(), children.end(), [](const auto& c) { return c.parent < 0; })); }
+    // Those there are, and those being made far away: each of them has its place kept.
+    [[nodiscard]] std::size_t places_taken() const { return children.size() + static_cast<std::size_t>(std::count_if(children.begin(), children.end(), [](const auto& c) { return c.leg == FarLeg::make; })); }
     [[nodiscard]] bool dock_at(int p) const { return std::any_of(children.begin(), children.end(), [&](const auto& c) { return c.at == p && c.dock; }); }
     // The letter about the light beyond the last place has come in (docs/FAR_FAMILY_MK1.md).
     [[nodiscard]] bool light_told() const { return std::any_of(letters.begin(), letters.end(), [](const auto& l) { return l.kind == FarNews::arrived && l.place == far_last && l.heard(); }); }
@@ -133,7 +135,7 @@ inline std::string_view far_better(std::string_view maker, int nth) {
 inline void far_decide(FarFamily& f, std::size_t i) {
     auto& c = f.children[i];
     if (c.dock) {
-        const bool more = c.task == "spread" && c.made < far_makes && f.children.size() < family_own_making;
+        const bool more = c.task == "spread" && c.made < far_makes && f.places_taken() < family_own_making;
         c.leg = more ? FarLeg::make : FarLeg::send;
         c.left_s = more ? far_make_s : far_parcel_s;
         return;
