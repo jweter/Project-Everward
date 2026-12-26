@@ -4646,7 +4646,7 @@ public:
     [[nodiscard]] bool dock_busy() const {return dock_.working && beside_rock();}
     // Ready for the hauler: level for a trip to the basin, and just still for one to the rock.
     [[nodiscard]] bool ship_ready() const {return !ship_ || (hauler_.cargo=="rock" ? flight_still(*ship_) : whole_level(*ship_));}
-    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg+voyage_got(voyage_).iron+dock_.given_iron_kg-dock_.iron_used_kg()-works_.paid_iron_kg-world_.paid_own_kg;}
+    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg+voyage_got(voyage_).iron+dock_.given_iron_kg-dock_.iron_used_kg()-works_.paid_iron_kg-world_.paid_own_kg-world_.idea_own_kg;}
     // Space Dock Mk I (docs/SPACE_DOCK_MK1.md): the builder, and what it builds on the rock.
     [[nodiscard]] const SpaceDock& dock() const {return dock_;}
     [[nodiscard]] bool beside_rock() const {return voyage_.home() && beside_ground();}
@@ -4837,7 +4837,7 @@ public:
     [[nodiscard]] LivingWorld living_world_saved() const {auto w=world_; w.rover.mps=0.0; return w;}
     // Somebody has to point it out: the first child does, and it is seen from then on.
     [[nodiscard]] bool world_in_sight() const {return ship_ && works_.engine && dock_.done() && (world_.any() || works_.family.light_told());}
-    [[nodiscard]] double world_gas_kg() const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),ship_craft().exhaust_mps);}
+    [[nodiscard]] double world_gas_kg() const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),ship_craft().exhaust_mps,world_.burn_mps());}
     [[nodiscard]] double world_iron_kg() const {return std::max(0.0,iron_kg())+dock_.iron_kg;}
     bool read_world_light(bool on) {
         if (on && (!world_in_sight() || !world_.home() || world_.read())) return false;
@@ -4862,14 +4862,14 @@ public:
     bool cross_to_world() {
         if (!world_blocker().empty()) return false;
         const double tank=inventory_kg(propellant_lot);
-        const double burn=std::min(tank,world_burn_kg(world_burn_mps,whole_dry_kg()+tank,ship_craft().exhaust_mps));
+        const double burn=std::min(tank,world_burn_kg(world_.burn_mps(),whole_dry_kg()+tank,ship_craft().exhaust_mps));
         if (world_.home() && world_.lander=="none") {
             world_.paid_dock_kg=std::min(world_lander_iron_kg,dock_.iron_kg); world_.paid_own_kg=world_lander_iron_kg-world_.paid_dock_kg;
             dock_.iron_kg-=world_.paid_dock_kg;
             world_.lander="aboard";
         }
         if (world_.lander=="waiting") world_.lander="aboard";
-        world_.stage=world_.home() ? "out" : "back"; world_.left_s=world_way_s; world_.rover.mps=0.0;
+        world_.body={}; world_.stage=world_.home() ? "out" : "back"; world_.left_s=world_way_s; world_.rover.mps=0.0;
         runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
         ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; world_eye_={}; world_now_={}; world_looking_=false; digger_.reset();
@@ -4888,8 +4888,19 @@ public:
     // Where the player looks from and what the wheels are told. Never saved.
     void set_world_eye(const WorldEye& eye) {
         world_eye_=eye;
-        for (double* x:{&world_eye_.forward,&world_eye_.turn,&world_eye_.yaw,&world_eye_.tip}) if (!std::isfinite(*x)) *x=0.0;
+        for (double* x:{&world_eye_.forward,&world_eye_.turn,&world_eye_.yaw,&world_eye_.tip,&world_eye_.rise}) if (!std::isfinite(*x)) *x=0.0;
         world_eye_.zoom=std::isfinite(eye.zoom) ? std::clamp(eye.zoom,1.0,8.0) : 1.0;
+    }
+    bool build_world_idea(const std::string& id) {return world_ask_v1(world_,id);}
+    bool build_world_body(int kind) {return world_ask_body_v1(world_,kind);}
+    bool be_world_body(int kind) {return world_be_v1(world_,world_now_,kind);}
+    bool say_as_body() {return body_say_v1(world_.body,world_now_.body);}
+    [[nodiscard]] double stern_fan_now_w() const {return stern_fan_peak_w*(world_.made(4) ? 1.25 : 1.0);}
+    // What the ship makes for itself of what it learned there: with its own iron, and the dock's when it lies beside it.
+    void make_world_ideas() {
+        const bool could=world_.made(4);
+        dock_.iron_kg-=world_ship_ideas_v1(world_,std::max(0.0,iron_kg()),world_.home() && beside_rock() ? dock_.iron_kg : 0.0,flight_step_s);
+        if (!could && world_.made(4) && docked()) runtime_.set_stern_fan_w(stern_fan_now_w());
     }
     bool light_world_lamp(bool on) {if (!world_.landed()) return false; world_.rover.lamp=on; return true;}
     [[nodiscard]] FlightCraft ship_craft() const {return in_new_body() ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
@@ -6125,7 +6136,7 @@ public:
             flight_gas_kgps_=0.0;
             if (!docked()) return;
             // Joined, the stern's fans feed the bus and its tanks fill the probe's.
-            runtime_.set_stern_fan_w(stern_fan_peak_w);
+            runtime_.set_stern_fan_w(stern_fan_now_w());
             const double give=in_new_body() ? 0.0 : std::clamp(std::min(stern_gas_kgps*flight_step_s,launch_tank_kg-inventory_kg(propellant_lot)),0.0,stern_gas_kg_);
             if (give>0.0) {
                 runtime_.add_stored_material_kg(give,propellant_lot);
@@ -6155,6 +6166,7 @@ public:
         if (world_.home() && !world_looking_) {}
         else living_world_step_v1(world_,world_now_,world_eye_,world_looking_,world_time_s(),flight_step_s);
         if (world_.read()) world_looking_=false;
+        make_world_ideas();
         // What is kept of its flight is where it lay beside the rock, and there it comes back to.
         if (!world_.home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();
@@ -7698,7 +7710,7 @@ private:
                 stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; world_=o.world; legacy_=o.legacy; station_=false; dock_=o.dock;
             }
             runtime_.set_above_night(free_flight_.has_value());
-            runtime_.set_stern_fan_w(docked() ? stern_fan_peak_w : 0.0);
+            runtime_.set_stern_fan_w(docked() ? stern_fan_now_w() : 0.0);
             last_hop_result_.clear();
             bots_.clear();
             wheel_.reset();

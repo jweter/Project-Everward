@@ -91,7 +91,7 @@ spaces and hyphens.
 
 ## Not built
 
-- Sound of its own (wind, surf, animals).
+- Sound of its own (wind, surf). The animals have voices since [Mk II](LIVING_WORLD_MK2.md).
 - A second landing place, other climates, other living worlds.
-- Animals that answer to the player for good or ill, and life that changes over the years.
+- Animals that answer to the player came with [Mk II](LIVING_WORLD_MK2.md). Life that changes over the years.
 - Frame rate on a real graphics card is unmeasured.

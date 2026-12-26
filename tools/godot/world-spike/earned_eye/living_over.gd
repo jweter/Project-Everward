@@ -108,7 +108,11 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.04))
 		_centre("The rover opens its eye. %.0f%%" % (100.0*v.land.ready_share()))
 	elif v.on_ground() and not v.bare and not v.fast:
-		_target()
+		if v.in_body():
+			v.body.draw(self)
+		else:
+			_target()
+			_danger()
 	if v.blink > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, 0.3, v.blink)))
 
@@ -126,6 +130,18 @@ func _fall() -> void:
 	var dust := smoothstep(4.0, 0.0, left)
 	if dust > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.55, 0.43, 0.40, dust*0.85))
+
+## Something stands up to the rover, or falls on it: a red edge on the side it is on.
+func _danger() -> void:
+	var warned := float(v.info["warned"])
+	var close := maxf(warned, 1.0 if float(v.info["stoop_s"]) > 2.5 else 0.0)
+	if close <= 0.05:
+		return
+	var edge := 10.0 + 26.0*close
+	var ink := Color(0.85, 0.24, 0.12, 0.45*minf(1.0, close + 0.2))
+	var clear := Color(ink, 0.0)
+	for one in [[Vector2.ZERO, Vector2(size.x, 0), Vector2(0, edge)], [Vector2(0, size.y), Vector2(size.x, size.y), Vector2(0, -edge)], [Vector2.ZERO, Vector2(0, size.y), Vector2(edge, 0)], [Vector2(size.x, 0), size, Vector2(-edge, 0)]]:
+		draw_polygon(PackedVector2Array([one[0], one[1], one[1] + one[2], one[0] + one[2]]), PackedColorArray([ink, ink, clear, clear]))
 
 func _target() -> void:
 	if int(v.info["target"]) < 0:
@@ -151,10 +167,10 @@ func _target() -> void:
 	var base := p + Vector2(-r, r + 20.0)
 	draw_string_outline(font, base, Notes.NAMES[kind] if seen else "Not seen before", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.6))
 	draw_string(font, base, Notes.NAMES[kind] if seen else "Not seen before", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
-	# Three marks: what it is, what it does, what the season does to it.
-	for i in range(3):
+	# Four marks: what it is, what it does, what the season does to it, what it does about you.
+	for i in range(4):
 		var share := float(note[Notes.PARTS[i]])
-		var bar := Rect2(base + Vector2(i*34.0, 8.0), Vector2(29.0, 4.0))
+		var bar := Rect2(base + Vector2(i*26.0, 8.0), Vector2(22.0, 4.0))
 		draw_rect(bar, Color(0, 0, 0, 0.55))
 		if share > 0.0:
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x*share, bar.size.y)), Look.GREEN if share >= 1.0 else ink)

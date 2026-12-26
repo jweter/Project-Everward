@@ -95,6 +95,15 @@ void fragment() {
 	g = mix(g, texture(rock_n, abs(n.x) > abs(n.z) ? r.zy : r.xy).xy, bare)*2.0 - 1.0;
 	vec3 bent = n + vec3(g.x, 0.0, g.y)*mix(0.10, 0.65, close)*mix(1.0, 0.22, lies) + vec3(mid.r - 0.5, 0.0, mid.g - 0.5)*mix(0.10, 0.75, bare)*0.7;
 	NORMAL = normalize((VIEW_MATRIX*vec4(normalize(bent), 0.0)).xyz);
+	if (at.y < 0.0) {
+		// Water takes the red first. What the waves gather of the sun runs over the bottom in a net.
+		float deep = -at.y, far = CAMERA_POSITION_WORLD.y < 0.0 ? distance(at, CAMERA_POSITION_WORLD) : 0.0;
+		vec3 kept = exp(-vec3(0.42, 0.055, 0.075)*(1.2*deep + 0.6*far + 0.8));
+		vec2 q = at.xz*0.55 + 0.25*vec2(sin(at.z*0.9 + clock*0.7), cos(at.x*0.8 - clock*0.6));
+		float one = texture(noise, q*0.21 + vec2(clock*0.011, 0.0)).r, two = texture(noise, q*0.23 - vec2(0.0, clock*0.013)).g;
+		float net = pow(clamp(1.0 - 5.0*abs(one - two), 0.0, 1.0), 3.0)*smoothstep(0.0, 0.5, deep)*exp(-deep*0.22);
+		ALBEDO *= kept*(0.62 + 1.5*net*(1.0 - night));
+	}
 }
 """
 
@@ -165,6 +174,16 @@ void fragment() {
 	float specks = smoothstep(0.62, 0.80, texture(noise, at.xz*0.9 + drift*4.0).r);
 	EMISSION = vec3(0.05, 0.75, 0.85)*glow*night*(1.0 - sheet)*(stir*(0.05 + 0.22*lace*lace*1.6) + 0.10*smoothstep(0.66, 0.84, lace)*fade + 0.30*specks*stir);
 	BACKLIGHT = col*0.35*(1.0 - sheet);
+	if (CAMERA_POSITION_WORLD.y < 0.0 && !brook) {
+		// From below: straight up lies a round window with all of the sky in it. Outside it the surface is a mirror of the deep.
+		vec3 look = normalize(at - CAMERA_POSITION_WORLD);
+		vec3 bend = normalize(vec3(slope.x + a.x*0.55 + b.x*0.35 + c.x*0.25, 1.0, slope.z + a.y*0.55 + b.y*0.35 + c.y*0.25));
+		float up = dot(look, bend), window = smoothstep(0.60, 0.72, up);
+		vec3 sky_ = mix(vec3(0.010, 0.020, 0.040), vec3(0.42, 0.72, 0.80), 1.0 - night), dark = mix(vec3(0.002, 0.010, 0.018), vec3(0.020, 0.145, 0.165), 1.0 - night);
+		ALBEDO = vec3(0.0); ROUGHNESS = 0.4; SPECULAR = 0.0; BACKLIGHT = vec3(0.0); ALPHA = 1.0;
+		EMISSION = mix(dark*(0.75 + 0.9*lace), sky_*(0.75 + 0.5*pow(clamp(up, 0.0, 1.0), 6.0)), window*(1.0 - 0.85*sheet));
+		EMISSION += sky_*0.30*smoothstep(0.66, 0.80, lace)*(1.0 - sheet) + vec3(0.05, 0.75, 0.85)*glow*night*0.35*smoothstep(0.62, 0.84, specks*lace*1.6);
+	}
 }
 """
 

@@ -200,8 +200,11 @@ func run() -> void:
 		for part in Notes.PARTS:
 			if view.guide.missing(kind, part):
 				missing.append(kind + "/" + part)
-	check(int(info()["known"]) == int(info()["known_most"]), "a year of following the card fills the notes: %d of %d, not %s" % [int(info()["known"]), int(info()["known_most"]), missing])
+	# To be taken for one of their own needs a body: test_living_bodies.gd.
+	check(missing.is_empty() and int(info()["known"]) == int(info()["known_most"]) - 7, "a year of following the card fills the notes: %d of %d, not %s" % [int(info()["known"]), int(info()["known_most"]), missing])
+	check(int(info()["knocks"]) == 0 and float(info()["wear"]) == 0.0, "who does as the card says is never hit: %d times" % int(info()["knocks"]))
 	check(barren <= 5, "going where the guide points nearly always teaches something: %d times not" % barren)
+	print("tried without a result: ", missed, ", ", barren, " times in all")
 	check(not eye.at_living_world() and eye.image.texture == eye.feed.get_texture() and view.land == null and eye.free_flight.at_rock(), "the own eye is back, beside the dock")
 	check(next() != "" and eye.terminal.guidance.text.length() > 20, "and the card knows how to go on: " + eye.terminal.guidance.text)
 	again("at home, with what was seen")
@@ -226,7 +229,10 @@ func round_it() -> bool:
 	wait(1.2)
 	press(side, false)
 	press(KEY_W)
-	wait(3.0)
+	for i in range(15):
+		if float(info()["stoop_s"]) > 0.0:   # a kite is falling on it: stop
+			break
+		wait(0.2)
 	press(KEY_W, false)
 	return true
 
@@ -262,6 +268,16 @@ func study(most := 240.0) -> void:
 		var part := one.get_slice("/", 1)
 		var known := int(info()["known"])
 		var tried := 0.0
+		if part == "answer":
+			ask(kind, known)
+			if "--talk" in OS.get_cmdline_user_args():
+				print("%.0f s  %s: %d notes, wear %.2f, knocks %d  | %s" % [clock, one, int(info()["known"]), float(info()["wear"]), int(info()["knocks"]), next()])
+			if int(info()["known"]) == known:
+				if "--talk" in OS.get_cmdline_user_args():
+					print("      rover ", info()["rover"], " nearest ", view.guide.nearest(kind, "answer"), " ", info()["stopped"])
+				missed[one] = int(missed.get(one, 0)) + 1
+				break
+			continue
 		while int(info()["known"]) == known and tried < (150.0 if one == "kite/habit" else 50.0):
 			tried += 0.2
 			var near: Array = view.guide.nearest(kind, part)
@@ -295,6 +311,57 @@ func study(most := 240.0) -> void:
 		barren += 1
 var skipped := []
 var barren := 0                   # times it was tried and nothing came of it
+var missed := {}
+
+## Does what the card says about how to find out what a kind does about the rover.
+func ask(kind: String, known: int) -> void:
+	var tried := 0.0
+	var lit := 0.0
+	while int(info()["known"]) == known and tried < 150.0:
+		tried += 0.2
+		var near: Array = view.guide.nearest(kind, "answer")
+		var now := info()
+		if near.is_empty() and float(now["sing_s"]) <= 0.0:
+			break
+		var all: PackedFloat32Array = eye.sim.get_world_beasts()
+		var i: int = near[1] if not near.is_empty() else all.size() - 12
+		var to: Vector3 = Vector3(all[i + 2], all[i + 3], all[i + 4]) - (now["rover"] as Vector3) - Vector3(0, 1.35, 0)
+		var flat := Vector2(to.x, to.z).length()
+		var off := wrapf(atan2(-to.z, to.x) - float(now["rover_yaw"]), -PI, PI)
+		var reach: float = {"drifter":25.0, "table":9.0, "ribbon":22.0, "plume":4.0, "crab":8.0, "kite":0.0, "longback":300.0}[kind]
+		var close := flat < reach or kind == "ribbon" and "deep" in String(now["stopped"])
+		var falls := float(now["stoop_s"]) > 0.0
+		var back := kind == "table" and float(now["warned"]) > 0.35
+		var hunt := kind == "kite" and not falls
+		if not falls and (hunt or not close and not back) and round_it():
+			tried += 6.0
+			continue
+		press(KEY_A, off > 0.12 and not hunt)
+		press(KEY_D, off < -0.12 and not hunt)
+		press(KEY_S, back)
+		press(KEY_SHIFT, flat < reach + 12.0 and kind in ["plume", "crab"])
+		press(KEY_W, not back and not falls and (hunt or not close and absf(off) < 0.6))
+		view.gaze = Vector2(clampf(off, -0.5, 0.5), clampf(atan2(to.y, maxf(flat, 0.5)), -1.1, 1.1))
+		if kind == "drifter" and close and not now["lamp"]:
+			press(KEY_L)
+		if kind in ["plume", "crab"] and close and not view.warm:
+			press(KEY_K)
+		if kind == "longback":
+			press(KEY_U, close and float(now["sing_s"]) <= 0.0)
+		if kind == "ribbon" and close and clock - lit > 14.0:
+			lit = clock
+			for flash in range(2):
+				press(KEY_L)
+				wait(0.3)
+				press(KEY_L)
+				wait(0.3)
+		wait(0.2)
+	for code in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_U]:
+		press(code, false)
+	if info()["lamp"]:
+		press(KEY_L)
+	if view.warm:
+		press(KEY_K)
 
 ## Time is let go again and again, as the card says, until a whole year has gone round.
 func year() -> void:

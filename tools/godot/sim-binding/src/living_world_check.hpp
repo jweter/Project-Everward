@@ -64,6 +64,27 @@ inline void check_living_world(const std::string& gone) {
     assert(s.beside_rock() && s.living_world().known() >= 2 && s.living_world().landed() && s.inventory_kg("propellant:gas") >= world_spare_kg - 1.0);
     for (std::size_t k = 0; k < 3; ++k) assert(std::abs(s.ship()->position_m[k] - lay[k]) < 5.0);
     assert(s.advance_ticks(1000000)); twice(s.save_json());
+    // What is learned there is built: by the lander for the rover, by the ship for itself; and a body, saved while the player is in it.
+    {
+        auto f = deserialize_save_game(there); auto& w = f.probes[0].orbit->world;
+        for (auto& note : w.notes) note = {world_look_s, world_habit_s, world_cold_s, world_answer_s};
+        w.rover = {0.0, 5.5, -1.57, 0.0, false};
+        SimCore m; assert(m.load_json(serialize_save_game(f)));
+        const double gas = m.world_gas_kg(), had = m.world_iron_kg();
+        assert(m.build_world_idea("legs") && m.build_world_idea("sail") && m.build_world_idea("mirror_skin") && !m.build_world_idea("wings") && m.build_world_body(4) && !m.be_world_body(4));
+        WorldEye still; still.on_ground = still.watching = true; m.set_world_eye(still);
+        for (int i = 0; i < 2400; ++i) assert(m.advance_ticks(16667));
+        twice(m.save_json());
+        assert(m.living_world().made(1) && m.be_world_body(4) && m.living_world().in_body());
+        still.forward = 1.0; still.turn = 0.3; m.set_world_eye(still); for (int i = 0; i < 200; ++i) assert(m.advance_ticks(16667));
+        assert(m.living_world().body.mps > 1.0); twice(m.save_json());
+        assert(m.world_blocker().empty() && m.cross_to_world() && !m.living_world().in_body());
+        m.keep_station(true); run(m, [&] {return m.living_world().made(5) && m.living_world().made(4) && m.living_world().home();}, 6000);
+        assert(m.world_gas_kg() < 0.85 * gas && m.living_world().idea_kg() == 2.0 * world_idea_iron_kg && had > 0.0);
+        twice(m.save_json());
+        auto g = deserialize_save_game(m.save_json()); g.probes[0].orbit->world.idea_own_kg = g.probes[0].orbit->world.idea_dock_kg = 0.0;
+        SimCore bad; assert(!bad.load_json(serialize_save_game(g)));
+    }
     // Forged: iron from nowhere, a rover in the sea, away with a road plotted, known without having been.
     for (int k = 0; k < 5; ++k) {
         auto f = deserialize_save_game(there); auto& o = *f.probes[0].orbit;

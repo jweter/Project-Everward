@@ -9,6 +9,8 @@ const Beasts := preload("res://earned_eye/living_beasts.gd")
 const Notes := preload("res://earned_eye/living_notes.gd")
 const Guide := preload("res://earned_eye/living_guide.gd")
 const Over := preload("res://earned_eye/living_over.gd")
+const Sounds := preload("res://earned_eye/living_sounds.gd")
+const Body := preload("res://earned_eye/living_body.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const VisualQuality := preload("res://earned_eye/visual_quality.gd")
 const CHUTE_S := 40.0          # of the fall left when the shell comes off and the ground can be seen
@@ -18,6 +20,7 @@ const WAIT_RATE := 60.0
 const FAST := 300.0
 const DRIVE := {KEY_W:Vector2(1, 0), KEY_S:Vector2(-1, 0), KEY_A:Vector2(0, 1), KEY_D:Vector2(0, -1)}
 const LOOK := {KEY_LEFT:Vector2(1, 0), KEY_RIGHT:Vector2(-1, 0), KEY_UP:Vector2(0, 1), KEY_DOWN:Vector2(0, -1)}
+const RISE := {KEY_R:1.0, KEY_SPACE:1.0, KEY_F:-1.0}
 
 var host: Node
 var view: SubViewport
@@ -29,6 +32,12 @@ var beasts: Node3D
 var over: Control
 var notes: CanvasLayer
 var guide := Guide.new(self)
+var body := Body.new(self)       # the animal the player is in, if any
+var sounds: Node
+var warm := false               # the shutters of the rover's heat source are open
+var shake := 0.0
+var knocks := -1                # how often the rover was hit so far; -1: just loaded
+var body_known: Array = []      # what could be built when last looked
 var info: Dictionary = {}       # get_living_world
 var sky: Dictionary = {}
 var all := PackedFloat32Array() # get_world_beasts, while on the ground
@@ -80,6 +89,8 @@ func mount(eye: Node) -> void:
 	layer.add_child(over)
 	layer.move_child(over, host.image.get_index() + 1)
 	over.mount(self)
+	sounds = Sounds.new()
+	add_child(sounds)
 	notes = Notes.new()
 	host.add_child(notes)
 	notes.mount(host)
@@ -96,6 +107,11 @@ func reset() -> void:
 	zoomed = false
 	riding = false
 	bare = false
+	warm = false
+	shake = 0.0
+	knocks = -1
+	body.enter()
+	body.lost = 0
 	fresh = true
 	known.clear()
 	gaze = Vector2.ZERO
@@ -139,6 +155,12 @@ func under_way() -> bool:
 
 func falling() -> bool:
 	return busy() and String(info["lander"]) == "falling"
+
+func loud() -> bool:
+	return host.interface_cues != null and host.interface_cues.enabled
+
+func in_body() -> bool:
+	return on_ground() and info.has("body")
 
 func on_ground() -> bool:
 	return busy() and info["there"] and info["landed"] and not in_orbit
@@ -207,6 +229,9 @@ func _pace(cost_s: float, frame_s: float) -> void:
 func let_time_go() -> void:
 	if falling() or reading():
 		return
+	if in_body():
+		said = "Not while you are in this body. Press X to go back to the rover first."
+		return
 	let_go()
 	fast = true
 	open_before = guide.open_now()
@@ -235,15 +260,19 @@ func _tell_native() -> void:
 	if on_ground() and not fast and not host.terminal.menu.visible and not notes.visible and host.eye_online:
 		for code in held:
 			go += DRIVE.get(code, Vector2.ZERO)
+	var rise := 0.0
+	for code in held:
+		rise += RISE.get(code, 0.0)
 	var ground := on_ground()
 	host.sim.set_world_eye({"on_ground":ground, "watching":ground and not fast and host.eye_online, "creep":held.has(KEY_SHIFT), "balloon":riding,
-		"forward":clampf(go.x, -1.0, 1.0), "turn":clampf(go.y, -1.0, 1.0), "yaw":float(info.get("rover_yaw", 0.0)) + gaze.x, "tip":gaze.y, "zoom":3.0 if zoomed else 1.0})
+		"forward":clampf(go.x, -1.0, 1.0), "turn":clampf(go.y, -1.0, 1.0), "yaw":float(info.get("rover_yaw", 0.0)) + gaze.x, "tip":gaze.y, "zoom":3.0 if zoomed else 1.0,
+		"rise":clampf(rise, -1.0, 1.0), "warm":warm, "hum":held.has(KEY_U) and not in_body()})
 
 ## True when the key was meant for this. Every key is, apart from the ones for the game itself.
 func key(code: int, pressed: bool) -> bool:
 	if notes.visible:
 		return true
-	if code in DRIVE or code in LOOK or code == KEY_SHIFT:
+	if code in DRIVE or code in LOOK or code == KEY_SHIFT or code in RISE and in_body() or code == KEY_U and on_ground() and not in_body() and not bare:
 		if pressed and fast:
 			stop_fast("Back to normal time.")
 		if pressed:
@@ -276,6 +305,8 @@ func key(code: int, pressed: bool) -> bool:
 			host.last_command = "You look away. What you have of its light is kept."
 		return true
 	said = ""
+	if in_body() and _body_key(code):
+		return true
 	match code:
 		KEY_T:
 			let_time_go()
@@ -305,8 +336,51 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_B:
 			if on_ground() and info["balloon"]:
 				riding = not riding
+		KEY_K:
+			if on_ground():
+				warm = not warm
+				said = "The shutters of your heat source are open. It glows, and warms what sits near it." if warm else "The heat source is shut."
+		KEY_X:
+			if on_ground():
+				let_go()
+				notes.open()
 		KEY_C:
 			gaze = Vector2.ZERO
+	return true
+
+## What a key does while the player is one of them. False: it does what it always does.
+func _body_key(code: int) -> bool:
+	match code:
+		KEY_U:
+			if host.sim.say_as_body():
+				if loud():
+					sounds.call_of(body.kind(), true)
+		KEY_V:
+			body.inside = not body.inside
+			body.fresh = true
+			blink = 0.35
+			gaze = Vector2.ZERO
+		KEY_X:
+			be(-1)
+		KEY_L, KEY_B, KEY_K:
+			pass
+		_:
+			return false
+	return true
+
+## Into a body made like one of them, or back to the rover.
+func be(which: int) -> bool:
+	if not host.sim.be_world_body(which):
+		return false
+	let_go()
+	riding = false
+	zoomed = false
+	in_orbit = false
+	gaze = Vector2.ZERO
+	blink = 0.5
+	body.enter()
+	read_native()
+	said = "Back in the rover. The body is brought out again whenever you want it." if which < 0 else ""
 	return true
 
 func _lander_key() -> void:
@@ -370,6 +444,7 @@ func sync() -> bool:
 			let_go()
 	host.image.material.set_shader_parameter("grade", 0.0 if mine else 1.0)
 	over.visible = mine
+	sounds.present(mine and on_ground() and loud() and not bare, info, held.has(KEY_U) and not in_body())
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mine else SubViewport.UPDATE_DISABLED
 	if not busy():
 		if not info.is_empty() and info["home"] and (land != null or globe != null):
@@ -460,6 +535,10 @@ func _ground(delta: float) -> void:
 		var out := -camera.basis.z*Vector3(1, 0, 1)
 		camera.position = Vector3(0.0, land.lander.position.y + 1.75, 0.0) + out.normalized()*1.35
 		fov = 68.0
+	elif in_body():
+		land.lander.position.y = _floor(Vector2.ZERO) - 0.03
+		body.camera(camera, gaze, zoomed, delta)
+		fov = lerpf(fov, 74.0 if body.inside else 66.0, 1.0 - exp(-delta*6.0))
 	else:
 		land.lander.position.y = _floor(Vector2.ZERO) - 0.03
 		var at: Vector3 = info["rover"]
@@ -480,23 +559,48 @@ func _ground(delta: float) -> void:
 		var lean := Basis(Vector3(ahead.x, 0, ahead.y), roll)*Basis(Vector3(side.x, 0, side.y), pitch)
 		camera.basis = lean*Basis.from_euler(Vector3(gaze.y, yaw - PI*0.5 + gaze.x, 0.0))
 		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
+	if shake > 0.0:
+		shake = maxf(0.0, shake - delta)
+		camera.basis = camera.basis*Basis.from_euler(Vector3(sin(shake*61.0), sin(shake*47.0), sin(shake*53.0))*0.05*shake)
 	camera.fov = fov
 	var rover: Vector3 = info["rover"]
 	land.present(sky, camera.position, rover if on_ground() else Vector3(0, -500, 0))
 	var dark := 1.0 - smoothstep(-0.10, 0.10, toward.y)
-	lamp.light_energy = lerpf(4.0, 9.0, dark) if info["lamp"] and on_ground() else 0.0
+	lamp.light_energy = lerpf(4.0, 9.0, dark) if info["lamp"] and on_ground() and not in_body() else 0.0
+	land.tune(info, warm, in_body(), camera.position.y < 0.0 and _floor(Vector2(camera.position.x, camera.position.z)) < 0.0, camera.position)
 	if beasts == null:
 		beasts = Beasts.new()
 		beasts.mount(land)
 		land.add_child(beasts)
 	all = host.sim.get_world_beasts()
+	if in_body():
+		all.append_array(body.numbers())
 	beasts.present(all, minf(delta, 0.1)*rate, toward)
+	if in_body():
+		beasts.lean(body.turned_to())
 
 func _floor(at: Vector2) -> float:
 	return host.sim.get_world_ground(PackedVector2Array([at]))[0]
 
 ## What was learned since the last look goes on a card, once.
 func _news() -> void:
+	if knocks >= 0 and int(info["knocks"]) > knocks:
+		shake = 0.9
+		if loud():
+			sounds.call_of("table", false)
+		said = Notes.HITS.get(String(info["knock"]), "Something hit you.") if not in_body() else "It struck you. Your body is at %.0f%%." % (100.0*float(info["body"]["whole"]))
+	knocks = int(info["knocks"])
+	var gone: String = body.news(info)
+	if gone != "":
+		shake = 0.0
+		blink = 0.5
+		said = gone
+	var can: Array = Notes.buildable(info)
+	if not fresh:
+		for one in can:
+			if not one in body_known:
+				over.card("An idea", Notes.IDEAS[one][2] if one in Notes.IDEAS else "You know the %s well enough to build a body like theirs, and to go among them in it." % Notes.MANY[one.trim_prefix("body/")], "Press N and have it built.")
+	body_known = can
 	var page := Notes.entries(info)
 	if fresh:
 		fresh = false
@@ -524,10 +628,14 @@ func phase() -> String:
 		parts = ["ON THE WAY " + ("TO " + called().to_upper() if String(info["stage"]) == "out" else "HOME"), "%s LEFT" % DockWorks.span(float(info["left_s"])).to_upper()]
 	elif falling():
 		parts = ["LANDER", "%.1f KM UP" % (float(info["fall_m"])/1000.0) if float(info["fall_m"]) > 1000.0 else "%.0f M UP" % float(info["fall_m"])]
+	elif in_body():
+		parts = body.phase()
 	elif on_ground():
 		parts = ["ROVER", date(), "%.0f °C" % float(sky["air_c"]), "LOOKING " + heading()]
 	else:
 		parts = ["HIGH ORBIT", date() + " AT THE BAY"]
+	if on_ground() and not in_body() and float(info["wear"]) > 0.01:
+		parts.append("WHEELS %.0f%%" % (100.0*(1.0 - 0.6*float(info["wear"]))))
 	if rate > 1.7:
 		parts.append("TIME × %.0f" % rate)
 	return " // ".join(parts)
@@ -552,11 +660,15 @@ func key_list() -> Array:
 		return [["Any key", "stop"]]
 	if reading():
 		return [["J", "look away"], ["Tab", "onboard computer"]]
+	if in_body():
+		return body.keys()
 	var keys := []
 	if on_ground():
-		keys = [["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"]]
+		keys = [["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["K", "shut the heater" if warm else "heater"], ["U", "hum"]]
 		if info["balloon"]:
 			keys.append(["B", "come down" if riding else "balloon"])
+		if Notes.ready_bodies(info).size() > 0:
+			keys.append(["X", "another body"])
 		keys.append(["V", "ship's eye"])
 	elif falling():
 		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
