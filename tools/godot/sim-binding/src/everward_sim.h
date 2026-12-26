@@ -140,6 +140,10 @@ public:
     bool drop_world_lander(bool on);
     bool name_world(String name);
     bool light_world_lamp(bool on);
+    bool build_world_idea(String id);
+    bool build_world_body(int64_t kind);
+    bool be_world_body(int64_t kind);
+    bool say_as_body();
     void set_world_eye(Dictionary eye);
     bool call_relief();
     Dictionary get_hop() const;

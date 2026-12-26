@@ -24,6 +24,9 @@ var environment := Environment.new()
 var sky_paint: ShaderMaterial
 var told: Array[ShaderMaterial] = []      # everything that knows the season
 var water: ShaderMaterial
+var rover_body: Node3D          # only seen by somebody who has left it
+var hearth: OmniLight3D         # of its open heater
+var environment_up := 0.0       # how high the sun stands
 var falling: Array[ShaderMaterial] = []
 var drops: Array[MultiMeshInstance3D] = []
 var noise: ImageTexture
@@ -430,6 +433,10 @@ static func sunlight(up: float) -> Color:
 func present(sky: Dictionary, eye: Vector3, rover: Vector3) -> void:
 	var toward: Vector3 = sky["sun"]
 	var up := toward.y
+	environment_up = up
+	environment.fog_sky_affect = 0.0
+	environment.fog_aerial_perspective = 0.75
+	environment.adjustment_saturation = 1.16
 	var cloud: float = sky["cloud"]
 	var wet: float = sky["wet"]
 	var night := 1.0 - smoothstep(-0.16, 0.03, up)
@@ -494,3 +501,61 @@ func present(sky: Dictionary, eye: Vector3, rover: Vector3) -> void:
 		drops[i].visible = on and wet > 0.02
 	if lander != null:
 		lander.get_node("Beacon").light_energy = 1.4*smoothstep(0.10, -0.06, up)
+
+## What the animals taught, and where the eye is: more light at night, the rover seen from outside, the world under water.
+func tune(info: Dictionary, warm: bool, outside: bool, under: bool, eye: Vector3) -> void:
+	if info["night_eye"] and not outside:
+		environment.tonemap_exposure *= lerpf(1.0, 1.9, smoothstep(0.10, -0.12, environment_up))
+	if rover_body == null and outside:
+		_rover()
+	if rover_body != null:
+		rover_body.visible = outside
+		if outside:
+			rover_body.position = info["rover"]
+			rover_body.rotation.y = float(info["rover_yaw"])
+	if hearth == null and warm:
+		hearth = OmniLight3D.new()
+		hearth.light_color = Color(1.0, 0.52, 0.24)
+		hearth.omni_range = 7.0
+		add_child(hearth)
+	if hearth != null:
+		hearth.light_energy = 1.2 if warm else 0.0
+		hearth.position = (info["rover"] as Vector3) + Vector3(0, 0.55, 0)
+	if not under:
+		return
+	# Red goes first in water, and nothing is far.
+	var day := smoothstep(-0.12, 0.35, environment_up)
+	var deep := clampf(-eye.y/14.0, 0.0, 1.0)
+	environment.fog_light_color = Color(0.010, 0.050, 0.075).lerp(Color(0.075, 0.33, 0.36).lerp(Color(0.02, 0.13, 0.20), deep), day)
+	environment.fog_density = 0.085
+	environment.fog_sky_affect = 1.0
+	environment.fog_aerial_perspective = 0.0
+	environment.volumetric_fog_density = 0.0
+	environment.fog_sun_scatter = 0.35*day
+	environment.adjustment_saturation = 0.92
+
+func _rover() -> void:
+	rover_body = Node3D.new()
+	rover_body.name = "Rover"
+	add_child(rover_body)
+	var white := metal(Color(0.80, 0.80, 0.77), 0.45, 0.2)
+	var dark := metal(Color(0.10, 0.10, 0.11), 0.8, 0.1)
+	var grey := metal(Color(0.42, 0.42, 0.43), 0.4, 0.8)
+	var hull := BoxMesh.new()
+	hull.size = Vector3(1.35, 0.30, 0.80)
+	_part(rover_body, hull, white, Vector3(0, 0.62, 0))
+	var deck := BoxMesh.new()
+	deck.size = Vector3(1.05, 0.05, 0.92)
+	_part(rover_body, deck, dark, Vector3(-0.12, 0.80, 0))
+	for side in [-1.0, 1.0]:
+		for x in [-0.72, 0.0, 0.72]:
+			_part(rover_body, rod(0.27, 0.20, 18), dark, Vector3(x, 0.27, side*0.66), Vector3(PI*0.5, 0, 0))
+			_part(rover_body, rod(0.12, 0.22, 10), grey, Vector3(x, 0.27, side*0.66), Vector3(PI*0.5, 0, 0))
+			_strut(rover_body, Vector3(x, 0.27, side*0.52), Vector3(x*0.5, 0.60, side*0.38), 0.03, grey)
+	_part(rover_body, rod(0.04, 0.62, 10), grey, Vector3(0.45, 1.05, 0))
+	var head := BoxMesh.new()
+	head.size = Vector3(0.16, 0.16, 0.34)
+	_part(rover_body, head, white, Vector3(0.47, 1.40, 0))
+	for side in [-1.0, 1.0]:
+		_part(rover_body, rod(0.05, 0.03, 12), dark, Vector3(0.56, 1.40, side*0.10), Vector3(0, 0, PI*0.5))
+	_part(rover_body, rod(0.16, 0.34, 12), grey, Vector3(-0.72, 0.78, 0), Vector3(0, 0, 0.5))

@@ -20,12 +20,13 @@ uniform int kind = 0;
 uniform vec3 sun = vec3(0.0, 1.0, 0.0);
 varying float part;
 varying vec4 state;       // open, glow, gait, own
+varying float mine;       // the one the player is in
 varying vec3 skin;
 varying vec3 rest;
 varying vec3 at;
 vec3 turn_out(vec3 p, vec3 hub, vec3 axis, float a) { vec3 v = p - hub; return hub + v*cos(a) + cross(axis, v)*sin(a) + axis*dot(axis, v)*(1.0 - cos(a)); }
 void vertex() {
-	state = INSTANCE_CUSTOM; part = floor(COLOR.a*16.0 + 0.5); skin = COLOR.rgb; rest = VERTEX;
+	state = INSTANCE_CUSTOM; mine = step(1.5, state.w); state.w -= 2.0*mine; part = floor(COLOR.a*16.0 + 0.5); skin = COLOR.rgb; rest = VERTEX;
 	vec3 v = VERTEX; float open = state.x, own = state.w, g = state.z*6.2832;
 	if (kind == 0) {
 		float beat = 0.5 + 0.5*sin(clock*1.15 + own*30.0);
@@ -190,6 +191,10 @@ const SKINS := [
 	}
 	"""]
 const LAST := """
+	// A call shows on those who have no lamp of their own, and what was built and not born has a warm edge.
+	if (kind == 4 || kind == 5) light += vec3(0.45, 0.80, 1.0)*glow_*glow_*0.55;
+	if (kind == 6) light += vec3(0.2, 0.8, 1.0)*glow_*smoothstep(0.80, 0.97, sin(rest.x*2.2))*smoothstep(0.6, 0.0, abs(rest.y - 0.35))*2.5;
+	light += vec3(1.0, 0.56, 0.20)*mine*(0.03 + 0.55*edge*edge*edge)*(0.35 + 0.65*(1.0 - night));
 	ALBEDO = mix(c*mix(1.0, 0.75, wet*(1.0 - shine)), vec3(0.80, 0.85, 0.92), clamp(lies, 0.0, 1.0));
 	EMISSION = light; ROUGHNESS = mix(rough, 0.7, lies); METALLIC = shine*(1.0 - lies); SPECULAR = 0.45;
 	BACKLIGHT = c*thin;
@@ -251,6 +256,16 @@ func present(all: PackedFloat32Array, passed: float, sun: Vector3) -> void:
 		swarms[kind].multimesh.set_instance_transform(n, Transform3D(turn.scaled_local(size), Vector3(all[o + 2], all[o + 3], all[o + 4])) if here else Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*0.001), Vector3(0, -500, 0)))
 		var second := all[o + 8] if kind != 1 else clampf(all[o + 6]*2.2, 0.0, 1.0)
 		swarms[kind].multimesh.set_instance_custom_data(n, Color(all[o + 7], second, gait[i], own))
+
+## The last one is the player, who leans as they fly.
+func lean(turn: Basis) -> void:
+	var o := now.size() - EACH
+	var kind := int(now[o])
+	var n := swarms[kind].multimesh.instance_count - 1
+	if now[o + 1] > 0.5:
+		var paint := swarms[kind].multimesh.get_instance_custom_data(n)
+		swarms[kind].multimesh.set_instance_custom_data(n, Color(paint.r, paint.g, paint.b, fposmod(paint.a, 1.0) + 2.0))
+		swarms[kind].multimesh.set_instance_transform(n, Transform3D(turn, Vector3(now[o + 2], now[o + 3], now[o + 4])))
 
 static func tint(c: Color, part: int) -> Color:
 	return Color(c.r, c.g, c.b, part/16.0)

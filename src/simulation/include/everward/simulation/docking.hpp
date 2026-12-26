@@ -143,7 +143,7 @@ struct OrbitStay {
     Voyage voyage{};              // where the whole probe is, and where it is bound (voyage.hpp)
     LivingWorld world{};          // the planet with life, and what is known of it (living_world.hpp)
     std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
-    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg; }
+    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
 inline double orbit_plate_kg(const OrbitStay& o) {

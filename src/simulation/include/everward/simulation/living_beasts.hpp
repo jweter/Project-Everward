@@ -22,10 +22,26 @@ struct Beast {
     double mps{};                        // for its gait
     double open{};                       // 0 shut, 1 wide open: bell, back, fan, shell or wing
     double glow{};
+    bool answer{};                       // it has noticed the rover and does something about it
     bool habit{}, cold{};                // doing now what is worth seeing: its habit, and what the season makes of it
 };
-struct BeastMood { double fright{}, aside_x{}, aside_z{}, shut{}; };   // what the rover did to it
-struct RoverSeen { double x{}, z{}, mps{}, still_s{}; bool lamp{}, there{}; };
+// What the rover did to it. near: a drifter come down to its lamp. thaw: a plume in its warmth. warn: seconds a table has stood up to it.
+struct BeastMood { double fright{}, aside_x{}, aside_z{}, shut{}, near{}, thaw{}, warn{}, spent{}, follow{}; };
+// What they can see, hear and feel of the rover.
+struct RoverSeen {
+    double x{}, z{}, mps{}, still_s{}; bool lamp{}, there{};
+    bool warm{};                         // the shutters of its heat source are open
+    bool hum{};                          // it runs its motors standing: a low note
+    bool soft{};                         // on feet that make no noise
+    int flashes{}; double reply_s{1e9};  // its lamp went on so many times, and the ribbons began to answer so long ago
+    int warned_by{-1};                   // the table nearest to it, which is the one that stands up to it
+    double sing_s{};                     // seconds of its answer the long one has left
+    int hunter{-1}; double stoop_s{};    // the kite that took it for prey, and how far into its fall it is
+    double prey_x{}, prey_y{}, prey_z{}, prey_mps{};   // what that kite is after: the rover, or a body the player is in
+    std::array<bool, world_kinds> kin{}; // these took the player for one of their own, and know the rover belongs to them
+};
+inline constexpr double world_warn_m = 10.5, world_kick_m = 5.0, world_warn_s = 6.0, world_stoop_s = 7.0, world_flash_s = 0.7;
+inline double world_reply_s(int flashes) { return 2.0 * (flashes * world_flash_s + 1.4); }   // it says it twice
 
 namespace world_detail {
 struct Walk { double x, z, yaw, mps; };
@@ -162,37 +178,74 @@ inline Beast beast_step_v1(std::size_t i, const WorldMoment& now, const RoverSee
     const bool asleep = b.cold && (b.kind == 1 || b.kind == 3 || b.kind == 4);
     if (rover.there && b.here && !asleep && kind.shy_m > 0.0) {
         const double dx = b.x + m.aside_x - rover.x, dz = b.z + m.aside_z - rover.z, d = std::max(0.2, std::hypot(dx, dz));
-        const double quick = smooth(0.9, 2.4, rover.mps), scare = std::max(quick * smooth(kind.shy_m, 0.6 * kind.shy_m, d), rover.mps > 0.05 ? smooth(kind.near_m, 0.6 * kind.near_m, d) : 0.0);
+        const double quick = smooth(0.9, 2.4, rover.mps), shy = kind.shy_m * (rover.soft ? 0.45 : 1.0);
+        double scare = std::max(quick * smooth(shy, 0.6 * shy, d), rover.mps > 0.05 ? smooth(kind.near_m, 0.6 * kind.near_m, d) : 0.0);
+        if (rover.hum && b.kind != 2) scare = std::max(scare, 0.8 * smooth(20.0, 8.0, d));
+        // A table that is close does not run. It stands up to what comes, one of them for the whole herd.
+        if (b.kind == 1 && d < world_warn_m + 2.0) scare = 0.0;
+        if (rover.kin[static_cast<std::size_t>(b.kind)]) scare = 0.0;
+        m.spent = std::max(0.0, m.spent - dt);
+        m.warn = b.kind == 1 && rover.warned_by == static_cast<int>(i) && d < world_warn_m && m.spent <= 0.0 ? m.warn + dt : std::max(0.0, m.warn - 0.8 * dt);
+        const bool dark = now.sun.up < 0.02, warmed = rover.warm && rover.still_s > 2.0 && (dark || now.year.mean_c < 6.0);
+        const bool lured = b.kind == 0 && !b.cold && dark && rover.lamp && rover.still_s > 2.0 && d < 150.0 && m.fright < 0.3;
+        const bool drawn = b.kind == 4 && ((rover.still_s > 3.0 && d < 36.0) || (warmed && d < 60.0));
+        if (b.kind == 0) m.near = std::clamp(m.near + dt * (lured && d < 30.0 ? 0.22 : -0.10), 0.0, 1.0);
         m.fright = std::clamp(m.fright + dt * (scare > 0.05 ? 1.6 * scare : -0.07), 0.0, 1.0);
         if (b.kind != 3 && b.kind != 5) {
             double vx = 0.0, vz = 0.0;
-            if (m.fright > 0.3) { const double run = (b.kind == 4 ? 2.6 : b.kind == 1 ? 1.5 : 1.8) * m.fright; vx = run * dx / d; vz = run * dz / d; }
+            if (m.warn > 0.0) {}   // it stands
+            else if (m.fright > 0.3) { const double run = (b.kind == 4 ? 2.6 : b.kind == 1 ? 1.5 : 1.8) * m.fright; vx = run * dx / d; vz = run * dz / d; }
             // A crab comes to look at a thing that shines and keeps still.
-            else if (b.kind == 4 && d < 36.0 && rover.still_s > 3.0) {   // each has its own place in the ring round the rover
-                const double a = 2.0 * pi * (b.which + 0.4 * hash(b.which, 2, 53)) / 12.0, r = 1.5 + 0.11 * b.which, tx = (d < 6.0 ? r * std::cos(a) : 0.0) - dx, tz = (d < 6.0 ? r * std::sin(a) : 0.0) - dz;
+            else if (lured) { const double gap = d - (4.5 + 1.3 * b.which), come = std::clamp(gap, -1.0, 2.4); vx = -come * dx / d; vz = -come * dz / d; }
+            else if (drawn) {   // each has its own place in the ring round the rover
+                const double a = 2.0 * pi * (b.which + 0.4 * hash(b.which, 2, 53)) / 12.0, r = warmed ? 1.3 + 0.07 * b.which : 1.5 + 0.11 * b.which, tx = (d < 6.0 ? r * std::cos(a) : 0.0) - dx, tz = (d < 6.0 ? r * std::sin(a) : 0.0) - dz;
                 const double gap = std::max(0.01, std::hypot(tx, tz)), come = std::min(0.8 + 0.3 * hash(b.which, 1, 53), 2.0 * gap); vx = come * tx / gap; vz = come * tz / gap;
             }
-            else if (!(b.kind == 4 && rover.still_s > 3.0 && d < 36.0)) { const double back = std::hypot(m.aside_x, m.aside_z); if (back > 0.05) { const double home = std::min(0.45, back); vx = -home * m.aside_x / back; vz = -home * m.aside_z / back; } }
-            if (b.kind == 4 && rover.still_s > 3.0 && m.fright <= 0.3 && d < 36.0) {   // it no longer follows its own way, only yours
+            else if (!drawn) { const double back = std::hypot(m.aside_x, m.aside_z); if (back > 0.05) { const double home = std::min(b.kind == 0 ? 1.4 : 0.45, back); vx = -home * m.aside_x / back; vz = -home * m.aside_z / back; } }
+            if (((drawn || lured) && m.fright <= 0.3) || m.warn > 0.0) {   // it no longer follows its own way, only yours
                 const Beast then = world_beast(i, now.t_s - dt); vx -= (b.x - then.x) / dt; vz -= (b.z - then.z) / dt;
             }
             // Nobody waits to be run over, and nobody is: a crab is out of the way before the wheel is there.
             if (b.kind == 4 && d < 1.0) { vx += 5.0 * dx / d; vz += 5.0 * dz / d; }
-            m.aside_x = std::clamp(m.aside_x + vx * dt, -40.0, 40.0); m.aside_z = std::clamp(m.aside_z + vz * dt, -40.0, 40.0);
+            const double far = b.kind == 0 ? 170.0 : b.kind == 4 ? 65.0 : 40.0;
+            m.aside_x = std::clamp(m.aside_x + vx * dt, -far, far); m.aside_z = std::clamp(m.aside_z + vz * dt, -far, far);
             const double go = std::hypot(vx, vz);
             if (go > 0.15 && b.kind != 0) { b.mps = go; b.yaw = std::atan2(-vz, vx); }
-            if (b.kind == 4 && m.fright < 0.3 && rover.still_s > 3.0 && d < 5.0) { b.habit = true; b.yaw = std::atan2(dz, -dx); }
+            if (b.kind == 4 && m.fright < 0.3 && rover.still_s > 3.0 && d < 5.0) { b.habit = true; b.answer = warmed; b.yaw = std::atan2(dz, -dx); }
+            if (b.kind == 0) b.answer = m.near > 0.6;
+            if (m.warn > 0.0) { b.yaw = std::atan2(dz, -dx); b.mps = 0.0; b.open = 1.0; b.answer = m.warn > 0.5; }
         }
     } else m.fright = std::max(0.0, m.fright - 0.07 * dt);
+    // A lid opens for warmth, whatever the month.
+    const double gap = std::hypot(b.x - rover.x, b.z - rover.z);
+    m.thaw = b.kind == 3 && asleep ? std::clamp(m.thaw + dt * (rover.there && rover.warm && rover.still_s > 1.0 && gap < 4.5 ? 0.20 : -0.10), 0.0, 1.0) : 0.0;
     m.shut = std::clamp(m.shut + dt * (m.fright > 0.25 ? 5.0 : -0.09), 0.0, 1.0);
     b.x += m.aside_x; b.z += m.aside_z;
     if (kind.land) {
         const double floor = world_height(b.x, b.z);
         if (floor < 0.3) { m.aside_x *= 0.98; m.aside_z *= 0.98; }
         b.y = std::max(0.0, floor);
-    } else if (b.kind == 0) b.y += 7.0 * m.fright;
+    } else if (b.kind == 0) {
+        const double low = std::max(0.0, world_height(b.x, b.z)) + 5.2 + 0.4 * b.which + 0.3 * std::sin(now.t_s * 0.6 + b.which);
+        b.y = mix(b.y, low, smooth(0.0, 1.0, m.near)) + 7.0 * m.fright; b.glow = std::max(b.glow, m.near);
+    }
     if (b.kind == 1 || b.kind == 3) { if (b.kind == 3 && m.shut > 0.03 && m.shut < 0.97 && m.fright <= 0.25 && !asleep) b.habit = true; b.open *= 1.0 - m.shut; }
+    if (b.kind == 3 && m.thaw > 0.0) { b.open = std::max(b.open, 0.9 * smooth(0.2, 1.0, m.thaw)); b.answer = m.thaw > 0.6; }
     if (b.kind == 2) b.glow = std::max(b.glow, (1.0 - smooth(-0.12, 0.02, now.sun.up)) * m.fright);
+    if (!rover.there || !b.here) return b;
+    if (b.kind == 2 && rover.reply_s < world_reply_s(rover.flashes) && b.glow > 0.0) {   // as many flashes as it was shown, all of them at once
+        const double said = std::fmod(rover.reply_s, 0.5 * world_reply_s(rover.flashes)) / world_flash_s;
+        b.glow = said < rover.flashes && fract(said) < 0.55 ? 1.0 : 0.03; b.answer = true;
+    }
+    if (b.kind == 5 && rover.hunter == b.which && rover.stoop_s > 0.0) {   // down on the thing that runs, and up again if it stops
+        const double s = world_stoop_s - rover.stoop_s, down = smooth(0.0, 3.4, s) * smooth(world_stoop_s, 4.2, s);
+        const double ground = rover.prey_y + (rover.prey_mps > 0.0 ? 0.4 : 4.0);
+        const double ax = b.x, az = b.z;
+        b.x = mix(b.x, rover.prey_x, down); b.z = mix(b.z, rover.prey_z, down); b.y = mix(b.y, ground, down);
+        if (s < 4.0) b.yaw = std::atan2(-(rover.prey_z - az), rover.prey_x - ax);
+        b.answer = s > 0.4; b.habit = true;
+    }
+    if (b.kind == 6 && rover.sing_s > 0.0) { b.y = std::max(b.y, mix(b.y, -0.7, smooth(0.0, 2.0, rover.sing_s))); b.open = 1.0; b.glow = 0.55 + 0.45 * std::sin(now.t_s * 1.3); b.answer = true; }
     return b;
 }
 }  // namespace everward::simulation

@@ -1533,6 +1533,24 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             for (const double r : w.readings) readings.push_back(JsonValue(r));
             for (const bool b : w.seasons) seasons.push_back(JsonValue(b));
             c.set("notes", std::move(notes)); c.set("readings", std::move(readings)); c.set("seasons", std::move(seasons));
+            if (w.met()) {
+                JsonValue m = JsonValue::make_object(), answers = JsonValue::make_array(), asked = JsonValue::make_array(), made = JsonValue::make_array();
+                for (const auto& n : w.notes) answers.push_back(JsonValue(n.answer_s));
+                for (const bool b : w.asked) asked.push_back(JsonValue(b));
+                for (const double s : w.made_s) made.push_back(JsonValue(s));
+                m.set("answers", std::move(answers)); m.set("asked", std::move(asked)); m.set("made", std::move(made)); m.set("wear", JsonValue(w.wear));
+                m.set("own_kg", JsonValue(w.idea_own_kg)); m.set("dock_kg", JsonValue(w.idea_dock_kg));
+                if (w.bodied()) {
+                    JsonValue b = JsonValue::make_object(), want = JsonValue::make_array(), work = JsonValue::make_array(), kin = JsonValue::make_array();
+                    for (const bool x : w.body_asked) want.push_back(JsonValue(x));
+                    for (const double x : w.body_s) work.push_back(JsonValue(x));
+                    for (const double x : w.kin) kin.push_back(JsonValue(x));
+                    b.set("asked", std::move(want)); b.set("made", std::move(work)); b.set("kin", std::move(kin)); b.set("in", detail::int64_to_json(w.body.kind));
+                    if (w.in_body()) b.set("at", list(std::array<double, 5>{w.body.x, w.body.y, w.body.z, w.body.yaw, w.body.whole}));
+                    m.set("bodies", std::move(b));
+                }
+                c.set("met", std::move(m));
+            }
             e.set("world", std::move(c));
         }
         object.set("orbit_v1", std::move(e));
@@ -2243,6 +2261,21 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             for (std::size_t i = 0; i < notes.size(); ++i) { auto& k = w.notes[i / 3]; (i % 3 == 0 ? k.look_s : i % 3 == 1 ? k.habit_s : k.cold_s) = notes[i].as_double(); }
             for (std::size_t i = 0; i < seasons.size(); ++i) w.seasons[i] = seasons[i].as_bool();
             from(*c, "readings", w.readings);
+            if (const JsonValue* m = c->find("met")) {
+                const auto& answers = m->require("answers").as_array(); const auto& asked = m->require("asked").as_array();
+                if (answers.size() != w.notes.size() || asked.size() != w.asked.size()) throw std::runtime_error("invalid living world");
+                for (std::size_t i = 0; i < answers.size(); ++i) { w.notes[i].answer_s = answers[i].as_double(); w.asked[i] = asked[i].as_bool(); }
+                from(*m, "made", w.made_s); w.wear = m->require("wear").as_double();
+                w.idea_own_kg = m->require("own_kg").as_double(); w.idea_dock_kg = m->require("dock_kg").as_double();
+                if (!w.met()) throw std::runtime_error("invalid living world");
+                if (const JsonValue* b = m->find("bodies")) {
+                    const auto& want = b->require("asked").as_array(); if (want.size() != w.body_asked.size()) throw std::runtime_error("invalid living world");
+                    for (std::size_t i = 0; i < want.size(); ++i) w.body_asked[i] = want[i].as_bool();
+                    from(*b, "made", w.body_s); from(*b, "kin", w.kin);
+                    const auto in = detail::int64_from_json(b->require("in")); if (in < -1 || in >= static_cast<std::int64_t>(world_kinds) || !w.bodied()) throw std::runtime_error("invalid living world");
+                    if (in >= 0) { std::array<double, 5> at{}; from(*b, "at", at); w.body = {static_cast<int>(in), at[0], at[1], at[2], at[3], 0.0, 0.0, at[4]}; }
+                }
+            }
         }
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
         if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
@@ -3831,7 +3864,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg;
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg;
             if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>dig_iron_most*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");

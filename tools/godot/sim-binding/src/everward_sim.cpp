@@ -115,6 +115,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("drop_world_lander","on"),&EverwardSim::drop_world_lander);
     ClassDB::bind_method(D_METHOD("name_world","name"),&EverwardSim::name_world);
     ClassDB::bind_method(D_METHOD("light_world_lamp","on"),&EverwardSim::light_world_lamp);
+    ClassDB::bind_method(D_METHOD("build_world_idea","id"),&EverwardSim::build_world_idea);
+    ClassDB::bind_method(D_METHOD("build_world_body","kind"),&EverwardSim::build_world_body);
+    ClassDB::bind_method(D_METHOD("be_world_body","kind"),&EverwardSim::be_world_body);
+    ClassDB::bind_method(D_METHOD("say_as_body"),&EverwardSim::say_as_body);
     ClassDB::bind_method(D_METHOD("set_world_eye","eye"),&EverwardSim::set_world_eye);
     ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
@@ -2645,18 +2649,33 @@ Dictionary EverwardSim::get_living_world() const {
     d["target"]=now.target; d["reading"]=now.reading<0 ? String() : String(world_reading_ids[static_cast<std::size_t>(now.reading)]);
     if (now.target>=0) {
         const auto& b=now.beasts[static_cast<std::size_t>(now.target)];
-        d["target_kind"]=String(world_kind_ids[static_cast<std::size_t>(b.kind)]); d["target_fright"]=now.moods[static_cast<std::size_t>(now.target)].fright; d["target_habit"]=b.habit; d["target_cold"]=b.cold;
+        d["target_kind"]=String(world_kind_ids[static_cast<std::size_t>(b.kind)]); d["target_fright"]=now.moods[static_cast<std::size_t>(now.target)].fright; d["target_habit"]=b.habit; d["target_cold"]=b.cold; d["target_answer"]=b.answer;
         d["target_at"]=Vector3(b.x,b.y,b.z);
     }
     Dictionary notes,readings; Array seasons;
     for (std::size_t k=0;k<world_kinds;++k) {
         Dictionary n; const auto& q=w.notes[k];
-        n["look"]=q.look_s/world_look_s; n["habit"]=q.habit_s/world_habit_s; n["cold"]=q.cold_s/world_cold_s;
+        n["look"]=q.look_s/world_look_s; n["habit"]=q.habit_s/world_habit_s; n["cold"]=q.cold_s/world_cold_s; n["answer"]=q.answer_s/world_answer_s; n["kin"]=w.kin[k];
+        n["idea"]=w.idea(k); n["idea_id"]=String(world_idea_ids[k]); n["idea_asked"]=w.asked[k]; n["idea_made"]=w.made(k); n["idea_share"]=w.made_s[k]/world_idea_s; n["idea_ship"]=world_idea_ship[k];
+        n["body_known"]=w.body_known(k); n["body_asked"]=w.body_asked[k]; n["body_made"]=w.body_made(k); n["body_share"]=w.body_s[k]/world_body_make_s;
         notes[String(world_kind_ids[k])]=n;
     }
     for (std::size_t i=0;i<w.readings.size();++i) readings[String(world_reading_ids[i])]=w.readings[i]/world_read_s;
     for (const bool b:w.seasons) seasons.push_back(b);
     d["notes"]=notes; d["readings"]=readings; d["seasons"]=seasons; d["known"]=w.known(); d["known_most"]=world_known_most;
+    d["wear"]=w.wear; d["knocks"]=now.knocks; d["knock"]=text(now.knock); d["roam_m"]=w.roam_m(); d["night_eye"]=w.made(2); d["idea_iron_kg"]=world_idea_iron_kg;
+    d["warned"]=now.warned_by>=0 ? now.moods[static_cast<std::size_t>(now.warned_by)].warn/world_warn_s : 0.0; if (now.warned_by>=0) {const auto& b=now.beasts[static_cast<std::size_t>(now.warned_by)]; d["warned_from"]=Vector3(b.x,b.y+1.5,b.z);}
+    d["stoop_s"]=now.stoop_s; d["sing_s"]=now.sing_s; d["flashes"]=now.flashes; d["reply"]=now.reply_s<world_reply_s(now.reply) ? now.reply : 0;
+    d["in_body"]=w.body.kind; d["lost"]=now.body.lost;
+    if (w.in_body()) {
+        const auto& way=world_ways_v1[static_cast<std::size_t>(w.body.kind)]; const auto& b=now.body; Dictionary q;
+        q["at"]=Vector3(w.body.x,w.body.y,w.body.z); q["yaw"]=w.body.yaw; q["tip"]=w.body.tip; q["mps"]=w.body.mps; q["whole"]=w.body.whole; q["eye_m"]=way.eye_m; q["best_mps"]=way.mps; q["manner_mps"]=way.manner_mps; q["reach_m"]=way.reach_m;
+        q["move"]=way.move==BodyMove::walk ? "walk" : way.move==BodyMove::swim ? "swim" : way.move==BodyMove::hover ? "hover" : "glide";
+        q["call"]=b.call; q["said"]=b.said; q["calling"]=b.call>0 && !b.listening(); q["listening"]=b.listening(); q["pulse"]=b.pulse(); q["own_pulse"]=b.own_pulse(); q["call_s"]=b.call_s; q["pulse_s"]=world_pulse_s;
+        q["doubt"]=b.doubt; q["near"]=b.near; q["near_m"]=b.near_m; q["right"]=b.right; q["wrong"]=b.wrong; q["challenged"]=b.challenged; q["stopped"]=text(b.stopped);
+        if (b.near>=0) {const auto& o=now.beasts[static_cast<std::size_t>(b.near)]; q["near_at"]=Vector3(o.x,o.y,o.z);}
+        d["body"]=q;
+    }
     return d;
 }
 Dictionary EverwardSim::get_world_sky() const {return get_world_sky_at(core_.world_time_s());}
@@ -2767,10 +2786,15 @@ bool EverwardSim::cross_to_world() {return core_.cross_to_world();}
 bool EverwardSim::drop_world_lander(bool on) {return core_.drop_world_lander(on);}
 bool EverwardSim::name_world(String name) {return core_.name_world(std::string(name.utf8().get_data()));}
 bool EverwardSim::light_world_lamp(bool on) {return core_.light_world_lamp(on);}
+bool EverwardSim::build_world_idea(String id) {return core_.build_world_idea(std::string(id.utf8().get_data()));}
+bool EverwardSim::build_world_body(int64_t kind) {return kind>=0 && kind<16 && core_.build_world_body(static_cast<int>(kind));}
+bool EverwardSim::be_world_body(int64_t kind) {return kind>=-1 && kind<16 && core_.be_world_body(static_cast<int>(kind));}
+bool EverwardSim::say_as_body() {return core_.say_as_body();}
 void EverwardSim::set_world_eye(Dictionary eye) {
     everward::simulation::WorldEye e;
     e.on_ground=eye.get("on_ground",false); e.watching=eye.get("watching",false); e.creep=eye.get("creep",false); e.balloon=eye.get("balloon",false);
     e.forward=eye.get("forward",0.0); e.turn=eye.get("turn",0.0); e.yaw=eye.get("yaw",0.0); e.tip=eye.get("tip",0.0); e.zoom=eye.get("zoom",1.0);
+    e.warm=eye.get("warm",false); e.hum=eye.get("hum",false); e.rise=eye.get("rise",0.0);
     core_.set_world_eye(e);
 }
 bool EverwardSim::call_relief() {return core_.call_relief();}
