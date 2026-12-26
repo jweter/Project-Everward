@@ -803,8 +803,8 @@ static func component_step(kind: String, s: Dictionary, note: String = "", avoid
 ## Prototype battery, played at the Research cell bench (cell_lab_panel.gd):
 ## four screened untreated specimens -> sealed cell -> voltage, two cycles,
 ## thermal check -> module from QC-passed conductor + insulator -> install.
-## The production-design evidence tree stays in the project detail; it is not
-## the route the player can follow in this build.
+## The production-design evidence tree (engineering_dependencies.gd) is not a
+## route the player can follow in this build, so the project page leaves it out.
 const CELL_SCREEN := ["inspect","electrical","thermal","bias_pulse"]
 const CELL_ROLES := 4
 
@@ -868,17 +868,17 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var best: Array = [] if assembled else CellRule.best(candidates)
 	var short: String = CellRule.missing(candidates) if not assembled and screened >= CELL_ROLES and best.is_empty() else ""
 	var have_all := assembled or candidates.size() >= CELL_ROLES and (short.is_empty() or screened < candidates.size())
-	var recovery_note := "%d of %d on hand. Melting, refining, casting or crushing a specimen rules it out as a cell role." % [candidates.size(), CELL_ROLES]
+	var recovery_note := "%d of %d on hand. The test cell needs four different parts, one rock for each. A rock you have melted, refined, cast or crushed will not do." % [candidates.size(), CELL_ROLES]
 	if not short.is_empty():
 		recovery_note = short + " Collect or cut a rock you have not tested, or test a fresh piece."
 	if not assembled and s.get("experimental_cells", []).any(func(c): return failed_cell(c)):
 		recovery_note += " Previous cell failed qualification; test a replacement."
-	steps.append(step("Recover four untreated specimens for the cell roles", "Recovery", DONE if have_all else NEXT,
+	steps.append(step("Collect four rocks that have not been melted or crushed", "Recovery", DONE if have_all else NEXT,
 		"" if have_all else recovery_note,
 		{} if have_all else {"module":"Recovery"}))
 	var screened_all := assembled or screened >= CELL_ROLES and short.is_empty()
 	if screened_all:
-		steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", DONE))
+		steps.append(step("Run four tests on each rock: look, resistance, heat and bias pulse", "Research", DONE))
 	else:
 		# Finish the specimen closest to screened first.
 		var target := {}
@@ -893,19 +893,19 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 			if rank > best_rank:
 				best_rank = rank
 				target = {"lot":r["lot"],"question_id":CELL_SCREEN[at["index"]],"state":at["question"].get("state"),"reason":String(at["question"].get("explanation",""))}
-		var note := "%d of %d role specimens screened." % [screened, CELL_ROLES] if short.is_empty() else "%d screened, but no four of them make a working cell. %s" % [screened, short]
+		var note := "%d of %d rocks tested." % [screened, CELL_ROLES] if short.is_empty() else "%d tested, but no four of them make a working cell. %s" % [screened, short]
 		if target.is_empty():
-			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research", TODO, note))
+			steps.append(step("Run four tests on each rock: look, resistance, heat and bias pulse", "Research", TODO, note))
 		else:
 			var blocked: bool = target["state"] != "ready"
 			note += " Next: %s on %s." % [String(STEP_TITLES.get(target["question_id"], "Screen the bias-pulse response")), target["lot"]]
 			if blocked and not String(target["reason"]).is_empty():
 				note = "Blocked: " + String(target["reason"]) + "\n" + note
-			steps.append(step("Screen each role specimen: look, resistance, heat and bias pulse", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT, note, {"lot":target["lot"],"question_id":target["question_id"]}))
+			steps.append(step("Run four tests on each rock: look, resistance, heat and bias pulse", "Research • " + String(target["lot"]), BLOCKED if blocked else NEXT, note, {"lot":target["lot"],"question_id":target["question_id"]}))
 	var bench := "Research • cell bench"
 	var cycles := int(cell.get("cycles", 0))
 	var cell_rows := [
-		["Assemble a sealed test cell from the four specimens", assembled, "Pick one specimen per role; 80 J." if best.is_empty() else "Your tests fit %s as positive electrode, %s as negative electrode, %s as electrolyte and %s as separator; 80 J." % best.map(func(r): return r["lot"])],
+		["Assemble a sealed test cell from the four rocks", assembled, "Pick one rock for each of the four parts; 80 J." if best.is_empty() else "Your tests fit %s as positive electrode, %s as negative electrode, %s as electrolyte and %s as separator; 80 J." % best.map(func(r): return r["lot"])],
 		["Measure the cell's voltage and load response", int(cell.get("measured_tick", 0)) > 0, "Run the 'measure' cell experiment."],
 		["Run two charge and discharge cycles", cycles >= 2, "%d of 2 cycles. Charging draws 200 J from the bus; discharge goes to a test load." % cycles],
 		["Check the cell's thermal stability", bool(cell.get("thermal_tested", false)), "Run the 'thermal' cell experiment after the second discharge."],
@@ -939,7 +939,7 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		if banked:
 			steps.append(step("Make a QC-passed electrical %s" % kind, "Research", DONE))
 		else:
-			steps.append(component_step(kind, s, "Packaged with the cell into the battery module. Use a specimen other than the four cell roles.", roles))
+			steps.append(component_step(kind, s, "It goes into the battery with the cell. Use a different rock from the four in the cell.", roles))
 	var parts_ready: bool = banked or (component_target(s, "conductor").get("done", false) and component_target(s, "insulator").get("done", false))
 	var manufacture_ready: bool = ready and parts_ready and bool(cell.get("qualified_candidate", false))
 	steps.append(step("Manufacture the battery module", bench, DONE if banked else (NEXT if manufacture_ready else TODO),
@@ -947,7 +947,7 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var installed := bool(cell.get("module_installed", false))
 	steps.append(step("Install the battery module", bench, DONE if installed else (NEXT if banked else TODO),
 		"" if installed else "Run 'install_battery' on the cell; 50 J. " + module_worth(cell), {"module":"Research","cell_action":"install_battery","cell_lot":cell.get("lot", "")} if banked and not installed else {}))
-	steps.append(step("Production battery design", "—", FUTURE, "Long-cycle safety, rated protection circuitry and production mounting have no recipe yet."))
+	steps.append(step("A bigger, longer-lasting battery", "—", FUTURE, "Not in this build yet. Nothing to do here."))
 	return steps
 
 ## Metrology attachment once installed: each density measurement is its own experiment.

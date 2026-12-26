@@ -439,8 +439,8 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 		installed_module = installed_module or cell.get("module_installed",false)
 		banked_module = banked_module or cell.get("module_manufactured",false)
 	result.append(project("battery", "Additional battery", 20 if installed_module else 85 if draining else 55,
-		"Prototype installed; additional storage does not solve a generation deficit." if installed_module else "Install the banked prototype through Research." if banked_module else "Investigate endurance; qualify a cell and separate electrical parts for the prototype recipe.",
-		"One prototype mount, native energy capacity and explicit installation; rated protection and production battery engineering remain unverified.", "PROTOTYPE INSTALLED" if installed_module else "RESEARCH REQUIRED"))
+		"The battery is installed. It stores more, but it does not make power: more solar collectors do." if installed_module else "The battery is made. Install it in Research." if banked_module else "Store more energy, so work can go on after sunset. Four rocks become a test cell; the cell and two electrical parts become a battery.",
+		"Rock and the Research bench. No fabricator is needed. The probe has room for one battery.", "PROTOTYPE INSTALLED" if installed_module else "RESEARCH REQUIRED"))
 	# The probe drains every night. That is a project only once the battery is getting low.
 	var charge := float(power.get("reserve_j",0.0))/maxf(1.0,float(power.get("capacity_j",1.0)))
 	if not power.is_empty() and (power.get("critical",false) or draining and charge<LOW_BATTERY):

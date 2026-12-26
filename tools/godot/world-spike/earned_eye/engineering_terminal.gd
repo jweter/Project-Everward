@@ -3565,12 +3565,6 @@ func inspect_index(index: int) -> void:
 	if not dependency.is_empty():
 		if not dependency.get("valid",false):
 			detail.text += "\n\nDEPENDENCY GRAPH INVALID — planning blocked."
-		else:
-			var lines: Array[String] = ["", "PREREQUISITE EVIDENCE: %d/%d recorded (not construction readiness)" % [dependency["recorded"],dependency["total"]]]
-			for row in dependency["rows"]:
-				lines.append("[%s] %s" % [row["state"],row["title"]])
-				lines.append("  " + row["reason"])
-			detail.text += "\n" + "\n".join(lines)
 	var prototype: Dictionary=item.get("prototype",{})
 	if not prototype.is_empty():
 		# The full ordered route is in the plan above; keep only lots that cannot advance it.
