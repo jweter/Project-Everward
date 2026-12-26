@@ -187,7 +187,12 @@ func run() -> void:
 	press(KEY_T)
 	until(func(): return info()["home"], 60.0, "and home it goes")
 	wait(1.0)
-	check(int(info()["known"]) == int(info()["known_most"]), "a year of following the card fills the notes: %d of %d" % [int(info()["known"]), int(info()["known_most"])])
+	var missing := []
+	for kind in Notes.KINDS:
+		for part in Notes.PARTS:
+			if view.guide.missing(kind, part):
+				missing.append(kind + "/" + part)
+	check(int(info()["known"]) == int(info()["known_most"]), "a year of following the card fills the notes: %d of %d, not %s" % [int(info()["known"]), int(info()["known_most"]), missing])
 	check(not eye.at_living_world() and eye.image.texture == eye.feed.get_texture() and view.land == null and eye.free_flight.at_rock(), "the own eye is back, beside the dock")
 	check(next() != "" and eye.terminal.guidance.text.length() > 20, "and the card knows how to go on: " + eye.terminal.guidance.text)
 	again("at home, with what was seen")
@@ -198,13 +203,25 @@ func run() -> void:
 
 ## Drives straight for a place until what is there has been read.
 func drive_to(reading: String, place: Vector2) -> void:
-	for i in range(700):
+	var arrived := false
+	for i in range(1200):
 		if float(info()["readings"][reading]) >= 1.0:
 			break
+		if "alive" in String(info()["stopped"]) or "stone" in String(info()["stopped"]):   # back, and round it
+			place.x -= 9.0
+			press(KEY_W, false)
+			press(KEY_S)
+			wait(3.0)
+			press(KEY_S, false)
+			press(KEY_A)
+			wait(1.2)
+			press(KEY_A, false)
+			press(KEY_W)
+			wait(3.0)
 		var here: Vector3 = info()["rover"]
 		var to := place - Vector2(here.x, here.z)
 		var off := wrapf(atan2(-to.y, to.x) - float(info()["rover_yaw"]), -PI, PI)
-		var arrived: bool = String(info()["reading"]) == reading or to.length() < 2.0
+		arrived = arrived or String(info()["reading"]) == reading or "tree" in String(info()["stopped"]) or to.length() < 2.0
 		press(KEY_A, not arrived and off > 0.12)
 		press(KEY_D, not arrived and off < -0.12)
 		press(KEY_W, not arrived and absf(off) < 0.6)
@@ -225,7 +242,7 @@ func study(most := 240.0) -> void:
 		var part := one.get_slice("/", 1)
 		var known := int(info()["known"])
 		var tried := 0.0
-		while int(info()["known"]) == known and tried < 50.0:
+		while int(info()["known"]) == known and tried < (150.0 if one == "kite/habit" else 50.0):
 			tried += 0.2
 			var near: Array = view.guide.nearest(kind, part)
 			if near.is_empty():

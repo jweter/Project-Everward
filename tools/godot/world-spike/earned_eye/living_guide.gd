@@ -35,6 +35,7 @@ func nearest(kind: String, part: String) -> Array:
 	var here: Vector3 = v.info["rover"]
 	var all: PackedFloat32Array = v.host.sim.get_world_beasts()
 	var best := []
+	var least := 1.0e9
 	for i in range(0, all.size(), EACH):
 		if int(all[i]) != k or all[i + 1] < 0.5:
 			continue
@@ -45,10 +46,13 @@ func nearest(kind: String, part: String) -> Array:
 		# What the winter shut shows only that.
 		if part != "cold" and all[i + 11] > 0.5 and kind in ["plume", "crab", "table"]:
 			continue
-		if part == "habit" and kind == "kite" and all[i + 8] < 0.9:
+		if part == "habit" and kind == "kite" and all[i + 7] < 0.9:
 			continue
 		var d := Vector2(all[i + 2] - here.x, all[i + 4] - here.z).length()
-		if best.is_empty() or d < best[0]:
+		# A kite that is falling this moment is the one to look at, however far.
+		var score := d - 1000.0 if part == "habit" and kind == "kite" and all[i + 10] > 0.5 else d
+		if score < least:
+			least = score
 			best = [d, i]
 	return best
 

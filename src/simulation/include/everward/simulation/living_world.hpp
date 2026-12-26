@@ -138,7 +138,7 @@ inline int world_reading_here(const LivingWorld& w) {
     if (w.readings[0] < world_read_s) return 0;
     const double x = w.rover.x, z = w.rover.z;
     if (w.readings[1] < world_read_s && world_height(x, z) < 0.45) return 1;
-    if (w.readings[2] < world_read_s) for (const auto& t : world_trees(x - 14.0, z - 14.0, x + 14.0, z + 14.0)) if (t.kind != 2 && std::hypot(t.x - x, t.z - z) < 4.5) return 2;
+    if (w.readings[2] < world_read_s) for (const auto& t : world_trees(x - 14.0, z - 14.0, x + 14.0, z + 14.0)) if (t.kind != 2 && std::hypot(t.x - x, t.z - z) < 6.0) return 2;
     return -1;
 }
 

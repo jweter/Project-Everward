@@ -88,6 +88,8 @@ void vertex() {
 	at = (MODEL_MATRIX*vec4(v, 1.0)).xyz;
 }
 void fragment() {
+	// Whichever way round a face was built, the side that is seen is the one the light falls on.
+	if (dot(NORMAL, VIEW) < 0.0) NORMAL = -NORMAL;
 	float open = state.x, glow_ = state.y, own = state.w;
 	vec3 c = skin, light = vec3(0.0); float rough = 0.6, shine = 0.0, thin = 0.0;
 	float edge = 1.0 - clamp(abs(dot(normalize(NORMAL), VIEW)), 0.0, 1.0);
@@ -154,6 +156,12 @@ const SKINS := [
 		c = mix(vec3(0.86, 0.88, 0.90), vec3(0.10, 0.08, 0.08), seam);
 		shine = 1.0 - seam; rough = mix(0.04, 0.6, seam) + 0.05*f.r;
 		NORMAL = normalize(NORMAL + 0.10*vec3(floor(q.x)*0.37 - floor(floor(q.x)*0.37) - 0.5, floor(q.y)*0.53 - floor(floor(q.y)*0.53) - 0.5, 0.0));
+		// The lower half of what it mirrors is the meadow, which the sky's own light does not hold.
+		vec3 back = (INV_VIEW_MATRIX*vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+		float below = smoothstep(0.06, -0.04, back.y)*(1.0 - seam);
+		vec3 meadow = mix(vec3(0.36, 0.12, 0.17), vec3(0.72, 0.76, 0.82), smoothstep(0.02, 0.10, snow))*mix(0.55, 1.15, texture(noise, back.xz*0.9 + own).r)*mix(1.0, 0.45, smoothstep(-0.2, -0.9, back.y));
+		light = meadow*below*(0.02 + 0.85*smoothstep(-0.08, 0.5, sun.y));
+		shine *= 1.0 - below; c = mix(c, vec3(0.03), below);
 	} else if (part < 1.5) { c = mix(vec3(0.30, 0.11, 0.06), vec3(0.62, 0.30, 0.13), f.r); rough = 0.45; }
 	else { c = vec3(0.01); rough = 0.03; light = vec3(0.10, 0.35, 0.40)*night; }
 	lies = smoothstep(0.05, 0.16, snow)*smoothstep(0.75, 0.95, up.y)*(1.0 - open)*0.8;
