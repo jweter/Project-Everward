@@ -144,7 +144,25 @@ jobs:
       - name: Verify the flight, the dock and what it makes in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in music departure_view free_flight docking hauler whole_flight dock_works freight factory successor voyage family change_of_body digger_drive living_world living_bodies; do
+          for test in music departure_view free_flight docking hauler whole_flight dock_works freight factory successor; do
+            timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
+          done
+
+  # The far voyages: the child probe and its family, other bodies, and the living world.
+  voyages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Verify the voyages, the family and the living world in the game
+        run: |
+          # A script error leaves Godot running, so each test has a limit.
+          for test in voyage family change_of_body digger_drive living_world living_bodies; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
           # Another first child: one that stays where it finds ground, and makes others there.
