@@ -3,6 +3,7 @@ extends Control
 ## is being watched, the glow of the fall, and a card for each thing learned.
 const Look := preload("res://earned_eye/interface_theme.gd")
 const Notes := preload("res://earned_eye/living_notes.gd")
+const Shaders := preload("res://earned_eye/living_shaders.gd")
 const CARD_S := 11.0
 ## What is missing from its light: [nanometres, half width, depth, name, share of the light it takes to be sure].
 const LINES := [
@@ -23,7 +24,7 @@ var card_thought: Label
 var card_s := 0.0
 var line: Label
 var line_s := 0.0
-var glare := 0.0
+var fire: ColorRect
 
 func mount(view: Node) -> void:
 	v = view
@@ -31,6 +32,13 @@ func mount(view: Node) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Look.theme()
+	fire = ColorRect.new()
+	fire.material = Shaders.material(Shaders.PLASMA)
+	fire.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fire)
+	fire.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fire.show_behind_parent = true
+	fire.hide()
 	card_box = PanelContainer.new()
 	card_box.add_theme_stylebox_override("panel", Look.box(Color(Look.BASALT, 0.90), 18, 13, 6, Look.LINE))
 	card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -39,7 +47,6 @@ func mount(view: Node) -> void:
 	card_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	card_box.offset_right = -22
 	card_box.offset_top = 22
-	card_box.custom_minimum_size.x = 380
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 6)
 	card_box.add_child(rows)
@@ -58,6 +65,7 @@ func _label(under: Node, kind: String) -> Label:
 	var label := Label.new()
 	label.theme_type_variation = kind
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = 350
 	under.add_child(label)
 	return label
 
@@ -78,9 +86,15 @@ func present(delta: float) -> void:
 		card_seen.text = one[1]
 		card_thought.text = one[2]
 		card_s = CARD_S if cards.is_empty() else CARD_S*0.6
-		card_box.reset_size()
+		card_box.reset_size.call_deferred()
 	card_box.visible = card_s > 0.0 and not v.bare and not v.notes.visible
 	card_box.modulate.a = smoothstep(0.0, 0.8, card_s)
+	var left := float(v.info.get("fall_s", 0.0)) if v.falling() else 0.0
+	# The shell is wrapped in light until it has lost its speed; then it is thrown off.
+	var hot := smoothstep(76.0, 64.0, left)*smoothstep(v.CHUTE_S + 4.0, v.CHUTE_S + 11.0, left)
+	fire.visible = hot > 0.0
+	fire.material.set_shader_parameter("hot", hot)
+	fire.material.set_shader_parameter("t", 80.0 - left)
 	queue_redraw()
 
 func _draw() -> void:
@@ -106,18 +120,6 @@ func _centre(text: String) -> void:
 func _fall() -> void:
 	var left := float(v.info["fall_s"])
 	var chute: float = v.CHUTE_S
-	# The shell is wrapped in light until it has lost its speed; then it is thrown off.
-	var hot := smoothstep(74.0, 62.0, left)*smoothstep(chute + 5.0, chute + 12.0, left)
-	if hot > 0.0:
-		var flick := 0.88 + 0.12*sin(left*31.0)*sin(left*17.3)
-		for i in range(14):
-			var f := i/13.0
-			var edge := size*Vector2(0.5, 0.5)*(1.0 - f)
-			var c := Color(1.0, lerpf(0.35, 0.80, f), lerpf(0.10, 0.62, f), 0.10*hot*flick)
-			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, edge.y*0.9)), c)
-			draw_rect(Rect2(Vector2(0, size.y - edge.y*0.9), Vector2(size.x, edge.y*0.9)), c)
-			draw_rect(Rect2(Vector2.ZERO, Vector2(edge.x*0.7, size.y)), c)
-			draw_rect(Rect2(Vector2(size.x - edge.x*0.7, 0), Vector2(edge.x*0.7, size.y)), c)
 	var white := maxf(smoothstep(chute + 7.0, chute + 1.0, left)*smoothstep(chute - 3.5, chute, left), 0.0)
 	if white > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.93, 0.95, 0.97, white))
@@ -173,7 +175,7 @@ func _spectrum() -> void:
 	var share := float(v.info["light_share"])
 	var font := get_theme_default_font()
 	var wide := minf(size.x*0.62, 860.0)
-	var box := Rect2((size.x - wide)*0.5, size.y*0.56, wide, minf(size.y*0.20, 190.0))
+	var box := Rect2((size.x - wide)*0.5, size.y*0.585, wide, minf(size.y*0.18, 190.0))
 	draw_rect(box.grow(16.0), Color(Look.BASALT, 0.72))
 	var points := PackedVector2Array()
 	var steps := 260

@@ -161,9 +161,9 @@ void fragment() {
 	SPECULAR = mix(0.5, 0.35, sheet);
 	NORMAL = normalize((VIEW_MATRIX*vec4(mix(n, normalize(vec3(0.0, 1.0, 0.0) + 0.08*vec3(a.x, 0.0, a.y)), sheet), 0.0)).xyz);
 	// Small things in it answer every touch with light.
-	float stir = max(foam*0.9, smoothstep(9.0, 0.0, distance(at.xz, rover.xz)));
+	float stir = max(foam*0.9, 0.7*smoothstep(7.0, 0.0, distance(at.xz, rover.xz)));
 	float specks = smoothstep(0.62, 0.80, texture(noise, at.xz*0.9 + drift*4.0).r);
-	EMISSION = vec3(0.05, 0.75, 0.85)*glow*night*(1.0 - sheet)*(stir*(0.10 + 0.26*lace) + 0.10*smoothstep(0.66, 0.84, lace)*fade + 0.30*specks*stir);
+	EMISSION = vec3(0.05, 0.75, 0.85)*glow*night*(1.0 - sheet)*(stir*(0.05 + 0.22*lace*lace*1.6) + 0.10*smoothstep(0.66, 0.84, lace)*fade + 0.30*specks*stir);
 	BACKLIGHT = col*0.35*(1.0 - sheet);
 }
 """
@@ -537,7 +537,7 @@ void fragment() {
 	vec3 sunny = mix(vec3(1.0, 0.44, 0.20), vec3(1.0, 0.97, 0.92), smoothstep(-0.02, 0.32, up));
 	vec3 light = sunny*(0.06*day + 1.55*pow(lit, 0.85));
 	vec3 half_way = normalize(seen + sun);
-	float gleam = pow(max(dot(n, half_way), 0.0), 260.0)*0.9 + pow(max(dot(n, half_way), 0.0), 26.0)*0.09;
+	float gleam = pow(max(dot(n, half_way), 0.0), 420.0)*0.55 + pow(max(dot(n, half_way), 0.0), 40.0)*0.035;
 	vec3 col = low*light*(1.0 - 0.45*smoothstep(0.52, 0.68, over)) + sunny*gleam*(1.0 - is_land)*(1.0 - ice)*lit;
 	vec3 white = vec3(0.86, 0.88, 0.90)*light*clamp(1.0 - 2.6*(over - lumpy - damp), 0.55, 1.15);
 	col = mix(col, white, cloud*0.90);
@@ -570,5 +570,35 @@ void fragment() {
 	float thick = exp(-h*4.6)*(1.0 - smoothstep(0.80, 1.0, h));
 	vec3 c = mix(vec3(0.95, 0.30, 0.10), vec3(0.22, 0.56, 0.78), smoothstep(-0.06, 0.28, up));
 	ALBEDO = c*thick*smoothstep(-0.24, 0.16, up)*0.95;
+}
+"""
+
+## The blue light before it is a world: a point with a little glare, never smaller than the eye can make out.
+const SPARK := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled;
+uniform float amount = 1.0;
+void vertex() { MODELVIEW_MATRIX = VIEW_MATRIX*mat4(INV_VIEW_MATRIX[0]*length(MODEL_MATRIX[0].xyz), INV_VIEW_MATRIX[1]*length(MODEL_MATRIX[1].xyz), INV_VIEW_MATRIX[2]*length(MODEL_MATRIX[2].xyz), MODEL_MATRIX[3]); }
+void fragment() {
+	vec2 q = (UV - 0.5)*2.0; float r = length(q);
+	float ray = exp(-abs(q.x)*38.0)*exp(-abs(q.y)*5.0) + exp(-abs(q.y)*38.0)*exp(-abs(q.x)*5.0);
+	ALBEDO = (vec3(0.75, 0.92, 1.0)*exp(-r*r*380.0)*2.4 + vec3(0.16, 0.44, 0.78)*(exp(-r*9.0)*0.55 + ray*0.5))*amount*smoothstep(1.0, 0.6, r);
+}
+"""
+
+## The air in front of the falling shell, alight; laid over the picture.
+const PLASMA := """
+shader_type canvas_item;
+uniform float hot = 0.0;
+uniform float t = 0.0;
+""" + LUMPS + """
+void fragment() {
+	vec2 q = (UV - vec2(0.5, 0.56))*vec2(1.78, 1.0); float r = length(q), a = atan(q.y, q.x);
+	float tongue = lumps(vec3(cos(a)*2.6, sin(a)*2.6, r*2.2 - t*3.4), 5);
+	float streak = lumps(vec3(cos(a)*11.0, sin(a)*11.0, r*1.3 - t*7.0), 4);
+	float edge = smoothstep(0.10, 0.85, r + 0.55*(tongue - 0.45));
+	float f = clamp(edge*(0.75 + 0.7*(streak - 0.4)), 0.0, 1.0)*(0.92 + 0.08*sin(t*41.0));
+	vec3 c = mix(vec3(0.90, 0.16, 0.10), mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.88, 0.72), smoothstep(0.55, 1.0, f)), smoothstep(0.1, 0.6, f));
+	COLOR = vec4(c, hot*clamp(f*1.25 + 0.05, 0.0, 0.97));
 }
 """

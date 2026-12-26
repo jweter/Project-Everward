@@ -16,7 +16,7 @@ var environment := Environment.new()
 var warmth: ImageTexture
 var warm_at := -1.0e9
 var camera: Camera3D
-var plasma := 0.0
+var spark: MeshInstance3D
 
 func mount(native: Object, quality: String) -> void:
 	name = "LivingGlobe"
@@ -44,6 +44,13 @@ func mount(native: Object, quality: String) -> void:
 	add_child(world)
 	ball = _sphere(1.0, paint, 128 if quality != "low" else 72)
 	rim = _sphere(1.06, air, 96)
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	spark = MeshInstance3D.new()
+	spark.mesh = quad
+	spark.material_override = Shaders.material(Shaders.SPARK)
+	spark.extra_cull_margin = 16000.0
+	add_child(spark)
 	var f := FastNoiseLite.new()
 	f.seed = 5
 	f.frequency = 0.02
@@ -102,6 +109,10 @@ func present(sky: Dictionary, eye: Camera3D, away: float, fall: float, sway: Vec
 		var over := site.rotated(site.cross(Vector3.UP).normalized(), 0.16)*lerpf(ORBIT, 1.035, pow(f, 0.45))
 		at = at.slerp(over, smoothstep(0.0, 0.25, fall))
 		look = Vector3.ZERO.lerp(site*0.995, smoothstep(0.05, 0.4, fall))
+	var far := at.length()
+	spark.visible = far > 24.0
+	spark.scale = Vector3.ONE*far*0.16*tan(deg_to_rad(eye.fov)*0.5)*2.0
+	spark.material_override.set_shader_parameter("amount", smoothstep(24.0, 160.0, far))
 	eye.near = 0.002 if fall > 0.0 else 0.05
 	eye.far = 6000.0
 	eye.look_at_from_position(at, look, Vector3.UP.rotated(Vector3.RIGHT, 0.0))

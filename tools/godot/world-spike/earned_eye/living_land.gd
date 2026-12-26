@@ -12,8 +12,8 @@ const MAP_CELL := 2.0
 const TREE_BLOCK := 90.0
 const DETAIL := {
 	"low":{"cell":4.0, "tufts":7000, "flowers":700, "span":44.0, "near":70.0, "wood":430.0, "drops":1200, "shadow":120.0},
-	"medium":{"cell":2.5, "tufts":20000, "flowers":1800, "span":54.0, "near":110.0, "wood":750.0, "drops":2600, "shadow":190.0},
-	"high":{"cell":2.0, "tufts":52000, "flowers":5000, "span":84.0, "near":170.0, "wood":1000.0, "drops":4200, "shadow":260.0}}
+	"medium":{"cell":2.5, "tufts":15000, "flowers":1800, "span":54.0, "near":110.0, "wood":750.0, "drops":2600, "shadow":190.0},
+	"high":{"cell":2.0, "tufts":42000, "flowers":5000, "span":84.0, "near":170.0, "wood":1000.0, "drops":4200, "shadow":260.0}}
 
 var sim: Object
 var preset := "medium"
@@ -105,6 +105,8 @@ func _light() -> void:
 	sun.directional_shadow_split_3 = 0.5
 	sun.directional_shadow_blend_splits = preset == "high"
 	sun.light_angular_distance = 0.5
+	sun.shadow_bias = 0.12
+	sun.shadow_normal_bias = 2.6
 	sun.shadow_blur = p["shadow_blur"]
 	add_child(sun)
 	moonlight = DirectionalLight3D.new()
@@ -251,7 +253,7 @@ func _grass() -> void:
 	var seeds := func(_i): return Color(rng.randf(), rng.randf(), rng.randf(), rng.randf())
 	var paint := _tell(Shaders.material(Shaders.GRASS))
 	paint.set_shader_parameter("span", detail["span"])
-	_swarm(Shapes.tuft({"low":7, "medium":10, "high":13}[preset], 4), paint, detail["tufts"], seeds).name = "Grass"
+	_swarm(Shapes.tuft({"low":7, "medium":9, "high":11}[preset], 4 if preset == "high" else 3), paint, detail["tufts"], seeds).name = "Grass"
 	var buds := _tell(Shaders.material(Shaders.GRASS))
 	buds.set_shader_parameter("span", float(detail["span"])*0.8)
 	buds.set_shader_parameter("flower", true)
@@ -444,6 +446,7 @@ func present(sky: Dictionary, eye: Vector3, rover: Vector3) -> void:
 	moonlight.light_energy = 0.17*night*(1.0 - 0.6*cloud)
 	# The eye opens as it gets dark, not so far that night stops being night.
 	environment.tonemap_exposure = lerpf(1.02, 3.0, smoothstep(0.12, -0.20, up))*lerpf(1.0, 1.25, wet)
+	environment.ambient_light_energy = lerpf(1.25, 0.75, smoothstep(0.12, 0.50, up))
 	var day := smoothstep(-0.12, 0.25, up)
 	var haze := Color(0.012, 0.018, 0.028).lerp(Color(0.50, 0.63, 0.68), day)
 	haze = haze.lerp(Color(0.52, 0.32, 0.26), 0.55*smoothstep(-0.12, 0.03, up)*(1.0 - smoothstep(0.08, 0.32, up)))

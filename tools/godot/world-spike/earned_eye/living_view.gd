@@ -181,12 +181,15 @@ func step(delta: float) -> bool:
 	if under_way():
 		most = minf(most, float(info["left_s"]) + 0.02)
 	var began := Time.get_ticks_usec()
+	var before := String(info["stage"]) + String(info["lander"])
 	var was_waiting := String(info["lander"]) == "waiting"
 	var ok: bool = host.sim.advance_ticks(int(round(most*1.0e6)))
 	if rate > 30.0:
 		_pace((Time.get_ticks_usec() - began)/1.0e6, delta)
 	var was := String(info["stage"])
 	read_native()
+	if String(info["stage"]) + String(info["lander"]) != before:
+		said = ""
 	if fast and under_way() == false and was in ["out", "back"] or fast and was_waiting and falling():
 		stop_fast("")
 	elif fast and on_ground():
@@ -452,8 +455,10 @@ func _ground(delta: float) -> void:
 		land.lander.position.y = _floor(Vector2.ZERO) - 0.03 + high
 		var swing := clampf(high/300.0, 0.0, 1.0)*0.10
 		var t := float(info["fall_s"])
-		camera.position = Vector3(0.0, land.lander.position.y + 2.5, 0.9)
-		camera.basis = Basis.from_euler(Vector3(-0.34 + gaze.y + swing*sin(t*1.1), PI + gaze.x + swing*0.6*sin(t*0.7), swing*sin(t*0.83)))
+		camera.basis = Basis.from_euler(Vector3(lerpf(-0.42, -0.10, smoothstep(24.0, 3.0, t)) + gaze.y + swing*sin(t*1.1), lerpf(PI*0.52, PI, smoothstep(26.0, 5.0, t)) + gaze.x + swing*0.6*sin(t*0.7), swing*sin(t*0.83)))
+		# Out past the edge of its deck.
+		var out := -camera.basis.z*Vector3(1, 0, 1)
+		camera.position = Vector3(0.0, land.lander.position.y + 1.75, 0.0) + out.normalized()*1.35
 		fov = 68.0
 	else:
 		land.lander.position.y = _floor(Vector2.ZERO) - 0.03
@@ -532,7 +537,15 @@ func prompt() -> String:
 		return ""
 	if not said.is_empty():
 		return said
-	return guide.line()
+	var line: String = guide.line()
+	return line if line != "" else String(guide.next()[0])
+
+## The amber line over it: what to do.
+func next_line() -> String:
+	if bare or fast:
+		return ""
+	var step := String(guide.next()[1])
+	return "NEXT: " + step.left(1).to_upper() + step.substr(1) + "."
 
 func key_list() -> Array:
 	if fast:
