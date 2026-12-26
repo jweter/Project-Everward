@@ -148,6 +148,8 @@ var hold_button: Button
 var answer_box: PanelContainer
 var answer_text: Label
 var answer_left := 0.0
+var foot: PanelContainer
+const FOOT_HEIGHT := 46.0
 var last_answers: Array[String] = []
 var guidance: Label
 var guidance_button: Button
@@ -696,23 +698,30 @@ func mount(eye: Node) -> void:
 		saves.mount(host)
 		saves.hide()
 	menu.visibility_changed.connect(refresh_process_view)
+	# The foot of the computer: the active project, and for a few seconds in its place
+	# what the last button did. It keeps its height, so an answer never covers a
+	# button and never moves one from under the mouse.
+	foot = PanelContainer.new()
+	foot.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	foot.custom_minimum_size.y = FOOT_HEIGHT
+	layout.add_child(foot)
 	selected_label = Label.new()
 	selected_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	selected_label.max_lines_visible = 2
+	selected_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_WORD_ELLIPSIS
+	selected_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	selected_label.theme_type_variation = "MutedLabel"
-	layout.add_child(selected_label)
+	foot.add_child(selected_label)
 	answer_box = PanelContainer.new()
-	answer_box.theme = Look.theme()
-	answer_box.add_theme_stylebox_override("panel", Look.box(Look.RAISED, 16, 8, 6, Look.LINE))
-	answer_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(answer_box)
-	answer_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 26)
-	answer_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	answer_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	answer_box.add_theme_stylebox_override("panel", Look.box(Look.RAISED, 12, 2, 4, Look.LINE))
+	foot.add_child(answer_box)
 	answer_text = Label.new()
-	answer_text.custom_minimum_size.x = 420
 	answer_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	answer_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	answer_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	answer_text.max_lines_visible = 2
+	answer_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_WORD_ELLIPSIS
+	answer_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	answer_text.add_theme_font_size_override("font_size", 14)
+	answer_text.mouse_filter = Control.MOUSE_FILTER_PASS   # so that a cut text can be read in full
 	answer_box.add_child(answer_text)
 	answer_box.hide()
 	menu.show()
@@ -775,13 +784,15 @@ func watch_answers(delta: float) -> void:
 	var now: Array[String] = [research_message, host.last_command, recovery.message if recovery != null else ""]
 	for i in now.size():
 		if menu.visible and not last_answers.is_empty() and now[i] != last_answers[i] and not now[i].is_empty():
-			answer_text.text = now[i]
+			answer_text.text = " ".join(now[i].split("\n", false))
+			answer_text.tooltip_text = now[i]
 			var bad := ["refused", "cannot", "not ", "unavailable", "failed", "stopped"].any(func(word): return now[i].to_lower().contains(word))
 			answer_text.add_theme_color_override("font_color", Look.AMBER if bad else Look.GREEN)
 			answer_left = 5.0
 	last_answers = now
 	answer_left -= delta
 	answer_box.visible = answer_left > 0.0 and menu.visible
+	selected_label.visible = not answer_box.visible
 
 func snapshot() -> Dictionary:
 	var s := {"ready": host.ready_for_boot, "eye_online": host.eye_online}
