@@ -302,8 +302,9 @@ func come_back() -> void:
 	if failures>0:
 		return
 	t.refresh()
-	if not "press B" in t.guidance.text or t.guidance_state()["module"]!="look":
-		fail("the card does not say how to come back: "+t.guidance.text)
+	# The story goes on from here, so the card names what is next. B is still the way back down.
+	if not CROSSING in t.guidance.text or t.guidance_state()["module"]!="look":
+		fail("the card does not name what comes after the voyage: "+t.guidance.text)
 	t.menu.hide()
 	press(KEY_B,true)
 	if not eye.departure_view.card.visible or not eye.departure_view.back.visible:
