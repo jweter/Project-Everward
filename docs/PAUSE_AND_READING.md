@@ -7,8 +7,10 @@
   Quit. Quitting with unsaved play asks first. **Save and quit** reads the save back
   and stays open if that fails. The window's close button asks the same question.
 - **Reading is free.** While a computer screen is open, nothing is running and the
-  battery would only drain, time stands still and the screen says so. A running test,
-  a charging battery or working machines keep the clock going, so waiting still works.
+  battery would only drain, time stands still and the screen says so. A running test
+  or a charging battery keeps the clock going, so waiting still works. Working machines
+  (bots, furnace, tender, hauler, dock, flyer) keep it going on Workers and Recovery,
+  where they are watched; on every other screen reading stays free.
   Settings can switch this off. It never applies in the optical view.
 - Settings live in `user://everward_settings.json`, apart from the saves.
 - The title screen appears only in the launched game and only when a save exists.

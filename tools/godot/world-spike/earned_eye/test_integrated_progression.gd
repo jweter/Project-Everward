@@ -1532,7 +1532,10 @@ func battery_campaign() -> bool:
 	for lot in roles:
 		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
 	for step in ["measure","charge","discharge","charge","discharge","thermal"]:
-		eye.step(0.05)
+		# Time held for reading still lets the one step pass that the next test needs.
+		var moment: float=eye.held_step()
+		check(moment>0.0 and is_zero_approx(eye.held_step()),"one moment passes after the last cell step, before "+step)
+		eye.step(moment)
 		audit_plans("before cell "+step)
 		t.show_module("Research")
 		lab.refresh()

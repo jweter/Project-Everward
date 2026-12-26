@@ -6,6 +6,9 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const RATE := 60.0
 const HAUL_RATE := 150.0   # the gas for a launch takes many days: one passes in four seconds
 const LONG_WAIT_S := 4.0   # a wait still going after this many seconds on screen goes faster and faster
+const LONGEST_RATE := 300.0   # a wait of hours that is still going after VERY_LONG_S on screen
+const VERY_LONG_S := 10.0
+const VERY_LONG_GAIN := 15.0
 const LONG_WAIT_GAIN := 30.0   # times faster, more each second, up to HAUL_RATE
 const RAMP := 1.2          # seconds to reach full speed
 const EYE_W := 3.0         # 50 W optics, open about one second in seventeen
@@ -63,6 +66,14 @@ func tender_busy() -> bool:
 func target_j() -> float:
 	return host.terminal.recovery.recharge_target_fraction*host.sim.get_energy_capacity_j()
 
+## What a sleep would ruin: it cuts the power that the work is living on.
+func spoils() -> String:
+	if not String(host.sim.get_flight_core().get("cutting", "")).is_empty():
+		return "Wait for the arm to finish its cut."
+	if CrashSite.rock_ids().any(func(rock): return host.sim.get_bulk_degas(rock).get("baking", false)):
+		return "Wait for the rock to finish baking."
+	return "Wait for the scan to finish." if host.sim.is_scanning() else ""
+
 ## Empty when time can be let go, otherwise what to finish first.
 func blocker() -> String:
 	if not host.eye_online:
@@ -72,10 +83,9 @@ func blocker() -> String:
 	if not host.sim.get_outcrop_job().is_empty():
 		return "Finish the current job first."
 	# Letting time go puts the probe to sleep, and that would ruin either one.
-	if host.sim.get_flight_core().get("cutting", "") != "":
-		return "Wait for the arm to finish its cut."
-	if CrashSite.rock_ids().any(func(rock): return host.sim.get_bulk_degas(rock).get("baking", false)):
-		return "Wait for the rock to finish baking."
+	var ruined := spoils()
+	if not ruined.is_empty():
+		return ruined
 	if host.sim.get_stored_energy_j() <= 2.0*RESERVE_J:
 		return "The battery is too low to watch. Hibernate instead."
 	return ""
@@ -209,9 +219,17 @@ func top_rate() -> float:
 		return DIG_RATE
 	if surveying or freighting or growing:
 		return HAUL_RATE
-	if for_launch and gas_kg > 0.0:
-		return HAUL_RATE
-	return clampf(RATE+(shown_s-LONG_WAIT_S)*LONG_WAIT_GAIN, RATE, HAUL_RATE)
+	var usual := HAUL_RATE if for_launch and gas_kg > 0.0 else clampf(RATE+(shown_s-LONG_WAIT_S)*LONG_WAIT_GAIN, RATE, HAUL_RATE)
+	return minf(ceiling, maxf(usual, minf(HAUL_RATE+(shown_s-VERY_LONG_S)*VERY_LONG_GAIN, LONGEST_RATE)))
+
+## The simulation takes every step, so more speed is more work. A computer that
+## needs over half its time for that gets less speed, never a stuttering picture.
+var ceiling := LONGEST_RATE
+func pace_to_machine(cost_s: float, frame_s: float) -> void:
+	if cost_s > 0.5*frame_s:
+		ceiling = maxf(RATE, ceiling*0.9)
+	elif cost_s < 0.35*frame_s:
+		ceiling = minf(LONGEST_RATE, ceiling*1.02)
 
 ## One screen frame. False when the simulation refuses to advance.
 func step(delta: float) -> bool:

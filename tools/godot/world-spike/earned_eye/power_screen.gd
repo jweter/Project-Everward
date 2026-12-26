@@ -239,6 +239,10 @@ func sleep_to_light() -> void:
 func sleep_until(reached: Callable, message: String, charging: bool) -> void:
 	if host.survival_energy().is_empty() or reached.call():
 		return
+	var spoils: String = host.time_lapse.spoils()
+	if not spoils.is_empty():
+		_done(spoils)
+		return
 	var was: PackedFloat64Array = host.sim.get_power_allocations()
 	var awake := _sum(was) > 0.0
 	host.hibernate()

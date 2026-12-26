@@ -9,6 +9,8 @@ Waiting is part of living on sunlight: a furnace load takes most of an hour and 
 - It stops by itself when the furnace load is done, when the jar holds the gas the NEXT card is waiting for, when the battery reaches the recharge target, or at a 5 kJ reserve. A battery that starts within 5% of the target does not stop it.
 - It needs the optics on, the probe still and no job running. The battery must hold 10 kJ.
 
+A wait still going after ten seconds on screen builds up to 300 times. A computer that needs more than half its time for the simulation gets less speed instead of a stuttering picture.
+
 ## Work speeds up by itself
 
 A cut, a drilling pass, a build or a lab test needs nothing from the player once it runs. It starts at true speed, and after 1.5 seconds time goes gradually faster, to 12 times. An arm on its way goes up to 3 times faster, because that is worth watching. The camera line shows the rate. True speed returns when the job ends, when the probe moves, when José drives, during a survey or a flight, and when the battery is critical. The simulation takes every one of its own steps, so results and energy costs are the same.
