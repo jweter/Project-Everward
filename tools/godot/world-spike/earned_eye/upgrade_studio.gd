@@ -34,7 +34,7 @@ uniform float mark = 0.0;
 void fragment() {
 	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.4);
 	vec3 hot = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.34), heat);
-	ALBEDO = hot*heat*heat*(0.35 + 1.5*edge) + vec3(1.0, 0.72, 0.32)*edge*mark;
+	ALBEDO = hot*heat*heat*(0.06 + 1.25*edge) + vec3(1.0, 0.72, 0.32)*edge*mark;
 }
 """
 ## Soft boxes round the hall: only metal sees them, as streaks of light.
@@ -132,7 +132,7 @@ func _ready() -> void:
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.25
+	env.tonemap_exposure = 1.10
 	env.ssao_enabled = true
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
@@ -164,6 +164,13 @@ func _ready() -> void:
 	ghost_look.shader = _shader(GHOST)
 	old_parts = Node3D.new()
 	view.add_child(old_parts)
+
+## For a slow computer: the same hall with fewer costly touches.
+func modest(on: bool) -> void:
+	view.msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_4X
+	camera.environment.ssao_enabled = not on
+	camera.environment.glow_enabled = not on
+	view.scaling_3d_scale = 0.75 if on else 1.0
 
 ## The code goes in before the material is used: a node keeps drawing white otherwise.
 static func painted(code: String) -> ShaderMaterial:

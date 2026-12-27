@@ -215,7 +215,7 @@ func _race() -> void:
 	var slow: float = amounts["from"]
 	var quick: float = amounts["to"]
 	# Both run the same course over and over: the slow one takes 3 seconds of ours.
-	var laps := [1.0/3.0, 1.0/3.0*(slow/maxf(quick, 0.001) if timed else quick/maxf(slow, 0.001))]
+	var laps := [1.0/3.0, minf(1.0/3.0*(slow/maxf(quick, 0.001) if timed else quick/maxf(slow, 0.001)), 3.0)]
 	var left := 64.0*u
 	var room := size.x - left - 96.0*u
 	for row in 2:

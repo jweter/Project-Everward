@@ -160,6 +160,7 @@ func present(on: bool) -> void:
 	open_details.visible = on
 	if sees != active:
 		active = sees
+		studio.modest(host.graphics_preset == "low")
 		studio.run(sees and not covered())
 		if not sees:
 			signature = "never"
@@ -204,6 +205,10 @@ func _fill() -> void:
 		if ids.is_empty():
 			continue
 		var mine := ids.filter(built)
+		var newest: String = host.achievement_show.newest().get("id", "")
+		if newest in mine:            # what was just built is the first thing to be seen
+			mine.erase(newest)
+			mine.push_front(newest)
 		have += mine.size()
 		all += ids.size()
 		var head := Label.new()
@@ -248,6 +253,10 @@ func _draw_card(card: Button, id: String, yes: bool) -> void:
 			card.draw_arc(c - Vector2(0, 6), 8.0, PI, TAU, 16, Look.LINE, 3.0, true)
 			card.draw_rect(Rect2(c - Vector2(12, 6), Vector2(24, 18)), Look.LINE)
 	var font := Look.bold() if yes else ThemeDB.fallback_font
+	if host.achievement_show.newest().get("id", "") == id:
+		card.draw_rect(room, GOLD, false, 2.0)
+		card.draw_rect(Rect2(room.end.x - 46, room.position.y, 46, 20), GOLD)
+		card.draw_string(Look.bold(), Vector2(room.end.x - 46, room.position.y + 15), "NEW", HORIZONTAL_ALIGNMENT_CENTER, 46, 13, Look.BASALT)
 	card.draw_string(font, Vector2(8, THUMB.y + 23), String(states.get(id, {}).get("title", id)), HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 16, 14, Look.INK if yes else Look.MUTED.darkened(0.2))
 
 func choose(id: String) -> void:
@@ -281,7 +290,7 @@ func choose(id: String) -> void:
 		studio.near = 0.0
 		studio.pitch = studio.lean()
 		var facts := Facts.of(id)
-		var win: Dictionary = states[id].merged({"id":id, "unknown":true})
+		var win: Dictionary = states[id].merged({"id":id, "unknown":not host.achievement_show.recent.has(id), "was":host.achievement_show.recent.get(id, {}).get("was", "")})
 		name_label.text = win["title"]
 		line_label.text = win["line"] if yes else ""
 		line_label.visible = yes

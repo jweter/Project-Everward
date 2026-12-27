@@ -131,5 +131,17 @@ func run() -> void:
 	press(KEY_ESCAPE)
 	check(not reveal.active and eye.terminal.menu.visible, "Escape closes the picture and leaves the computer open")
 	check(eye.sim.save_json() == before, "the Hardware screen changed nothing either")
+	# What was built last stands first, and still knows what it was before.
+	stage.look()
+	check(stage.newest().is_empty(), "a loaded game has nothing new")
+	stage.states["collector"]["n"] = 0
+	stage.states["collector"]["value"] = "0 W"
+	stage.best["collector"] = 0
+	stage.look()
+	check(stage.newest().get("id", "") == "collector" and stage.recent["collector"]["was"] == "0 W", "the newest part is known: " + str(stage.newest()))
+	stage.waiting.clear()
+	gallery.signature = "never"
+	gallery.refresh()
+	check(gallery.cards.keys()[0] == "collector", "and it stands first on the Hardware screen")
 	print("UPGRADE_REVEAL %s checks=%d failures=%d" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(1 if failures > 0 else 0)

@@ -220,6 +220,7 @@ func begin(horns: Array) -> void:
 	pull = 0.0
 	before = false
 	look_before.set_pressed_no_signal(false)
+	studio.modest(host.graphics_preset == "low")
 	subject = Subject.find(host, win["id"])
 	studio.put(subject)
 	screen.texture = studio.view.get_texture()

@@ -18,7 +18,7 @@ static func find(host: Node, id: String) -> Dictionary:
 		"cache": out = built(ground.cache_visual, "Storage cache")
 		"cache-wall": out = added(ground.cache_visual, [ground.cache_wall_visual], "Storage cache")
 		"station": out = built(ground.station_visual, "Research station")
-		"strong-press": out = added(ground.station_visual, [host.station_tools.press] if host.station_tools != null else [], "Research station")
+		"strong-press": out = added(ground.station_visual, [host.station_tools.press] if host.station_tools != null else [], "Research station").merged({"yaw":-2.75, "pitch":0.30})
 		"reaction-cell": out = added(ground.station_visual, [host.station_tools.cell] if host.station_tools != null else [], "Research station")
 		"sample-changer": out = added(ground.station_visual, [ground.changer_visual], "Research station")
 		"fabricator": out = built(ground.fab_visual, "Fabricator")
