@@ -48,6 +48,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_laboratory_working","on"),&EverwardSim::set_laboratory_working);
     ClassDB::bind_method(D_METHOD("set_lab_cut","on"),&EverwardSim::set_lab_cut);
     ClassDB::bind_method(D_METHOD("set_lab_fetch","on"),&EverwardSim::set_lab_fetch);
+    ClassDB::bind_method(D_METHOD("set_lab_project","on"),&EverwardSim::set_lab_project);
+    ClassDB::bind_method(D_METHOD("set_lab_needs","jobs","spare"),&EverwardSim::set_lab_needs);
     ClassDB::bind_method(D_METHOD("set_laboratory_clear","clear"),&EverwardSim::set_laboratory_clear);
     ClassDB::bind_method(D_METHOD("get_recycler"),&EverwardSim::get_recycler);
     ClassDB::bind_method(D_METHOD("set_recycler_automatic","on"),&EverwardSim::set_recycler_automatic);
@@ -1876,6 +1878,18 @@ Dictionary EverwardSim::get_laboratory() const {
     d["rocks"] = rocks;
     d["cut"] = p.cut;
     d["fetch"] = p.fetch;
+    d["project"] = p.project;
+    Array jobs;
+    for (const auto& job : p.jobs) {
+        Dictionary j;
+        j["lot"] = String::utf8(job.lot.c_str());
+        j["test"] = String::utf8(job.test.c_str());
+        jobs.push_back(j);
+    }
+    PackedStringArray spare;
+    for (const auto& lot : p.spare) spare.push_back(String::utf8(lot.c_str()));
+    d["jobs"] = jobs;
+    d["spare"] = spare;
     d["working"] = p.working;
     d["reports"] = p.reports;
     d["busy"] = p.working && p.last_tick > 0 && core_.tick() < p.last_tick + 2 * lab_change_ticks;
@@ -1886,6 +1900,18 @@ bool EverwardSim::set_lab_test(const String& id, bool on) { return core_.set_lab
 bool EverwardSim::set_lab_kept(const String& lot, bool keep) { return core_.set_lab_kept(to_std(lot), keep); }
 bool EverwardSim::set_lab_cut(bool on) { return core_.set_lab_cut(on); }
 bool EverwardSim::set_lab_fetch(bool on) { return core_.set_lab_fetch(on); }
+bool EverwardSim::set_lab_project(bool on) { return core_.set_lab_project(on); }
+// Each job is a Dictionary with "lot" and "test".
+bool EverwardSim::set_lab_needs(const Array& jobs, const PackedStringArray& spare) {
+    std::vector<everward::simulation::LabJob> list;
+    for (int64_t i = 0; i < jobs.size(); ++i) {
+        const Dictionary j = jobs[i];
+        list.push_back({to_std(j.get("lot", "")), to_std(j.get("test", ""))});
+    }
+    std::vector<std::string> lots;
+    for (int64_t i = 0; i < spare.size(); ++i) lots.push_back(to_std(spare[i]));
+    return core_.set_lab_needs(list, lots);
+}
 bool EverwardSim::set_laboratory_working(bool on) { return core_.set_laboratory_working(on); }
 void EverwardSim::set_laboratory_clear(bool clear) { core_.set_laboratory_clear(clear); }
 

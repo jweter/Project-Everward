@@ -2261,7 +2261,7 @@ public:
         if (on) lab_.tests.push_back(id);
         const auto place = [](const std::string& t) { return std::find(lab_tests.begin(), lab_tests.end(), t) - lab_tests.begin(); };
         std::sort(lab_.tests.begin(), lab_.tests.end(), [&](const auto& a, const auto& b) { return place(a) < place(b); });
-        if (lab_.tests.empty()) lab_.working = false;
+        if (lab_.tests.empty() && !lab_.project) lab_.working = false;
         return true;
     }
     bool set_lab_kept(const std::string& lot, bool keep) {
@@ -2271,7 +2271,7 @@ public:
         return true;
     }
     bool set_laboratory_working(bool on) {
-        if (!upgrades_.contains(sample_changer_upgrade) || (on && lab_.tests.empty())) return false;
+        if (!upgrades_.contains(sample_changer_upgrade) || (on && lab_.tests.empty() && !lab_.project)) return false;
         lab_.working = on;
         lab_status_.clear();
         return true;
@@ -2287,6 +2287,24 @@ public:
         if (!upgrades_.contains(sample_changer_upgrade)) return false;
         lab_.fetch = on;
         if (on) lab_.cut = true;
+        return true;
+    }
+    // The active project first. What it needs is worked out from its plan and handed over as jobs.
+    bool set_lab_project(bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade)) return false;
+        lab_.project = on;
+        if (!on) {
+            lab_.jobs.clear();
+            lab_.spare.clear();
+            if (lab_.tests.empty()) lab_.working = false;
+        }
+        return true;
+    }
+    bool set_lab_needs(const std::vector<LabJob>& jobs, const std::vector<std::string>& spare) {
+        if (!lab_.project || !std::all_of(jobs.begin(), jobs.end(), [](const auto& j) { return lab_test_known(j.test); }) ||
+            std::set<std::string>(spare.begin(), spare.end()).size() != spare.size()) return false;
+        lab_.jobs = jobs;
+        lab_.spare = spare;
         return true;
     }
     [[nodiscard]] bool lab_possible(const std::string& id) const {
@@ -2313,7 +2331,7 @@ public:
             if (std::any_of(of_it.begin(), of_it.end(), [&](const auto* r) { return lab_answered(*r, id); })) { ++out.done; continue; }
             ++out.left;
             out.needs_sample = out.needs_sample || std::none_of(of_it.begin(), of_it.end(), [&](const auto* r) {
-                return !lab_.keeps(r->lot_id) && lab_whole(*r) && (id != "crush" || r->lot_id.find("-portion-") != std::string::npos); });
+                return !lab_.keeps(r->lot_id) && lab_whole(*r) && (id != "crush" || (r->lot_id.find("-portion-") != std::string::npos && !lab_.spares(r->lot_id))); });
         }
         for (const auto* r : of_it) {
             if (r->electrical_resistance_ohm) out.resistance_ohm = *r->electrical_resistance_ohm;
@@ -2353,7 +2371,7 @@ public:
         if (id == "burn") return !r.reaction_test_tick && upgrades_.contains("reaction-cell");
         // The press can break a sample, so it only gets drilled portions, there is always more
         // of, and only until one of them has shown what its rock does at 750 N.
-        if (id != "crush" || r.lot_id.find("-portion-") == std::string::npos) return false;
+        if (id != "crush" || r.lot_id.find("-portion-") == std::string::npos || lab_.spares(r.lot_id)) return false;
         const auto rock = material_source_key(r.source_body_id);
         return std::none_of(specimen_receipts_.begin(), specimen_receipts_.end(), [&](const auto& other) {
             const auto& o = other.second;
@@ -3519,22 +3537,30 @@ private:
         }
         if (stored_energy_j() < lab_reserve * energy_capacity_j() + 1000.0) { lab_status_ = "Waiting for the battery: it leaves 30% alone."; return; }
         std::string waiting;
-        for (const auto& id : lab_.tests)
-            for (const auto& [lot, r] : specimen_receipts_) {
-                if (lab_.keeps(lot) || !lab_due(r, id)) continue;
-                if (id != "inspect" && !r.optical_inspection_tick) continue;
-                const std::string name = lot;
-                const auto why = run_lab_test(name, id);
-                if (!why.empty()) {
-                    if (waiting.empty()) waiting = why;
-                    continue;  // the next sample may be ready when this one is not
-                }
-                runtime_.consume_stored_energy_j(lab_change_j);
-                lab_.last_tick = runtime_.tick();
-                ++lab_.reports;
-                lab_status_ = "Report filed: " + id + " on " + name + ".";
-                return;
+        // True when the report is filed. Otherwise the next sample may be ready when this one is not.
+        const auto test = [&](const std::string& lot, const std::string& id, const char* whose) {
+            const auto it = specimen_receipts_.find(lot);
+            if (it == specimen_receipts_.end() || lab_.keeps(lot) || !lab_due(it->second, id)) return false;
+            if (id != "inspect" && !it->second.optical_inspection_tick) return false;
+            const std::string name = lot;
+            const auto why = run_lab_test(name, id);
+            if (!why.empty()) {
+                if (waiting.empty()) waiting = why;
+                return false;
             }
+            runtime_.consume_stored_energy_j(lab_change_j);
+            lab_.last_tick = runtime_.tick();
+            ++lab_.reports;
+            lab_status_ = std::string("Report filed") + whose + ": " + id + " on " + name + ".";
+            return true;
+        };
+        for (const auto& job : lab_.jobs)
+            if (test(job.lot, job.test, " for your project")) return;
+        std::vector<std::string> lots;
+        for (const auto& [lot, r] : specimen_receipts_) lots.push_back(lot);
+        for (const auto& id : lab_.tests)
+            for (const auto& lot : lots)
+                if (test(lot, id, "")) return;
         if (lab_.cut) {
             const auto why = cut_lab_sample();
             if (why.empty()) return;

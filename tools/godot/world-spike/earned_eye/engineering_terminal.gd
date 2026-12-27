@@ -926,6 +926,7 @@ func refresh(sample_energy: bool = false) -> void:
 	# The reserve strip shows the same figures as separate readouts.
 	telemetry.visible=reserve_strip==null or s.get("survival_energy",{}).is_empty()
 	entries = Planner.recommend(s)
+	order_lab()
 	# Preserve inspected project by identity when recommendation order changes.
 	var selected := 0
 	for i in entries.size():
@@ -3308,6 +3309,29 @@ func present_xrf_report(record: Dictionary) -> void:
 	xrf_report.text=report
 	xrf_report_button.visible=not report.is_empty()
 	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
+
+## The active project's plan as jobs for the sample changer, kept up to date while it has that order.
+func order_lab() -> void:
+	if not host.ready_for_boot or not host.sim.has_method("set_lab_needs"):
+		return
+	var info: Dictionary=host.sim.get_laboratory()
+	if not info.get("project",false):
+		return
+	var needs:=lab_needs()
+	if needs["jobs"]!=info["jobs"] or PackedStringArray(needs["spare"])!=info["spare"]:
+		host.sim.set_lab_needs(needs["jobs"],PackedStringArray(needs["spare"]))
+
+func lab_needs() -> Dictionary:
+	# Only whole samples that the player has left in the program.
+	var open: Array=host.sim.get_laboratory()["samples"].filter(func(x): return not x["kept"]).map(func(x): return x["lot"])
+	for item in entries:
+		if item["id"]==chosen_id:
+			var needs:=Plan.lab_needs(item,latest_snapshot)
+			needs["jobs"]=needs["jobs"].filter(func(job): return job["lot"] in open)
+			needs["title"]=String(item["title"])
+			needs["next"]=String(Plan.for_item(item,latest_snapshot)["next"].get("title",""))
+			return needs
+	return {"jobs":[],"spare":[],"title":"","next":""}
 
 ## The laboratory answers questions while the player looks elsewhere. What it answered is not news
 ## about something still to do, so it leaves the count on the Research tab.

@@ -1597,6 +1597,19 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("reports", detail::int64_to_json(p.reports));
         if (p.cut) e.set("cut", JsonValue(true));
         if (p.fetch) e.set("fetch", JsonValue(true));
+        if (p.project) {
+            JsonValue want = JsonValue::make_object(), jobs = JsonValue::make_array(), spare = JsonValue::make_array();
+            for (const auto& job : p.jobs) {
+                JsonValue j = JsonValue::make_object();
+                j.set("lot", JsonValue(job.lot));
+                j.set("test", JsonValue(job.test));
+                jobs.push_back(std::move(j));
+            }
+            for (const auto& lot : p.spare) spare.push_back(JsonValue(lot));
+            want.set("jobs", std::move(jobs));
+            want.set("spare", std::move(spare));
+            e.set("project", std::move(want));
+        }
         object.set("lab_program_v1", std::move(e));
     }
     if (!data.recycler.empty()) {
@@ -3763,10 +3776,16 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         p.reports = detail::int64_from_json(e->require("reports"));
         if (const auto* v = e->find("cut")) p.cut = v->as_bool();
         if (const auto* v = e->find("fetch")) p.fetch = v->as_bool();
+        if (const auto* v = e->find("project")) {
+            p.project = true;
+            for (const auto& j : v->require("jobs").as_array()) p.jobs.push_back({j.require("lot").as_string(), j.require("test").as_string()});
+            for (const auto& lot : v->require("spare").as_array()) p.spare.push_back(lot.as_string());
+        }
         const auto distinct = [](const auto& list) { return std::set<std::string>(list.begin(), list.end()).size() == list.size(); };
         if (std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), sample_changer_upgrade) == data.opening_upgrades.end() ||
             !std::all_of(p.tests.begin(), p.tests.end(), lab_test_known) || !distinct(p.tests) || !distinct(p.kept) ||
-            p.last_tick < 0 || p.reports < 0 || (p.working && p.tests.empty()) || (p.fetch && !p.cut))
+            p.last_tick < 0 || p.reports < 0 || (p.working && p.tests.empty() && !p.project) ||
+            !std::all_of(p.jobs.begin(), p.jobs.end(), [](const auto& j) { return lab_test_known(j.test); }) || !distinct(p.spare) || (p.fetch && !p.cut))
             throw std::runtime_error("invalid laboratory program");
     }
     if (!data.recycler.empty()) {

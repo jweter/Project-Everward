@@ -21,6 +21,12 @@ inline constexpr double lab_station_reach_m = 6.0;           // the probe stands
 inline constexpr std::array<const char*, 7> lab_tests{"inspect", "electrical", "thermal", "bias_pulse", "tap_test", "burn", "crush"};
 inline bool lab_test_known(const std::string& id) { return std::find(lab_tests.begin(), lab_tests.end(), id) != lab_tests.end(); }
 
+// One test on one sample that the player's active project is waiting for.
+struct LabJob {
+    std::string lot, test;
+    bool operator==(const LabJob&) const = default;
+};
+
 struct LabProgram {
     bool working{false};
     std::vector<std::string> tests{};   // in the order of lab_tests
@@ -29,9 +35,13 @@ struct LabProgram {
     std::int64_t reports{};             // how many it has filed
     bool cut{false};                    // cut a sample from the cache when a rock still has a ticked test to do
     bool fetch{false};                  // and send the mining team for such a rock when there is none in store
+    bool project{false};                // the active project's jobs go before the list above
+    std::vector<LabJob> jobs{};         // what that project still needs, in the order it needs it
+    std::vector<std::string> spare{};   // lots it needs whole: they never go in the press
+    [[nodiscard]] bool spares(const std::string& lot) const { return project && std::find(spare.begin(), spare.end(), lot) != spare.end(); }
     [[nodiscard]] bool wants(const std::string& id) const { return std::find(tests.begin(), tests.end(), id) != tests.end(); }
     [[nodiscard]] bool keeps(const std::string& lot) const { return std::find(kept.begin(), kept.end(), lot) != kept.end(); }
-    [[nodiscard]] bool empty() const { return !working && tests.empty() && kept.empty() && reports == 0 && !cut && !fetch; }
+    [[nodiscard]] bool empty() const { return !working && tests.empty() && kept.empty() && reports == 0 && !cut && !fetch && !project; }
 };
 
 // What the reports so far say about one rock, and what the program still wants to know.
