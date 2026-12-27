@@ -102,6 +102,9 @@ static func look(accent := Color(0.80, 0.27, 0.05), dust := 0.6) -> ShaderMateri
 
 class Kit extends PrimeHull.Kit:
 	var paint := 0
+	func _init() -> void:
+		super()
+		stride = 0.010
 	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3, tint: Color, group: int = -1) -> void:
 		super(a, b, c, d, out, Color(tint.r, tint.g, tint.b, paint/15.0), group)
 	func use(kind: int) -> Kit:
@@ -140,7 +143,7 @@ class Kit extends PrimeHull.Kit:
 			var out := Vector3(0, side.y, side.x)
 			quad(Vector3(x0 + cut, p.y, p.x), Vector3(x1 - cut, p.y, p.x), Vector3(x1 - cut, q.y, q.x), Vector3(x0 + cut, q.y, q.x), out, Color(0, tone, 0))
 			var e: Vector2 = outline[(i + 1) % count]
-			var r := e + (outline[(i + 2) % count] - e).normalized()*minf(cut, e.distance_to(outline[(i + 2) % count])*0.3)
+			var r: Vector2 = e + (outline[(i + 2) % count] - e).normalized()*minf(cut, e.distance_to(outline[(i + 2) % count])*0.3)
 			quad(Vector3(x0 + cut, q.y, q.x), Vector3(x1 - cut, q.y, q.x), Vector3(x1 - cut, r.y, r.x), Vector3(x0 + cut, r.y, r.x), Vector3(0, e.y - mid.y, e.x - mid.x), Color(1, tone, 0))
 			for s in [-1.0, 1.0]:
 				var x := x0 if s < 0.0 else x1

@@ -135,6 +135,9 @@ var outcrop_b_visual: MeshInstance3D
 var scout_light: OmniLight3D
 var survey_beacon: Node3D
 var beam: OmniLight3D
+var press_look: ShaderMaterial   # its plates glow while it works
+var press_light: OmniLight3D
+var headlights: Array[SpotLight3D]=[]
 # Bright enough to be found from the wreck. Seen from a worker's mast, right beside them, they are turned down.
 ## The three buildings of the crash site in the order they are built, with the
 ## Recovery button that starts each. Their places are fixed: the arm must reach them.
@@ -143,7 +146,8 @@ const BUILDINGS := [
 	{"id":"crash-station-a","name":"Research station","job":"Build the research station","kind":"station","button":"station_build_button","native":STATION["native"],"radius":STATION["radius"],"seconds":90.0},
 	{"id":"crash-fab-a","name":"Fabricator","job":"Build the fabricator","kind":"fabricator","button":"fab_build_button","native":FAB["native"],"radius":FAB["radius"],"seconds":120.0},
 ]
-const SCOUT_LIGHT := 1.4
+const SCOUT_LIGHT := 0.7
+const HEADLIGHT := 2.2
 const BEACON_LIGHT := 0.8
 const UP_CLOSE := 0.08
 var outcrop_c_visual: MeshInstance3D
@@ -254,6 +258,8 @@ static func seed_destination(sim: Object) -> bool:
 const Surfaces=preload("res://earned_eye/surfaces.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDust=preload("res://earned_eye/hull_dust.gd")
+const SiteKit=preload("res://earned_eye/site_kit.gd")
+const Bodies=preload("res://earned_eye/site_bodies.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
 const RockMaterial=preload("res://earned_eye/rock_material.gd")
 const RockArch=preload("res://earned_eye/rock_arch.gd")
@@ -473,36 +479,11 @@ func build_cache_visual() -> void:
 	cache_visual.name="CrashCacheA"
 	add_child(cache_visual)
 	var r: float=CACHE["radius"]
-	var wall:=material(Color(0.47,0.41,0.34))
-	for i in range(10):
-		var a:=TAU*i/10.0
-		var block:=MeshInstance3D.new()
-		block.name="RubbleBlock%d"%i
-		var box:=BoxMesh.new()
-		box.size=Vector3(0.17,0.16+0.03*float(i%3),0.09)
-		block.mesh=box
-		block.material_override=wall
-		cache_visual.add_child(block)
-		block.position=Vector3(cos(a)*r*0.92,0.0,sin(a)*r*0.92)
-		block.rotation=Vector3(0.0,-a+PI*0.5,0.04*float(i%2))
-	var floor_disc:=MeshInstance3D.new()
-	floor_disc.name="CacheFloor"
-	var base:=CylinderMesh.new()
-	base.top_radius=r*0.85
-	base.bottom_radius=r*0.85
-	base.height=0.02
-	floor_disc.mesh=base
-	floor_disc.material_override=material(Color(0.20,0.18,0.16))
-	cache_visual.add_child(floor_disc)
-	floor_disc.position=Vector3(0,-0.07,0)
+	Bodies.cache(cache_visual,r)
 	cache_fill=MeshInstance3D.new()
 	cache_fill.name="CacheFill"
-	var fill:=CylinderMesh.new()
-	fill.top_radius=r*0.80
-	fill.bottom_radius=r*0.82
-	fill.height=1.0
-	cache_fill.mesh=fill
-	cache_fill.material_override=material(Color(0.42,0.36,0.29))
+	cache_fill.mesh=SiteKit.heap(Vector2(r*0.80,r*0.80),70,true)
+	cache_fill.material_override=material(Color(0.42,0.36,0.29),0.35)
 	cache_visual.add_child(cache_fill)
 	# Mine slice 8: the fabricated wall, a second course of dark hard-rock
 	# blocks on the rim. Shown only once native state has the upgrade.
@@ -576,70 +557,20 @@ func build_station_visual() -> void:
 	var c: Vector3=point(STATION["native"])
 	var bench: Vector3=point(STATION["bench"])
 	var top: float=c.y+0.5*float(STATION["radius"])
-	var base_y: float=floor_surface_y
-	var wall:=material(Color(0.45,0.40,0.34))
 	var metal:=machined(Color(0.62,0.64,0.66),0.85,0.42)
 	var dark:=machined(Color(0.16,0.17,0.18),0.35,0.7)
-	var plinth:=MeshInstance3D.new()
-	plinth.name="StationPlinth"
-	var box:=BoxMesh.new()
-	box.size=Vector3(0.38,maxf(top-base_y,0.10),0.32)
-	plinth.mesh=box
-	plinth.material_override=wall
-	station_visual.add_child(plinth)
-	plinth.position=Vector3(c.x,base_y+0.5*box.size.y,c.z)
-	var deck:=MeshInstance3D.new()
-	deck.name="StationDeck"
-	var plate:=BoxMesh.new()
-	plate.size=Vector3(0.42,0.025,0.36)
-	deck.mesh=plate
-	deck.material_override=metal
-	station_visual.add_child(deck)
-	deck.position=Vector3(c.x,top+0.012,c.z)
-	# Bench: a post from the deck up to a shallow tray under the portion.
-	var tray_y: float=bench.y-float(RADIUS)-0.012
-	var post:=MeshInstance3D.new()
-	post.name="BenchPost"
-	var rod:=CylinderMesh.new()
-	rod.top_radius=0.015
-	rod.bottom_radius=0.02
-	rod.height=maxf(tray_y-top,0.02)
-	post.mesh=rod
-	post.material_override=metal
-	station_visual.add_child(post)
-	post.position=Vector3(bench.x,top+0.5*rod.height,bench.z)
-	var tray:=MeshInstance3D.new()
-	tray.name="BenchTray"
-	var pan:=CylinderMesh.new()
-	pan.top_radius=0.09
-	pan.bottom_radius=0.075
-	pan.height=0.02
-	tray.mesh=pan
-	tray.material_override=dark
-	station_visual.add_child(tray)
-	tray.position=Vector3(bench.x,tray_y,bench.z)
-	var mast:=MeshInstance3D.new()
-	mast.name="StationMast"
-	var pole:=CylinderMesh.new()
-	pole.top_radius=0.01
-	pole.bottom_radius=0.012
-	pole.height=0.22
-	mast.mesh=pole
-	mast.material_override=metal
-	station_visual.add_child(mast)
+	# The tray's rim comes up round the portion, which rests at the native bench point.
+	bench.y-=float(RADIUS)
+	Bodies.station(station_visual,Vector3(c.x,floor_surface_y,c.z),top-floor_surface_y,bench)
 	var mast_base:=Vector3(c.x-0.14,top+0.025,c.z+0.11)
-	mast.position=mast_base+Vector3(0,0.11,0)
 	station_lamp=MeshInstance3D.new()
 	station_lamp.name="StationLamp"
-	var bulb:=SphereMesh.new()
-	bulb.radius=0.022
-	bulb.height=0.044
-	station_lamp.mesh=bulb
+	station_lamp.mesh=Bodies.signal_lamp()
 	var glow:=StandardMaterial3D.new()
 	glow.albedo_color=Color(0.35,0.85,0.55)
 	glow.emission_enabled=true
 	glow.emission=Color(0.35,0.85,0.55)
-	glow.emission_energy_multiplier=1.5
+	glow.emission_energy_multiplier=3.0
 	station_lamp.material_override=glow
 	station_visual.add_child(station_lamp)
 	station_lamp.position=mast_base+Vector3(0,0.23,0)
@@ -674,29 +605,37 @@ func build_fab_visual() -> void:
 	var c: Vector3=point(FAB["native"])
 	var top: float=c.y+0.5*float(FAB["radius"])
 	var base_y: float=floor_surface_y
-	var stone:=material(Color(0.33,0.33,0.36))
 	var metal:=machined(Color(0.58,0.60,0.63),0.85,0.42)
 	var dark:=machined(Color(0.14,0.15,0.16),0.35,0.7)
-	box_mesh(fab_visual,"FabBase",Vector3(c.x,base_y+0.5*maxf(top-base_y,0.08),c.z),Vector3(0.40,maxf(top-base_y,0.08),0.34),stone)
-	box_mesh(fab_visual,"FabAnvil",Vector3(c.x,top+0.02,c.z),Vector3(0.20,0.04,0.16),dark)
-	for side in [-1.0,1.0]:
-		box_mesh(fab_visual,"FabCheekL" if side<0.0 else "FabCheekR",Vector3(c.x+0.15*side,top+0.13,c.z),Vector3(0.04,0.26,0.12),metal)
-	box_mesh(fab_visual,"FabBeam",Vector3(c.x,top+0.27,c.z),Vector3(0.34,0.05,0.12),metal)
-	fab_ram=box_mesh(fab_visual,"FabRam",Vector3(c.x,top+0.19,c.z),Vector3(0.10,0.10,0.10),dark)
+	# The body stands at the native centre, which the mining test measures by FabBase.
+	var base:=Node3D.new()
+	base.name="FabBase"
+	fab_visual.add_child(base)
+	base.position=Vector3(c.x,base_y+0.5*maxf(top-base_y,0.08),c.z)
+	press_look=Bodies.press(base,Vector3(0,base_y-base.position.y,0),top-base_y).material_override
+	fab_ram=MeshInstance3D.new()
+	fab_ram.name="FabRam"
+	fab_ram.mesh=Bodies.ram()
+	fab_ram.material_override=press_look
+	fab_visual.add_child(fab_ram)
+	fab_ram.position=Vector3(c.x,top+0.19,c.z)
+	press_light=OmniLight3D.new()
+	press_light.light_color=Color(1.0,0.48,0.16)
+	press_light.light_energy=0.0
+	press_light.omni_range=0.9
+	fab_visual.add_child(press_light)
+	press_light.position=Vector3(c.x,top+0.09,c.z)
 	fab_lamp=MeshInstance3D.new()
 	fab_lamp.name="FabLamp"
-	var bulb:=SphereMesh.new()
-	bulb.radius=0.02
-	bulb.height=0.04
-	fab_lamp.mesh=bulb
+	fab_lamp.mesh=Bodies.signal_lamp()
 	var glow:=StandardMaterial3D.new()
 	glow.albedo_color=Color(0.35,0.85,0.55)
 	glow.emission_enabled=true
 	glow.emission=Color(0.35,0.85,0.55)
-	glow.emission_energy_multiplier=1.5
+	glow.emission_energy_multiplier=3.0
 	fab_lamp.material_override=glow
 	fab_visual.add_child(fab_lamp)
-	fab_lamp.position=Vector3(c.x+0.15,top+0.32,c.z)
+	fab_lamp.position=Vector3(c.x+0.15,top+0.303,c.z)
 	build_recycler_visual(c,top,metal,dark)
 	fab_visual.hide()
 	build_lead_visual()
@@ -708,14 +647,8 @@ func build_recycler_visual(c: Vector3, top: float, metal: Material, dark: Materi
 	recycler_visual.name="Recycler"
 	fab_visual.add_child(recycler_visual)
 	var x: float=c.x-0.29
-	box_mesh(recycler_visual,"RecyclerFrame",Vector3(x,floor_surface_y+0.06,c.z),Vector3(0.18,0.12,0.24),dark)
-	for side in [-1.0,1.0]:
-		box_mesh(recycler_visual,"RecyclerCheek",Vector3(x,floor_surface_y+0.22,c.z+0.11*side),Vector3(0.17,0.22,0.02),metal)
-	box_mesh(recycler_visual,"RecyclerFixedJaw",Vector3(x-0.06,floor_surface_y+0.23,c.z),Vector3(0.03,0.18,0.18),dark)
+	Bodies.recycler(recycler_visual,x,floor_surface_y,c.z)
 	recycler_jaw=box_mesh(recycler_visual,"RecyclerJaw",Vector3(x+0.05,floor_surface_y+0.23,c.z),Vector3(0.03,0.18,0.18),metal)
-	for side in [-1.0,1.0]:
-		var lip:=box_mesh(recycler_visual,"RecyclerHopper",Vector3(x+0.085*side,floor_surface_y+0.37,c.z),Vector3(0.015,0.12,0.24),metal)
-		lip.rotation.z=-0.5*side
 	recycler_visual.hide()
 
 ## Mine slice 11: the insulated charging lead. A dark cable runs along the
@@ -780,6 +713,10 @@ func sync_fab(sim: Object, online: bool) -> void:
 	if busy:
 		stroke=0.5+0.5*sin(float(sim.get_tick())*1e-6*TAU/2.0) if sim.has_method("get_tick") else 0.5
 	fab_ram.position.y=top+0.19-0.08*stroke
+	var hot: float=0.55+0.45*stroke if busy else 0.0
+	press_look.set_shader_parameter("heat",hot)
+	press_light.light_energy=0.8*hot
+	press_light.visible=busy
 	var glow: StandardMaterial3D=fab_lamp.material_override
 	var color:=Color(0.95,0.65,0.20) if busy else Color(0.35,0.85,0.55)
 	glow.albedo_color=color
@@ -792,34 +729,18 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	var root:=Node3D.new()
 	root.name=label
 	add_child(root)
-	var hull:=machined(hull_color,0.25,0.55)
-	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
-	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
-	var body:=MeshInstance3D.new()
-	body.name="BotChassis"
-	body.mesh=edged_box(Vector3(0.16,0.07,0.22))
-	body.material_override=hull
-	root.add_child(body)
-	body.position=Vector3(0,0.075,0)
-	for side in [-1.0,1.0]:
-		var t:=MeshInstance3D.new()
-		t.name="BotTrack%s"%("L" if side<0 else "R")
-		t.mesh=crawler_mesh(Vector3(0.045,0.06,0.25))
-		t.material_override=track
-		root.add_child(t)
-		t.position=Vector3(side*0.10,0.03,0)
+	var look:=SiteKit.look(hull_color)
+	Bodies.miner(root,look,2 if label.ends_with("2") else 1)
 	var tray:=MeshInstance3D.new()
 	tray.name="BotTray"
-	tray.mesh=edged_box(Vector3(0.13,0.03,0.10))
-	tray.material_override=track
+	tray.mesh=Bodies.tray()
+	tray.material_override=look
 	root.add_child(tray)
 	tray.position=Vector3(0,0.125,0.04)
 	var load_node:=MeshInstance3D.new()
 	load_node.name="BotLoad"
-	var load_box:=BoxMesh.new()
-	load_box.size=Vector3(0.11,1.0,0.085)
-	load_node.mesh=load_box
-	load_node.material_override=material(Color(0.42,0.36,0.29))
+	load_node.mesh=SiteKit.heap(Vector2(0.058,0.046),16,false,3)
+	load_node.material_override=material(Color(0.42,0.36,0.29),0.35)
 	root.add_child(load_node)
 	var drill:=Node3D.new()
 	drill.name="BotDrill"
@@ -827,28 +748,33 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	drill.position=Vector3(0,0.07,-0.13)
 	var boom:=MeshInstance3D.new()
 	boom.name="BotDrillBit"
-	var cone:=CylinderMesh.new()
-	cone.top_radius=0.028
-	cone.bottom_radius=0.004
-	cone.height=0.12
-	boom.mesh=cone
-	boom.material_override=metal
+	boom.mesh=Bodies.auger()
+	boom.material_override=look
 	drill.add_child(boom)
-	boom.rotation=Vector3(PI*0.5,0,0)   # the point goes into the rock
-	boom.position=Vector3(0,0,-0.05)
 	var lamp:=MeshInstance3D.new()
 	lamp.name="BotLamp"
-	var bulb:=SphereMesh.new()
-	bulb.radius=0.015
-	bulb.height=0.03
-	lamp.mesh=bulb
-	var glow:=StandardMaterial3D.new()
-	glow.emission_enabled=true
-	lamp.material_override=glow
+	lamp.mesh=Bodies.miner_lamp()
+	lamp.material_override=Bodies.lamp_glow(Color.WHITE)
 	root.add_child(lamp)
-	lamp.position=Vector3(0.05,0.13,-0.07)
+	var beams:=make_headlight(root,Vector3(0,0.108,-0.115))
 	root.hide()
-	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0,"rollers":make_rollers(root)}
+	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0,"beams":beams,"rollers":make_rollers(root)}
+
+## One shadowless spot for both lamps: enough to see its own way at night.
+func make_headlight(root: Node3D, at: Vector3) -> SpotLight3D:
+	var light:=SpotLight3D.new()
+	light.name="Headlight"
+	light.light_color=Color(1.0,0.88,0.72)
+	light.light_energy=HEADLIGHT
+	light.spot_range=2.6
+	light.spot_angle=34.0
+	light.spot_attenuation=0.9
+	light.light_volumetric_fog_energy=2.0
+	root.add_child(light)
+	light.position=at
+	light.rotation=Vector3(-0.30,0,0)
+	headlights.append(light)
+	return light
 
 ## Track rollers (docs/FAR_MINING_MK1.md): pale stone wheels standing proud of the tracks.
 ## Each has a dark hub and one bright bolt, so that it can be seen to turn.
@@ -882,14 +808,14 @@ func make_rollers(root: Node3D) -> Node3D:
 	return rollers
 
 func build_bot_visual() -> void:
-	var one:=make_bot_parts("CrashBot01",Color(0.58,0.55,0.48))
+	var one:=make_bot_parts("CrashBot01",Color(0.80,0.27,0.05))
 	bot_visual=one["root"]
 	bot_drill=one["drill"]
 	bot_load=one["load"]
 	bot_lamp=one["lamp"]
 	bot_parts[BOT["id"]]=one
-	# Mine slice 12: the second miner, a darker hull so the two read apart.
-	bot_parts[BOT2["id"]]=make_bot_parts("CrashBot02",Color(0.40,0.44,0.50))
+	# Mine slice 12: the second miner, blue where the first is orange, so the two read apart.
+	bot_parts[BOT2["id"]]=make_bot_parts("CrashBot02",Color(0.06,0.30,0.42))
 	bot2_visual=bot_parts[BOT2["id"]]["root"]
 
 static func held(sim: Object, id: String) -> bool:
@@ -958,80 +884,28 @@ func build_scout_visual() -> void:
 	scout_visual=Node3D.new()
 	scout_visual.name="CrashScout01"
 	add_child(scout_visual)
-	var hull:=machined(Color(0.70,0.64,0.42),0.25,0.55)
-	var track:=machined(Color(0.14,0.14,0.15),0.35,0.7)
-	var metal:=machined(Color(0.66,0.68,0.70),0.85,0.42)
-	var body:=MeshInstance3D.new()
-	body.name="ScoutChassis"
-	var box:=BoxMesh.new()
-	box.size=Vector3(0.14,0.06,0.20)
-	body.mesh=box
-	body.material_override=hull
-	scout_visual.add_child(body)
-	body.position=Vector3(0,0.07,0)
-	for side in [-1.0,1.0]:
-		var t:=MeshInstance3D.new()
-		t.name="ScoutTrack%s"%("L" if side<0 else "R")
-		var tb:=BoxMesh.new()
-		tb.size=Vector3(0.04,0.055,0.23)
-		t.mesh=tb
-		t.material_override=track
-		scout_visual.add_child(t)
-		t.position=Vector3(side*0.09,0.028,0)
+	var look:=SiteKit.look(Color(0.86,0.55,0.06))
+	Bodies.scout(scout_visual,look)
 	# Sensor mast with a small dish that sweeps while it surveys.
-	var mast:=MeshInstance3D.new()
-	mast.name="ScoutMast"
-	var rod:=CylinderMesh.new()
-	rod.top_radius=0.008
-	rod.bottom_radius=0.010
-	rod.height=0.16
-	mast.mesh=rod
-	mast.material_override=metal
-	scout_visual.add_child(mast)
-	mast.position=Vector3(0,0.18,-0.05)
 	scout_dish=Node3D.new()
 	scout_dish.name="ScoutDish"
 	scout_visual.add_child(scout_dish)
 	scout_dish.position=Vector3(0,0.27,-0.05)
 	var dish:=MeshInstance3D.new()
-	var cup:=CylinderMesh.new()
-	cup.top_radius=0.045
-	cup.bottom_radius=0.012
-	cup.height=0.025
-	dish.mesh=cup
-	dish.material_override=metal
+	dish.mesh=Bodies.scout_dish()
+	dish.material_override=look
 	scout_dish.add_child(dish)
-	dish.rotation=Vector3(-PI*0.35,0,0)
-	# Core tube on the nose, and a small bin for the core.
-	var corer:=MeshInstance3D.new()
-	corer.name="ScoutCorer"
-	var tube:=CylinderMesh.new()
-	tube.top_radius=0.012
-	tube.bottom_radius=0.012
-	tube.height=0.10
-	corer.mesh=tube
-	corer.material_override=metal
-	scout_visual.add_child(corer)
-	corer.rotation=Vector3(-PI*0.5,0,0)
-	corer.position=Vector3(0,0.05,-0.14)
 	scout_load=MeshInstance3D.new()
 	scout_load.name="ScoutCore"
-	var core_box:=BoxMesh.new()
-	core_box.size=Vector3(0.08,1.0,0.06)
-	scout_load.mesh=core_box
-	scout_load.material_override=material(Color(0.30,0.32,0.35))
+	scout_load.mesh=SiteKit.heap(Vector2(0.036,0.030),8,false,5)
+	scout_load.material_override=material(Color(0.30,0.32,0.35),0.3)
 	scout_visual.add_child(scout_load)
 	scout_lamp=MeshInstance3D.new()
 	scout_lamp.name="ScoutLamp"
-	var bulb:=SphereMesh.new()
-	bulb.radius=0.013
-	bulb.height=0.026
-	scout_lamp.mesh=bulb
-	var glow:=StandardMaterial3D.new()
-	glow.emission_enabled=true
-	scout_lamp.material_override=glow
+	scout_lamp.mesh=Bodies.scout_lamp()
+	scout_lamp.material_override=Bodies.lamp_glow(Color.WHITE)
 	scout_visual.add_child(scout_lamp)
-	scout_lamp.position=Vector3(-0.045,0.115,0.06)
+	make_headlight(scout_visual,Vector3(0,0.096,-0.105))
 	# A small work light: it surveys past the probe's reach, often at night.
 	scout_light=OmniLight3D.new()
 	scout_light.name="ScoutWorkLight"
@@ -1040,21 +914,16 @@ func build_scout_visual() -> void:
 	scout_light.omni_range=1.8
 	scout_light.shadow_enabled=false
 	scout_visual.add_child(scout_light)
-	scout_light.position=Vector3(0,0.30,-0.12)
+	scout_light.position=Vector3(0,0.24,-0.42)   # ahead of its own white shell
 	scout_visual.hide()
 	# The scout leaves a survey beacon at a site it has registered.
 	survey_beacon=Node3D.new()
 	survey_beacon.name="SurveyBeaconB"
 	add_child(survey_beacon)
 	var post:=MeshInstance3D.new()
-	var stake:=CylinderMesh.new()
-	stake.top_radius=0.006
-	stake.bottom_radius=0.010
-	stake.height=0.30
-	post.mesh=stake
-	post.material_override=metal
+	post.mesh=Bodies.beacon()
+	post.material_override=look
 	survey_beacon.add_child(post)
-	post.position=Vector3(0,0.15,0)
 	var tip:=MeshInstance3D.new()
 	var tip_ball:=SphereMesh.new()
 	tip_ball.radius=0.018
@@ -1117,6 +986,8 @@ func sync(sim: Object, online: bool) -> void:
 	sync_scout(sim,online)
 	var close: float=UP_CLOSE if online and sim!=null and sim.has_method("get_driven_worker") and not sim.get_driven_worker().is_empty() else 1.0
 	scout_light.light_energy=SCOUT_LIGHT*close
+	for light in headlights:
+		light.light_energy=HEADLIGHT*(0.35 if close<1.0 else 1.0)
 	beam.light_energy=BEACON_LIGHT*close
 	if outcrop_c_visual!=null:
 		var c_center: PackedFloat64Array=sim.get_body_center(SCOUT["next_site"]["id"]) if sim!=null and online else PackedFloat64Array()

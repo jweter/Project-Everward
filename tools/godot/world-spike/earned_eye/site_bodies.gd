@@ -26,9 +26,10 @@ static func cache(parent: Node3D, r: float) -> void:
 	k.use(Site.STEEL).upright(Vector3.ZERO, [Vector3(r*0.985, 0.052, 0), Vector3(r*0.985, 0.066, 1), Vector3(r*0.972, 0.070, 1), Vector3(r*0.838, 0.070, 1), Vector3(r*0.825, 0.066, 1), Vector3(r*0.825, 0.046, 0)], 0.5, 56)
 	k.use(Site.FRAME).bolts_round(Vector3(0, 0.070, 0), r*0.905, 24, 0.0055)
 	# Where a worker tips its tray: a striped sill on the dock's side, and a lit gauge beside it.
-	for a: float in [0.45, 2.45, 4.55]:
+	for a: float in [0.45]:
 		var turn := Basis(UP, -a)
-		k.use(Site.HAZARD).box(turn*Vector3(r*1.00, 0.066, 0), Vector3(0.030, 0.012, 0.135), turn, 0.5, 0.002)
+		k.use(Site.FRAME).box(turn*Vector3(r*0.965, 0.060, 0), Vector3(0.050, 0.024, 0.140), turn, 0.5, 0.004)
+		k.use(Site.HAZARD).box(turn*Vector3(r*0.965, 0.0735, 0), Vector3(0.040, 0.004, 0.130), turn, 0.5, 0.001)
 	var g := Basis(UP, -1.18)
 	k.use(Site.SHELL).box(g*Vector3(r*1.075, 0.002, 0), Vector3(0.026, 0.120, 0.052), g, 0.6, 0.004)
 	k.use(Site.GLASS).box(g*Vector3(r*1.120, 0.006, 0), Vector3(0.003, 0.096, 0.030), g, 0.5, 0.001)
@@ -250,9 +251,9 @@ static func miner(parent: Node3D, mat: Material, number: int) -> void:
 		k.use(Site.SHELL).box(Vector3(s*0.099, 0.0725, 0), Vector3(0.050, 0.005, 0.190), Basis.IDENTITY, 0.65, 0.0015)
 		k.box(Vector3(s*0.099, 0.0660, -0.108), Vector3(0.050, 0.004, 0.034), Basis(Vector3.RIGHT, -0.45), 0.6, 0.0012)
 		k.box(Vector3(s*0.099, 0.0660, 0.108), Vector3(0.050, 0.004, 0.034), Basis(Vector3.RIGHT, 0.45), 0.6, 0.0012)
-		k.use(Site.ACCENT).slab(Vector3(s*0.114, 0.0753, 0.0), Vector3(0.012, 0.0008, 0.186))
-		k.use(Site.FRAME).digit(0, Vector3(s*0.092, 0.0755, -0.052), 0.022, Basis(Vector3.RIGHT, -PI*0.5))
-		k.digit(number, Vector3(s*0.092, 0.0755, -0.052) + Vector3(0.018, 0, 0), 0.022, Basis(Vector3.RIGHT, -PI*0.5))
+		k.use(Site.ACCENT).slab(Vector3(s*0.1195, 0.0753, 0.0), Vector3(0.007, 0.0008, 0.186))
+		k.use(Site.FRAME).digit(0, Vector3(s*0.0960 - 0.0095, 0.0755, -0.056), 0.022, Basis(Vector3.RIGHT, -PI*0.5))
+		k.digit(number, Vector3(s*0.0960 - 0.0095, 0.0755, -0.056) + Vector3(0.019, 0, 0), 0.022, Basis(Vector3.RIGHT, -PI*0.5))
 	# The belly, gold-wrapped where it hides the warm electronics.
 	k.use(Site.FRAME).box(Vector3(0, 0.052, 0), Vector3(0.146, 0.046, 0.205), Basis.IDENTITY, 0.5, 0.006)
 	k.use(Site.FOIL).box(Vector3(0, 0.080, 0.020), Vector3(0.140, 0.020, 0.150), Basis.IDENTITY, 0.5, 0.005)
@@ -411,6 +412,12 @@ static func beacon() -> ArrayMesh:
 	k.use(Site.HAZARD).rod(Vector3(0, 0.170, 0), Vector3(0, 0.215, 0), 0.0072, 12)
 	k.use(Site.FRAME).upright(Vector3(0, 0.285, 0), [Vector3(0.006, -0.006, 0), Vector3(0.020, 0.0, 1), Vector3(0.020, 0.006, 1), Vector3(0, 0.007, 0)], 0.5, 16)
 	k.use(Site.FRAME).upright(Vector3(0, 0.330, 0), [Vector3(0.020, 0, 1), Vector3(0.016, 0.006, 1), Vector3(0, 0.008, 0)], 0.5, 16)
+	return k.done()
+
+## A small signal light in a wire cage, on a foot at y 0.
+static func signal_lamp() -> ArrayMesh:
+	var k := Site.Kit.new()
+	k.upright(Vector3.ZERO, [Vector3(0.0095, -0.008, 0), Vector3(0.0095, 0.008, 0), Vector3(0.006, 0.013, 0), Vector3(0, 0.0145, 0)], 0.5, 16)
 	return k.done()
 
 static func lamp_glow(colour: Color, energy := 3.0) -> StandardMaterial3D:
