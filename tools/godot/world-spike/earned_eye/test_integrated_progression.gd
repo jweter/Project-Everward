@@ -336,7 +336,7 @@ func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
 	for i in picker.item_count:
 		if picker.is_item_separator(i):
 			continue
-		var lot: String=picker.get_item_text(i)
+		var lot: String=lab.item_lot(picker,i)
 		var status: Dictionary=eye.sim.get_cell_role_status(lot)
 		check(picker.is_item_disabled(i)==(not status["ready"] and String(status["test"]).is_empty()),"only a specimen that can still qualify is offered: "+lot)
 		check(status["ready"]==roles.has(lot),"the lab and the plan agree on "+lot+": "+String(status["reason"]))
@@ -842,7 +842,7 @@ func verify_recharge_batch() -> bool:
 	check(envelope is Dictionary and envelope.get("version")==1 and envelope.get("native")==start,"opening envelope preserves exact native state")
 	check(candidate.sim.save_json()==start,"checkpoint capture does not advance time")
 	panel.state="approach"
-	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("acquisition"),"active route cannot checkpoint")
+	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("arm is working"),"active route cannot checkpoint")
 	panel.state="idle"
 	panel.refresh()
 	check(panel.recharge_status.text.contains("%)"),"D08 reserve percentage shown alongside kJ")
@@ -1461,7 +1461,7 @@ func mobility_campaign() -> bool:
 
 func choose(picker: OptionButton, value: String) -> bool:
 	for i in range(picker.item_count):
-		if picker.get_item_text(i)==value:
+		if picker.get_item_text(i)==value or str(picker.get_item_metadata(i))==value:
 			picker.select(i)
 			picker.item_selected.emit(i)
 			return true
@@ -1529,7 +1529,7 @@ func battery_campaign() -> bool:
 	check(lab.diagram_measurement.text.contains("not yet measured"),"no fabricated electrical measurement")
 	await battery_capture("01_assembled",lab)
 	for i in range(4):
-		check(lab.diagram_roles[i].text.contains(roles[i]),"actual role provenance "+roles[i])
+		check(lab.diagram_roles[i].text.contains(lab.Plain.lot(roles[i])),"actual role provenance "+roles[i])
 	for lot in roles:
 		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
 	for step in ["measure","charge","discharge","charge","discharge","thermal"]:

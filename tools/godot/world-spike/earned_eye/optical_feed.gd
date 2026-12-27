@@ -47,6 +47,9 @@ static func colour_mode(filters: Dictionary, moving: bool, mirror: int = 0) -> D
 	var steady := not moving or (mirror > 0 and count == 3)
 	return {"mask":mask,"bands":count,"saturation":saturation,"mode":mode,"active":count > 0 and steady,"moving":count > 0 and not steady}
 
+## Why the colours go while the probe drives.
+const MOVING_NOTE := "Grey while moving: the eye takes one picture for each colour, and they only fit together when it stands still."
+
 static func colour_suffix(colour: Dictionary) -> String:
 	match String(colour.get("mode", "mono")):
 		"mono":
@@ -120,4 +123,4 @@ static func upgrade_notice(before: Vector2i, after: Vector2i, mirror: int = 0) -
 		return "Scan mirror mounted. The eye now builds each picture from a grid of steps: %d x %d (was %d x %d), half that while driving. It can survey much farther." % [after.x, after.y, before.x, before.y]
 	if mirror == 2:
 		return "Fine crystal stage mounted. The eye now resolves %d x %d (was %d x %d), the most this sensor can give." % [after.x, after.y, before.x, before.y]
-	return "Lens Mk I fitted. Optical feed now %d x %d (was %d x %d): finer detail, still monochrome." % [after.x, after.y, before.x, before.y]
+	return "Lens Mk I fitted. Optical feed now %d x %d (was %d x %d): finer detail, still black and white. Colour comes with the colour filters, later steps of the same project." % [after.x, after.y, before.x, before.y]

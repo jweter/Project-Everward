@@ -1274,8 +1274,9 @@ func first_outing(p: Dictionary) -> Dictionary:
 		return {"text":"You are on the ramp.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to reach the basin floor","to":RAMP_FOOT}
 	if String(recovery.survey_blocker()).begins_with("Too dark"):
 		return {"text":"It is too dark to survey.","label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is light"}
-	if recovery.survey_result.contains("nothing new"):
-		return {"text":"No new rock near enough for this eye to pick out.","label":"View eye","module":"look","enabled":true,"control":"View eye, hold W to drive about %.0f m farther out, then press B to survey again"%float(recovery.survey_info()["range_m"])}
+	var lookout: Vector2=recovery.next_lookout()
+	if lookout.is_finite():
+		return {"text":"No new rock near enough for this eye to pick out here. Look from another place.","label":"View eye","module":"look","enabled":true,"control":"View eye, %s to the yellow mark, then press B to survey again"%steer_to(lookout,p),"to":lookout}
 	return {"text":"You are on the basin floor. Look round for rock you have not seen yet.","label":"View eye","module":"look","enabled":true,"control":"View eye, press B to survey the basin"}
 
 # The project the player can move forward now: an experiment that can still
@@ -1672,11 +1673,15 @@ func furnace_stop(info: Dictionary) -> Vector2:
 
 # Where the wreck parks to work something on the floor with the port arm.
 func arm_stop(thing: Vector2) -> Vector2:
+	var ahead:=arm_ahead(thing)
+	return thing-ahead*FURNACE_AHEAD_M+ahead.rotated(PI/2.0)*FURNACE_LEFT_M
+
+# The way the hull points then, on the ground plane.
+func arm_ahead(thing: Vector2) -> Vector2:
 	var at: PackedFloat64Array=host.sim.get_position()
 	var away:=thing-Vector2(at[0],at[1])
 	# Passing it at arm's length: turn a little further right than straight at it.
-	var ahead:=away.rotated(asin(clampf(FURNACE_LEFT_M/maxf(away.length(),FURNACE_LEFT_M),0.0,1.0))).normalized()
-	return thing-ahead*FURNACE_AHEAD_M+ahead.rotated(PI/2.0)*FURNACE_LEFT_M
+	return away.rotated(asin(clampf(FURNACE_LEFT_M/maxf(away.length(),FURNACE_LEFT_M),0.0,1.0))).normalized()
 
 func steer_to(spot: Vector2, p: Dictionary) -> String:
 	var at: PackedFloat64Array=host.sim.get_position()
@@ -2117,6 +2122,9 @@ func close_finished_goal() -> void:
 	if chosen_id.is_empty() or entries.is_empty() or not host.eye_online:
 		return
 	var why:="is no longer needed"
+	if chosen_id=="endurance":
+		var power: Dictionary=host.survival_energy()
+		why="is done. The battery is back up to %.0f%%"%(100.0*float(power["reserve_j"])/maxf(float(power["capacity_j"]),1.0))
 	for item in entries:
 		if item["id"]==chosen_id:
 			chosen_title=item["title"]

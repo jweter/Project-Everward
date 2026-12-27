@@ -184,6 +184,13 @@ static func rock_name(id: String) -> String:
 			return kind+" "+id.right(1).to_upper()
 	return id
 
+## Metres, for a rock on the basin floor; 0 for any other.
+static func rock_radius(id: String) -> float:
+	for rock in floor_rocks():
+		if rock["id"]==id:
+			return float(rock["radius"])
+	return 0.0
+
 static func glass_of(id: String) -> String:
 	for rock in CRAGS+SUNK:
 		if rock["id"]==id:

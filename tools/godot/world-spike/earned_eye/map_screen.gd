@@ -369,6 +369,19 @@ func pick(at: Vector2) -> void:
 		describe()
 		chart.queue_redraw()
 
+## The probe as large as it is, seen from above with its nose up: what stands
+## beside the hull must look so on a map. Metres; the battery bulges to the left.
+const HULL := Rect2(-1.21, -1.17, 1.98, 2.16)
+
+static func draw_hull(on: CanvasItem, at: Vector2, turned: float, scale_px: float) -> void:
+	if HULL.size.y * scale_px < 20.0:
+		return   # smaller than the arrow that marks it
+	var corners := PackedVector2Array()
+	for c in [HULL.position, Vector2(HULL.end.x, HULL.position.y), HULL.end, Vector2(HULL.position.x, HULL.end.y), HULL.position]:
+		corners.append(at + (c * scale_px).rotated(turned))
+	on.draw_colored_polygon(corners.slice(0, 4), Color(INK["you"], 0.16))
+	on.draw_polyline(corners, Color(INK["you"], 0.75), 1.5, true)
+
 func _draw_chart() -> void:
 	chart.draw_rect(Rect2(Vector2.ZERO, chart.size), Color("#141b22"))
 	if zoom <= 0.0 or host.sim == null:
@@ -395,10 +408,14 @@ func _draw_chart() -> void:
 		chart.draw_polyline(line, Color("#33424f"), maxf(3.0, (Rift.FAR_LIP - Rift.NEAR_LIP) * zoom), true)
 		chart.draw_string(font, line[40] + Vector2(8, 0), "The rift", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#8ba0b2"))
 	var taken: Array[Rect2] = []
+	var turned := deg_to_rad(float(host.survival_energy().get("heading_degrees", 0.0)))
+	draw_hull(chart, pixel(here()), turned, zoom)
 	for s in spots:
 		var at := pixel(s["at"])
 		var ink: Color = INK[s["kind"]]
 		var r := 7.0 if s["kind"] in ["rock", "ice", "ledge"] else 5.0
+		if s["kind"] == "rock":
+			r = maxf(r, CrashSite.rock_radius(s["id"]) * zoom)
 		if s["kind"] == "planned":
 			chart.draw_rect(Rect2(at - Vector2.ONE * 6.0, Vector2.ONE * 12.0), ink, false, 2.0)
 		elif s["kind"] in ["built", "wreck"]:
@@ -412,7 +429,7 @@ func _draw_chart() -> void:
 		chart.draw_line(p - Vector2(7, 0), p + Vector2(7, 0), Color.WHITE, 1.5)
 		chart.draw_line(p - Vector2(0, 7), p + Vector2(0, 7), Color.WHITE, 1.5)
 	var me := pixel(here())
-	var nose := Vector2.UP.rotated(deg_to_rad(float(host.survival_energy().get("heading_degrees", 0.0))))
+	var nose := Vector2.UP.rotated(turned)
 	chart.draw_colored_polygon(PackedVector2Array([me + nose * 13.0, me + nose.rotated(2.5) * 10.0, me + nose.rotated(-2.5) * 10.0]), INK["you"])
 	taken.append(Rect2(me - Vector2.ONE * 10.0, Vector2.ONE * 20.0))
 	# Names go where there is room. A crowded one is left out until the player zooms in.
