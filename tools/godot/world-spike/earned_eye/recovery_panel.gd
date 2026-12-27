@@ -2756,6 +2756,22 @@ func cache_request_blocker(job: String) -> String:
 		return "Needs %.0f J stored; recharge first." % float(info.get("transfer_energy_j",200.0))
 	return ""
 
+## One press takes on all the rock the furnace needs: the arm goes back to the
+## cache for the next scoop by itself.
+var take_on := false
+func furnace_rock_short() -> float:
+	var kiln:=furnace_info()
+	if host.terminal==null or host.terminal.workshop_first or kiln.is_empty() or kiln["built"]:
+		return 0.0
+	return host.terminal.rock_to_load(kiln)
+
+func advance_take() -> void:
+	if not take_on or state not in ["idle","complete"]:
+		return
+	take_on=false
+	if furnace_rock_short()>1e-6 and cache_request_blocker("take").is_empty():
+		start_cache_job("take")
+
 func start_cache_job(job: String) -> void:
 	var refusal:=cache_request_blocker(job)
 	if not refusal.is_empty():
@@ -2764,6 +2780,7 @@ func start_cache_job(job: String) -> void:
 		return
 	paused=false
 	cut_job=job
+	take_on=job=="take" and furnace_rock_short()>0.0
 	state="cut_deploy"
 	message={"build":"Building the storage cache","store":"Storing rock in the cache","take":"Taking rock from the cache"}[job]+": deploy the port arm, fit the tool and move it to the cache site."
 	refresh()

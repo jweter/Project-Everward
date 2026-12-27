@@ -1140,6 +1140,7 @@ func step(delta: float) -> void:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
 		terminal.recovery.advance_strip()
+		terminal.recovery.advance_take()
 		terminal.recovery.advance_survey()
 		terminal.recovery.watch_ledge()
 		terminal.press.advance(delta if is_finite(delta) else 0.0)

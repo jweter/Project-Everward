@@ -1340,6 +1340,12 @@ func guidance_state() -> Dictionary:
 	if recovery!=null and recovery.state=="blocked":
 		return {"text":"The arm stopped: "+Plain.tidy(String(recovery.message)),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
+		# The last sample is spent on a project the player chose: its own next
+		# step says which rock comes next, and where.
+		if not chosen_id.is_empty():
+			var wanted:=active_goal_guidance()
+			if wanted.get("module","") in ["goal_recovery","fix_it_step","arm_step","look","Power"]:
+				return charge_first(wanted,p)
 		if not workshop_first and chosen_id.is_empty():
 			var first:=fetch_specimen({"id":"solar","title":"A first piece of rock"},Planner.PART_LOT_KG,Callable(),"solar")
 			if first.get("module","")=="goal_recovery":
