@@ -27,6 +27,7 @@ the screen list, and `site_guide.gd` as a banner on the camera view.
 - `plain_words.gd` turns stored names and refusals into words, for display only:
   `awakening-lot-02-fresh-04` is "Specimen 2, piece 4". Search still finds the
   stored name. A reason it does not know is shown as it came.
+- One row for each rock, called by its material once tests show it: `docs/SAMPLE_NAMES_MK1.md`.
 - In Research the sample NEXT asks for is first in the list, as "NEEDED NOW".
   Crushed and used-up samples go last. When the goal needs a sample that does
   not exist yet, a line under the list says what to do first.
