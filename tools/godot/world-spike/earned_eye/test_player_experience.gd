@@ -113,6 +113,9 @@ func run() -> void:
 	eye._refresh()
 	eye._refresh()
 	check(cues.event_count==1,"no repeated cue on refresh")
+	check(r.selected == 1 and t.guidance.text.contains("Specimen 2") or t.guidance.text.contains("specimen 02"), "G is aimed at the rock the guide names: "+t.guidance.text)
+	r.select_source(0)
+	eye._refresh()
 	var before_pick: String = eye.sim.save_json()
 	Input.parse_input_event(next_key)
 	await settle()
@@ -132,7 +135,7 @@ func run() -> void:
 	tab.pressed=true
 	Input.parse_input_event(tab)
 	await settle()
-	check(t.menu.visible and t.guidance_button.text=="Recovery","reopen via actual key input")
+	check(t.menu.visible and t.guidance_button.text in ["Recovery","Find specimen"],"reopen via actual key input")
 	t.guidance_button.pressed.emit()
 	await settle()
 	check(t.active_module=="Recovery" and not r.action.disabled,"first recovery reachable")

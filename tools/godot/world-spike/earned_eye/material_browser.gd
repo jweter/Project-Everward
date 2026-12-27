@@ -8,6 +8,11 @@ const Identity = preload("res://earned_eye/material_identity.gd")
 const Reports = preload("res://earned_eye/lab_reports.gd")
 const Readout = preload("res://earned_eye/readout.gd")
 
+const Icons = preload("res://earned_eye/icons.gd")
+const Hold = preload("res://earned_eye/hold_view.gd")
+const Stage = preload("res://earned_eye/item_stage.gd")
+const Cards = preload("res://earned_eye/property_cards.gd")
+
 signal research_asked(lot: String)
 signal picture_asked(lot: String, test: String, tick: int)
 const TestBench = preload("res://earned_eye/test_bench.gd")
@@ -18,6 +23,17 @@ const KEY_WIDTH := 120.0
 const HELP := ["The name on its receipt", "Untouched specimen still in storage, in grams", "Refined, cast, crushed or formed material still in storage, in grams",
 	"Untreated specimens keep every option open", "Contact resistance at 1 V", "Seen in the melting test", "Load at which it broke, or the highest load it stood", "Basic tests still open"]
 var storage: Label
+var hold: Hold
+var stores := {}
+var bars: Control
+var grid_button: Button
+var list_button: Button
+var stage: Stage
+var cards: Cards
+var made_of: HBoxContainer
+## The thing on the turntable when it is not a specimen: loose rock, gas, the bit.
+var other := {}
+var actions: HBoxContainer
 var left: VBoxContainer
 var search: LineEdit
 var toolbar: HFlowContainer
@@ -49,7 +65,12 @@ func _init() -> void:
 	storage = Label.new()
 	storage.theme_type_variation = "MutedLabel"
 	storage.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	storage.hide()   # the bars say the same at a glance
 	add_child(storage)
+	bars = Control.new()
+	bars.custom_minimum_size.y = 40
+	bars.draw.connect(draw_bars)
+	add_child(bars)
 	toolbar = HFlowContainer.new()
 	add_child(toolbar)
 	search = LineEdit.new()
@@ -58,6 +79,17 @@ func _init() -> void:
 	search.custom_minimum_size.x = 240
 	search.text_changed.connect(func(_text): rebuild())
 	toolbar.add_child(search)
+	var pair_of := ButtonGroup.new()
+	grid_button = Button.new()
+	list_button = Button.new()
+	for view in [[grid_button, "grid", "Pictures"], [list_button, "list", "Table"]]:
+		view[0].text = view[2]
+		view[0].icon = Icons.get_icon(view[1], 20, Look.INK)
+		view[0].toggle_mode = true
+		view[0].button_group = pair_of
+		view[0].pressed.connect(show_as)
+		toolbar.add_child(view[0])
+	grid_button.set_pressed_no_signal(true)
 	var split := HSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 14)
@@ -83,6 +115,10 @@ func _init() -> void:
 	table.item_selected.connect(func(): select(String(table.get_selected().get_metadata(0))))
 	table.item_collapsed.connect(func(item): folded[Identity.rock_of(String(item.get_metadata(0)))] = item.collapsed)
 	left.add_child(table)
+	table.hide()
+	hold = Hold.new()
+	hold.picked.connect(pick)
+	left.add_child(hold)
 	count_label = Label.new()
 	count_label.theme_type_variation = "MutedLabel"
 	count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -91,24 +127,38 @@ func _init() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.custom_minimum_size.x = 300
 	split.add_child(right)
-	heading = Label.new()
-	heading.theme_type_variation = "HeadingLabel"
-	right.add_child(heading)
-	report_picker = OptionButton.new()
-	report_picker.clip_text = true
-	report_picker.fit_to_longest_item = false
-	report_picker.tooltip_text = "The summary, or the report of one finished test"
-	report_picker.item_selected.connect(func(_index): show_detail())
-	right.add_child(report_picker)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.custom_minimum_size.y = 150
 	right.add_child(scroll)
+	var sheet := VBoxContainer.new()
+	sheet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(sheet)
+	var plinth := PanelContainer.new()
+	plinth.add_theme_stylebox_override("panel", Look.box(Look.BASALT.darkened(0.12), 0, 0, 10))
+	sheet.add_child(plinth)
+	stage = Stage.new()
+	plinth.add_child(stage)
+	heading = Label.new()
+	heading.theme_type_variation = "TitleLabel"
+	heading.add_theme_font_size_override("font_size", 23)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sheet.add_child(heading)
+	made_of = HBoxContainer.new()
+	sheet.add_child(made_of)
+	cards = Cards.new()
+	sheet.add_child(cards)
+	report_picker = OptionButton.new()
+	report_picker.clip_text = true
+	report_picker.fit_to_longest_item = false
+	report_picker.tooltip_text = "The summary, or the report of one finished test"
+	report_picker.item_selected.connect(func(_index): show_detail())
+	sheet.add_child(report_picker)
 	var pair := HBoxContainer.new()
 	pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pair.add_theme_constant_override("separation", 16)
-	scroll.add_child(pair)
+	sheet.add_child(pair)
 	left_text = Readout.new()
 	left_text.key_width = KEY_WIDTH
 	left_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -123,7 +173,7 @@ func _init() -> void:
 	right_text.key_width = KEY_WIDTH
 	right_box.add_child(right_text)
 	right_box.hide()
-	var actions := HBoxContainer.new()
+	actions = HBoxContainer.new()
 	right.add_child(actions)
 	compare_button = Button.new()
 	compare_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -132,6 +182,7 @@ func _init() -> void:
 	actions.add_child(compare_button)
 	research_button = Button.new()
 	research_button.text = "Test it in Research"
+	research_button.icon = Icons.get_icon("Research", 20, Look.INK)
 	research_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	research_button.pressed.connect(func(): research_asked.emit(selected_lot))
 	actions.add_child(research_button)
@@ -151,6 +202,42 @@ func present(all: Array, log_rows: Array, storage_text: String) -> void:
 	if record(pinned_lot).is_empty():
 		pinned_lot = ""
 	rebuild()
+
+## What else is on board: loose rock, the tanks, the cache. Before `present`.
+func show_stores(s: Dictionary) -> void:
+	stores = s
+	bars.queue_redraw()
+
+func show_as() -> void:
+	table.visible = list_button.button_pressed
+	hold.visible = not table.visible
+
+## A tile was pressed.
+func pick(item: Dictionary) -> void:
+	other = item if String(item["lot"]).is_empty() or item["form"] != "rock" else {}
+	hold.mark(item["key"])
+	if not String(item["lot"]).is_empty() and item["lot"] != selected_lot:
+		selected_lot = item["lot"]
+		report_picker.clear()
+		_mark()
+	show_detail()
+
+## How full the two stores are, side by side.
+func draw_bars() -> void:
+	var all := [["box", "On board", float(stores.get("stored_kg", 0.0) if stores.get("stored_kg") != null else 0.0), float(stores.get("storage_capacity_kg", 0.0) if stores.get("storage_capacity_kg") != null else 0.0)]]
+	if float(stores.get("cache_capacity_kg", 0.0)) > 0.0:
+		all.append(["cache", "In the storage cache", float(stores.get("cache_kg", 0.0)), float(stores["cache_capacity_kg"])])
+	var font := Look.lettering(0.2)
+	var wide := minf((bars.size.x - 24.0*(all.size() - 1))/all.size(), 520.0)
+	for i in all.size():
+		var x := i*(wide + 24.0)
+		bars.draw_texture_rect(Icons.get_icon(all[i][0], 28, Look.INK), Rect2(x, 5, 28, 28), false)
+		bars.draw_string(font, Vector2(x + 40, 17), all[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Look.INK)
+		bars.draw_string(font, Vector2(x + 40, 17), "%.1f of %.0f kg" % [all[i][2], all[i][3]], HORIZONTAL_ALIGNMENT_RIGHT, wide - 40.0, 15, Look.INK)
+		var share := clampf(all[i][2]/maxf(all[i][3], 0.001), 0.0, 1.0)
+		bars.draw_style_box(Look.box(Look.RAISED, 0, 0, 4), Rect2(x + 40, 24, wide - 40.0, 9))
+		if all[i][2] > 0.0:
+			bars.draw_style_box(Look.box(Look.AMBER if share > 0.9 else Look.ICE, 0, 0, 4), Rect2(x + 40, 24, maxf((wide - 40.0)*share, 9.0), 9))
 
 func record(lot: String) -> Dictionary:
 	for r in records:
@@ -187,7 +274,10 @@ static func short_ohm(x: float) -> String:
 	return "%s mΩ" % String.num(x*1000.0, 1)
 
 ## -1 stands for "not measured"; those rows go last whichever way the column sorts.
+## A rock's line (rock_sum) brings its own totals.
 static func sort_value(r: Dictionary, column: int) -> Variant:
+	if r.get("totals", {}).has(column):
+		return r["totals"][column]
 	match column:
 		1: return float(r.get("intact_mass_kg", 0.0))
 		2: return Catalog.processed_kg(r)
@@ -201,22 +291,22 @@ static func sort_value(r: Dictionary, column: int) -> Variant:
 func visible_records() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
 	var out := records.filter(func(r): return Catalog.matches_filter(r, filter_key) and (wanted.is_empty() or (String(r["lot"]) + " " + Plain.lot(String(r["lot"])) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r))).to_lower().contains(wanted)))
-	out.sort_custom(func(a, b):
-		var x: Variant = sort_value(a, sort_column)
-		var y: Variant = sort_value(b, sort_column)
-		if x == y:
-			return String(a["lot"]) < String(b["lot"])
-		if sort_column in [4, 5, 6] and (float(x) < 0.0) != (float(y) < 0.0):
-			return float(y) < 0.0
-		return x > y if descending else x < y)
+	out.sort_custom(comes_before)
 	return out
 
-## One line for all pieces of a rock: their material together, and what the tests on
-## any of them showed, since they are all the same material.
-static func rock_row(pieces: Array) -> Array:
-	var first: Dictionary = pieces[0]
-	var rock := Identity.rock_of(String(first["lot"]))
-	var sum := {"lot": rock}
+func comes_before(a: Dictionary, b: Dictionary) -> bool:
+	var x: Variant = sort_value(a, sort_column)
+	var y: Variant = sort_value(b, sort_column)
+	if x == y:
+		return String(a["lot"]) < String(b["lot"])
+	if sort_column in [4, 5, 6] and (float(x) < 0.0) != (float(y) < 0.0):
+		return float(y) < 0.0
+	return x > y if descending else x < y
+
+## All pieces of a rock as one: their material together, and what the tests on any of
+## them showed, since they are all the same material.
+static func rock_sum(pieces: Array) -> Dictionary:
+	var sum := {"lot": Identity.rock_of(String(pieces[0]["lot"]))}
 	for field in ["resistance_ohm", "phase_melted", "fracture_at_n", "no_fracture_at_n"]:
 		for r in pieces:
 			if r.has(field):
@@ -230,9 +320,20 @@ static func rock_row(pieces: Array) -> Array:
 		made += Catalog.processed_kg(r)
 		untouched += int(float(r.get("intact_mass_kg", 0.0)) > 0.0)
 		open = mini(open, Catalog.missing_tests(r).size())
-	var title := Plain.lot(rock) if rock.begins_with("awakening-lot-") else Plain.lot(String(first["lot"])).get_slice(", ", 0)
+	sum["pieces_left"] = untouched
+	# Most pieces left first, then the processed rocks, then the used up ones.
+	sum["totals"] = {1: whole, 2: made, 3: -untouched if untouched > 0 else 5 if made > 0.0 else 6, 7: open}
+	return sum
+
+static func rock_row(pieces: Array) -> Array:
+	var sum := rock_sum(pieces)
+	var rock := String(sum["lot"])
+	var whole: float = sum["totals"][1]
+	var made: float = sum["totals"][2]
+	var untouched: int = sum["pieces_left"]
+	var title := Plain.lot(rock) if rock.begins_with("awakening-lot-") else Plain.lot(String(pieces[0]["lot"])).get_slice(", ", 0)
 	return [title, "%.1f g" % (1000.0*whole) if whole > 0.0 else "none", "%.1f g" % (1000.0*made) if made > 0.0 else "none",
-		"%d of %d left" % [untouched, pieces.size()] if untouched > 0 else "processed" if made > 0.0 else "used up", cell(sum, 4), cell(sum, 5), cell(sum, 6), str(open)]
+		"%d of %d left" % [untouched, pieces.size()] if untouched > 0 else "processed" if made > 0.0 else "used up", cell(sum, 4), cell(sum, 5), cell(sum, 6), str(sum["totals"][7])]
 
 ## Inside its rock's line a piece needs only its own number.
 static func piece_name(lot: String) -> String:
@@ -244,6 +345,9 @@ func rebuild() -> void:
 	var rocks := {}
 	for r in now:
 		rocks.get_or_add(Identity.rock_of(String(r["lot"])), []).append(r)
+	# The lines sort by what they show, so a rock counts with all its pieces.
+	var lines := rocks.values().map(func(pieces): return pieces[0] if pieces.size() == 1 else rock_sum(pieces))
+	lines.sort_custom(comes_before)
 	var key := var_to_str([now.map(func(r): return range(COLUMNS.size()).map(func(i): return cell(r, i))), sort_column, descending])
 	if key != shown:
 		shown = key
@@ -251,7 +355,8 @@ func rebuild() -> void:
 		var top := table.create_item()
 		for i in COLUMNS.size():
 			table.set_column_title(i, COLUMNS[i] + ((" ▼" if descending else " ▲") if i == sort_column else ""))
-		for rock in rocks:
+		for line in lines:
+			var rock := Identity.rock_of(String(line["lot"]))
 			var pieces: Array = rocks[rock]
 			var under := top
 			if pieces.size() > 1:
@@ -266,6 +371,7 @@ func rebuild() -> void:
 				under.collapsed = folded.get(rock, true)
 	var have := records.filter(Catalog.has_stock).size()
 	count_label.text = "Showing %d of %d specimens, from %d rock%s. %d still hold material%s. \"?\" means not measured." % [now.size(), records.size(), rocks.size(), "" if rocks.size() == 1 else "s", have, "; the others are history" if have < records.size() else ""]
+	hold.present(Hold.groups(now, records, stores if filter_key in ["all", "stock"] and search.text.strip_edges().is_empty() else {}))
 	_mark()
 	show_detail()
 
@@ -279,6 +385,8 @@ func _row(under: TreeItem, lot: String, words: Array) -> TreeItem:
 	return item
 
 func _mark() -> void:
+	if other.is_empty():
+		hold.mark(Identity.rock_of(selected_lot))
 	var top := table.get_root()
 	if top == null:
 		return
@@ -293,8 +401,9 @@ func _mark() -> void:
 	table.set_block_signals(false)
 
 func select(lot: String) -> void:
-	if lot == selected_lot:
+	if lot == selected_lot and other.is_empty():
 		return
+	other = {}
 	selected_lot = lot
 	report_picker.clear()
 	_mark()
@@ -318,9 +427,25 @@ func summary(r: Dictionary) -> String:
 	return Plain.tidy("\n".join(lines))
 
 func show_detail() -> void:
+	if not other.is_empty() and String(other["lot"]).is_empty():
+		show_other()
+		return
 	var r := record(selected_lot)
 	var there := not r.is_empty()
-	heading.text = Plain.lot(selected_lot) if there else "No specimens recovered yet"
+	actions.show()
+	cards.visible = there
+	made_of.visible = there
+	stage.get_parent().visible = there and pinned_lot.is_empty()
+	if there:
+		var rock := Identity.rock_of(selected_lot)
+		var seen: Dictionary = Identity.evidence(records).get(rock, {}).duplicate()
+		for piece in records:
+			if Identity.rock_of(String(piece["lot"])) == rock and piece.has("temperature_rise_k"):
+				seen["temperature_rise_k"] = piece["temperature_rise_k"]
+		stage.present(rock, other.get("form", "rock"), other.get("metal", ""))
+		cards.present(Cards.cards(seen, short_ohm))
+		_show_metals(seen, Hold.tint_of(rock, seen))
+	heading.text = ("%s, from %s" % [other["name"], Plain.lot(selected_lot)] if not other.is_empty() else Plain.lot(selected_lot)) if there else "No specimens recovered yet"
 	compare_button.disabled = not there
 	compare_button.text = "Compare with another" if pinned_lot.is_empty() else "Stop comparing"
 	research_button.disabled = not there or not Catalog.has_stock(r)
@@ -352,3 +477,28 @@ func show_detail() -> void:
 	shown_report = {} if picked == 0 else reports[picked - 1]
 	picture_button.visible = not shown_report.is_empty() and TestBench.PICTURES.has(shown_report["test"])
 	left_text.present(summary(r) if picked == 0 else Reports.text(reports[picked - 1], r))
+
+## The elements the X-rays found, as labels in their colours, or what is still open.
+func _show_metals(seen: Dictionary, tint: Variant) -> void:
+	for child in made_of.get_children():
+		made_of.remove_child(child)
+		child.queue_free()
+	var metals := Identity.elements(seen)
+	for name_text in metals.slice(0, 4):
+		var chip := PanelContainer.new()
+		var ink: Color = Hold.LABELS.get(name_text, Look.ICE)
+		chip.add_theme_stylebox_override("panel", Look.box(Color(ink, 0.22), 10, 2, 10))
+		chip.add_child(Look.text(String(name_text).capitalize(), 14, ink.lightened(0.35), true))
+		made_of.add_child(chip)
+	if metals.is_empty():
+		made_of.add_child(Icons.mark("question" if tint == null else "done", 18, Look.MUTED if tint == null else tint))
+		made_of.add_child(Look.text("Nobody knows yet what this is" if tint == null else "Identified by its tests", 14, Look.MUTED))
+
+## Loose rock, gas, metal and tools have no test reports, only what they are for.
+func show_other() -> void:
+	heading.text = "%s, %s" % [other["name"], other["amount"]]
+	stage.get_parent().show()
+	stage.present(String(other.get("source", "")), other["form"], other.get("metal", ""))
+	for part in [cards, made_of, report_picker, right_box, actions]:
+		part.hide()
+	left_text.present(String(other.get("text", "")))

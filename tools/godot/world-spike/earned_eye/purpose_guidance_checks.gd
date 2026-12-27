@@ -8,7 +8,7 @@ static func verify() -> Array[Dictionary]:
 	var advice: Dictionary={"module":"goal_research","target":target}
 	var before: Dictionary=advice.duplicate(true)
 	var ready:=Guide.describe(advice,solar,true)
-	results.append({"name":"selected need, scientific purpose, numbered route and real button","ok":ready.contains("GOAL: Solar collector extension") and ready.contains("Generate more power") and ready.contains("Measure whether the conductor responds") and ready.contains("NEXT (9/12): Research → lot-02 → Measure light response → Run selected experiment")})
+	results.append({"name":"selected need, scientific purpose, numbered route and real button","ok":ready.contains("GOAL: Solar collector extension") and ready.contains("catches more sun") and ready.contains("Measure whether the conductor responds") and ready.contains("NEXT (9/12): Research → lot-02 → Measure light response → Run selected experiment")})
 	var suggested:=Guide.describe(advice,solar,false)
 	results.append({"name":"recommendation is explicitly not player selection","ok":suggested.begins_with("SUGGESTED GOAL:") and not suggested.begins_with("GOAL:")})
 	results.append({"name":"formatting does not mutate advice","ok":advice==before})

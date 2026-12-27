@@ -477,7 +477,8 @@ static func destination_step(s: Dictionary, may_lead: bool = false) -> Dictionar
 		return step(title, "Recovery", DONE, "%.1f kg drilled from outcrop D. Bake a batch in Recovery to measure its gas." % float(d["extracted_kg"]))
 	if absf(float(s.get("probe_x", 0.0)) + 0.8) <= 0.025:
 		return step(title, "Recovery", NEXT if may_lead else TODO, "Landed at outcrop D. Drill it from Recovery (no cut route: the gripper cannot reach a loose sample there).", {"module":"Recovery"} if may_lead else {})
-	if f.get("can_fly", false) and float(f.get("range_m", 0.0)) >= 0.8 and may_lead:
+	# The short hop to it starts from where the wreck lay, not from the basin floor.
+	if f.get("can_fly", false) and float(f.get("range_m", 0.0)) >= 0.8 and may_lead and not s.get("survival_energy", {}).get("off_spine", false):
 		return step(title, "Power", NEXT, "Stow both arms and use Hop to outcrop D in the Power module. " + purpose, {"module":"Power"})
 	return step(title, "Power", TODO, purpose)
 

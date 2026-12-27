@@ -196,13 +196,14 @@ var scout_status: Label
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
 const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender","salvage":"salvage","metal_service":"metal_service","cast_part":"cast_part"}
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste","sample-changer":"Sample changer for the lab"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","track-rollers":"Track rollers for the bots","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste","sample-changer":"Sample changer for the lab"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
 var fab_bit_button: Button
 var fab_lead_button: Button
 var fab_tray_button: Button
+var fab_roller_button: Button
 ## The eye's own upgrades (docs/SCAN_MIRROR_MK1.md): recipe -> button.
 var fab_eye_buttons: Dictionary={}
 ## Lab parts (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md): recipe -> button.
@@ -549,6 +550,11 @@ func mount(eye: Node) -> void:
 	fab_tray_button.pressed.connect(start_fab_job.bind("fabricate","wide-tray"))
 	fab_tray_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(fab_tray_button)
+	fab_roller_button=Button.new()
+	fab_roller_button.text="Fabricate: "+FAB_RECIPES["track-rollers"]
+	fab_roller_button.pressed.connect(start_fab_job.bind("fabricate","track-rollers"))
+	fab_roller_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_roller_button)
 	for recipe in ["scan-mirror","fine-scan"]:
 		var b:=Button.new()
 		b.text="Fabricate: "+FAB_RECIPES[recipe]
@@ -712,10 +718,13 @@ func at_source_station(i: int) -> bool:
 	var vel: PackedFloat64Array=host.sim.get_velocity()
 	return squared_up() and absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
 
+## The rock the player chose, or -1 while the guide's is taken (engineering_terminal.gd, aim_at).
+var hand_pick := -1
 func select_source(i: int) -> void:
 	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=sources().size():
 		return
 	selected=i
+	hand_pick=i
 	state="complete" if delivered() else "idle"
 	paused=false
 	message="Selected local specimen."
@@ -734,6 +743,10 @@ func next_index() -> int:
 
 func cycle_local() -> void:
 	var i := next_index()
+	# With one just picked up, the next is the one the guide asks for.
+	var wanted := int(host.terminal.card.get("index", -1)) if host.terminal != null and host.terminal.card.get("module", "") == "goal_recovery" else -1
+	if state == "complete" and wanted >= 0 and wanted != selected:
+		i = wanted
 	if i >= 0:
 		select_source(i)
 		host._refresh()
@@ -1026,7 +1039,7 @@ func refresh() -> void:
 			var present: bool=center.size()==3
 			var nearby:=at_source_station(i)
 			if present:
-				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby})
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby,"lot":String(source["id"]),"name":source_name(i)})
 			var name: String=source_name(i)
 			picker.add_item("%s — %s" % [name,"recovered; another comes loose within a day" if not present and not source.has("outcrop_cut") and not source.has("portion") and source["id"]==newest_piece(source) else "recovered" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
@@ -2024,7 +2037,11 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
 				return cast_order(part)
 	if not melt.is_empty() or (not hearth_taken and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])):
-		var more:=not gas_first and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
+		# Scrap nobody needs stays on board: in the hearth it would keep the ice out.
+		var covered: bool=host.terminal.refit.metal_covered()
+		if melt.is_empty() and covered:
+			return {}
+		var more:=not gas_first and not covered and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
 		return {"job":"metal_service","reload":more or melt.is_empty(),"text":"Melt the scrap" if melt.is_empty() else "Pour the metal and reload" if more else "Pour the metal","energy_j":info["service_energy_j"]}
 	return {}
 
@@ -2746,6 +2763,22 @@ func cache_request_blocker(job: String) -> String:
 		return "Needs %.0f J stored; recharge first." % float(info.get("transfer_energy_j",200.0))
 	return ""
 
+## One press takes on all the rock the furnace needs: the arm goes back to the
+## cache for the next scoop by itself.
+var take_on := false
+func furnace_rock_short() -> float:
+	var kiln:=furnace_info()
+	if host.terminal==null or host.terminal.workshop_first or kiln.is_empty() or kiln["built"]:
+		return 0.0
+	return host.terminal.rock_to_load(kiln)
+
+func advance_take() -> void:
+	if not take_on or state not in ["idle","complete"]:
+		return
+	take_on=false
+	if furnace_rock_short()>1e-6 and cache_request_blocker("take").is_empty():
+		start_cache_job("take")
+
 func start_cache_job(job: String) -> void:
 	var refusal:=cache_request_blocker(job)
 	if not refusal.is_empty():
@@ -2754,6 +2787,7 @@ func start_cache_job(job: String) -> void:
 		return
 	paused=false
 	cut_job=job
+	take_on=job=="take" and furnace_rock_short()>0.0
 	state="cut_deploy"
 	message={"build":"Building the storage cache","store":"Storing rock in the cache","take":"Taking rock from the cache"}[job]+": deploy the port arm, fit the tool and move it to the cache site."
 	refresh()
@@ -3024,6 +3058,42 @@ func miner_stops() -> Array:
 func miner_reaches(rock: String) -> bool:
 	return miner_stops().any(func(stop): return stop[0]==rock)
 
+## With track rollers: every known rock a miner can drive to. The rift stops tracks, and ice melts on the way.
+func far_rocks() -> Array:
+	if not has_rollers():
+		return []
+	var noticed:=known_floor_rocks().size()>1 or off_spine()
+	return known_floor_rocks().map(func(r): return r["id"]).filter(func(id): return id!=CrashSite.SEAM["id"] and not stands_beyond_rift(id) and (id!=CrashSite.FLOOR["id"] or noticed))
+
+func has_rollers() -> bool:
+	return bool(fab_info().get("track_rollers",false))
+
+func stands_beyond_rift(rock: String) -> bool:
+	return CrashSite.floor_rocks().any(func(r): return r["id"]==rock and float(r["native"][1])>SurveyNavigation.RIFT_MIDDLE_M)
+
+## Sends a miner to any rock it can drive to, and says what comes of it.
+func send_miner(id: String, rock: String) -> String:
+	var why: String=host.sim.get_send_miner_blocker(id,rock)
+	if not why.is_empty():
+		return why+"."
+	var called:=String(host.worker_view.NAMES[id]).to_lower()
+	var place:=CrashSite.rock_name(rock)
+	if not host.sim.send_miner(id,rock):
+		return "The %s finds no clear way to %s. If the probe is parked beside it, drive away and try again." % [called,place]
+	var info: Dictionary=host.sim.get_bot(id)
+	if String(info["next_rock"]).is_empty() or info["state"]=="docked":
+		return "The %s is on its way to %s, and brings the rock home to the cache by itself." % [called,place]
+	return "The %s brings home what it has first. Then it goes to %s." % [called,place]
+
+## The rock a miner works, or is about to.
+func digs_at(id: String) -> String:
+	var info: Dictionary=host.sim.get_bot(id)
+	return String(info["outcrop_id"]) if String(info["next_rock"]).is_empty() else String(info["next_rock"])
+
+## Every rock a miner can be sent to: the ones beside the crash site, and with rollers the basin's.
+func minable() -> Array:
+	return miner_stops().map(func(stop): return stop[0])+far_rocks()
+
 func bot_other_target() -> Array:
 	var info:=bot_info()
 	if info.is_empty():
@@ -3237,6 +3307,11 @@ func fab_job_blocker(job: String, recipe: String) -> String:
 			return "The cargo trays are already widened."
 		if bot_info().is_empty() and bot2_info().is_empty():
 			return "Build a mining bot first."
+	if recipe=="track-rollers":
+		if bool(info.get("track_rollers",false)):
+			return "The bots already drive on rollers."
+		if bot_info().is_empty() and bot2_info().is_empty():
+			return "Build a mining bot first."
 	if recipe=="insulated-lead":
 		if bool(info.get("insulated_lead",false)):
 			return "The charging lead is already insulated."
@@ -3359,11 +3434,12 @@ func refresh_fab() -> void:
 	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
 	fab_arm_button.visible=shown and built and not bool(info.get("starboard_arm",false))
 	fab_tray_button.visible=shown and built and not bool(info.get("wide_tray",false))
+	fab_roller_button.visible=shown and built and not bool(info.get("track_rollers",false))
 	for recipe in fab_eye_buttons:
 		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
 	for recipe in fab_lab_buttons:
 		fab_lab_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false))
-	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
+	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_roller_button,"fabricate","track-rollers"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
 	for pair in fab_jobs:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
@@ -3398,6 +3474,8 @@ Insulated charging lead (%.1f kg rock, %.0f J, %.0f s): bots charge at %.0f W in
 		var tray: Dictionary=recipes.get("wide-tray",{})
 		line+="
 Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.1f kg (three drill passes) per trip instead of 1.0 kg. %s" % [float(tray.get("rock_kg",0.0)),float(tray.get("energy_j",0.0)),float(tray.get("seconds",0.0)),float(info.get("wide_tray_kg",1.5)),"Done." if bool(info.get("wide_tray",false)) else "Not yet."]
+		var rollers: Dictionary=recipes.get("track-rollers",{})
+		line+="\nTrack rollers (%.1f kg hard rock, %.0f J, %.0f s): the bots drive three times as fast and far on the same power, and find their own way to any rock on this side of the rift. %s" % [float(rollers.get("rock_kg",0.0)),float(rollers.get("energy_j",0.0)),float(rollers.get("seconds",0.0)),"Fitted: choose a rock on the Map or in Workers." if bool(info.get("track_rollers",false)) else "Not yet."]
 		var eye_info: Dictionary=host.sim.get_optical_lens()
 		var mirror: Dictionary=recipes.get("scan-mirror",{})
 		line+="\nScan mirror (%.1f kg hard rock, %.0f J, %.0f s): steps the eye's image across its sensor for three times the detail. %s" % [float(mirror.get("rock_kg",0.0)),float(mirror.get("energy_j",0.0)),float(mirror.get("seconds",0.0)),"Mounted." if bool(info.get("scan_mirror",false)) else "Not yet."]

@@ -95,8 +95,9 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_drive_marker.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_site_guide.gd
-          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_december_playtest.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_power_screen.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_map_screen.gd
@@ -113,6 +114,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_lab_orders.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_lab_project.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_second_miner.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_far_mining.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
@@ -190,6 +192,8 @@ jobs:
             flags: ""
           - walk: resume
             flags: "-- --resume"
+          - walk: workshop
+            flags: "-- --workshop"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5

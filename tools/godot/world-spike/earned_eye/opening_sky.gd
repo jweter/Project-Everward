@@ -1,10 +1,13 @@
 extends RefCounted
-## The visible sky above the crash site (graphics pass 3). Presentation only.
-## It names no world, star or planet: a haze gradient whose horizon is exactly
-## the depth-haze colour, the sun disc where the light already comes from, and
-## faint unnamed stars once native illumination falls. Ambient light stays the
-## environment's own colour, so the sky never adds light the native cycle
-## does not provide.
+## The visible sky above the crash site. Presentation only.
+## The crash world is a moon ninety kilometres in radius (crash_world_radius_m): far
+## too small to hold air. What glows by day is dust hanging low over the basin, so the
+## horizon is bright and warm and the sky overhead is almost space. The world it
+## circles hangs in that sky, always in the same place because the moon keeps one
+## face to it, and is lit from wherever the sun really stands. It is never named, and
+## says nothing the instruments have not. At the horizon the sky is exactly the
+## depth-haze colour, so far ground fades into it without a seam.
+## At night the giant's light is what falls on the basin (visual_quality.gd star_light).
 
 const CODE := """
 shader_type sky;
@@ -81,47 +84,139 @@ vec3 beacon(vec3 d, vec3 toward, vec3 tint, float power) {
 	float spike=exp(-abs(q.x)*2600.0)*exp(-abs(q.y)*95.0)+exp(-abs(q.y)*2600.0)*exp(-abs(q.x)*95.0);
 	return tint*power*(exp(-r*r*1.0e6)*1.0+0.030*exp(-r*170.0)+0.16*spike);
 }
+// The giant this moon goes round: banded cloud, a ring, each throwing its shadow on
+// the other. rgb is its light, a is how much of the sky behind it is hidden.
+const vec3 GIANT=vec3(0.2602,0.3256,-0.9090);
+const float GIANT_R=0.200;
+const vec3 POLE=vec3(0.3716,0.8480,0.3782);
+float flow(float lat, float lon, float t) {
+	// Jets drag the cloud tops into streaks; where two meet they roll up.
+	vec3 q=vec3(cos(lon),lat*3.4,sin(lon));
+	float roll=fbm(vec3(q.x*2.2,q.y*3.2,q.z*2.2)+t);
+	return fbm(vec3(q.x*1.6+roll*0.9,lat*17.0+roll*1.25,q.z*1.6));
+}
+float ring_at(float r) {
+	// r in planet radii. Gaps where moons have swept them clean.
+	if (r<1.30 || r>2.32) return 0.0;
+	float body=smoothstep(1.30,1.42,r)*(1.0-smoothstep(2.22,2.32,r));
+	float grain=0.62+0.38*noise(vec3(r*46.0,3.0,1.0))-0.22*noise(vec3(r*130.0,1.0,7.0));
+	float gap=1.0-0.94*smoothstep(0.030,0.014,abs(r-1.94))-0.60*smoothstep(0.020,0.006,abs(r-1.62));
+	return clamp(body*grain*gap*mix(0.55,1.0,smoothstep(1.40,1.72,r)),0.0,1.0);
+}
+vec4 giant(vec3 d, vec3 sunward) {
+	float c=dot(d,GIANT);
+	if (c<0.84) return vec4(0.0);
+	// The eye is 1/sin(GIANT_R) radii from its middle.
+	float away=1.0/sin(GIANT_R);
+	vec3 o=-GIANT*away;
+	vec4 seen=vec4(0.0);
+	float b=dot(o,d); float disc=b*b-dot(o,o)+1.0;
+	float edge=length(o-b*d);
+	float soft=fwidth(edge)*1.2+0.0006;
+	float hit=1.0-smoothstep(1.0-soft,1.0,edge);
+	float t=-b-sqrt(max(disc,0.0));
+	if (hit>0.0) {
+		vec3 n=normalize(o+d*t);
+		float lat=dot(n,POLE);
+		vec3 e=normalize(cross(POLE,vec3(0.0,0.0,1.0))); vec3 f=cross(POLE,e);
+		float lon=atan(dot(n,f),dot(n,e));
+		float cloud=flow(lat,lon,0.0);
+		float bands=0.5+0.5*sin(lat*21.0+3.2*(cloud-0.48)+1.4*sin(lat*8.0));
+		float fine=0.5+0.5*sin(lat*63.0+7.0*(cloud-0.5));
+		vec3 cream=vec3(0.86,0.74,0.58); vec3 rust=vec3(0.50,0.27,0.16); vec3 slate=vec3(0.30,0.38,0.48);
+		vec3 tone=mix(rust,cream,smoothstep(0.15,0.85,bands*0.75+0.35*(cloud-0.3)));
+		tone=mix(tone,slate,smoothstep(0.45,0.95,abs(lat))*0.75);
+		tone*=0.80+0.26*fine*(1.0-abs(lat))+0.35*(cloud-0.5);
+		// One great storm, as old as anyone's records would be.
+		vec2 s=vec2((lon+1.95)*1.0,(lat+0.34)*2.9); float eye_of=length(s*vec2(1.0,1.55));
+		tone=mix(tone,vec3(0.72,0.36,0.20)*(0.80+0.5*fbm(vec3(eye_of*9.0,atan(s.y,s.x)*0.6,2.0))),smoothstep(0.30,0.20,eye_of)*0.85);
+		float lit=dot(n,sunward);
+		// The ring's shadow falls across the cloud tops.
+		float up_ray=-dot(n,POLE)/(dot(sunward,POLE)+1e-5);
+		float shade=up_ray>0.0?1.0-0.80*ring_at(length(n+sunward*up_ray)):1.0;
+		float day=smoothstep(-0.10,0.22,lit)*max(lit*0.92+0.08,0.0);
+		float limb=max(dot(n,-d),0.0);
+		vec3 look=tone*day*shade*(0.42+0.58*sqrt(limb));
+		// The edge of its air scatters blue beyond the terminator, and the night side keeps a trace.
+		look+=vec3(0.16,0.28,0.46)*pow(1.0-limb,3.2)*smoothstep(-0.28,0.35,lit)*0.75;
+		look+=tone*vec3(0.010,0.013,0.020);
+		seen=vec4(look,hit);
+	}
+	float down=-dot(o,POLE)/(dot(d,POLE)+1e-6);
+	if (down>0.0) {
+		vec3 at=o+d*down; float r=length(at);
+		float thick=ring_at(r);
+		if (thick>0.0 && (hit<=0.0 || down<t)) {
+			// The planet's own shadow lies across the far side of the ring.
+			float along=dot(at,sunward); float off=length(at-sunward*along);
+			float clear=along<0.0?smoothstep(0.97,1.03,off):1.0;
+			bool front=dot(sunward,POLE)*dot(-d,POLE)>0.0;
+			float bright=front?0.85:0.42*(1.25-0.6*thick);
+			vec3 ice=mix(vec3(0.74,0.62,0.48),vec3(0.86,0.83,0.80),smoothstep(1.45,2.1,r));
+			seen=mix(seen,vec4(ice*bright*(clear*0.97+0.03),1.0),thick*0.92);
+		}
+	}
+	return seen;
+}
+// How much dust lies along a line of sight: thick at the horizon, next to none overhead.
+float dust_along(float up) { return (1.0-exp(-0.062/(up+0.030)))/0.8734; }
+float lobe(float c, float g) { return (1.0-g*g)/pow(1.0+g*g-2.0*g*c,1.5); }
 void sky() {
 	float up=max(EYEDIR.y,0.0);
-	// Dust brightens the low sky well above the far range before it deepens.
-	vec3 zenith=haze*vec3(0.34,0.43,0.60);
-	vec3 low=haze*vec3(1.22,1.18,1.12);
-	vec3 c=mix(mix(haze,low,smoothstep(0.0,0.10,up)),zenith,smoothstep(0.06,0.85,up));
-	c*=1.0-space;
+	float dust=(1.0-space)*dust_along(up);
+	// Dust lofted in sheets: the haze is never perfectly even.
+	float veil=noise(EYEDIR*vec3(2.4,15.0,2.4)+2.0)*0.6+noise(EYEDIR*vec3(6.0,41.0,6.0))*0.4;
+	dust*=1.0+0.42*(veil-0.5)*smoothstep(0.02,0.12,up)*(1.0-smoothstep(0.4,0.8,up));
+	dust=clamp(dust,0.0,1.0);
+	float open=1.0-dust;
+	vec3 deep=vec3(0.0100,0.0215,0.0520)*daylight*(1.0-space);
+	vec3 c=haze*mix(vec3(0.60,0.72,0.95),vec3(1.0),smoothstep(0.0,0.75,dust))*dust+deep*open;
 	if (LIGHT0_ENABLED) {
-		float s=max(dot(EYEDIR,LIGHT0_DIRECTION),0.0);
-		// Dust forward-scatter: a broad warm lobe, a tight halo, then the disc.
-		c+=(1.0-space)*vec3(1.0,0.60,0.33)*daylight*(0.16*pow(s,5.0)*(1.0-0.55*up)+0.30*pow(s,48.0));
-		c+=mix(vec3(1.0,0.88,0.70)*5.0,vec3(1.0,0.97,0.92)*9.0,space)*daylight*smoothstep(0.99955,0.99978,s);
-		c+=space*daylight*vec3(1.0,0.92,0.80)*(0.35*pow(s,2600.0)+0.030*pow(s,160.0));
+		float s=dot(EYEDIR,LIGHT0_DIRECTION);
+		// Dust throws light forward: a broad warm lobe, a tight aureole, then the disc.
+		float veil_on=(1.0-space)*(0.25+0.75*dust)*daylight;
+		c+=veil_on*(vec3(1.0,0.66,0.40)*0.020*lobe(s,0.62)+vec3(1.0,0.80,0.60)*0.0022*lobe(s,0.93));
+		c+=mix(vec3(1.0,0.90,0.74)*16.0,vec3(1.0,0.97,0.92)*20.0,space)*sqrt(daylight)*smoothstep(0.99955,0.99978,s);
+		float s2=max(s,0.0);
+		c+=space*daylight*vec3(1.0,0.92,0.80)*(0.35*pow(s2,2600.0)+0.030*pow(s2,160.0));
 	}
 	// The band above a sun that has just set, warm at its foot and cool on top.
 	float toward=0.5+0.5*dot(normalize(vec3(EYEDIR.x,0.001,EYEDIR.z)),normalize(vec3(sun.x,0.001,sun.z)));
 	c+=(1.0-space)*afterglow*exp(-up*mix(9.0,3.6,toward))*(0.30+0.70*toward*toward);
 	c+=(1.0-space)*dot(afterglow,vec3(0.33))*vec3(0.30,0.36,0.52)*exp(-up*1.3);
-	// Thin high dust, stretched along the horizon.
-	float veil=noise(EYEDIR*vec3(3.0,16.0,3.0)+2.0)*0.6+noise(EYEDIR*vec3(7.0,38.0,7.0))*0.4;
-	c+=(1.0-space)*haze*0.34*smoothstep(0.48,0.86,veil)*smoothstep(0.03,0.16,up)*(1.0-smoothstep(0.35,0.8,up));
 	float night=1.0-smoothstep(0.02,0.32,daylight);
 	night*=1.0-0.6*smoothstep(0.0,0.03,afterglow.r)*exp(-up*2.5);
 	night=max(night,space);
-	if (night>0.0) {
-		// Many faint, few bright, thicker along one dusty band. Low ones drown in haze.
-		vec3 pole=normalize(vec3(0.42,0.55,-0.72));
-		float off=dot(EYEDIR,pole);
-		float cloud=noise(EYEDIR*5.0+9.0)*0.55+noise(EYEDIR*13.0)*0.30+noise(EYEDIR*31.0)*0.15;
-		float band=exp(-off*off*22.0)*smoothstep(0.28,0.72,cloud);
-		float clear=night*mix(smoothstep(0.03,0.34,up),1.0,space);
-		vec3 field=stars(EYEDIR,30.0,0.00105,0.55,16.0)+stars(EYEDIR.yzx,105.0,0.00075,0.10+0.55*band,7.0)*0.10;
-		// Air that glows faintly all night, so the range still has an outline.
-		c+=(1.0-space)*night*vec3(0.0085,0.0105,0.0160)*exp(-up*2.4);
-		vec4 gas=nebula(EYEDIR);
-		field+=beacon(EYEDIR,normalize(vec3(-0.46,0.66,-0.70)),vec3(0.62,0.78,1.0),0.75);
-		field+=beacon(EYEDIR,normalize(vec3(-0.08,0.56,-0.86)),vec3(1.0,0.74,0.60),0.40);
-		field+=beacon(EYEDIR,normalize(vec3(0.62,0.60,-0.32)),vec3(0.80,0.88,1.0),0.45);
-		c+=clear*mix(1.0,7.0,space)*(field+vec3(0.72,0.78,1.0)*band*0.0030)*(1.0-gas.a);
-		c+=night*mix(smoothstep(0.01,0.20,up),1.0,space)*gas.rgb*mix(0.030,0.26,space);
+	if (!AT_CUBEMAP_PASS) {
+		vec4 world=giant(EYEDIR,sun);
+		// By day the eye is stopped down, so only the brightest stars are left.
+		float seen=max(night,0.16*(1.0-night));
+		vec3 far_light=vec3(0.0);
+		if (world.a<0.99) {
+			// Many faint, few bright, thicker along one dusty band. Low ones drown in haze.
+			vec3 pole=normalize(vec3(0.42,0.55,-0.72));
+			float off=dot(EYEDIR,pole);
+			float cloud=noise(EYEDIR*5.0+9.0)*0.55+noise(EYEDIR*13.0)*0.30+noise(EYEDIR*31.0)*0.15;
+			float band=exp(-off*off*22.0)*smoothstep(0.28,0.72,cloud);
+			float clear=seen*mix(smoothstep(0.03,0.34,up)*open,1.0,space);
+			vec3 field=stars(EYEDIR,30.0,0.00105,0.55,16.0);
+			vec4 gas=vec4(0.0);
+			if (night>0.0) {
+				field+=stars(EYEDIR.yzx,105.0,0.00075,0.10+0.55*band,7.0)*0.10*night;
+				gas=nebula(EYEDIR)*night;
+			}
+			field+=beacon(EYEDIR,normalize(vec3(-0.46,0.66,-0.70)),vec3(0.62,0.78,1.0),0.75);
+			field+=beacon(EYEDIR,normalize(vec3(-0.08,0.56,-0.86)),vec3(1.0,0.74,0.60),0.40);
+			field+=beacon(EYEDIR,normalize(vec3(0.62,0.60,-0.32)),vec3(0.80,0.88,1.0),0.45);
+			far_light=clear*mix(1.0,7.0,space)*(field+vec3(0.72,0.78,1.0)*band*night*0.0030)*(1.0-gas.a);
+			far_light+=night*mix(smoothstep(0.01,0.20,up)*open,1.0,space)*gas.rgb*mix(0.030,0.26,space);
+		}
+		// Its sunlit side is as bright as any lit ground, day or night; the exposure of the eye is not.
+		float shown=mix(0.62,0.105,night*(1.0-space));
+		c=mix(c+far_light*(1.0-world.a),deep*open+haze*dust+world.rgb*shown*open,world.a*mix(open,1.0,space));
 	}
+	// Air that glows faintly all night, so the range still has an outline.
+	c+=(1.0-space)*night*vec3(0.0085,0.0105,0.0160)*exp(-up*2.4);
 	if (AT_CUBEMAP_PASS && space>0.0) {
 		// What metal mirrors up there: half its sky is lit ground (a model, not sky).
 		c+=space*daylight*vec3(0.80,0.54,0.38)*smoothstep(0.02,-0.16,EYEDIR.y);
@@ -129,6 +224,9 @@ void sky() {
 	COLOR=c;
 }
 """
+
+## Where the giant hangs, seen from the moon that keeps one face to it.
+const GIANT := Vector3(0.2602, 0.3256, -0.9090)
 
 var material: ShaderMaterial
 var shown := -1.0

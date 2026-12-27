@@ -146,6 +146,8 @@ func _ready() -> void:
 			if DisplayServer.get_name() != "headless":
 				add_child(WindowFit.new())
 	_mount_terminal()
+	if integrated_awakening and not research_demo and get_tree().current_scene==self:
+		terminal.landing="Ship"
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -329,7 +331,7 @@ func sync_hull() -> void:
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
-		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
+		var tilt:=lerpf(0.42,0.16,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
 		if hop_jet!=null:
 			tilt=lerpf(tilt,0.86,clampf(hop_jet.look.x,0.0,1.0))
 		# A survey turns the eye once round to the right, easing in and out.
@@ -750,7 +752,7 @@ func _build_interface() -> void:
 	add_child(feed)
 	image = TextureRect.new()
 	image.texture = feed.get_texture()
-	image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_SCALE
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1047,7 +1049,13 @@ func work_pace() -> float:
 		return WORK_RATE
 	return ARM_RATE if route.state not in ["idle","complete","blocked"] else 1.0
 
+## José's drives go by faster too, but never in steps so long that he would miss his mark.
+const JOSE_RATE := 3.0
+const JOSE_STEP_S := 0.1
+
 func work_rate_after(delta: float) -> float:
+	if terminal.recovery.jose_engaged and not time_lapse.active:
+		return clampf(JOSE_STEP_S/maxf(delta,0.001),1.0,JOSE_RATE)
 	var pace:=work_pace()
 	work_seen_s=work_seen_s+delta if pace>1.0 else 0.0
 	return clampf(1.0+WORK_RAMP*(work_seen_s-WORK_REAL_S),1.0,pace)
@@ -1098,7 +1106,7 @@ func flight_rate() -> float:
 ## The sample changer keeps its hands off while the player uses the arm or the Research screen.
 func share_the_lab() -> void:
 	if sim.has_method("set_laboratory_clear"):
-		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
+		sim.set_laboratory_clear(terminal.recovery != null and terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
 
 ## The ship is away to the living world, or looks at it: another picture, other keys, its own pace of time.
 func at_living_world() -> bool:
@@ -1134,6 +1142,7 @@ func step(delta: float) -> void:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
 		terminal.recovery.advance_strip()
+		terminal.recovery.advance_take()
 		terminal.recovery.advance_survey()
 		terminal.recovery.watch_ledge()
 		terminal.press.advance(delta if is_finite(delta) else 0.0)
@@ -1760,6 +1769,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if event.keycode == KEY_N:
 				route.cycle_local()
 				return
+			if event.keycode == KEY_Z:
+				site_guide.next_range()
+				return
 			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
 				if not worker_view.next():
 					last_command=worker_view.blocker(worker_view.built()[0])+"."
@@ -1892,8 +1904,11 @@ func _refresh() -> void:
 	if feed.size != feed_size:
 		feed.size = feed_size
 		VisualQuality.smooth(feed, graphics_preset, feed_size.x >= 480)
-		# Coarse pictures keep their honest square pixels; a scanned one is smooth.
-		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if feed_size.x < 480 else CanvasItem.TEXTURE_FILTER_LINEAR
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if image.material is ShaderMaterial and integrated_awakening and not research_demo:
+		# A coarse picture is rebuilt smoothly from its own few pixels; the first eye also shows its damage.
+		image.material.set_shader_parameter("coarse", 1.0 if feed_size.x < 960 else 0.0)
+		image.material.set_shader_parameter("hurt", 1.0 if feed_size == OpticalFeed.BASELINE else 0.0)
 	var full_size := OpticalFeed.feed_size(lens)
 	if full_size != feed_full_size:
 		var notice := OpticalFeed.upgrade_notice(feed_full_size, full_size, int(lens.get("mirror", 0)))
@@ -1928,7 +1943,8 @@ func _refresh() -> void:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
 		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
 		if image != null and image.material is ShaderMaterial:
-			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction, sun_at.y) if integrated_awakening and not research_demo else 1.0)
+			if world_environment != null and integrated_awakening and not research_demo:
+				world_environment.tonemap_exposure = VisualQuality.eye_exposure(light_fraction, sun_at.y)
 			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
