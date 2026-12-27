@@ -112,6 +112,10 @@ func _draw_work(font: Font) -> void:
 	draw_string(font, at + Vector2(0, 23), work["title"], HORIZONTAL_ALIGNMENT_LEFT, wide, Look.HEADING, Look.INK)
 	draw_string(font, at + Vector2(0, 22), tail, HORIZONTAL_ALIGNMENT_RIGHT, wide, Look.SMALL, Look.ICE)
 	draw_string(font, at + Vector2(0, 44), work["does"], HORIZONTAL_ALIGNMENT_LEFT, wide, Look.SMALL, Look.INK.darkened(0.12))
+	if work["scene"] == "worker":
+		var picture := Rect2(16, box.end.y, 320, 180)
+		draw_texture_rect(host.send_off.view.get_texture(), picture, false)
+		draw_rect(picture, Look.LINE, false, 1.0)
 	if has_bar:
 		draw_rect(Rect2(at + Vector2(0, 55), Vector2(wide, 6)), Look.RAISED)
 		draw_rect(Rect2(at + Vector2(0, 55), Vector2(wide*work["share"], 6)), Look.ICE)
@@ -128,6 +132,8 @@ func _draw_map(font: Font) -> void:
 	var reach := MAP_SIZE*0.42
 	draw_colored_polygon(PackedVector2Array([middle, middle + Vector2.UP.rotated(-half)*reach, middle + Vector2.UP*reach*1.08, middle + Vector2.UP.rotated(half)*reach]), Color(Look.INK, 0.06))
 	var inner := box.grow(-8.0)
+	var scale_px := MAP_SIZE*0.5/range_m
+	MapScreen.draw_hull(self, middle, 0.0, scale_px)
 	var taken: Array[Rect2] = [Rect2(middle - Vector2.ONE*9.0, Vector2.ONE*18.0), Rect2(box.position + Vector2(0, box.size.y - 20.0), Vector2(box.size.x, 20.0))]
 	var named: Array[Dictionary] = []
 	for s in spots:
@@ -140,7 +146,7 @@ func _draw_map(font: Font) -> void:
 		elif s["kind"] == "built":
 			draw_rect(Rect2(at - Vector2.ONE*4.0, Vector2.ONE*8.0), ink)
 		else:
-			draw_circle(at, 4.0, ink, true, -1.0, true)
+			draw_circle(at, maxf(4.0, MapScreen.CrashSite.rock_radius(s["id"])*scale_px), ink, true, -1.0, true)
 		taken.append(Rect2(at - Vector2.ONE*6.0, Vector2.ONE*12.0))
 		named.append({"at": at, "name": s["name"], "ink": ink, "first": s["kind"] == "planned"})
 	for lies in pieces:

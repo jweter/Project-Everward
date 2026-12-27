@@ -64,6 +64,7 @@ func present(now: Dictionary) -> void:
 	if not screen.visible:
 		return
 	screen.custom_minimum_size.y = size.x*PICTURE_SHAPE
-	screen.texture = host.terminal.process_view.feed.get_texture() if fixture else host.feed.get_texture()
-	screen.material = null if fixture else host.image.material
-	screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if fixture else host.image.texture_filter
+	var worker: bool = now["scene"] == "worker"
+	screen.texture = host.terminal.process_view.feed.get_texture() if fixture else host.send_off.view.get_texture() if worker else host.feed.get_texture()
+	screen.material = null if fixture or worker else host.image.material
+	screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if fixture or worker else host.image.texture_filter

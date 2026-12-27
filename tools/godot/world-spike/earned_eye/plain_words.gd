@@ -58,7 +58,7 @@ static func tidy(text: String) -> String:
 		text = _swap(text, hit.get_string(), "Specimen %d%s" % [int(hit.get_string(1)), "" if piece.is_empty() else ", piece %d" % int(piece)])
 	for hit in _cut.search_all(text):
 		text = _swap(text, hit.get_string(), "%s %s, %s %d" % [hit.get_string(1).capitalize(), hit.get_string(2).to_upper(), "sample" if hit.get_string(3) == "cut" else "portion", int(hit.get_string(4))])
-	return text
+	return text.replace("campaign-cell:", "Cell of ")
 
 ## The first one only, so "…-02" does not eat the start of "…-02-fresh-04".
 static func _swap(text: String, old: String, new: String) -> String:
