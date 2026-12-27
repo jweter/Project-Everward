@@ -309,6 +309,8 @@ public:
     String get_receive_blocker(const String& id, const String& key, double kg) const;
     bool receive_parcel(const String& id, const String& key, double kg);
     bool settle_parcel(const String& id, bool taken);
+    bool tell_parcel(const String& id);
+    bool take_back_parcel(const String& id);
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);
     String get_fabricate_blocker(int64_t arm, const String& id, const String& recipe, const String& rock) const;

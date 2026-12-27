@@ -65,6 +65,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_receive_blocker","id","key","kg"),&EverwardSim::get_receive_blocker);
     ClassDB::bind_method(D_METHOD("receive_parcel","id","key","kg"),&EverwardSim::receive_parcel);
     ClassDB::bind_method(D_METHOD("settle_parcel","id","taken"),&EverwardSim::settle_parcel);
+    ClassDB::bind_method(D_METHOD("tell_parcel","id"),&EverwardSim::tell_parcel);
+    ClassDB::bind_method(D_METHOD("take_back_parcel","id"),&EverwardSim::take_back_parcel);
     ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
@@ -2007,6 +2009,7 @@ Dictionary EverwardSim::get_neighbour() const {
         e["key"] = String::utf8(p.key.c_str());
         e["kg"] = p.kg;
         e["refused"] = p.refused;
+        e["told"] = p.told;
         outbox.push_back(e);
     }
     d["taught"] = taught;
@@ -2046,6 +2049,8 @@ String EverwardSim::get_receive_blocker(const String& id, const String& key, dou
 }
 bool EverwardSim::receive_parcel(const String& id, const String& key, double kg) { return core_.receive_parcel(to_std(id), to_std(key), kg); }
 bool EverwardSim::settle_parcel(const String& id, bool taken) { return core_.settle_parcel(to_std(id), taken); }
+bool EverwardSim::tell_parcel(const String& id) { return core_.tell_parcel(to_std(id)); }
+bool EverwardSim::take_back_parcel(const String& id) { return core_.take_back_parcel(to_std(id)); }
 
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
     return String::utf8(core_.fabricator_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());

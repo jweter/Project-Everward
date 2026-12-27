@@ -44,6 +44,7 @@ struct Parcel {
     std::string key{};      // "bulk:<outcrop>" or the hull metal
     double kg{};
     bool refused{false};    // on its way back, waiting for room
+    bool told{false};       // the other game may have heard of it, so only its answer settles it
     bool operator==(const Parcel&) const = default;
 };
 struct Neighbour {

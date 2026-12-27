@@ -122,8 +122,25 @@ func native_rules() -> void:
 	check(not reloads(forged(func(p): p["neighbour_v1"]["outbox"][0]["kg"] = 150.0)), "a parcel cannot hold rock nobody dug")
 	check(sim.settle_parcel("parcel-0005", false) and same(rock_in_cache(HARD), before + 2.0) and sim.get_neighbour()["outbox"].is_empty(), "refused, it comes back whole")
 	check(sim.send_parcel("parcel-0007", WHO, METAL, 12.0) and sim.settle_parcel("parcel-0007", true) and same(sim.get_inventory_kg(METAL), 0.0), "taken, it is gone")
+
+	# What the other game may have is not taken back by hand, or it would be in both.
+	check(sim.send_parcel("parcel-0008", WHO, "bulk:" + HARD, 1.0) and sim.tell_parcel("parcel-0008"), "a parcel is told of")
+	check(not sim.take_back_parcel("parcel-0008") and not eye.play_link.take_back("parcel-0008") and same(rock_in_cache(HARD), before + 1.0), "it waits for its answer")
+	check(sim.load_json(sim.save_json()) and not sim.take_back_parcel("parcel-0008"), "also after a load")
+	check(sim.settle_parcel("parcel-0008", false) and same(rock_in_cache(HARD), before + 2.0), "the answer settles it")
+	check(sim.send_parcel("parcel-0009", WHO, "bulk:" + HARD, 1.0) and eye.play_link.take_back("parcel-0009") and same(rock_in_cache(HARD), before + 2.0), "one nobody heard of comes straight back")
+
+	# A refused parcel finds no room, and comes home later, with nobody else there.
+	var full: float = 30.0 - sim.get_parcel_stock().values().reduce(func(a, b): return a + b, 0.0)
+	check(sim.send_parcel("parcel-0010", WHO, "bulk:" + HARD, 2.0) and sim.receive_parcel("parcel-0011", "bulk:crash-outcrop-a", full + 1.5), "the cache fills up meanwhile")
+	check(not sim.settle_parcel("parcel-0010", false) and sim.get_neighbour()["outbox"].size() == 1, "no room: it waits outside")
+	eye.play_link.bring_back(1.0)
+	check(sim.get_neighbour()["outbox"].size() == 1, "and goes on waiting")
+	check(sim.send_parcel("parcel-0012", WHO, "bulk:crash-outcrop-a", full + 1.5) and sim.settle_parcel("parcel-0012", true), "room is made")
+	eye.play_link._process(1.0)
+	check(eye.play_link.state == "off" and sim.get_neighbour()["outbox"].is_empty() and same(rock_in_cache(HARD), before + 2.0), "it comes home while playing alone")
 	var words: String = sim.save_json()
-	check(sim.load_json(words) and sim.get_neighbour()["received_kg"].size() == 2 and Array(sim.get_neighbour()["taught"]) == ["cache-wall"], "the save remembers it all")
+	check(sim.load_json(words) and sim.get_neighbour()["received_kg"].size() == 3 and Array(sim.get_neighbour()["taught"]) == ["cache-wall"], "the save remembers it all")
 	check(sim.receive_parcel(ID, "bulk:" + HARD, 2.0) and same(rock_in_cache(HARD), before + 2.0), "and that the parcel was unpacked")
 
 	# The point of it all: the pupil builds the part, and never pressed a rock at 750 N.

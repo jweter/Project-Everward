@@ -313,7 +313,7 @@ func refresh_cargo(there: bool) -> void:
 ## What is still on its way, also when the other player is gone for the day.
 func refresh_parcels() -> void:
 	var away: Array = host.sim.get_neighbour()["outbox"] if link.playing() else []
-	var now := away.map(func(p): return [p["id"], p["refused"], link.linked() and p["to"] == link.other.get("id")])
+	var now := away.map(func(p): return [p["id"], [p["refused"], p["told"]], link.linked() and p["to"] == link.other.get("id")])
 	if now == parcels_shown:
 		return
 	parcels_shown = now
@@ -322,7 +322,7 @@ func refresh_parcels() -> void:
 	for i in away.size():
 		var line := row(parcels)
 		var p: Dictionary = away[i]
-		var label := Look.text("%.1f kg of %s: %s" % [p["kg"], Link.cargo_name(p["key"]), "came back, waiting for room" if p["refused"] else "on its way" if now[i][2] else "waits for the other player"], Look.BODY, Look.ICE)
+		var label := Look.text("%.1f kg of %s: %s" % [p["kg"], Link.cargo_name(p["key"]), "came back, waiting for room" if p["refused"] else "on its way" if now[i][2] else "settled when you both play again" if p["told"] else "not sent yet"], Look.BODY, Look.ICE)
 		line.add_child(label)
-		if not p["refused"] and not now[i][2]:
+		if not p["refused"] and not p["told"] and not now[i][2]:
 			button(line, "Take it back", func(): link.take_back(p["id"]); refresh())

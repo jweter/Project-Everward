@@ -1668,6 +1668,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             r.set("key", JsonValue(p.key));
             r.set("kg", JsonValue(p.kg));
             r.set("refused", JsonValue(p.refused));
+            r.set("told", JsonValue(p.told));
             outbox.push_back(std::move(r));
         }
         e.set("taught", std::move(taught));
@@ -2169,7 +2170,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         }
         std::set<std::string> sent;
         for (const auto& o : e->require("outbox").as_array()) {
-            Parcel p{o.require("id").as_string(), o.require("to").as_string(), o.require("key").as_string(), o.require("kg").as_double(), o.require("refused").as_bool()};
+            Parcel p{o.require("id").as_string(), o.require("to").as_string(), o.require("key").as_string(), o.require("kg").as_double(), o.require("refused").as_bool(), true};
+            if (const JsonValue* told = o.find("told")) p.told = told->as_bool();
             if (!parcel_name_valid(p.id) || !parcel_name_valid(p.to) || !cargo(p.key) || !std::isfinite(p.kg) || p.kg < parcel_min_kg - 1e-9 ||
                 p.kg > parcel_max_kg + 1e-9 || !sent.insert(p.id).second || sent.size() > parcel_most_waiting)
                 throw std::runtime_error("invalid parcel");

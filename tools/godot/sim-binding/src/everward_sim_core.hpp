@@ -2253,7 +2253,7 @@ public:
                 if (it->second <= 1e-9) c.stored.erase(it);
             }
         }
-        neighbour_.outbox.push_back({id, to, key, kg, false});
+        neighbour_.outbox.push_back({id, to, key, kg, false, false});
         return true;
     }
     [[nodiscard]] std::string receive_blocker(const std::string& id, const std::string& key, double kg) const {
@@ -2278,6 +2278,15 @@ public:
         neighbour_.taken.push_back(id);
         if (neighbour_.taken.size() > parcel_ids_kept) neighbour_.taken.erase(neighbour_.taken.begin());
         return true;
+    }
+    // From here on the other game may have unpacked it, whether its answer arrives or not.
+    bool tell_parcel(const std::string& id) {
+        for (auto& p : neighbour_.outbox) if (p.id == id && !p.refused) return p.told = true;
+        return false;
+    }
+    // By hand, and only while the other game cannot have it: the same rock must not be in both.
+    bool take_back_parcel(const std::string& id) {
+        return std::any_of(neighbour_.outbox.begin(), neighbour_.outbox.end(), [&](const auto& p) { return p.id == id && !p.told; }) && settle_parcel(id, false);
     }
     // The answer to a parcel. Refused, it comes back, and waits outside while there is no room.
     bool settle_parcel(const std::string& id, bool taken) {

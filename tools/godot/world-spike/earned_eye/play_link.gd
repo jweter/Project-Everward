@@ -64,6 +64,7 @@ var clock := 0.0
 var quiet := 0.0
 var since := {"call": 0.0, "status": 0.0, "picture": 0.0, "settle": 0.0, "return": 0.0}
 var lost_for := 0.0
+var room_look := 0.0             # seconds since it last looked for room for what came back
 var strangers: Array[Dictionary] = []   # connected, but have not said who they are yet
 
 func mount(eye: Node) -> void:
@@ -333,7 +334,10 @@ static func take_messages(from: StreamPeerTCP, box: PackedByteArray) -> Variant:
 	return out
 
 func _process(delta: float) -> void:
-	if state == "off" or host == null:
+	if host == null:
+		return
+	bring_back(delta)
+	if state == "off":
 		return
 	clock += delta
 	quiet += delta
@@ -480,6 +484,18 @@ func hear(m: Dictionary) -> void:
 func playing() -> bool:
 	return host.opening_available() and host.sim.has_method("get_neighbour") and not host.sim.is_research_bench()
 
+## A refused parcel comes home as soon as there is room, also for somebody who plays alone.
+func bring_back(delta: float) -> void:
+	room_look += delta
+	if room_look < 1.0:
+		return
+	room_look = 0.0
+	if not playing():
+		return
+	for p in host.sim.get_neighbour()["outbox"]:
+		if p["refused"] and host.sim.settle_parcel(p["id"], false):
+			remember("The %.1f kg of %s is back." % [p["kg"], cargo_name(p["key"])])
+
 func tell(delta: float) -> void:
 	if since["status"] >= STATUS_EVERY_S:
 		since["status"] = 0.0
@@ -498,10 +514,9 @@ func tell(delta: float) -> void:
 		return
 	since["settle"] = 0.0
 	for p in host.sim.get_neighbour()["outbox"]:
-		if p["refused"]:
-			host.sim.settle_parcel(p["id"], false)      # there may be room for it by now
-		elif p["to"] == other.get("id") and clock >= float(sending.get(p["id"], 0.0)):
+		if not p["refused"] and p["to"] == other.get("id") and clock >= float(sending.get(p["id"], 0.0)):
 			sending[p["id"]] = clock + ASK_AGAIN_S
+			host.sim.tell_parcel(p["id"])
 			say({"t": "parcel", "id": p["id"], "key": p["key"], "kg": p["kg"]})
 
 func my_status() -> Dictionary:
@@ -646,10 +661,13 @@ func parcel_answered(m: Dictionary) -> void:
 			host.sim.settle_parcel(p["id"], why.is_empty())
 			remember("%s has the %.1f kg of %s." % [other_name(), p["kg"], cargo_name(p["key"])] if why.is_empty() else "The %.1f kg of %s came back. %s." % [p["kg"], cargo_name(p["key"]), why])
 
-## A parcel nobody answered for, taken back by hand while the other game is away.
+## A parcel the other game never heard of, taken back by hand. Of any other, only that game
+## knows whether it was unpacked, so it waits for the answer when both play again.
 func take_back(id: String) -> bool:
 	if not playing():
 		return false
-	var done: bool = host.sim.settle_parcel(id, false)
+	if host.sim.get_neighbour()["outbox"].any(func(p): return p["id"] == id and p["told"]):
+		return false
+	var done: bool = host.sim.take_back_parcel(id)
 	remember("The parcel is back." if done else "There is no room for it yet. It comes back when there is.")
 	return done

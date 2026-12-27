@@ -20,7 +20,7 @@ A fabricator recipe asks for rock that is proven hard, and for some parts also i
 The simulation checks each lesson against the world itself. A false one is refused, from the network and from a save.
 
 ## Mass
-A parcel leaves the cache when it is sent and waits in the sender's `outbox` until the other game answers. The receiver writes down the parcel's id, so a repeated message adds nothing. If the line drops, the parcel goes again when both are back. A parcel nobody answers for can be taken back by hand.
+A parcel leaves the cache when it is sent and waits in the sender's `outbox` until the other game answers. The receiver writes down the parcel's id, so a repeated message adds nothing. If the line drops, the parcel goes again when both are back. Once the other game may have heard of a parcel, only its answer settles it, so the same rock is never in both; one that was never sent out can be taken back by hand. A refused parcel comes home when there is room, also when playing alone.
 
 `neighbour_v1` in the save holds lessons, received kilograms, ids of unpacked parcels and the outbox. Every existing mass check now allows for what was received and counts what is still on its way. A game played alone writes no such field.
 
