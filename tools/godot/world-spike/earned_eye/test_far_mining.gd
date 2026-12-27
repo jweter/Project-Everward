@@ -40,6 +40,8 @@ func start(rollers: bool) -> void:
 		if miner["kind"] == "miner":
 			miner["battery_j"] = 11500.0
 	check(eye.sim.load_json(JSON.stringify(d)), "the saved game loads")
+	# As loading from the menu does: a choice from before may not exist in this game.
+	eye.terminal.recovery.selected = 0
 	for rock in [CrashSite.FLOOR] + CrashSite.CRAGS + CrashSite.SUNK:
 		var at: Array = rock["native"]
 		eye.sim.add_opening_outcrop(rock["id"], at[0], at[1], at[2], rock["radius"], rock["remaining_kg"])

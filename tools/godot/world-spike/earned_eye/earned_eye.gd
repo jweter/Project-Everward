@@ -7,6 +7,7 @@ const SampleLook = preload("res://earned_eye/sample_look.gd")
 const InterfaceTheme = preload("res://earned_eye/interface_theme.gd")
 const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
+const MovingAir = preload("res://earned_eye/moving_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
@@ -954,6 +955,10 @@ func _build_world() -> bool:
 			var dust_air := DustAir.new()
 			add_child(dust_air)
 			dust_air.mount(crash_ground.floor_y,preset_settings["dust"])
+			moving_air=MovingAir.new()
+			add_child(moving_air)
+			moving_air.mount(crash_ground.floor_y)
+			crash_site.air=moving_air
 		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
@@ -1015,6 +1020,9 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 	instance.position = pos
 
 func _process(delta: float) -> void:
+	# Hurried work is the simulation's load, not the picture's.
+	if feed!=null and feed.render_target_update_mode==SubViewport.UPDATE_ALWAYS and work_rate<=1.0 and not time_lapse.active:
+		steady_frames.apply(feed,delta)
 	if running:
 		work_rate=work_rate_after(delta)
 		var began:=Time.get_ticks_usec()
@@ -1031,6 +1039,8 @@ const WORK_RATE := 12.0
 const ARM_RATE := 3.0          # an arm on its way is worth watching, and is steered as it goes
 const WORK_REAL_S := 1.5       # at true speed first, so it is clear what began
 const WORK_RAMP := 4.0         # times faster, more each second
+var moving_air: Node3D
+var steady_frames: RefCounted = preload("res://earned_eye/steady_frames.gd").new()
 var work_rate := 1.0
 var work_seen_s := 0.0
 
@@ -1531,6 +1541,21 @@ static func outcrop_whole(info: Dictionary,full:=float(CrashSite.OUTCROP["remain
 	var left:=float(info["remaining_kg"])
 	return left<=full+1e-6 and left+float(info["extracted_kg"])>=full-1e-6
 
+## A save must come back exactly as it was written. One number may differ: the
+## collector's peak is worked out anew from its measured lots, and saves from
+## before Dec 26 hold the smaller figure of that time. Empty when anything else does.
+static func as_written_now(saved: String, now: String) -> String:
+	if saved==now:
+		return saved
+	var before:=saved.split("\n")
+	var after:=now.split("\n")
+	if before.size()!=after.size():
+		return ""
+	for i in before.size():
+		if before[i]!=after[i] and not (before[i].strip_edges().begins_with("\"awakening_collector_peak_w\":") and after[i].strip_edges().begins_with("\"awakening_collector_peak_w\":")):
+			return ""
+	return now
+
 func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if send_off!=null:
 		send_off.forget()
@@ -1564,7 +1589,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	var native: String=data["native"]
 	var candidate: Object=ClassDB.instantiate("EverwardSim")
-	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+	if candidate==null or not candidate.load_json(native):
+		return false
+	native=as_written_now(native,candidate.save_json())
+	if native.is_empty() or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
 		return false
 	if not terminal.recovery.accepts_navigation(candidate,waypoint):
 		return false
@@ -1610,6 +1638,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.research_message=""
 	terminal.comparison_lot=""
 	terminal.chosen_id=active_project
+	# "Your goal is done" belongs to the game that was just left.
+	terminal.chosen_title=""
+	terminal.goal_closed=""
 	terminal.seen_question_states.clear()
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:
@@ -1782,6 +1813,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				terminal.ask_jose()
 				_refresh()
 				return
+			if event.keycode == KEY_G and route.state == "complete" and route.wanted_rock() >= 0:
+				route.select_source(route.wanted_rock())
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
 				route.start_or_retry()
 				set_work_view(true)
@@ -1954,6 +1987,10 @@ func _refresh() -> void:
 				# Presentation only: no world is identified and no sensor data added.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(VisualQuality.HAZE,light_fraction)
 				opening_sky.sync(world_environment.background_color,light_fraction,sun_at,glow)
+			if crash_site!=null:
+				crash_site.daylight=light_fraction
+			if moving_air!=null:
+				moving_air.sync(camera.global_position,light_fraction,get_process_delta_time(),crash_ground.ground_y)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
@@ -2081,5 +2118,5 @@ func _refresh() -> void:
 		if at_world and eye_online:
 			key_list=living_view.key_list()
 		var waypoint: String="" if at_world else terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
-		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,living_view.next_line() if at_world and eye_online else "" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text))
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,living_view.next_line() if at_world and eye_online else "" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text,terminal.recovery!=null and terminal.recovery.g_takes_wanted()))
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: sound" if interface_cues!=null else "")

@@ -49,12 +49,6 @@ func mount(eye: Node) -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
-	var bar := HFlowContainer.new()
-	add_child(bar)
-	_button(bar, "Show everything", show_all)
-	_button(bar, "Centre on me", func(): centre = here(); chart.queue_redraw())
-	_button(bar, "Zoom in", func(): magnify(1.5))
-	_button(bar, "Zoom out", func(): magnify(1.0 / 1.5))
 	title = _label("HeadingLabel")
 	detail = _label("")
 	var row := HFlowContainer.new()
@@ -71,6 +65,13 @@ func mount(eye: Node) -> void:
 	words.text_changed.connect(func(_text): refresh_buttons())
 	row.add_child(words)
 	add = _button(row, "Add note", add_note)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(gap)
+	for tool in [["whole", "Show everything", show_all], ["target", "Centre on me", func(): centre = here(); chart.queue_redraw()], ["zoom_in", "Zoom in", func(): magnify(1.5)], ["zoom_out", "Zoom out", func(): magnify(1.0 / 1.5)]]:
+		var button := _button(row, "", tool[2])
+		button.icon = Icons.get_icon(tool[0], 22, Look.INK)
+		button.tooltip_text = tool[1]
 	tell = _label("MutedLabel")
 	chart = Control.new()
 	chart.custom_minimum_size = Vector2(0, 240)
@@ -471,8 +472,9 @@ func _draw_chart() -> void:
 		var x := pixel(Vector2(0, i * step)).x
 		chart.draw_line(Vector2(x, 0), Vector2(x, chart.size.y), Color(1, 1, 1, 0.035))
 	if knows_rift():
-		var middle := (low.x + high.x) * 0.5
-		var at_rift := pixel(Vector2(middle, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-middle)))
+		# At the foot of the chart, away from the names of the rocks.
+		var foot := low.x + 20.0 / zoom
+		var at_rift := pixel(Vector2(foot, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-foot)))
 		Marks.words(chart, at_rift + Vector2(12, 0), "The rift", Look.MUTED)
 	draw_roads()
 	var taken: Array[Rect2] = []

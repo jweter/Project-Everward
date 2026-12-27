@@ -67,6 +67,52 @@ static func ledge(h: float, x: float, z: float) -> float:
 const KINDS := 8
 ## A fractured rock whose furthest point is at 1 m. detail 0-3: 128 to 8,192
 ## faces, with the coarser cuts built in as distance levels.
+## The same stones with a quarter of the coarsest faces, for pebbles seen from a few metres off.
+static func pebble(kind: int) -> ArrayMesh:
+	var key := "pebble%d" % kind
+	if _rocks.has(key):
+		return _rocks[key]
+	var source: PackedVector3Array = rock(kind, 0).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var points := PackedVector3Array()
+	var known := {}
+	var corner := func(way: Vector3) -> int:
+		if known.has(way):
+			return known[way]
+		var best := source[0]
+		for q in source:
+			if q.normalized().dot(way.normalized()) > best.normalized().dot(way.normalized()):
+				best = q
+		points.append(best)
+		known[way] = points.size() - 1
+		return points.size() - 1
+	var list := PackedInt32Array()
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var a := Vector3(sx, 0, 0)
+				var b := Vector3(0, sy, 0)
+				var c := Vector3(0, 0, sz)
+				for face in [[a, a + b, a + c], [b, b + c, a + b], [c, a + c, b + c], [a + b, b + c, a + c]]:
+					var f := [corner.call(face[0]), corner.call(face[1]), corner.call(face[2])]
+					list.append_array(PackedInt32Array([f[0], f[2], f[1]] if sx*sy*sz > 0.0 else f))
+	var normals := PackedVector3Array()
+	normals.resize(points.size())
+	for i in range(0, list.size(), 3):
+		var n := (points[list[i + 2]] - points[list[i]]).cross(points[list[i + 1]] - points[list[i]])
+		for k in range(3):
+			normals[list[i + k]] += n
+	for i in range(normals.size()):
+		normals[i] = normals[i].normalized()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = list
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_rocks[key] = mesh
+	return mesh
+
 static func rock(kind: int, detail: int) -> ArrayMesh:
 	var key := kind*4 + detail
 	if _rocks.has(key):

@@ -9,7 +9,7 @@ Waiting is part of living on sunlight: a furnace load takes most of an hour and 
 - It stops by itself when the furnace load is done, when the jar holds the gas the NEXT card is waiting for, when the battery reaches the recharge target, or at a 5 kJ reserve. A battery that starts within 5% of the target does not stop it.
 - It needs the optics on, the probe still and no job running. The battery must hold 10 kJ.
 
-A wait still going after ten seconds on screen builds up to 300 times. A computer that needs more than half its time for the simulation gets less speed instead of a stuttering picture.
+A wait still going after ten seconds on screen builds up to 600 times. A computer that needs more than half its time for the simulation gets less speed instead of a stuttering picture.
 
 ## Work speeds up by itself
 

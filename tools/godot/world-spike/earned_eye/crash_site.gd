@@ -137,7 +137,9 @@ var survey_beacon: Node3D
 var beam: OmniLight3D
 var press_look: ShaderMaterial   # its plates glow while it works
 var press_light: OmniLight3D
+var air: Node3D                  # moving_air.gd, which draws the dust the workers raise
 var headlights: Array[SpotLight3D]=[]
+var daylight:=0.0               # their lamps hardly show on sunlit ground
 # Bright enough to be found from the wreck. Seen from a worker's mast, right beside them, they are turned down.
 ## The three buildings of the crash site in the order they are built, with the
 ## Recovery button that starts each. Their places are fixed: the arm must reach them.
@@ -147,7 +149,7 @@ const BUILDINGS := [
 	{"id":"crash-fab-a","name":"Fabricator","job":"Build the fabricator","kind":"fabricator","button":"fab_build_button","native":FAB["native"],"radius":FAB["radius"],"seconds":120.0},
 ]
 const SCOUT_LIGHT := 0.7
-const HEADLIGHT := 2.2
+const HEADLIGHT := 1.6
 const BEACON_LIGHT := 0.8
 const UP_CLOSE := 0.08
 var outcrop_c_visual: MeshInstance3D
@@ -485,23 +487,12 @@ func build_cache_visual() -> void:
 	cache_fill.mesh=SiteKit.heap(Vector2(r*0.80,r*0.80),70,true)
 	cache_fill.material_override=material(Color(0.42,0.36,0.29),0.35)
 	cache_visual.add_child(cache_fill)
-	# Mine slice 8: the fabricated wall, a second course of dark hard-rock
-	# blocks on the rim. Shown only once native state has the upgrade.
+	# Mine slice 8: the fabricated wall, a second ring of dark hard rock
+	# on the rim. Shown only once native state has the upgrade.
 	cache_wall_visual=Node3D.new()
 	cache_wall_visual.name="CacheWall"
 	cache_visual.add_child(cache_wall_visual)
-	var hard:=material(Color(0.30,0.31,0.34))
-	for i in range(12):
-		var a2:=TAU*(i+0.5)/12.0
-		var course:=MeshInstance3D.new()
-		course.name="WallBlock%d"%i
-		var brick:=BoxMesh.new()
-		brick.size=Vector3(0.15,0.09,0.08)
-		course.mesh=brick
-		course.material_override=hard
-		cache_wall_visual.add_child(course)
-		course.position=Vector3(cos(a2)*r*0.95,0.12,sin(a2)*r*0.95)
-		course.rotation=Vector3(0.0,-a2+PI*0.5,0.0)
+	Bodies.cache_wall(cache_wall_visual,r)
 	cache_wall_visual.hide()
 	cache_visual.hide()
 
@@ -756,7 +747,7 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	lamp.mesh=Bodies.miner_lamp()
 	lamp.material_override=Bodies.lamp_glow(Color.WHITE)
 	root.add_child(lamp)
-	var beams:=make_headlight(root,Vector3(0,0.108,-0.115))
+	var beams:=make_headlight(root,Vector3(0,0.108,-0.255))
 	root.hide()
 	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0,"beams":beams,"rollers":make_rollers(root)}
 
@@ -859,6 +850,8 @@ func sync_bot_parts(sim: Object, online: bool, id: String, parts: Dictionary) ->
 	p_visual.global_position=at
 	p_visual.rotation=Vector3(0,p_heading,0)
 	parts["heading"]=p_heading
+	if air!=null:
+		air.worker(id,p_visual.global_transform,moved.length()>0.0005 and moved.length()<1.0,state=="drilling")
 	# Too far in one look is a load, not a drive.
 	var rolled: float=moved.dot(-p_visual.global_basis.z)/0.029 if moved.length()<1.0 else 0.0
 	parts["rollers"].visible=fitted
@@ -905,7 +898,7 @@ func build_scout_visual() -> void:
 	scout_lamp.mesh=Bodies.scout_lamp()
 	scout_lamp.material_override=Bodies.lamp_glow(Color.WHITE)
 	scout_visual.add_child(scout_lamp)
-	make_headlight(scout_visual,Vector3(0,0.096,-0.105))
+	make_headlight(scout_visual,Vector3(0,0.096,-0.205))
 	# A small work light: it surveys past the probe's reach, often at night.
 	scout_light=OmniLight3D.new()
 	scout_light.name="ScoutWorkLight"
@@ -965,6 +958,8 @@ func sync_scout(sim: Object, online: bool) -> void:
 	scout_heading=held_heading(sim,SCOUT["id"],scout_heading)
 	scout_visual.global_position=at
 	scout_visual.rotation=Vector3(0,scout_heading,0)
+	if air!=null:
+		air.worker(SCOUT["id"],scout_visual.global_transform,moved.length()>0.0005 and moved.length()<1.0,false)
 	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",0.5)),0.001),0.0,1.0)
 	scout_load.visible=level>0.0
 	scout_load.scale=Vector3(1,maxf(0.04*level,0.001),1)
@@ -987,7 +982,7 @@ func sync(sim: Object, online: bool) -> void:
 	var close: float=UP_CLOSE if online and sim!=null and sim.has_method("get_driven_worker") and not sim.get_driven_worker().is_empty() else 1.0
 	scout_light.light_energy=SCOUT_LIGHT*close
 	for light in headlights:
-		light.light_energy=HEADLIGHT*(0.35 if close<1.0 else 1.0)
+		light.light_energy=HEADLIGHT*(0.35 if close<1.0 else 1.0)*(1.0-0.9*daylight)
 	beam.light_energy=BEACON_LIGHT*close
 	if outcrop_c_visual!=null:
 		var c_center: PackedFloat64Array=sim.get_body_center(SCOUT["next_site"]["id"]) if sim!=null and online else PackedFloat64Array()
