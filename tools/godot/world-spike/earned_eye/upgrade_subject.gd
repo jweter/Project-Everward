@@ -6,6 +6,10 @@ const CrashSite := preload("res://earned_eye/crash_site.gd")
 ## Where the mirror field gains its rows: how many mirrors stood before each.
 const FIELD := preload("res://earned_eye/mirror_field.gd").ROWS
 
+## Nothing on a probe is farther from its middle than this. In orbit the arm's native points
+## stay behind where it lifted off, and so does its drawing.
+const REACH := 9.0
+
 ## id -> {whole: [nodes], fresh: [nodes], frame: Transform3D, name}. Empty when there is nothing to show.
 static func find(host: Node, id: String) -> Dictionary:
 	var ground: Node3D = host.crash_site
@@ -38,6 +42,9 @@ static func find(host: Node, id: String) -> Dictionary:
 			var fresh := on_probe(host, id)
 			if not fresh.is_empty():
 				out = probe(host, fresh)
+				if out["fresh"].is_empty() and fresh.size() == 1 and fresh[0] != null:
+					# The arm was not drawn here just now: show what it carries by itself.
+					out = built(fresh[0], "On the arm")
 			if id == "thruster" and not out.is_empty():
 				# Its lines run round the whole hull: look at the tanks, from behind.
 				out["spot"] = AABB(Vector3(-0.60, 0.50, 0.62), Vector3(1.26, 0.55, 0.36))
@@ -79,7 +86,9 @@ static func probe(host: Node, fresh: Array) -> Dictionary:
 	if host.free_flight != null and host.free_flight.aft != null and host.free_flight.docked():
 		whole.append(host.free_flight.aft)
 	var at: Transform3D = host.wreck_model.global_transform
-	return {"whole":whole, "fresh":fresh, "frame":Transform3D(at.basis*host.initial_hull_basis.inverse(), at.origin).orthonormalized(), "name":"Your probe"}
+	var frame := Transform3D(at.basis*host.initial_hull_basis.inverse(), at.origin).orthonormalized()
+	var here := func(node: Node) -> bool: return node != null and not meshes(node, frame).is_empty()
+	return {"whole":whole.filter(here), "fresh":fresh.filter(here), "frame":frame, "name":"Your probe"}
 
 ## The nodes on the probe that an upgrade gave it.
 static func on_probe(host: Node, id: String) -> Array:
@@ -157,7 +166,9 @@ static func meshes(root: Node, frame: Transform3D, top := true) -> Array[Diction
 		return out
 	if root is MeshInstance3D and (root as MeshInstance3D).mesh != null or root is MultiMeshInstance3D and (root as MultiMeshInstance3D).multimesh != null:
 		if not (root as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
-			out.append({"node":root, "at":frame.affine_inverse()*(root as Node3D).global_transform})
+			var at := frame.affine_inverse()*(root as Node3D).global_transform
+			if at.origin.length() < REACH:
+				out.append({"node":root, "at":at})
 	for child in root.get_children():
 		out.append_array(meshes(child, frame, false))
 	return out

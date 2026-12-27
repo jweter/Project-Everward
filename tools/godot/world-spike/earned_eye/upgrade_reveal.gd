@@ -244,7 +244,7 @@ func begin(horns: Array) -> void:
 	pose()
 
 func whole_is_new() -> bool:
-	return studio.old_parts.get_child_count() == 0
+	return studio.all_new
 
 func sees_colour() -> bool:
 	if host.sim == null or not host.sim.has_method("get_colour_filters"):

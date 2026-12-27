@@ -227,6 +227,14 @@ func stands_still() -> bool:
 		return false
 	return host.flying_free.is_empty() or not host.free_flight.wheel.driving()
 
+## Seen again from the Hardware screen, whenever the player likes.
+func replay(id: String) -> void:
+	var now := Achievements.read(host)
+	if showing or not now.has(id) or not reveal.fits(id) and Reveal.Subject.find(host, id).is_empty():
+		return
+	var win: Dictionary = now[id].merged({"id":id, "great":id in Achievements.GREAT, "was":"", "unknown":true, "kicker":"SEEN AGAIN"})
+	show_up_close([win])
+
 func horns(win: Dictionary) -> Array:
 	great = win["great"]
 	var name := "fanfare_grand" if great else "fanfare_%d" % (turn % 3 + 1)
@@ -254,16 +262,7 @@ func begin(close_up := true) -> void:
 		for win in big:
 			number += 1
 			win["kicker"] = "%s   NUMBER %d" % ["A GREAT ACHIEVEMENT" if win["great"] else "NEW PART", number]
-		time = 0.0
-		landed = 0
-		closed = false
-		showing = true
-		shown_count += 1
-		paper.clear()
-		banner.hide()
-		show()
-		reveal.open(big, horns(big[0]))
-		shine()
+		show_up_close(big)
 		return
 	var win: Dictionary = waiting[0]
 	var others := waiting.slice(1)
@@ -298,6 +297,18 @@ func begin(close_up := true) -> void:
 	banner.modulate.a = 0.0
 	banner.show()
 	show()
+	shine()
+
+func show_up_close(big: Array) -> void:
+	time = 0.0
+	landed = 0
+	closed = false
+	showing = true
+	shown_count += 1
+	paper.clear()
+	banner.hide()
+	show()
+	reveal.open(big, horns(big[0]))
 	shine()
 
 func play(delta: float) -> void:

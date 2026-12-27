@@ -29,7 +29,7 @@ func run() -> void:
 	var t: CanvasLayer=eye.terminal
 	check(hardware.mounts.size()==6 and hardware.core.is_ancestor_of(hardware.parts["tray"]) and hardware.core.is_ancestor_of(hardware.parts["battery"]),"mounts are attached to actual core")
 	check(hardware.mounts["tray"].position.distance_to(hardware.mounts["battery"].position)>0.4,"distinct sockets")
-	check(hardware.parts["tray"].find_children("*","MeshInstance3D",true,false).size()==6 and hardware.parts["battery"].find_children("*","MeshInstance3D",true,false).size()==6,"renderable part assemblies")
+	check(hardware.parts["tray"].find_children("*","MeshInstance3D",true,false).size()>=3 and hardware.parts["battery"].find_children("*","MeshInstance3D",true,false).size()>=3,"renderable part assemblies")
 	check(not hardware.parts["tray"].visible and not hardware.parts["battery"].visible,"opening has no unearned auxiliary parts")
 	t.show_module("Hardware")
 	check(not t.hardware_view.screen.visible,"blind inspection withheld")

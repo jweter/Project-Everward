@@ -77,7 +77,7 @@ void fragment() {
 	float wave = pulse >= 0.0 ? exp(-pow((r - pulse*2.6)/0.05, 2.0))*exp(-pulse*1.6) : 0.0;
 	float fade = smoothstep(2.7, 0.7, r);
 	ALBEDO = vec3(0.010, 0.012, 0.015);
-	ROUGHNESS = 0.42; METALLIC = 0.0; SPECULAR = 0.16;
+	ROUGHNESS = 0.42; METALLIC = 0.0; SPECULAR = 0.07;
 	EMISSION = (vec3(0.56, 0.78, 0.84)*0.30*lines + vec3(0.91, 0.66, 0.37)*0.55*max(tick, long_tick) + vec3(1.0, 0.72, 0.36)*1.3*wave)*fade;
 	ALPHA = fade;
 }
@@ -103,7 +103,8 @@ var near := 0.0                # 0 the whole thing, 1 the new part
 var turned := Vector2.ZERO     # by the player's hand
 var aside := Vector2.ZERO      # how far right and up of the middle the free room is, -1..1
 var room := Vector2.ONE        # the share of the picture that is free for it
-var clock := 0.0
+var pull := 1.0                # the player's own zoom
+var all_new := false           # nothing in the hall stood there before
 
 func _init() -> void:
 	name = "UpgradeStudio"
@@ -216,6 +217,8 @@ func clear() -> void:
 		piece["node"].queue_free()
 		piece["ghost"].queue_free()
 	pieces.clear()
+	old_parts.show()
+	floor_disc.show()
 	for child in old_parts.get_children():
 		child.queue_free()
 	filled = false
@@ -230,6 +233,7 @@ func put(subject: Dictionary, with_new := true) -> bool:
 		return false
 	var first := true
 	var first_new := true
+	all_new = with_new and items.all(func(item): return item["fresh"])
 	for item in items:
 		var box := Subject.bounds(item)
 		if not box.is_finite() or box.size.length() < 0.0001:
@@ -273,7 +277,6 @@ func put(subject: Dictionary, with_new := true) -> bool:
 	named = subject.get("tag", top_of(pieces[0]) if not pieces.is_empty() else spot.get_center())
 	yaw = facing()
 	turned = Vector2.ZERO
-	clock = 0.0
 	return true
 
 ## The top of the largest new piece; the middle of all of them can be empty air.
@@ -318,7 +321,7 @@ func lean() -> float:
 func pose(seconds: float, lock_s: float) -> void:
 	var began := lock_s*0.30
 	# When all of it is new there is nothing to tell apart, and gold on everything hides the thing.
-	var alone := old_parts.get_child_count() == 0
+	var alone := all_new
 	var fade := (1.0 - smoothstep(lock_s + 0.6, lock_s + 2.0, seconds))*0.35 if alone else 1.0 - 0.65*smoothstep(lock_s + 3.0, lock_s + 6.0, seconds)
 	for piece in pieces:
 		var home_s: float = lerpf(lerpf(began, lock_s, 0.55), lock_s, piece["share"])
@@ -383,6 +386,25 @@ func show_before(before: bool) -> void:
 		piece["ghost"].visible = before
 	ghost_look.set_shader_parameter("strength", 0.8)
 
+## Only the new part, large, for its small picture in a list.
+func portrait() -> void:
+	settle()
+	if pieces.is_empty() or all_new:
+		return
+	# The largest piece and what belongs to it. A second mirror ten metres on would only make both small.
+	whole = pieces[0]["box"]
+	var reach: float = pieces[0]["size"]*1.1
+	for piece in pieces:
+		var near_it: bool = (piece["middle"] as Vector3).distance_to(pieces[0]["middle"]) < reach
+		piece["node"].visible = near_it
+		if near_it:
+			whole = whole.merge(piece["box"])
+	spot = whole
+	old_parts.hide()
+	floor_disc.hide()
+	near = 0.0
+	pitch = 0.32
+
 func aim(shake := 0.0) -> void:
 	if not filled:
 		return
@@ -395,7 +417,7 @@ func aim(shake := 0.0) -> void:
 	var far_r := size()*0.80
 	var near_r := clampf(spot.size.length()*0.5*1.45, size()*0.20, size()*0.98)
 	var r := far_r*pow(near_r/far_r, near)
-	var away := r/minf(tall*room.y, wide*room.x)
+	var away := r/minf(tall*room.y, wide*room.x)/pull
 	var middle := whole.get_center().lerp(spot.get_center(), smoothstep(0.0, 1.0, near))
 	var way := Vector3(sin(around)*cos(up), sin(up), cos(around)*cos(up))
 	var at := middle + way*away

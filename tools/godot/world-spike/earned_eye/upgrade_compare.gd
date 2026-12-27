@@ -40,6 +40,7 @@ var id := ""
 var kind := ""
 var facts := {}
 var amounts := {}
+var lone := false
 var time := 0.0
 var unit := 1.0                # one design pixel on this screen
 var picture: ColorRect
@@ -63,10 +64,11 @@ func present(win: Dictionary, feed: Texture2D = null) -> void:
 	facts = Facts.of(id)
 	amounts = Facts.numbers(win)
 	kind = facts["show"]
+	lone = false
 	if kind in ["bar", "race"] and amounts.is_empty():
-		kind = "make" if kind == "bar" else "reach"
+		kind = ""
 	if kind == "eye" and feed == null:
-		kind = "bar" if not amounts.is_empty() else "make"
+		kind = "bar" if not amounts.is_empty() and not String(win.get("was", "")).is_empty() else ""
 	picture.visible = kind == "eye"
 	if picture.visible:
 		var colours := id.begins_with("filter") or id == "full-colour"
@@ -77,11 +79,15 @@ func present(win: Dictionary, feed: Texture2D = null) -> void:
 		look.set_shader_parameter("grey_before", 1.0 if colours or not win.get("colour", false) else 0.0)
 		look.set_shader_parameter("grey_after", 0.0 if colours and last or win.get("colour", false) else 0.35 if colours else 1.0)
 		look.set_shader_parameter("gain", win.get("gain", 1.0))
+	if win.get("unknown", false) and not facts.has("to") and kind == "bar":
+		lone = true               # seen again later: what it was before is not known any more
 	time = 0.0
 	queue_redraw()
 
 ## How tall it wants to be, in design pixels.
 func tall() -> float:
+	if lone:
+		return 58.0
 	return {"eye":214.0, "bar":146.0, "race":140.0, "read":166.0, "reach":176.0, "make":136.0, "work":176.0, "hop":170.0, "lift":190.0}.get(kind, 0.0)
 
 func step(delta: float) -> void:
@@ -134,9 +140,9 @@ func _bars() -> void:
 	var grown := ease_out((time - 0.35)/0.9)
 	var left := 64.0*u
 	var room := size.x - left - 112.0*u
-	for row in 2:
-		var after := row == 1
-		var y := (12.0 + row*62.0)*u
+	for row: int in [1] if lone else [0, 1]:
+		var after: bool = row == 1
+		var y := (8.0 if lone else 12.0 + row*62.0)*u
 		var n: float = lerpf(from, amounts["to"], grown) if after else from
 		var tone := GOLD if after else OLD
 		say(Vector2(0, y + 28.0*u), "Now" if after else "Before", 15, tone, after)
@@ -149,7 +155,7 @@ func _bars() -> void:
 				var had := room*from/most
 				plate(Rect2(left, y, had, 42.0*u), Color(OLD.lerp(GOLD, 0.35), 1.0))
 		say(Vector2(left + maxf(long, 0.0) + 10.0*u, y + 28.0*u), Facts.amount(n, amounts["unit"]) if n > 0.0 else "none", 19 if after else 16, tone, after)
-	if from > 0.0 and amounts["to"] > from*1.04:
+	if not lone and from > 0.0 and amounts["to"] > from*1.04:
 		var times: float = amounts["to"]/from
 		var text := "%.0f times as much" % times if times >= 2.95 else "twice as much" if absf(times - 2.0) < 0.06 else "%.1f times as much" % times if times >= 1.95 else "%.0f%% more" % ((times - 1.0)*100.0)
 		if grown > 0.6:
