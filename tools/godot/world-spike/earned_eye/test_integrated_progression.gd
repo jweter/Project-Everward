@@ -842,7 +842,7 @@ func verify_recharge_batch() -> bool:
 	check(envelope is Dictionary and envelope.get("version")==1 and envelope.get("native")==start,"opening envelope preserves exact native state")
 	check(candidate.sim.save_json()==start,"checkpoint capture does not advance time")
 	panel.state="approach"
-	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("acquisition"),"active route cannot checkpoint")
+	check(candidate.capture_opening_checkpoint().is_empty() and candidate.opening_checkpoint_blocker().contains("arm is working"),"active route cannot checkpoint")
 	panel.state="idle"
 	panel.refresh()
 	check(panel.recharge_status.text.contains("%)"),"D08 reserve percentage shown alongside kJ")

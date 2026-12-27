@@ -1173,8 +1173,13 @@ func opening_checkpoint_blocker() -> String:
 		return "Opening campaign unavailable."
 	if sim.has_method("get_departure") and sim.get_departure().get("flying",false) and sim.get_flight().is_empty():
 		return "A launch cannot be saved. The game kept a save from just before the launch."
-	if terminal.recovery.state not in ["idle","complete"]:
-		return "Finish or recover acquisition before checkpointing."
+	# An order that failed ("blocked") is over: nothing runs, so it must never
+	# keep the player from saving. After a load the arm is simply free again.
+	if terminal.recovery.state not in ["idle","complete","blocked"]:
+		return "The arm is working. Wait for it to finish, or stop the job."
+	for arm_index in [0,1]:
+		if not sim.get_held_specimen(arm_index).is_empty():
+			return "The arm is holding a specimen. Finish bringing it in first: Recovery, Retry."
 	if survival_energy().get("ground_trial_active",false):
 		return "Stop ground movement first."
 	# A specimen that only sits in the fixture is no obstacle (playtest report 6):
