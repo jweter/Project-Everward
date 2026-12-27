@@ -18,8 +18,8 @@ static func find(host: Node, id: String) -> Dictionary:
 		"cache": out = built(ground.cache_visual, "Storage cache")
 		"cache-wall": out = added(ground.cache_visual, [ground.cache_wall_visual], "Storage cache")
 		"station": out = built(ground.station_visual, "Research station")
-		"strong-press": out = added(ground.station_visual, [ground.get("press_visual")], "Research station")
-		"reaction-cell": out = added(ground.station_visual, [ground.get("cell_visual")], "Research station")
+		"strong-press": out = added(ground.station_visual, [host.station_tools.press] if host.station_tools != null else [], "Research station")
+		"reaction-cell": out = added(ground.station_visual, [host.station_tools.cell] if host.station_tools != null else [], "Research station")
 		"sample-changer": out = added(ground.station_visual, [ground.changer_visual], "Research station")
 		"fabricator": out = built(ground.fab_visual, "Fabricator")
 		"recycler": out = added(ground.fab_visual, [ground.recycler_visual], "Fabricator")
@@ -49,6 +49,20 @@ static func find(host: Node, id: String) -> Dictionary:
 				# Its lines run round the whole hull: look at the tanks, from behind.
 				out["spot"] = AABB(Vector3(-0.60, 0.50, 0.62), Vector3(1.26, 0.55, 0.36))
 				out["tag"] = Vector3(0.48, 0.92, 0.785)
+			if id == "launch-nozzle" and not out.is_empty():
+				# Its pipes climb the hull: look at the bell, from low down.
+				out["spot"] = AABB(Vector3(-0.30, -0.98, 0.04), Vector3(0.60, 0.36, 0.52))
+				out["tag"] = Vector3(0.10, -0.80, 0.32)
+				out["pitch"] = 0.02
+			if id == "collector" and not out.is_empty() and not out["fresh"].is_empty():
+				# A wing is seen from its own side, and from above, where its cells are.
+				var wing := AABB()
+				for item in meshes(out["fresh"][0], out["frame"]):
+					var box := bounds(item)
+					wing = box if wing.size == Vector3.ZERO else wing.merge(box)
+				var side := signf(wing.get_center().x)
+				out["yaw"] = side*PI*0.5 - side*(0.55 if wing.get_center().z > 0.0 else -0.55)
+				out["pitch"] = 0.62
 	if out.is_empty() or out["whole"].is_empty() or out["whole"][0] == null:
 		return {}
 	out["fresh"] = out["fresh"].filter(func(n): return n != null and n.is_inside_tree())
@@ -61,12 +75,12 @@ static func pieces(subject: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var seen := {}
 	for root in subject["fresh"]:
-		for item in meshes(root, subject["frame"]):
+		for item in meshes(root, subject["frame"], subject.get("reach", INF)):
 			item["fresh"] = true
 			seen[item["node"]] = true
 			out.append(item)
 	for root in subject["whole"]:
-		for item in meshes(root, subject["frame"]):
+		for item in meshes(root, subject["frame"], subject.get("reach", INF)):
 			if not seen.has(item["node"]):
 				item["fresh"] = false
 				out.append(item)
@@ -87,8 +101,8 @@ static func probe(host: Node, fresh: Array) -> Dictionary:
 		whole.append(host.free_flight.aft)
 	var at: Transform3D = host.wreck_model.global_transform
 	var frame := Transform3D(at.basis*host.initial_hull_basis.inverse(), at.origin).orthonormalized()
-	var here := func(node: Node) -> bool: return node != null and not meshes(node, frame).is_empty()
-	return {"whole":whole.filter(here), "fresh":fresh.filter(here), "frame":frame, "name":"Your probe"}
+	var here := func(node: Node) -> bool: return node != null and not meshes(node, frame, REACH).is_empty()
+	return {"whole":whole.filter(here), "fresh":fresh.filter(here), "frame":frame, "reach":REACH, "name":"Your probe"}
 
 ## The nodes on the probe that an upgrade gave it.
 static func on_probe(host: Node, id: String) -> Array:
@@ -128,7 +142,17 @@ static func _mirrors(host: Node, row: int) -> Dictionary:
 		for cloud in [field.posts, field.frames, field.glass]:
 			var many: MultiMesh = cloud.multimesh
 			items.append({"node":cloud, "mesh":many.mesh, "at":frame.affine_inverse()*cloud.global_transform*many.get_instance_transform(i), "fresh":i >= before})
-	return {} if field.standing() == 0 else {"whole":[field], "fresh":[field], "items":items, "frame":frame, "name":"Mirror field"}
+	if field.standing() <= before:
+		return {}
+	# Seen past the furnace, so that the mirrors turn their bright faces to you.
+	var way := Vector3.ZERO
+	var beams: Array[Vector3] = []
+	for item in items:
+		if item["fresh"] and item["node"] == field.glass:
+			var at: Vector3 = (item["at"] as Transform3D).origin
+			beams.append(at)
+			way += at
+	return {"whole":[field], "fresh":[field], "items":items, "frame":frame, "name":"Mirror field", "yaw":atan2(-way.x, -way.z) + 0.5, "pitch":0.30, "beams":beams, "beam_to":Vector3(0, 0.17, 0)}
 
 static func _orbit(host: Node, id: String) -> Dictionary:
 	var fly: Node3D = host.free_flight
@@ -143,7 +167,7 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 			# The bell was there all along: only its throat is new.
 			out["spot"] = (out["frame"] as Transform3D).affine_inverse()*fly.aft.global_transform*AABB(Vector3(-0.6, -0.6, 2.9), Vector3(1.2, 1.2, 0.95))
 			return out
-		"dock": return built(fly.dock, "Space dock")
+		"dock": return built(fly.dock, "Space dock").merged({"yaw":-3.45, "pitch":0.16})
 		"builder": return built(fly.dock.builder, "Builder") if fly.dock != null else {}
 		"child": return built(fly.child.body, "A new probe") if fly.child != null else {}
 		"body": return built(fly.skin.body, "Your new body") if fly.skin != null else {}
@@ -160,17 +184,17 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 
 ## Every drawn mesh under a node, as {node, mesh or multimesh, at}: at is its place in frame.
 ## A node that is hidden inside what stands is left out; the outermost one is taken as shown.
-static func meshes(root: Node, frame: Transform3D, top := true) -> Array[Dictionary]:
+static func meshes(root: Node, frame: Transform3D, reach := INF, top := true) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if root is Node3D and not top and not (root as Node3D).visible:
 		return out
 	if root is MeshInstance3D and (root as MeshInstance3D).mesh != null or root is MultiMeshInstance3D and (root as MultiMeshInstance3D).multimesh != null:
 		if not (root as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			var at := frame.affine_inverse()*(root as Node3D).global_transform
-			if at.origin.length() < REACH:
+			if at.origin.length() < reach:
 				out.append({"node":root, "at":at})
 	for child in root.get_children():
-		out.append_array(meshes(child, frame, false))
+		out.append_array(meshes(child, frame, reach, false))
 	return out
 
 static func bounds(item: Dictionary) -> AABB:

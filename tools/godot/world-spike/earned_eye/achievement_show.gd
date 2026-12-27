@@ -390,7 +390,7 @@ func burst() -> void:
 	if reveal.active:
 		many /= 2                 # the part is what is to be looked at
 	for i in many:
-		var side := -1.0 if i % 2 == 0 else 1.0
+		var side := -1.0 if i % 2 == 0 or reveal.active else 1.0
 		var lean := random.randf_range(0.10, 0.62)
 		paper.append({
 			"at":Vector2(room.x*(0.5 + side*0.52), room.y*random.randf_range(0.80, 1.0)),
@@ -412,8 +412,13 @@ func shine() -> void:
 
 func draw_paper() -> void:
 	var fade := clampf((ends() - time)/1.2, 0.0, 1.0)
+	var words: float = reveal.words_at()*falling.size.x if reveal.active else INF
 	for p in paper:
-		var color := Color(p["color"], fade)
+		# It never falls over the words of the upgrade screen.
+		var clear_of := clampf((words - p["at"].x)/(falling.size.x*0.05), 0.0, 1.0)
+		if clear_of <= 0.0:
+			continue
+		var color := Color(p["color"], fade*clear_of)
 		if p["spark"]:
 			falling.draw_line(p["at"], p["at"] - p["v"]*0.035, color.lightened(0.3), 2.0, true)
 			continue

@@ -22,9 +22,11 @@ const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
+const StationTools = preload("res://earned_eye/station_tools.gd")
 const InstalledHardware = preload("res://earned_eye/installed_hardware.gd")
 const OpticalFeed = preload("res://earned_eye/optical_feed.gd")
 var installed_hardware: Node3D
+var station_tools: Node3D          # what the fabricator adds to the research station
 const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
 @export var integrated_awakening := false
 var terminal: CanvasLayer
@@ -1849,6 +1851,11 @@ func _refresh() -> void:
 	sync_specimens()
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
+		if station_tools==null and crash_site.station_visual!=null:
+			station_tools=StationTools.new()
+			station_tools.mount(crash_site)
+		if station_tools!=null and ready_for_boot:
+			station_tools.sync(sim)
 		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
 			var kiln_now: Dictionary=sim.get_furnace(0)
 			var metal_now: Dictionary=sim.get_salvage(0) if sim.has_method("get_salvage") else {}

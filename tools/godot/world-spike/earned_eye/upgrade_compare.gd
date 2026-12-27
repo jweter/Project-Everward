@@ -43,6 +43,7 @@ var amounts := {}
 var lone := false
 var time := 0.0
 var unit := 1.0                # one design pixel on this screen
+var chart := false             # it is dark outside: both eyes look at a test chart
 var picture: ColorRect
 var bold: Font
 var plain: Font
@@ -70,6 +71,9 @@ func present(win: Dictionary, feed: Texture2D = null) -> void:
 	if kind == "eye" and feed == null:
 		kind = "bar" if not amounts.is_empty() and not String(win.get("was", "")).is_empty() else ""
 	picture.visible = kind == "eye"
+	chart = picture.visible and too_dark(feed, float(win.get("gain", 1.0)))
+	if chart:
+		feed = test_chart()
 	if picture.visible:
 		var colours := id.begins_with("filter") or id == "full-colour"
 		var last := id == "full-colour" or String(win.get("value", "")).begins_with("3")
@@ -78,9 +82,10 @@ func present(win: Dictionary, feed: Texture2D = null) -> void:
 		look.set_shader_parameter("old_px", float(feed.get_width()) if colours else clampf(float(amounts.get("from", 0.0)), 60.0, feed.get_width()*0.45))
 		look.set_shader_parameter("grey_before", 1.0 if colours or not win.get("colour", false) else 0.0)
 		look.set_shader_parameter("grey_after", 0.0 if colours and last or win.get("colour", false) else 0.35 if colours else 1.0)
-		look.set_shader_parameter("gain", win.get("gain", 1.0))
-	if win.get("unknown", false) and not facts.has("to") and kind == "bar":
+		look.set_shader_parameter("gain", 1.0 if chart else win.get("gain", 1.0))
+	if win.get("unknown", false) and not facts.has("to") and kind in ["bar", "race"]:
 		lone = true               # seen again later: what it was before is not known any more
+		kind = "bar"
 	time = 0.0
 	queue_redraw()
 
@@ -126,6 +131,47 @@ func _draw() -> void:
 		"work": _work()
 		"hop": _hop()
 		"lift": _lift()
+
+## At night, or with the eye against a rock, the feed has nothing in it to compare.
+static func too_dark(feed: Texture2D, gain: float) -> bool:
+	var shot := feed.get_image()
+	if shot == null or shot.is_empty():
+		return true
+	shot = shot.duplicate()
+	shot.resize(48, 27, Image.INTERPOLATE_BILINEAR)
+	var bright := 0
+	for y in 27:
+		for x in 48:
+			if shot.get_pixel(x, y).get_luminance()*gain > 0.10:
+				bright += 1
+	return bright < 48*27/8
+
+## What opticians use: a star whose spokes run together where an eye gives up, bars that get
+## finer, and patches of plain colour.
+static var _chart: Texture2D
+static func test_chart() -> Texture2D:
+	if _chart != null:
+		return _chart
+	const W := 960
+	const H := 540
+	var out := Image.create(W, H, false, Image.FORMAT_RGB8)
+	var tones: Array[Color] = [Color("c8452f"), Color("4c9a50"), Color("3b67c4"), Color("d9a53a"), Color("8a5ab0"), Color("3fa7a3")]
+	for y in H:
+		for x in W:
+			var c := Color("b9b4a8")
+			for k in 2:            # one star in each half, so that the seam always has one to cross
+				var d := Vector2(x - W*(0.27 + 0.46*k), y - H*0.42)
+				var r := d.length()
+				if r < H*0.34:
+					var spoke := sin(d.angle()*36.0)
+					c = Color("e9e5da") if clampf(spoke*r*0.05 + 0.5, 0.0, 1.0) > 0.5 else Color("1c1f22")
+				elif r < H*0.355:
+					c = Color("1c1f22")
+			if y > H*0.82:
+				c = tones[int(x*12.0/W) % 6]
+			out.set_pixel(x, y, c)
+	_chart = ImageTexture.create_from_image(out)
+	return _chart
 
 func plate(box: Rect2, color: Color, radius := 6.0) -> void:
 	var s := Look.box(color, 0, 0, roundi(radius*unit))
@@ -189,7 +235,7 @@ func _race() -> void:
 		if not String(amounts["unit"]).is_empty():
 			say(Vector2(size.x, y + 6.0*u), Facts.amount(quick if after else slow, amounts["unit"]), 19 if after else 16, tone, after, HORIZONTAL_ALIGNMENT_RIGHT)
 	var gain := slow/maxf(quick, 0.001) if timed else quick/maxf(slow, 0.001)
-	if gain > 1.02:
+	if gain > 1.02 and minf(slow, quick) > 0.001:
 		say(Vector2(size.x, size.y - 4.0*u), "%.0f times as fast" % gain if gain >= 2.95 else "twice as fast" if absf(gain - 2.0) < 0.06 else "%.1f times as fast" % gain, 15, Look.GREEN, true, HORIZONTAL_ALIGNMENT_RIGHT)
 
 # ---- what a rock tells you -------------------------------------------------------

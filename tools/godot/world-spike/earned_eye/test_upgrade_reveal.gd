@@ -58,7 +58,10 @@ func run() -> void:
 	eye.terminal.menu.show()
 	eye.terminal.show_module("Hardware")
 	eye.terminal.refresh_process_view()
-	check(gallery.active and gallery.queue.is_empty() and gallery.selected.is_empty(), "a new game's Hardware screen has the probe and no parts yet")
+	check(gallery.active and gallery.selected.is_empty() and gallery.tags.is_empty() and gallery.tally.text.begins_with("0 of"), "a new game's Hardware screen has the probe and no parts yet")
+	gallery.cards["drive"].pressed.emit()
+	check(gallery.studio.pieces.size() > 0 and not gallery.studio.pieces[0]["node"].visible and gallery.studio.pieces[0]["ghost"].visible and not gallery.again.visible, "a part not built yet is a drawing in its place")
+	gallery.choose("")
 	eye.terminal.menu.hide()
 
 	# A game that has come as far as the last mirror row.
@@ -120,8 +123,6 @@ func run() -> void:
 	eye.terminal.show_module("Hardware")
 	eye.terminal.refresh_process_view()
 	check(gallery.tags.size() >= 5, "the parts are named on the probe: %d" % gallery.tags.size())
-	for id in gallery.cards:
-		check(gallery.cards[id].disabled == (int(now[id]["n"]) == 0), "%s opens only when it is built" % id)
 	gallery.cards["collector"].pressed.emit()
 	check(gallery.selected == "collector" and gallery.detail.visible and gallery.again.visible, "a picture opens its part")
 	gallery.again.pressed.emit()

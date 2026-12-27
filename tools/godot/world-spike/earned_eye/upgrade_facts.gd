@@ -67,7 +67,7 @@ const WORDS := {
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["mirror-row-2", "mirror-row-3", "mirror-row-4", "silo", "digger", "freighter", "probe"]
+const SMALL := ["silo", "digger", "freighter", "probe"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

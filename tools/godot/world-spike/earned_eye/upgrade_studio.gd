@@ -91,6 +91,7 @@ var floor_disc: MeshInstance3D
 var flash: OmniLight3D
 var sparks: CPUParticles3D
 var old_parts: Node3D
+var asked := {}                # a view the subject wants: yaw, pitch
 var pieces: Array[Dictionary] = []     # {node, ghost, home, from, at_s, heat, size}
 var ghost_look: ShaderMaterial
 var whole := AABB()            # all of it, in the hall
@@ -228,6 +229,7 @@ func put(subject: Dictionary, with_new := true) -> bool:
 	clear()
 	if subject.is_empty():
 		return false
+	asked = subject
 	var items := Subject.pieces(subject)
 	if items.is_empty():
 		return false
@@ -305,6 +307,8 @@ func _order() -> void:
 
 ## The side from which the new part is seen best.
 func facing() -> float:
+	if asked.has("yaw"):
+		return asked["yaw"]
 	var way := spot.get_center() - whole.get_center()
 	way.y = 0.0
 	if way.length() < size()*0.10:
@@ -313,6 +317,8 @@ func facing() -> float:
 
 ## From above for what lies on top, from low down for what hangs beneath.
 func lean() -> float:
+	if asked.has("pitch"):
+		return asked["pitch"]
 	var up := (spot.get_center().y - whole.get_center().y)/size()
 	var flat := spot.size.y < maxf(spot.size.x, spot.size.z)*0.6
 	return clampf(0.20 + up*0.9 + (0.16 if flat and up > -0.35 else 0.0), 0.03, 0.52)

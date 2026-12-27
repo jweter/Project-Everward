@@ -1,8 +1,8 @@
 extends VBoxContainer
 ## Your probe, as it stands now (docs/UPGRADE_REVEAL_MK1.md): turn it, and every part the
 ## player has fitted is named on it. Beside it is a picture of everything built so far. A
-## picture opens that part: where it sits, and what it changed. What is not built yet stands
-## there dark, so there is always something to look forward to. Reads only.
+## picture opens that part: where it sits, and what it changed. What is not built yet is a
+## drawing in light, in the place where it will go. Reads only.
 const Look := preload("res://earned_eye/interface_theme.gd")
 const Studio := preload("res://earned_eye/upgrade_studio.gd")
 const Subject := preload("res://earned_eye/upgrade_subject.gd")
@@ -42,7 +42,7 @@ var thumbs := {}               # id -> [n, Texture2D]
 var states := {}
 var tags: Array[Dictionary] = []
 var selected := ""
-var signature := ""
+var signature := "never"
 var active := false
 var queue: Array = []
 var shooting := ""
@@ -162,7 +162,7 @@ func present(on: bool) -> void:
 		active = sees
 		studio.run(sees and not covered())
 		if not sees:
-			signature = ""
+			signature = "never"
 			queue.clear()
 			shooting = ""
 			camera_room.run(false)
@@ -181,8 +181,6 @@ func refresh() -> void:
 	if now == signature:
 		return
 	signature = now
-	if not selected.is_empty() and not built(selected):
-		selected = ""
 	_fill()
 	choose(selected)
 
@@ -219,6 +217,8 @@ func _fill() -> void:
 		groups.add_child(grid)
 		for id in mine + ids.filter(func(i): return not built(i)):
 			grid.add_child(_card(id))
+	# What is built comes first; the drawings of the rest can follow.
+	queue = queue.filter(built) + queue.filter(func(i): return not built(i))
 	tally.text = "%d of %d built" % [have, all]
 
 func _card(id: String) -> Button:
@@ -226,20 +226,19 @@ func _card(id: String) -> Button:
 	var yes := built(id)
 	card.custom_minimum_size = Vector2(THUMB.x + 8, THUMB.y + 34)
 	card.toggle_mode = true
-	card.disabled = not yes
 	card.clip_contents = true
 	card.set_meta("id", id)
-	card.tooltip_text = String(states[id]["line"]) if yes else "Not built yet"
+	card.tooltip_text = String(states[id]["line"]) if yes else "Not built yet: see where it will go"
 	card.pressed.connect(func(): choose("" if selected == id else id))
 	card.draw.connect(func(): _draw_card(card, id, yes))
 	cards[id] = card
-	if yes and not (thumbs.has(id) and thumbs[id][0] == states[id]["n"]):
+	if not (thumbs.has(id) and thumbs[id][0] == states[id]["n"]):
 		queue.append(id)
 	return card
 
 func _draw_card(card: Button, id: String, yes: bool) -> void:
 	var room := Rect2(Vector2(4, 4), Vector2(card.size.x - 8, THUMB.y))
-	if yes and thumbs.has(id):
+	if thumbs.has(id) and (thumbs[id][0] > 0) == yes:
 		card.draw_texture_rect(thumbs[id][1], room, false)
 	else:
 		card.draw_rect(room, Look.BASALT)
@@ -274,21 +273,31 @@ func choose(id: String) -> void:
 			studio.put(Subject.probe(host, []), false)
 		else:
 			studio.put(subject)
-		studio.settle()
+		var yes := built(id)
+		if yes:
+			studio.settle()
+		else:
+			studio.show_before(true)
 		studio.near = 0.0
 		studio.pitch = studio.lean()
 		var facts := Facts.of(id)
 		var win: Dictionary = states[id].merged({"id":id, "unknown":true})
 		name_label.text = win["title"]
-		line_label.text = win["line"]
+		line_label.text = win["line"] if yes else ""
+		line_label.visible = yes
 		compare_title.text = facts["label"]
 		compare.present(win, host.feed.get_texture())
+		if compare.chart:
+			compare_title.text += " (a test chart: it is dark outside)"
 		compare.custom_minimum_size.y = compare.tall()
 		compare.visible = compare.tall() > 0.0
-		compare_title.visible = compare.visible
+		if not yes:
+			compare.hide()
+			compare_title.text = "NOT BUILT YET.  WHAT IT WILL GIVE YOU:"
+		compare_title.visible = compare.visible or not yes
 		now_label.text = facts["now"]
-		without.visible = not studio.pieces.is_empty() and not studio.all_new
-		again.visible = not subject.is_empty()
+		without.visible = yes and not studio.pieces.is_empty() and not studio.all_new
+		again.visible = yes and not subject.is_empty()
 	studio.aim()
 	over.queue_redraw()
 
@@ -301,7 +310,7 @@ func _find_tags(frame: Transform3D) -> void:
 		for node in Subject.on_probe(host, id):
 			if node == null:
 				continue
-			for item in Subject.meshes(node, frame):
+			for item in Subject.meshes(node, frame, Subject.REACH):
 				var box := Subject.bounds(item)
 				if box.size.length() > best.size.length():
 					best = box
@@ -344,9 +353,11 @@ func _shoot() -> void:
 		camera_room.near = 0.0
 		camera_room.pitch = camera_room.lean()
 		camera_room.portrait()
+		if not built(shooting):
+			camera_room.show_before(true)
 		camera_room.aim()
 		camera_room.view.render_target_update_mode = SubViewport.UPDATE_ONCE
-		shot_wait = 3
+		shot_wait = 2
 		return
 	shot_wait -= 1
 	if shot_wait > 0:
