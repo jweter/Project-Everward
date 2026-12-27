@@ -76,8 +76,8 @@ void fragment() {
 	float long_tick = smoothstep(0.485, 0.5, abs(fract(a/6.28318*12.0) - 0.5))*step(1.0, r)*step(r, 1.09);
 	float wave = pulse >= 0.0 ? exp(-pow((r - pulse*2.6)/0.05, 2.0))*exp(-pulse*1.6) : 0.0;
 	float fade = smoothstep(2.7, 0.7, r);
-	ALBEDO = vec3(0.030, 0.034, 0.040);
-	ROUGHNESS = 0.34; METALLIC = 0.0; SPECULAR = 0.5;
+	ALBEDO = vec3(0.010, 0.012, 0.015);
+	ROUGHNESS = 0.42; METALLIC = 0.0; SPECULAR = 0.16;
 	EMISSION = (vec3(0.56, 0.78, 0.84)*0.30*lines + vec3(0.91, 0.66, 0.37)*0.55*max(tick, long_tick) + vec3(1.0, 0.72, 0.36)*1.3*wave)*fade;
 	ALPHA = fade;
 }
@@ -95,6 +95,7 @@ var pieces: Array[Dictionary] = []     # {node, ghost, home, from, at_s, heat, s
 var ghost_look: ShaderMaterial
 var whole := AABB()            # all of it, in the hall
 var spot := AABB()             # the new pieces
+var named := Vector3.ZERO      # where a line from the part's name ends
 var filled := false
 var yaw := 0.0
 var pitch := 0.2
@@ -161,6 +162,12 @@ func _ready() -> void:
 	ghost_look.shader = _shader(GHOST)
 	old_parts = Node3D.new()
 	view.add_child(old_parts)
+
+## The code goes in before the material is used: a node keeps drawing white otherwise.
+static func painted(code: String) -> ShaderMaterial:
+	var out := ShaderMaterial.new()
+	out.shader = _shader(code)
+	return out
 
 static func _shader(code: String) -> Shader:
 	var out := Shader.new()
@@ -246,10 +253,10 @@ func put(subject: Dictionary, with_new := true) -> bool:
 		var hot := ShaderMaterial.new()
 		hot.shader = _shader(HEAT) if pieces.is_empty() else (pieces[0]["hot"] as ShaderMaterial).shader
 		node.material_overlay = hot
-		pieces.append({"node":node, "ghost":ghost, "home":node.transform, "middle":box.get_center(), "size":box.size.length(), "hot":hot, "locked":false})
+		pieces.append({"node":node, "ghost":ghost, "home":node.transform, "middle":box.get_center(), "box":box, "size":box.size.length(), "hot":hot, "locked":false})
 	if first:
 		return false
-	if first_new:
+	if first_new or subject.has("spot"):
 		spot = subject.get("spot", whole)
 	var r := size()
 	(floor_disc.mesh as PlaneMesh).size = Vector2.ONE*r*6.0
@@ -263,10 +270,16 @@ func put(subject: Dictionary, with_new := true) -> bool:
 	ghost_look.set_shader_parameter("pitch", 26.0/maxf(spot.size.length()*0.5, 0.01)*0.5)
 	_order()
 	filled = true
+	named = subject.get("tag", top_of(pieces[0]) if not pieces.is_empty() else spot.get_center())
 	yaw = facing()
 	turned = Vector2.ZERO
 	clock = 0.0
 	return true
+
+## The top of the largest new piece; the middle of all of them can be empty air.
+func top_of(piece: Dictionary) -> Vector3:
+	var box: AABB = piece["box"]
+	return box.get_center() + Vector3(0, box.size.y*0.42, 0)
 
 ## Half across the whole thing.
 func size() -> float:
@@ -295,9 +308,18 @@ func facing() -> float:
 		return -2.45
 	return atan2(way.x, way.z) + 0.42
 
+## From above for what lies on top, from low down for what hangs beneath.
+func lean() -> float:
+	var up := (spot.get_center().y - whole.get_center().y)/size()
+	var flat := spot.size.y < maxf(spot.size.x, spot.size.z)*0.6
+	return clampf(0.20 + up*0.9 + (0.16 if flat and up > -0.35 else 0.0), 0.03, 0.52)
+
 ## seconds: the picture's own time. lock_s: when the last piece is home.
 func pose(seconds: float, lock_s: float) -> void:
 	var began := lock_s*0.30
+	# When all of it is new there is nothing to tell apart, and gold on everything hides the thing.
+	var alone := old_parts.get_child_count() == 0
+	var fade := (1.0 - smoothstep(lock_s + 0.6, lock_s + 2.0, seconds))*0.35 if alone else 1.0 - 0.65*smoothstep(lock_s + 3.0, lock_s + 6.0, seconds)
 	for piece in pieces:
 		var home_s: float = lerpf(lerpf(began, lock_s, 0.55), lock_s, piece["share"])
 		var start_s := home_s - lock_s*0.42
@@ -313,8 +335,8 @@ func pose(seconds: float, lock_s: float) -> void:
 		node.transform = piece["home"] if t >= 1.0 else Transform3D(Basis.IDENTITY, at + piece["out"]*off)*Transform3D(turn, Vector3.ZERO)*Transform3D(Basis.IDENTITY, -at)*(piece["home"] as Transform3D)
 		node.visible = seconds > start_s
 		var after := seconds - home_s
-		piece["hot"].set_shader_parameter("heat", clampf(1.0 - after/COOL_S, 0.0, 1.0) if after >= 0.0 else 0.0)
-		piece["hot"].set_shader_parameter("mark", 0.55 + 0.25*sin(seconds*2.6) if after >= 0.0 else 0.0)
+		piece["hot"].set_shader_parameter("heat", clampf(1.0 - after/(COOL_S*(0.5 if alone else 1.0)), 0.0, 1.0)*(0.6 if alone else 1.0) if after >= 0.0 else 0.0)
+		piece["hot"].set_shader_parameter("mark", (0.50 + 0.22*sin(seconds*2.6))*fade if after >= 0.0 else 0.0)
 		piece["ghost"].visible = t < 1.0
 		if t >= 1.0 and not piece["locked"]:
 			piece["locked"] = true
@@ -370,7 +392,7 @@ func aim(shake := 0.0) -> void:
 	var tall := tan(deg_to_rad(FOV)*0.5)
 	var wide := tall*across.x/maxf(across.y, 1.0)
 	# What has to fit: a ball round the whole thing, or round the new part with some of its surroundings.
-	var far_r := size()*0.94
+	var far_r := size()*0.80
 	var near_r := clampf(spot.size.length()*0.5*1.45, size()*0.20, size()*0.98)
 	var r := far_r*pow(near_r/far_r, near)
 	var away := r/minf(tall*room.y, wide*room.x)

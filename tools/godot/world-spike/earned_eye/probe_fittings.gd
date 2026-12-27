@@ -28,9 +28,10 @@ static var _lit: StandardMaterial3D
 
 static func cell_look() -> ShaderMaterial:
 	if _cell == null:
+		var shader := Shader.new()
+		shader.code = CELL
 		_cell = ShaderMaterial.new()
-		_cell.shader = Shader.new()
-		_cell.shader.code = CELL
+		_cell.shader = shader
 	return _cell
 
 ## The small windows of a battery that is charged.
@@ -76,9 +77,9 @@ static func collector(parent: Node3D, n: int) -> void:
 	const LONG := 0.86
 	const WIDE := 0.70
 	# Edge frame, two ribs under it, a hinge along the hull.
-	for x in [0.05, 0.05 + LONG]:
+	for x: float in [0.05, 0.05 + LONG]:
 		alloy.box(Vector3(x, 0, 0), Vector3(0.024, 0.034, WIDE + 0.024), Basis.IDENTITY, 0.8, 0.005)
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		alloy.box(Vector3(0.05 + LONG*0.5, 0, s*WIDE*0.5), Vector3(LONG, 0.034, 0.024), Basis.IDENTITY, 0.8, 0.005)
 		alloy.box(Vector3(0.05 + LONG*0.5, -0.024, s*WIDE*0.22), Vector3(LONG, 0.026, 0.020), Basis.IDENTITY, 0.5, 0.004)
 		brass.box(Vector3(0.0, -0.01, s*WIDE*0.30), Vector3(0.09, 0.050, 0.10), Basis.IDENTITY, 0.7, 0.008)
@@ -130,14 +131,14 @@ static func battery(parent: Node3D, n: int) -> void:
 	dark.box(c, size, Basis.IDENTITY, 0.6, 0.018)
 	for k in 6:
 		alloy.box(c + Vector3(size.x*0.5 + 0.007, -0.03, (k - 2.5)*0.050), Vector3(0.020, 0.27, 0.014), Basis.IDENTITY, 0.4, 0.003)
-	for y in [-0.195, 0.195]:
+	for y: float in [-0.195, 0.195]:
 		alloy.box(c + Vector3(0, y, 0), size*Vector3(1, 0, 1) + Vector3(0.028, 0.042, 0.028), Basis.IDENTITY, 0.8, 0.008)
-		for z in [-0.12, 0.0, 0.12]:
+		for z: float in [-0.12, 0.0, 0.12]:
 			brass.bolt(c + Vector3(size.x*0.5 + 0.014, y, z), Vector3.RIGHT, 0.011, 0.009)
-	for z in [-0.11, 0.11]:
+	for z: float in [-0.11, 0.11]:
 		brass.box(c + Vector3(0, size.y*0.5 + 0.004, z), Vector3(size.x + 0.036, 0.012, 0.040), Basis.IDENTITY, 0.5, 0.004)
 		brass.box(c + Vector3(size.x*0.5 + 0.018, 0, z), Vector3(0.010, size.y + 0.02, 0.040), Basis.IDENTITY, 0.5, 0.004)
-		for y in [-0.12, 0.12]:
+		for y: float in [-0.12, 0.12]:
 			alloy.box(c + Vector3(-size.x*0.5 - 0.05, y, z), Vector3(0.16, 0.045, 0.045), Basis.IDENTITY, 0.8, 0.007)
 	for k in 2:
 		var top := c + Vector3(-0.06 + 0.12*k, size.y*0.5 + 0.022, 0)
@@ -161,19 +162,19 @@ static func tray(parent: Node3D) -> void:
 	var alloy := out.of("alloy")
 	var bright := out.of("bright")
 	bright.box(c + Vector3(0, -size.y*0.5, 0), Vector3(size.x, 0.016, size.z), Basis.IDENTITY, 0.7, 0.004)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
 			alloy.box(c + Vector3(sx*size.x*0.5, 0, sz*size.z*0.5), Vector3(0.026, size.y + 0.03, 0.026), Basis.IDENTITY, 0.8, 0.005)
-		for y in [-0.02, 0.14]:
+		for y: float in [-0.02, 0.14]:
 			alloy.pipe([c + Vector3(sx*size.x*0.5, y, -size.z*0.5), c + Vector3(sx*size.x*0.5, y, size.z*0.5)], 0.009, 0.7, 8)
 		alloy.box(c + Vector3(sx*0.18, -0.13, -size.z*0.5 - 0.02), Vector3(0.05, 0.06, 0.08), Basis.IDENTITY, 0.6, 0.006)
-	for y in [-0.02, 0.14]:
-		for sz in [-1.0, 1.0]:
+	for y: float in [-0.02, 0.14]:
+		for sz: float in [-1.0, 1.0]:
 			alloy.pipe([c + Vector3(-size.x*0.5, y, sz*size.z*0.5), c + Vector3(size.x*0.5, y, sz*size.z*0.5)], 0.009, 0.7, 8)
-	for i in 3:
+	for i: int in 3:
 		var at := c + Vector3((i - 1)*0.165, -0.045, 0)
 		var wall := out.of("bronze" if i == 1 else "dark")
-		for s in [-1.0, 1.0]:
+		for s: float in [-1.0, 1.0]:
 			wall.box(at + Vector3(s*0.070, 0, 0), Vector3(0.010, 0.18, 0.225), Basis.IDENTITY, 0.6, 0.003)
 			wall.box(at + Vector3(0, 0, s*0.110), Vector3(0.150, 0.18, 0.010), Basis.IDENTITY, 0.6, 0.003)
 		wall.box(at + Vector3(0, -0.085, 0), Vector3(0.150, 0.010, 0.225), Basis.IDENTITY, 0.3, 0.003)
@@ -189,12 +190,12 @@ static func metrology(parent: Node3D) -> void:
 	var brass := out.of("bronze")
 	out.of("dark").box(c + Vector3(0, 0, -0.09), Vector3(0.34, 0.34, 0.05), Basis.IDENTITY, 0.6, 0.010)
 	alloy.box(c + Vector3(0, -0.16, 0), Vector3(0.36, 0.035, 0.22), Basis.IDENTITY, 0.7, 0.008)
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		alloy.box(c + Vector3(s*0.165, 0.01, 0.0), Vector3(0.028, 0.32, 0.05), Basis.IDENTITY, 0.8, 0.006)
 	bright.box(c + Vector3(0, 0.15, 0.0), Vector3(0.36, 0.030, 0.05), Basis.IDENTITY, 0.9, 0.006)
 	bright.box(c + Vector3(0, 0.085, 0.03), Vector3(0.24, 0.014, 0.018), Basis(Vector3.BACK, 0.10), 0.9, 0.003)
 	brass.turned_at(c + Vector3(0, 0.085, 0.04), 0.022, 0.030)
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		var hang := c + Vector3(s*0.105, 0.085 + s*0.011, 0.03)
 		brass.pipe([hang, hang + Vector3(0, -0.12, 0)], 0.0035, 0.8, 6)
 		var cup := Transform3D(Basis(Vector3.RIGHT, PI*0.5), hang + Vector3(0, -0.13, 0))
@@ -211,7 +212,7 @@ static func screen(parent: Node3D) -> void:
 	var c := Vector3(-0.34, -0.06, STERN + 0.17)
 	var upright := Basis(Vector3.RIGHT, PI*0.5)      # the kits turn things about z
 	out.of("alloy").box(c + Vector3(0, -0.19, -0.02), Vector3(0.34, 0.035, 0.30), Basis.IDENTITY, 0.6, 0.008)
-	for i in 3:
+	for i: int in 3:
 		var kind: String = ["bright", "bronze", "bright"][i]
 		var kit := out.of(kind)
 		kit.frame = Transform3D(upright, c + Vector3(0, 0.12 - 0.105*i, 0))
@@ -225,7 +226,7 @@ static func screen(parent: Node3D) -> void:
 			var half := sqrt(maxf(0.125*0.125 - x*x, 0.0))
 			for turn in [Basis.IDENTITY, Basis(Vector3.UP, PI*0.5)]:
 				mesh.box(c + Vector3(0, 0.115 - 0.105*i, 0) + turn*Vector3(x, 0, 0), Vector3(0.004, 0.004, half*2.0), turn, 0.9, 0.001)
-	for i in 3:
+	for i: int in 3:
 		var a := TAU*i/3.0 + 0.5
 		out.of("alloy").pipe([c + Vector3(cos(a)*0.150, -0.18, sin(a)*0.150), c + Vector3(cos(a)*0.150, 0.19, sin(a)*0.150)], 0.008, 0.8, 8)
 		out.of("bronze").bolt(c + Vector3(cos(a)*0.150, 0.19, sin(a)*0.150), Vector3.UP, 0.015, 0.012)
@@ -236,7 +237,7 @@ static func drive(parent: Node3D) -> void:
 	var out := PrimeArm.Parts.new()
 	var c := Vector3(0.02, -0.50, STERN + 0.08)
 	out.of("dark").box(c, Vector3(0.34, 0.26, 0.18), Basis.IDENTITY, 0.6, 0.016)
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		out.of("bright").pipe([c + Vector3(s*0.17, -0.02, 0), c + Vector3(s*0.36, -0.12, -0.03), Vector3(s*0.55, -0.80, STERN - 0.12)], 0.026, 0.7, 12)
 		out.of("bronze").box(c + Vector3(s*0.175, -0.02, 0), Vector3(0.03, 0.10, 0.10), Basis.IDENTITY, 0.8, 0.008)
 	for k in 7:
@@ -255,7 +256,7 @@ static func vibration(parent: Node3D) -> void:
 	brass.turned([Vector3(0.0, -0.17, 0), Vector3(0.050, -0.17, 1), Vector3(0.056, -0.164, 1), Vector3(0.056, -0.130, 0), Vector3(0.030, -0.124, 0), Vector3(0.030, -0.02, 0)], 0.8, 32)
 	brass.frame = Transform3D.IDENTITY
 	var coil: Array = []
-	for i in 57:
+	for i: int in 57:
 		var a := TAU*i/8.0
 		coil.append(at + turn*Vector3(cos(a)*0.062, 0.035 + 0.0014*i, sin(a)*0.062))
 	out.of("bright").pipe(coil, 0.008, 0.9, 7)
@@ -280,15 +281,15 @@ static func bell(out: PrimeArm.Parts, z: float, r: float, x := 0.0) -> void:
 	bright.frame = Transform3D.IDENTITY
 	var brass := out.of("bronze")
 	brass.frame = down
-	for g in [0.13, 0.175, 0.22]:
-		var at := throat + (r - throat)*pow((g - 0.095)/0.165, 0.62)
+	for g: float in [0.13, 0.175, 0.22]:
+		var at: float = throat + (r - throat)*pow((g - 0.095)/0.165, 0.62)
 		brass.turned([Vector3(at, g - 0.006, 0), Vector3(at + 0.009, g - 0.004, 1), Vector3(at + 0.009, g + 0.004, 1), Vector3(at, g + 0.006, 0)], 0.7, 40)
 	brass.frame = Transform3D.IDENTITY
 
 ## Cold gas: two tanks on the after shoulders, their lines, and a nozzle under the belly.
 static func thruster(parent: Node3D) -> void:
 	var out := PrimeArm.Parts.new()
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		var a := PI*0.5 - s*deg_to_rad(30.0)
 		var c := on(a, R + 0.155, 0.785)
 		var ball := out.of("bright")
@@ -305,7 +306,7 @@ static func thruster(parent: Node3D) -> void:
 		band.frame = Transform3D.IDENTITY
 		var turn := PrimeHull.lie(a)
 		out.of("alloy").box(on(a, R + 0.012, 0.785), Vector3(0.20, 0.035, 0.24), turn, 0.8, 0.008)
-		for q in [-1.0, 1.0]:
+		for q: float in [-1.0, 1.0]:
 			out.of("alloy").box(on(a, R + 0.05, 0.785) + turn*Vector3(q*0.075, 0, 0), Vector3(0.022, 0.10, 0.10), turn*Basis(Vector3.BACK, q*0.5), 0.7, 0.005)
 		# Down round the barrel to the belly.
 		var line: Array = [c + Vector3(0, 0, 0.14), c + Vector3(s*0.03, -0.02, 0.185)]
@@ -321,6 +322,6 @@ static func launch_nozzle(parent: Node3D) -> void:
 	var out := PrimeArm.Parts.new()
 	bell(out, 0.30, 0.190)
 	out.of("alloy").box(Vector3(0, -0.735, 0.30), Vector3(0.44, 0.05, 0.36), Basis.IDENTITY, 0.8, 0.010)
-	for s in [-1.0, 1.0]:
+	for s: float in [-1.0, 1.0]:
 		out.of("bronze").pipe([Vector3(s*0.10, -0.74, 0.30), Vector3(s*0.26, -0.74, 0.40), on(-PI*0.5 + s*0.62, R + 0.030, 0.62), on(-PI*0.5 + s*1.0, R + 0.030, 0.66)], 0.022, 0.8, 12)
 	put(out, parent, "LaunchNozzle")

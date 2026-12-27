@@ -6,7 +6,10 @@ extends CanvasLayer
 const Look := preload("res://earned_eye/interface_theme.gd")
 const Achievements := preload("res://earned_eye/achievements.gd")
 const ProbePlan := preload("res://earned_eye/probe_plan.gd")
+const Reveal := preload("res://earned_eye/upgrade_reveal.gd")
 const LOOK_EVERY_S := 0.5
+## How long a new part waits for the probe to stand still before a banner has to do.
+const PATIENCE_S := 8.0
 ## Where the horns land in each fanfare, in seconds: the first brings the banner in.
 const FANFARES := {"fanfare_1":[1.41], "fanfare_2":[1.41], "fanfare_3":[1.41], "fanfare_grand":[1.47, 3.39, 4.83]}
 const SHOWN_S := 5.5           # the banner, from the moment it lands
@@ -76,11 +79,20 @@ var line: Label
 var stat: Label
 var also: Label
 var hint: Label
+var reveal: Reveal            # the screen on which the new part locks onto the probe
+var up_close := false         # only in a game that is really being played, or when a test asks
+var waited := 0.0
 var random := RandomNumberGenerator.new()
 
 func mount(eye: Node) -> void:
 	host = eye
 	layer = 60                    # over the desks, under the menu and the problem report
+	reveal = Reveal.new()
+	add_child(reveal)
+	reveal.mount(eye)
+	reveal.on_next = next_horns
+	reveal.closed_all.connect(stop)
+	up_close = get_tree().current_scene == eye
 	light = ColorRect.new()
 	light.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var shader := Shader.new()
@@ -157,6 +169,8 @@ func forget() -> void:
 
 func stop() -> void:
 	showing = false
+	if reveal != null:
+		reveal.close()
 	paper.clear()
 	banner.hide()
 	hide()
@@ -169,7 +183,11 @@ func _process(delta: float) -> void:
 	if showing:
 		play(delta)
 	elif not waiting.is_empty() and has_the_floor():
-		begin()
+		waited += delta
+		if not wants_screen() or stands_still():
+			begin()
+		elif waited > PATIENCE_S:
+			begin(false)
 
 ## What has been built since the last look.
 func look() -> void:
@@ -196,8 +214,57 @@ func has_the_floor() -> bool:
 		return false
 	return not (host.photo_mode != null and host.photo_mode.active) and not (host.bug_report != null and host.bug_report.shade.visible)
 
-func begin() -> void:
+func wants_screen() -> bool:
+	return up_close and waiting.any(func(w): return reveal.fits(w["id"]))
+
+## Nobody is at the wheel of anything, so a screen of its own takes nothing away.
+func stands_still() -> bool:
+	if host.terminal.menu.visible:
+		return true
+	if host.probe_moving() or not host.held_drive.is_empty() or host.time_lapse.active and host.time_lapse.for_launch:
+		return false
+	if host.worker_view != null and host.worker_view.driving() or host.at_living_world():
+		return false
+	return host.flying_free.is_empty() or not host.free_flight.wheel.driving()
+
+func horns(win: Dictionary) -> Array:
+	great = win["great"]
+	var name := "fanfare_grand" if great else "fanfare_%d" % (turn % 3 + 1)
+	if not great:
+		turn += 1
+	hits = FANFARES[name]
+	if host.interface_cues != null:
+		host.interface_cues.fanfare(name)
+	return hits
+
+## The next of several new parts: its own horns, and the paper starts again.
+func next_horns(win: Dictionary) -> Array:
+	time = 0.0
+	landed = 0
+	paper.clear()
+	return horns(win)
+
+func begin(close_up := true) -> void:
+	waited = 0.0
 	waiting.sort_custom(func(a, b): return a["great"] and not b["great"])
+	if close_up and wants_screen():
+		var big := waiting.filter(func(w): return reveal.fits(w["id"]))
+		waiting = waiting.filter(func(w): return not w in big)
+		var number := Achievements.count(best) - big.size() - waiting.size()
+		for win in big:
+			number += 1
+			win["kicker"] = "%s   NUMBER %d" % ["A GREAT ACHIEVEMENT" if win["great"] else "NEW PART", number]
+		time = 0.0
+		landed = 0
+		closed = false
+		showing = true
+		shown_count += 1
+		paper.clear()
+		banner.hide()
+		show()
+		reveal.open(big, horns(big[0]))
+		shine()
+		return
 	var win: Dictionary = waiting[0]
 	var others := waiting.slice(1)
 	waiting = []
@@ -220,12 +287,7 @@ func begin() -> void:
 		plan.present(host)
 		plan.selected = part
 		plan.fresh.clear()
-	var name := "fanfare_grand" if great else "fanfare_%d" % (turn % 3 + 1)
-	if not great:
-		turn += 1
-	hits = FANFARES[name]
-	if cues != null:
-		cues.fanfare(name)
+	horns(win)
 	time = 0.0
 	landed = 0
 	closed = false
@@ -240,6 +302,10 @@ func begin() -> void:
 
 func play(delta: float) -> void:
 	time += delta
+	if reveal.active:
+		if reveal.skipped and time < reveal.time:
+			time = reveal.time
+		reveal.play(delta)
 	while landed < hits.size() and time >= hits[landed]:
 		land()
 	for p in paper:
@@ -249,7 +315,7 @@ func play(delta: float) -> void:
 		p["turn"] += p["spin"]*delta
 	if banner.visible and landed > 0:
 		carry(delta)
-	if time >= ends():
+	if time >= ends() and not reveal.active:
 		stop()
 		return
 	shine()
@@ -264,7 +330,7 @@ func land() -> void:
 	landed += 1
 	if landed == 1:
 		pointer = banner.get_global_mouse_position()
-		low = host.terminal.menu.visible and pointer.y < get_viewport().get_visible_rect().size.y*0.5
+		low = not reveal.active and host.terminal.menu.visible and pointer.y < get_viewport().get_visible_rect().size.y*0.5
 	burst()
 
 ## With the computer open, in the half of the screen where the pointer is not.
@@ -297,7 +363,7 @@ func carry(delta: float) -> void:
 ## Any click, and any key while there are buttons on the screen. The event goes on to
 ## whatever it was meant for.
 func _input(event: InputEvent) -> void:
-	if not showing or closed or not event.is_pressed() or event.is_echo():
+	if not showing or closed or reveal.active or not event.is_pressed() or event.is_echo():
 		return
 	if event is InputEventMouseButton or event is InputEventKey and buttons_shown():
 		closed = true
@@ -310,6 +376,8 @@ func buttons_shown() -> bool:
 func burst() -> void:
 	var room := get_viewport().get_visible_rect().size
 	var many := (120 if great else 90) if host.graphics_preset != "low" else 40
+	if reveal.active:
+		many /= 2                 # the part is what is to be looked at
 	for i in many:
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var lean := random.randf_range(0.10, 0.62)
@@ -327,7 +395,7 @@ func shine() -> void:
 	var since := Vector3.ONE*99.0
 	for i in landed:
 		since[i] = time - hits[i]
-	var show_light := {"room":room, "middle":banner.position + banner.pivot_offset if landed > 0 else room*Vector2(0.5, 0.24), "strength":strength(), "clock":time, "since":since}
+	var show_light := {"room":room, "middle":room*Vector2(0.34, 0.5) if reveal.active else banner.position + banner.pivot_offset if landed > 0 else room*Vector2(0.5, 0.24), "strength":strength()*(0.45 if reveal.active else 1.0), "clock":time, "since":since}
 	for name in show_light:
 		light.material.set_shader_parameter(name, show_light[name])
 

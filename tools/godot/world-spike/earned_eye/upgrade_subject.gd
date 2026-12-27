@@ -14,13 +14,14 @@ static func find(host: Node, id: String) -> Dictionary:
 		"cache": out = built(ground.cache_visual, "Storage cache")
 		"cache-wall": out = added(ground.cache_visual, [ground.cache_wall_visual], "Storage cache")
 		"station": out = built(ground.station_visual, "Research station")
-		"strong-press": out = added(ground.station_visual, [ground.press_visual], "Research station")
-		"reaction-cell": out = added(ground.station_visual, [ground.cell_visual], "Research station")
+		"strong-press": out = added(ground.station_visual, [ground.get("press_visual")], "Research station")
+		"reaction-cell": out = added(ground.station_visual, [ground.get("cell_visual")], "Research station")
 		"sample-changer": out = added(ground.station_visual, [ground.changer_visual], "Research station")
 		"fabricator": out = built(ground.fab_visual, "Fabricator")
 		"recycler": out = added(ground.fab_visual, [ground.recycler_visual], "Fabricator")
 		"bot": out = built(ground.bot2_visual if ground.bot2_visual.visible else ground.bot_visual, "Mining bot")
 		"wide-tray": out = added(ground.bot_visual, [ground.bot_parts[CrashSite.BOT["id"]]["tray"]], "Mining bot")
+		"track-rollers": out = added(ground.bot_visual, [ground.bot_parts[CrashSite.BOT["id"]].get("rollers")], "Mining bot")
 		"insulated-lead": out = built(ground.lead_visual, "Charging lead")
 		"scout": out = built(ground.scout_visual, "Survey bot")
 		"furnace": out = built(host.sun_furnace, "Sun furnace")
@@ -37,6 +38,10 @@ static func find(host: Node, id: String) -> Dictionary:
 			var fresh := on_probe(host, id)
 			if not fresh.is_empty():
 				out = probe(host, fresh)
+			if id == "thruster" and not out.is_empty():
+				# Its lines run round the whole hull: look at the tanks, from behind.
+				out["spot"] = AABB(Vector3(-0.60, 0.50, 0.62), Vector3(1.26, 0.55, 0.36))
+				out["tag"] = Vector3(0.48, 0.92, 0.785)
 	if out.is_empty() or out["whole"].is_empty() or out["whole"][0] == null:
 		return {}
 	out["fresh"] = out["fresh"].filter(func(n): return n != null and n.is_inside_tree())
@@ -89,7 +94,7 @@ static func on_probe(host: Node, id: String) -> Array:
 		"lens": return hull.eye_of(1)
 		"scan-mirror": return hull.eye_of(2)
 		"fine-scan": return hull.eye_of(3)
-		"filter-red", "filter-green", "filter-blue": return hull.eye_of(4)
+		"filter-red", "filter-green", "filter-blue", "full-colour": return hull.eye_of(4)
 		"fan-array": return [hull.fan]
 		"starboard-arm": return [host.brace_arm]
 		"bit", "hard-bit": return [host.native_arm.drill_head]

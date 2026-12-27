@@ -3,7 +3,7 @@ extends RefCounted
 ## (docs/UPGRADE_REVEAL_MK1.md). was: how it stood before. now: what is better.
 ## go: what to do to feel it. show: how upgrade_compare.gd draws the difference:
 ## bar (a measured amount), race (the same job done by both), eye (the picture itself),
-## read, reach, make, work (something that could not be done at all).
+## read (what a rock tells), reach (how far), make (what comes out), work (somebody else does it), hop, lift.
 ## Times and factors are those of the native core (everward_sim_core.hpp, salvage.hpp).
 
 const WORDS := {
@@ -14,7 +14,7 @@ const WORDS := {
 	"screen":{"was":"Crushed rock was one grey heap.", "now":"You sort it by grain, and use each size for what it suits.", "go":"In Research, sort a crushed sample.", "show":"read", "label":"What a crushed rock tells you"},
 	"xrf":{"was":"You guessed what a rock was made of.", "now":"You read which elements are in it.", "go":"In Research, scan a sample with X-rays.", "show":"read", "label":"What a rock tells you"},
 	"vibration":{"was":"You saw only the outside of a rock.", "now":"You hear cracks and hollows inside it.", "go":"In Research, tap a sample and listen.", "show":"read", "label":"What a rock tells you"},
-	"thruster":{"was":"The ground had you.", "now":"You can jump over what you cannot drive round.", "go":"At the rift, press Space.", "show":"reach", "label":"Where you can go"},
+	"thruster":{"was":"The ground had you.", "now":"You can jump over what you cannot drive round.", "go":"At the rift, press Space.", "show":"hop", "label":"At the edge of the rift"},
 	"collector":{"was":"Less of the sun's light was put to use.", "now":"The battery fills faster in daylight.", "go":"Watch Solar in the power strip.", "show":"bar", "label":"Power from the sun"},
 	"battery":{"was":"You had to rest sooner.", "now":"You work longer on one charge, and last longer in the dark.", "go":"Charge up to the new top.", "show":"bar", "label":"What the battery holds"},
 	"lens":{"was":"The damaged first eye.", "now":"Edges, cracks and distant rocks come out of the blur.", "go":"Close the computer and look around.", "show":"eye", "label":"What you see"},
@@ -29,6 +29,7 @@ const WORDS := {
 	"starboard-arm":{"was":"Nothing braced the wreck, so one arm had to press gently.", "now":"Every arm job takes a third less time.", "go":"Start any arm job and watch both arms.", "show":"race", "from":60.0, "to":40.0, "unit":"s", "label":"A one-minute arm job"},
 	"insulated-lead":{"was":"The bots charged slowly.", "now":"They charge at twice the power.", "go":"Send a bot out more often.", "show":"race", "from":60.0, "to":30.0, "unit":"s", "label":"The same charge for a bot"},
 	"wide-tray":{"was":"Each trip brought 1 kg.", "now":"Each trip brings 1.5 kg.", "go":"Keep a mining bot at work.", "show":"bar", "from":1.0, "to":1.5, "unit":"kg", "label":"Rock from one trip"},
+	"track-rollers":{"was":"The bots crept, and kept to the rock beside them.", "now":"They reach every rock on this side of the rift.", "go":"In Workers, send a bot to a far rock.", "show":"race", "from":3.0, "to":1.0, "unit":"", "label":"The same trip"},
 	"cache":{"was":"Rock had no place but the probe.", "now":"You can store what the big buildings need.", "go":"Drill rock and bring it in.", "show":"bar", "label":"Room for rock"},
 	"cache-wall":{"was":"A working bot filled it up.", "now":"The bots can go on for longer.", "go":"Leave a bot digging.", "show":"bar", "label":"Room for rock"},
 	"strong-press":{"was":"Some rock stood all the force there was.", "now":"No rock found here so far withstands it.", "go":"In Research, press a rock that held.", "show":"bar", "from":750.0, "to":1500.0, "unit":"N", "label":"Force of the press"},
@@ -41,7 +42,7 @@ const WORDS := {
 	"scout":{"was":"You had to look at every rock yourself.", "now":"It goes out, looks, and brings back a report.", "go":"Send it out from Workers.", "show":"reach", "label":"What you know of the basin"},
 	"furnace":{"was":"Metal and ice were only rock.", "now":"Sunlight melts metal and bakes out gas.", "go":"Drive up to it and press F.", "show":"make", "label":"What you can make"},
 	"tender":{"was":"The fire waited for you.", "now":"It feeds the furnace on its own, by day.", "go":"Drive off, and let it work.", "show":"work", "label":"Who feeds the furnace"},
-	"gas-bottle":{"was":"The gas store was full at 4 kg.", "now":"It holds 10 kg.", "go":"Let the furnace fill it.", "show":"bar", "from":4.0, "to":10.0, "unit":"kg", "label":"Gas in store"},
+	"gas-bottle":{"was":"The gas store was full at 4 kg.", "now":"The furnace has room for 10 kg of gas.", "go":"Let the furnace fill it.", "show":"bar", "from":4.0, "to":10.0, "unit":"kg", "label":"Gas in store"},
 	"fan-array":{"was":"One torn strip of the old fan.", "now":"In full light it gives as much as three collectors.", "go":"Face the sun and watch Solar.", "show":"bar", "label":"Power from the fan"},
 	"flyer":{"was":"What lay behind a rise stayed hidden.", "now":"You can look at the basin from above.", "go":"Press Q to fly it yourself.", "show":"reach", "label":"What you can see of the basin"},
 	"tender-sled":{"was":"The tender brought 1 kg of ice at a time.", "now":"It brings three times as much.", "go":"Watch it come home.", "show":"bar", "from":1.0, "to":3.0, "unit":"x", "label":"Ice from one trip"},
@@ -50,16 +51,16 @@ const WORDS := {
 	"mirror-row-3":{"was":"A small field.", "now":"More than twice the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":12.0, "to":16.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
 	"mirror-row-4":{"was":"A field.", "now":"More than twice the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":28.0, "to":32.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
 	"mirror-row-5":{"was":"One row short.", "now":"The field is whole.", "go":"Bake the gas for the launch.", "show":"bar", "from":60.0, "to":36.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
-	"launch-tank":{"was":"There was nowhere to keep a launch's worth of gas.", "now":"One tank holds all of it.", "go":"Fill it.", "show":"bar", "from":10.0, "to":400.0, "unit":"kg", "label":"Gas in store"},
-	"launch-nozzle":{"was":"One nozzle could not lift you and your gas.", "now":"Two can.", "go":"Fill the tank. Then leave.", "show":"bar", "from":1.0, "to":2.0, "unit":"nozzles", "label":"Push for the launch"},
-	"weld":{"was":"Two halves, held by latches.", "now":"One ship.", "go":"Fly to the rock.", "show":"reach", "label":"Where you can go"},
+	"launch-tank":{"was":"There was nowhere to keep a launch's worth of gas.", "now":"One tank holds all the gas a launch takes.", "go":"Fill it.", "show":"bar", "from":10.0, "to":400.0, "unit":"kg", "label":"Gas in store"},
+	"launch-nozzle":{"was":"One nozzle could not lift you and your gas.", "now":"Two nozzles lift you and all of your gas.", "go":"Fill the tank. Then leave.", "show":"lift", "label":"Full of gas, engines on"},
+	"weld":{"was":"Two halves, held by latches.", "now":"Both halves of you are one ship.", "go":"Fly to the rock.", "show":"reach", "label":"Where you can go"},
 	"builder":{"was":"You had no hands out here.", "now":"It builds in the dark while you watch.", "go":"Order the dock.", "show":"make", "label":"What you can make"},
 	"dock":{"was":"Nothing could be built in orbit.", "now":"Machines and ships can be made here.", "go":"Order the first machine.", "show":"make", "label":"What you can make"},
 	"digger":{"was":"The iron stayed in the rock.", "now":"It brings up ice and iron without rest.", "go":"Watch it from the low eye.", "show":"work", "label":"Who does the digging"},
 	"probe":{"was":"You knew one rock.", "now":"One more far place can be looked at.", "go":"Send it off.", "show":"reach", "label":"What you know"},
 	"freighter":{"was":"What was far away stayed there.", "now":"It fetches what this rock does not have.", "go":"Give it a road.", "show":"work", "label":"Who does the hauling"},
-	"silo":{"was":"The store was full.", "now":"The dock keeps more.", "go":"Let the diggers fill it.", "show":"make", "label":"What you can keep"},
-	"engine":{"was":"Its throat had burned away.", "now":"It can burn again.", "go":"Try it.", "show":"reach", "label":"Where you can go"},
+	"silo":{"was":"The store was full.", "now":"The dock keeps more in store.", "go":"Let the diggers fill it.", "show":"make", "label":"What you can keep"},
+	"engine":{"was":"Its throat had burned away.", "now":"Your own engine can burn again.", "go":"Try it.", "show":"reach", "label":"Where you can go"},
 	"factory":{"was":"You ordered every machine by hand.", "now":"It keeps a whole fleet built.", "go":"Give it its list in Workers.", "show":"work", "label":"Who builds the fleet"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":60.0, "to":10.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
