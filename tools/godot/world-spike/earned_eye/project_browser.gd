@@ -39,7 +39,15 @@ const HOME := {"endurance": "Critical survival", "solar": "Power generation", "b
 	"instrument:fragments": "Material processing", "instrument:burn": "Scientific instruments", "instrument:higher_load": "Scientific instruments"}
 const CHARACTERIZE := ["inspect", "electrical", "thermal", "melt", "crush", "higher_load", "scan_xrf", "fine_electrical", "fine_thermal", "coarse_electrical", "coarse_thermal", "fine_coupon_electrical", "coarse_coupon_electrical"]
 const PROCESS := ["fragments", "cast_blank", "refine", "compact_fine", "compact_coarse"]
-const SORTS := ["Most important first", "Ready first", "Fewest steps left", "Closest to finished", "Name"]
+## The first keeps the groups. Every other order is one plain list: groups stay in their
+## own order, so a sort inside them would hardly show.
+const BY_TYPE := "Grouped by type"
+const BY_IMPORTANCE := "Most important first"
+const BY_READY := "Ready first"
+const BY_STEPS_LEFT := "Fewest steps left"
+const BY_SHARE_DONE := "Closest to finished"
+const BY_NAME := "Name"
+const SORTS := [BY_TYPE, BY_IMPORTANCE, BY_READY, BY_STEPS_LEFT, BY_SHARE_DONE, BY_NAME]
 const SETUP_WORDS := ["seat", "release", "unfold", "stow", "deploy", "zero load", "zero-load", "optics", "powered", "circuit", "cpu", "cool", "port tool", "daylight", "too dark", "restart", "secured"]
 const RESOURCE_WORDS := ["kj", " j ", "energy", "reserve", "charge", " kg", "stock", "recover", "collect", "not enough"]
 
@@ -177,24 +185,37 @@ func visible_rows() -> Array:
 	var ready := STATUSES.keys()
 	var left := func(row): return row["total"] - row["done"]
 	var share := func(row): return float(row["done"])/maxf(1.0, row["total"])
+	var order := order_name()
+	# Finished work, work for later and plans without steps have no place among the rest.
+	var last := func(row):
+		if order in [BY_TYPE, BY_NAME]:
+			return 0
+		if row["status"] in [FUTURE, DONE]:
+			return 2 if row["status"] == FUTURE else 3
+		return 1 if order in [BY_STEPS_LEFT, BY_SHARE_DONE] and row["total"] == 0 else 0
 	out.sort_custom(func(a, b):
-		var x: Variant = a["order"]
-		var y: Variant = b["order"]
-		match sorting.selected:
-			1:
+		var x: Variant = last.call(a)
+		var y: Variant = last.call(b)
+		if x != y:
+			return x < y
+		match order:
+			BY_READY:
 				x = ready.find(a["status"])
 				y = ready.find(b["status"])
-			2:
+			BY_STEPS_LEFT:
 				x = left.call(a)
 				y = left.call(b)
-			3:
+			BY_SHARE_DONE:
 				x = -share.call(a)
 				y = -share.call(b)
-			4:
+			BY_NAME:
 				x = String(a["title"]).to_lower()
 				y = String(b["title"]).to_lower()
 		return x < y if x != y else a["order"] < b["order"])
 	return out
+
+func order_name() -> String:
+	return SORTS[maxi(0, sorting.selected)]
 
 func count(status: String) -> int:
 	return rows.filter(func(row): return row["status"] == status).size()
@@ -209,7 +230,7 @@ func rebuild() -> void:
 	else:
 		summary.tooltip_text = ""
 	# Built again only when something in it changed, so scrolling and focus survive a refresh.
-	var key := var_to_str([now, active_id, search.text])
+	var key := var_to_str([now, active_id, search.text, order_name()])
 	if key != shown:
 		shown = key
 		var focus_id := ""
@@ -220,7 +241,10 @@ func rebuild() -> void:
 			list.remove_child(child)
 			child.queue_free()
 		buttons.clear()
-		for group in GROUPS:
+		if order_name() != BY_TYPE:
+			for row in now:
+				list.add_child(_row(row, full_name(row) + progress(row)))
+		for group in GROUPS if order_name() == BY_TYPE else []:
 			var members := now.filter(func(row): return row["group"] == group)
 			if not members.is_empty():
 				list.add_child(_group(group, members))
@@ -254,8 +278,18 @@ func _group(group: String, members: Array) -> Control:
 			head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			inside.add_child(head)
 		for row in methods[method]:
-			inside.add_child(_row(row, Plain.lot(row["lot"]) if shared else "%s: %s" % [method, Plain.lot(row["lot"])] if method != "" else row["title"]))
+			inside.add_child(_row(row, Plain.lot(row["lot"]) if shared else full_name(row)))
 	return box
+
+static func full_name(row: Dictionary) -> String:
+	return "%s: %s" % [row["method"], Plain.lot(row["lot"])] if row["method"] != "" else row["title"]
+
+## The number the list is ordered by, when it is ordered by steps.
+func progress(row: Dictionary) -> String:
+	if row["total"] == 0 or row["status"] == DONE or not order_name() in [BY_STEPS_LEFT, BY_SHARE_DONE]:
+		return ""
+	var left: int = row["total"] - row["done"]
+	return "  (%d step%s left)" % [left, "" if left == 1 else "s"] if order_name() == BY_STEPS_LEFT else "  (%d of %d steps done)" % [row["done"], row["total"]]
 
 func _row(row: Dictionary, text: String) -> Control:
 	var line := HBoxContainer.new()
