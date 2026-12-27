@@ -167,6 +167,7 @@ struct WorkerBotSaveData {
     WorkerTrail trail{};
     std::vector<Vector3d> via_m{};
     double route_s_m{0.0};
+    std::string next_rock{};       // Far Mining Mk I: where it goes once it is home and empty
     std::string giving_way_to{};   // the worker it backs up for, until that one is past
 };
 inline constexpr double kWorkerBotBatteryJ = 12000.0;
@@ -174,6 +175,7 @@ inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found out
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
 inline constexpr double kWorkerBotWideTrayKg = 1.5;          // "wide-tray" upgrade (mine slice 13)
+inline constexpr const char* track_rollers_upgrade = "track-rollers";  // Far Mining Mk I
 inline constexpr double kWorkerBotRadiusM = 0.12;
 inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
@@ -1710,6 +1712,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 entry.set("via_m", detail::worker_way_to_json(b.via_m));
                 entry.set("route_s_m", JsonValue(b.route_s_m));
             }
+            if (!b.next_rock.empty()) entry.set("next_rock", JsonValue(b.next_rock));
             if (!b.giving_way_to.empty()) entry.set("giving_way_to", JsonValue(b.giving_way_to));
             bots.push_back(std::move(entry));
         }
@@ -2097,7 +2100,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || id == sample_changer_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == track_rollers_upgrade || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || id == sample_changer_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -2472,6 +2475,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const JsonValue* o = entry.find("orders")) b.orders = detail::worker_orders_from_json(*o);
             if (surveyor && (b.orders.keep_kg != 0.0 || b.orders.stop_when_met)) throw std::runtime_error("invalid worker orders");
             if (const JsonValue* w = entry.find("trail_m")) b.trail = detail::worker_way_from_json(*w);
+            if (const JsonValue* w = entry.find("next_rock")) {
+                b.next_rock = w->as_string();
+                if (surveyor || std::none_of(data.world_deposits.begin(), data.world_deposits.end(), [&](const auto& d) { return d.body_id == b.next_rock; }))
+                    throw std::runtime_error("invalid worker order");
+            }
             if (const JsonValue* w = entry.find("giving_way_to")) b.giving_way_to = w->as_string();
             if (const JsonValue* w = entry.find("via_m")) {
                 b.via_m = detail::worker_way_from_json(*w);
@@ -3267,9 +3275,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"wide-tray")!=data.opening_upgrades.end() &&
             std::none_of(data.worker_bots.begin(),data.worker_bots.end(),[](const auto& b){return b.kind=="miner";}))
             throw std::runtime_error("wide tray without a mining bot");
+        if (std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),track_rollers_upgrade)!=data.opening_upgrades.end() &&
+            std::none_of(data.worker_bots.begin(),data.worker_bots.end(),[](const auto& b){return b.kind=="miner";}))
+            throw std::runtime_error("track rollers without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
-            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade || u==sample_changer_upgrade) continue;  // checked above
+            if (u=="wide-tray" || u==track_rollers_upgrade || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade || u==sample_changer_upgrade) continue;  // checked above
             if (u=="scan-mirror") {
                 if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
                     throw std::runtime_error("scan mirror without an installed lens");
