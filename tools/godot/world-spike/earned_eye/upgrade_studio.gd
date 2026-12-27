@@ -32,7 +32,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
 uniform float heat = 0.0;
 uniform float mark = 0.0;
 void fragment() {
-	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.4);
+	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 4.0);
 	vec3 hot = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.34), heat);
 	ALBEDO = hot*heat*heat*(0.06 + 1.25*edge) + vec3(1.0, 0.72, 0.32)*edge*mark;
 }
