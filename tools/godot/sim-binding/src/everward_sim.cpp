@@ -2009,6 +2009,9 @@ Dictionary EverwardSim::get_bot(const String& id) const {
     d["outcrop_id"] = String::utf8(b.outcrop_id.c_str());
     d["next_rock"] = String::utf8(b.next_rock.c_str());
     d["haul_m"] = SimCore::bot_haul_m(b);
+    PackedVector2Array road;   // from its dock past the cache to its rock, for the Map
+    for (const auto& p : core_.bot_road(b)) road.push_back(Vector2(static_cast<real_t>(p.x), static_cast<real_t>(p.y)));
+    d["road"] = road;
     d["cache_id"] = String::utf8(b.cache_id.c_str());
     d["built_tick"] = static_cast<int64_t>(b.built_tick);
     PackedFloat64Array pos;

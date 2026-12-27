@@ -832,7 +832,7 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	boom.mesh=cone
 	boom.material_override=metal
 	drill.add_child(boom)
-	boom.rotation=Vector3(-PI*0.5,0,0)
+	boom.rotation=Vector3(PI*0.5,0,0)   # the point goes into the rock
 	boom.position=Vector3(0,0,-0.05)
 	var lamp:=MeshInstance3D.new()
 	lamp.name="BotLamp"
@@ -846,7 +846,38 @@ func make_bot_parts(label: String, hull_color: Color) -> Dictionary:
 	root.add_child(lamp)
 	lamp.position=Vector3(0.05,0.13,-0.07)
 	root.hide()
-	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0}
+	return {"root":root,"drill":drill,"load":load_node,"lamp":lamp,"tray":tray,"heading":0.0,"rollers":make_rollers(root)}
+
+## Track rollers (docs/FAR_MINING_MK1.md): pale stone wheels standing proud of the tracks.
+## Each has a dark hub and one bright bolt, so that it can be seen to turn.
+func make_rollers(root: Node3D) -> Node3D:
+	var stone:=machined(Color(0.86,0.80,0.68),0.05,0.45)
+	var hub:=machined(Color(0.20,0.20,0.22),0.7,0.4)
+	var bolt:=machined(Color(0.95,0.62,0.20),0.6,0.35)
+	var rollers:=Node3D.new()
+	rollers.name="BotRollers"
+	root.add_child(rollers)
+	rollers.hide()
+	for side in [-1.0,1.0]:
+		for at in [-0.096,-0.032,0.032,0.096]:
+			var axle:=Node3D.new()
+			axle.name="BotRoller%s%d"%["L" if side<0 else "R",rollers.get_child_count()%4+1]
+			rollers.add_child(axle)
+			axle.position=Vector3(side*0.127,0.031,at)
+			for part in [[0.029,0.014,stone,0.0,0.0],[0.012,0.019,hub,0.0,0.0],[0.0045,0.018,bolt,0.020,0.0]]:
+				var disc:=MeshInstance3D.new()
+				var drum:=CylinderMesh.new()
+				drum.top_radius=part[0]
+				drum.bottom_radius=part[0]
+				drum.height=part[1]
+				drum.radial_segments=20
+				drum.rings=1
+				disc.mesh=drum
+				disc.material_override=part[2]
+				disc.rotation=Vector3(0,0,PI*0.5)
+				disc.position=Vector3(0,part[3],0)
+				axle.add_child(disc)
+	return rollers
 
 func build_bot_visual() -> void:
 	var one:=make_bot_parts("CrashBot01",Color(0.58,0.55,0.48))
@@ -875,6 +906,7 @@ func sync_bot(sim: Object, online: bool) -> void:
 
 func sync_bot_parts(sim: Object, online: bool, id: String, parts: Dictionary) -> void:
 	var p_visual: Node3D=parts["root"]
+	var fitted: bool=bool(sim.get_fabricator(FAB["id"]).get("track_rollers",false)) if sim!=null and online and sim.has_method("get_fabricator") else false
 	var p_drill: Node3D=parts["drill"]
 	var p_load: MeshInstance3D=parts["load"]
 	var p_lamp: MeshInstance3D=parts["lamp"]
@@ -899,6 +931,12 @@ func sync_bot_parts(sim: Object, online: bool, id: String, parts: Dictionary) ->
 	p_visual.global_position=at
 	p_visual.rotation=Vector3(0,p_heading,0)
 	parts["heading"]=p_heading
+	# Too far in one look is a load, not a drive.
+	var rolled: float=moved.dot(-p_visual.global_basis.z)/0.029 if moved.length()<1.0 else 0.0
+	parts["rollers"].visible=fitted
+	if fitted:
+		for axle: Node3D in parts["rollers"].get_children():
+			axle.rotate_x(-rolled)
 	var level: float=clampf(float(info.get("cargo_kg",0.0))/maxf(float(info.get("cargo_capacity_kg",1.0)),0.001),0.0,1.0)
 	# Mine slice 13: a widened tray (1.5 kg) is drawn half as wide again.
 	var wide: float=1.5 if float(info.get("cargo_capacity_kg",1.0))>1.0+1e-6 else 1.0

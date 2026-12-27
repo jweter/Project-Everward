@@ -17,6 +17,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 - Rollers of hard rock take the drag out of the tracks. The motor still draws 6 W, but the bot goes
   0.15 m/s instead of 0.05, so a metre costs 40 J. The battery is the same.
+- They can be seen: four pale stone wheels stand proud of each track, and turn as it drives.
 - Without the upgrade every bot behaves to the tick as before.
 
 ## Finding the way
@@ -33,7 +34,8 @@ All numbers are a versioned gameplay balance proposal (v1).
 ## Giving the order
 
 - **Map**: choose a rock, press **Send the mining bot**. The one with nothing to do goes first.
-  The Map also says who digs there, how far it is and how long the drive takes.
+  The Map also says who works there, how far it is and how long the drive takes, and draws the
+  road of every bot at work (`get_bot(id)["road"]`).
 - **Workers**: "Digs at" on each miner's card.
 - The mining team's list and the laboratory's "Fetch and test everything" use the same rocks.
 - Sent elsewhere while it is out, a bot brings home what it carries, and then goes. That order

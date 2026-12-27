@@ -36,6 +36,9 @@ func start(rollers: bool) -> void:
 	d["probes"][0]["opening_upgrades"].append("sample-changer")
 	if rollers:
 		d["probes"][0]["opening_upgrades"].append("track-rollers")
+	for miner in d["probes"][0]["worker_bots"]:
+		if miner["kind"] == "miner":
+			miner["battery_j"] = 11500.0
 	check(eye.sim.load_json(JSON.stringify(d)), "the saved game loads")
 	for rock in [CrashSite.FLOOR] + CrashSite.CRAGS + CrashSite.SUNK:
 		var at: Array = rock["native"]
@@ -84,6 +87,15 @@ func run() -> void:
 			break
 	check(eye.sim.get_fabricator("crash-fab-a")["track_rollers"], "the rollers are made: " + t.recovery.message)
 	check(is_equal_approx(bot(A)["speed_mps"], 0.15), "the bots are three times as fast")
+	start(true)
+	var axle: Node3D = eye.crash_site.bot_parts[A]["rollers"].get_child(0)
+	check(axle.is_visible_in_tree(), "and the rollers show on them")
+	eye.sim.send_miner(A, "crash-outcrop-e")
+	check(until(func(): return bot(A)["state"] == "to_outcrop", 60), "one sets out")
+	eye.step(0.05)
+	var turned := axle.basis
+	eye.step(0.5)
+	check(not axle.basis.is_equal_approx(turned), "and they turn as it drives: %s %s" % [bot(A)["status"], bot(A)["position"]])
 	# Every rock this side of the rift, there and back.
 	for rock in NEAR:
 		start(true)
@@ -102,7 +114,7 @@ func run() -> void:
 	m.send.pressed.emit()
 	check(bot(A)["working"] and m.tell.text.contains("on its way to crag F"), "one press does it: " + m.tell.text)
 	m.refresh()
-	check(m.detail.text.contains("Mining bot digs here") and m.send.text == "Send the second mining bot", "the Map shows who digs there: " + m.detail.text)
+	check(m.detail.text.contains("Mining bot works here") and m.send.text == "Send the second mining bot", "the Map shows who digs there: " + m.detail.text)
 	m.send.pressed.emit()
 	check(until(func(): return stock(FAR) >= 3.0, 9000), "two bots work one crag side by side: %s %s" % [bot(A)["status"], bot(B)["status"]])
 	m.refresh()

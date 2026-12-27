@@ -303,7 +303,8 @@ func miners_text(rock: String) -> String:
 		var info: Dictionary = host.sim.get_bot(id)
 		if info.is_empty() or not digs(id, rock):
 			continue
-		text += "\n%s digs here" % String(host.worker_view.NAMES[id])
+		var there: bool = info["state"] == "drilling" and String(info["next_rock"]).is_empty()
+		text += "\n%s %s" % [String(host.worker_view.NAMES[id]), "is drilling here" if there else "works here"]
 		if String(info["next_rock"]).is_empty():
 			text += ", %.0f m from the cache, about %.0f min of driving there and back" % [float(info["haul_m"]), maxf(1.0, 2.0 * float(info["haul_m"]) / float(info["speed_mps"]) / 60.0)]
 		text += "."
@@ -458,6 +459,7 @@ func _draw_chart() -> void:
 			line.append(pixel(Vector2(ahead, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-ahead))))
 		chart.draw_polyline(line, Color("#33424f"), maxf(3.0, (Rift.FAR_LIP - Rift.NEAR_LIP) * zoom), true)
 		chart.draw_string(font, line[40] + Vector2(8, 0), "The rift", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#8ba0b2"))
+	draw_roads()
 	var taken: Array[Rect2] = []
 	var turned := deg_to_rad(float(host.survival_energy().get("heading_degrees", 0.0)))
 	draw_hull(chart, pixel(here()), turned, zoom)
@@ -494,11 +496,27 @@ func _draw_chart() -> void:
 			if taken.any(func(t): return t.intersects(plate)) or not Rect2(Vector2.ZERO, chart.size).encloses(plate):
 				continue
 			taken.append(plate)
+			chart.draw_string_outline(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color("#141b22"))
 			chart.draw_string(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK[s["kind"]])
 			break
 	var bar := Vector2(16, chart.size.y - 16)
 	chart.draw_line(bar, bar + Vector2(step * zoom, 0), Color.WHITE, 2.0)
 	chart.draw_string(font, bar - Vector2(0, 7), "%.0f m" % step, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+
+## The way each miner at work drives, dashed, from its dock to its rock. The chosen rock's stands out.
+func draw_roads() -> void:
+	for id in host.terminal.workers.MINERS:
+		var info: Dictionary = host.sim.get_bot(id)
+		if info.is_empty() or not info["working"]:
+			continue
+		var ink: Color = INK["worker"]
+		ink.a = 1.0 if String(info["outcrop_id"]) == chosen else 0.45
+		var road: PackedVector2Array = info["road"]
+		for i in range(1, road.size()):
+			var from := pixel(road[i - 1])
+			var to := pixel(road[i])
+			if from.distance_to(to) > 1.0:
+				chart.draw_dashed_line(from, to, ink, 2.0, 7.0, true, true)
 
 ## The rift is drawn once a rock on its far side is known, or the probe is close to it.
 func knows_rift() -> bool:

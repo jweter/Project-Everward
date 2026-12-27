@@ -3334,6 +3334,12 @@ private:
         }
     }
 public:
+    [[nodiscard]] static std::vector<Vector3d> bot_road(const WorkerBotSaveData& b) {
+        std::vector<Vector3d> road{b.dock_m, b.cache_point_m};
+        road.insert(road.end(), b.via_m.begin(), b.via_m.end());
+        road.push_back(b.outcrop_point_m);
+        return road;
+    }
     // Sends one miner to a rock, now or as soon as it is home and empty.
     [[nodiscard]] std::string send_miner_blocker(const std::string& id, const std::string& rock) const {
         const auto it = bots_.find(id);

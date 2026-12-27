@@ -699,7 +699,9 @@ func _show_team(there: Array) -> void:
 		rocks[stop[0]] = true
 	for id in Array(state["known"]) + host.terminal.recovery.far_rocks():
 		rocks[id] = true
-	for rock in rocks:
+	var in_order := rocks.keys()
+	in_order.sort_custom(func(a, b): return a < b if a.contains("outcrop") == b.contains("outcrop") else a.contains("outcrop"))
+	for rock in in_order:
 		if not team["wants"].has(rock):
 			var pick := _choice(team["list"], "", KEEP_ROCK.map(func(kg): return "None" if kg <= 0.0 else "Keep %.0f kg" % kg), want_rock.bind(rock))
 			team["wants"][rock] = {"pick":pick, "name":pick.get_parent().get_child(0)}
