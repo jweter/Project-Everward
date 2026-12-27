@@ -144,6 +144,13 @@ func metal_short() -> float:
 	var now:=metal_wanted()-have
 	return now if now>1e-6 else maxf(0.0,all_wanted()-have)
 
+## On the way to a launch: what is poured and what is in the hearth will do for every part.
+func metal_covered() -> bool:
+	if t.workshop_first or not asked and not t.recovery.seam_found():
+		return false
+	var metal: Dictionary=t.recovery.salvage_info()
+	return float(metal.get("metal_kg",0.0))+float(metal.get("melt",{}).get("kg",0.0))+1e-6>=all_wanted()
+
 func work(goal: Dictionary, part: Dictionary, p: Dictionary) -> Dictionary:
 	if bool(t.host.sim.get_hop().get("in_flight",false)):
 		return t.look_step("The wreck is in the air.","wait for it to land")
@@ -518,6 +525,17 @@ func launch_gas(p: Dictionary, why: String, need: float, on_board: float, ready:
 		if not t.recovery.furnace_in_reach(info):
 			return t.expedition.drive_to(t.furnace_stop(info),p,fetch)
 		return t.furnace_visit(info,p,fetch)
+	# Metal left in the hearth keeps the ice out of it.
+	var melt: Dictionary=t.recovery.salvage_info().get("melt",{})
+	if not melt.is_empty():
+		var full:=why+" The ice needs the furnace, and there is still metal in it."
+		if not melt["done"]:
+			return wait_step(p,full+" It is %.0f%% melted."%floorf(100.0*float(melt["melted"])),"it has melted")
+		if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+			return t.first_steps_down(p,full)
+		if not t.recovery.furnace_in_reach(info):
+			return t.expedition.drive_to(t.furnace_stop(info),p,full)
+		return t.furnace_visit(info,p,full)
 	if bot["working"]:
 		if String(bot["rock"])!=CrashSite.SEAM["id"]:
 			return t.expedition.on_floor(t.build_step(why+" Ice gives far more of it than any crag","Call the tender home, then send it to the seam.","tender_button"))
