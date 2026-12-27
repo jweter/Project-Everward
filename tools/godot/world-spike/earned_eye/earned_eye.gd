@@ -329,7 +329,7 @@ func sync_hull() -> void:
 	elif integrated_awakening and not research_demo:
 		var direction:=optical_axis.rotated(Vector3.UP,deg_to_rad(40.0)) if work_view else optical_axis
 		# Tipped down over the work floor from the crest; level with the horizon out on the basin.
-		var tilt:=lerpf(0.55,0.20,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
+		var tilt:=lerpf(0.42,0.16,smoothstep(0.0,1.0,clampf(-offset.y/2.75,0.0,1.0)))
 		if hop_jet!=null:
 			tilt=lerpf(tilt,0.86,clampf(hop_jet.look.x,0.0,1.0))
 		# A survey turns the eye once round to the right, easing in and out.
@@ -750,7 +750,7 @@ func _build_interface() -> void:
 	add_child(feed)
 	image = TextureRect.new()
 	image.texture = feed.get_texture()
-	image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_SCALE
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1897,8 +1897,11 @@ func _refresh() -> void:
 	if feed.size != feed_size:
 		feed.size = feed_size
 		VisualQuality.smooth(feed, graphics_preset, feed_size.x >= 480)
-		# Coarse pictures keep their honest square pixels; a scanned one is smooth.
-		image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if feed_size.x < 480 else CanvasItem.TEXTURE_FILTER_LINEAR
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if image.material is ShaderMaterial and integrated_awakening and not research_demo:
+		# A coarse picture is rebuilt smoothly from its own few pixels; the first eye also shows its damage.
+		image.material.set_shader_parameter("coarse", 1.0 if feed_size.x < 960 else 0.0)
+		image.material.set_shader_parameter("hurt", 1.0 if feed_size == OpticalFeed.BASELINE else 0.0)
 	var full_size := OpticalFeed.feed_size(lens)
 	if full_size != feed_full_size:
 		var notice := OpticalFeed.upgrade_notice(feed_full_size, full_size, int(lens.get("mirror", 0)))
@@ -1933,7 +1936,8 @@ func _refresh() -> void:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
 		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
 		if image != null and image.material is ShaderMaterial:
-			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction, sun_at.y) if integrated_awakening and not research_demo else 1.0)
+			if world_environment != null and integrated_awakening and not research_demo:
+				world_environment.tonemap_exposure = VisualQuality.eye_exposure(light_fraction, sun_at.y)
 			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)

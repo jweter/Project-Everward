@@ -58,6 +58,7 @@ class Kit:
 	var st := SurfaceTool.new()
 	## Where the next pieces go: everything passes through quad, so this moves them all.
 	var frame := Transform3D.IDENTITY
+	var stride := 0.03        # length of one piece of a bent pipe
 	func _init() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_smooth_group(-1)
@@ -166,7 +167,7 @@ class Kit:
 			var ease: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)])*0.18
 			curve.add_point(points[i], -ease, ease)
 		var length := curve.get_baked_length()
-		var steps := maxi(3, int(length/0.03))
+		var steps := maxi(3, int(length/stride))
 		var last: Array[Vector3] = []
 		var from := Vector3()
 		var side := Vector3()
