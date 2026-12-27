@@ -273,7 +273,7 @@ func present(enabled: bool, online: bool) -> void:
 		button.disabled = not active
 	for kind in picks:
 		picks[kind].disabled = not active
-	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	feed.render_target_update_mode = SubViewport.UPDATE_WHEN_PARENT_VISIBLE if active else SubViewport.UPDATE_DISABLED
 	if not active:
 		news.hide()
 		before_toggle.hide()

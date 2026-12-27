@@ -3,11 +3,11 @@ const Plain = preload("res://earned_eye/plain_words.gd")
 ## Player-facing guidance only. A need is not a recipe or an authorization.
 const NEEDS := {
 	"optics":"See the surroundings so the probe can locate and handle specimens.",
-	"solar":"Generate more power to sustain experiments and future repairs.",
+	"solar":"A bigger collector catches more sun, so the battery fills faster.",
 	"battery":"Store more energy for work when generation is low.",
 	"endurance":"Keep enough energy to continue working without shutting down.",
 	"arm":"Free the seized second arm, so that every arm job takes a third less time.",
-	"propulsion":"Reach new material sources with ground mobility.",
+	"propulsion":"Get the wheels turning and drive down into the basin, to rock nobody has seen.",
 	"acoustics":"Hear how a rock rings, to find cracks inside it without breaking it."
 }
 

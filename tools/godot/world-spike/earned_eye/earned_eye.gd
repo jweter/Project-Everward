@@ -145,6 +145,8 @@ func _ready() -> void:
 			if DisplayServer.get_name() != "headless":
 				add_child(WindowFit.new())
 	_mount_terminal()
+	if integrated_awakening and not research_demo and get_tree().current_scene==self:
+		terminal.landing="Ship"
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -1112,7 +1114,7 @@ func flight_rate() -> float:
 ## The sample changer keeps its hands off while the player uses the arm or the Research screen.
 func share_the_lab() -> void:
 	if sim.has_method("set_laboratory_clear"):
-		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
+		sim.set_laboratory_clear(terminal.recovery != null and terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
 
 ## The ship is away to the living world, or looks at it: another picture, other keys, its own pace of time.
 func at_living_world() -> bool:
@@ -1148,6 +1150,7 @@ func step(delta: float) -> void:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
 		terminal.recovery.advance_strip()
+		terminal.recovery.advance_take()
 		terminal.recovery.advance_survey()
 		terminal.recovery.watch_ledge()
 		terminal.press.advance(delta if is_finite(delta) else 0.0)
@@ -1773,6 +1776,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			if event.keycode == KEY_N:
 				route.cycle_local()
+				return
+			if event.keycode == KEY_Z:
+				site_guide.next_range()
 				return
 			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
 				if not worker_view.next():

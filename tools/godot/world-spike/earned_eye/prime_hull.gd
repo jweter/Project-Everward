@@ -676,17 +676,38 @@ func fit_eye(stage: int, filters := 0) -> void:
 	for part in eye_parts:
 		part.queue_free()
 	eye_parts.clear()
+	# Each stage is a piece of its own, so that a new one can be shown for itself.
+	for own in range(1, stage + 1):
+		_eye_stage(own)
+	if filters > 0:
+		_filter_wheel(filters)
+
+## The pieces of the eye that a stage added: 1 lens, 2 scan mirror, 3 fine stage, 4 filters.
+func eye_of(stage: int) -> Array:
+	return eye_parts.filter(func(part): return part.get_meta("stage", 0) == stage)
+
+func _eye_part(node: Node3D, stage: int) -> void:
+	node.set_meta("stage", stage)
+	eye_parts.append(node)
+
+func _eye_kits(stage: int, kits: Array, mats: Array) -> void:
+	for i in kits.size():
+		var node := _add(["EyeFrame", "EyeBronze", "EyeWells"][i] + str(stage), kits[i], mats[i], false)
+		node.position.x = -AXIS_X
+		_eye_part(node, stage)
+
+func _eye_stage(stage: int) -> void:
 	var dark := Kit.new()
 	var brass := Kit.new()
 	var well := Kit.new()
 	var lenses: Array = []      # [centre, radius, rise]
-	if stage >= 1:
+	if stage == 1:
 		# The cell that holds the cast lens, with its three clamps.
 		dark.turned([Vector3(0.522, -1.150, 0), Vector3(0.522, -1.172, 0), Vector3(0.515, -1.180, 1), Vector3(0.480, -1.180, 1), Vector3(0.468, -1.168, 0), Vector3(0.468, -1.120, 0)], 0.5)
 		for i in range(24):
 			brass.bolt(on(TAU*i/24.0, 0.499, -1.180), Vector3.FORWARD, 0.009, 0.006)
 		lenses.append([Vector3(0, 0, -1.175), 0.470, 0.050])
-	if stage >= 2:
+	if stage == 2:
 		# The scan mirror's drive ring, turned by three motors round the bezel.
 		dark.turned([Vector3(0.600, -1.150, 0), Vector3(0.600, -1.236, 0), Vector3(0.592, -1.244, 1), Vector3(0.548, -1.244, 1), Vector3(0.540, -1.236, 0), Vector3(0.540, -1.180, 0)], 0.75)
 		for i in range(60):
@@ -697,7 +718,7 @@ func fit_eye(stage: int, filters := 0) -> void:
 			dark.box(on(a, 0.660, -1.165), Vector3(0.135, 0.070, 0.120), lie(a), 0.7, 0.010)
 			brass.turned_at(on(a, 0.665, -1.225), 0.036, 0.040)
 			brass.pipe([on(a + 0.10, 0.665, -1.150), on(a + 0.17, 0.690, -1.120), on(a + 0.19, 0.690, -1.020)], 0.010, 0.5, 8)
-	if stage >= 3:
+	if stage == 3:
 		# The fine stage's hood, and the two small guide eyes from the sheet.
 		dark.turned([Vector3(0.545, -1.240, 0), Vector3(0.558, -1.330, 0), Vector3(0.552, -1.338, 1), Vector3(0.538, -1.338, 1), Vector3(0.530, -1.330, 0), Vector3(0.520, -1.240, 0)], 0.35)
 		for k in range(3):
@@ -709,15 +730,7 @@ func fit_eye(stage: int, filters := 0) -> void:
 			brass.turned_at(c + Vector3(0, 0, -1.205), r + 0.010, 0.020)
 			well.turned_at(c + Vector3(0, 0, -1.212), r*0.84, 0.020)
 			lenses.append([c + Vector3(0, 0, -1.224), r*0.80, r*0.10])
-	if filters > 0:
-		var c := on(0.80, 0.700, -1.13)
-		dark.turned_at(c, 0.135, 0.090)
-		brass.turned_at(c + Vector3(0, 0, -0.045), 0.030, 0.030)
-	for pair in [["EyeFrame", dark, alloy()], ["EyeBronze", brass, bronze()], ["EyeWells", well, hose()]]:
-		if (stage >= 1 or filters > 0) and (pair[1] != well or stage >= 3):
-			var node := _add(pair[0], pair[1], pair[2], false)
-			node.position.x = -AXIS_X
-			eye_parts.append(node)
+	_eye_kits(stage, [dark, brass, well] if stage == 3 else [dark, brass], [alloy(), bronze(), hose()])
 	for l in lenses:
 		var lens := MeshInstance3D.new()
 		lens.name = "EyeGlass"
@@ -726,7 +739,16 @@ func fit_eye(stage: int, filters := 0) -> void:
 		lens.position = l[0] - Vector3(AXIS_X, 0, 0)
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(lens)
-		eye_parts.append(lens)
+		_eye_part(lens, stage)
+
+## A turret beside the lens, with a pane for each colour cast so far.
+func _filter_wheel(filters: int) -> void:
+	var dark := Kit.new()
+	var brass := Kit.new()
+	var c := on(0.80, 0.700, -1.13)
+	dark.turned_at(c, 0.135, 0.090)
+	brass.turned_at(c + Vector3(0, 0, -0.045), 0.030, 0.030)
+	_eye_kits(4, [dark, brass], [alloy(), bronze()])
 	const TINTS := [Color(0.26, 0.025, 0.02), Color(0.02, 0.06, 0.28), Color(0.025, 0.19, 0.05)]
 	for i in range(mini(filters, 3)):
 		var pane := MeshInstance3D.new()
@@ -740,4 +762,4 @@ func fit_eye(stage: int, filters := 0) -> void:
 		pane.material_override = tint
 		pane.position = on(0.80, 0.700, -1.176) + Vector3(cos(TAU*i/3.0), sin(TAU*i/3.0), 0)*0.082 - Vector3(AXIS_X, 0, 0)
 		add_child(pane)
-		eye_parts.append(pane)
+		_eye_part(pane, 4)

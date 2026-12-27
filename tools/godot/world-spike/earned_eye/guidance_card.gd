@@ -9,19 +9,27 @@ var stack: VBoxContainer
 var shown := "-"
 var also := ""                 # something the workers could do meanwhile; never the next step
 var shown_also := ""
+const Icons = preload("res://earned_eye/icons.gd")
+var sign_box: Control
+var sign_name := "target"
+var share := -1.0              # how far the goal is, from "NEXT (7/12)"
+## The lines under the step: a sign says what each is about, instead of a word in capitals.
+const SIGNS := {"SUGGESTED GOAL": "flag", "GOAL": "flag", "ACTIVE GOAL": "flag", "YOUR GOAL": "flag", "NEED": "parts", "WHERE": "Map", "WHY": "question", "FIRST": "setup", "BLOCKED": "blocked", "ALSO": "Workers"}
 
 func _init() -> void:
-	var style := Look.box(Look.PANEL.lightened(0.03), 14, 8)
-	style.border_color = Look.AMBER
-	style.border_width_left = 3
-	add_theme_stylebox_override("panel", style)
+	add_theme_stylebox_override("panel", Look.plate(Color(Look.RAISED, 0.62), 14, 9, 12))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	add_child(row)
+	sign_box = Control.new()
+	sign_box.custom_minimum_size = Vector2(50, 50)
+	sign_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sign_box.draw.connect(_draw_sign)
+	row.add_child(sign_box)
 	stack = VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	stack.add_theme_constant_override("separation", 1)
+	stack.add_theme_constant_override("separation", 2)
 	row.add_child(stack)
 	source = Label.new()
 	source.hide()
@@ -40,9 +48,16 @@ func _init() -> void:
 	leave.hide()
 	buttons.add_child(leave)
 
+## On its own screen the card says everything. On the others it keeps to the step and
+## what stands in the way, so that the screen itself has the room; the rest is one
+## touch of the pointer away.
+var brief := false
+var was_brief := false
+
 func present() -> void:
-	if source.text == shown and also == shown_also:
+	if source.text == shown and also == shown_also and brief == was_brief:
 		return
+	was_brief = brief
 	shown = source.text
 	shown_also = also
 	for child in stack.get_children():
@@ -54,29 +69,82 @@ func present() -> void:
 		var key := line.strip_edges()
 		return 0 if key.begins_with("NEXT") else 1 if key.begins_with("BLOCKED") else 2
 	var context := PackedStringArray()
+	var said := lines.filter(func(line): return line.strip_edges().begins_with("NEXT")).size()
 	for wanted in 3:
 		for line: String in lines:
 			if line.strip_edges().is_empty() or rank.call(line) != wanted:
 				continue
+			if wanted == 2 and brief and not (said == 1 and stack.get_child_count() == 1 and not line.strip_edges().contains("GOAL")):
+				context.append(line.strip_edges())
+				continue
 			if wanted < 2:
 				context.append(line.strip_edges())
-			var label := Label.new()
-			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			label.text = line
 			if wanted == 0:
-				label.add_theme_color_override("font_color", Look.AMBER)
-			elif wanted == 2 and lines.size() > 1:
-				label.theme_type_variation = "MutedLabel"
-			elif wanted == 1:
-				label.add_theme_color_override("font_color", Look.RED)
-				label.add_theme_font_size_override("font_size", Look.SMALL)
-			stack.add_child(label)
+				_step(line.strip_edges())
+			else:
+				_note(line.strip_edges(), Look.RED if wanted == 1 else Look.MUTED if lines.size() > 1 else Look.INK)
 	button.tooltip_text = "\n".join(context)
-	if also != "":
-		var hint := Label.new()
-		hint.name = "Also"
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		hint.text = "ALSO: " + also
-		hint.add_theme_color_override("font_color", Look.ICE)
-		hint.add_theme_font_size_override("font_size", Look.SMALL)
-		stack.add_child(hint)
+	if also != "" and not brief:
+		_note("ALSO: " + also, Look.ICE).name = "Also"
+	sign_box.queue_redraw()
+
+## "NEXT (3/9): Research → Iron ore → Does it melt?" as a way to follow: the screens
+## in grey with their own signs, and what to press at the end of it.
+func _step(line: String) -> void:
+	var head := line.get_slice(":", 0)
+	var rest := line.trim_prefix(head + ":").strip_edges()
+	share = -1.0
+	if head.contains("("):
+		var count := head.get_slice("(", 1).trim_suffix(")").split("/")
+		if count.size() == 2 and float(count[1]) > 0.0:
+			share = clampf((float(count[0]) - 1.0)/float(count[1]), 0.0, 1.0)
+	var way := HFlowContainer.new()
+	way.add_theme_constant_override("h_separation", 8)
+	way.add_theme_constant_override("v_separation", 0)
+	stack.add_child(way)
+	var parts := rest.split(" → ")
+	sign_name = parts[0] if Icons.has(parts[0]) else "target"
+	for i in parts.size():
+		if i > 0:
+			way.add_child(Icons.mark("ready", 11, Look.MUTED.darkened(0.2)))
+		var last := i == parts.size() - 1
+		var words := Look.text(parts[i], 19 if last else 17, Look.AMBER if last else Look.INK, true)
+		if parts.size() == 1:
+			# A whole sentence wraps like one.
+			words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		elif i > 0 and not last and words.get_minimum_size().x > 230.0:
+			# The way there may be cut short, never its end.
+			words.tooltip_text = parts[i]
+			words.mouse_filter = Control.MOUSE_FILTER_PASS
+			words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			words.custom_minimum_size.x = 230.0
+		way.add_child(words)
+
+func _note(line: String, ink: Color) -> Control:
+	var head := line.get_slice(":", 0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 7)
+	var words := line
+	for key: String in SIGNS:
+		if head == key:
+			var mark := Icons.mark(SIGNS[key], 16, ink)
+			mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			mark.tooltip_text = key.capitalize()
+			row.add_child(mark)
+			words = line.trim_prefix(head + ":").strip_edges()
+			break
+	var label := Look.text(words, Look.SMALL, ink)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	stack.add_child(row)
+	return row
+
+func _draw_sign() -> void:
+	var middle := sign_box.size*0.5
+	sign_box.draw_circle(middle, 21.0, Color(Look.AMBER, 0.16), true, -1.0, true)
+	sign_box.draw_arc(middle, 22.0, 0.0, TAU, 48, Color(Look.AMBER, 0.30), 3.0, true)
+	if share >= 0.0:
+		sign_box.draw_arc(middle, 22.0, -PI*0.5, -PI*0.5 + TAU*maxf(share, 0.02), 48, Look.AMBER, 3.0, true)
+	sign_box.draw_texture_rect(Icons.get_icon(sign_name, 26, Look.AMBER), Rect2(middle - Vector2(13, 13), Vector2(26, 26)), false)

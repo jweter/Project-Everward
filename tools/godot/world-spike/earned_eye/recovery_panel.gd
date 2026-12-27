@@ -718,10 +718,13 @@ func at_source_station(i: int) -> bool:
 	var vel: PackedFloat64Array=host.sim.get_velocity()
 	return squared_up() and absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
 
+## The rock the player chose, or -1 while the guide's is taken (engineering_terminal.gd, aim_at).
+var hand_pick := -1
 func select_source(i: int) -> void:
 	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=sources().size():
 		return
 	selected=i
+	hand_pick=i
 	state="complete" if delivered() else "idle"
 	paused=false
 	message="Selected local specimen."
@@ -740,6 +743,10 @@ func next_index() -> int:
 
 func cycle_local() -> void:
 	var i := next_index()
+	# With one just picked up, the next is the one the guide asks for.
+	var wanted := int(host.terminal.card.get("index", -1)) if host.terminal != null and host.terminal.card.get("module", "") == "goal_recovery" else -1
+	if state == "complete" and wanted >= 0 and wanted != selected:
+		i = wanted
 	if i >= 0:
 		select_source(i)
 		host._refresh()
@@ -1032,7 +1039,7 @@ func refresh() -> void:
 			var present: bool=center.size()==3
 			var nearby:=at_source_station(i)
 			if present:
-				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby})
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby,"lot":String(source["id"]),"name":source_name(i)})
 			var name: String=source_name(i)
 			picker.add_item("%s — %s" % [name,"recovered; another comes loose within a day" if not present and not source.has("outcrop_cut") and not source.has("portion") and source["id"]==newest_piece(source) else "recovered" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
@@ -2756,6 +2763,22 @@ func cache_request_blocker(job: String) -> String:
 		return "Needs %.0f J stored; recharge first." % float(info.get("transfer_energy_j",200.0))
 	return ""
 
+## One press takes on all the rock the furnace needs: the arm goes back to the
+## cache for the next scoop by itself.
+var take_on := false
+func furnace_rock_short() -> float:
+	var kiln:=furnace_info()
+	if host.terminal==null or host.terminal.workshop_first or kiln.is_empty() or kiln["built"]:
+		return 0.0
+	return host.terminal.rock_to_load(kiln)
+
+func advance_take() -> void:
+	if not take_on or state not in ["idle","complete"]:
+		return
+	take_on=false
+	if furnace_rock_short()>1e-6 and cache_request_blocker("take").is_empty():
+		start_cache_job("take")
+
 func start_cache_job(job: String) -> void:
 	var refusal:=cache_request_blocker(job)
 	if not refusal.is_empty():
@@ -2764,6 +2787,7 @@ func start_cache_job(job: String) -> void:
 		return
 	paused=false
 	cut_job=job
+	take_on=job=="take" and furnace_rock_short()>0.0
 	state="cut_deploy"
 	message={"build":"Building the storage cache","store":"Storing rock in the cache","take":"Taking rock from the cache"}[job]+": deploy the port arm, fit the tool and move it to the cache site."
 	refresh()

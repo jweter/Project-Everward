@@ -2,6 +2,9 @@ extends VBoxContainer
 ## Workers screen (docs/WORKER_ORDERS_MK1.md): every machine that works for you, what it is
 ## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
 const Plain = preload("res://earned_eye/plain_words.gd")
+const Look = preload("res://earned_eye/interface_theme.gd")
+const Pictures = preload("res://earned_eye/item_pictures.gd")
+const Portrait = preload("res://earned_eye/worker_portrait.gd")
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
@@ -35,7 +38,7 @@ func mount(eye: Node) -> void:
 	add_theme_constant_override("separation", 10)
 	var heading := Label.new()
 	heading.theme_type_variation = "HeadingLabel"
-	heading.text = "WORKERS"
+	heading.text = "Workers"
 	add_child(heading)
 	intro = _line(self)
 	status = _line(self)
@@ -59,14 +62,21 @@ func _line(parent: Node) -> Label:
 func _card(id: String) -> Dictionary:
 	var box := PanelContainer.new()
 	add_child(box)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 18)
+	box.add_child(pair)
+	var portrait := Portrait.new(id, func(): return host.send_off.body(id) if host.get("send_off") != null else null)
+	pair.add_child(portrait)
 	var inside := VBoxContainer.new()
+	inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inside.add_theme_constant_override("separation", 6)
-	box.add_child(inside)
+	pair.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = String(host.worker_view.NAMES[id]).to_upper()
+	title.text = String(host.worker_view.NAMES[id])
+	title.add_theme_font_size_override("font_size", 21)
 	inside.add_child(title)
-	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
+	var card := {"box":box, "portrait":portrait, "doing":_line(inside), "orders":_line(inside)}
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 8)
 	inside.add_child(row)
@@ -98,7 +108,7 @@ func _hauler_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "HAULER"
+	title.text = "Hauler"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
 	var row := HFlowContainer.new()
@@ -150,7 +160,7 @@ func _old_body_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "YOUR OLD BODY"
+	title.text = "Your old body"
 	inside.add_child(title)
 	var card := {"box":box, "title":title, "doing":_line(inside)}
 	card["move"] = _button(inside, change_body)
@@ -191,7 +201,7 @@ func _builder_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "BUILDER"
+	title.text = "Builder"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
 	card["go"] = _button(inside, build)
@@ -211,7 +221,7 @@ func _works_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "THE DOCK"
+	title.text = "The dock"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside)}
 	var row := HFlowContainer.new()
@@ -416,7 +426,7 @@ func _laboratory_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "LABORATORY"
+	title.text = "Laboratory"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "tests":{}, "rows":{}}
 	var row := HFlowContainer.new()
@@ -587,7 +597,7 @@ func _recycler_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "RECYCLER"
+	title.text = "Recycler"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "rows":{}}
 	card["auto"] = CheckBox.new()
@@ -595,7 +605,7 @@ func _recycler_card() -> Dictionary:
 	card["auto"].toggled.connect(recycle_waste)
 	inside.add_child(card["auto"])
 	card["also"] = _line(inside)
-	card["list"] = VBoxContainer.new()
+	card["list"] = HFlowContainer.new()
 	inside.add_child(card["list"])
 	box.hide()
 	return card
@@ -647,7 +657,7 @@ func _team_card() -> Dictionary:
 	box.add_child(inside)
 	var title := Label.new()
 	title.theme_type_variation = "HeadingLabel"
-	title.text = "MINING TEAM"
+	title.text = "Mining team"
 	inside.add_child(title)
 	var card := {"box":box, "why":_line(inside), "members":{}, "wants":{}}
 	var row := HFlowContainer.new()
@@ -660,7 +670,9 @@ func _team_card() -> Dictionary:
 		member.toggled.connect(join_team.bind(id))
 		row.add_child(member)
 		card["members"][id] = member
-	card["list"] = VBoxContainer.new()
+	card["list"] = HFlowContainer.new()
+	card["list"].add_theme_constant_override("h_separation", 10)
+	card["list"].add_theme_constant_override("v_separation", 10)
 	inside.add_child(card["list"])
 	box.hide()
 	return card
@@ -703,17 +715,50 @@ func _show_team(there: Array) -> void:
 	in_order.sort_custom(func(a, b): return a < b if a.contains("outcrop") == b.contains("outcrop") else a.contains("outcrop"))
 	for rock in in_order:
 		if not team["wants"].has(rock):
-			var pick := _choice(team["list"], "", KEEP_ROCK.map(func(kg): return "None" if kg <= 0.0 else "Keep %.0f kg" % kg), want_rock.bind(rock))
-			team["wants"][rock] = {"pick":pick, "name":pick.get_parent().get_child(0)}
+			team["wants"][rock] = _want_tile(rock)
 	for rock in team["wants"]:
 		var line: Dictionary = team["wants"][rock]
-		line["pick"].get_parent().visible = rocks.has(rock)
+		line["box"].visible = rocks.has(rock)
+		var want := float(state["want"].get(rock, 0.0))
+		line["fill"].visible = want > 0.0
+		line["fill"].value = clampf(float(state["stock"].get(rock, 0.0))/maxf(want, 0.001), 0.0, 1.0)
 		line["pick"].select(nearest(KEEP_ROCK, float(state["want"].get(rock, 0.0))))
 		line["name"].text = "%s, %s" % [Plain.place(rock, CrashSite.rock_name(rock).capitalize()), "used up today" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
 	var on := bool(state["working"])
 	team["work"].text = "Stop the project" if on else "Start the project"
 	team["work"].disabled = not on and not String(state["blocker"]).is_empty()
 	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up for the day. " + ("They find their own way to any rock on this side of the rift." if host.terminal.recovery.has_rollers() else "Drive one of them to a new rock and press F there, and they all know the way. Track rollers from the fabricator take them to every rock on this side of the rift.") + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
+
+## One rock on the team's list: its picture, how much is in store, and how much to keep.
+func _want_tile(rock: String) -> Dictionary:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", Look.box(Look.BASALT, 8, 7, 8))
+	team["list"].add_child(box)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	box.add_child(column)
+	var words := Look.text("", 13, Look.INK)
+	words.custom_minimum_size = Vector2(158, 36)
+	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(words)
+	var picture := TextureRect.new()
+	picture.texture = Pictures.of(rock, "heap")
+	picture.custom_minimum_size = Vector2(158, 72)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	column.add_child(picture)
+	var fill := ProgressBar.new()
+	fill.show_percentage = false
+	fill.max_value = 1.0
+	fill.custom_minimum_size.y = 6
+	column.add_child(fill)
+	var pick := OptionButton.new()
+	for kg in KEEP_ROCK:
+		pick.add_item("None" if kg <= 0.0 else "Keep %.0f kg" % kg)
+	pick.item_selected.connect(want_rock.bind(rock))
+	column.add_child(pick)
+	return {"box":box, "pick":pick, "name":words, "fill":fill}
 
 func _button(row: Node, action: Callable) -> Button:
 	var button := Button.new()
@@ -853,6 +898,8 @@ func refresh() -> void:
 func _show_flyer(card: Dictionary) -> void:
 	var info: Dictionary = host.sim.get_flyer()
 	card["doing"].text = "%s\nTank %.0f%% full, %.2f of %.1f kg." % [info["status"], 100.0*float(info["gas_kg"])/float(info["gas_max_kg"]), float(info["gas_kg"]), float(info["gas_max_kg"])]
+	card["portrait"].store_sign = "gas"
+	card["portrait"].show_state(bool(info["ordered"]), float(info["gas_kg"])/float(info["gas_max_kg"]), "%.2f of %.1f kg gas" % [float(info["gas_kg"]), float(info["gas_max_kg"])], -1.0, "")
 	card["orders"].text = "It fills up from the furnace jar, flies over the whole basin, the far side of the rift too, and names every rock it sees. Or take its controls and fly it yourself."
 	card["work"].text = "Call it home" if info["ordered"] else "Search the basin"
 	var blocker: String = host.worker_view.blocker(FLYER)
@@ -870,6 +917,7 @@ func _show(id: String, card: Dictionary) -> void:
 	var full: float = info["battery_max_j"] if id == TENDER else info["battery_capacity_j"]
 	var room: float = info["cargo_max_kg"] if id == TENDER else info["cargo_capacity_kg"]
 	card["doing"].text = "%s\nBattery %.0f%%. Carrying %.1f of %.1f kg." % [info["status"] if not String(info["status"]).is_empty() else "Parked.", 100.0*float(info["battery_j"])/full, float(info["cargo_kg"]), room]
+	card["portrait"].show_state(working, float(info["battery_j"])/full, "Battery %.0f%%" % (100.0*float(info["battery_j"])/full), float(info["cargo_kg"])/maxf(room, 0.001) if room > 0.0 else -1.0, "%.1f of %.1f kg" % [float(info["cargo_kg"]), room])
 	# A rock that ran out stops its miner for good, so say what comes next.
 	if not working and id != TENDER and String(info["status"]).contains("exhausted"):
 		card["doing"].text += "\nMore comes loose at daybreak. To go on now, send it to another rock, or take its controls and show it one."
