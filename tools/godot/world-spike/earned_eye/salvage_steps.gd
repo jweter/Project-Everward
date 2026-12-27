@@ -39,7 +39,10 @@ static func read(panel: Node) -> Dictionary:
 	if not built:
 		var rock := float(kiln.get("rock_on_board_kg", 0.0))
 		var wanted := float(kiln.get("build_kg", 8.0))
-		add.call("Load %.0f kg of drilled rock before you drive down" % wanted, RIDGE, rock + 1e-6 >= wanted, "The furnace is built from it. You have %.1f kg on board." % rock)
+		# The same amount the NEXT card loads: the walls, the first load and the tender.
+		var short: float = 0.0 if panel.off_spine() else maxf(0.0, panel.host.terminal.rock_to_load(kiln))
+		add.call("Load drilled rock before you drive down", RIDGE, short <= 0.0 and rock + 1e-6 >= wanted,
+			"The furnace is built from %.0f kg, and it needs rock to bake. You have %.1f kg on board%s." % [wanted, rock, ", take %.1f kg more" % short if short > 0.0 else ""])
 	add.call("Build the sun furnace", "basin floor, on level ground", built, "" if built else "It melts the metal. Press F where you want it.")
 	var nearest: Dictionary = panel.nearest_hulk()
 	var lies := "basin floor"
