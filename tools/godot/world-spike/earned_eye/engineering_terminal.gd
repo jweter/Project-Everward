@@ -130,6 +130,7 @@ var research_rows: Array = []
 var displayed_research_ids: PackedStringArray=[]
 var seen_question_states: Dictionary={}
 var newly_ready_questions: Dictionary={}
+var lab_reports_seen: int=-1
 ## D03: lot:question -> question text of the step whose result unlocked it.
 var unlock_causes: Dictionary={}
 ## lot -> question text of the most recently finished step on that lot.
@@ -944,6 +945,7 @@ func refresh(sample_energy: bool = false) -> void:
 	telemetry.visible=reserve_strip==null or s.get("survival_energy",{}).is_empty()
 	entries = Planner.recommend(s)
 	close_finished_goal()
+	order_lab()
 	# Preserve inspected project by identity when recommendation order changes.
 	var selected := 0
 	for i in entries.size():
@@ -1300,6 +1302,9 @@ func suggested_guidance() -> Dictionary:
 		var upgrade:=next_upgrade()
 		if not upgrade.is_empty():
 			return clear_to_wait(upgrade)
+		var miner:=second_miner()
+		if not miner.is_empty():
+			return clear_to_wait(miner)
 		for goal in [next_sight(),next_flight(),next_hop(),expedition.next(),refit.next()]:
 			if not goal.is_empty():
 				return clear_to_wait(goal)
@@ -1426,7 +1431,7 @@ func take_portion(title: String, rocks: Array, why: String, large: bool=false) -
 	if not rocks.has(pick) and (not pick.is_empty() or recovery.portion_rocks().size()>1):
 		recovery.wanted_portion_rock=rocks[0]
 		recovery.portion_rock_button.text=recovery.portion_rock_words()
-		return build_step(title,("Choose %s for the large sample." if large else "Choose rock that has not been tested yet: %s.")%recovery.rock_label(rocks[0]),"portion_rock_button")
+		return build_step(title,("Choose %s for the large sample." if large else "Choose %s: it is known to be hard." if recovery.proven_hard_rocks(latest_snapshot.get("campaign_research",[])).has(rocks[0]) else "Choose rock that has not been tested yet: %s.")%recovery.rock_label(rocks[0]),"portion_rock_button")
 	return build_step(title,why,"large_button" if large else "portion_button")
 
 # The next experiment on one lot, or nothing when that lot cannot do it.
@@ -1813,6 +1818,54 @@ func next_upgrade() -> Dictionary:
 		if rock_left(String(bot.get("outcrop_id",""))):
 			return build_step("The mining bot is parked","It can bring in rock while you do something else.","bot_work_button")
 		return next_outcrop(bot)
+	return {}
+
+# The second mining bot, from a new piece of hard rock to the bot at work. The first
+# bot kept the only bit, so the bit is most of the way.
+func second_miner() -> Dictionary:
+	if recovery==null or recovery.bot_info().is_empty() or recovery.departure_info().get("in_orbit",false):
+		return {}
+	var second: Dictionary=recovery.bot2_info()
+	if not second.is_empty():
+		var cache: Dictionary=recovery.cache_info()
+		var room: bool=float(cache.get("stored_kg",0.0))+float(second.get("cargo_capacity_kg",1.0))<=float(cache.get("capacity_kg",0.0))
+		if second.get("working",false) or not room or not rock_left(String(second.get("outcrop_id",""))):
+			return {}
+		return build_step("The second mining bot is parked","It can bring in rock while you do something else.","bot2_work_button")
+	if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
+		return {}
+	var title:="Second mining bot"
+	var goal: Dictionary={"id":"miner2","title":title,"why":"Two bots bring in rock twice as fast."}
+	if not String(host.sim.get_fitted_drill_bit()).is_empty():
+		var refusal: String=recovery.station_request_blocker("bot2")
+		if refusal.begins_with("Return to the crash site"):
+			return go_to_crash_site(title+".")
+		if refusal=="Finish or release the fixture first.":
+			return {"text":title+". The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+		if low_for_arm_job() or refusal.contains("J stored"):
+			return charge_for(title+".")
+		if refusal.is_empty() or refusal==recovery.OFF_SPINE or refusal.begins_with("The probe is turned"):
+			return build_step(title,"The new bit is ready, and the bot takes it.","bot2_build_button")
+		return {}
+	if not String(recovery.drill_bit_candidate()["lot"]).is_empty():
+		return build_step(title,"It needs a drill bit of its own, and this sample is hard enough.","bit_button")
+	var records: Array=latest_snapshot.get("campaign_research",[])
+	var seated: String=host.sim.get_campaign_crusher_lot()
+	if records.any(func(r): return r["lot"]==seated and Planner.hard_lot_in([r])):
+		return {"text":title+". This sample stood 750 N, so it can become the bit. Take it out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	var hard: Array=recovery.proven_hard_rocks(records)
+	for rock in hard:
+		for step in Planner.hard_rock_steps(Planner.portions_of(rock,records),"It has to stand 750 N to become the drill bit of the second mining bot."):
+			var test:=research_step(step["lot"],step["question_id"],goal)
+			if not test.is_empty():
+				return test
+	var stocked:=hard.filter(func(rock): return recovery.portion_rocks().has(rock))
+	if not stocked.is_empty():
+		return take_portion(title,stocked,"It needs a drill bit of its own, ground from a new piece of hard rock.")
+	for rock in hard:
+		var fetch:=fetch_rock({"title":title},rock,0.5)
+		if not fetch.is_empty():
+			return fetch
 	return {}
 
 func rock_left(rock: String) -> bool:
@@ -3478,8 +3531,51 @@ func present_xrf_report(record: Dictionary) -> void:
 	xrf_report_button.visible=not report.is_empty()
 	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
 
+## The active project's plan as jobs for the sample changer, kept up to date while it has that order.
+func order_lab() -> void:
+	if not host.ready_for_boot or not host.sim.has_method("set_lab_needs"):
+		return
+	var info: Dictionary=host.sim.get_laboratory()
+	if not info.get("project",false):
+		return
+	var needs:=lab_needs()
+	if needs["jobs"]!=info["jobs"] or PackedStringArray(needs["spare"])!=info["spare"]:
+		host.sim.set_lab_needs(needs["jobs"],PackedStringArray(needs["spare"]))
+
+func lab_needs() -> Dictionary:
+	# Only whole samples that the player has left in the program.
+	var open: Array=host.sim.get_laboratory()["samples"].filter(func(x): return not x["kept"]).map(func(x): return x["lot"])
+	for item in entries:
+		if item["id"]==chosen_id:
+			var needs:=Plan.lab_needs(item,latest_snapshot)
+			needs["jobs"]=needs["jobs"].filter(func(job): return job["lot"] in open)
+			needs["title"]=String(item["title"])
+			needs["next"]=String(Plan.for_item(item,latest_snapshot)["next"].get("title",""))
+			return needs
+	return {"jobs":[],"spare":[],"title":"","next":""}
+
+## The laboratory answers questions while the player looks elsewhere. What it answered is not news
+## about something still to do, so it leaves the count on the Research tab.
+func drop_answered_questions() -> void:
+	if not host.sim.has_method("get_laboratory"):
+		return
+	var reports:=int(host.sim.get_laboratory().get("reports",0))
+	if reports==lab_reports_seen:
+		return
+	lab_reports_seen=reports
+	var answered: Dictionary={}
+	for key in newly_ready_questions.keys():
+		var at: int=String(key).rfind(":")
+		var lot:=String(key).left(at)
+		if not answered.has(lot):
+			answered[lot]=host.sim.get_research_questions(lot).filter(func(q): return q["state"]=="investigated").map(func(q): return String(q["id"]))
+		if String(key).substr(at+1) in answered[lot]:
+			newly_ready_questions.erase(key)
+			unlock_causes.erase(key)
+
 ## D03: list this lot's unacknowledged unlocks and mark the Research tab.
 func refresh_unlock_notice() -> void:
+	drop_answered_questions()
 	var unlocked: Array=[]
 	for q in research_rows:
 		var key: String=research_lot+":"+String(q["id"])

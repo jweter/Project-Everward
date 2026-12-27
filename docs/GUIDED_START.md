@@ -97,8 +97,12 @@ not part of a save, so the card asks for it to be staged again.
 
 ## Limits
 
-- The guided path ends when the family has told about the last light ([Far Family Mk I](FAR_FAMILY_MK1.md)). A second mining bot, reading rock by
-  its light and the open experiments are left to Engineering.
+- The guided path ends when the family has told about the last light ([Far Family Mk I](FAR_FAMILY_MK1.md)). Reading rock by its light and the
+  open experiments are left to Engineering.
+- The second mining bot is on the path once outcrop C is known and nothing at the
+  fabricator is waiting: a new piece of proven hard rock, its three tests, the bit,
+  the bot (`second_miner()`, `test_second_miner.gd`). A grey "Grind drill bit" says
+  the same in words.
 - The last melts are mostly waiting: about 12 minutes at full time-lapse, during
   which the player is free to explore.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.

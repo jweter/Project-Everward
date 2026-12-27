@@ -2261,7 +2261,7 @@ public:
         if (on) lab_.tests.push_back(id);
         const auto place = [](const std::string& t) { return std::find(lab_tests.begin(), lab_tests.end(), t) - lab_tests.begin(); };
         std::sort(lab_.tests.begin(), lab_.tests.end(), [&](const auto& a, const auto& b) { return place(a) < place(b); });
-        if (lab_.tests.empty()) lab_.working = false;
+        if (lab_.tests.empty() && !lab_.project) lab_.working = false;
         return true;
     }
     bool set_lab_kept(const std::string& lot, bool keep) {
@@ -2271,10 +2271,89 @@ public:
         return true;
     }
     bool set_laboratory_working(bool on) {
-        if (!upgrades_.contains(sample_changer_upgrade) || (on && lab_.tests.empty())) return false;
+        if (!upgrades_.contains(sample_changer_upgrade) || (on && lab_.tests.empty() && !lab_.project)) return false;
         lab_.working = on;
         lab_status_.clear();
         return true;
+    }
+    // Standing orders beyond the samples on board: cut one from the cache, and have the rock fetched.
+    bool set_lab_cut(bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade)) return false;
+        lab_.cut = on;
+        if (!on) lab_.fetch = false;
+        return true;
+    }
+    bool set_lab_fetch(bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade)) return false;
+        lab_.fetch = on;
+        if (on) lab_.cut = true;
+        return true;
+    }
+    // The active project first. What it needs is worked out from its plan and handed over as jobs.
+    bool set_lab_project(bool on) {
+        if (!upgrades_.contains(sample_changer_upgrade)) return false;
+        lab_.project = on;
+        if (!on) {
+            lab_.jobs.clear();
+            lab_.spare.clear();
+            if (lab_.tests.empty()) lab_.working = false;
+        }
+        return true;
+    }
+    bool set_lab_needs(const std::vector<LabJob>& jobs, const std::vector<std::string>& spare) {
+        if (!lab_.project || !std::all_of(jobs.begin(), jobs.end(), [](const auto& j) { return lab_test_known(j.test); }) ||
+            std::set<std::string>(spare.begin(), spare.end()).size() != spare.size()) return false;
+        lab_.jobs = jobs;
+        lab_.spare = spare;
+        return true;
+    }
+    [[nodiscard]] bool lab_possible(const std::string& id) const {
+        return id == "tap_test" ? vibration_installed() : id == "burn" ? upgrades_.contains("reaction-cell") : true;
+    }
+    [[nodiscard]] static bool lab_answered(const SpecimenProvenance& r, const std::string& id) {
+        if (id == "inspect") return r.optical_inspection_tick.has_value();
+        if (id == "electrical") return r.electrical_tick.has_value();
+        if (id == "thermal") return r.thermal_tick.has_value();
+        if (id == "bias_pulse") return r.bias_pulse.has_value();
+        if (id == "tap_test") return r.tap_test_tick.has_value();
+        if (id == "burn") return r.reaction_test_tick.has_value();
+        return !r.crush_trials.empty() && (r.crush_trials.back().fractured || r.crush_trials.back().force_n >= campaign_crusher_force_n(2) - 1e-9);
+    }
+    // One report on any sample of a rock answers a test for that rock. A test that is left, with
+    // no sample that could answer it, is what a new sample is cut for: so it never cuts two at a time.
+    [[nodiscard]] LabRock lab_rock(const std::string& rock) const {
+        LabRock out;
+        std::vector<const SpecimenProvenance*> of_it;
+        for (const auto& [lot, r] : specimen_receipts_)
+            if (r.source_body_id.starts_with(rock) && material_source_key(r.source_body_id) == rock) of_it.push_back(&r);
+        for (const auto& id : lab_.tests) {
+            if (!lab_possible(id)) continue;
+            if (std::any_of(of_it.begin(), of_it.end(), [&](const auto* r) { return lab_answered(*r, id); })) { ++out.done; continue; }
+            ++out.left;
+            out.needs_sample = out.needs_sample || std::none_of(of_it.begin(), of_it.end(), [&](const auto* r) {
+                return !lab_.keeps(r->lot_id) && lab_whole(*r) && (id != "crush" || (r->lot_id.find("-portion-") != std::string::npos && !lab_.spares(r->lot_id))); });
+        }
+        for (const auto* r : of_it) {
+            if (r->electrical_resistance_ohm) out.resistance_ohm = *r->electrical_resistance_ohm;
+            for (const auto& t : r->crush_trials) {
+                out.broke = out.broke || (t.fractured && t.force_n <= campaign_crusher_force_n(2) + 1e-9);
+                out.hard = out.hard || (!t.fractured && t.force_n >= campaign_crusher_force_n(2) - 1e-9);
+            }
+        }
+        return out;
+    }
+    // The program wants this rock and the cache has none to cut.
+    [[nodiscard]] bool lab_wants_fetched(const std::string& rock) const {
+        return lab_.working && lab_.cut && lab_.fetch && cache_rock_kg(rock) + 1e-9 < lab_cut_min_kg && lab_rock(rock).needs_sample;
+    }
+    [[nodiscard]] std::vector<std::string> lab_rocks() const {
+        std::vector<std::string> out;
+        for (const auto& [id, d] : deposits_) {
+            if (!is_outcrop_material(d.deposit.material_id)) continue;
+            if (cache_rock_kg(id) > 1e-9 || team_.routes.contains(id) || std::any_of(specimen_receipts_.begin(), specimen_receipts_.end(),
+                    [&](const auto& e) { return material_source_key(e.second.source_body_id) == id; })) out.push_back(id);
+        }
+        return out;
     }
     [[nodiscard]] bool lab_whole(const SpecimenProvenance& r) const {
         return r.source_radius_m && r.mechanical_model_version && !r.phase_evidence && inventory_kg(r.lot_id) > 1e-9 &&
@@ -2284,7 +2363,6 @@ public:
     [[nodiscard]] bool lab_due(const SpecimenProvenance& r, const std::string& id) const {
         if (!lab_whole(r)) return false;
         if (id == "inspect") return !r.optical_inspection_tick;
-        if (!r.optical_inspection_tick) return lab_.wants("inspect");  // after it has been looked at
         if (id == "electrical") return !r.electrical_tick;
         if (id == "thermal") return !r.thermal_tick;
         if (id == "bias_pulse") return !r.bias_pulse;
@@ -2292,7 +2370,7 @@ public:
         if (id == "burn") return !r.reaction_test_tick && upgrades_.contains("reaction-cell");
         // The press can break a sample, so it only gets drilled portions, there is always more
         // of, and only until one of them has shown what its rock does at 750 N.
-        if (id != "crush" || r.lot_id.find("-portion-") == std::string::npos) return false;
+        if (id != "crush" || r.lot_id.find("-portion-") == std::string::npos || lab_.spares(r.lot_id)) return false;
         const auto rock = material_source_key(r.source_body_id);
         return std::none_of(specimen_receipts_.begin(), specimen_receipts_.end(), [&](const auto& other) {
             const auto& o = other.second;
@@ -2759,7 +2837,7 @@ public:
     }
     [[nodiscard]] std::string team_work_blocker() const {
         if (team_.members.empty()) return "Nobody is on the team";
-        if (team_.want.empty()) return "Say how much of which rock to keep";
+        if (team_.want.empty() && !lab_.fetch) return "Say how much of which rock to keep";
         return {};
     }
     bool set_team_working(bool on) {
@@ -3079,7 +3157,7 @@ private:
             if (b.working && site_found(b)) { b.working = false; b.status += " Survey complete; returning to dock."; }
             return;
         }
-        if (b.working && miner_done(b)) { b.state = "to_dock"; return; }
+        if (b.working && (miner_done(b) || (on_team(b) && !lab_errand(b).empty()))) { b.state = "to_dock"; return; }
         b.state = b.working && b.battery_j >= drill_pass_j(b.drill_bit_lot) + kBotTripReserveJ + 100.0 + bot_far_j(b) ? "to_outcrop" : "to_dock";
         if (b.state == "to_dock" && b.working) b.status = "Battery low; returning to charge.";
     }
@@ -3089,6 +3167,7 @@ private:
         if (!on_team(b)) return worker_order_met(b.orders, bot_stock_kg(b));
         const auto w = team_.want.find(b.outcrop_id);
         const auto d = deposits_.find(b.outcrop_id);
+        if (d != deposits_.end() && d->second.deposit.remaining_kg > 1e-9 && lab_wants_fetched(b.outcrop_id)) return false;
         return w == team_.want.end() || d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9 || team_stock_kg(b.outcrop_id) >= w->second - 1e-9;
     }
     [[nodiscard]] static std::vector<Vector3d> bot_way(const WorkerBotSaveData& b) {
@@ -3147,6 +3226,20 @@ private:
         }
         return best;
     }
+    // The laboratory's own wish: one load of a rock it has a test left for and none in store. One
+    // member goes, before its next load for the player's list, and the list stays as it is.
+    [[nodiscard]] std::string lab_errand(const WorkerBotSaveData& b) const {
+        if (!lab_.working || !lab_.fetch) return {};
+        for (const auto& [rock, ways] : team_.routes) {
+            const auto d = deposits_.find(rock);
+            if (d == deposits_.end() || d->second.deposit.remaining_kg <= 1e-9 || !lab_wants_fetched(rock)) continue;
+            const bool taken = std::any_of(team_.members.begin(), team_.members.end(), [&](const auto& id) {
+                const auto& o = bots_.at(id);   // on its way there or back, not just parked with that rock in mind
+                return id != b.body_id && o.working && o.outcrop_id == rock && (o.state != "docked" || o.cargo_kg > 1e-9); });
+            if (!taken && !team_way(b, rock).empty()) return rock;
+        }
+        return {};
+    }
     // Parked and empty: take the rock the team is furthest short of. False when there is nothing to do.
     bool team_assign(WorkerBotSaveData& b) {
         std::vector<TeamRock> rocks;
@@ -3164,7 +3257,8 @@ private:
             if (!team_way(b, rock).empty()) rocks.push_back(std::move(r));
             else in_hand = in_hand || r.mates > 0;
         }
-        const auto rock = team_next_rock(rocks);
+        const auto errand = lab_errand(b);
+        const auto rock = errand.empty() ? team_next_rock(rocks) : errand;
         if (rock.empty()) {
             b.status = in_hand ? "Its teammate has the only place left to dig." : short_of ? "Nothing for it to do: no rock on the team's list is left within its reach." : "The team's stores are full. It goes out again when some is used.";
             return false;
@@ -3442,23 +3536,85 @@ private:
         }
         if (stored_energy_j() < lab_reserve * energy_capacity_j() + 1000.0) { lab_status_ = "Waiting for the battery: it leaves 30% alone."; return; }
         std::string waiting;
-        for (const auto& id : lab_.tests)
-            for (const auto& [lot, r] : specimen_receipts_) {
-                if (lab_.keeps(lot) || !lab_due(r, id)) continue;
-                if (id != "inspect" && !r.optical_inspection_tick) continue;
-                const std::string name = lot;
-                const auto why = run_lab_test(name, id);
-                if (!why.empty()) {
-                    if (waiting.empty()) waiting = why;
-                    continue;  // the next sample may be ready when this one is not
-                }
-                runtime_.consume_stored_energy_j(lab_change_j);
-                lab_.last_tick = runtime_.tick();
-                ++lab_.reports;
-                lab_status_ = "Report filed: " + id + " on " + name + ".";
-                return;
+        // True when the report is filed. Otherwise the next sample may be ready when this one is not.
+        // Every other test needs a sample that has been looked at, so that comes first, ticked or not.
+        const auto test = [&](const std::string& lot, std::string id, const char* whose) {
+            const auto it = specimen_receipts_.find(lot);
+            if (it == specimen_receipts_.end() || lab_.keeps(lot) || !lab_due(it->second, id)) return false;
+            if (!it->second.optical_inspection_tick) id = "inspect";
+            const std::string name = lot;
+            const auto why = run_lab_test(name, id);
+            if (!why.empty()) {
+                if (waiting.empty()) waiting = why;
+                return false;
             }
+            runtime_.consume_stored_energy_j(lab_change_j);
+            lab_.last_tick = runtime_.tick();
+            ++lab_.reports;
+            lab_status_ = std::string("Report filed") + whose + ": " + id + " on " + name + ".";
+            return true;
+        };
+        for (const auto& job : lab_.jobs)
+            if (test(job.lot, job.test, " for your project")) return;
+        std::vector<std::string> lots;
+        for (const auto& [lot, r] : specimen_receipts_) lots.push_back(lot);
+        for (const auto& id : lab_.tests)
+            for (const auto& lot : lots)
+                if (test(lot, id, "")) return;
+        if (lab_.cut) {
+            const auto why = cut_lab_sample();
+            if (why.empty()) return;
+            if (waiting.empty() && why != "nothing") waiting = why;
+        }
         lab_status_ = waiting.empty() ? "Every sample is done. New ones are tested as they come in." : "Waiting: " + waiting + ".";
+    }
+    // The station's saw takes one test portion from the cache, at the price the player pays for
+    // one, and the changer puts it with the other samples. Empty when it did.
+    [[nodiscard]] std::string cut_lab_sample() {
+        std::string rock, wanted;
+        for (const auto& id : lab_rocks()) {
+            const bool there = cache_rock_kg(id) + 1e-9 >= lab_cut_min_kg;
+            if ((there ? !rock.empty() : !wanted.empty()) || !lab_rock(id).needs_sample) continue;
+            (there ? rock : wanted) = id;
+        }
+        if (rock.empty()) return wanted.empty() ? "nothing" : "no " + wanted + " rock in the cache to cut a sample from";
+        if (stations_.empty()) return "there is no research station to cut a sample at";
+        const auto station = find_body(stations_.begin()->first);
+        const auto& s = runtime_.snapshot();
+        if (!station) return "there is no research station to cut a sample at";
+        const auto away = contact_subtract(station->center_m, s.position_m);
+        if (std::sqrt(contact_dot(away, away)) > lab_station_reach_m) return "come back to the research station, where it cuts samples";
+        if (!loose_portion().empty()) return "a test portion still lies on the bench";
+        if (!s.computation_operational || s.power_allocated_computation_w < 25 || !s.sensors_operational || s.power_allocated_sensors_w < 50)
+            return "CPU and optics power required";
+        const int n = portions(rock) + 1;
+        const auto id = portion_id(rock, n), lot = portion_lot(rock, n);
+        if (n > kMaxPortions || specimen_identity_used(id, lot) || specimen_identity_used("", campaign_fragment_lot(lot))) return "no sample labels are left for " + rock;
+        if (s.storage_capacity_kg - s.storage_used_kg < kPortionKg) return "there is no room on board for another sample";
+        try {
+            auto runtime = runtime_;
+            auto receipts = specimen_receipts_;
+            auto lab = research_lab_;
+            SpecimenProvenance r{lot, id, station->center_m, runtime_.tick(), runtime_.tick(), 0, kPortionKg, kOutcropChipRadiusM};
+            r.mechanical_model_version = 1;
+            if (!receipts.emplace(lot, r).second) return "the sample could not be labelled";
+            lab.register_sample(campaign_profile(r));
+            runtime.consume_stored_energy_j(kPortionJ + lab_change_j);
+            runtime.add_stored_material_kg(kPortionKg, lot);
+            runtime_ = std::move(runtime);
+            specimen_receipts_ = std::move(receipts);
+            research_lab_ = std::move(lab);
+        } catch (const std::exception&) { return "the sample could not be cut"; }
+        for (auto& [cid, cache] : caches_) {
+            const auto it = cache.stored.find(bulk_key(rock));
+            if (it == cache.stored.end()) continue;
+            it->second -= kPortionKg;
+            if (it->second <= 1e-9) cache.stored.erase(it);
+            break;
+        }
+        lab_.last_tick = runtime_.tick();
+        lab_status_ = "Cut a new sample: " + lot + ".";
+        return {};
     }
 
     // One lot at a time. The lot stays in stock until the last joule is in, so stopping
