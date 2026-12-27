@@ -114,10 +114,11 @@ func drive_as_told(said: String) -> void:
 		press(KEY_SPACE,true)
 		settle(1.0)
 		if not bool(eye.sim.get_departure().get("flying",false)):
+			# The arms fold first, and then it goes by itself.
 			settle(15.0)
-			if not eye.arms_moving() and "Stowing" in eye.drive_notice:
-				fail("the feed still says it is folding the arms")
-			return
+			if not bool(eye.sim.get_departure().get("flying",false)):
+				fail("one press of Space does not launch: "+eye.last_command+" "+eye.drive_notice)
+				return
 		if t.menu.visible:
 			fail("the launch happens behind the onboard computer")
 		for i in 3000:

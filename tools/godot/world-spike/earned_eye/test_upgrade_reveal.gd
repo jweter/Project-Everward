@@ -131,6 +131,12 @@ func run() -> void:
 	press(KEY_ESCAPE)
 	check(not reveal.active and eye.terminal.menu.visible, "Escape closes the picture and leaves the computer open")
 	check(eye.sim.save_json() == before, "the Hardware screen changed nothing either")
+	# A pane has the colour of its filter, whichever was cast first.
+	var hull = eye.hull_detail.hull
+	hull.fit_eye(1, ["green"])
+	check(hull.pane_of("green").size() == 1 and hull.pane_of("red").is_empty(), "a green filter alone puts in a green pane")
+	check(hull.pane_of("green")[0].material_override.albedo_color.g > 0.1, "and it is green")
+	hull.fit_eye(3, ["red", "green", "blue"])
 	# What was built last stands first, and still knows what it was before.
 	stage.look()
 	check(stage.newest().is_empty(), "a loaded game has nothing new")

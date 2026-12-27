@@ -1147,7 +1147,7 @@ func run() -> void:
 	# Owner request 2026-12-20: every project shows its ordered plan, and the
 	# "Go to step" button only navigates.
 	var plan_rows: Array=t.current_plan.get("steps",[])
-	check(plan_rows.size()>=13 and t.plan_stages.size()<=6 and t.plan_box.get_children().any(func(line): return String(line.text).begins_with("PLAN — do these in order")),"solar shows a short plan")
+	check(plan_rows.size()>=13 and t.plan_stages.size()<=6 and t.plan_box.get_children().any(func(line): return String(line.text).begins_with("Do these in order")),"solar shows a short plan")
 	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Test it without harming it"),"plan next step is the real native question")
 	t.plan_go.pressed.emit()
 	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"plan step button navigates without executing")

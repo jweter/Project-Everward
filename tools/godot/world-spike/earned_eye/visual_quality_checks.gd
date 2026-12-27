@@ -111,7 +111,7 @@ static func verify_detail() -> Array[Dictionary]:
 	var parts := detail.find_children("Battery*", "MeshInstance3D", true, false).filter(func(n): return n.name != &"BatteryHoses")
 	results.append({"name":"the battery stands where the first one did","ok":parts.size() == 3 and parts.all(func(n): return pack.encloses(Transform3D(Basis.IDENTITY, detail.hull.position)*n.mesh.get_aabb()))})
 	# Nothing the eye gains may stand in front of it.
-	detail.hull.fit_eye(3, 3)
+	detail.hull.fit_eye(3, ["red", "green", "blue"])
 	detail.hull.fit_fan(true)
 	var clear := true
 	for part in detail.hull.eye_parts:

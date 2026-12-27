@@ -47,6 +47,7 @@ func _seen(words: String, indent: int, px: int, colour: Color, sign_name: String
 	var seen := Look.text(words, px, colour, strong or number > 0)
 	seen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	seen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seen.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(seen)
 	# The words without their prefix take no more lines than the label itself does,
 	# except where the indent narrows them.

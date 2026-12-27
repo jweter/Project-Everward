@@ -707,6 +707,8 @@ func _scatter(count: int, mat: Material) -> void:
 			# From farther off the same stones with a quarter of the faces.
 			var far := MultiMeshInstance3D.new()
 			far.name = "RegolithFar"
+			# Filled stone by stone: a copy made with duplicate() is an error
+			# where nothing is drawn, and the check of the Windows copy stops at it.
 			far.multimesh = MultiMesh.new()
 			far.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 			far.multimesh.mesh = Surfaces.rock(key.x, key.y - 1)

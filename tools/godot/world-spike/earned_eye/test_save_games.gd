@@ -215,11 +215,16 @@ func run() -> void:
 	check(eye.sim.save_json() == live and saves.status.text.contains("could not be loaded"), "a save with invalid contents is refused and the game kept")
 
 	# Delete asks first and removes only the chosen file.
+	for path in [first, older]:
+		Image.create_empty(32, 18, false, Image.FORMAT_RGB8).save_jpg(SaveLibrary.picture_path(path))
+	saves.cards.pictures.clear()
+	check(saves.cards.picture(first) != null and saves.items.size() == 8, "a save shows what the eye saw, and the picture is not a save of its own")
 	pick(saves, older)
 	saves.delete_button.pressed.emit()
 	check(FileAccess.file_exists(older), "delete waits for confirmation")
 	confirm(saves)
 	check(not FileAccess.file_exists(older) and saves.items.size() == 7 and FileAccess.file_exists(first), "only the chosen save is deleted")
+	check(not FileAccess.file_exists(SaveLibrary.picture_path(older)) and FileAccess.file_exists(SaveLibrary.picture_path(first)), "its picture goes with it, and no other")
 	check(not saves.library.delete("user://interface-elsewhere.json"), "files outside the save folder cannot be deleted")
 
 	# A save from before Dec 26 holds the collector's smaller peak of that time.
