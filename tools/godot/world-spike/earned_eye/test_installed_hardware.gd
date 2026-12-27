@@ -31,6 +31,7 @@ func run() -> void:
 	check(hardware.mounts["tray"].position.distance_to(hardware.mounts["battery"].position)>0.4,"distinct sockets")
 	check(hardware.parts["tray"].find_children("*","MeshInstance3D",true,false).size()>=3 and hardware.parts["battery"].find_children("*","MeshInstance3D",true,false).size()>=3,"renderable part assemblies")
 	check(not hardware.parts["tray"].visible and not hardware.parts["battery"].visible,"opening has no unearned auxiliary parts")
+	var built_at_start: int=hardware.parts.size()
 	t.show_module("Hardware")
 	check(not t.hardware_view.screen.visible,"blind inspection withheld")
 	var start: String=eye.sim.save_json()
@@ -70,7 +71,7 @@ func run() -> void:
 	var before: String=eye.sim.save_json()
 	for i in range(10):
 		t.refresh()
-	check(eye.sim.save_json()==before and hardware.parts.size()==6,"repeated view refresh neither spends nor creates")
+	check(eye.sim.save_json()==before and hardware.parts.size()==built_at_start,"repeated view refresh neither spends nor creates")
 	var shoulder: Node3D=hardware.core.get_parent().find_child("ShoulderPivot",true,false)
 	var pose: Transform3D=hardware.parts["battery"].global_transform
 	shoulder.rotate_y(0.25)
