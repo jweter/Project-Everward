@@ -60,7 +60,7 @@ func run() -> void:
 	t.menu.show()
 	for size in SIZES:
 		root.size = size
-		for module in ["Fix_It"] + t.MODULES + ["Map", "Recovery", "Workers", "Saves"]:
+		for module in ["Fix_It"] + t.MODULES + ["Map", "Recovery", "Workers", "Together", "Saves"]:
 			t.show_module(module)
 			await frames(4)
 			t.answer_left = 0.0

@@ -18,6 +18,7 @@ const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const PauseMenu = preload("res://earned_eye/pause_menu.gd")
+const PlayLink = preload("res://earned_eye/play_link.gd")
 const AchievementShow = preload("res://earned_eye/achievement_show.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
@@ -40,6 +41,7 @@ var hud: VBoxContainer
 var photo_mode: CanvasLayer
 var bug_report: CanvasLayer
 var pause_menu: CanvasLayer
+var play_link: Node               # the other player, once asked for
 ## Mission time of the last save or load, so a quit can say what it would lose.
 var saved_at_s := 0.0
 ## Reading costs nothing (docs/PAUSE_AND_READING.md). On in the launched game only.
@@ -715,6 +717,9 @@ func direction_text(offset: Vector2) -> String:
 	return "%.0f m, %s" % [offset.length(),"AHEAD" if absf(bearing)<10.0 else "%.0f° %s"%[absf(bearing),"RIGHT" if bearing>0.0 else "LEFT"]]
 
 func _mount_terminal() -> void:
+	play_link = PlayLink.new()
+	add_child(play_link)
+	play_link.mount(self)
 	terminal = EngineeringTerminal.new()
 	add_child(terminal)
 	terminal.mount(self)

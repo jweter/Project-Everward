@@ -139,6 +139,7 @@ public:
         salvage_={};
         recycler_={}; recycler_status_.clear();
         lab_={}; lab_status_.clear();
+        neighbour_={};
         tender_.reset();
         flyer_.reset();
         departure_.reset();
@@ -2107,8 +2108,11 @@ public:
     static constexpr double kInsulatorOhm = kOpeningInsulatorOhm;
     static constexpr double kInsulatedChargeW = 80.0;
     [[nodiscard]] double bot_charge_w() const { return upgrades_.contains("insulated-lead") ? kInsulatedChargeW : kBotChargeW; }
+    // The proofs below hold when the probe tested the rock itself, or was taught
+    // by the other player (docs/TEACH_AND_SEND_MK1.md).
     // A banked lot from this outcrop measured as an insulator at 1 V.
     [[nodiscard]] bool rock_proven_insulator(const std::string& outcrop) const {
+        if (neighbour_.knows(outcrop, "insulator")) return true;
         for (const auto& [lot, r] : specimen_receipts_)
             if (material_source_key(r.source_body_id) == outcrop && r.electrical_resistance_ohm &&
                 *r.electrical_resistance_ohm >= kInsulatorOhm) return true;
@@ -2116,6 +2120,7 @@ public:
     }
     // A cast blank of a banked lot from this outcrop measured as optically clear.
     [[nodiscard]] bool rock_proven_clear(const std::string& outcrop) const {
+        if (neighbour_.knows(outcrop, "clear")) return true;
         for (const auto& [lot, r] : specimen_receipts_)
             if (material_source_key(r.source_body_id) == outcrop && !r.lens_stages.empty() &&
                 r.lens_stages[0].measurement >= scan_crystal_min_transmission) return true;
@@ -2154,6 +2159,154 @@ public:
     }
     [[nodiscard]] bool has_upgrade(const std::string& id) const { return upgrades_.contains(id); }
     [[nodiscard]] const std::set<std::string>& upgrades() const { return upgrades_; }
+
+    // ---- Teach and Send Mk I (docs/TEACH_AND_SEND_MK1.md)
+    [[nodiscard]] const Neighbour& neighbour() const { return neighbour_; }
+    [[nodiscard]] bool recipe_built(const std::string& what) const {
+        return what == "hard-faced-bit" ? std::any_of(upgrades_.begin(), upgrades_.end(), [](const auto& u) { return u.starts_with("hard-faced-bit:"); })
+                                        : upgrades_.contains(what);
+    }
+    [[nodiscard]] static std::set<std::string> recipe_proofs(const std::string& what) {
+        const auto* r = recipe(what);
+        if (!r) return {};
+        const std::string proof = r->proof;
+        if (proof == "crystal") return {"hard", "insulator", "clear"};
+        return proof == "insulator" ? std::set<std::string>{"hard", "insulator"} : std::set<std::string>{"hard"};
+    }
+    // The rocks this recipe is known to work with here: what a lesson in it says.
+    [[nodiscard]] RockProofs lesson(const std::string& what) const {
+        RockProofs out;
+        const auto* r = recipe(what);
+        if (!r || !recipe_built(what)) return out;
+        for (const auto& [rock, d] : deposits_)
+            if (is_outcrop_material(d.deposit.material_id) && rock_proven(rock, r->proof)) out[rock] = recipe_proofs(what);
+        return out;
+    }
+    // Nothing about this recipe is left to find out: it is built, or a rock for it is proven.
+    [[nodiscard]] bool recipe_known(const std::string& what) const {
+        const auto* r = recipe(what);
+        return r && (recipe_built(what) || std::any_of(deposits_.begin(), deposits_.end(), [&](const auto& e) {
+            return is_outcrop_material(e.second.deposit.material_id) && rock_proven(e.first, r->proof); }));
+    }
+    [[nodiscard]] std::string learn_blocker(const std::string& what, const RockProofs& proofs) const {
+        if (!recipe(what)) return "This game does not know that part";
+        if (recipe_built(what)) return "Already built";
+        if (proofs.empty() || !rock_proofs_true(proofs)) return "The lesson does not fit this world";
+        const auto need = recipe_proofs(what);
+        for (const auto& [rock, known] : proofs) if (known != need) return "The lesson does not fit this world";
+        if (neighbour_.taught.contains(what)) return "Already taught";
+        if (recipe_known(what)) return "Already known: the rock for it is proven";
+        auto all = neighbour_.proofs;
+        all.insert(proofs.begin(), proofs.end());
+        return all.size() > neighbour_most_rocks ? "The lesson does not fit this world" : "";
+    }
+    bool learn(const std::string& what, const RockProofs& proofs) {
+        if (!learn_blocker(what, proofs).empty()) return false;
+        for (const auto& [rock, known] : proofs) neighbour_.proofs[rock].insert(known.begin(), known.end());
+        neighbour_.taught.insert(what);
+        return true;
+    }
+    // What could go into a parcel: proven kinds of rock in the cache, and metal on board.
+    [[nodiscard]] std::map<std::string, double> parcel_stock() const {
+        std::map<std::string, double> out;
+        for (const auto& [id, c] : caches_) for (const auto& [key, kg] : c.stored) if (key != reclaimed_rock_key && kg >= parcel_min_kg) out[key] += kg;
+        if (const double kg = inventory_kg(salvage_metal_lot); kg >= parcel_min_kg) out[salvage_metal_lot] = kg;
+        return out;
+    }
+    // The room there is for more of this material.
+    [[nodiscard]] double parcel_room_kg(const std::string& key) const {
+        if (key == salvage_metal_lot) {
+            const auto& s = runtime_.snapshot();
+            return std::max(0.0, s.storage_capacity_kg - s.storage_used_kg);
+        }
+        double room = 0.0;
+        for (const auto& [id, c] : caches_) {
+            double stored = 0.0;
+            for (const auto& [k, kg] : c.stored) stored += kg;
+            room = std::max(room, cache_capacity_kg() - stored);
+        }
+        return room;
+    }
+    [[nodiscard]] std::string send_blocker(const std::string& key, double kg) const {
+        if (departure_) return "You have left the ground: the cache is down there";
+        if (outcrop_cut_) return "Wait until the arm has finished its job";
+        if (neighbour_.outbox.size() >= parcel_most_waiting) return "Too many parcels are still on their way";
+        if (!std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Send between 0.1 and 200 kg";
+        const auto stock = parcel_stock();
+        const auto it = stock.find(key);
+        return it == stock.end() || it->second + 1e-9 < kg ? "There is not that much of it here" : "";
+    }
+    bool send_parcel(const std::string& id, const std::string& to, const std::string& key, double kg) {
+        if (!parcel_name_valid(id) || !parcel_name_valid(to) || !send_blocker(key, kg).empty() ||
+            std::any_of(neighbour_.outbox.begin(), neighbour_.outbox.end(), [&](const auto& p) { return p.id == id; })) return false;
+        kg = std::min(kg, parcel_stock().at(key));
+        if (key == salvage_metal_lot) {
+            try { runtime_.consume_stored_material_kg(key, kg); } catch (const std::exception&) { return false; }
+        } else {
+            double left = kg;
+            for (auto& [cid, c] : caches_) {
+                const auto it = c.stored.find(key);
+                if (it == c.stored.end() || left <= 0.0) continue;
+                const double take = std::min(left, it->second);
+                it->second -= take;
+                left -= take;
+                if (it->second <= 1e-9) c.stored.erase(it);
+            }
+        }
+        neighbour_.outbox.push_back({id, to, key, kg, false});
+        return true;
+    }
+    [[nodiscard]] std::string receive_blocker(const std::string& id, const std::string& key, double kg) const {
+        if (!parcel_name_valid(id) || !std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Not a parcel this game knows";
+        if (key != salvage_metal_lot) {
+            const auto d = deposits_.find(key.starts_with("bulk:") ? key.substr(5) : "");
+            if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return "That rock is not known there yet";
+        }
+        if (departure_) return "They have left the ground";
+        if (key != salvage_metal_lot && caches_.empty()) return "They have no storage cache yet";
+        if (parcel_room_kg(key) + 1e-9 < kg) return key == salvage_metal_lot ? "Their probe has no room for it" : "Their cache has no room for it";
+        return {};
+    }
+    [[nodiscard]] bool parcel_taken(const std::string& id) const {
+        return std::find(neighbour_.taken.begin(), neighbour_.taken.end(), id) != neighbour_.taken.end();
+    }
+    // A parcel that was already unpacked is taken again without adding anything.
+    bool receive_parcel(const std::string& id, const std::string& key, double kg) {
+        if (parcel_taken(id)) return true;
+        if (!receive_blocker(id, key, kg).empty() || !unpack(key, kg)) return false;
+        neighbour_.received_kg[key] += kg;
+        neighbour_.taken.push_back(id);
+        if (neighbour_.taken.size() > parcel_ids_kept) neighbour_.taken.erase(neighbour_.taken.begin());
+        return true;
+    }
+    // The answer to a parcel. Refused, it comes back, and waits outside while there is no room.
+    bool settle_parcel(const std::string& id, bool taken) {
+        const auto p = std::find_if(neighbour_.outbox.begin(), neighbour_.outbox.end(), [&](const auto& o) { return o.id == id; });
+        if (p == neighbour_.outbox.end()) return false;
+        if (!taken) {
+            p->refused = true;
+            if (!unpack(p->key, p->kg)) return false;
+        }
+        neighbour_.outbox.erase(p);
+        return true;
+    }
+private:
+    bool unpack(const std::string& key, double kg) {
+        if (parcel_room_kg(key) + 1e-9 < kg) return false;
+        if (key == salvage_metal_lot) {
+            try { runtime_.add_stored_material_kg(kg, key); } catch (const std::exception&) { return false; }
+            return true;
+        }
+        for (auto& [id, c] : caches_) {
+            double stored = 0.0;
+            for (const auto& [k, m] : c.stored) stored += m;
+            if (cache_capacity_kg() - stored + 1e-9 < kg) continue;
+            c.stored[key] += kg;
+            return true;
+        }
+        return false;
+    }
+public:
     [[nodiscard]] bool fabricator_exists(const std::string& id) const { return fabricators_.contains(id); }
     [[nodiscard]] std::int64_t fabricator_built_tick(const std::string& id) const {
         const auto it = fabricators_.find(id);
@@ -2161,6 +2314,7 @@ public:
     }
     // A banked lot from this outcrop survived the 750 N crush.
     [[nodiscard]] bool rock_proven_hard(const std::string& outcrop) const {
+        if (neighbour_.knows(outcrop, "hard")) return true;
         for (const auto& [lot, r] : specimen_receipts_) {
             if (material_source_key(r.source_body_id) != outcrop) continue;
             for (const auto& t : r.crush_trials)
@@ -3004,6 +3158,7 @@ private:
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
     Recycler recycler_;                                 // Recycler Mk I
+    Neighbour neighbour_;                               // Teach and Send Mk I
     std::string recycler_status_;
     LabProgram lab_;                                    // Laboratory Mk I
     std::string lab_status_;
@@ -7955,6 +8110,7 @@ private:
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.recycler = recycler_;
         data.lab_program = lab_;
+        data.neighbour = neighbour_;
         data.rock_readings = readings_;
         data.bulk_degas_batches = bulk_batches_;
         data.flight_core_strips = strips_;
@@ -8080,6 +8236,7 @@ private:
             upgrades_ = std::set<std::string>(data.opening_upgrades.begin(), data.opening_upgrades.end());
             recycler_ = data.recycler;
             lab_ = data.lab_program;
+            neighbour_ = data.neighbour;
             lab_status_.clear();
             recycler_status_.clear();
             readings_ = data.rock_readings;

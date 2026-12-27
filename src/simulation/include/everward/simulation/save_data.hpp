@@ -25,6 +25,7 @@
 #include "everward/simulation/electrochemical_cell.hpp"
 #include "everward/simulation/recycling.hpp"
 #include "everward/simulation/lab_program.hpp"
+#include "everward/simulation/neighbour.hpp"
 #include <set>
 #include <tuple>
 
@@ -410,6 +411,19 @@ inline double campaign_fracture_threshold_v1(const std::string& source_id) {
     for (unsigned char c : source) { h ^= c; h *= 16777619u; }
     return 350.0 + static_cast<double>(h % 651u);
 }
+// What a test of this rock would really find.
+inline bool rock_proof_true(const std::string& rock, const std::string& proof) {
+    if (rock.empty() || rock.size() > 64 || rock.find(':') != std::string::npos) return false;
+    if (proof == "hard") return campaign_fracture_threshold_v1(rock) > campaign_crusher_force_n(2);
+    if (proof == "insulator") return campaign_resistance_v1(rock) >= kOpeningInsulatorOhm;
+    if (proof == "clear") return lens_transmission_v1(rock) >= scan_crystal_min_transmission;
+    return false;
+}
+inline bool rock_proofs_true(const RockProofs& proofs) {
+    return proofs.size() <= neighbour_most_rocks && std::all_of(proofs.begin(), proofs.end(), [](const auto& e) {
+        return !e.second.empty() && std::all_of(e.second.begin(), e.second.end(), [&](const auto& p) { return rock_proof_true(e.first, p); });
+    });
+}
 inline constexpr double vibration_install_j=300.0, tap_test_j=30.0;
 inline std::uint32_t tap_hash_v1(const std::string& salt,const std::string& source_id) {
     std::uint32_t h = 2166136261u;
@@ -477,6 +491,8 @@ struct ProbeSaveData {
     Recycler recycler{};
     // Laboratory Mk I: the program of its sample changer. Additive, written only when used.
     LabProgram lab_program{};
+    // Teach and Send Mk I: what the other player taught, gave and is still owed. Additive, written only when used.
+    Neighbour neighbour{};
     // Best light reading of each rock (rock_light.hpp). Additive, written only when non-empty.
     std::vector<RockLightReading> rock_readings{};
     // Flight Recovery Mk I slice 5A: drilled rock baked for propellant, one
@@ -1633,6 +1649,34 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("taken", std::move(taken));
         object.set("recycler_v1", std::move(e));
     }
+    if (!data.neighbour.empty()) {
+        const auto& n = data.neighbour;
+        JsonValue e = JsonValue::make_object(), taught = JsonValue::make_array(), proofs = JsonValue::make_object(),
+            received = JsonValue::make_object(), taken = JsonValue::make_array(), outbox = JsonValue::make_array();
+        for (const auto& id : n.taught) taught.push_back(JsonValue(id));
+        for (const auto& [rock, known] : n.proofs) {
+            JsonValue list = JsonValue::make_array();
+            for (const auto& proof : known) list.push_back(JsonValue(proof));
+            proofs.set(rock, std::move(list));
+        }
+        for (const auto& [key, kg] : n.received_kg) received.set(key, JsonValue(kg));
+        for (const auto& id : n.taken) taken.push_back(JsonValue(id));
+        for (const auto& p : n.outbox) {
+            JsonValue r = JsonValue::make_object();
+            r.set("id", JsonValue(p.id));
+            r.set("to", JsonValue(p.to));
+            r.set("key", JsonValue(p.key));
+            r.set("kg", JsonValue(p.kg));
+            r.set("refused", JsonValue(p.refused));
+            outbox.push_back(std::move(r));
+        }
+        e.set("taught", std::move(taught));
+        e.set("proofs", std::move(proofs));
+        e.set("received_kg", std::move(received));
+        e.set("taken", std::move(taken));
+        e.set("outbox", std::move(outbox));
+        object.set("neighbour_v1", std::move(e));
+    }
     if (!data.opening_upgrades.empty()) {
         JsonValue upgrades = JsonValue::make_array();
         for (const auto& u : data.opening_upgrades) upgrades.push_back(JsonValue(u));
@@ -2104,6 +2148,32 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 std::any_of(data.rock_readings.begin(), data.rock_readings.end(), [&](const auto& r) { return r.rock == rock; }))
                 throw std::runtime_error("invalid rock reading");
             data.rock_readings.push_back(rock_light_reading_v1(rock, tick, static_cast<int>(bands), static_cast<int>(pixels)));
+        }
+    }
+    if (const JsonValue* e = value.find("neighbour_v1")) {
+        auto& n = data.neighbour;
+        const auto cargo = [](const std::string& key) { return key == salvage_metal_lot || (key.starts_with("bulk:") && key.size() > 5 && key.size() < 72); };
+        for (const auto& id : e->require("taught").as_array())
+            if (!lesson_known(id.as_string()) || !n.taught.insert(id.as_string()).second) throw std::runtime_error("invalid lesson");
+        for (const auto& [rock, known] : e->require("proofs").as_object())
+            for (const auto& proof : known.as_array())
+                if (!n.proofs[rock].insert(proof.as_string()).second) throw std::runtime_error("invalid lesson");
+        if (!rock_proofs_true(n.proofs) || n.taught.empty() != n.proofs.empty()) throw std::runtime_error("a lesson this world does not bear out");
+        for (const auto& [key, kg] : e->require("received_kg").as_object()) {
+            if (!cargo(key) || !std::isfinite(kg.as_double()) || kg.as_double() <= 0.0) throw std::runtime_error("invalid received material");
+            n.received_kg[key] = kg.as_double();
+        }
+        for (const auto& id : e->require("taken").as_array()) {
+            n.taken.push_back(id.as_string());
+            if (!parcel_name_valid(n.taken.back()) || n.taken.size() > parcel_ids_kept) throw std::runtime_error("invalid parcel record");
+        }
+        std::set<std::string> sent;
+        for (const auto& o : e->require("outbox").as_array()) {
+            Parcel p{o.require("id").as_string(), o.require("to").as_string(), o.require("key").as_string(), o.require("kg").as_double(), o.require("refused").as_bool()};
+            if (!parcel_name_valid(p.id) || !parcel_name_valid(p.to) || !cargo(p.key) || !std::isfinite(p.kg) || p.kg < parcel_min_kg - 1e-9 ||
+                p.kg > parcel_max_kg + 1e-9 || !sent.insert(p.id).second || sent.size() > parcel_most_waiting)
+                throw std::runtime_error("invalid parcel");
+            n.outbox.push_back(std::move(p));
         }
     }
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
@@ -3268,7 +3338,17 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (data.furnace_tender && data.furnace_tender->outcrop_id==outcrop) kg+=data.furnace_tender->cargo_kg;
         return kg;
     };
-    for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>d.extracted_kg+1e-9)
+    // Teach and Send Mk I: rock the other player gave counts beside what this outcrop
+    // gave up; rock on its way to them is still ours, and cannot be here as well.
+    const auto had_kg=[&](const auto& d) {
+        const auto key="bulk:"+d.body_id;
+        return d.extracted_kg+data.neighbour.given_kg(key)-data.neighbour.away_kg(key);
+    };
+    for (const auto& p:data.neighbour.outbox) if (p.key!=salvage_metal_lot &&
+        std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){
+            return "bulk:"+d.body_id==p.key && d.material_id=="outcrop:"+d.body_id && had_kg(d)>=-1e-9;}))
+        throw std::runtime_error("a parcel of rock nobody dug");
+    for (const auto& d:data.world_deposits) if (d.material_id=="outcrop:"+d.body_id && bot_cargo_kg(d.body_id)>had_kg(d)+1e-9)
         throw std::runtime_error("worker bot cargo without its outcrop");
     // A bot's bit is the whole intact mass of one hard lot, like a fitted bit.
     // Mine slice 8: upgrades need a fabricator and a rock proven hard (a
@@ -3281,7 +3361,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
         // Outcrops with a banked lot that survived the 750 N crush, and with a
         // banked lot that measured as an insulator at 1 V.
-        std::set<std::string> hard_src, insulating_src;
+        std::set<std::string> hard_src, insulating_src, clear_src;
         for (const auto& r:data.specimen_provenance) {
             const auto src=material_source_key(r.source_body_id);
             if (std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==src && d.material_id=="outcrop:"+src;}))
@@ -3289,6 +3369,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (std::any_of(r.crush_trials.begin(),r.crush_trials.end(),[](const auto& t){return !t.fractured && t.force_n>=campaign_crusher_force_n(2);}))
                 hard_src.insert(src);
             if (r.electrical_resistance_ohm && *r.electrical_resistance_ohm>=kOpeningInsulatorOhm) insulating_src.insert(src);
+            if (!r.lens_stages.empty() && r.lens_stages[0].measurement>=scan_crystal_min_transmission) clear_src.insert(src);
+        }
+        // What the other player taught stands in for the pupil's own test.
+        for (const auto& [rock,known]:data.neighbour.proofs) {
+            if (std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){return d.body_id==rock && d.material_id=="outcrop:"+rock;}))
+                continue;
+            if (known.contains("hard")) hard_src.insert(rock);
+            if (known.contains("insulator")) insulating_src.insert(rock);
+            if (known.contains("clear")) clear_src.insert(rock);
         }
         const bool hard=!hard_src.empty();
         const bool insulating=std::any_of(hard_src.begin(),hard_src.end(),[&](const auto& s){return insulating_src.contains(s);});
@@ -3308,10 +3397,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 continue;
             }
             if (u=="fine-scan") {
-                const bool crystal=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[&](const auto& r){
-                    const auto src=material_source_key(r.source_body_id);
-                    return hard_src.contains(src) && insulating_src.contains(src) && !r.lens_stages.empty() &&
-                        r.lens_stages[0].measurement>=scan_crystal_min_transmission;});
+                const bool crystal=std::any_of(clear_src.begin(),clear_src.end(),[&](const auto& src){
+                    return hard_src.contains(src) && insulating_src.contains(src);});
                 if (!crystal || std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"scan-mirror")==data.opening_upgrades.end())
                     throw std::runtime_error("fine stage without a scan mirror or proven crystal");
                 continue;
@@ -3363,7 +3450,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (c!=st.stored_material_kg.end()) rock+=c->second;
         }
         rock+=bot_cargo_kg(d.body_id)+baked_kg(d.body_id);
-        if (rock>d.extracted_kg+1e-9) throw std::runtime_error("test portions without their outcrop");
+        if (rock>had_kg(d)+1e-9) throw std::runtime_error("test portions without their outcrop");
     }
     // Mine slice 2: a fitted drill bit is the whole intact mass of one hard
     // lot, and drilled bulk rock never exceeds what its outcrop gave up.
@@ -3389,7 +3476,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 const auto c=st.stored_material_kg.find(key);
                 if (c!=st.stored_material_kg.end()) cached+=c->second;
             }
-            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>d->extracted_kg+1e-9)
+            if (d==data.world_deposits.end() || mass+cached+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>had_kg(*d)+1e-9)
                 throw std::runtime_error("bulk rock without its outcrop");
         }
     }
@@ -3411,7 +3498,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const auto c=other.stored_material_kg.find(key);
             if (c!=other.stored_material_kg.end()) total+=c->second;
         }
-        if (d==data.world_deposits.end() || total+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>d->extracted_kg+1e-9)
+        if (d==data.world_deposits.end() || total+portion_kg(id)+bot_cargo_kg(id)+baked_kg(id)>had_kg(*d)+1e-9)
             throw std::runtime_error("cached rock without its outcrop");
     }
     for (const auto& [lot,mass]:data.probe.material_inventory_kg) if (fragment_screen_reserved(lot)) {
@@ -3576,7 +3663,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 const auto from=std::find_if(data.world_deposits.begin(),data.world_deposits.end(),
                     [&](const auto& w){return w.body_id==t.outcrop_id && w.material_id=="outcrop:"+t.outcrop_id;});
                 const auto rock=body(t.outcrop_id);
-                ok=from!=data.world_deposits.end() && rock!=end && baked_kg(t.outcrop_id)<=from->extracted_kg+1e-9 &&
+                ok=from!=data.world_deposits.end() && rock!=end && baked_kg(t.outcrop_id)<=had_kg(*from)+1e-9 &&
                     std::abs(furnace_tender_leg_m(t.stop_m,rock->center_m)-rock->radius_m-furnace_tender_radius_m-furnace_tender_stop_gap_m)<=1e-6;
             }
             if (!ok) throw std::runtime_error("furnace tender off its route or without its rock");
@@ -3621,7 +3708,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     return material_source_key(r.source_body_id)==l.outcrop_id && r.outgas_test_tick && *r.outgas_test_tick<=l.load_tick;}) ||
                 std::any_of(data.furnace_loads.begin(),data.furnace_loads.begin()+static_cast<std::ptrdiff_t>(i),[&](const auto& e){return e.outcrop_id==l.outcrop_id;});
             if (built==data.opening_structures.end() || l.load_tick<built->built_tick || from==data.world_deposits.end() ||
-                baked_kg(l.outcrop_id)>from->extracted_kg+1e-9 || (known && !bulk_degas_worthwhile_v1(l.outcrop_id)))
+                baked_kg(l.outcrop_id)>had_kg(*from)+1e-9 || (known && !bulk_degas_worthwhile_v1(l.outcrop_id)))
                 throw std::runtime_error("furnace load without its furnace or rock");
         }
     }
@@ -3629,6 +3716,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     // and cast parts never exceed what was cut, melted and poured before them.
     {
         const auto& sv=data.salvage;
+        // Metal the other player gave melts nothing here, but it can be cast.
+        const double metal_given=data.neighbour.given_kg(salvage_metal_lot), metal_kg=sv.metal_kg()+metal_given-data.neighbour.away_kg(salvage_metal_lot);
         const auto cut=[&](const std::string& id){return std::any_of(data.flight_core_strips.begin(),data.flight_core_strips.end(),[&](const auto& c){return c.section_id==id;});};
         for (const auto& b:data.static_bodies) {
             if (!b.body_id.starts_with("wreck-") && !b.material_id.starts_with("wreck:")) continue;
@@ -3647,7 +3736,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 if ((m.taken_tick<0 || l.load_tick<m.taken_tick) && (l.taken_tick<0 || m.load_tick<l.taken_tick)) throw std::runtime_error("metal and rock in the hearth together");
         }
         for (const auto& [id,tick]:sv.parts) {
-            double poured=0.0;
+            double poured=metal_given;
             for (const auto& m:sv.melts) if (m.taken_tick>=0 && m.taken_tick<=tick) poured+=m.kg;
             for (const auto& [other,at]:sv.parts) if (at<=tick) poured-=salvage_part(other)->metal_kg;
             if (tick<built->built_tick || poured < -1e-9) throw std::runtime_error("cast part without its metal");
@@ -3655,10 +3744,10 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
         const double plates=data.orbit ? orbit_plate_kg(*data.orbit) : 0.0;
         if (sv.beyond_melting_kg()>plates+1e-9) throw std::runtime_error("more scrap than the hearth can melt");
-        if (sv.scrap_kg()-plates < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
+        if (sv.scrap_kg()-plates < -1e-9 || metal_kg < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;
-            const double most=lot==salvage_scrap_lot ? sv.scrap_kg()-plates : lot==salvage_metal_lot ? sv.metal_kg() : 0.0;
+            const double most=lot==salvage_scrap_lot ? sv.scrap_kg()-plates : lot==salvage_metal_lot ? metal_kg : 0.0;
             if (!std::isfinite(mass) || mass<0.0 || mass>most+1e-9) throw std::runtime_error("scrap or metal nobody cut");
         }
     }

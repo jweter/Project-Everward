@@ -58,7 +58,7 @@ Whether extremely advanced propulsion eventually includes speculative spacetime 
 
 ## TD-007 — Multiplayer
 
-**Status:** POST-1.0 FEASIBILITY ONLY
+**Status:** SINGLE-PLAYER FIRST; first co-op step started December 27, 2026 at the owner's choice ([TEACH_AND_SEND_MK1](TEACH_AND_SEND_MK1.md))
 
 Single-player is the 1.0 target. Architecture should avoid gratuitously making cooperative play impossible, but no multiplayer feature should distort the initial simulation, time-control, persistence, or networking design.
 

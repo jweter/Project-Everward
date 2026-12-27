@@ -38,11 +38,13 @@ var fix_it: VBoxContainer
 var expedition:=ExpeditionGuide.new(self)
 var refit:=RefitGuide.new(self)
 const SavePanel = preload("res://earned_eye/save_panel.gd")
+const TogetherPanel = preload("res://earned_eye/together_panel.gd")
 const LabReports = preload("res://earned_eye/lab_reports.gd")
 const MapScreen = preload("res://earned_eye/map_screen.gd")
 const WorkersPanel = preload("res://earned_eye/workers_panel.gd")
 var workers: VBoxContainer
 var saves: VBoxContainer
+var together: TogetherPanel
 var map_screen: MapScreen
 var survival_buttons: HBoxContainer
 var cpu_button: Button
@@ -68,7 +70,7 @@ var hop_status: Label
 var hop_dest_button: Button
 var hop_home_button: Button
 ## The rail beside every screen, most used first.
-const RAIL := ["Ship", "Fix_It", "Materials", "Research", "Engineering", "Recovery", "Map", "Workers", "Hardware", "Power", "Observe", "Diagnostics", "Knowledge", "Saves"]
+const RAIL := ["Ship", "Fix_It", "Materials", "Research", "Engineering", "Recovery", "Map", "Workers", "Hardware", "Power", "Observe", "Diagnostics", "Knowledge", "Together", "Saves"]
 const MODULES := ["Engineering", "Power", "Materials", "Diagnostics", "Knowledge", "Research", "Observe", "Hardware"]
 var process_view: VBoxContainer
 var host: Node
@@ -883,6 +885,10 @@ func mount(eye: Node) -> void:
 		content.add_child(map_screen)
 		map_screen.mount(host)
 		map_screen.hide()
+		together = TogetherPanel.new()
+		content.add_child(together)
+		together.mount(host)
+		together.hide()
 		saves = SavePanel.new()
 		saves.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(saves)
@@ -1136,7 +1142,7 @@ func refresh(sample_energy: bool = false) -> void:
 	refresh_module()
 
 func show_module(module: String) -> void:
-	if not module in MODULES and not (module in ["Ship", "Map", "Recovery", "Workers", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
+	if not module in MODULES and not (module in ["Ship", "Map", "Recovery", "Workers", "Together", "Saves"] and recovery != null) and not (module == "Fix_It" and fix_it != null):
 		return
 	if active_module!=module and module_scroll!=null:
 		module_scroll.scroll_vertical=0
@@ -1148,7 +1154,7 @@ func show_module(module: String) -> void:
 	material_browser.visible=module=="Materials"
 	power_screen.hide()
 	engineering_body.visible = module == "Engineering"
-	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Map" and module != "Fix_It" and module != "Ship"
+	data_scroll.visible = module != "Engineering" and module != "Materials" and module != "Research" and module != "Observe" and module != "Recovery" and module != "Hardware" and module != "Workers" and module != "Saves" and module != "Together" and module != "Map" and module != "Fix_It" and module != "Ship"
 	if recovery != null:
 		recovery.visible = module == "Recovery"
 		workers.visible = module == "Workers"
@@ -1158,6 +1164,7 @@ func show_module(module: String) -> void:
 		ship.visible = module == "Ship"
 		guidance_card.brief = module != "Ship"
 		guidance_card.present()
+		together.visible = module == "Together"
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
@@ -3069,6 +3076,8 @@ func refresh_module() -> void:
 		map_screen.refresh()
 	elif active_module == "Saves" and saves != null:
 		saves.refresh()
+	elif active_module == "Together" and together != null:
+		together.refresh()
 	elif active_module not in ["Recovery", "Engineering", "Observe", "Hardware"]:
 		data_label.text = module_text(active_module, latest_snapshot)
 		if active_module=="Materials":
