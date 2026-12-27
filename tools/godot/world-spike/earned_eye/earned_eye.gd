@@ -1898,7 +1898,7 @@ func _refresh() -> void:
 	var lens: Dictionary = sim.get_optical_lens() if sim != null and ready_for_boot and sim.has_method("get_optical_lens") else {}
 	if hull_detail != null and not lens.is_empty() and eye_online:
 		var panes: Dictionary = sim.get_colour_filters() if sim.has_method("get_colour_filters") else {}
-		hull_detail.hull.fit_eye(1 + int(lens.get("mirror", 0)) if lens.get("installed", false) else 0, Array(panes.get("bands", [])).size())
+		hull_detail.hull.fit_eye(1 + int(lens.get("mirror", 0)) if lens.get("installed", false) else 0, Array(panes.get("bands", [])))
 	var moving := probe_moving()
 	var feed_size := OpticalFeed.feed_size(lens, moving)
 	if feed.size != feed_size:
