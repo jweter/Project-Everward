@@ -463,6 +463,7 @@ func sync() -> bool:
 	paint.set_shader_parameter("saturation", 1.0)
 	paint.set_shader_parameter("exposure", 1.0)
 	paint.set_shader_parameter("night", 0.0)
+	paint.set_shader_parameter("shafts", 0.0)   # those belong to the crash world's sun
 	_fit()
 	_scene(delta)
 	over.present(delta)

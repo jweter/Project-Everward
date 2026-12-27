@@ -1993,7 +1993,9 @@ func _refresh() -> void:
 				world_environment.tonemap_exposure = VisualQuality.eye_exposure(light_fraction, sun_at.y)
 			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 			if camera != null and integrated_awakening and not research_demo:
-				OpticalFeed.aim_shafts(image.material, camera, Vector2(feed.size), sun_at, light_fraction, int(VisualQuality.PRESETS.get(graphics_preset, VisualQuality.PRESETS[VisualQuality.DEFAULT])["shafts"]))
+				# Light only shows in dust, and there is none up high.
+				var air := 1.0-DepartureView.space(float(departing.get("height_m",0.0))) if departing.get("flying",false) else 1.0
+				OpticalFeed.aim_shafts(image.material, camera, Vector2(feed.size), sun_at, light_fraction*air, int(VisualQuality.PRESETS.get(graphics_preset, VisualQuality.PRESETS[VisualQuality.DEFAULT])["shafts"]))
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
 			var glow := VisualQuality.afterglow(sun_at.y) if integrated_awakening and not research_demo else Color.BLACK
