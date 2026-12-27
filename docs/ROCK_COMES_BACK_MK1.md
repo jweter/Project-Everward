@@ -18,7 +18,9 @@ What sticks out of the ground is the tip of far more rock. The surface heats up 
 - The mining bot stays on the ledge. The card never sends it for rock from the basin, and the fabricator prefers rock that the bot can fetch.
 
 ## Saves
-- No new save fields. The pieces are ordinary receipts and bodies, and older saves load. An old save starts to get rock back at its next light cycle.
+- No new native save fields. The pieces are ordinary receipts and bodies, and older saves load. An old save starts to get rock back at its next light cycle.
+- Opening checkpoints retain the selected specimen by its stable body ID, including a fresh piece, cut sample or station portion. The previous authored index remains readable for old checkpoints. The checkpoint also preserves whether the player explicitly selected it, so guidance does not replace that selection during reload.
+- A refused checkpoint leaves the current selection and lookout intact. Checkpoints reject out-of-range fresh-piece sequences and any older piece that has not been taken in before a later one exists.
 - A save is refused if an outcrop holds more than its full amount, or less than its full amount without the rock having been taken, or if a piece exists without the ones before it.
 - A game saved with fresh pieces does not load in an older build.
 
