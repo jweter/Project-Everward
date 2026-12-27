@@ -3,6 +3,7 @@ extends Node3D
 ## devil that wanders the far basin, and what a worker's belts and drill throw up.
 ## (Streamers running over the ground are drawn by ground_material.gd.) Presentation
 ## only: nothing here pushes, covers or measures anything.
+const GroundMaterial := preload("res://earned_eye/ground_material.gd")
 const HopJet := preload("res://earned_eye/hop_jet.gd")
 
 const COLUMN := """
@@ -20,10 +21,12 @@ void vertex() {
 	VERTEX.z+=cos(TIME*0.27+up*2.0)*2.2*up*up;
 }
 void fragment() {
-	float spin=TIME*(0.55-0.32*up);
-	float n=texture(swirl,vec2(UV.x*2.0+spin+up*0.35,up*1.3-TIME*0.10)).r*0.6+texture(swirl,vec2(UV.x*4.0+spin*1.9+up*0.8,up*3.1-TIME*0.22)).r*0.4;
+	// One turning rate for the whole height: a rate that changed with height would wind
+	// the pattern tighter every second until it was drawn as wires.
+	float spin=TIME*0.16;
+	float n=texture(swirl,vec2(UV.x*2.0+spin+up*0.9,up*0.9-TIME*0.05)).r*0.62+texture(swirl,vec2(UV.x*5.0+spin*2.0+up*1.7,up*2.2-TIME*0.11)).r*0.38;
 	float rim=pow(abs(dot(NORMAL,VIEW)),1.15);
-	float a=smoothstep(0.24,0.66,n)*rim*smoothstep(1.0,0.45,up)*smoothstep(0.0,0.05,up);
+	float a=smoothstep(0.30,0.74,n)*rim*rim*smoothstep(1.0,0.25,up)*smoothstep(0.0,0.05,up);
 	float behind=texture(scene_depth,SCREEN_UV).r;
 	vec4 back=INV_PROJECTION_MATRIX*vec4(SCREEN_UV*2.0-1.0,behind,1.0);
 	ALBEDO=lit*mix(0.75,1.20,n);
@@ -71,8 +74,8 @@ func mount(ground: float) -> void:
 	column.name = "DustDevil"
 	var tube := CylinderMesh.new()
 	tube.bottom_radius = 1.3
-	tube.top_radius = 6.5
-	tube.height = 34.0
+	tube.top_radius = 4.2
+	tube.height = 26.0
 	tube.radial_segments = 28
 	tube.rings = 18
 	tube.cap_top = false
@@ -134,12 +137,15 @@ func sync(eye: Vector3, light: float, delta: float, ground: Callable) -> void:
 		if clock - float(made.get_meta("told")) > 1.0:
 			made.emitting = false
 	var at := devil_at(clock + 95.0)
-	column.position = Vector3(at.x, float(ground.call(at.x, at.y)) + 16.4, at.y)
+	column.position = Vector3(at.x, float(ground.call(at.x, at.y)) + 12.5, at.y)
 	var t := fposmod((clock + 95.0)/WALK, 1.0)
-	column.material_override.set_shader_parameter("strength", 0.62*smoothstep(0.0, 0.12, t)*smoothstep(1.0, 0.88, t)*smoothstep(0.1, 0.6, light))
+	column.material_override.set_shader_parameter("strength", 0.62*smoothstep(0.0, 0.12, t)*smoothstep(1.0, 0.88, t)*smoothstep(0.1, 0.6, light)*smoothstep(38.0, 62.0, Vector2(eye.x, eye.z).distance_to(at)))
 	column.material_override.set_shader_parameter("lit", Color(0.66, 0.55, 0.44).lerp(Color(0.70, 0.40, 0.24), 1.0 - light))
 	column.visible = light > 0.1
 	motes.position = eye
+	# At night the streamers have only the giant's light to be seen by.
+	GroundMaterial.shared().set_shader_parameter("streamers", lerpf(0.15, 1.0, light))
+	GroundMaterial.feathered().set_shader_parameter("streamers", 0.0)
 	motes.visible = light > 0.05
 	(motes.draw_pass_1.surface_get_material(0) as ShaderMaterial).set_shader_parameter("strength", 0.8*light)
 

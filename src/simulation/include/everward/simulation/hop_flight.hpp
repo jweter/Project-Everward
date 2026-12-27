@@ -14,6 +14,7 @@
 // distance per kilogram of gas. Mass is held constant (the gas is a fraction
 // of a percent of the wreck), which slightly overstates the gas needed.
 // Distance d = a_x t_b^2 (1 + 2 a_z / g); gas = 2 mdot t_b.
+#include "everward/simulation/last_answers.hpp"
 #include <cmath>
 #include <numbers>
 #include <cstdint>
@@ -70,13 +71,18 @@ inline HopProfile hop_profile_v1(double distance_m, double thrust_n, double mass
     return best;
 }
 // How far a guided hop goes on this much gas (0 if none is possible).
-inline double hop_guided_range_m_v1(double propellant_kg, double thrust_n, double mass_flow_kg_s, double mass_kg, double g) {
+inline double hop_guided_range_search_v1(double propellant_kg, double thrust_n, double mass_flow_kg_s, double mass_kg, double g) {
     const auto fits=[&](double d){const auto p=hop_profile_v1(d,thrust_n,mass_flow_kg_s,mass_kg,g); return p.valid && p.gas_kg<=propellant_kg;};
     if (!(propellant_kg>0) || !fits(1e-3)) return 0.0;
     double lo=1e-3, hi=1e-3;
     while (fits(hi) && hi<1e4) {lo=hi; hi*=2;}
     for (int i=0; i<40; ++i) {const double mid=0.5*(lo+hi); (fits(mid)?lo:hi)=mid;}
     return lo;
+}
+// The same answer, looked up when it was only just worked out.
+inline double hop_guided_range_m_v1(double propellant_kg, double thrust_n, double mass_flow_kg_s, double mass_kg, double g) {
+    thread_local LastAnswers<double, 5> kept;
+    return kept({propellant_kg,thrust_n,mass_flow_kg_s,mass_kg,g},[&]{return hop_guided_range_search_v1(propellant_kg,thrust_n,mass_flow_kg_s,mass_kg,g);});
 }
 // Position along the hop at time t: forward s (m) and height z (m) above the start.
 struct HopPoint { double s{}, z{}; };

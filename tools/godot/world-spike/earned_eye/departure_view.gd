@@ -106,7 +106,9 @@ void fragment() {
 	c *= 0.86 + 0.28*mix(0.5, rough.x, 1.0 - smoothstep(2500.0, 8000.0, away));
 	c = mix(c, vec3(0.33, 0.265, 0.210), clamp(big.w*0.40 + mid.w*0.45 + low.w*0.40 + tiny.w*0.25, 0.0, 0.75));
 	c = mix(c, vec3(0.130, 0.088, 0.064), smoothstep(0.30, 0.75, length(slope))*0.55);
-	ALBEDO = c;
+	// Dust hangs over the edge of the world: a pale lit rim where the eye skims it.
+	float skim = pow(1.0 - clamp(dot(normalize((VIEW_MATRIX*vec4(from.x/world_r, 1.0, from.y/world_r, 0.0)).xyz), VIEW), 0.0, 1.0), 14.0);
+	ALBEDO = mix(c, vec3(0.80, 0.63, 0.50), skim*0.75);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.05;
 }

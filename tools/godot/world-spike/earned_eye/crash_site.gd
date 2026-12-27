@@ -364,6 +364,12 @@ func fractured_mesh(label: String, center: Vector3, dimensions: Vector3, mat: Ma
 		fracture_ring(half*Vector3(1.0,1.0,0.83),half.y*0.19,0.32,0.91),
 		fracture_ring(half,half.y,0.35,0.70)
 	]
+	# A ledge, not a plank: undercut toward its tip and deepest where it leaves the rock.
+	for i in range(8):
+		var foot:=rings[0][i]
+		rings[0][i]=Vector3(foot.x*0.15 if foot.x>0.0 else foot.x,foot.y,foot.z*0.45)
+		var middle:=rings[1][i]
+		rings[1][i]=Vector3(middle.x*0.80 if middle.x>0.0 else middle.x,middle.y,middle.z*0.88)
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
@@ -385,7 +391,8 @@ func fractured_mesh(label: String, center: Vector3, dimensions: Vector3, mat: Ma
 
 func build(sources: Array) -> void:
 	var ground:=material(Color(0.24,0.215,0.19),1.0)
-	var shelf_mat:=material(Color(0.38,0.33,0.285),0.35)
+	var shelf_mat:=material(Color(0.37,0.325,0.295),0.75)
+	shelf_mat.set_shader_parameter("beds",0.7)
 	# Keep the visual basin below the lowest authored specimen, rather than
 	# intersecting the original native coordinate volume.
 	for source in sources:
