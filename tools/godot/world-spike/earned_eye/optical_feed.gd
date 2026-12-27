@@ -94,6 +94,13 @@ uniform float night = 0.0;
 uniform float coarse = 0.0;
 // Damage in the first eye: rows that drop out, a cracked corner, a slow read-out.
 uniform float hurt = 0.0;
+// Shafts of sunlight: where the sun stands in the picture, how strong they are, and how
+// many looks towards it each point takes (0: none). Whatever stands before the bright sky cuts them.
+uniform vec2 sun_at = vec2(0.5);
+uniform vec3 sun_tint = vec3(1.0, 0.80, 0.56);
+uniform float shafts = 0.0;
+uniform int shaft_steps = 0;
+uniform float shaft_from = 0.52;   // only what is brighter than this throws a shaft
 float speck(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 look = UV;
@@ -126,6 +133,23 @@ void fragment() {
 		c = max(sum / w, vec3(0.0));
 	} else {
 		c = texture(TEXTURE, look).rgb;
+	}
+	if (shafts > 0.001 && shaft_steps > 0) {
+		vec2 way = sun_at - look;
+		float near = smoothstep(1.15, 0.0, length(way * vec2(1.78, 1.0)));
+		vec2 stride = way * 0.92 / float(shaft_steps);
+		vec2 q = look + stride * speck(look * cells + fract(TIME) * 7.0);
+		float light = 0.0;
+		float left = 1.0;
+		for (int i = 0; i < shaft_steps; i++) {
+			// Past the edge of the picture nobody knows what stands there: count none of it.
+			float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+			float seen = dot(textureLod(TEXTURE, q, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722));
+			light += smoothstep(shaft_from, shaft_from + 0.40, seen) * left * inside;
+			left *= 0.955;
+			q += stride;
+		}
+		c += sun_tint * (light / float(shaft_steps)) * shafts * near * (vec3(1.0) - min(c, vec3(1.0)) * 0.8);
 	}
 	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	vec3 out_c = mix(vec3(y), c, band_mask);
@@ -179,6 +203,17 @@ void fragment() {
 	}
 	COLOR = vec4(mix(p, clamp(bent, 0.0, 1.0), grade), 1.0);
 }"""
+
+## Tell the picture where the sun stands. steps comes from the graphics setting.
+static func aim_shafts(mat: ShaderMaterial, camera: Camera3D, size: Vector2, to_sun: Vector3, light: float, steps: int) -> void:
+	var ahead := -(camera.global_basis.inverse()*to_sun).z
+	var strength := 0.95*smoothstep(0.0, 0.35, light)*smoothstep(0.15, 0.45, ahead) if steps > 0 and to_sun.y > -0.02 else 0.0
+	mat.set_shader_parameter("shafts", strength)
+	mat.set_shader_parameter("shaft_steps", steps if strength > 0.001 else 0)
+	if strength > 0.001:
+		# A low sun behind the peaks is dimmer than sand at noon, and is when shafts show best.
+		mat.set_shader_parameter("shaft_from", lerpf(0.24, 0.56, smoothstep(0.1, 0.5, light)))
+		mat.set_shader_parameter("sun_at", camera.unproject_position(camera.global_position + to_sun*200.0)/size)
 
 ## One-time notice when the feed changes size; empty when nothing changed.
 static func upgrade_notice(before: Vector2i, after: Vector2i, mirror: int = 0) -> String:

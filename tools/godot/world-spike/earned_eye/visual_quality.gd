@@ -9,9 +9,9 @@ extends RefCounted
 
 const DEFAULT := "medium"
 const PRESETS := {
-	"low": {"grit":0,"grit_reach":0,"smooth":false,"tonemap":"agx","exposure":EXPOSURE,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
-	"medium": {"grit":230,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.010,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
-	"high": {"grit":420,"grit_reach":6,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.008,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
+	"low": {"shafts":0,"grit":0,"grit_reach":0,"smooth":false,"tonemap":"agx","exposure":EXPOSURE,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
+	"medium": {"shafts":12,"grit":230,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.010,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
+	"high": {"shafts":24,"grit":420,"grit_reach":6,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.008,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
@@ -162,7 +162,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.fog_depth_curve = 1.0
 	env.fog_density = 0.74   # the last range keeps some of its own colour
 	env.fog_light_color = HAZE
-	env.fog_sun_scatter = 0.10
+	env.fog_sun_scatter = 0.03
 	# What stands far off takes the colour of the sky behind it, not one flat haze.
 	env.fog_aerial_perspective = 0.85
 	env.volumetric_fog_enabled = p["volumetric"]
