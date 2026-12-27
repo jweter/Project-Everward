@@ -1104,7 +1104,7 @@ func flight_rate() -> float:
 ## The sample changer keeps its hands off while the player uses the arm or the Research screen.
 func share_the_lab() -> void:
 	if sim.has_method("set_laboratory_clear"):
-		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
+		sim.set_laboratory_clear(terminal.recovery != null and terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
 
 ## The ship is away to the living world, or looks at it: another picture, other keys, its own pace of time.
 func at_living_world() -> bool:
