@@ -12,7 +12,7 @@ const NEEDS := {
 }
 
 static func need(project: Dictionary) -> String:
-	return String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair.")))
+	return Plain.tidy(String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair."))))
 
 # Unknown blockers remain native explanations, never guessed recipes.
 ## One press does every quick step a test still needs (engineering_terminal.gd, set_up_experiment).
