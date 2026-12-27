@@ -26,6 +26,8 @@ const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
 const ProbePlan = preload("res://earned_eye/probe_plan.gd")
+const UpgradeGallery = preload("res://earned_eye/upgrade_gallery.gd")
+var upgrade_gallery: UpgradeGallery
 var hardware_view: VBoxContainer
 var probe_plan: Control
 var plan_due := 0
@@ -799,6 +801,12 @@ func mount(eye: Node) -> void:
 	process_view.mount()
 	process_view.hide()
 	if host.integrated_awakening:
+		upgrade_gallery = UpgradeGallery.new()
+		upgrade_gallery.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(upgrade_gallery)
+		upgrade_gallery.mount(host)
+		upgrade_gallery.hide()
+		upgrade_gallery.open_details.toggled.connect(func(_on: bool): show_hardware(); refresh_process_view())
 		probe_plan = ProbePlan.new()
 		content.add_child(probe_plan)
 		probe_plan.hide()
@@ -1112,9 +1120,8 @@ func show_module(module: String) -> void:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
-	hardware_view.visible = module == "Hardware"
+	show_hardware()
 	if probe_plan != null:
-		probe_plan.visible = module == "Hardware"
 		plan_due = 0
 	if module == "Hardware" and host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
@@ -3039,7 +3046,20 @@ func test_specimen(lot: String) -> void:
 	show_module("Research")
 	refresh()
 
+## The probe and its parts first; the drawing and the mounts are behind a button.
+func show_hardware() -> void:
+	var here := active_module == "Hardware"
+	var details: bool = here and (upgrade_gallery == null or upgrade_gallery.details_open())
+	hardware_view.visible = details
+	if probe_plan != null:
+		probe_plan.visible = details
+	if upgrade_gallery != null:
+		upgrade_gallery.visible = here
+		upgrade_gallery.size_flags_vertical = Control.SIZE_FILL if details else Control.SIZE_EXPAND_FILL
+
 func refresh_process_view() -> void:
+	if upgrade_gallery != null:
+		upgrade_gallery.present(menu.visible and active_module == "Hardware")
 	if hardware_view != null:
 		var inspect_hardware := menu.visible and active_module=="Hardware"
 		var online: bool = inspect_hardware and host.ready_for_boot and host.sim != null and not host.sim.is_research_bench() and host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())

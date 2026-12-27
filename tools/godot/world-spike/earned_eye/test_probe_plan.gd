@@ -186,7 +186,10 @@ func in_the_game() -> void:
 	var plan: Control = eye.terminal.probe_plan
 	eye.terminal.menu.show()
 	eye.terminal.show_module("Hardware")
-	check(plan.is_visible_in_tree() and plan.states.size() == plan.picks.size(), "Hardware opens on the drawing")
+	check(eye.terminal.upgrade_gallery.get_node("Row").is_visible_in_tree() and not plan.is_visible_in_tree(), "Hardware opens on the probe itself")
+	eye.terminal.upgrade_gallery.open_details.button_pressed = true
+	eye.terminal.refresh_process_view()
+	check(plan.is_visible_in_tree() and plan.states.size() == plan.picks.size(), "Mounts and plan opens the drawing")
 	check(plan.fresh.is_empty(), "a new game has no news")
 	plan.states["eye"][3] = -1
 	eye.terminal.show_module("Materials")

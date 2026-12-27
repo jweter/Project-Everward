@@ -1,5 +1,7 @@
 # Achievements Mk I (design note)
 
+Since 27 December most upgrades open a screen of their own instead of the banner: see `UPGRADE_REVEAL_MK1.md`. The horns and the paper are the same.
+
 Status: **built.** The owner asked for it on 2026-12-26: "every time you build an upgrade it's not
 just a number improves, it should feel like an achievement! a big deal! bring out the horns and
 cymbals and cheer for your progress!" How it sounds has been measured, and not yet heard by a person.

@@ -1,6 +1,11 @@
 extends Node3D
 ## Presentation only. Installed receipts, not inventory or capacity, grant geometry.
-## Mounts are attached to actual rear-facing triangles of the existing wreck core.
+## Mounts are attached to actual rear-facing triangles of the existing wreck core; the
+## parts themselves (probe_fittings.gd) stand where there is room for them on the hull.
+const Fittings := preload("res://earned_eye/probe_fittings.gd")
+## What stands once for each one built, and what no mount was ever planned for.
+const MANY := {"collector":Fittings.MOST_COLLECTORS, "battery":Fittings.MOST_BATTERIES}
+const EXTRA := {"vibration":"InstalledGeophone", "thruster":"InstalledThruster", "launch-nozzle":"InstalledLaunchNozzle"}
 var mounts: Dictionary = {}
 var parts: Dictionary = {}
 var installed: Dictionary = {}
@@ -44,100 +49,36 @@ func mount_to(wreck: Node3D) -> bool:
 		part.name = {"tray":"InstalledTray","battery":"InstalledBattery","metrology":"InstalledMetrology","collector":"InstalledCollector","drive":"InstalledDrive","screen":"InstalledFragmentScreen"}[kind]
 		socket.add_child(part)
 		parts[kind]=part
-		if kind=="tray":
-			build_tray(part)
-		elif kind=="battery":
-			build_battery(part)
-		elif kind=="metrology":
-			build_metrology(part)
-		elif kind=="collector":
-			build_collector(part)
-		elif kind=="screen":
-			build_screen(part)
-		else:
-			build_drive(part)
+		place(part, kind)
+		part.hide()
+	for kind in EXTRA:
+		var part := Node3D.new()
+		part.name = EXTRA[kind]
+		add_child(part)
+		parts[kind] = part
+		place(part, kind)
 		part.hide()
 	return true
 
-func material(color: Color, metallic: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color=color
-	m.metallic=metallic
-	m.roughness=0.48
-	return m
+## Parts are drawn in the hull's own frame, whichever mount answers for them.
+func place(part: Node3D, kind: String) -> void:
+	part.global_transform = Transform3D(Basis.IDENTITY, Vector3(Fittings.PrimeHull.AXIS_X, 0, 0))
+	if not MANY.has(kind):
+		Fittings.build(kind, part)
+		return
+	for n in MANY[kind]:
+		var one := Node3D.new()
+		one.name = "%s%d" % [kind.capitalize(), n + 1]
+		part.add_child(one)
+		Fittings.build(kind, one, n)
 
-func box(parent: Node3D,pos: Vector3,dimensions: Vector3,mat: Material) -> MeshInstance3D:
-	var item := MeshInstance3D.new()
-	var shape := BoxMesh.new()
-	shape.size=dimensions
-	item.mesh=shape
-	item.material_override=mat
-	parent.add_child(item)
-	item.position=pos
-	return item
-
-func build_tray(part: Node3D) -> void:
-	var alloy := material(Color(0.64,0.69,0.73),0.65)
-	var dark := material(Color(0.16,0.19,0.21),0.5)
-	# 100 mm nominal tray length along x; provisional depth/width.
-	box(part,Vector3(0,0,0),Vector3(0.12,0.075,0.016),dark)
-	box(part,Vector3(0,0,-0.041),Vector3(0.10,0.08,0.008),alloy)
-	for x in [-0.046,0.046]:
-		box(part,Vector3(x,0,-0.024),Vector3(0.008,0.08,0.035),alloy)
-	for y in [-0.036,0.036]:
-		box(part,Vector3(0,y,-0.024),Vector3(0.084,0.008,0.035),alloy)
-
-func build_battery(part: Node3D) -> void:
-	var alloy := material(Color(0.35,0.41,0.46),0.7)
-	var housing := material(Color(0.16,0.21,0.25),0.4)
-	var copper := material(Color(0.72,0.33,0.12),0.65)
-	box(part,Vector3.ZERO,Vector3(0.25,0.16,0.018),alloy)
-	box(part,Vector3(0,0,-0.071),Vector3(0.22,0.14,0.13),housing)
-	for x in [-0.077,0.077]:
-		box(part,Vector3(x,0,-0.073),Vector3(0.022,0.15,0.14),alloy)
-	for x in [-0.05,0.05]:
-		box(part,Vector3(x,0.078,-0.07),Vector3(0.024,0.018,0.025),copper)
-
-func build_metrology(part: Node3D) -> void:
-	var metal := material(Color(0.53,0.58,0.62),0.65)
-	var dark := material(Color(0.14,0.18,0.22),0.4)
-	box(part,Vector3.ZERO,Vector3(0.18,0.16,0.018),metal)
-	box(part,Vector3(0,-0.055,-0.035),Vector3(0.16,0.035,0.06),metal)
-	for x in [-0.065,0.065]:
-		box(part,Vector3(x,0,-0.045),Vector3(0.026,0.12,0.07),metal)
-	box(part,Vector3(0,0.055,-0.05),Vector3(0.16,0.035,0.08),dark)
-	box(part,Vector3(0,0.027,-0.065),Vector3(0.06,0.02,0.03),dark)
-
-func build_collector(part: Node3D) -> void:
-	var frame := material(Color(0.54,0.57,0.60),0.65)
-	var cells := material(Color(0.08,0.16,0.27),0.3)
-	box(part,Vector3.ZERO,Vector3(0.22,0.22,0.018),frame)
-	for x in [-0.05,0.05]:
-		for y in [-0.05,0.05]:
-			box(part,Vector3(x,y,-0.022),Vector3(0.092,0.092,0.012),cells)
-
-# Provisional actuator housing, not a validated terrain contact mechanism.
-func build_drive(part: Node3D) -> void:
-	var frame := material(Color(0.46,0.49,0.52),0.65)
-	var dark := material(Color(0.14,0.17,0.19),0.4)
-	box(part,Vector3.ZERO,Vector3(0.23,0.20,0.018),frame)
-	box(part,Vector3(0,0,-0.065),Vector3(0.16,0.15,0.12),dark)
-	for x in [-0.085,0.085]:
-		box(part,Vector3(x,0,-0.075),Vector3(0.035,0.18,0.14),frame)
-	for y in [-0.055,0.055]:
-		box(part,Vector3(0,y,-0.14),Vector3(0.13,0.025,0.04),frame)
-
-# Compact two-bin screen housing. Provisional visual envelope, no new collision geometry.
-func build_screen(part: Node3D) -> void:
-	var metal:=material(Color(0.53,0.58,0.62),0.65)
-	var dark:=material(Color(0.16,0.19,0.21),0.45)
-	box(part,Vector3.ZERO,Vector3(0.18,0.16,0.018),metal)
-	box(part,Vector3(0,0,-0.05),Vector3(0.16,0.13,0.08),dark)
-	for x in [-0.066,0.0,0.066]:
-		box(part,Vector3(x,-0.022,-0.096),Vector3(0.012,0.072,0.045),metal)
-	box(part,Vector3(0,-0.06,-0.096),Vector3(0.145,0.012,0.045),metal)
-	for x in range(7):
-		box(part,Vector3(-0.063+0.021*x,0.037,-0.096),Vector3(0.008,0.034,0.012),metal)
+## The one of its kind that was fitted last.
+func newest(kind: String) -> Node3D:
+	var last: Node3D = null
+	for one in parts[kind].get_children():
+		if one.visible:
+			last = one
+	return last
 
 func sync(sim: Object) -> void:
 	var next := {}
@@ -157,10 +98,42 @@ func sync(sim: Object) -> void:
 			if c.get("module_installed",false):
 				next["battery"]={"lot":c["module_lot"],"mass_kg":c["module_mass_kg"],"capacity_j":c["module_capacity_j"]}
 	installed=next
-	for kind in parts:
+	var extra := extras(sim)
+	for kind in EXTRA:
+		parts[kind].visible = kind in extra
+	for kind in MANY:
+		var n: int = count(sim, kind)
+		for i in MANY[kind]:
+			parts[kind].get_child(i).visible = i < maxi(n, 1)
+	for kind in mounts:
 		var part: Node3D = parts[kind]
 		part.visible=installed.has(kind)
 		if installed.has(kind):
 			part.set_meta("installed_lot",installed[kind]["lot"])
 		elif part.has_meta("installed_lot"):
 			part.remove_meta("installed_lot")
+
+func usable(sim: Object) -> bool:
+	return sim != null and sim.has_method("get_research_knowledge") and sim.has_method("get_test_cells") and not sim.is_research_bench()
+
+func count(sim: Object, kind: String) -> int:
+	if not usable(sim):
+		return 0
+	if kind == "battery":
+		return sim.get_test_cells().filter(func(c): return c.get("module_installed", false)).size()
+	return sim.get_research_knowledge().filter(func(r): return r.get(kind + "_installed", false)).size()
+
+func extras(sim: Object) -> Array:
+	var out := []
+	if not usable(sim):
+		return out
+	for r in sim.get_research_knowledge():
+		if r.has("vibration_install_tick"):
+			out.append("vibration")
+		if r.get("thruster_installed", false):
+			out.append("thruster")
+	if sim.has_method("get_salvage"):
+		for part in sim.get_salvage(0).get("parts", []):
+			if String(part["id"]) == "launch-nozzle" and part["cast"]:
+				out.append("launch-nozzle")
+	return out
