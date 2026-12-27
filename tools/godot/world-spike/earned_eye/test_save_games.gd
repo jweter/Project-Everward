@@ -224,9 +224,11 @@ func run() -> void:
 
 	# A save from before Dec 26 holds the collector's smaller peak of that time.
 	# The game works the number out anew, and everything else must match exactly.
-	var older := FileAccess.get_file_as_string("res://earned_eye/tank_save.json")
+	var dec25 := FileAccess.get_file_as_string("res://earned_eye/tank_save.json")
 	var peak := 'awakening_collector_peak_w\\": 3.929310000000001'
-	check(older.contains(peak) and eye.restore_opening_checkpoint(older.replace(peak, 'awakening_collector_peak_w\\": 1.4288400000000001')), "a save with the older collector figure still opens")
+	check(dec25.contains(peak) and eye.restore_opening_checkpoint(dec25.replace(peak, 'awakening_collector_peak_w\\": 1.4288400000000001')), "a save with the older collector figure still opens")
+	eye.terminal.goal_closed="Your goal is done."
+	check(eye.restore_opening_checkpoint(dec25) and eye.terminal.goal_closed.is_empty(), "a loaded save does not bring along the last game's finished goal")
 	check(eye.as_written_now("a\nb", "a\nc").is_empty(), "a save that differs anywhere else is refused")
 
 	eye.queue_free()

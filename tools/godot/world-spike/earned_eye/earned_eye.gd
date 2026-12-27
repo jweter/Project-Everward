@@ -1638,6 +1638,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.research_message=""
 	terminal.comparison_lot=""
 	terminal.chosen_id=active_project
+	# "Your goal is done" belongs to the game that was just left.
+	terminal.chosen_title=""
+	terminal.goal_closed=""
 	terminal.seen_question_states.clear()
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:

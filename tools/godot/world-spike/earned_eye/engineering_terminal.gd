@@ -2439,7 +2439,10 @@ func close_finished_goal() -> void:
 			var built: bool=item["state"] in ["PROTOTYPE INSTALLED","PROTOTYPE REFERENCE CHECKED"] and Plan.for_item(item,latest_snapshot)["next"].is_empty()
 			if not built and not (chosen_id=="arm" and item["state"]=="OPERATING"):
 				return
-			why="is done. "+String(item["why"]).trim_suffix(".")
+			why="is done"
+			# A record of which lot was used is for the project's own page.
+			if not "receipt" in String(item["why"]):
+				why+=". "+String(item["why"]).trim_suffix(".")
 	goal_closed="Your goal %s%s. This is a good next step, or pick another project in Engineering."%["" if chosen_title.is_empty() else "\"%s\" "%chosen_title,why]
 	chosen_id=""
 	chosen_title=""

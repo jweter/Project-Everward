@@ -211,6 +211,9 @@ func _draw() -> void:
 	var rows: Array[Rect2] = []
 	_draw_goal(font, rows, optical_area, bottom)
 	_draw_places(font, rows, optical_area, bottom)
+	var map: Array[Rect2] = []
+	if host.site_guide != null and host.site_guide.covered().has_area():
+		map.append(host.site_guide.covered())
 	# Brackets come first: no label may cover the thing another one points at.
 	var middle := feed_rect().get_center()
 	var looked_at: Dictionary = {}
@@ -264,7 +267,7 @@ func _draw() -> void:
 			if edge_count[side] >= 3:
 				continue
 			var plate := Rect2(at.x - wide - 14.0 if side > 0 else at.x - 2.0, at.y - 10.0, wide + 18.0, 20.0)
-			plate = Navigation.edge_slot(plate,rows,optical_area.position.y+6.0,bottom)
+			plate = Navigation.edge_slot(plate,rows+map,optical_area.position.y+6.0,bottom)
 			if not plate.has_area():
 				continue # Persistent HUD still reports the waypoint even in a cramped view.
 			edge_count[side] += 1
