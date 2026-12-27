@@ -8,13 +8,13 @@ const Marks = preload("res://earned_eye/map_marks.gd")
 const MapScreen = preload("res://earned_eye/map_screen.gd")
 const Relief = preload("res://earned_eye/relief.gd")
 const Achievements = preload("res://earned_eye/achievements.gd")
+const Health = preload("res://earned_eye/health_view.gd")
 const Hold = preload("res://earned_eye/hold_view.gd")
 signal opened(module: String)
 
 ## The road to orbit: [name, sign, what has to be there]. A list counts how much of it is done.
 const ROAD := [["Sight", "Observe", []], ["Sunlight", "solar", ["collector"]], ["Lens", "lens", ["lens"]], ["Wheels turn", "wheel", ["drive"]], ["Drill bit", "drill", ["bit"]], ["Colour", "sun", ["colour"]],
 	["Thruster", "propulsion", ["thruster"]], ["First hop", "arrow", ["hop"]], ["Sun furnace", "furnace", ["furnace"]], ["Mirrors", "star", ["mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5"]], ["Launch engine", "gas", ["launch-nozzle", "launch-tank"]], ["Orbit", "compass", ["orbit"]]]
-const SYSTEMS := [["sensors", "Eyes and sensors", "lens"], ["computation", "Computer", "computer"], ["thermal", "Heat control", "heat"], ["propulsion", "Propulsion", "propulsion"]]
 
 var host: Node
 var road: Control
@@ -27,9 +27,8 @@ var hold_words: Label
 var hold_bar: ProgressBar
 var chart: Control
 var relief: ColorRect
-var gauges: Control
+var gauges: Health
 var power: Dictionary = {}
-var integrity: Dictionary = {}
 var spots: Array[Dictionary] = []
 
 func mount(eye: Node) -> void:
@@ -98,9 +97,7 @@ func mount(eye: Node) -> void:
 	relief.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	chart.add_child(relief)
 	var body := _panel(right, "Condition", "Diagnostics", "Diagnostics")
-	gauges = Control.new()
-	gauges.custom_minimum_size.y = 96
-	gauges.draw.connect(_draw_systems)
+	gauges = Health.new()
 	body.add_child(gauges)
 
 func _panel(into: Control, title: String, module: String, sign_name: String) -> VBoxContainer:
@@ -129,7 +126,7 @@ func present(s: Dictionary) -> void:
 	if host.sim == null or not host.ready_for_boot:
 		return
 	power = s.get("survival_energy", {})
-	integrity = s.get("integrity", {})
+	gauges.present(s.get("integrity", {}))
 	var have: Dictionary = Achievements.read(host)
 	steps.clear()
 	for stop in ROAD:
@@ -140,7 +137,7 @@ func present(s: Dictionary) -> void:
 	_show_hold(s)
 	spots = host.terminal.map_screen.collect() if host.eye_online else []
 	chart.queue_redraw()
-	for part in [road, ring, flow, gauges]:
+	for part in [road, ring, flow]:
 		part.queue_redraw()
 
 func _has(need: String, have: Dictionary, s: Dictionary) -> bool:
@@ -260,22 +257,6 @@ func _draw_flow() -> void:
 			var long := maxf((wide - 36.0)*float(row[3])/most, 10.0)
 			flow.draw_style_box(Look.box(row[4], 0, 0, 5), Rect2(36, y + 23, long, 10))
 
-func _draw_systems() -> void:
-	var font := Look.lettering(0.2)
-	var gap := gauges.size.x/SYSTEMS.size()
-	for i in SYSTEMS.size():
-		var share := clampf(float(integrity.get(SYSTEMS[i][0], 0.0)), 0.0, 1.0)
-		var at := Vector2((i + 0.5)*gap, 34.0)
-		var ink := Look.GREEN if share >= 0.75 else Look.AMBER if share >= 0.3 else Look.RED
-		gauges.draw_arc(at, 27.0, PI*0.75, PI*2.25, 48, Look.RAISED, 6.0, true)
-		gauges.draw_arc(at, 27.0, PI*0.75, PI*0.75 + PI*1.5*share, 48, ink, 6.0, true)
-		gauges.draw_texture_rect(Icons.get_icon(SYSTEMS[i][2], 24, Look.INK), Rect2(at - Vector2(12, 14), Vector2(24, 24)), false)
-		var text := "%.0f%%" % (share*100.0)
-		gauges.draw_string(font, at + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x*0.5, 27), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Look.INK)
-		var name_text: String = SYSTEMS[i][1] if gap > 118.0 else String(SYSTEMS[i][1]).get_slice(" ", 0)
-		var wide := font.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		gauges.draw_string(font, Vector2(at.x - wide*0.5, 84), name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.MUTED)
-
 func _draw_chart() -> void:
 	if host == null or host.sim == null or host.site_guide == null:
 		return
@@ -290,7 +271,7 @@ func _draw_chart() -> void:
 	box = box.grow(3.0)
 	var middle := box.get_center()
 	var scale_px := clampf(minf(chart.size.y/box.size.x, chart.size.x/box.size.y), 2.0, 40.0)
-	relief.show_ground(middle, scale_px, 0.0, host.site_guide.seen_ground(), host.terminal.map_screen.knows_rift())
+	relief.show_ground(middle, scale_px, 0.0, host.site_guide.seen_ground(spots), host.terminal.map_screen.knows_rift())
 	var spot := func(at: Vector2) -> Vector2: return chart.size*0.5 + Vector2(at.y - middle.y, middle.x - at.x)*scale_px
 	var down: Array[Vector2] = []
 	for s in spots:

@@ -39,7 +39,9 @@ func present(text: String) -> void:
 				cells[i][1].text = line.substr(at + 2)
 				var absent := line.substr(at + 2).to_lower() in ["unknown", "unverified", "unidentified", "offline", "not currently available"]
 				cells[i][1].add_theme_color_override("font_color", Look.MUTED if absent else Look.INK)
-			"heading", "text":
+			"heading":
+				cells[i][0].text = Look.calm(line)
+			"text":
 				cells[i][0].text = line
 
 func rebuild(next: PackedStringArray) -> void:

@@ -1,10 +1,15 @@
 extends Control
 ## Metric plan view of registered sources. Selection never dispatches the arm.
 signal source_clicked(index: int)
+const Pictures = preload("res://earned_eye/item_pictures.gd")
+const Look = preload("res://earned_eye/interface_theme.gd")
+const Marks = preload("res://earned_eye/map_marks.gd")
 const GRID := Color("#27323d")
 const MUTED := Color("#9aa6ad")
 const GOLD := Color("#e8a95f")
 const MINT := Color("#8fc7d6")
+## The chart begins this far ahead of the probe: nothing lies closer.
+const NEAR := 2.6
 var points: Array[Dictionary] = []
 var probe := Vector2.ZERO
 var online := false
@@ -25,10 +30,10 @@ func set_readout(available: bool, position: PackedFloat64Array, samples: Array[D
 
 # Forward (+X) up. Use the longer axis for the full spread of sources along Z.
 func grid_scale() -> float:
-	return minf((size.x - 32.0) / 8.0, (size.y - 32.0) / 5.0)
+	return minf((size.x - 32.0) / 8.0, (size.y - 62.0) / (5.0 - NEAR))
 
 func pixel_of(coord: Vector2) -> Vector2:
-	return Vector2(size.x * 0.5, size.y - 14.0) + Vector2(coord.y, -coord.x) * grid_scale()
+	return Vector2(size.x * 0.5, size.y - 28.0) + Vector2(coord.y, NEAR - coord.x) * grid_scale()
 
 func nearest_source(at: Vector2) -> int:
 	if not selectable or grid_scale() <= 0.0:
@@ -61,31 +66,26 @@ func _draw() -> void:
 		return
 	if grid_scale() <= 0:
 		return
-	for x in range(6):
-		draw_line(pixel_of(Vector2(x, -4)), pixel_of(Vector2(x, 4)), GRID)
+	for x in range(3, 6):
+		draw_line(pixel_of(Vector2(x, -4)), pixel_of(Vector2(x, 4)), Color(GRID, 0.6))
 	for z in range(-4, 5):
-		draw_line(pixel_of(Vector2(0, z)), pixel_of(Vector2(5, z)), Color("#4a5a68") if z == 0 else GRID)
-	var wide := size.x >= 720.0
-	if wide:
-		label(Vector2(20, 33), "NATIVE X / Z    •    1 m grid")
-		label(Vector2(20, 58), "Plan view    /    +X up, +Z right")
-		var edge := size.x - 196.0
-		label(Vector2(edge, 34), "Select a point" if selectable else "Route in progress")
-		label(Vector2(edge, 60), "N    Next local specimen" if selectable else "Selection locked")
-		label(Vector2(edge, 125), "◆    Probe", MINT)
-		label(Vector2(edge, 149), "●    At this station", Color.WHITE)
-		label(Vector2(edge, 173), "○    Other station", MUTED)
-	else:
-		label(Vector2(8, 13), "X / Z    •    1 m grid", MUTED, 11)
-	var p := pixel_of(probe)
-	draw_colored_polygon(PackedVector2Array([p + Vector2.UP * 7, p + Vector2(6, 5), p + Vector2(0, 3), p + Vector2(-6, 5)]), MINT)
-	for item in points:
-		var coord: Vector2 = item.point
-		var pixel := pixel_of(coord)
-		var ink := GOLD if item.selected else Color.WHITE if item.nearby else MUTED
-		draw_circle(pixel, 4, ink, item.nearby, -1.0 if item.nearby else 1.5, true)
-		if item.selected:
-			draw_arc(pixel, 8, 0, TAU, 32, GOLD, 1.5, true)
-			if wide:
-				label(Vector2(20, 121), "SPECIMEN   %02d" % (item.index + 1), GOLD, 17)
-				label(Vector2(20, 150), "X   %+.2f m      Z   %+.2f m" % [coord.x, coord.y])
+		draw_line(pixel_of(Vector2(NEAR, z)), pixel_of(Vector2(5, z)), Color("#3a4652") if z == 0 else GRID)
+	# The arm's reach from where the probe is parked.
+	var p := pixel_of(probe).clamp(Vector2(12, 12), size - Vector2(12, 16))
+	Marks.dart(self, p, 0.0, 12.0)
+	if size.x >= 720.0:
+		Marks.words(self, Vector2(16, 26), "Click a specimen to choose it. N goes to the next one." if selectable else "The arm is on its way.", MUTED, 14)
+	var side := clampf(grid_scale()*0.62, 26.0, 46.0)
+	var rows := points.duplicate()
+	rows.sort_custom(func(a, b): return int(a.selected) < int(b.selected))
+	for item in rows:
+		var at := pixel_of(item.point)
+		var ink := GOLD if item.selected else MINT if item.nearby else MUTED
+		draw_circle(at, side*0.5, Look.BASALT, true, -1.0, true)
+		draw_circle(at, side*0.5, Color(ink, 0.95 if item.selected else 0.40), false, 2.5 if item.selected else 1.3, true)
+		draw_texture_rect(Pictures.of(String(item.get("lot", ""))), Rect2(at - Vector2.ONE*side*0.5, Vector2.ONE*side), false, Color(1, 1, 1, 1.0 if item.nearby else 0.4))
+	for item in rows:
+		if item.selected and item.has("name"):
+			var at := pixel_of(item.point)
+			var wide := Marks.width(item.name, 15)
+			Marks.words(self, Vector2(clampf(at.x - wide*0.5, 8.0, size.x - wide - 8.0), at.y + side*0.5 + 17.0), item.name, GOLD, 15)

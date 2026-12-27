@@ -179,6 +179,12 @@ var reserve_strip: HBoxContainer
 var hold_button: Button
 const MenuBackdrop = preload("res://earned_eye/menu_backdrop.gd")
 var backdrop: MenuBackdrop
+const HealthView = preload("res://earned_eye/health_view.gd")
+var health: HealthView
+const NoteView = preload("res://earned_eye/note_view.gd")
+const PrettyList = preload("res://earned_eye/pretty_list.gd")
+const PlanLine = preload("res://earned_eye/plan_line.gd")
+const TEST_SIGNS := {"inspect": "look", "electrical": "resistance", "conductivity": "resistance", "thermal": "thermal", "melt": "melt", "crush": "crush", "higher_load": "weight", "fragments": "grind", "scan_xrf": "xray", "calibrate_xrf": "xray", "install_xrf": "xray", "measure_density": "weigh", "drop_test": "drop", "outgas_test": "gas", "capture_gas": "gas", "tap_test": "sound_test", "install_vibration": "sound_test", "cast_blank": "cast", "refine": "refine", "qualify_pv": "solar", "install_fragment_screen": "grind", "bias": "bias", "reverse_bias": "bias"}
 const ShipScreen = preload("res://earned_eye/ship_screen.gd")
 var ship: ShipScreen
 ## The launched game opens the computer on this screen the first time.
@@ -410,6 +416,10 @@ func mount(eye: Node) -> void:
 	data_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	data_label.hide()
 	content.add_child(data_label)
+	health = HealthView.new(true)
+	data_scroll.get_parent().add_child(health)
+	data_scroll.get_parent().move_child(health, data_scroll.get_index())
+	health.hide()
 	data_view = Readout.new()
 	data_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	data_scroll.add_child(data_view)
@@ -425,6 +435,7 @@ func mount(eye: Node) -> void:
 		thermal_button = Button.new()
 		sleep_button = Button.new()
 		sleep_button.text = "Hibernate"
+		sleep_button.icon = Icons.get_icon("moon", 24, Color.WHITE)
 		for b in [cpu_button,sensor_button,thermal_button,sleep_button]:
 			survival_buttons.add_child(b)
 		cpu_button.pressed.connect(toggle_survival_circuit.bind(2))
@@ -576,12 +587,14 @@ func mount(eye: Node) -> void:
 	research_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	research_body.add_child(research_split)
 	question_picker = ItemList.new()
-	question_picker.custom_minimum_size=Vector2(265,156)
+	question_picker.custom_minimum_size=Vector2(300,190)
 	question_picker.item_selected.connect(acknowledge_question)
+	PrettyList.new().dress(question_picker, func(i): return TEST_SIGNS.get(displayed_research_ids[i], "question") if i < displayed_research_ids.size() else "")
 	var question_box := VBoxContainer.new()
 	research_split.add_child(question_box)
 	var question_title := Label.new()
-	question_title.text = "WHAT YOU CAN FIND OUT"
+	question_title.text = "What you can find out"
+	question_title.theme_type_variation = "HeadingLabel"
 	question_title.tooltip_text = "Each line is a test for the chosen sample. Pick one: what it needs and what it tells you is on the right."
 	question_title.mouse_filter = Control.MOUSE_FILTER_PASS
 	question_box.add_child(question_title)
@@ -589,6 +602,7 @@ func mount(eye: Node) -> void:
 	question_key.text = "Pick a test for this sample.\nYellow: ready. Red: something is missing.\nGreen: done."
 	question_key.theme_type_variation = "MutedLabel"
 	question_box.add_child(question_key)
+	question_key.hide()   # each row wears its own mark
 	question_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	question_box.add_child(question_picker)
 	var research_right := VBoxContainer.new()
@@ -609,6 +623,7 @@ func mount(eye: Node) -> void:
 	research_info = Label.new()
 	research_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_right.add_child(research_info)
+	NoteView.new().follow(research_info)
 	research_consumption = Label.new()
 	research_consumption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	research_consumption.add_theme_color_override("font_color", Look.AMBER)
@@ -1087,9 +1102,12 @@ func show_module(module: String) -> void:
 			_mount_workers()
 		map_screen.visible = module == "Map"
 		ship.visible = module == "Ship"
+		guidance_card.brief = module != "Ship"
+		guidance_card.present()
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
+	health.visible = module == "Diagnostics"
 	if fix_it != null:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
@@ -1289,6 +1307,8 @@ func refresh_survival_buttons() -> void:
 		var enabled: bool = allocation[pair[1]]>0.0
 		pair[0].text = "%s %s" % [pair[2],"OFF" if enabled else "ON"]
 		pair[0].disabled = not enabled and p["depleted"]
+		pair[0].icon = Icons.get_icon({0:"lens",2:"computer",3:"heat"}[pair[1]], 24, Look.GREEN if enabled else Look.MUTED)
+		pair[0].tooltip_text = "It is %s now. Press to turn it %s." % (["on","off"] if enabled else ["off","on"])
 	sleep_button.disabled = p["hibernate"]
 
 # Advice follows observed state and never performs research, collection,
@@ -2802,6 +2822,7 @@ func refresh_guidance() -> void:
 	guidance_card.tooltip_text=guidance.tooltip_text
 	var out_of_rock:=idle_miner_hint()
 	guidance_card.also=(JOSE_HINT+("\n"+out_of_rock if not out_of_rock.is_empty() else "")) if jose_can_help(g) else workers_hint()
+	guidance_card.brief=active_module!="Ship"
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
 
@@ -2974,7 +2995,11 @@ func refresh_module() -> void:
 			var power: Dictionary=latest_snapshot.get("survival_energy",{}) if active_module=="Power" else {}
 			power_screen.present(power)
 			# The screen shows the budget; below it stays what the drive reports.
-			data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
+			health.present(latest_snapshot.get("integrity", {}))
+			if active_module == "Diagnostics":
+				# The dials say the rest, and what is fitted stands in Hardware.
+				data_view.present("Red: badly hurt. Amber: it limps along. Green: as good as new.\nOptical feed: %s" % ("active" if latest_snapshot.get("eye_online", false) else "offline"))
+			else: data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
 
 func present_materials(s: Dictionary) -> void:
 	var physical: Array=s.get("campaign_research",[]).filter(func(r): return r.get("provenance")=="physical intake receipt")
@@ -4302,10 +4327,7 @@ func show_plan(item: Dictionary) -> void:
 		plan_go.text = "Go to step %d: %s" % [at + 1, plan_stages[at]["title"]]
 
 func plan_line(text: String, color := Color.WHITE) -> Label:
-	var line := Label.new()
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.text = Plain.tidy(text)
+	var line := PlanLine.new(Plain.tidy(text), color)
 	if color != Color.WHITE:
 		line.add_theme_color_override("font_color", color)
 	plan_box.add_child(line)

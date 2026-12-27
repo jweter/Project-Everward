@@ -48,9 +48,16 @@ func _init() -> void:
 	leave.hide()
 	buttons.add_child(leave)
 
+## On its own screen the card says everything. On the others it keeps to the step and
+## what stands in the way, so that the screen itself has the room; the rest is one
+## touch of the pointer away.
+var brief := false
+var was_brief := false
+
 func present() -> void:
-	if source.text == shown and also == shown_also:
+	if source.text == shown and also == shown_also and brief == was_brief:
 		return
+	was_brief = brief
 	shown = source.text
 	shown_also = also
 	for child in stack.get_children():
@@ -62,9 +69,13 @@ func present() -> void:
 		var key := line.strip_edges()
 		return 0 if key.begins_with("NEXT") else 1 if key.begins_with("BLOCKED") else 2
 	var context := PackedStringArray()
+	var said := lines.filter(func(line): return line.strip_edges().begins_with("NEXT")).size()
 	for wanted in 3:
 		for line: String in lines:
 			if line.strip_edges().is_empty() or rank.call(line) != wanted:
+				continue
+			if wanted == 2 and brief and not (said == 1 and stack.get_child_count() == 1 and not line.strip_edges().contains("GOAL")):
+				context.append(line.strip_edges())
 				continue
 			if wanted < 2:
 				context.append(line.strip_edges())
@@ -73,7 +84,7 @@ func present() -> void:
 			else:
 				_note(line.strip_edges(), Look.RED if wanted == 1 else Look.MUTED if lines.size() > 1 else Look.INK)
 	button.tooltip_text = "\n".join(context)
-	if also != "":
+	if also != "" and not brief:
 		_note("ALSO: " + also, Look.ICE).name = "Also"
 	sign_box.queue_redraw()
 
