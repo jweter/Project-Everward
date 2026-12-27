@@ -96,6 +96,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_site_guide.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_december_playtest.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_power_screen.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_map_screen.gd
@@ -190,6 +191,8 @@ jobs:
             flags: ""
           - walk: resume
             flags: "-- --resume"
+          - walk: workshop
+            flags: "-- --workshop"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5

@@ -68,8 +68,16 @@ func run() -> void:
 	# Scrap nobody needs stays on board. In the hearth it would keep the ice out,
 	# and the card would ask for rock for ever (a real playtest, Dec 26).
 	var text:=FileAccess.get_file_as_string(TANK_SAVE)
-	var extra:=text.replace('\\"metal:hull-alloy\\":','\\"scrap:hull\\": 5.0,\n        \\"metal:hull-alloy\\":')
-	if extra==text:
+	var extra:=text.replace('\\"metal:hull-alloy\\":','\\"scrap:hull\\": 5.0, \\"metal:hull-alloy\\":')
+	extra=extra.replace('\\"main-tankage\\": 54','\\"main-tankage\\": 59')   # it was cut from the tank
+	extra=extra.replace('storage_used_kg\\": 4.39','storage_used_kg\\": 9.39')
+	# Written the way the game writes it, or the save is refused as tampered with.
+	var data: Dictionary=JSON.parse_string(extra)
+	var clean=ClassDB.instantiate("EverwardSim")
+	if clean.load_json(data["native"]):
+		data["native"]=clean.save_json()
+	extra=JSON.stringify(data)
+	if not extra.contains("scrap:hull"):
 		fail("the save has no metal to put scrap beside")
 	if failures==0 and load_save(extra,"scrap left over"):
 		if float(r.salvage_info()["scrap_kg"])<4.9:

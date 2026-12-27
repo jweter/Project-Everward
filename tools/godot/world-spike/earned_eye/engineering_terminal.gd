@@ -2805,6 +2805,7 @@ func refresh_guidance() -> void:
 			var hunt:=PartNeeds.hunt(press.goal_of(g),latest_snapshot.get("campaign_research",[])) if stage in ["look","part","glass"] else ""
 			if not hunt.is_empty():
 				target["purpose"]=hunt
+	aim_at(g)
 	needed_lot=String(target.get("lot",""))
 	needed_step=String(g.get("control",""))
 	drive_goal=g.get("to",Vector2.INF)
@@ -2825,6 +2826,17 @@ func refresh_guidance() -> void:
 	guidance_card.brief=active_module!="Ship"
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
+
+## The rock the guide asks for is also the one G picks up from the eye. Once per
+## rock: a player who then goes on with N has chosen for themselves.
+var aimed_at := -1
+func aim_at(g: Dictionary) -> void:
+	var wanted:=int(g.get("index",-1)) if g.get("module","")=="goal_recovery" else -1
+	if wanted==aimed_at:
+		return
+	aimed_at=wanted
+	if wanted>=0 and recovery!=null and recovery.selected!=wanted and active_module!="Recovery":
+		recovery.select_source(wanted)
 
 ## The building NEXT is working towards, as an entry of CrashSite.BUILDINGS, or empty.
 var build_goal: Dictionary = {}

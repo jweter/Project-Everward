@@ -13,8 +13,8 @@ const Hold = preload("res://earned_eye/hold_view.gd")
 signal opened(module: String)
 
 ## The road to orbit: [name, sign, what has to be there]. A list counts how much of it is done.
-const ROAD := [["Sight", "Observe", []], ["Sunlight", "solar", ["collector"]], ["Lens", "lens", ["lens"]], ["Wheels turn", "wheel", ["drive"]], ["Drill bit", "drill", ["bit"]], ["Colour", "sun", ["colour"]],
-	["Thruster", "propulsion", ["thruster"]], ["First hop", "arrow", ["hop"]], ["Sun furnace", "furnace", ["furnace"]], ["Mirrors", "star", ["mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5"]], ["Launch engine", "gas", ["launch-nozzle", "launch-tank"]], ["Orbit", "compass", ["orbit"]]]
+const ROAD := [["Sight", "Observe", []], ["Sunlight", "solar", ["collector"]], ["Lens", "lens", ["lens"]], ["Colour", "sun", ["colour"]], ["Wheels turn", "wheel", ["drive"]], ["Drill bit", "drill", ["bit"]],
+	["Thruster", "propulsion", ["thruster"]], ["Sun furnace", "furnace", ["furnace"]], ["First hop", "arrow", ["hop"]], ["Mirrors", "star", ["mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5"]], ["Launch engine", "gas", ["launch-nozzle", "launch-tank"]], ["Orbit", "compass", ["orbit"]]]
 
 var host: Node
 var road: Control
