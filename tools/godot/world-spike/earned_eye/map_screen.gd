@@ -2,6 +2,7 @@ extends VBoxContainer
 ## The Map screen: a plain chart of the ground around the wreck. It fills itself
 ## with what the probe has found and built, says what is known of each rock, and
 ## takes the player's own notes. It shows nothing the probe has not seen.
+const Plain = preload("res://earned_eye/plain_words.gd")
 const Look = preload("res://earned_eye/interface_theme.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const Catalog = preload("res://earned_eye/material_catalog.gd")
@@ -224,9 +225,11 @@ func rock_text(s: Dictionary) -> String:
 		for tag in Catalog.categories(record):
 			if not tag in facts and tag != "Untested":
 				facts.append(tag)
-	if facts.is_empty():
+	if Plain.known.has(s["id"]):
+		text = "%s. %s" % [Plain.known[s["id"]], text]
+	if facts.is_empty() and not Plain.known.has(s["id"]):
 		return text + " Nothing is known of what it is made of. Test a sample to find out."
-	return text + " Tests of its samples: " + ", ".join(facts) + "."
+	return text if facts.is_empty() else text + " Tests of its samples: " + ", ".join(facts) + "."
 
 func way_to(at: Vector2) -> String:
 	var off := at - here()

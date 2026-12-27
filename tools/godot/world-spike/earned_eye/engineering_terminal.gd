@@ -14,6 +14,7 @@ const SurveyNavigation = preload("res://earned_eye/survey_navigation.gd")
 const ResearchEnergy = preload("res://earned_eye/research_energy_preview.gd")
 const Methods = preload("res://earned_eye/analytical_methods.gd")
 const XrfSpectrum = preload("res://earned_eye/xrf_spectrum.gd")
+const Identity = preload("res://earned_eye/material_identity.gd")
 const MaterialCatalog = preload("res://earned_eye/material_catalog.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ExpeditionGuide = preload("res://earned_eye/expedition_guide.gd")
@@ -72,6 +73,15 @@ var sample_picker: OptionButton
 var sample_lots: PackedStringArray = []
 var sample_words: PackedStringArray = []
 var sample_need: Label
+## The pieces of the chosen rock; the list above it has one row for each rock.
+var piece_row: HBoxContainer
+var piece_picker: OptionButton
+var piece_lots: PackedStringArray = []
+var piece_note: Label
+var sample_identity: Label
+var rock_evidence := {}
+## Every piece behind a row, by the piece the row stands for.
+var row_pieces := {}
 var work_panel: Control
 var load_row: HBoxContainer
 var load_status: Label
@@ -479,6 +489,27 @@ func mount(eye: Node) -> void:
 	sample_picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	sample_picker.item_selected.connect(pick_sample)
 	sample_row.add_child(sample_picker)
+	piece_row = HBoxContainer.new()
+	research_body.add_child(piece_row)
+	var piece_title := Label.new()
+	piece_title.text = "Piece:"
+	piece_row.add_child(piece_title)
+	piece_picker = OptionButton.new()
+	piece_picker.fit_to_longest_item = false
+	piece_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	piece_picker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	piece_picker.tooltip_text = "All pieces of one rock are the same material. Only what you already did to them differs."
+	piece_picker.item_selected.connect(func(i): choose_lot(piece_lots[i]))
+	piece_row.add_child(piece_picker)
+	piece_note = Label.new()
+	piece_note.theme_type_variation = "MutedLabel"
+	piece_row.add_child(piece_note)
+	piece_row.hide()
+	sample_identity = Label.new()
+	sample_identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sample_identity.theme_type_variation = "MutedLabel"
+	sample_identity.hide()
+	research_body.add_child(sample_identity)
 	sample_need = Label.new()
 	sample_need.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sample_need.hide()
@@ -862,6 +893,8 @@ func snapshot() -> Dictionary:
 			s["stored_kg"] = host.sim.get_storage_used_kg()
 		if host.sim.has_method("get_storage_capacity_kg"):
 			s["storage_capacity_kg"] = host.sim.get_storage_capacity_kg()
+		rock_evidence={}
+		Plain.known={}
 		if host.sim.has_method("get_research_knowledge") and research_available() and not host.sim.is_research_bench():
 			var records: Array[Dictionary] = []
 			# Read specific test conditions only while the Materials catalog is open.
@@ -872,9 +905,10 @@ func snapshot() -> Dictionary:
 						var previous: Dictionary=thermal_by_lot.get(observation["lot"],{})
 						if observation.get("tick",0)>=previous.get("tick",0):
 							thermal_by_lot[observation["lot"]]=observation
-			for record in host.sim.get_research_knowledge():
-				if record.get("provenance") != "physical intake receipt":
-					continue
+			var knowledge: Array=host.sim.get_research_knowledge().filter(func(r): return r.get("provenance")=="physical intake receipt")
+			rock_evidence=Identity.evidence(knowledge)
+			Plain.known=Identity.names(knowledge)
+			for record in knowledge:
 				var entry: Dictionary = record.duplicate()
 				entry["questions"] = host.sim.get_research_questions(entry["lot"])
 				if entry.has("electrical_lot"):
@@ -2687,9 +2721,9 @@ func present_materials(s: Dictionary) -> void:
 	for rock in s.get("bulk_rock",[]):
 		if float(rock.get("stock_kg",0.0))+float(rock.get("cached_kg",0.0))<=0.0:
 			continue
-		store.append("%s: %.1f kg in storage, %.1f kg in the cache."%[rock["label"],float(rock.get("stock_kg",0.0)),float(rock.get("cached_kg",0.0))])
+		store.append("%s: %.1f kg in storage, %.1f kg in the cache."%[Plain.place(String(rock["source"]),String(rock["label"])),float(rock.get("stock_kg",0.0)),float(rock.get("cached_kg",0.0))])
 	if not String(s.get("drill_bit","")).is_empty():
-		store.append("Drill bit: ground from %s."%s["drill_bit"])
+		store.append("Drill bit: ground from %s."%Plain.lot(String(s["drill_bit"])))
 	material_browser.present(physical,host.sim.get_research_observations() if research_available() else [],"  ".join(store))
 
 ## From a row in Materials to the same specimen in Research.
@@ -2936,6 +2970,8 @@ func refresh_research() -> void:
 			button.disabled=true
 	if not research_available():
 		sample_picker.clear()
+		piece_row.hide()
+		sample_identity.hide()
 		question_picker.clear()
 		displayed_research_ids.clear()
 		refresh_comparison([])
@@ -2949,6 +2985,8 @@ func refresh_research() -> void:
 	var samples: PackedStringArray = host.sim.get_research_samples()
 	if samples.is_empty():
 		sample_picker.clear()
+		piece_row.hide()
+		sample_identity.hide()
 		question_picker.clear()
 		displayed_research_ids.clear()
 		refresh_comparison([])
@@ -2967,6 +3005,9 @@ func refresh_research() -> void:
 	list_samples(samples)
 	selected=sample_lots.find(research_lot)
 	refresh_loading(sample_lots)
+	sample_identity.visible=not host.sim.is_research_bench() and rock_evidence.has(Identity.rock_of(research_lot))
+	if sample_identity.visible:
+		sample_identity.text=Identity.describe(Identity.rock_of(research_lot),rock_evidence[Identity.rock_of(research_lot)])
 	if sample_picker.selected!=selected:
 		sample_picker.select(selected)
 	research_stage.disabled = not host.sim.has_method("can_stage_campaign_optics") or not host.sim.can_stage_campaign_optics(research_lot)
@@ -3170,7 +3211,8 @@ func refresh_specimen_summary() -> void:
 	lines.append(metrology if not metrology.is_empty() else "Volume and apparent density: UNKNOWN until measured")
 	if record.has("fragment_screen_tick"):
 		lines.append("Classified descendants: %.6f kg fine / %.6f kg coarse. See individual experimental receipts."%[record["fragment_fine_kg"],record["fragment_coarse_kg"]])
-	lines.append("Composition and hardness: UNKNOWN")
+	var metals:=Identity.elements(record)
+	lines.append("Metals found by X-ray: "+", ".join(metals) if not metals.is_empty() else "Composition and hardness: UNKNOWN")
 	var counts: Dictionary={"ready":0,"blocked":0,"future instrument":0,"investigated":0}
 	for q in research_rows:
 		var state: String=q.get("state","")
@@ -3317,15 +3359,13 @@ func select_hypothesis_experiment() -> void:
 	if hypothesis_plan!=wanted:
 		return
 	# Navigation only. Native experiment action and gates remain separate.
-	for i in range(sample_picker.item_count):
-		if sample_lots[i]==wanted["lot"]:
-			pick_sample(i)
-			for j in range(research_rows.size()):
-				if research_rows[j].get("id")==wanted["id"]:
-					question_picker.select(j)
-					question_picker.ensure_current_is_visible()
-					pick_question(j)
-					return
+	if not choose_lot(wanted["lot"]):
+		return
+	for j in range(research_rows.size()):
+		if research_rows[j].get("id")==wanted["id"]:
+			question_picker.select(j)
+			question_picker.ensure_current_is_visible()
+			pick_question(j)
 			return
 
 func pick_comparison(index: int) -> void:
@@ -3401,34 +3441,43 @@ func sample_spent(lot: String) -> String:
 		return ""
 	return "crushed" if why.begins_with("It was crushed") else "used up"
 
-## The sample the goal needs comes first, those that can still be tested follow,
-## and what is spent goes to the end. An open list is left alone.
+## One row for each rock, however many pieces of it were picked up. The rock the goal
+## needs comes first, then those with a piece that can still be tested, then what is
+## spent. An open list is left alone. A row stands for the piece shown below it.
 func list_samples(samples: PackedStringArray) -> void:
-	var order:=samples.duplicate()
+	var loading:=loading_available()
+	var rocks:={}
+	var gone:={}
+	for lot in samples:
+		rocks.get_or_add(Identity.rock_of(lot),[]).append(lot)
+		gone[lot]=sample_spent(lot) if loading else ""
+	var first:=[]
+	var usable:=[]
+	var spent:=[]
+	for rock in rocks:
+		var lots: Array=rocks[rock]
+		var left: Array=lots.filter(func(lot): return gone[lot].is_empty())
+		var stands: String=piece_for(lots,left)
+		var text:=rock_words(rock,lots)
+		if loading and lots.has(needed_lot):
+			first.append([stands,"NEEDED NOW: "+text])
+		elif left.is_empty():
+			spent.append([stands,"%s, %s"%[text,"processed, material left" if lots.any(holds_material) else gone[stands]]])
+		else:
+			usable.append([stands,text if lots.size()==1 else "%s, %d piece%s left"%[text,left.size(),"" if left.size()==1 else "s"]])
+	row_pieces.clear()
+	for lots in rocks.values():
+		for lot in lots:
+			row_pieces[lot]=lots
+	var order:=PackedStringArray()
 	var words:=PackedStringArray()
-	if loading_available():
-		var usable:=PackedStringArray()
-		var spent:=PackedStringArray()
-		var last:=PackedStringArray()
-		for lot in samples:
-			var gone:=sample_spent(lot)
-			if lot==needed_lot:
-				usable.insert(0,lot)
-				words.insert(0,"NEEDED NOW: "+Plain.lot(lot))
-			elif gone.is_empty():
-				usable.append(lot)
-				words.append(Plain.lot(lot))
-			else:
-				spent.append(lot)
-				last.append("%s (%s)"%[Plain.lot(lot),gone])
-		order=usable+spent
-		words+=last
-	else:
-		for lot in samples:
-			words.append(Plain.lot(lot))
+	for row in first+usable+spent:
+		order.append(row[0])
+		words.append(row[1])
+	list_pieces(rocks.get(Identity.rock_of(research_lot),[]),gone)
 	refresh_sample_need(samples)
 	var same: bool=sample_lots==order and sample_words==words and sample_picker.item_count==order.size()
-	if same or (sample_picker.get_popup().visible and sample_picker.item_count==samples.size()):
+	if same or (sample_picker.get_popup().visible and sample_picker.item_count==order.size()):
 		return
 	sample_lots=order
 	sample_words=words
@@ -3436,12 +3485,92 @@ func list_samples(samples: PackedStringArray) -> void:
 	for word in words:
 		sample_picker.add_item(word)
 
+## A rock with one piece is called by that piece, one with more by the rock.
+func rock_words(rock: String,lots: Array) -> String:
+	if lots.size()==1:
+		return Plain.lot(lots[0])
+	return Plain.lot(rock) if rock.begins_with("awakening-lot-") else Plain.lot(lots[0]).get_slice(", ",0)
+
+## The piece a rock's row opens: the chosen one, the needed one, or the one with the
+## most tests done, so that nothing is tested twice without a reason.
+func piece_for(lots: Array,left: Array) -> String:
+	for wanted in [research_lot,needed_lot]:
+		if lots.has(wanted):
+			return wanted
+	var best: String=lots[-1] if left.is_empty() else left[0]
+	var most:=-1
+	for lot in left:
+		var done:=tests_done(lot)
+		if done>most:
+			most=done
+			best=lot
+	return best
+
+func list_pieces(lots: Array,gone: Dictionary) -> void:
+	var shown:=PackedStringArray()
+	var words:=PackedStringArray()
+	for lot in lots:
+		var made: bool=not String(gone[lot]).is_empty()
+		# Used up and nothing made from it is left: only its reports remain, in Materials.
+		if made and lot!=research_lot and not holds_material(lot):
+			continue
+		shown.append(lot)
+		words.append(piece_words(lot,String(gone[lot])))
+	piece_row.visible=lots.size()>1
+	piece_note.text="" if shown.size()==lots.size() else "%d used up"%(lots.size()-shown.size())
+	if piece_picker.get_popup().visible and piece_picker.item_count==shown.size():
+		return
+	if shown!=piece_lots or piece_picker.item_count!=shown.size():
+		piece_lots=shown
+		piece_picker.clear()
+		for word in words:
+			piece_picker.add_item(word)
+	for i in words.size():
+		if piece_picker.get_item_text(i)!=words[i]:
+			piece_picker.set_item_text(i,words[i])
+	var at:=shown.find(research_lot)
+	if piece_picker.selected!=at:
+		piece_picker.select(at)
+
+func piece_words(lot: String,gone: String) -> String:
+	var name_text:=Plain.lot(lot)
+	var text:="First piece" if lot==Identity.rock_of(lot) else name_text.get_slice(", ",name_text.get_slice_count(", ")-1).capitalize()
+	if not gone.is_empty():
+		return "%s: %s"%[text,"processed, material left" if holds_material(lot) else gone]
+	if lot==needed_lot:
+		text="NEEDED NOW: "+text
+	var done:=tests_done(lot)
+	return "%s: %s"%[text,"not tested yet" if done==0 else "%d test%s done"%[done,"" if done==1 else "s"]]
+
+func tests_done(lot: String) -> int:
+	for r in latest_snapshot.get("campaign_research",[]):
+		if r["lot"]==lot:
+			return r["questions"].filter(func(q): return q["state"]=="investigated").size()
+	return 0
+
+func holds_material(lot: String) -> bool:
+	return latest_snapshot.get("campaign_research",[]).any(func(r): return r.get("lot")==lot and MaterialCatalog.has_stock(r))
+
+## Any sample by its stored name, whichever row or piece it is shown as.
+func choose_lot(lot: String) -> bool:
+	if not research_available() or not host.sim.get_research_samples().has(lot):
+		return false
+	load_message=""
+	research_lot=lot
+	research_id=""
+	research_message=""
+	refresh_research()
+	return true
+
 func refresh_sample_need(samples: PackedStringArray) -> void:
 	sample_need.hide()
 	if chosen_id.is_empty() or not loading_available() or needed_lot==research_lot:
 		return
 	if samples.has(needed_lot):
-		sample_need.text="Your goal needs %s. It is first in the list."%Plain.lot(needed_lot)
+		if Identity.rock_of(needed_lot)==Identity.rock_of(research_lot):
+			sample_need.text="Your goal needs another piece of this rock: %s. Choose it under Piece."%Plain.lot(needed_lot)
+		else:
+			sample_need.text="Your goal needs %s. It is first in the list."%Plain.lot(needed_lot)
 	elif needed_step.begins_with("Recovery"):
 		sample_need.text="None of these samples is the next step for your goal. Do this first: "+Plain.tidy(needed_step)
 	else:
@@ -3464,7 +3593,11 @@ func refresh_loading(samples: PackedStringArray) -> void:
 			seated = host.sim.get_campaign_crusher_lot()
 	var busy: bool = not host.sim.get_phase_cycle().is_empty()
 	for i in samples.size():
+		var pieces: Array = row_pieces.get(samples[i], [samples[i]])
 		var why: String = "" if samples[i] == seated else host.sim.get_specimen_load_blocker(samples[i])
+		# The row stands for the whole rock: another piece of it may still go in.
+		if not why.is_empty() and pieces.any(func(lot): return lot != samples[i] and host.sim.get_specimen_load_blocker(lot).is_empty()):
+			why = ""
 		sample_picker.set_item_icon(i, load_dot(Look.ICE if samples[i] == seated else Look.GREEN if why.is_empty() else Look.MUTED))
 		sample_picker.set_item_tooltip(i, "In the fixture now" if samples[i] == seated else "Can be loaded" if why.is_empty() else why)
 	load_status.text = "In the fixture: %s" % ("nothing" if seated.is_empty() else Plain.lot(seated) + (" (working)" if busy else ""))
@@ -3523,11 +3656,7 @@ func finish_loading(lot: String) -> String:
 func pick_sample(index: int) -> void:
 	if index < 0 or index >= sample_picker.item_count:
 		return
-	load_message = ""
-	research_lot = sample_lots[index]
-	research_id = ""
-	research_message = ""
-	refresh_research()
+	choose_lot(sample_lots[index])
 
 func present_xrf_report(record: Dictionary) -> void:
 	var report: String=XrfSpectrum.report_text(record)

@@ -27,6 +27,7 @@ const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
 const Jose = preload("res://earned_eye/jose_ground.gd")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const FixIt = preload("res://earned_eye/fix_it_program.gd")
+const Plain = preload("res://earned_eye/plain_words.gd")
 ## José Take the Wheel: places the probe has been, by native X (y=z=0 track).
 const JOSE_PLACES := [
 	{"name":"Crash site (specimens 01–10)","x":0.0},
@@ -746,7 +747,7 @@ func select_plot_source(i: int) -> void:
 func source_name(i: int) -> String:
 	var source: Dictionary=sources()[i]
 	if source.has("outcrop_cut"):
-		return "Outcrop cut sample %02d" % int(source["outcrop_cut"])
+		return Plain.place(CrashSite.OUTCROP["id"],"Outcrop cut sample %02d" % int(source["outcrop_cut"]))
 	if source.has("portion"):
 		var rock_id: String=String(source.get("rock",""))
 		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if rock_id==CrashSite.SCOUT["site"]["id"] else " (outcrop C)" if rock_id==CrashSite.SCOUT["next_site"]["id"] else "")
@@ -754,7 +755,7 @@ func source_name(i: int) -> String:
 		for first in SOURCES.size():
 			if String(source["id"]).begins_with(String(SOURCES[first]["id"])+":"):
 				return "%s, fresh piece %d"%[source_name(first),int(source["fresh"])]
-	return "Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1]
+	return Plain.place(String(source["lot"]),"Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1])
 
 func acquisition_allowed() -> bool:
 	if not optical_online() or state not in ["idle", "blocked"]:
@@ -3014,7 +3015,7 @@ func refresh_bot() -> void:
 
 # ------------------------------------------------------------------ mine slice 6: survey bot
 static func rock_label(rock: String) -> String:
-	return CrashSite.rock_name(rock)+" rock"
+	return "%s from %s"%[String(Plain.known[rock]).to_lower(),CrashSite.rock_name(rock)] if Plain.known.has(rock) else CrashSite.rock_name(rock)+" rock"
 
 func portion_rocks(large: bool=false) -> Array:
 	var out: Array=[]

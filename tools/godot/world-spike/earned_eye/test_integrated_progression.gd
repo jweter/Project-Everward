@@ -281,11 +281,7 @@ func acquire(index: int) -> bool:
 func select_lot(lot: String) -> bool:
 	t.show_module("Research")
 	t.refresh()
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==lot:
-			t.pick_sample(i)
-			return true
-	return false
+	return t.choose_lot(lot)
 ## Headless smoke check of every Engineering plan at this point of the
 ## campaign: the plan is well formed, its next step exists and is not a dead
 ## end, and "Go to step" opens that step without changing the simulation.
@@ -1270,10 +1266,7 @@ func run() -> void:
 	check(t.research_lot==planned["lot"] and t.research_id==planned["id"],"hypothesis navigates to exact native question")
 	check(t.research_run.disabled==(planned["state"]!="ready"),"hypothesis respects native gate")
 	check(eye.sim.save_json()==compare_save,"hypothesis selection never executes experiment")
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==sample:
-			t.pick_sample(i)
-			break
+	t.choose_lot(sample)
 	var measured_receipt: Dictionary=t.specimen_receipt(sample)
 	var before_view: String=eye.sim.save_json()
 	eye._refresh()
