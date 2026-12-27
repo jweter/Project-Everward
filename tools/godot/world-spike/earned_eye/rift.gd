@@ -125,7 +125,8 @@ static func mesh(height: Callable) -> ArrayMesh:
 	for k in range(verts.size()):
 		var v := verts[k]
 		var drop: float = maxf(maxf(rows[k/width][0].y, rows[k/width][width - 1].y) - v.y, 0.0)
-		st.set_color(Color(1, smoothstep(0.08, 2.6, drop), 0))
+		# Alpha runs out where the lip breaks: 8-bit green is too coarse for that.
+		st.set_color(Color(1, smoothstep(0.08, 2.6, drop), 0, 1.0 - smoothstep(0.0, 0.09, drop)))
 		st.add_vertex(v)
 	for i in index:
 		st.add_index(i)

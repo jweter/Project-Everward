@@ -106,7 +106,6 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_pause_menu.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_result_line.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_evidence.gd
-          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_outcrop_mining.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rock_returns.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_sun_furnace.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_furnace_tender.gd -- --graphics=high
@@ -139,6 +138,23 @@ jobs:
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
+
+  # Mining from the first cut to a working bot, in one long game: 11 to 15 minutes, depending on
+  # the runner. In the parity job it ran into the 15 minute limit that is there for hung tests.
+  mining:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Verify mining, storage and the first bots in the game
+        run: |
+          # A script error leaves Godot running, so the test has a limit.
+          timeout 1800 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_outcrop_mining.gd
 
   # Everything after the launch, from saved games: too much to share a job with what comes before it.
   orbit:

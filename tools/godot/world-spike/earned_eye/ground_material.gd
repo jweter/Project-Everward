@@ -141,7 +141,11 @@ void fragment() {
 	}
 	// Freshly broken rock down in a crack: dark, and darker the less sky it sees.
 	float deep=COLOR.g;
-	c.rgb*=mix(1.0,0.16,smoothstep(0.0,0.75,deep));
+	// The lips wear the dust of the floor, so a crack seen from afar is a dark line
+	// with a stained edge, not a pale kerb.
+	float crack=(1.0-COLOR.a)*max(bare,0.6);
+	c.rgb=mix(c.rgb,dot(c.rgb,vec3(0.33))*vec3(1.18,0.86,0.64)*0.36,0.92*crack);
+	c.rgb*=mix(1.0,0.16,smoothstep(0.0,0.45,deep));
 	vec3 shaded=normalize(n+(g-dot(g,n)*n)*mix(1.0,0.75,far));
 	NORMAL=normalize((VIEW_MATRIX*vec4(shaded,0.0)).xyz);
 	/*FEATHER*/
