@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Plain = preload("res://earned_eye/plain_words.gd")
 ## Read-only, camera-gated model of the logical fixture, not a physical camera
 ## installed on the probe. Never submits commands or advances simulation time.
 const TestBench = preload("res://earned_eye/test_bench.gd")
@@ -414,7 +415,7 @@ func present_test(record: Dictionary, row: Dictionary) -> void:
 	bench.show_test(test,record,row)
 	display_state={"test":test,"lot":record.get("lot",""),"tick":report["tick"]}
 	begin_inspection("test:%s:%s:%d"%[record.get("lot",""),test,report["tick"]])
-	status.text="%s | %s, %s"%[record.get("lot",""),report["title"],report["when"]]
+	status.text="%s | %s, %s"%[Plain.lot(String(record.get("lot",""))),report["title"],report["when"]]
 	if not report["measured"].is_empty():
 		status.text+="\n"+". ".join(report["measured"])
 	status.text+="\n"+String(report["meaning"])
@@ -456,7 +457,7 @@ func present_cell(record: Dictionary) -> void:
 	cell_mount.visible=installed
 	begin_inspection("cell:"+String(record["lot"])+":"+str(packaged)+":"+str(installed))
 	var state: String="INSTALLED" if installed else ("BANKED / NOT INSTALLED" if packaged else "SEALED CELL / exploded role schematic")
-	status.text="%s | %s\nCell buffer %.1f J | cumulative input %.1f J | isolated load %.1f J"%[record["lot"],state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
+	status.text="%s | %s\nCell buffer %.1f J | cumulative input %.1f J | isolated load %.1f J"%[Plain.lot(String(record["lot"])),state,record["buffered_j"],record["charge_input_j"],record["load_output_j"]]
 	if packaged:
 		status.text+="\nHousing and mount are illustrative; measured capacity is in Research."
 	else:
@@ -574,9 +575,9 @@ func present_tray(telemetry: Dictionary) -> void:
 	else:
 		blank.scale = Vector3(1.0,lerpf(1.0,0.45,float(progress)) if stage == "tray forming" else 0.45,1.0)
 	blank.position.y = 0.44+0.11*blank.scale.y
-	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [telemetry["lot"],stage,100.0*progress,energy]
+	status.text = "%s | %s\n%.1f%% work | %.1f J | modeled fixture" % [Plain.lot(String(telemetry["lot"])),stage,100.0*progress,energy]
 	if capturing and telemetry.has("sample_k"):
-		status.text="%s | Baking out its gas in the sealed fixture\nHeated by the two copper rails at %.0f W | sample %.0f K of 373 K\nGas gauge: %.1f of %.1f g released | %.0f%% done"%[lot,telemetry["heater_w"],telemetry["sample_k"],telemetry["gas_g"],telemetry["gas_total_g"],100.0*float(progress)]
+		status.text="%s | Baking out its gas in the sealed fixture\nHeated by the two copper rails at %.0f W | sample %.0f K of 373 K\nGas gauge: %.1f of %.1f g released | %.0f%% done"%[Plain.lot(lot),telemetry["heater_w"],telemetry["sample_k"],telemetry["gas_g"],telemetry["gas_total_g"],100.0*float(progress)]
 	begin_inspection("process:"+String(lot)+":"+operation)
 	screen.show()
 	feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -750,9 +751,9 @@ func present_fractions(record: Dictionary) -> void:
 	var fine_form: String="coupon" if record.has("fine_compact_tick") else "loose"
 	var coarse_form: String="coupon" if record.has("coarse_compact_tick") else "loose"
 	set_compact_layout(true)
-	compact_header.text="%s | %.1f g fine (%s) / %.1f g coarse (%s)"%[record["lot"],1000.0*record["fragment_fine_kg"],fine_form,1000.0*record["fragment_coarse_kg"],coarse_form]
+	compact_header.text="%s | %.1f g fine (%s) / %.1f g coarse (%s)"%[Plain.lot(String(record["lot"])),1000.0*record["fragment_fine_kg"],fine_form,1000.0*record["fragment_coarse_kg"],coarse_form]
 	begin_inspection("fractions:"+String(record["lot"]))
-	status.text="%s | CURRENT DESCENDANT INVENTORY\nFeed %.6f kg | Fine (cyan, %s) %.6f kg / %.1f%% | Coarse (amber, %s) %.6f kg / %.1f%%\nLoose bars encode mass share only; plates are schematic coupon proxies, not measured dimensions. Particle diameters, density and chemistry remain UNKNOWN."%[record["lot"],feed_mass,fine_form,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,coarse_form,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
+	status.text="%s | CURRENT DESCENDANT INVENTORY\nFeed %.6f kg | Fine (cyan, %s) %.6f kg / %.1f%% | Coarse (amber, %s) %.6f kg / %.1f%%\nLoose bars encode mass share only; plates are schematic coupon proxies, not measured dimensions. Particle diameters, density and chemistry remain UNKNOWN."%[Plain.lot(String(record["lot"])),feed_mass,fine_form,record["fragment_fine_kg"],100.0*record["fragment_fine_kg"]/feed_mass,coarse_form,record["fragment_coarse_kg"],100.0*record["fragment_coarse_kg"]/feed_mass]
 	for fraction in ["fine","coarse"]:
 		var value: Variant=record.get(fraction+"_resistance_ohm")
 		status.text+="\n%s fraction resistance (1 V contact proxy): %s"%[fraction.capitalize(),"%.3f ohm"%value if record.has(fraction+"_electrical_tick") and (value is float or value is int) else "UNKNOWN"]
@@ -787,7 +788,7 @@ func present_specimen(record: Dictionary) -> void:
 	diameter_gauge.show()
 	volume_gauge.visible=not measured.is_empty()
 	begin_inspection("specimen:"+String(record["lot"]))
-	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | 10 gauge divisions (%.3f mm each) | remaining %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[record["lot"],diameter,diameter*100.0,mass]
+	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | 10 gauge divisions (%.3f mm each) | remaining %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[Plain.lot(String(record["lot"])),diameter,diameter*100.0,mass]
 	status.text+="\n"+(measured if not measured.is_empty() else "Volume and apparent density: UNKNOWN until measured with earned metrology instrument.")
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
@@ -881,7 +882,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	# In the cooling cast, the remaining liquid rests above the formed solid.
 	if molded:
 		liquid.position.y+=0.22*(1.0-f)
-	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [lot,operation,state,temperature,100.0*f,joules]
+	status.text = "%s | %s | %s\n%.2f K  |  %.1f%% liquid  |  %.1f J supplied" % [Plain.lot(lot),operation,state,temperature,100.0*f,joules]
 	if refining:
 		status.text += "\nSeparation work %.1f%% | %.3f kg in reject compartment (provisional until cooldown)" % [100.0*separation_progress,separated]
 	begin_inspection("process:"+lot+":"+operation)

@@ -14,8 +14,8 @@ const SCALE_MIN := 4.0
 const SCALE_MAX := 160.0
 const HIT_PX := 16.0
 const INK := {"you": Color("#ffd27a"), "wreck": Color("#c9d2d8"), "ledge": Color("#e8a95f"), "rock": Color("#d8956a"), "ice": Color("#9fdcff"),
-	"built": Color("#8fd6a8"), "worker": Color("#8fc7d6"), "note": Color("#f0a6d8")}
-const LEGEND := [["you", "You"], ["ledge", "Specimens"], ["rock", "Rock"], ["ice", "Ice"], ["built", "Built"], ["worker", "Workers"], ["note", "Your notes"]]
+	"built": Color("#8fd6a8"), "planned": Color("#e8a95f"), "salvage": Color("#d4c06a"), "worker": Color("#8fc7d6"), "note": Color("#f0a6d8")}
+const LEGEND := [["you", "You"], ["ledge", "Specimens"], ["rock", "Rock"], ["ice", "Ice"], ["built", "Built"], ["planned", "Goes here"], ["salvage", "Wreck pieces"], ["worker", "Workers"], ["note", "Your notes"]]
 
 var host: Node
 var chart: Control
@@ -77,7 +77,7 @@ func mount(eye: Node) -> void:
 	add_child(key)
 	for entry in LEGEND:
 		var mark := Label.new()
-		mark.text = "●  " + entry[1]
+		mark.text = ("□  " if entry[0] == "planned" else "●  ") + entry[1]
 		mark.add_theme_color_override("font_color", INK[entry[0]])
 		key.add_child(mark)
 
@@ -130,6 +130,11 @@ func collect() -> Array[Dictionary]:
 		var stands := body(built[0])
 		if stands != Vector2.INF:
 			out.append({"id": built[0], "kind": "built", "name": built[1], "at": stands})
+	var planned: Dictionary = host.terminal.planned_building()
+	if not planned.is_empty():
+		out.append({"id": "planned", "kind": "planned", "name": "%s goes here" % planned["name"], "at": Vector2(planned["native"][0], planned["native"][1])})
+	for piece in panel.salvage_info().get("hulks", []):
+		out.append({"id": piece["body"], "kind": "salvage", "name": String(panel.HULK_NAMES[piece["section"]]).capitalize(), "at": Vector2(piece["center"][0], piece["center"][1]), "tag": panel.hulk_tag(piece)})
 	if host.worker_view != null:
 		for id in host.worker_view.built():
 			var now := body(id)
@@ -189,6 +194,8 @@ func describe() -> void:
 		"ledge": detail.text = "%d of %d specimens lie here now. A day after you take one, another piece of the same rock comes loose." % [s["lying"], recovery().SOURCES.size()]
 		"rock", "ice": detail.text = rock_text(s)
 		"built": detail.text = built_text(String(s["id"]))
+		"planned": detail.text = "This is where the arm will build it. The place is fixed: it has to be in reach of the arm while the probe is parked at the crash site."
+		"salvage": detail.text = "You cut this off the wreck, and it slid down here. " + ("Nothing is left in it to melt." if s["tag"] == "stripped" else "It holds %s. Park beside it and press F to cut it up." % s["tag"])
 		"worker": detail.text = String(host.sim.get_tender(0)["status"] if s["id"] == host.terminal.workers.TENDER else host.sim.get_bot(s["id"]).get("status", "")) if s["id"] != host.terminal.workers.FLYER else "It flies where you send it."
 		_: detail.text = "Your own note."
 	if detail.text.is_empty():
@@ -392,7 +399,9 @@ func _draw_chart() -> void:
 		var at := pixel(s["at"])
 		var ink: Color = INK[s["kind"]]
 		var r := 7.0 if s["kind"] in ["rock", "ice", "ledge"] else 5.0
-		if s["kind"] in ["built", "wreck"]:
+		if s["kind"] == "planned":
+			chart.draw_rect(Rect2(at - Vector2.ONE * 6.0, Vector2.ONE * 12.0), ink, false, 2.0)
+		elif s["kind"] in ["built", "wreck"]:
 			chart.draw_rect(Rect2(at - Vector2.ONE * r, Vector2.ONE * 2.0 * r), ink)
 		else:
 			chart.draw_circle(at, r, ink)

@@ -1,4 +1,5 @@
 extends SceneTree
+const Plain = preload("res://earned_eye/plain_words.gd")
 const Scene = preload("res://earned_eye/awakening.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const GoalChecks = preload("res://earned_eye/goal_guidance_checks.gd")
@@ -273,7 +274,7 @@ func acquire(index: int) -> bool:
 		var before: String = eye.sim.save_json()
 		r.research_button.pressed.emit()
 		t.refresh()
-		check(t.active_module == "Research" and t.research_lot == r.lot() and t.sample_picker.get_item_text(t.sample_picker.selected) == r.lot(), "Open Research follows second physical intake")
+		check(t.active_module == "Research" and t.research_lot == r.lot() and t.sample_lots[t.sample_picker.selected] == r.lot(), "Open Research follows second physical intake")
 		check(eye.sim.save_json() == before and r.next_index() == 2, "research navigation is read-only and cycling skips consumed bodies")
 		t.show_module("Recovery")
 	return check(r.state=="complete" and r.delivered(),"physical intake "+str(index)+": "+r.message)
@@ -281,7 +282,7 @@ func select_lot(lot: String) -> bool:
 	t.show_module("Research")
 	t.refresh()
 	for i in range(t.sample_picker.item_count):
-		if t.sample_picker.get_item_text(i)==lot:
+		if t.sample_lots[i]==lot:
 			t.pick_sample(i)
 			return true
 	return false
@@ -353,7 +354,7 @@ func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
 	# Loading, swapping and unloading, over and over, with one button.
 	for turn in range(3):
 		for lot in roles:
-			if not choose(t.sample_picker,lot) or not check(not t.load_button.disabled,"%s can be loaded, round %d: %s"%[lot,turn+1,t.load_note.text]):
+			if not select_lot(lot) or not check(not t.load_button.disabled,"%s can be loaded, round %d: %s"%[lot,turn+1,t.load_note.text]):
 				return
 			t.load_button.pressed.emit()
 			check(eye.sim.get_campaign_crusher_lot()==lot,"one press loads it: "+t.load_note.text)
@@ -368,7 +369,7 @@ func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
 	t.show_module("Research")
 	for lot in eye.sim.get_research_samples():
 		var why: String=eye.sim.get_specimen_load_blocker(lot)
-		choose(t.sample_picker,lot)
+		select_lot(lot)
 		check(why.is_empty() or t.load_note.text.contains(why),"a specimen that cannot be loaded says why: "+lot)
 	t.unload_button.pressed.emit()
 	# Every job the fixture can do has a picture (report 12).
@@ -1270,7 +1271,7 @@ func run() -> void:
 	check(t.research_run.disabled==(planned["state"]!="ready"),"hypothesis respects native gate")
 	check(eye.sim.save_json()==compare_save,"hypothesis selection never executes experiment")
 	for i in range(t.sample_picker.item_count):
-		if t.sample_picker.get_item_text(i)==sample:
+		if t.sample_lots[i]==sample:
 			t.pick_sample(i)
 			break
 	var measured_receipt: Dictionary=t.specimen_receipt(sample)

@@ -6,6 +6,7 @@ extends RefCounted
 ## The hearth holds rock or metal, never both, so the tender is called home for
 ## the melts and sent out again after the last one.
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const SalvageSteps = preload("res://earned_eye/salvage_steps.gd")
 const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
@@ -32,6 +33,39 @@ var t: Node
 func _init(terminal: Node) -> void:
 	t=terminal
 
+## The player pressed "Lead me through these steps".
+var asked := false
+
+## The wheels lead as soon as the player starts on them: asked for, or with metal in hand.
+func wheels_first() -> bool:
+	if t.recovery==null or t.host.at_living_world():
+		return false
+	var metal: Dictionary=t.recovery.salvage_info()
+	if metal.is_empty() or bool(t.recovery.cast_info("road-wheels").get("cast",true)):
+		return false
+	return asked or float(metal["scrap_kg"])+float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))>1e-6
+
+func wheels() -> Dictionary:
+	if not wheels_first():
+		return {}
+	var goal: Dictionary={"id":"road-wheels","title":"Road wheels","why":WHY["road-wheels"]}
+	var step: Dictionary
+	if t.recovery.can_melt():
+		return next()
+	if t.recovery.nearest_hulk().is_empty():
+		step=counted(t.cut_wreck(goal,t.host.sim.get_flight_readiness(),"The dead wreck is good metal."))
+	else:
+		step=counted(t.gas_step(t.host.sim.get_flight_readiness(),t.host.survival_energy(),0.0,"The wreck's metal melts in a sun furnace."))
+	if not step.is_empty():
+		step["suggested_project"]=goal
+	return step
+
+func counted(step: Dictionary) -> Dictionary:
+	var lead:=SalvageSteps.lead(t.recovery)
+	if not step.is_empty() and not lead.is_empty() and step.has("text"):
+		step["text"]=lead+" "+String(step["text"])
+	return step
+
 func next() -> Dictionary:
 	if t.host.at_living_world():
 		var there: Array=t.host.living_view.guide.next()
@@ -45,7 +79,7 @@ func next() -> Dictionary:
 			away["suggested_project"]=STAY if t.recovery.departure_info().get("in_orbit",false) else LEAVE
 		return away if not away.is_empty() else open_basin()
 	var goal: Dictionary={"id":part["id"],"title":part["name"],"why":WHY[part["id"]]}
-	var step:=work(goal,part,t.host.survival_energy())
+	var step:=counted(work(goal,part,t.host.survival_energy()))
 	if not step.is_empty() and not step.has("suggested_project"):
 		step["suggested_project"]=goal
 	return step

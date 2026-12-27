@@ -26,6 +26,34 @@ func index_for(t: CanvasLayer, id: String) -> int:
 	return -1
 func _initialize() -> void:
 	call_deferred("run")
+## The projects from top to bottom, as drawn, whatever holds them.
+func drawn(b: Browser) -> Array:
+	var ids := b.buttons.keys()
+	var at := b.list.find_children("*", "Button", true, false).filter(func(n): return n in b.buttons.values())
+	return at.map(func(n): return ids[b.buttons.values().find(n)])
+## Choosing an order reorders the whole list on screen, across the groups.
+func order_checks() -> void:
+	var b := Browser.new()
+	root.add_child(b)
+	var i := 0
+	for spec in [["done", "Alpha", Browser.DONE, "Completed projects", 4, 4], ["later", "Echo", Browser.FUTURE, "Future engineering opportunities", 1, 2],
+			["blocked", "Delta", Browser.RESEARCH, "Power generation", 5, 8], ["bare", "Foxtrot", Browser.RESEARCH, "Energy storage", 0, 0],
+			["ready", "Charlie", Browser.AVAILABLE, "Manufacturing", 0, 5], ["near", "Bravo", Browser.SETUP, "Sensors", 1, 2]]:
+		b.rows.append({"id": spec[0], "title": spec[1], "lot": "", "method": "", "status": spec[2], "group": spec[3], "score": 1, "done": spec[4], "total": spec[5], "order": i, "step": "", "next": "", "next_lot": ""})
+		i += 1
+	b.rebuild()
+	check(drawn(b) == ["blocked", "bare", "ready", "near", "later", "done"], "by type, the list keeps its groups: %s" % [drawn(b)])
+	for spec in [["Most important first", ["blocked", "bare", "ready", "near", "later", "done"]], ["Ready first", ["ready", "near", "blocked", "bare", "later", "done"]],
+			["Fewest steps left", ["near", "blocked", "ready", "bare", "later", "done"]], ["Closest to finished", ["blocked", "near", "ready", "bare", "later", "done"]],
+			["Name", ["done", "near", "ready", "blocked", "later", "bare"]]]:
+		b.sorting.select(Browser.SORTS.find(spec[0]))
+		b.sorting.item_selected.emit(b.sorting.selected)
+		check(drawn(b) == spec[1], "%s puts the whole list in that order: %s" % [spec[0], drawn(b)])
+		check(b.list.find_children("*", "FoldableContainer", true, false).is_empty(), "%s hides nothing in a folded group" % spec[0])
+	b.sorting.select(0)
+	b.sorting.item_selected.emit(0)
+	check(not b.list.find_children("*", "FoldableContainer", true, false).is_empty(), "the groups come back")
+	b.queue_free()
 ## Grouping, badges, search and sorting of the project list.
 func browser_checks(t: CanvasLayer) -> void:
 	var b: Browser = t.projects
@@ -65,7 +93,7 @@ func browser_checks(t: CanvasLayer) -> void:
 		entries.append({"id": "research:" + lot, "lot": lot, "title": "Investigate phase transition [%s]" % lot, "question_id": "melt", "state": "RESEARCH BLOCKED", "score": 60, "requirements": "", "why": ""})
 	entries.append({"id": "arm", "title": "Manipulator recovery", "state": "RESEARCH REQUIRED", "score": 90, "requirements": "", "why": ""})
 	own.present(entries, {"eye_online": true, "campaign_research": [{"lot": "x", "provenance": "physical intake receipt"}]}, "", "")
-	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "crash-outcrop-a-cut-01", "two specimens under one method show their full ids")
+	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "Outcrop A, sample 1", "two specimens under one method show their full names")
 	check(own.list.get_child_count() == 2 and own.list.get_child(1).title.begins_with("Future") and own.list.get_child(1).folded, "future work sits last, folded")
 	check(own.best_step().is_empty(), "no step is praised when none helps two projects")
 	for spec in [["battery", "Make a conductor", "a-lot"], ["vibration", "Make a conductor", "a-lot"], ["solar", "Make a conductor", "b-lot"]]:
@@ -74,9 +102,10 @@ func browser_checks(t: CanvasLayer) -> void:
 	own.rebuild()
 	check(own.best_step().get("projects") == ["battery", "vibration"] and own.summary.text.contains("2 projects at once: Make a conductor (a-lot)."), "the step that helps the most projects is named: " + own.summary.text)
 	own.rows.resize(own.rows.size() - 3)
-	own.sorting.select(4)
+	own.sorting.select(Browser.SORTS.find(Browser.BY_NAME))
 	own.rebuild()
 	check(own.visible_rows()[0]["id"] == "research:awakening-lot-10", "sorting by name")
+	own.sorting.select(0)
 	own.filter.select(1 + Browser.STATUSES.keys().find(Browser.FUTURE))
 	own.rebuild()
 	check(own.buttons.keys() == ["arm"] and not own.list.get_child(0).folded, "a status filter opens what it finds")
@@ -94,6 +123,7 @@ func browser_checks(t: CanvasLayer) -> void:
 	own.present(Planner.recommend(seeing), seeing, "", "")
 	check(own.rows.filter(func(r): return r["id"] == "optics")[0]["group"] == "Completed projects", "all four view upgrades fitted: the project is complete")
 	own.queue_free()
+	order_checks()
 	var tip := Label.new()
 	tip.theme_type_variation = "TooltipLabel"
 	tip.text = "A long explanation that would run off the side of the screen. ".repeat(6)

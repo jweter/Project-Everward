@@ -26,7 +26,7 @@ const STEP_TITLES := {
 	"thermal":"Measure thermal response",
 	"melt":"Run a melt / phase test",
 	"refine":"Separate and refine the material",
-	"qualify_electrical":"Qualify refined feed for electrical use",
+	"qualify_electrical":"Check that the refined material carries current",
 	"form_electrical":"Form an electrical part",
 	"inspect_electrical":"Inspect the electrical part (QC)",
 	"qualify_pv":"Screen the part for light response",
@@ -422,7 +422,7 @@ static func salvage_step(s: Dictionary) -> Dictionary:
 		return step(title, "Recovery", DONE, "The probe drives at up to %.1f m/s on open ground." % float(v.get("drive_mps", 0.0)))
 	var kiln: Dictionary = s.get("sun_furnace", {})
 	if not kiln.get("built", false):
-		return step(title, "Recovery", TODO, "Optional. The sections you cut off lie on the basin floor. Build the sun furnace first; it can melt them.")
+		return step(title, "Recovery", TODO, "Optional. The sections you cut off slid down to the basin floor. Build the sun furnace down there; it can melt them. Recovery → Salvage lists every step.")
 	return step(title, "Recovery", TODO, "Optional. Park beside a fallen section and press F to cut scrap, then melt it in the sun furnace, up to %.0f kg at a time. Wheels take %.0f kg; you have %.1f kg of metal and %.1f kg of scrap." % [float(v.get("max_melt_kg", 6.0)), need, float(v.get("metal_kg", 0.0)), float(v.get("scrap_kg", 0.0))])
 
 ## The first large part of the design to come back.
@@ -644,24 +644,44 @@ static func endurance_plan(s: Dictionary) -> Array[Dictionary]:
 static func arm_plan(s: Dictionary) -> Array[Dictionary]:
 	var online := bool(s.get("eye_online", false))
 	var have := not records(s).is_empty()
-	return [
+	var steps: Array[Dictionary] = [
 		step("Restore optics", "Engineering • Improve your view", DONE if online else NEXT, "Arm commands need a working view.", {} if online else {"project":"optics"}),
-		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {}),
-		arm_repair_step(s),
-	]
+		step("Recover a specimen with the surviving port arm", "Recovery", DONE if have else (NEXT if online else TODO), "", {"module":"Recovery"} if online and not have else {})]
+	var arm: Dictionary = s.get("arm_repair", {})
+	if arm.is_empty():
+		steps.append(step(ARM_TITLE, "—", FUTURE, "This probe has no fabricator recipe for it."))
+		return steps
+	var fab: Dictionary = s.get("fabricator", {})
+	var repaired := bool(arm.get("repaired", false))
+	steps.append_array(fabricator_steps(fab, repaired, online and have))
+	var ready: bool = online and have and fab.get("exists", false) and proven_rock(fab)
+	var blocker := String(arm.get("blocker", ""))
+	var note := "New bearings of hard rock free the seized starboard arm. It then braces the wreck, and every arm job takes a third less time."
+	steps.append(step(ARM_TITLE, "Recovery", DONE if repaired else TODO if not ready else NEXT if blocker.is_empty() else BLOCKED, "" if repaired else note if blocker.is_empty() or not ready else "Blocked: " + blocker + "\n" + note, {"module":"Recovery","recipe":"starboard-arm"} if ready and not repaired else {}))
+	return steps
+
+const ARM_TITLE := "Repair or replace the damaged arm"
+
+static func proven_rock(fab: Dictionary) -> bool:
+	return fab.get("rock_proven_hard", {}).values().has(true)
+
+## What everything made at the fabricator needs first: the machine, and rock it can trust.
+static func fabricator_steps(fab: Dictionary, made: bool, reached := true) -> Array[Dictionary]:
+	var bench: bool = made or fab.get("exists", false)
+	var hard: bool = made or proven_rock(fab)
+	return [
+		step("Build the fabricator", "Recovery", DONE if bench else NEXT if reached else TODO, "" if bench else "It stands beside the research station and the storage cache, and takes 6 kg of drilled rock.", {"module":"Recovery","building":true} if reached and not bench else {}),
+		step("Prove a rock hard", "Research", DONE if hard else (NEXT if bench and reached else TODO), "" if hard else "Bank a test portion of rock from the cache and crush it at 750 N. If it does not break, the fabricator can use that rock. If it breaks, try rock from another outcrop: the survey bot finds more. Loose specimens do not count.", {"module":"Recovery","building":true,"prove":true} if bench and reached and not hard else {})]
 
 ## A lab part made at the fabricator, then the test it is for.
 static func lab_part_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var press: bool = item["id"] == "instrument:higher_load"
 	var fab: Dictionary = s.get("fabricator", {})
 	var built: bool = fab.get("strong_press" if press else "reaction_cell", false)
-	var bench: bool = built or fab.get("exists", false)
-	var hard: bool = built or fab.get("rock_proven_hard", {}).values().has(true)
+	var ready: bool = fab.get("exists", false) and proven_rock(fab)
 	var name := "strong press" if press else "reaction cell"
-	var steps: Array[Dictionary] = [
-		step("Build the fabricator", "Recovery", DONE if bench else NEXT, "" if bench else "It stands beside the research station and the storage cache, and takes 6 kg of drilled rock.", {} if bench else {"module":"Recovery","building":true}),
-		step("Prove a rock hard", "Research", DONE if hard else (NEXT if bench else TODO), "" if hard else "Bank a test portion of rock from the cache and crush it at 750 N. If it does not break, the fabricator can use that rock.", {"module":"Recovery","building":true} if bench and not hard else {}),
-		step("Fabricate the " + name, "Recovery", DONE if built else (NEXT if bench and hard else TODO), "" if built else String(item.get("requirements", "")), {"module":"Recovery","recipe":"strong-press" if press else "reaction-cell"} if bench and hard and not built else {})]
+	var steps := fabricator_steps(fab, built)
+	steps.append(step("Fabricate the " + name, "Recovery", DONE if built else (NEXT if ready else TODO), "" if built else String(item.get("requirements", "")), {"module":"Recovery","recipe":"strong-press" if press else "reaction-cell"} if ready and not built else {}))
 	var used: bool = records(s).any(func(r): return Planner.stood_strong_press(r) or (Planner.positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"]) > 750.0) if press else r.has("reaction_test_tick"))
 	var title := "Press a specimen that stood 750 N" if press else String(STEP_TITLES["burn"])
 	if item.has("question_id"):
@@ -697,21 +717,6 @@ static func vibration_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]
 		tap = acquire_step(s, true, "Tap tests need an intact specimen in storage (not melted or fractured).")
 	steps.append(tap)
 	return steps
-
-## The seized starboard arm is a fabricator recipe. The note says what is still
-## missing; Fix_It lists the builds that lead there.
-static func arm_repair_step(s: Dictionary) -> Dictionary:
-	var title := "Repair or replace the damaged arm"
-	var arm: Dictionary = s.get("arm_repair", {})
-	if arm.is_empty():
-		return step(title, "—", FUTURE, "This probe has no fabricator recipe for it.")
-	if bool(arm.get("repaired", false)):
-		return step(title, "Recovery", DONE)
-	var blocker := String(arm.get("blocker", ""))
-	var note := "New hard-rock bearings free the seized starboard arm. It then braces the wreck, and every arm job takes a third less time."
-	if records(s).is_empty() or not bool(s.get("eye_online", false)):
-		return step(title, "Recovery", TODO, note)
-	return step(title, "Recovery", NEXT if blocker.is_empty() else BLOCKED, note if blocker.is_empty() else "Blocked: " + blocker + "\n" + note, {"module":"Recovery"})
 
 static func xrf_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var state := String(item.get("state",""))
