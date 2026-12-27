@@ -4,6 +4,7 @@
 // What it takes to leave: climb clear of the basin rim, then fly level while the
 // thrust carries whatever weight the growing speed does not carry yet. Airless
 // body, constant thrust and gas flow, mass falling as the gas goes.
+#include "everward/simulation/last_answers.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -41,7 +42,7 @@ inline double ascent_burn_kg_v1(double take_off_kg, double thrust_n, double flow
     return flow_kg_s * t;
 }
 // The gas a launch needs, counting that the gas has to be lifted as well.
-inline AscentPlan ascent_plan_v1(double dry_kg, double thrust_n, double flow_kg_s, double g) {
+inline AscentPlan ascent_plan_search_v1(double dry_kg, double thrust_n, double flow_kg_s, double g) {
     AscentPlan p;
     for (const double x : {dry_kg, thrust_n, flow_kg_s, g}) if (!std::isfinite(x) || x <= 0.0) return p;
     // More gas on board never makes the burn cheaper, so step up to the first load that is enough.
@@ -54,6 +55,11 @@ inline AscentPlan ascent_plan_v1(double dry_kg, double thrust_n, double flow_kg_
     }
     if (ascent_burn_kg_v1(dry_kg + gas, thrust_n, flow_kg_s, g) - gas > 1e-3) return p;
     return {true, gas, gas / flow_kg_s, orbital_speed_mps(g)};
+}
+// The same answer, looked up when it was only just worked out.
+inline AscentPlan ascent_plan_v1(double dry_kg, double thrust_n, double flow_kg_s, double g) {
+    thread_local LastAnswers<AscentPlan, 4> kept;
+    return kept({dry_kg, thrust_n, flow_kg_s, g}, [&] { return ascent_plan_search_v1(dry_kg, thrust_n, flow_kg_s, g); });
 }
 // The launch flies on two nozzles: the installed thruster and one cast to match
 // it, on the same gas. That doubles thrust and flow, so no thruster is too weak.
