@@ -89,9 +89,44 @@ uniform float grade = 0.0;
 // As the light goes the eye holds each exposure longer: brighter, and after dark, grainy.
 uniform float exposure = 1.0;
 uniform float night = 0.0;
+// 1 while the eye is too coarse to fill the screen: its pictures are then drawn the way
+// a recording is put back together, as smooth light instead of as tiles.
+uniform float coarse = 0.0;
+// Damage in the first eye: rows that drop out, a cracked corner, a slow read-out.
+uniform float hurt = 0.0;
 float speck(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
-	vec3 c = texture(TEXTURE, UV).rgb;
+	vec2 look = UV;
+	vec2 cells = 1.0 / TEXTURE_PIXEL_SIZE;
+	float slip = 0.0;
+	if (hurt > 0.0) {
+		// Now and then a band of rows is read a moment late and slides aside.
+		float beat = floor(TIME * 5.0);
+		float band = floor(UV.y * 18.0);
+		slip = step(0.972, speck(vec2(band, beat))) * hurt;
+		look.x += slip * (speck(vec2(beat, band + 3.0)) - 0.5) * 0.035;
+	}
+	vec3 c;
+	if (coarse > 0.5) {
+		// Catmull-Rom in nine bilinear reads: as sharp as the samples allow, with no steps.
+		vec2 texel = TEXTURE_PIXEL_SIZE;
+		vec2 at = look / texel;
+		vec2 mid = floor(at - 0.5) + 0.5;
+		vec2 f = at - mid;
+		vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+		vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+		vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+		vec2 w3 = f * f * (-0.5 + 0.5 * f);
+		vec2 w12 = w1 + w2;
+		vec2 p0 = (mid - 1.0) * texel; vec2 p3 = (mid + 2.0) * texel; vec2 p12 = (mid + w2 / w12) * texel;
+		vec3 sum = texture(TEXTURE, vec2(p12.x, p0.y)).rgb * w12.x * w0.y;
+		sum += (texture(TEXTURE, vec2(p0.x, p12.y)).rgb * w0.x + texture(TEXTURE, p12).rgb * w12.x + texture(TEXTURE, vec2(p3.x, p12.y)).rgb * w3.x) * w12.y;
+		sum += texture(TEXTURE, vec2(p12.x, p3.y)).rgb * w12.x * w3.y;
+		float w = w12.x * w0.y + (w0.x + w12.x + w3.x) * w12.y + w12.x * w3.y;
+		c = max(sum / w, vec3(0.0));
+	} else {
+		c = texture(TEXTURE, look).rgb;
+	}
 	float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
 	vec3 out_c = mix(vec3(y), c, band_mask);
 	float bands = band_mask.r + band_mask.g + band_mask.b;
@@ -118,6 +153,30 @@ void fragment() {
 	bent = mix(vec3(dot(bent, W)), bent, 1.0 + 0.14 * saturation);
 	vec2 q = UV - 0.5;
 	bent *= 1.0 - 0.30 * smoothstep(0.16, 0.62, dot(q, q));
+	if (coarse > 0.5) {
+		// The grid of the detector itself, just visible, and the noise of too few photons.
+		vec2 g = abs(fract(UV * cells) - 0.5) * 2.0;
+		float grid = 1.0 - (0.012 + 0.020 * hurt) * smoothstep(0.78, 1.0, max(g.x, g.y));
+		bent *= grid;
+		bent += (0.022 + 0.030 * hurt) * (speck(dot_at + floor(TIME * 12.0) * 31.0) - 0.5) * (0.35 + 0.65 * sqrt(max(l, 0.0)));
+	}
+	if (hurt > 0.0) {
+		// Columns that died in the crash, a sweep of the read-out, and one corner where the glass broke.
+		float column = floor(UV.x * cells.x);
+		float dead = step(0.984, speck(vec2(column, 5.0)));
+		bent *= 1.0 - hurt * dead * 0.34;
+		float sweep = fract(UV.y - TIME * 0.11);
+		bent *= 1.0 + hurt * 0.10 * smoothstep(0.05, 0.0, sweep) - hurt * 0.05 * smoothstep(0.0, 0.5, sweep) * (1.0 - sweep);
+		bent += hurt * slip * 0.05;
+		vec2 away = (UV - vec2(0.93, 0.10)) * vec2(1.78, 1.0);
+		float round_it = atan(away.y, away.x);
+		float r = length(away);
+		float ray = abs(fract(round_it * 1.432 + 0.10 * sin(r * 21.0) + 0.06 * speck(vec2(floor(round_it * 1.432), 2.0))) - 0.5);
+		float line = smoothstep(0.018 / max(r * 5.0, 0.25), 0.0, abs(ray - 0.23)) * smoothstep(0.42, 0.05, r);
+		float ringed = smoothstep(0.004, 0.0, abs(r - 0.115 - 0.018 * sin(round_it * 5.0))) * step(0.2, speck(vec2(floor(round_it * 2.4), 7.0)));
+		bent = mix(bent, bent * 0.35 + 0.42, hurt * 0.55 * max(line, ringed * 0.8));
+		bent *= 1.0 - hurt * 0.30 * smoothstep(0.30, 0.0, r);
+	}
 	COLOR = vec4(mix(p, clamp(bent, 0.0, 1.0), grade), 1.0);
 }"""
 

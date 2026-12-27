@@ -159,7 +159,7 @@ vec4 giant(vec3 d, vec3 sunward) {
 	return seen;
 }
 // How much dust lies along a line of sight: thick at the horizon, next to none overhead.
-float dust_along(float up) { return (1.0-exp(-0.115/(up+0.052)))/0.8905; }
+float dust_along(float up) { return (1.0-exp(-0.062/(up+0.030)))/0.8734; }
 float lobe(float c, float g) { return (1.0-g*g)/pow(1.0+g*g-2.0*g*c,1.5); }
 void sky() {
 	float up=max(EYEDIR.y,0.0);
@@ -169,7 +169,7 @@ void sky() {
 	dust*=1.0+0.42*(veil-0.5)*smoothstep(0.02,0.12,up)*(1.0-smoothstep(0.4,0.8,up));
 	dust=clamp(dust,0.0,1.0);
 	float open=1.0-dust;
-	vec3 deep=vec3(0.0085,0.0150,0.0330)*daylight*(1.0-space);
+	vec3 deep=vec3(0.0100,0.0215,0.0520)*daylight*(1.0-space);
 	vec3 c=haze*mix(vec3(0.60,0.72,0.95),vec3(1.0),smoothstep(0.0,0.75,dust))*dust+deep*open;
 	if (LIGHT0_ENABLED) {
 		float s=dot(EYEDIR,LIGHT0_DIRECTION);

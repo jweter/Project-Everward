@@ -131,9 +131,9 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 		var c: Vector3 = rock["center"]
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
 	var rubble: Material = site.material(Color(0.32,0.265,0.225), 0.75)
-	var stone: Material = site.material(Color(0.345,0.30,0.275), 0.75)
+	var stone: Material = site.material(Color(0.255,0.232,0.225), 0.75)
 	# Loose stones: broken faces, and less dust than the bedrock keeps.
-	for look in [["loose", 1.0], ["facet", 0.4], ["dust", 0.42]]:
+	for look in [["loose", 1.0], ["facet", 0.8], ["dust", 0.24]]:
 		(stone as ShaderMaterial).set_shader_parameter(look[0], look[1])
 	for rock in rock_bodies:
 		mounds.append(_mound(rock["center"], rock["radius"], rubble))
@@ -145,10 +145,10 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	var slab := site.get_node_or_null("BasinFloor") as Node3D
 	if slab != null:
 		slab.hide()
-	var bedrock: ShaderMaterial = site.material(Color(0.37,0.325,0.295), 0.8)
+	var bedrock: ShaderMaterial = site.material(Color(0.37,0.325,0.295), 0.5)
 	bedrock.set_shader_parameter("beds", 0.7)
 	spine = _spine(bedrock)
-	ramp = _ramp(GroundMaterial.shared())
+	ramp = _ramp(GroundMaterial.feathered())
 	_cradle(stone)
 	_scatter(int(preset.get("scatter", 0)), stone)
 	_debris(int(preset.get("scatter", 0)) > 0)
@@ -226,6 +226,8 @@ func _ramp(mat: Material) -> MeshInstance3D:
 		rows.append(row)
 		x += 0.16
 	for r in range(rows.size() - 1):
+		# Blue: how thinly it lies where it runs out over the crest.
+		st.set_color(Color(1, 0, 1.0 - smoothstep(0.0, 7.0, float(r))))
 		for i in range(RAMP_COLUMNS - 1):
 			_quad(st, rows[r][i], rows[r][i + 1], rows[r + 1][i + 1], rows[r + 1][i])
 	ramp_rows = rows

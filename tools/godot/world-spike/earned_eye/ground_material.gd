@@ -127,6 +127,7 @@ void fragment() {
 	c.rgb*=mix(1.0,0.16,smoothstep(0.0,0.75,deep));
 	vec3 shaded=normalize(n+(g-dot(g,n)*n)*mix(1.0,0.75,far));
 	NORMAL=normalize((VIEW_MATRIX*vec4(shaded,0.0)).xyz);
+	/*FEATHER*/
 	ALBEDO=c.rgb;
 	ROUGHNESS=clamp(m.b,0.6,1.0);
 	SPECULAR=0.25;
@@ -137,6 +138,15 @@ void fragment() {
 """
 
 static var _shared: ShaderMaterial
+static var _feathered: ShaderMaterial
+
+## The same ground where it thins out over bare rock: grain by grain, not along an edge.
+static func feathered() -> ShaderMaterial:
+	if _feathered == null:
+		_feathered = shared().duplicate() as ShaderMaterial
+		_feathered.shader = Shader.new()
+		_feathered.shader.code = CODE.replace("/*FEATHER*/", "if (COLOR.b > 0.02 && COLOR.b > 0.25 + 1.1*(0.55*local + 0.45*c.a)) discard;")
+	return _feathered
 
 static func shared() -> ShaderMaterial:
 	if _shared == null:

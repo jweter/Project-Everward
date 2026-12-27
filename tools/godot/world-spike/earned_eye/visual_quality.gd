@@ -10,8 +10,8 @@ extends RefCounted
 const DEFAULT := "medium"
 const PRESETS := {
 	"low": {"grit":0,"grit_reach":0,"smooth":false,"tonemap":"agx","exposure":EXPOSURE,"ssao":false,"ssil":false,"glow":false,"fog_depth_end":560.0,"volumetric":false,"dust":0.0,"fog_grid":0,"shadow_size":2048,"shadow_filter":2,"shadow_blur":0.8,"sun_angle":0.5,"scatter":900,"surfaces":1,"hull_texture":256},
-	"medium": {"grit":230,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.020,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
-	"high": {"grit":420,"grit_reach":6,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.012,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
+	"medium": {"grit":230,"grit_reach":4,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":false,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.010,"fog_grid":80,"shadow_size":4096,"shadow_filter":3,"shadow_blur":1.0,"sun_angle":0.6,"scatter":3200,"surfaces":0,"hull_texture":512},
+	"high": {"grit":420,"grit_reach":6,"smooth":true,"tonemap":"agx","exposure":EXPOSURE,"ssao":true,"ssil":true,"glow":true,"fog_depth_end":560.0,"volumetric":true,"dust":0.008,"fog_grid":144,"shadow_size":8192,"shadow_filter":4,"shadow_blur":1.2,"sun_angle":0.7,"scatter":9000,"surfaces":0,"hull_texture":1024},
 }
 # Ambient haze tint at full light; it fades to near black in darkness so fog
 # never invents light the native illumination does not provide.
@@ -47,6 +47,9 @@ static func smooth(view: Viewport, name: String, wide: bool) -> void:
 	var on: bool = PRESETS.get(name, PRESETS[DEFAULT])["smooth"]
 	view.msaa_3d = Viewport.MSAA_4X if on and not wide else Viewport.MSAA_DISABLED
 	view.use_taa = on and wide
+	# So few pixels cost little: four samples of the lit scene in each keep small stones from sparkling.
+	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	view.scaling_3d_scale = 2.0 if on and not wide else 1.0
 	view.anisotropic_filtering_level = Viewport.ANISOTROPY_16X if on else Viewport.ANISOTROPY_4X
 
 ## Fill light follows the native illumination, down to a bare trace at night.
@@ -105,7 +108,7 @@ static func exposure(light_fraction: float, sun_height: float = 1.0) -> float:
 ## The same, for the renderer: before the tone curve, where bright things roll off instead
 ## of being cut flat.
 static func eye_exposure(light_fraction: float, sun_height: float) -> float:
-	return EXPOSURE*pow(exposure(light_fraction, sun_height), 1.9)
+	return EXPOSURE*pow(exposure(light_fraction, sun_height), 1.45)
 
 ## 0 while the sun is up, 1 once the afterglow has gone.
 static func nightfall(sun_height: float) -> float:
@@ -165,7 +168,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.volumetric_fog_enabled = p["volumetric"]
 	# Light shafts: thin air everywhere, thicker dust low down (dust_air.gd).
 	# It scatters only the shadowed sun, so it goes dark with the native light.
-	env.volumetric_fog_density = 0.0012
+	env.volumetric_fog_density = 0.0008
 	env.volumetric_fog_anisotropy = 0.45
 	env.volumetric_fog_ambient_inject = 0.0
 	env.volumetric_fog_detail_spread = 1.6
@@ -176,7 +179,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.volumetric_fog_albedo = Color(0.85, 0.86, 0.88)
 	env.volumetric_fog_length = 40.0
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.08
+	env.adjustment_contrast = 1.14
 	env.adjustment_saturation = 0.95
 	env.ambient_light_color = AMBIENT_COLOR
 	if sun != null:
