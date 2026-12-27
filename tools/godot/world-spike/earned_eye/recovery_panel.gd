@@ -1141,6 +1141,14 @@ func start_or_retry() -> void:
 
 var resume_state := ""
 func block(reason: String) -> void:
+	if went_on:
+		# Nobody asked for this load just now, so nobody has to clear it away.
+		went_on = false
+		state = "idle"
+		resume_state = ""
+		message = "The arm left the rest of the furnace rock in the cache."
+		refresh()
+		return
 	resume_state = state
 	state = "blocked"
 	message = reason
@@ -2806,6 +2814,8 @@ func cache_request_blocker(job: String) -> String:
 ## One press takes on all the rock the furnace needs: the arm goes back to the
 ## cache for the next scoop by itself.
 var take_on := false
+## The load on its way is one the arm went on to by itself.
+var went_on := false
 func furnace_rock_short() -> float:
 	var kiln:=furnace_info()
 	if host.terminal==null or host.terminal.workshop_first or kiln.is_empty() or kiln["built"]:
@@ -2813,11 +2823,14 @@ func furnace_rock_short() -> float:
 	return host.terminal.rock_to_load(kiln)
 
 func advance_take() -> void:
+	if state in ["idle","complete"]:
+		went_on=false
 	if not take_on or state not in ["idle","complete"]:
 		return
 	take_on=false
 	if furnace_rock_short()>1e-6 and cache_request_blocker("take").is_empty():
 		start_cache_job("take")
+		went_on=state not in ["idle","complete","blocked"]
 
 func start_cache_job(job: String) -> void:
 	var refusal:=cache_request_blocker(job)
@@ -2845,7 +2858,8 @@ func begin_cache_job() -> bool:
 		ok=refusal.is_empty() and host.sim.start_cache_transfer(0,c["id"],cut_job=="store")
 	if not ok:
 		block("Native cache job refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent.")
-		resume_state="cut_deploy"
+		if state=="blocked":
+			resume_state="cut_deploy"
 		return false
 	state="cutting"
 	message="Building the cache: prepaid 3000 J; the tool must stay at the site for 60 simulated seconds." if cut_job=="build" else "Moving up to 2.0 kg of rock: prepaid 200 J, %.0f simulated seconds." % job_s(15.0)

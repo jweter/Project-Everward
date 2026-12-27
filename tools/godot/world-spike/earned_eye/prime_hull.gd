@@ -641,7 +641,7 @@ void fragment() {
 }
 """
 var eye_stage := -1
-var eye_filters := -1
+var eye_filters := []       # the colours fitted, by name
 var eye_parts: Array[Node3D] = []
 
 static func _dome(r: float, rise: float) -> ArrayMesh:
@@ -668,19 +668,23 @@ static func glass(size: float, coat := 1.0) -> ShaderMaterial:
 	m.set_shader_parameter("size", size)
 	return m
 
-func fit_eye(stage: int, filters := 0) -> void:
+func fit_eye(stage: int, filters := []) -> void:
 	if stage == eye_stage and filters == eye_filters:
 		return
 	eye_stage = stage
-	eye_filters = filters
+	eye_filters = filters.duplicate()
 	for part in eye_parts:
 		part.queue_free()
 	eye_parts.clear()
 	# Each stage is a piece of its own, so that a new one can be shown for itself.
 	for own in range(1, stage + 1):
 		_eye_stage(own)
-	if filters > 0:
+	if not filters.is_empty():
 		_filter_wheel(filters)
+
+## The pane of one colour in the filter wheel.
+func pane_of(band: String) -> Array:
+	return eye_parts.filter(func(part): return part.get_meta("band", "") == band)
 
 ## The pieces of the eye that a stage added: 1 lens, 2 scan mirror, 3 fine stage, 4 filters.
 func eye_of(stage: int) -> Array:
@@ -742,24 +746,28 @@ func _eye_stage(stage: int) -> void:
 		_eye_part(lens, stage)
 
 ## A turret beside the lens, with a pane for each colour cast so far.
-func _filter_wheel(filters: int) -> void:
+func _filter_wheel(filters: Array) -> void:
 	var dark := Kit.new()
 	var brass := Kit.new()
 	var c := on(0.80, 0.700, -1.13)
 	dark.turned_at(c, 0.135, 0.090)
 	brass.turned_at(c + Vector3(0, 0, -0.045), 0.030, 0.030)
 	_eye_kits(4, [dark, brass], [alloy(), bronze()])
-	const TINTS := [Color(0.26, 0.025, 0.02), Color(0.02, 0.06, 0.28), Color(0.025, 0.19, 0.05)]
-	for i in range(mini(filters, 3)):
+	const TINTS := {"red":Color(0.26, 0.025, 0.02), "blue":Color(0.02, 0.06, 0.28), "green":Color(0.025, 0.19, 0.05)}
+	for i in range(TINTS.size()):
+		var band: String = TINTS.keys()[i]
+		if not band in filters:
+			continue
 		var pane := MeshInstance3D.new()
 		pane.mesh = _dome(0.036, 0.006)
 		var tint := StandardMaterial3D.new()
-		tint.albedo_color = TINTS[i]
+		tint.albedo_color = TINTS[band]
 		tint.metallic = 0.3
 		tint.roughness = 0.08
 		tint.emission_enabled = true
-		tint.emission = TINTS[i]*0.05
+		tint.emission = TINTS[band]*0.05
 		pane.material_override = tint
 		pane.position = on(0.80, 0.700, -1.176) + Vector3(cos(TAU*i/3.0), sin(TAU*i/3.0), 0)*0.082 - Vector3(AXIS_X, 0, 0)
 		add_child(pane)
+		pane.set_meta("band", band)
 		_eye_part(pane, 4)

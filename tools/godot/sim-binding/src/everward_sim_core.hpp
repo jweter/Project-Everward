@@ -4942,7 +4942,7 @@ public:
     }
     [[nodiscard]] double hull_plate_left_kg() const {
         double kg=0.0;
-        for (const auto& b:runtime_.static_bodies()) if (const auto id=salvage_section_of(b.body_id); !id.empty()) kg+=salvage_.left_kg(id);
+        for (const auto& b:runtime_.static_bodies()) if (const auto id=salvage_section_of(b.body_id); !id.empty()) kg+=salvage_.plate_left_kg(id);
         return kg;
     }
     [[nodiscard]] std::string hauler_blocker(std::string_view cargo) const {
@@ -6472,9 +6472,9 @@ public:
         for (double cut=m.plate_cut; cut>1e-12;) {   // off the biggest piece first
             std::string most;
             for (const auto& b:runtime_.static_bodies()) for (const auto& sec:strip_sections)
-                if (b.body_id==salvage_body_id(sec.id) && salvage_.left_kg(sec.id)>0.0 && (most.empty() || salvage_.left_kg(sec.id)>salvage_.left_kg(most))) most=sec.id;
+                if (b.body_id==salvage_body_id(sec.id) && salvage_.plate_left_kg(sec.id)>0.0 && (most.empty() || salvage_.plate_left_kg(sec.id)>salvage_.plate_left_kg(most))) most=sec.id;
             if (most.empty()) break;
-            const double kg=std::min(cut,salvage_.left_kg(most));
+            const double kg=std::min(cut,salvage_.plate_left_kg(most));
             salvage_.taken_kg[most]+=kg; cut-=kg;
         }
     }

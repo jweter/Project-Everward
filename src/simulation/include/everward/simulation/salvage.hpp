@@ -109,6 +109,19 @@ struct Salvage {
         const auto it = taken_kg.find(section);
         return std::max(0.0, salvage_section_kg(section) - (it == taken_kg.end() ? 0.0 : it->second));
     }
+    // The hauler cuts plates and melts nothing, so niobium and steel serve it too:
+    // all that is left of the section counts, not only what the hearth can use.
+    [[nodiscard]] double plate_left_kg(const std::string& section) const {
+        const auto spec = strip_section_v1(section);
+        const auto it = taken_kg.find(section);
+        return spec ? std::max(0.0, spec->mass_kg - (it == taken_kg.end() ? 0.0 : it->second)) : 0.0;
+    }
+    // What was cut beyond the meltable part, which only the hauler can have done.
+    [[nodiscard]] double beyond_melting_kg() const {
+        double kg = 0.0;
+        for (const auto& [id, t] : taken_kg) kg += std::max(0.0, t - salvage_section_kg(id));
+        return kg;
+    }
     [[nodiscard]] const SalvageMelt* melt() const {
         return melts.empty() || melts.back().taken_tick >= 0 ? nullptr : &melts.back();
     }

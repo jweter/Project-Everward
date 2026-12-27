@@ -132,7 +132,8 @@ jobs:
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
-          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
+          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup 2>&1 | tee "$RUNNER_TEMP/startup.log"
+          if grep -q "ERROR:" "$RUNNER_TEMP/startup.log"; then echo "The opening prints errors; the Windows copy would be refused"; exit 1; fi
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"

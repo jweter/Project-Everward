@@ -1064,7 +1064,7 @@ int main() {
                                         }
                                         // Forged: scrap or metal nobody cut, a melt the light could not have done, a part without
                                         // metal, a section that was never cut, one that lies elsewhere, rock and metal together, no furnace.
-                                        for (int k=0;k<9;++k) {
+                                        for (int k=0;k<10;++k) {
                                             auto g=deserialize_save_game(k==2 ? hot : k<2 ? metal : fitted); auto& q=g.probes[0]; auto& inv=q.probe.material_inventory_kg;
                                             auto lies=std::find_if(q.static_bodies.begin(),q.static_bodies.end(),[&](const auto& b){return b.body_id==W;});
                                             if (k==0) {inv[salvage_scrap_lot]+=1; q.probe.storage_used_kg+=1;}
@@ -1076,6 +1076,7 @@ int main() {
                                             if (k==6) q.furnace_loads.push_back({"crash-crag-g",4.0,q.salvage.melts[0].load_tick,-1});
                                             if (k==7) {q.salvage.melts[0].load_tick=0;}
                                             if (k==8) q.salvage.taken_kg["main-engine"]=500;
+                                            if (k==9) q.salvage.taken_kg["main-engine"]=130; // steel for the hearth, with no hauler to have cut it
                                             bool loaded=false;
                                             try {loaded=same.load_json(serialize_save_game(g));} catch (const std::exception&) {}
                                             if (loaded) {std::fprintf(stderr,"SALVAGE forged %d loaded\n",k); std::abort();}
