@@ -652,6 +652,7 @@ func dress_buttons(node: Node) -> void:
 			for pair in BUTTON_SIGNS:
 				if child.text.begins_with(pair[0]):
 					child.icon=Icons.get_icon(pair[1],20,Look.MUTED)
+					child.alignment=HORIZONTAL_ALIGNMENT_LEFT
 					break
 		# Two of them share a row in the smallest window too.
 		if child is Button and child.get_parent() is GridContainer:

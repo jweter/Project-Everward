@@ -9,6 +9,7 @@ var stack: VBoxContainer
 var shown := "-"
 var also := ""                 # something the workers could do meanwhile; never the next step
 var shown_also := ""
+var also_urgent := false
 const WAY_PX := 190.0
 const Icons = preload("res://earned_eye/icons.gd")
 var sign_box: Control
@@ -85,7 +86,8 @@ func present() -> void:
 			else:
 				_note(line.strip_edges(), Look.RED if wanted == 1 else Look.MUTED if lines.size() > 1 else Look.INK)
 	button.tooltip_text = "\n".join(context)
-	if also != "" and not brief:
+	# A hint waits on the first screen; a worker that stands idle is news on all of them.
+	if also != "" and (not brief or also_urgent):
 		_note("ALSO: " + also, Look.ICE).name = "Also"
 	sign_box.queue_redraw()
 

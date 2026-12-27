@@ -17,6 +17,8 @@ var next_line: Label
 var keys: HFlowContainer
 var quiet_keys: HFlowContainer
 var shown_keys: Array = []
+var was_small := false
+var wanted_keys: Array = []
 
 ## Dark glass that fades up into the picture instead of a slab across it.
 static func scrim() -> StyleBoxTexture:
@@ -110,7 +112,10 @@ func fit() -> bool:
 	var small := is_inside_tree() and get_viewport_rect().size.y < SMALL_WINDOW
 	reserve.set_small(small)
 	add_theme_constant_override("separation", 4 if small else 9)
-	next_line.add_theme_font_size_override("font_size", 17 if small else 20)
+	if small != was_small:
+		was_small = small
+		show_next()
+		lay_keys()
 	message.add_theme_font_size_override("font_size", 14 if small else 16)
 	var pane := get_parent() as PanelContainer
 	if pane != null and pane.get_theme_stylebox("panel") is StyleBoxTexture:
@@ -128,8 +133,9 @@ func show_next() -> void:
 	if words.begins_with("NEXT"):
 		words = words.substr(words.find(":") + 1).strip_edges()
 	var way := words.split(" → ")
-	next_row.add_child(Icons.mark(way[0] if way.size() > 1 and Icons.has(way[0]) else "target", 26, Look.AMBER))
-	var step := Look.text(way[-1], 21, Look.AMBER, true)
+	var small := is_inside_tree() and get_viewport_rect().size.y < SMALL_WINDOW
+	next_row.add_child(Icons.mark(way[0] if way.size() > 1 and Icons.has(way[0]) else "target", 20 if small else 26, Look.AMBER))
+	var step := Look.text(way[-1], 16 if small else 21, Look.AMBER, true)
 	next_row.add_child(step)
 	if way.size() > 1:
 		next_row.add_child(key_cap("Tab", 13, Look.AMBER))
@@ -163,13 +169,18 @@ func present(phase: String, power: Dictionary, target: float, feedback: String, 
 	message.text = feedback
 	navigation.text = waypoint
 	navigation.visible = not waypoint.is_empty()
+	wanted_keys = key_list
+	fit()
+	lay_keys()
+
+func lay_keys() -> void:
 	# In a small window the picture matters more than the keys it can do without.
-	var small := fit()
-	if small:
-		key_list = key_list.filter(func(pair): return not pair[0] in EXTRA_KEYS)
-	if key_list == shown_keys:
+	var small := was_small
+	var key_list := wanted_keys.filter(func(pair): return not pair[0] in EXTRA_KEYS) if small else wanted_keys
+	if key_list == shown_keys and quiet_keys.visible != small:
 		return
 	shown_keys = key_list.duplicate(true)
+	quiet_keys.visible = not small
 	for child in keys.get_children() + quiet_keys.get_children():
 		child.get_parent().remove_child(child)
 		child.queue_free()
@@ -179,4 +190,4 @@ func present(phase: String, power: Dictionary, target: float, feedback: String, 
 		row.add_theme_constant_override("separation", 6)
 		row.add_child(key_cap(pair[0], 13 if quiet or small else 16, Look.MUTED if quiet else Look.AMBER))
 		row.add_child(Look.text(pair[1], 13 if quiet or small else 15, Look.MUTED if quiet else Look.INK))
-		(quiet_keys if quiet else keys).add_child(row)
+		(quiet_keys if quiet and not small else keys).add_child(row)

@@ -1360,7 +1360,7 @@ func refresh_survival_buttons() -> void:
 	var allocation: PackedFloat64Array = latest_snapshot["allocations"]
 	for pair in [[cpu_button,2,"CPU"],[sensor_button,0,"Optics"],[thermal_button,3,"Thermal"]]:
 		var enabled: bool = allocation[pair[1]]>0.0
-		pair[0].text = "%s %s" % [pair[2],"OFF" if enabled else "ON"]
+		pair[0].text = "Turn %s off" % (pair[2] if pair[2] == "CPU" else pair[2].to_lower()) if enabled else "%s ON" % pair[2]
 		pair[0].disabled = not enabled and p["depleted"]
 		pair[0].icon = Icons.get_icon({0:"lens",2:"computer",3:"heat"}[pair[1]], 24, Look.GREEN if enabled else Look.MUTED)
 		pair[0].tooltip_text = "It is %s now. Press to turn it %s." % (["on","off"] if enabled else ["off","on"])
@@ -2878,6 +2878,7 @@ func refresh_guidance() -> void:
 	guidance_card.tooltip_text=guidance.tooltip_text
 	var out_of_rock:=idle_miner_hint()
 	guidance_card.also=(JOSE_HINT+("\n"+out_of_rock if not out_of_rock.is_empty() else "")) if jose_can_help(g) else workers_hint()
+	guidance_card.also_urgent=not out_of_rock.is_empty()
 	guidance_card.brief=active_module!="Ship"
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
