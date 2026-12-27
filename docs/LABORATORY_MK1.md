@@ -23,12 +23,27 @@ It runs the same tests as the player, with the same needs, costs and results. Th
 
 It says what it waits for: a circuit that is off, the port arm, the battery. The player goes first: while the fixture or the arm is in use, it waits. Melting is left to the player, because it changes a sample for good.
 
+## Standing orders: from the rock to the report
+Asked for by the owner on December 26, 2026: once there are bots, collecting and testing should not be hand work. Two orders on the same card, both off until ticked:
+
+- **Cut a sample from the cache when a rock has a test left.** The station cuts one 100 g test portion, for the 300 J it costs by hand plus the 40 J of the changer. One report on any sample of a rock answers that test for the rock, so it cuts only when no sample on board could still answer, and stops by itself. The probe has to stand at the station (within 6 m).
+- **Send the mining team for a rock when none is in the cache.** One member fetches one load of a rock the team knows the way to, before its next load for the player's list. The list itself is not touched. Ticking this ticks the cutting too.
+
+**Fetch and test everything** does it all in one press: every test it can do except the hot reaction (which spends gas), both orders, and start. If nobody is on the mining team yet it puts the idle miners on it. A miner with orders of its own keeps them, and the card says how to add it.
+
+The card has a line for each rock: tests done, what was found (stands or breaks at 750 N, insulates or conducts), and whether it waits for rock. The player still builds the bots and the changer, finds the rocks, chooses the tests, and decides what to make of the answers.
+
+Questions the laboratory has answered leave the "new" count on the Research tab.
+
 ## Saves
-`lab_program_v1` holds the program, the samples kept out, the time of the last test and the number of reports. The results are saved with each sample as always. A program without a sample changer, or with an unknown test, is refused. Older saves load unchanged.
+`lab_program_v1` holds the program, the samples kept out, the time of the last test and the number of reports, and `cut` and `fetch` when they are on. Fetching without cutting is refused. The results are saved with each sample as always. A program without a sample changer, or with an unknown test, is refused. Older saves load unchanged.
 
 ## Tests
 `test_laboratory.gd` starts from `recycler_save.json`: it builds the changer, writes a program through the panel, checks that a sample kept out is left alone and that the player goes first, saves and loads half way, and switches a circuit off to see that it says so and carries on afterwards.
 
+`test_lab_orders.gd` starts from `team_save.json` with no outcrop C in the cache: one press, one miner goes for it, a sample is cut, all three rocks have a report for every ticked test, and then it stops cutting. It also saves on the way.
+
 ## Not in this version
+- Choosing the tests from what the active project still needs, and rocks nobody knows the way to.
 - Melting, and the 1500 N press.
-- Several programs, and samples brought by the bots straight to the changer.
+- Several programs.

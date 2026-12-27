@@ -1595,6 +1595,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         e.set("kept", std::move(kept));
         e.set("last_tick", detail::int64_to_json(p.last_tick));
         e.set("reports", detail::int64_to_json(p.reports));
+        if (p.cut) e.set("cut", JsonValue(true));
+        if (p.fetch) e.set("fetch", JsonValue(true));
         object.set("lab_program_v1", std::move(e));
     }
     if (!data.recycler.empty()) {
@@ -3759,10 +3761,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         for (const auto& lot : e->require("kept").as_array()) p.kept.push_back(lot.as_string());
         p.last_tick = detail::int64_from_json(e->require("last_tick"));
         p.reports = detail::int64_from_json(e->require("reports"));
+        if (const auto* v = e->find("cut")) p.cut = v->as_bool();
+        if (const auto* v = e->find("fetch")) p.fetch = v->as_bool();
         const auto distinct = [](const auto& list) { return std::set<std::string>(list.begin(), list.end()).size() == list.size(); };
         if (std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), sample_changer_upgrade) == data.opening_upgrades.end() ||
             !std::all_of(p.tests.begin(), p.tests.end(), lab_test_known) || !distinct(p.tests) || !distinct(p.kept) ||
-            p.last_tick < 0 || p.reports < 0 || (p.working && p.tests.empty()))
+            p.last_tick < 0 || p.reports < 0 || (p.working && p.tests.empty()) || (p.fetch && !p.cut))
             throw std::runtime_error("invalid laboratory program");
     }
     if (!data.recycler.empty()) {

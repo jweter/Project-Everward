@@ -208,6 +208,9 @@ var fab_eye_buttons: Dictionary={}
 var fab_lab_buttons: Dictionary={}
 var fab_arm_button: Button
 var fab_status: Label
+## Why the grey buttons are grey, above them, and the way back when the place is wrong.
+var fab_why: Label
+var fab_home_button: Button
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
 ## Mine slice 5: the mining bot (built at the station; works on its own).
@@ -501,6 +504,15 @@ func mount(eye: Node) -> void:
 	scout_send_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(scout_send_button)
 	commands=section("Fabricator")
+	fab_why=Label.new()
+	fab_why.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	commands.get_parent().add_child(fab_why)
+	commands.get_parent().move_child(fab_why,0)
+	fab_home_button=Button.new()
+	fab_home_button.text="José, take me back to the crash site"
+	fab_home_button.pressed.connect(jose_home)
+	commands.get_parent().add_child(fab_home_button)
+	commands.get_parent().move_child(fab_home_button,1)
 	fab_build_button=Button.new()
 	fab_build_button.text="Build fabricator"
 	fab_build_button.pressed.connect(start_fab_job.bind("fabricator",""))
@@ -3084,6 +3096,41 @@ func begin_fab_job() -> bool:
 		message="%s from %.1f kg of %s: prepaid %.0f J, %.0f simulated seconds." % [FAB_RECIPES[fab_recipe],float(r["rock_kg"]),rock_label(rock),float(r["energy_j"]),float(r["seconds"])]
 	return true
 
+## Standing in the wrong place turns every button grey at once, so that is said first and once.
+func away_from_fabricator() -> bool:
+	var shared:=station_request_blocker("portion")
+	return shared==OFF_SPINE or shared.begins_with("The probe is turned") or shared.begins_with("Return to the crash site")
+
+func jose_home() -> void:
+	if not jose_engaged:
+		select_jose_place(0)
+	toggle_jose()
+
+func refresh_fab_why(shown: bool, jobs: Array) -> void:
+	var lines: Array=[]
+	var away:=shown and away_from_fabricator()
+	if away:
+		lines.append("José is driving you back." if jose_engaged else "Everything here is grey because you are not parked at the crash site. The arm reaches the fabricator only from there.")
+	var grey:=0
+	for job in jobs if shown else []:
+		if not job[0].visible or not job[0].disabled:
+			continue
+		grey+=1
+		var why:=fab_job_blocker(job[1],job[2])
+		if not why.is_empty():
+			lines.append("%s: %s" % [job[0].text.trim_prefix("Fabricate: "),why])
+	if grey>0 and lines.is_empty():
+		lines.append(fab_request_blocker("fabricate" if bool(fab_info().get("exists",false)) else "fabricator","cache-wall") if state!="blocked" else "The arm is stopped. Retry or finish what it was doing under Specimen recovery.")
+	fab_why.text="\n".join(lines)
+	fab_why.visible=not fab_why.text.is_empty()
+	var refusal:=jose_refusal(jose_places()[0]) if away else ""
+	fab_home_button.visible=away
+	fab_home_button.text="Take back the wheel" if jose_engaged else "José, take me back to the crash site"
+	fab_home_button.disabled=not jose_engaged and not refusal.is_empty()
+	fab_home_button.tooltip_text=refusal
+	if away and not jose_engaged and not refusal.is_empty():
+		fab_why.text+="\nJosé: "+refusal
+
 func refresh_fab() -> void:
 	if fab_build_button==null:
 		return
@@ -3100,10 +3147,12 @@ func refresh_fab() -> void:
 		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
 	for recipe in fab_lab_buttons:
 		fab_lab_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false))
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r]):
+	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
+	for pair in fab_jobs:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
+	refresh_fab_why(shown,fab_jobs)
 	if not shown:
 		fab_status.text=""
 		return

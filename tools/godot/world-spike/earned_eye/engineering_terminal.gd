@@ -123,6 +123,7 @@ var research_rows: Array = []
 var displayed_research_ids: PackedStringArray=[]
 var seen_question_states: Dictionary={}
 var newly_ready_questions: Dictionary={}
+var lab_reports_seen: int=-1
 ## D03: lot:question -> question text of the step whose result unlocked it.
 var unlock_causes: Dictionary={}
 ## lot -> question text of the most recently finished step on that lot.
@@ -3308,8 +3309,28 @@ func present_xrf_report(record: Dictionary) -> void:
 	xrf_report_button.visible=not report.is_empty()
 	xrf_report.visible=xrf_report_button.visible and xrf_report_button.button_pressed
 
+## The laboratory answers questions while the player looks elsewhere. What it answered is not news
+## about something still to do, so it leaves the count on the Research tab.
+func drop_answered_questions() -> void:
+	if not host.sim.has_method("get_laboratory"):
+		return
+	var reports:=int(host.sim.get_laboratory().get("reports",0))
+	if reports==lab_reports_seen:
+		return
+	lab_reports_seen=reports
+	var answered: Dictionary={}
+	for key in newly_ready_questions.keys():
+		var at: int=String(key).rfind(":")
+		var lot:=String(key).left(at)
+		if not answered.has(lot):
+			answered[lot]=host.sim.get_research_questions(lot).filter(func(q): return q["state"]=="investigated").map(func(q): return String(q["id"]))
+		if String(key).substr(at+1) in answered[lot]:
+			newly_ready_questions.erase(key)
+			unlock_causes.erase(key)
+
 ## D03: list this lot's unacknowledged unlocks and mark the Research tab.
 func refresh_unlock_notice() -> void:
+	drop_answered_questions()
 	var unlocked: Array=[]
 	for q in research_rows:
 		var key: String=research_lot+":"+String(q["id"])

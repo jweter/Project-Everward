@@ -414,7 +414,22 @@ func _laboratory_card() -> Dictionary:
 	title.text = "LABORATORY"
 	inside.add_child(title)
 	var card := {"box":box, "doing":_line(inside), "orders":_line(inside), "tests":{}, "rows":{}}
-	card["work"] = _button(inside, run_laboratory)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	inside.add_child(row)
+	card["all"] = _button(row, analyze_everything)
+	card["all"].text = "Fetch and test everything"
+	card["all"].tooltip_text = "Ticks every test but the hot reaction, which spends gas, cuts samples by itself, sends the mining team for rock it has none of, and starts."
+	card["work"] = _button(row, run_laboratory)
+	card["cut"] = CheckBox.new()
+	card["cut"].text = "Cut a sample from the cache when a rock has a test left (300 J, 100 g)"
+	card["cut"].toggled.connect(func(on): host.sim.set_lab_cut(on); refresh())
+	inside.add_child(card["cut"])
+	card["fetch"] = CheckBox.new()
+	card["fetch"].text = "Send the mining team for a rock when none is in the cache"
+	card["fetch"].toggled.connect(func(on): host.sim.set_lab_fetch(on); refresh())
+	inside.add_child(card["fetch"])
+	card["rocks"] = _line(inside)
 	_line(inside).text = "The tests, in this order:"
 	for id in LAB_WORDS:
 		card["tests"][id] = CheckBox.new()
@@ -430,6 +445,54 @@ func run_laboratory() -> void:
 	var on: bool = not host.sim.get_laboratory()["working"]
 	message = ("The laboratory starts on its list. The reports go to Materials." if on else "The laboratory rests.") if host.sim.set_laboratory_working(on) else "Tick at least one test first."
 	refresh()
+
+## One press for the whole chain: rock from the team, samples from the cache, reports from the
+## bench. It takes only miners that are doing nothing: one with work of its own keeps it.
+func analyze_everything() -> void:
+	for test in host.sim.get_laboratory()["tests"]:
+		if test["possible"] and test["id"] != "burn":
+			host.sim.set_lab_test(test["id"], true)
+	host.sim.set_lab_fetch(true)
+	host.sim.set_laboratory_working(true)
+	var there: Array = host.worker_view.built()
+	if host.sim.get_team()["members"].is_empty():
+		for id in MINERS:
+			if id in there and not host.sim.get_bot(id)["working"]:
+				join_team(true, id)
+	else:
+		for stop in host.terminal.recovery.miner_stops():
+			host.sim.teach_team(stop[0], stop[1])
+	if not host.sim.get_team()["members"].is_empty():
+		host.sim.set_team_working(true)
+		message = "The laboratory and the mining team are at work. What they learn shows on the Laboratory card, and in Materials."
+	elif MINERS.any(func(id): return id in there):
+		message = "The laboratory is at work on what the cache holds. Your mining bots follow orders of their own: tick one on the Mining team card and start its project, and it fetches the rest."
+	else:
+		message = "The laboratory is at work on what the cache holds. With a mining bot it could send for more."
+	refresh()
+
+## Which rocks are known, what was found out, and what is still missing.
+static func rock_line(rock: Dictionary, team_on: bool) -> String:
+	var found := PackedStringArray()
+	if rock["hard"]:
+		found.append("stands 750 N")
+	elif rock["broke"]:
+		found.append("breaks at 750 N")
+	var ohm := float(rock["resistance_ohm"])
+	if ohm >= 0.0:
+		found.append("insulates" if ohm >= 10000.0 else "conducts, %.0f ohm" % ohm if ohm < 100.0 else "conducts poorly, %.0f ohm" % ohm)
+	var all := int(rock["done"]) + int(rock["left"])
+	var line := "%s: %d of %d tests done." % [CrashSite.rock_name(rock["rock"]).trim_prefix("the ").capitalize(), int(rock["done"]), all]
+	if not found.is_empty():
+		line += " It %s." % " and ".join(found)
+	if rock["needs_sample"]:
+		if float(rock["stock_kg"]) >= 0.1:
+			line += " It needs a new sample, and the cache has the rock."
+		elif rock["fetching"] and team_on:
+			line += " The mining team is asked for some."
+		else:
+			line += " It needs a new sample, and there is no such rock in the cache."
+	return line
 
 func _show_laboratory() -> void:
 	var info: Dictionary = host.sim.get_laboratory() if host.sim.has_method("get_laboratory") else {}
@@ -447,6 +510,15 @@ func _show_laboratory() -> void:
 		pick.text = "%s (%d to do)" % [LAB_WORDS[test["id"]], int(test["due"])]
 	laboratory["doing"].text = "Resting." if not info["working"] else String(info["status"]) if not String(info["status"]).is_empty() else "Loading the first sample."
 	laboratory["orders"].text = "It loads each whole sample and runs the tests you tick, as you would by hand: the same circuits must be on, and it costs the same energy, plus 40 J a sample. %d tests to do, %d reports filed. Read them in Materials." % [left, int(info["reports"])]
+	laboratory["cut"].set_pressed_no_signal(info["cut"])
+	laboratory["fetch"].set_pressed_no_signal(info["fetch"])
+	var team_on := bool(host.sim.get_team()["working"])
+	laboratory["all"].visible = not (info["working"] and info["fetch"] and team_on)
+	var lines: Array = info["rocks"].map(func(rock): return rock_line(rock, team_on)) if any else []
+	laboratory["rocks"].text = "\n".join(lines)
+	laboratory["rocks"].visible = not lines.is_empty()
+	for rock in info["rocks"]:
+		laboratory["doing"].text = laboratory["doing"].text.replace(rock["rock"], CrashSite.rock_name(rock["rock"]))
 	laboratory["work"].text = "Stop the program" if info["working"] else "Start the program"
 	laboratory["work"].disabled = not info["working"] and not any
 	laboratory["also"].text = "Untick a sample to keep it out of the program." if not info["samples"].is_empty() else "No whole sample on board."
