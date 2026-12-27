@@ -102,7 +102,9 @@ blocks which specimen, and a dry trial measures an order before anything is used
 - `test_engineering_terminal.gd`, `browser_checks`: full wrapped names, status on a
   badge, only a real emergency red, specimen research under its method, search,
   filter, sorting, folded quiet groups, selection and list kept through a refresh,
-  long tooltips wrapped.
+  long tooltips wrapped. `order_checks`: the list keeps its groups only under "Grouped
+  by type"; every other order is one plain list, so choosing it visibly reorders the
+  projects (Jeremy, Dec 26: the menu never changed the order).
 - `project_browser.gd` reads the plan for each status. It never decides what is
   possible: the simulation's own reasons do.
 
