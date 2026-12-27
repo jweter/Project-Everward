@@ -2327,7 +2327,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* e = value.find("salvage_v1")) {
         for (const auto& [id, kg] : e->require("taken_kg").as_object()) {
             const double amount = kg.as_double();
-            if (!std::isfinite(amount) || amount <= 0.0 || amount > salvage_section_kg(id) + 1e-9) throw std::runtime_error("invalid salvage");
+            const auto section = strip_section_v1(id);
+            if (!section || !std::isfinite(amount) || amount <= 0.0 || amount > section->mass_kg + 1e-9) throw std::runtime_error("invalid salvage");
             data.salvage.taken_kg[id] = amount;
         }
         for (const auto& x : e->require("melts").as_array()) {
@@ -3653,6 +3654,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         }
         if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
         const double plates=data.orbit ? orbit_plate_kg(*data.orbit) : 0.0;
+        if (sv.beyond_melting_kg()>plates+1e-9) throw std::runtime_error("more scrap than the hearth can melt");
         if (sv.scrap_kg()-plates < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;
