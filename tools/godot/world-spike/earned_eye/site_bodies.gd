@@ -38,6 +38,20 @@ static func cache(parent: Node3D, r: float) -> void:
 	k.use(Site.RUBBER).pipe([g*Vector3(r*1.10, -0.050, 0.010), g*Vector3(r*1.16, -0.085, 0.03), g*Vector3(r*1.22, -0.098, 0.10), g*Vector3(r*1.12, -0.100, 0.24)], 0.006, 0.5, 7)
 	Site.node(parent, "CacheBowl", k, Site.look())
 
+## The taller wall: a second ring printed from hard dark rock, banded and tied down.
+static func cache_wall(parent: Node3D, r: float) -> void:
+	var k := Site.Kit.new()
+	k.use(Site.DARK_PRINT).upright(Vector3.ZERO, [Vector3(r*0.985, 0.070, 0), Vector3(r*0.995, 0.078, 1), Vector3(r*0.985, 0.155, 0), Vector3(r*0.965, 0.163, 1), Vector3(r*0.870, 0.163, 1), Vector3(r*0.855, 0.155, 0), Vector3(r*0.845, 0.070, 0)], 0.75, 56)
+	k.use(Site.ACCENT).upright(Vector3.ZERO, [Vector3(r*0.99, 0.103, 0), Vector3(r*1.008, 0.105, 1), Vector3(r*1.008, 0.123, 1), Vector3(r*0.99, 0.125, 0)], 0.5, 56)
+	for i in range(8):
+		var a := TAU*(i + 0.5)/8.0
+		var turn := Basis(UP, -a)
+		k.use(Site.STEEL).box(turn*Vector3(r*1.012, 0.098, 0), Vector3(0.007, 0.120, 0.024), turn, 0.4, 0.002)
+		k.use(Site.STEEL).box(turn*Vector3(r*0.925, 0.166, 0), Vector3(0.060, 0.007, 0.024), turn, 0.4, 0.002)
+		for y in [0.075, 0.140]:
+			k.use(Site.FRAME).bolt(turn*Vector3(r*1.024, y, 0), turn*Vector3.RIGHT, 0.0055, 0.004)
+	Site.node(parent, "WallRing", k, Site.look())
+
 # --- The research station. y 0 is the floor, x and z count from its native centre. -
 static func station(parent: Node3D, at: Vector3, deck: float, bench: Vector3) -> void:
 	var k := Site.Kit.new()
