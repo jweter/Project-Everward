@@ -569,6 +569,8 @@ var released_drive: Array = []
 var drive_spent := false
 ## The arms are folding because a drive or hop key asked; held keys then drive.
 var folding_arms := false
+## Space folded them: "hop" or "launch" follows by itself once they are stowed.
+var take_off := ""
 
 ## Hold W/S to drive and A/D to turn from the optical feed. True when the key belongs to the drive.
 func drive_key(keycode: Key) -> bool:
@@ -599,7 +601,8 @@ func fold_arms(why: String) -> bool:
 		if not arms_moving():
 			return false
 	folding_arms=true
-	drive_notice="Stowing both arms first. "+("Keep holding to drive." if why=="drive" else "Then press Space again.")
+	take_off="" if why=="drive" else why
+	drive_notice="Stowing both arms first. "+{"drive":"Keep holding to drive.","hop":"Then the hop starts.","launch":"Then the launch begins."}[why]
 	last_command=drive_notice
 	_refresh()
 	return true
@@ -642,8 +645,16 @@ func hold_drive() -> void:
 			drive_spent=false
 			drive_notice=order_text(held_order())
 		else:
-			# Folded for a hop or the launch: back to what Space does now.
 			drive_notice=""
+			var wanted:=take_off
+			take_off=""
+			# Whoever opened the computer meanwhile has something else in mind.
+			if not terminal.menu.visible and eye_online:
+				if wanted=="launch":
+					launch()
+				elif wanted=="hop":
+					terminal.recovery.hop_rift()
+				_refresh()
 	if held_drive.is_empty():
 		return
 	if terminal.menu.visible or not eye_online:
@@ -1641,6 +1652,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	# "Your goal is done" belongs to the game that was just left.
 	terminal.chosen_title=""
 	terminal.goal_closed=""
+	folding_arms=false
+	take_off=""
 	terminal.seen_question_states.clear()
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:
