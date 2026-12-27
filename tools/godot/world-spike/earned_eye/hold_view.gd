@@ -162,12 +162,22 @@ func present(all_groups: Array) -> void:
 		var none := Look.text("Nothing here. Try another filter, or pick up a specimen in Recovery.", 15, Look.MUTED)
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(none)
+		var places := HFlowContainer.new()
+		places.add_theme_constant_override("h_separation", 10)
+		places.add_theme_constant_override("v_separation", 10)
+		list.add_child(places)
+		for i in 8:
+			var free := Panel.new()
+			free.add_theme_stylebox_override("panel", Look.box(Color(Look.PANEL, 0.35), 0, 0, 10, Color(Look.LINE, 0.4)))
+			free.custom_minimum_size = Tile.SIZE
+			places.add_child(free)
+			tiles.append(free)
 	fit()
 	mark(chosen)
 	set_deferred("scroll_vertical", at)
 
 func mark(key: String) -> void:
 	chosen = key
-	for tile in tiles:
+	for tile in tiles.filter(func(t): return t is Tile):
 		tile.set_pressed_no_signal(tile.item["key"] == key)
 		tile.queue_redraw()

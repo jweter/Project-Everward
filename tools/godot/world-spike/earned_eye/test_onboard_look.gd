@@ -111,6 +111,11 @@ func screens() -> void:
 	await settle(8)
 	var bar: VScrollBar = t.module_scroll.get_v_scroll_bar()
 	check(bar.max_value <= bar.page + 1.0, "the Ship screen fits a 1280 x 720 window: %.0f of %.0f" % [bar.max_value, bar.page])
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	t.ship.strip.get_child(1).gui_input.emit(press)
+	check(t.active_module == "Materials" and t.material_browser.hold.chosen == t.material_browser.hold.tiles[1].item["key"], "a picture in the hold opens that very thing in Materials: %s" % t.material_browser.hold.chosen)
 	# Nothing may reach past the edge of the smallest window.
 	root.size = Vector2i(960, 540)
 	for module: String in Terminal.RAIL:

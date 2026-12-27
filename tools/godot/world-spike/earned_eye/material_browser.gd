@@ -370,7 +370,7 @@ func rebuild() -> void:
 			if under != top:
 				under.collapsed = folded.get(rock, true)
 	var have := records.filter(Catalog.has_stock).size()
-	count_label.text = "Showing %d of %d specimens, from %d rock%s. %d still hold material%s. \"?\" means not measured." % [now.size(), records.size(), rocks.size(), "" if rocks.size() == 1 else "s", have, "; the others are history" if have < records.size() else ""]
+	count_label.text = "" if records.is_empty() else "%s, from %d rock%s. %d still hold material%s. \"?\" means not measured." % [("%d of %d specimens" % [now.size(), records.size()]) if now.size() < records.size() else "%d specimen%s" % [records.size(), "" if records.size() == 1 else "s"], rocks.size(), "" if rocks.size() == 1 else "s", have, "; the others are history" if have < records.size() else ""]
 	hold.present(Hold.groups(now, records, stores if filter_key in ["all", "stock"] and search.text.strip_edges().is_empty() else {}))
 	_mark()
 	show_detail()

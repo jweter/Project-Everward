@@ -21,7 +21,7 @@ var road: Control
 var steps: Array = []          # share done of each stop on the road, 0 to 1
 var ring: Control
 var flow: Control
-var strip: HBoxContainer
+var strip: GridContainer
 var strip_shown := ""
 var hold_words: Label
 var hold_bar: ProgressBar
@@ -68,9 +68,10 @@ func mount(eye: Node) -> void:
 	var cargo := _panel(left, "In the hold", "Materials", "box")
 	# The hold takes what height is left, so both columns end on one line.
 	cargo.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
-	strip = HBoxContainer.new()
+	strip = GridContainer.new()
 	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	strip.add_theme_constant_override("separation", 6)
+	strip.add_theme_constant_override("h_separation", 6)
+	strip.add_theme_constant_override("v_separation", 6)
 	strip.custom_minimum_size.y = 64
 	strip.clip_contents = true
 	cargo.add_child(strip)
@@ -176,6 +177,9 @@ func _show_hold(s: Dictionary) -> void:
 	hold_words.text = "Empty. Pick up a specimen in Recovery." if items.is_empty() else "%d kinds of material, %.1f of %.0f kg on board" % [items.size(), stored, room]
 	# As many as the window has room for; asking the strip itself would only ever let it grow.
 	var many := clampi(int((get_viewport_rect().size.x - 330.0)*0.58/82.0), 4, 12)
+	# A tall window shows more rows of them instead of taller tiles.
+	strip.columns = many
+	many *= clampi(1 + int((get_viewport_rect().size.y - 720.0)/90.0), 1, 4)
 	var key := var_to_str(items.map(func(i): return [i["key"], i.get("tint")])) + str(many)
 	if key == strip_shown:
 		return
@@ -195,8 +199,22 @@ func _show_hold(s: Dictionary) -> void:
 		picture.custom_minimum_size = Vector2(68, 56)
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		well.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		well.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		well.add_child(picture)
+		well.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		well.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				opened.emit("Materials")
+				host.terminal.material_browser.pick(item))
 		strip.add_child(well)
+	# The free places: a first specimen has somewhere to go.
+	for i in range(mini(items.size(), many), many):
+		var free := PanelContainer.new()
+		free.add_theme_stylebox_override("panel", Look.box(Color(Look.BASALT, 0.35), 3, 3, 8, Color(Look.LINE, 0.45)))
+		free.custom_minimum_size = Vector2(68, 56)
+		free.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		free.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		strip.add_child(free)
 
 func _process(_delta: float) -> void:
 	if is_visible_in_tree():

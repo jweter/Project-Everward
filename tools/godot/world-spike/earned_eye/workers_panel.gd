@@ -41,14 +41,16 @@ func mount(eye: Node) -> void:
 	heading.text = "Workers"
 	add_child(heading)
 	intro = _line(self)
+	intro.theme_type_variation = "MutedLabel"
 	status = _line(self)
 	works = _works_card()
 	old_body = _old_body_card()
 	hauler = _hauler_card()
 	builder = _builder_card()
-	team = _team_card()
 	for id in host.worker_view.NAMES if host.worker_view != null else {}:
 		cards[id] = _card(id)
+	# After the workers themselves: a team is made of them.
+	team = _team_card()
 	laboratory = _laboratory_card()
 	recycler = _recycler_card()
 	next_one = _line(self)
@@ -660,6 +662,7 @@ func _team_card() -> Dictionary:
 	title.text = "Mining team"
 	inside.add_child(title)
 	var card := {"box":box, "why":_line(inside), "members":{}, "wants":{}}
+	card["why"].theme_type_variation = "MutedLabel"
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 12)
 	inside.add_child(row)

@@ -151,7 +151,7 @@ static func audit(entries: Array, s: Dictionary) -> Array[String]:
 	return problems
 
 static func header(stages: Array) -> String:
-	return "PLAN — do these in order (%d of %d done)" % [stages.filter(func(one): return one["state"] == Plan.DONE).size(), stages.size()]
+	return "Do these in order (%d of %d done)" % [stages.filter(func(one): return one["state"] == Plan.DONE).size(), stages.size()]
 
 static func current(stages: Array) -> int:
 	for i in stages.size():

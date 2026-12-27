@@ -1098,7 +1098,7 @@ func fab_checks(eye: Node) -> void:
 	var bit: String = String(sim.get_bot(bot_id)["drill_bit_lot"])
 	recharge(eye, 8000.0)
 	panel.refresh()
-	check(not panel.fab_bit_button.disabled and panel.fab_status.text.contains(bit), "hard-facing offered for the miner's bit: " + panel.fab_bit_button.tooltip_text)
+	check(not panel.fab_bit_button.disabled and panel.fab_status.text.contains(preload("res://earned_eye/plain_words.gd").lot(bit)), "hard-facing offered for the miner's bit: " + panel.fab_bit_button.tooltip_text)
 	panel.fab_bit_button.pressed.emit()
 	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["facing_bit_hard_faced"]) and panel.state != "cutting", 400.0), "the bit is hard-faced: " + panel.message)
 	check(panel.message.contains("900 J"), "result names the new pass cost: " + panel.message)
