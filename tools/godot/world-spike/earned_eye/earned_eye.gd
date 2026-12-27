@@ -513,6 +513,19 @@ func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
 	return false
 
+const BEFORE_LAUNCH:="Just before the launch"
+
+## The save that leads from orbit back to the basin. A game that was closed up
+## there finds it again among the saves, by its name and the moment of the launch.
+func way_back() -> String:
+	if not bool(sim.get_departure().get("in_orbit",false)):
+		return ""
+	var left_at:=float(sim.get_tick())/1000000.0-float(sim.get_departure()["seconds"])
+	for entry in terminal.saves.library.entries():
+		if entry["readable"] and entry["name"]==BEFORE_LAUNCH and absf(float(entry["played_s"])-left_at)<2.0:
+			return entry["path"]
+	return ""
+
 ## Leaves the crash site. The game is saved first: a launch is never part of a save.
 func launch() -> bool:
 	var why: String=terminal.recovery.launch_blocker() if terminal!=null and terminal.recovery!=null else "Unavailable"
@@ -524,7 +537,7 @@ func launch() -> bool:
 	if not String(sim.get_departure()["blocker"]).is_empty():
 		last_command="Cannot launch: "+String(sim.get_departure()["blocker"])+"."
 		return false
-	var path: String=terminal.saves.library.save("Just before the launch")
+	var path: String=terminal.saves.library.save(BEFORE_LAUNCH)
 	if path.is_empty():
 		last_command="Cannot launch: the save before it could not be written."
 		return false
@@ -1677,6 +1690,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if achievement_show!=null:
 		achievement_show.forget()
 	saved_at_s=float(sim.get_tick())/1000000.0
+	if departure_view!=null:
+		departure_view.saved=way_back()
 	return restored_exactly
 
 const CHECKPOINT_MAX_BYTES:=8388608

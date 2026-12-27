@@ -300,6 +300,9 @@ func come_back() -> void:
 	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
 		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
 		return
+	if eye.departure_view.saved.is_empty():
+		fail("a game loaded in orbit does not know the way back to the basin")
+		return
 	loads+=1
 	eye.route_optical_power(true)
 	settle(1.0)
