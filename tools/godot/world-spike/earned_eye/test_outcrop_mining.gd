@@ -999,7 +999,7 @@ func retarget_checks(eye: Node) -> void:
 		return
 	check(not panel.bot_target_button.disabled, "a parked empty bot can change outcrop: " + panel.bot_target_button.tooltip_text)
 	panel.bot_target_button.pressed.emit()
-	check(sim.get_bot(bot_id)["outcrop_id"] == b_id and panel.bot_status.text.contains("MINING BOT (outcrop B)"), "mining bot now works B: " + panel.bot_status.text)
+	check(sim.get_bot(bot_id)["outcrop_id"] == b_id and panel.bot_status.text.begins_with("MINING BOT (") and panel.bot_status.text.contains("outcrop B): "), "mining bot now works B: " + panel.bot_status.text)
 	check(panel.bot_target_button.text == "Mining bot: work outcrop A", "and can be sent back to A")
 	var retargeted: String = eye.capture_opening_checkpoint()
 	check(not retargeted.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with the bot on B")
@@ -1320,7 +1320,7 @@ func bot2_checks(eye: Node) -> void:
 	eye.step(0.2)
 	check(eye.crash_site.bot2_visual.visible and eye.crash_site.bot_visual.visible, "both bots are drawn")
 	panel.refresh()
-	check(not panel.bot2_build_button.visible and panel.bot2_work_button.visible and panel.bot2_status.text.contains("SECOND MINING BOT (outcrop C)"), "second bot controls: " + panel.bot2_status.text)
+	check(not panel.bot2_build_button.visible and panel.bot2_work_button.visible and panel.bot2_status.text.begins_with("SECOND MINING BOT (") and panel.bot2_status.text.contains("outcrop C): "), "second bot controls: " + panel.bot2_status.text)
 	var two: String = eye.capture_opening_checkpoint()
 	check(not two.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with two bots")
 	# Both bots drill at once.
