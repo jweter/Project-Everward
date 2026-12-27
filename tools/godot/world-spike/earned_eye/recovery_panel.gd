@@ -63,17 +63,22 @@ var navigation: VBoxContainer
 ## has cut so far (loose or already banked). Cut samples are never invented
 ## here: each entry is read back from native deposit and receipt state.
 func sources() -> Array:
+	return sources_for(host.sim if ready_native() else null)
+
+## The same source list can be projected from a validated candidate save,
+## without changing the current game or trusting a saved list index.
+static func sources_for(probe: Object) -> Array:
 	var all: Array=SOURCES.duplicate()
-	if host==null or host.sim==null or not ready_native():
+	if probe==null:
 		return all
-	var outcrop: Dictionary=host.sim.get_outcrop(CrashSite.OUTCROP["id"])
+	var outcrop: Dictionary=probe.get_outcrop(CrashSite.OUTCROP["id"])
 	for cut in range(1,int(outcrop.get("cuts",0))+1):
 		var suffix: String="%02d"%cut
 		all.append({"id":CrashSite.OUTCROP["id"]+":cut-"+suffix,"lot":CrashSite.OUTCROP["id"]+"-cut-"+suffix,
 			"position":CrashSite.OUTCROP["pickup"],"angles":CrashSite.OUTCROP["pickup_angles"],
 			"mass":float(outcrop.get("chip_kg",0.1)),"outcrop_cut":cut})
 	# Mine slice 4: test portions prepared at the research station.
-	var station: Dictionary=host.sim.get_station(CrashSite.STATION["id"]) if host.sim.has_method("get_station") else {}
+	var station: Dictionary=probe.get_station(CrashSite.STATION["id"]) if probe.has_method("get_station") else {}
 	# Mine slice 6: portions of every known outcrop.
 	var rocks: Dictionary=station.get("rock_portions",{})
 	for rock in CrashSite.rock_ids():
@@ -83,9 +88,18 @@ func sources() -> Array:
 				"position":CrashSite.STATION["bench"],"angles":CrashSite.STATION["bench_angles"],
 				"mass":float(station["loose_portion_kg"] if String(station.get("loose_portion",""))==rock+":portion-"+suffix else station.get("portion_kg",0.1)),"portion":n,"rock":rock})
 	for source in SOURCES:
-		for n in range(2,int(host.sim.get_specimen_pieces(source["id"]))+1):
+		for n in range(2,mini(MAX_SPECIMEN_PIECES,int(probe.get_specimen_pieces(source["id"])))+1):
 			all.append(fresh_piece(source,n))
 	return all
+
+## Match the native kOutcropMaxCuts bound used by return_specimen.
+const MAX_SPECIMEN_PIECES := 99
+
+static func source_index(list: Array, body_id: String) -> int:
+	for i in list.size():
+		if list[i]["id"]==body_id:
+			return i
+	return -1
 
 ## The rock a specimen came from sheds another piece a day after it was taken.
 static func fresh_piece(source: Dictionary,n: int) -> Dictionary:
@@ -112,9 +126,18 @@ func watch_ledge() -> void:
 	if moment==ledge_checked:
 		return
 	ledge_checked=moment
+	var before: Array=sources()
+	var selected_id: String=before[selected]["id"] if selected>=0 and selected<before.size() else ""
+	var picked_id: String=before[hand_pick]["id"] if hand_pick>=0 and hand_pick<before.size() else ""
+	var changed:=false
 	for source in SOURCES:
 		var p: Array=source["position"]
-		host.sim.return_specimen(source["id"],p[0],p[1],p[2],0.06,source["lot"],source["mass"])
+		if host.sim.return_specimen(source["id"],p[0],p[1],p[2],0.06,source["lot"],source["mass"]):
+			changed=true
+	if changed:
+		var after: Array=sources()
+		selected=maxi(0,source_index(after,selected_id))
+		hand_pick=source_index(after,picked_id)
 
 func target() -> String:
 	return sources()[selected]["id"]
