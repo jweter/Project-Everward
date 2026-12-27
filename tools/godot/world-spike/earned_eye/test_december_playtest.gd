@@ -128,8 +128,18 @@ func send_off() -> void:
 func survey() -> void:
 	var r = eye.terminal.recovery
 	r.empty_surveys.clear()
+	r.lookout = Vector2.INF
 	check(not r.next_lookout().is_finite(), "an unsearched place is worth a survey")
 	r.empty_surveys.append(r.here())
+	# The mark stays through the whole drive, not only until the searched ground ends.
+	var first: Vector2 = r.next_lookout()
+	r.empty_surveys = [first + r.here().direction_to(first) * 10.0] as Array[Vector2]
+	r.lookout = first
+	check(r.here().distance_to(r.empty_surveys[0]) > 9.0 and r.next_lookout() == first, "the mark stays until the probe is there")
+	r.lookout = r.here() + Vector2(1.0, 0.0)
+	check(not r.next_lookout().is_finite(), "once there, it is time to survey")
+	r.lookout = Vector2.INF
+	r.empty_surveys = [r.here()] as Array[Vector2]
 	var seen: Array[Vector2] = []
 	while r.next_lookout().is_finite() and seen.size() < 20:
 		seen.append(r.next_lookout())

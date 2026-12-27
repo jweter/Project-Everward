@@ -2204,6 +2204,7 @@ func advance_survey() -> void:
 		surveying=false
 		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
 		survey_result=message
+		lookout=Vector2.INF
 		if message.contains("nothing new"):
 			empty_surveys.append(here())
 		refresh()
@@ -2213,6 +2214,9 @@ func advance_survey() -> void:
 const LOOKOUTS := [Vector2(14.0,10.0),Vector2(13.0,21.0),Vector2(2.0,22.0),Vector2(-7.0,15.0),Vector2(-9.0,27.0),Vector2(3.0,33.0),Vector2(17.0,35.0),Vector2(-8.0,36.0)]
 ## Where a survey found nothing since the game was opened.
 var empty_surveys: Array[Vector2]=[]
+## The place the probe is on its way to for the next survey; INF for none.
+var lookout:=Vector2.INF
+const LOOKOUT_NEAR_M := 2.0
 
 func here() -> Vector2:
 	var at: PackedFloat64Array=host.sim.get_position()
@@ -2223,12 +2227,17 @@ func here() -> Vector2:
 func next_lookout() -> Vector2:
 	var reach: float=0.6*minf(float(survey_info().get("range_m",8.0)),15.0)
 	var searched:=func(spot: Vector2) -> bool: return empty_surveys.any(func(done): return done.distance_to(spot)<reach)
+	# Once named it stays marked until the probe is there or has surveyed elsewhere.
+	if lookout.is_finite() and not searched.call(lookout):
+		return Vector2.INF if here().distance_to(lookout)<LOOKOUT_NEAR_M else lookout
+	lookout=Vector2.INF
 	if not searched.call(here()):
 		return Vector2.INF
 	var best:=Vector2.INF
 	for spot in LOOKOUTS:
 		if not searched.call(spot) and here().distance_to(spot)<here().distance_to(best):
 			best=spot
+	lookout=best
 	return best
 
 static func navigation_ids() -> Array:
