@@ -46,6 +46,6 @@ Filters are cut from a lot's **cast blank**, the same blank the lens uses. They 
 
 - `optical_feed.gd` turns `get_colour_filters()` into shader settings: each installed band shows its own channel; with two bands the third is estimated from luminance; saturation follows the mean measured selectivity (0.45 to 1.0). No filters, bad data or a moving probe (native velocity) keep the monochrome feed.
 - Status line: `LENS MK I // 285 x 160 FILTERS R // TWO-TONE`, `... FILTERS RB // COLOUR (GREEN ESTIMATED)`, `... FILTERS RGB // COLOUR`, or `... MONOCHROME WHILE MOVING`. A one-time notice announces each new band.
-- Engineering → Optical head recovery: after the lens, the plan shows the filter route on the best cast blank, skips neutral or weak glass and filled bands, counts mounted bands, and asks for more coloured glass when no blank qualifies. Research shows a purpose line for each step.
+- Engineering → Improve your view: after the lens, the plan shows the filter route on the best cast blank, skips neutral or weak glass and filled bands, counts mounted bands, and asks for more coloured glass when no blank qualifies. Research shows a purpose line for each step.
 - Tests: `optical_feed_checks.gd`, `engineering_plan_checks.gd`, and the integrated journey, which now continues after the lens on the survey blank (lot 11) through measure, cut and install, then checks the red two-tone feed, shader settings, 95 g blank and save round trip.
 - Not verified: how the colours look on the owner's screen.

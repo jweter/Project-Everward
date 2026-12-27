@@ -1202,7 +1202,7 @@ func guidance_state() -> Dictionary:
 	if host.sim.get_power_allocations()[2]<25.0:
 		return {"text":"Computation is isolated. Restore the computer before using the eye.","label":"Power","module":"Power","enabled":true,"control":"Power → CPU ON"}
 	if not host.eye_online:
-		return {"text":"NEED: A working optical feed so the probe can find materials. Test the surviving camera; no new optical hardware is available yet.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
+		return {"text":"NEED: A working optical feed so the probe can find materials. The eye is off; switch it on.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
 	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
 		return {"text":recovery.drill_progress() if not recovery.drill_progress().is_empty() else recovery.salvage_progress() if not recovery.salvage_progress().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 	if recovery!=null and recovery.state=="blocked":
@@ -3576,12 +3576,6 @@ func inspect_index(index: int) -> void:
 	if not dependency.is_empty():
 		if not dependency.get("valid",false):
 			detail.text += "\n\nDEPENDENCY GRAPH INVALID — planning blocked."
-		else:
-			var lines: Array[String] = ["", "PREREQUISITE EVIDENCE: %d/%d recorded (not construction readiness)" % [dependency["recorded"],dependency["total"]]]
-			for row in dependency["rows"]:
-				lines.append("[%s] %s" % [row["state"],row["title"]])
-				lines.append("  " + row["reason"])
-			detail.text += "\n" + "\n".join(lines)
 	var prototype: Dictionary=item.get("prototype",{})
 	if not prototype.is_empty():
 		# The full ordered route is in the plan above; keep only lots that cannot advance it.
