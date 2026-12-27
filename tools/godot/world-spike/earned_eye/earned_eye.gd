@@ -1045,7 +1045,13 @@ func work_pace() -> float:
 		return WORK_RATE
 	return ARM_RATE if route.state not in ["idle","complete","blocked"] else 1.0
 
+## José's drives go by faster too, but never in steps so long that he would miss his mark.
+const JOSE_RATE := 3.0
+const JOSE_STEP_S := 0.1
+
 func work_rate_after(delta: float) -> float:
+	if terminal.recovery.jose_engaged and not time_lapse.active:
+		return clampf(JOSE_STEP_S/maxf(delta,0.001),1.0,JOSE_RATE)
 	var pace:=work_pace()
 	work_seen_s=work_seen_s+delta if pace>1.0 else 0.0
 	return clampf(1.0+WORK_RAMP*(work_seen_s-WORK_REAL_S),1.0,pace)
