@@ -65,6 +65,8 @@ func run() -> void:
 	var eye = Scene.instantiate()
 	eye.running = false
 	root.add_child(eye)
+	# One press at a time, as on the long road: the chained presses are in test_short_road.gd.
+	eye.terminal.workshop_first = true
 	var panel = eye.terminal.recovery
 	check(eye.route_optical_power(true), "optics on")
 	eye.terminal.menu.hide()

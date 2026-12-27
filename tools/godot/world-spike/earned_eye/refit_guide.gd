@@ -43,7 +43,8 @@ func wheels_first() -> bool:
 	var metal: Dictionary=t.recovery.salvage_info()
 	if metal.is_empty() or bool(t.recovery.cast_info("road-wheels").get("cast",true)):
 		return false
-	return asked or t.workshop_first and float(metal["scrap_kg"])+float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))>1e-6
+	# Before the ice is found, metal in hand was cut for the wheels. After that it is for the launch.
+	return asked or (t.workshop_first or not t.recovery.seam_found()) and float(metal["scrap_kg"])+float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))>1e-6
 
 func wheels() -> Dictionary:
 	if not wheels_first():
@@ -103,12 +104,12 @@ func daylight(why: String) -> Dictionary:
 
 func missing() -> Array:
 	# Wheels, bottle and fan are extras: they lead only when the player wants them.
-	var refit:=uncast(PARTS) if asked or t.workshop_first else []
+	var refit:=uncast(PARTS if asked or t.workshop_first else ["road-wheels"] if wheels_first() else [])
 	return refit if not refit.is_empty() or not t.recovery.seam_found() else uncast(LAUNCH_PARTS)
 
 ## The first hop still waits for gas, so the hearth belongs to rock.
 func gas_first() -> bool:
-	if asked or t.workshop_first:
+	if t.workshop_first or wheels_first():
 		return false
 	var f: Dictionary=t.host.sim.get_flight_readiness()
 	return bool(f.get("thruster_installed",false)) and int(f.get("hops_flown",0))==0 and float(f["propellant_kg"])+1e-6<float(f["reference_hop_kg"])
@@ -119,6 +120,12 @@ func uncast(parts: Array) -> Array:
 func part_now() -> Dictionary:
 	var left:=missing()
 	return {} if left.is_empty() else left[0]
+
+## What the list under Salvage is about: the next part, or an extra nobody asked for yet.
+func part_offered() -> Dictionary:
+	var part:=part_now()
+	var extras:=uncast(PARTS)
+	return part if not part.is_empty() or extras.is_empty() else extras[0]
 
 ## The wheels alone first, so they come soon; then one load for everything else.
 ## The launch parts come one by one too: each row of mirrors speeds up the next,

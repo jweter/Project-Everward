@@ -203,6 +203,8 @@ func run() -> void:
 	check(opening_checkpoint_accepts(hulks[0]), "an opening checkpoint accepts a fallen section, and only one that is really there")
 	var bell: Dictionary = hulks.filter(func(h): return h["section"] == "main-engine")[0]
 	steps_before_cutting(eye, panel)
+	# One press at a time, as on the long road: the chained presses are in test_short_road.gd.
+	eye.terminal.workshop_first = true
 	check(stand(eye, bell["center"][0] - 1.0, bell["center"][1] + 1.8), "stand beside the engine bell")
 	check(step_now(panel) == 3 and listed(panel).contains("in reach: press F"), "the step says F works here")
 	eye.markers.refresh()

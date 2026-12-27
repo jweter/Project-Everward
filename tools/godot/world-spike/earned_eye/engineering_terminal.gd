@@ -2734,8 +2734,10 @@ func refresh_guidance() -> void:
 	var g:=guidance_state()
 	card=g
 	var project: Dictionary=g.get("suggested_project",{})
+	# With the drive built, "Propulsion" goes on along the road to orbit, and the goal is called what it is by then.
+	var led: bool=chosen_id=="propulsion" and not project.is_empty() and float(host.survival_energy().get("drive_force_n",0.0))>0.0
 	for item in entries:
-		if item["id"]==chosen_id:
+		if item["id"]==chosen_id and not led:
 			project=item
 			break
 	var target: Dictionary=g.get("target",{})
@@ -2756,7 +2758,7 @@ func refresh_guidance() -> void:
 	build_goal=building_wanted(g)
 	if not build_goal.is_empty():
 		g["where"]=building_place(build_goal)
-	guidance.text=PurposeGuide.describe(g,project,not chosen_id.is_empty(),setup)
+	guidance.text=PurposeGuide.describe(g,project,not chosen_id.is_empty() and not led,setup)
 	if not goal_closed.is_empty():
 		guidance.text=goal_closed+"\n"+guidance.text
 	guidance.text=Plain.tidy(guidance.text)
