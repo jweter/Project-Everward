@@ -188,7 +188,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 		sun.shadow_blur = p["shadow_blur"]
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.2
-		sun.light_volumetric_fog_energy = 1.3
+		sun.light_volumetric_fog_energy = 0.40   # more of it lays a milky veil over near rock
 		# Finest shadow texels go to the wreck, arm and arch near the eye.
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun.directional_shadow_split_1 = 0.10
