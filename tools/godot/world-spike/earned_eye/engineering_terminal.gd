@@ -1236,7 +1236,7 @@ func guidance_state() -> Dictionary:
 	# A suggestion offers a real experiment, without selecting a project
 	# or silently committing scarce material on the player's behalf.
 	if chosen_id.is_empty():
-		var outing:=first_outing(p)
+		var outing:=first_outing(p) if not refit.wheels_first() else {}
 		if not outing.is_empty():
 			return outing
 		var suggested:=suggested_guidance()
@@ -1280,6 +1280,10 @@ func first_outing(p: Dictionary) -> Dictionary:
 # run, or fresh material when no recovered lot can carry the project. A first
 # collector and the ground drive lead, since they open the rest of the game.
 func suggested_guidance() -> Dictionary:
+	# What the player has begun on the wreck comes before what else could be done.
+	var wheels:=refit.wheels()
+	if not wheels.is_empty():
+		return clear_to_wait(wheels)
 	var ranked: Array[Array]=[[],[],[]]
 	for item in entries:
 		var route: Dictionary=item.get("prototype",{})
@@ -1595,9 +1599,27 @@ func take_rock(why: String, short: float) -> Dictionary:
 		return build_step(why.trim_suffix("."),"%.1f kg still to take."%short,"cache_take_button")
 	return gather_rock({"title":why.trim_suffix(".")},recovery.bulk_in_probe_kg()+short)
 
+## Metal lies near the furnace: worth knowing before the climb back up.
+func salvage_hint() -> String:
+	if recovery==null or not recovery.off_spine() or not recovery.can_melt() or refit.wheels_first() or recovery.cast_info("road-wheels").get("cast",true):
+		return ""
+	var piece: Dictionary=recovery.nearest_hulk()
+	return "" if piece.is_empty() else "While you are down here, the %s holds metal for faster wheels: %s. Recovery → Salvage has the steps."%[recovery.HULK_NAMES[piece["section"]],host.direction_text(recovery.hulk_offset(piece)).to_lower()]
+
+## Said before the drive down, so nobody climbs back up for what is already there.
+func pieces_below() -> String:
+	return "" if recovery.nearest_hulk().is_empty() else " The pieces you cut off the wreck are already down there."
+
+func lead_salvage() -> void:
+	refit.asked=true
+	chosen_id=""
+	goal_closed=""
+	recovery.refresh()
+	refresh()
+
 func furnace_site_step(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
 	if not p.get("off_spine",false) or not p.get("on_level_ground",true):
-		var down:=first_steps_down(p,why+" You have the rock to build a sun furnace.")
+		var down:=first_steps_down(p,why+" You have the rock to build a sun furnace."+pieces_below())
 		if not down.is_empty():
 			return down
 	var site:=String(info["site_blocker"])
@@ -1998,6 +2020,8 @@ func active_goal_guidance() -> Dictionary:
 			return {"text":"GOAL: "+title+" — "+String(item["why"]),"label":"Hardware","module":"Hardware","enabled":true}
 		# These two go on after their first part: the lens, then the thruster.
 		var onward:=next_sight() if chosen_id=="optics" and host.eye_online else next_flight() if chosen_id=="propulsion" and route.get("state")=="complete" else {}
+		if chosen_id=="propulsion" and route.get("state")=="complete" and refit.wheels_first():
+			onward=refit.wheels()
 		if onward.is_empty() and chosen_id=="propulsion" and route.get("state")=="complete":
 			onward=next_hop()
 		if not onward.is_empty():
@@ -2482,6 +2506,9 @@ func workers_hint() -> String:
 	var stuck:=idle_miner_hint()
 	if not stuck.is_empty():
 		return stuck
+	var spare:=salvage_hint()
+	if not spare.is_empty():
+		return spare
 	if not there.is_empty() and host.worker_view.last=="" and host.eye_online:
 		return "You can drive your workers. In the optical view, press Q to see through the first one."
 	if workers.MINERS.all(func(id): return id in there) and team.is_empty():

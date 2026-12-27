@@ -1554,6 +1554,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if interface_cues != null:
 		interface_cues.stop()
 	terminal.map_screen.load_notes(map_notes)
+	terminal.refit.asked=false
 	var panel=terminal.recovery
 	panel.selected=int(source)
 	if panel.navigation != null:
