@@ -422,7 +422,7 @@ static func salvage_step(s: Dictionary) -> Dictionary:
 		return step(title, "Recovery", DONE, "The probe drives at up to %.1f m/s on open ground." % float(v.get("drive_mps", 0.0)))
 	var kiln: Dictionary = s.get("sun_furnace", {})
 	if not kiln.get("built", false):
-		return step(title, "Recovery", TODO, "Optional. The sections you cut off lie on the basin floor. Build the sun furnace first; it can melt them.")
+		return step(title, "Recovery", TODO, "Optional. The sections you cut off slid down to the basin floor. Build the sun furnace down there; it can melt them. Recovery → Salvage lists every step.")
 	return step(title, "Recovery", TODO, "Optional. Park beside a fallen section and press F to cut scrap, then melt it in the sun furnace, up to %.0f kg at a time. Wheels take %.0f kg; you have %.1f kg of metal and %.1f kg of scrap." % [float(v.get("max_melt_kg", 6.0)), need, float(v.get("metal_kg", 0.0)), float(v.get("scrap_kg", 0.0))])
 
 ## The first large part of the design to come back.

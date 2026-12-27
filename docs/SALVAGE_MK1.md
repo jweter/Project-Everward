@@ -4,6 +4,12 @@ What became of the sections you cut off (roadmap Phase 4: processing, fabricatio
 
 ## Player view
 
+Owner's playtest of December 26: he cut every section off on the ridge, was sent down to build the furnace, and believed the pieces were still up there. A hint said they lay "beside the wreck". So the job is now laid out as numbered steps (`salvage_steps.gd`):
+
+- Recovery → Salvage starts with the whole route for the next part, each step with its place: cut on the ridge, load the furnace's rock before the drive down, build the furnace, cut up a piece, melt, cast. The step in hand is marked, with the distance, the direction and what holds it up.
+- **Lead me through these steps** hands the route to the NEXT card, which then counts "Step 3 of 5". It also does so by itself once there is scrap or metal on board, until the road wheels are cast.
+- The flight core buttons, the NEXT card before the drive down and the Map screen all say that the pieces are on the basin floor.
+
 - Each section cut free slides down the talus and comes to rest on level floor clear of the ramp. The view marks it with the metal it still holds. Old saves get theirs when they load.
 - Park beside one with the port arm's cutter fitted and press **F**: 3 kg of scrap per pass, 1200 J, 60 s. Plates disappear from it as they are taken.
 - At the sun furnace **F** melts the scrap, 1 to 6 kg at a time, and takes out the metal. Six kilograms need about 6.4 MJ of sunlight, which is several light cycles. While there is metal in the hearth it cannot bake rock, and the tender waits.
