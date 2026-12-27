@@ -1274,7 +1274,7 @@ func first_outing(p: Dictionary) -> Dictionary:
 		return {"text":"It is too dark to survey.","label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is light"}
 	var lookout: Vector2=recovery.next_lookout()
 	if lookout.is_finite():
-		return {"text":"No new rock near enough for this eye to pick out here. Look from another place.","label":"View eye","module":"look","enabled":true,"control":"View eye, drive %.0f m to the yellow mark, then press B to survey again"%recovery.here().distance_to(lookout),"to":lookout}
+		return {"text":"No new rock near enough for this eye to pick out here. Look from another place.","label":"View eye","module":"look","enabled":true,"control":"View eye, %s to the yellow mark, then press B to survey again"%steer_to(lookout,p),"to":lookout}
 	return {"text":"You are on the basin floor. Look round for rock you have not seen yet.","label":"View eye","module":"look","enabled":true,"control":"View eye, press B to survey the basin"}
 
 # The project the player can move forward now: an experiment that can still
