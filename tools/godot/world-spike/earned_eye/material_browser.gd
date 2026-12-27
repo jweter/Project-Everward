@@ -187,7 +187,10 @@ static func short_ohm(x: float) -> String:
 	return "%s mΩ" % String.num(x*1000.0, 1)
 
 ## -1 stands for "not measured"; those rows go last whichever way the column sorts.
+## A rock's line (rock_sum) brings its own totals.
 static func sort_value(r: Dictionary, column: int) -> Variant:
+	if r.get("totals", {}).has(column):
+		return r["totals"][column]
 	match column:
 		1: return float(r.get("intact_mass_kg", 0.0))
 		2: return Catalog.processed_kg(r)
@@ -201,22 +204,22 @@ static func sort_value(r: Dictionary, column: int) -> Variant:
 func visible_records() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
 	var out := records.filter(func(r): return Catalog.matches_filter(r, filter_key) and (wanted.is_empty() or (String(r["lot"]) + " " + Plain.lot(String(r["lot"])) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r))).to_lower().contains(wanted)))
-	out.sort_custom(func(a, b):
-		var x: Variant = sort_value(a, sort_column)
-		var y: Variant = sort_value(b, sort_column)
-		if x == y:
-			return String(a["lot"]) < String(b["lot"])
-		if sort_column in [4, 5, 6] and (float(x) < 0.0) != (float(y) < 0.0):
-			return float(y) < 0.0
-		return x > y if descending else x < y)
+	out.sort_custom(comes_before)
 	return out
 
-## One line for all pieces of a rock: their material together, and what the tests on
-## any of them showed, since they are all the same material.
-static func rock_row(pieces: Array) -> Array:
-	var first: Dictionary = pieces[0]
-	var rock := Identity.rock_of(String(first["lot"]))
-	var sum := {"lot": rock}
+func comes_before(a: Dictionary, b: Dictionary) -> bool:
+	var x: Variant = sort_value(a, sort_column)
+	var y: Variant = sort_value(b, sort_column)
+	if x == y:
+		return String(a["lot"]) < String(b["lot"])
+	if sort_column in [4, 5, 6] and (float(x) < 0.0) != (float(y) < 0.0):
+		return float(y) < 0.0
+	return x > y if descending else x < y
+
+## All pieces of a rock as one: their material together, and what the tests on any of
+## them showed, since they are all the same material.
+static func rock_sum(pieces: Array) -> Dictionary:
+	var sum := {"lot": Identity.rock_of(String(pieces[0]["lot"]))}
 	for field in ["resistance_ohm", "phase_melted", "fracture_at_n", "no_fracture_at_n"]:
 		for r in pieces:
 			if r.has(field):
@@ -230,9 +233,20 @@ static func rock_row(pieces: Array) -> Array:
 		made += Catalog.processed_kg(r)
 		untouched += int(float(r.get("intact_mass_kg", 0.0)) > 0.0)
 		open = mini(open, Catalog.missing_tests(r).size())
-	var title := Plain.lot(rock) if rock.begins_with("awakening-lot-") else Plain.lot(String(first["lot"])).get_slice(", ", 0)
+	sum["pieces_left"] = untouched
+	# Most pieces left first, then the processed rocks, then the used up ones.
+	sum["totals"] = {1: whole, 2: made, 3: -untouched if untouched > 0 else 5 if made > 0.0 else 6, 7: open}
+	return sum
+
+static func rock_row(pieces: Array) -> Array:
+	var sum := rock_sum(pieces)
+	var rock := String(sum["lot"])
+	var whole: float = sum["totals"][1]
+	var made: float = sum["totals"][2]
+	var untouched: int = sum["pieces_left"]
+	var title := Plain.lot(rock) if rock.begins_with("awakening-lot-") else Plain.lot(String(pieces[0]["lot"])).get_slice(", ", 0)
 	return [title, "%.1f g" % (1000.0*whole) if whole > 0.0 else "none", "%.1f g" % (1000.0*made) if made > 0.0 else "none",
-		"%d of %d left" % [untouched, pieces.size()] if untouched > 0 else "processed" if made > 0.0 else "used up", cell(sum, 4), cell(sum, 5), cell(sum, 6), str(open)]
+		"%d of %d left" % [untouched, pieces.size()] if untouched > 0 else "processed" if made > 0.0 else "used up", cell(sum, 4), cell(sum, 5), cell(sum, 6), str(sum["totals"][7])]
 
 ## Inside its rock's line a piece needs only its own number.
 static func piece_name(lot: String) -> String:
@@ -244,6 +258,9 @@ func rebuild() -> void:
 	var rocks := {}
 	for r in now:
 		rocks.get_or_add(Identity.rock_of(String(r["lot"])), []).append(r)
+	# The lines sort by what they show, so a rock counts with all its pieces.
+	var lines := rocks.values().map(func(pieces): return pieces[0] if pieces.size() == 1 else rock_sum(pieces))
+	lines.sort_custom(comes_before)
 	var key := var_to_str([now.map(func(r): return range(COLUMNS.size()).map(func(i): return cell(r, i))), sort_column, descending])
 	if key != shown:
 		shown = key
@@ -251,7 +268,8 @@ func rebuild() -> void:
 		var top := table.create_item()
 		for i in COLUMNS.size():
 			table.set_column_title(i, COLUMNS[i] + ((" ▼" if descending else " ▲") if i == sort_column else ""))
-		for rock in rocks:
+		for line in lines:
+			var rock := Identity.rock_of(String(line["lot"]))
 			var pieces: Array = rocks[rock]
 			var under := top
 			if pieces.size() > 1:
