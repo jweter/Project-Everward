@@ -1541,6 +1541,21 @@ static func outcrop_whole(info: Dictionary,full:=float(CrashSite.OUTCROP["remain
 	var left:=float(info["remaining_kg"])
 	return left<=full+1e-6 and left+float(info["extracted_kg"])>=full-1e-6
 
+## A save must come back exactly as it was written. One number may differ: the
+## collector's peak is worked out anew from its measured lots, and saves from
+## before Dec 26 hold the smaller figure of that time. Empty when anything else does.
+static func as_written_now(saved: String, now: String) -> String:
+	if saved==now:
+		return saved
+	var before:=saved.split("\n")
+	var after:=now.split("\n")
+	if before.size()!=after.size():
+		return ""
+	for i in before.size():
+		if before[i]!=after[i] and not (before[i].strip_edges().begins_with("\"awakening_collector_peak_w\":") and after[i].strip_edges().begins_with("\"awakening_collector_peak_w\":")):
+			return ""
+	return now
+
 func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if send_off!=null:
 		send_off.forget()
@@ -1574,7 +1589,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	var native: String=data["native"]
 	var candidate: Object=ClassDB.instantiate("EverwardSim")
-	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+	if candidate==null or not candidate.load_json(native):
+		return false
+	native=as_written_now(native,candidate.save_json())
+	if native.is_empty() or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
 		return false
 	if not terminal.recovery.accepts_navigation(candidate,waypoint):
 		return false
