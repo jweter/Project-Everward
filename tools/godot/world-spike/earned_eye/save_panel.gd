@@ -45,7 +45,7 @@ func mount(eye: Node) -> void:
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status)
 	list = ItemList.new()
-	list.custom_minimum_size.y = 200
+	list.custom_minimum_size.y = 170
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list.item_selected.connect(func(_index: int): refresh())
 	list.item_activated.connect(func(_index: int): ask("load"))
