@@ -231,6 +231,9 @@ func _draw() -> void:
 		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x
 		var side: int = mark["side"]
 		if side == 0:
+			# The little map already shows what stands behind it.
+			if not map.is_empty() and map[0].has_point(at):
+				continue
 			var h: float = mark["half"]
 			var arm := minf(h*0.5, 14.0)
 			for sx in [-1.0, 1.0]:
@@ -256,7 +259,9 @@ func _draw() -> void:
 					rows.pop_back()
 					box = _clear_row(rows, Rect2(at.x - broad*0.5, maxf(at.y - h - line - 5.0, 6.0), broad, line))
 			else:
-				box = _clear_row(rows, box)
+				if not map.is_empty() and map[0].intersects(box):
+					box.position.y = at.y + h + 5.0
+				box = _clear_row(rows, box, 1.0 if box.position.y > at.y else -1.0)
 			box.position.x = clampf(box.position.x, 12.0, maxf(size.x - broad - 12.0, 12.0))
 			_text(font, box.position + Vector2((broad - wide)*0.5, 13.0), text, ink)
 			if not tag.is_empty():
