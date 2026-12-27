@@ -19,6 +19,7 @@ handled by `OWNER_PLAYTEST_2026-12-25_REMEDIATION.md`. The other sixteen reports
 | 9 | Jeremy | A popup covers a button | PR 750 |
 | 10 | Jeremy | "Drive 8 m farther out", but where? | After an empty survey NEXT names a place and marks it, and keeps it until the probe is there. The places are spread evenly and give no rock away |
 | 11 | Jeremy | Battery slots are red although the cell is built | The four slots fold away once a good cell exists; "Build another cell" opens them. The lists show plain names |
+| 12 | Jeremy (late evening) | "Only 16 save slots": the game cannot be saved | There is no limit. A furnace order out of the arm's reach had failed, and a failed order refused every save. Now only a running job or a held specimen does, and the reason is in plain words. `test_save_games.gd` |
 
 ## Limits
 

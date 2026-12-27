@@ -306,7 +306,7 @@ func mount(eye: Node) -> void:
 	commands.add_child(drill_button)
 	keep_drilling=CheckBox.new()
 	keep_drilling.text="Keep drilling"
-	keep_drilling.tooltip_text="One press drills pass after pass. It stops at the amount on the button, or when the battery falls to a quarter."
+	keep_drilling.tooltip_text="One press drills pass after pass up to the amount on the button. When the battery falls to a quarter it sleeps in the sun, then goes on."
 	keep_drilling.button_pressed=true
 	commands.add_child(keep_drilling)
 	bit_button=Button.new()
@@ -1875,6 +1875,7 @@ func take_order(order: Dictionary) -> bool:
 	arm_target=String(order.get("target",FURNACE_ID))
 	cast_part=String(order.get("part",""))
 	metal_reload=bool(order.get("reload",true))
+	arm_job_text=String(order["text"])
 	state="cut_deploy"
 	if cut_job=="salvage":
 		salvage_goal_kg=float(salvage_info()["scrap_kg"])+maxf(float(salvage_info()["pass_kg"]),host.terminal.refit.metal_short())
@@ -1953,6 +1954,7 @@ var salvage_status: Label
 var arm_target:=FURNACE_ID
 var cast_part:=""
 var metal_reload:=true
+var arm_job_text:=""   # what the button said when the arm set out
 
 func salvage_info() -> Dictionary:
 	return host.sim.get_salvage(0) if ready_native() and host.sim.has_method("get_salvage") else {}
@@ -2439,7 +2441,7 @@ func advance_cut(arm: Dictionary) -> bool:
 		var result: String=host.sim.get_last_outcrop_result()
 		# One press cuts all the metal the next parts need, like the drill.
 		if cut_job=="salvage" and result.begins_with("Cut ") and not result.begins_with("Cut stopped") and salvage_left_kg()>1e-6:
-			if host.sim.get_stored_energy_j()<DRILL_FLOOR*host.sim.get_energy_capacity_j():
+			if not rested():
 				result+=" The battery is down to a quarter: recharge, then cut again."
 			elif salvage_info()["hulks"].any(func(h): return h["body"]==arm_target and String(h["blocker"]).is_empty()):
 				if begin_furnace_job():
@@ -2493,7 +2495,7 @@ func advance_cut(arm: Dictionary) -> bool:
 			if keep_drilling.button_pressed and result.begins_with("Drill pass complete"):
 				var drilled:=float(info.get("drilled_kg",0.0))-drill_from_kg
 				var short: bool=drilled+1e-6<drill_goal_kg
-				var charged: bool=host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j()
+				var charged: bool=not short or rested()
 				if short and charged and host.sim.get_drill_blocker(0,work_outcrop()["id"]).is_empty():
 					begin_drill_pass()
 					message="Drilled %.1f of %.1f kg. The next pass has started by itself."%[drilled,drill_goal_kg]
@@ -2544,6 +2546,16 @@ func salvage_progress() -> String:
 		return ""
 	return "Cutting up the wreckage: %.0f kg still to go. The arm carries on by itself."%ceilf(salvage_left_kg())
 
+## A long job sleeps through a flat battery by itself, in the sun, and goes on afterwards.
+func rested() -> bool:
+	if host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j():
+		return true
+	var doing:=state
+	state="idle"
+	host.terminal.power_screen.sleep_to_target()
+	state=doing
+	return host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j()
+
 ## The share of a full battery at which drilling stops by itself.
 const DRILL_FLOOR := 0.25
 var drill_goal_kg := 0.0
@@ -2556,11 +2568,27 @@ func drill_need() -> Dictionary:
 		return {"kg":2.5,"why":"a load to take home"}
 	var stored:=float(cache_info().get("stored_kg",0.0))
 	var held:=bulk_in_probe_kg()
+	# On the short road to orbit the first building is the furnace, with its crawler.
+	var kiln:=furnace_info()
+	if cache_info().is_empty() and not kiln.is_empty() and not kiln["built"] and host.terminal!=null and not host.terminal.workshop_first:
+		var total:=float(kiln["build_kg"])+float(tender_info().get("build_kg",3.0))+0.5
+		return {"kg":maxf(0.5,total-held),"why":"the sun furnace and its crawler","total":total,"enough":total-held<=1e-6}
 	for need in [[cache_info().is_empty(),FixIt.BUILD["cache"]["kg"],0.0,"the storage cache"],[station_info().is_empty(),FixIt.BUILD["station"]["kg"],stored,"the research station"],[bot_info().is_empty(),FixIt.BUILD["miner"]["kg"],stored,"the mining bot"]]:
 		if need[0]:
 			var short: float=float(need[1])-float(need[2])-held
 			return {"kg":maxf(0.5,short),"why":need[3],"total":need[1],"enough":short<=1e-6}
 	return {"kg":2.0,"why":"the cache"}
+
+## What the arm is busy with, for the card. Empty for a plain pick-up.
+func arm_job_now() -> String:
+	for line in [drill_progress(),salvage_progress()]:
+		if not line.is_empty():
+			return line
+	if not cut_job in FURNACE_JOBS or not state in ["cut_deploy","cut_approach","cutting"] or arm_job_text.is_empty():
+		return ""
+	if state!="cutting":
+		return arm_job_text+": the arm is reaching over."
+	return "%s: %.0f s of arm work to go, and it carries on by itself."%[arm_job_text,ceilf(float(host.sim.get_outcrop_job().get("remaining_s",0.0)))]
 
 ## How far the running drill job has come, for the card.
 func drill_progress() -> String:
@@ -3590,18 +3618,37 @@ func refresh_bake() -> void:
 			text+="\n"+String(r["last_result"])
 	bake_status.text=text
 
+## One press cuts every dead section off, one after the other, and sleeps for the
+## charge between them. "Stop cut" ends it.
+var strip_on := false
+func advance_strip() -> void:
+	if not strip_on or state not in ["idle","complete"] or not String(host.sim.get_flight_core().get("cutting","")).is_empty():
+		return
+	for section in host.sim.get_flight_core().get("sections",[]):
+		if bool(section["stripped"]):
+			continue
+		if String(section["blocker"]).begins_with("Charge to "):
+			host.terminal.power_screen.sleep_to_target()
+		strip_on=false
+		if String(host.sim.get_strip_blocker(section["id"])).is_empty():
+			start_strip(section["id"])
+		return
+	strip_on=false
+
 ## Slice 5C: the native core gates every cut; this only shows its answer.
 func start_strip(id: String) -> void:
 	var refusal:=String(host.sim.get_strip_blocker(id))
 	if not refusal.is_empty() or not host.sim.start_strip(id):
 		message="Cut refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
 	else:
+		strip_on=not host.terminal.workshop_first
 		for e in host.sim.get_flight_core().get("sections",[]):
 			if e["id"]==id:
 				message="Cutting free the %s (%.0f kg): %.0f kJ over at least %.0f simulated s." % [String(e["name"]).to_lower(),float(e["mass_kg"]),float(e["energy_j"])/1000.0,float(e["seconds"])]
 	refresh()
 
 func stop_strip() -> void:
+	strip_on=false
 	if host.sim.stop_strip():
 		message=String(host.sim.get_flight_core().get("last_result",""))
 	refresh()
