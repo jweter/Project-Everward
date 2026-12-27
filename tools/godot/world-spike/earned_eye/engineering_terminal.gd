@@ -1624,11 +1624,11 @@ func suggested_guidance() -> Dictionary:
 
 # A drill bit needs a specimen that survives 750 N. Test the lots in hand,
 # then fetch another; nothing to add once a lot qualifies or a bit is fitted.
-func hard_rock_guidance() -> Dictionary:
-	if recovery==null or not host.sim.has_method("get_fitted_drill_bit") or not host.sim.get_fitted_drill_bit().is_empty() or not recovery.bot_info().is_empty():
+func hard_rock_guidance(for_manual_mining: bool=false) -> Dictionary:
+	if recovery==null or not host.sim.has_method("get_fitted_drill_bit") or not host.sim.get_fitted_drill_bit().is_empty() or (not for_manual_mining and not recovery.bot_info().is_empty()):
 		return {}
 	var goal: Dictionary={"id":"drill-bit","title":"Drill bit","why":"Drill rock by the kilogram for everything you build from here on."}
-	if Planner.hard_lot_in(latest_snapshot.get("campaign_research",[])):
+	if not String(recovery.drill_bit_candidate()["lot"]).is_empty() and Planner.hard_lot_in(latest_snapshot.get("campaign_research",[])):
 		return {"text":"One of your specimens survived 750 N, so it can become a drill bit.","label":"Show me","module":"fix_it_step","enabled":true,"suggested_project":goal,"control":"Recovery → "+recovery.bit_button.text,"advice":{"id":"bit","module":"Recovery","control":"bit_button"}}
 	for step in Planner.hard_rock_steps(latest_snapshot.get("campaign_research",[])):
 		var target:=live_project_target(step)
@@ -1651,7 +1651,7 @@ func hard_rock_guidance() -> Dictionary:
 		var target:=live_project_target(step)
 		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
 			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
-	if not recovery.outcrop_info().is_empty():
+	if not recovery.outcrop_info().is_empty() and recovery.outcrop_blocker().is_empty():
 		var cut:=build_step("Drill bit","No specimen left can become one. Cut a fresh sample from the outcrop.","outcrop_button")
 		cut["suggested_project"]=goal
 		return cut
@@ -2183,8 +2183,7 @@ func next_upgrade() -> Dictionary:
 		return next_outcrop(bot)
 	return {}
 
-# The second mining bot, from a new piece of hard rock to the bot at work. The first
-# bot kept the only bit, so the bit is most of the way.
+# The bot includes its own bit; even an old save without probe tooling can build it.
 func second_miner() -> Dictionary:
 	if recovery==null or recovery.bot_info().is_empty() or recovery.departure_info().get("in_orbit",false):
 		return {}
@@ -2198,37 +2197,17 @@ func second_miner() -> Dictionary:
 	if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
 		return {}
 	var title:="Second mining bot"
-	var goal: Dictionary={"id":"miner2","title":title,"why":"Two bots bring in rock twice as fast."}
-	if not String(host.sim.get_fitted_drill_bit()).is_empty():
-		var refusal: String=recovery.station_request_blocker("bot2")
-		if refusal.begins_with("Return to the crash site"):
-			return go_to_crash_site(title+".")
-		if refusal=="Finish or release the fixture first.":
-			return {"text":title+". The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
-		if low_for_arm_job() or refusal.contains("J stored"):
-			return charge_for(title+".")
-		if refusal.is_empty() or refusal==recovery.OFF_SPINE or refusal.begins_with("The probe is turned"):
-			return build_step(title,"The new bit is ready, and the bot takes it.","bot2_build_button")
-		return {}
-	if not String(recovery.drill_bit_candidate()["lot"]).is_empty():
-		return build_step(title,"It needs a drill bit of its own, and this sample is hard enough.","bit_button")
-	var records: Array=latest_snapshot.get("campaign_research",[])
-	var seated: String=host.sim.get_campaign_crusher_lot()
-	if records.any(func(r): return r["lot"]==seated and Planner.hard_lot_in([r])):
-		return {"text":title+". This sample stood 750 N, so it can become the bit. Take it out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
-	var hard: Array=recovery.proven_hard_rocks(records)
-	for rock in hard:
-		for step in Planner.hard_rock_steps(Planner.portions_of(rock,records),"It has to stand 750 N to become the drill bit of the second mining bot."):
-			var test:=research_step(step["lot"],step["question_id"],goal)
-			if not test.is_empty():
-				return test
-	var stocked:=hard.filter(func(rock): return recovery.portion_rocks().has(rock))
-	if not stocked.is_empty():
-		return take_portion(title,stocked,"It needs a drill bit of its own, ground from a new piece of hard rock.")
-	for rock in hard:
-		var fetch:=fetch_rock({"title":title},rock,0.5)
-		if not fetch.is_empty():
-			return fetch
+	var refusal: String=recovery.station_request_blocker("bot2")
+	if refusal.begins_with("Return to the crash site"):
+		return go_to_crash_site(title+".")
+	if refusal=="Finish or release the fixture first.":
+		return {"text":title+". The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
+	if low_for_arm_job() or refusal.contains("J stored"):
+		return charge_for(title+".")
+	if refusal.contains("4.0 kg"):
+		return gather_rock({"title":title},4.0)
+	if refusal.is_empty() or refusal==recovery.OFF_SPINE or refusal.begins_with("The probe is turned"):
+		return build_step(title,"Its own drill is part of its fabrication. Your probe keeps its tools.","bot2_build_button")
 	return {}
 
 func rock_left(rock: String) -> bool:
@@ -2320,12 +2299,14 @@ func gather_rock(job: Dictionary, needed: float) -> Dictionary:
 		why="It needs %.1f kg of rock on board."%needed
 	if short<=1e-6 and recovery.cache_request_blocker("store").is_empty():
 		return build_step(job["title"],why,"cache_store_button")
-	# Once there is a mining bot it holds the drill bit, so it fetches the rock.
+	# Once there is a mining bot it can fetch rock while the probe is free.
 	var bot: Dictionary=recovery.bot_info()
 	if not bot.is_empty():
 		if not bot.get("working",false):
 			return build_step(job["title"],why+" The mining bot can fetch it.","bot_work_button") if rock_left(String(bot.get("outcrop_id",""))) else next_outcrop(bot)
 		return {"text":"%s. %s %.1f kg is there, and the mining bot is fetching more."%[job["title"],why,stored],"rock_kg":needed,"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time while the bot works"}
+	if host.sim.get_fitted_drill_bit().is_empty():
+		return expedition.drill_step(job)
 	var refusal: String=recovery.drill_request_blocker()
 	return build_step(job["title"],why+" %.1f kg still to drill."%maxf(short,0.0),"drill_button") if refusal.is_empty() else {}
 

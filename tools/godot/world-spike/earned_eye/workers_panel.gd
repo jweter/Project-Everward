@@ -38,7 +38,7 @@ func mount(eye: Node) -> void:
 	add_theme_constant_override("separation", 10)
 	var heading := Label.new()
 	heading.theme_type_variation = "HeadingLabel"
-	heading.text = "Workers"
+	heading.text = "Workers / remote control"
 	add_child(heading)
 	intro = _line(self)
 	intro.theme_type_variation = "MutedLabel"
@@ -85,7 +85,8 @@ func _card(id: String) -> Dictionary:
 	card["work"] = _button(row, toggle_work.bind(id))
 	card["rock"] = _button(row, next_rock.bind(id))
 	card["wheel"] = _button(row, take_controls.bind(id))
-	card["wheel"].text = "Take its controls"
+	card["wheel"].text = "Remote control"
+	card["link"] = _line(inside)
 	if id == FLYER:
 		card["rock"].hide()
 		box.hide()
@@ -885,7 +886,7 @@ func refresh() -> void:
 		return
 	var there: Array = host.worker_view.built()
 	var any := not there.is_empty()
-	intro.text = "Everything here works by itself once told to. Give each one its orders, or take its controls: drive it up to a rock, press F, and it works there from then on. In the optical view, Q goes from one worker to the next." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
+	intro.text = "Give workers standing orders or select Remote control from wherever the probe is parked. W/A/S/D drive, F assigns a rock, Q switches workers, and E returns to the probe. The probe eye must be online; there is no need to approach each worker." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	status.text = message
 	status.visible = not message.is_empty()
 	_show_old_body()
@@ -914,6 +915,7 @@ func _show_flyer(card: Dictionary) -> void:
 	var blocker: String = host.worker_view.blocker(FLYER)
 	card["wheel"].disabled = not blocker.is_empty()
 	card["wheel"].tooltip_text = blocker
+	card["link"].text = remote_status(blocker)
 
 func _show(id: String, card: Dictionary) -> void:
 	if id == FLYER:
@@ -976,6 +978,11 @@ func _show(id: String, card: Dictionary) -> void:
 	var why: String = host.worker_view.blocker(id)
 	card["wheel"].disabled = not why.is_empty()
 	card["wheel"].tooltip_text = why
+	card["link"].text = remote_status(why)
+
+## Show blockers without requiring a hover, including on small screens.
+static func remote_status(blocker: String) -> String:
+	return "Remote control ready — no travel required." if blocker.is_empty() else "Remote control unavailable: " + blocker
 
 ## The orders in one sentence, as you would say them.
 static func summary(id: String, orders: Dictionary, rock: String) -> String:

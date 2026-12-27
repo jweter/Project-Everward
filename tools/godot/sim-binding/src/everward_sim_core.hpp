@@ -1774,13 +1774,13 @@ public:
     }
 
     // ---- worker bots (mine slice 5)
-    // A small tracked miner built at the research station from cache rock and
-    // the probe's fitted drill bit. It drives a fixed straight-line route
+    // A small tracked miner built at the research station from cache rock, including
+    // its own integral cutting head. It drives a fixed straight-line route
     // dock -> outcrop -> cache, drills with its own bit, carries up to 1 kg of
     // bulk rock to the cache, and charges from the probe battery at its dock.
     // Everything it does costs its own battery energy; charging costs the
     // probe's. Provisional constants.
-    static constexpr double kBotBuildKg = 4.0;          // cache rock for the chassis
+    static constexpr double kBotBuildKg = 4.0;          // chassis and integral cutting head
     static constexpr double kBotBuildJ = 6000.0;
     static constexpr std::int64_t kBotBuildTicks = 120 * SimulationClock::TicksPerSecond;
     static constexpr double kBotBatteryJ = kWorkerBotBatteryJ;
@@ -1876,7 +1876,6 @@ public:
         if (caches_.empty()) return "Build the storage cache first";
         const std::string outcrop = miner_outcrop_at(outcrop_point);
         if (outcrop.empty()) return any_outcrop() ? "Outcrop stop is not at the outcrop" : "No registered outcrop";
-        if (fitted_drill_bit().empty()) return "Fit a drill bit to the probe first; the bot takes it";
         if (cache_rock_kg() + 1e-9 < kBotBuildKg) return "4 kg of rock in the cache required";
         if (auto r = bot_point_blocker(id, dock); !r.empty()) return "Dock: " + r;
         if (auto r = bot_point_blocker(id, cache_point); !r.empty()) return "Cache stop: " + r;
@@ -2143,18 +2142,17 @@ public:
     [[nodiscard]] std::int64_t drill_pass_ticks(const std::string& bit_lot) const {
         return hard_faced(bit_lot) ? kHardFacedPassTicks : soft_bit(bit_lot) ? 2 * kDrillPassTicks : kDrillPassTicks;
     }
-    // The bit a hard-facing job works on: the probe's fitted bit, else the
-    // bit of a parked, idle mining bot (the arm reaches it at the station).
+    // Upgrade parked miners first, then the probe, without requiring that its
+    // bit be removed. Return an already-faced bit only when nothing remains.
     [[nodiscard]] std::string facing_target_bit() const {
-        const auto bit = fitted_drill_bit();
-        if (!bit.empty()) return bit;
-        // Mine slice 12: with two parked miners, face the one not done yet.
         std::string done;
         for (const auto& [id, b] : bots_)
             if (b.kind == "miner" && !b.drill_bit_lot.empty() && b.state == "docked" && !b.working) {
                 if (!hard_faced(b.drill_bit_lot)) return b.drill_bit_lot;
                 if (done.empty()) done = b.drill_bit_lot;
             }
+        const auto bit = fitted_drill_bit();
+        if (!bit.empty()) return bit;
         return done;
     }
     [[nodiscard]] bool has_upgrade(const std::string& id) const { return upgrades_.contains(id); }
@@ -4128,11 +4126,10 @@ private:
             return;
         }
         if (c.kind == OutcropJobKind::BotBuild) {
-            const auto bit = fitted_drill_bit();
             const std::string outcrop = pending_bot_ ? miner_outcrop_at(pending_bot_->outcrop_point_m) : std::string{};
-            if (!pending_bot_ || bit.empty() || outcrop.empty() || caches_.empty() || cache_rock_kg() + 1e-9 < kBotBuildKg ||
+            if (!pending_bot_ || outcrop.empty() || caches_.empty() || cache_rock_kg() + 1e-9 < kBotBuildKg ||
                 !bot_point_blocker(c.detail, pending_bot_->dock_m).empty()) {
-                last_outcrop_result_ = "Bot assembly interrupted: the bit, cache rock or dock is no longer available.";
+                last_outcrop_result_ = "Bot assembly interrupted: cache rock, outcrop or dock is no longer available.";
                 pending_bot_.reset();
                 return;
             }
@@ -4144,19 +4141,19 @@ private:
                 last_outcrop_result_ = "Bot assembly interrupted: the dock is obstructed.";
                 return;
             }
-            const double bit_kg = inventory_kg(drill_bit_key(bit));
-            runtime_.consume_stored_material_kg(drill_bit_key(bit), bit_kg);
+            // The build already pays for the whole machine. Reserve 100 g of that
+            // feedstock for its independent cutting head; never debit the probe bit.
             debit_cache_rock(kBotBuildKg);
             b.kind = "miner";
             b.built_tick = runtime_.tick();
-            b.drill_bit_lot = bit;
-            b.drill_bit_kg = bit_kg;
+            b.drill_bit_lot = worker_integral_bit_id(b.body_id);
+            b.drill_bit_kg = kWorkerIntegralBitKg;
             b.outcrop_id = outcrop;
             b.cache_id = caches_.begin()->first;
             b.state = "docked";
             b.status = "Assembled. Battery empty; it charges at the dock when work starts.";
             bots_[b.body_id] = b;
-            last_outcrop_result_ = "Mining bot assembled from 4.0 kg of cache rock and the drill bit from " + bit + ".";
+            last_outcrop_result_ = "Mining bot assembled from 4.0 kg of cache rock, including its own drill bit. Probe tooling unchanged.";
             return;
         }
         if (c.kind == OutcropJobKind::StationBuild) {

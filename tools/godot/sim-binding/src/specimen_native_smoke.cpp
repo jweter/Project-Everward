@@ -3169,16 +3169,26 @@ int main() {
             const auto blk=site.bot_build_blocker(0,"crash-bot-01","crash-station-a",dock,cache_stop,outcrop_stop);
             if (!blk.empty()) { std::fprintf(stderr,"BOT BLOCKER %s\n",blk.c_str()); std::abort(); }
         }
-        const auto bit=site.fitted_drill_bit();
-        const double bit_kg=site.inventory_kg("drill-bit:"+bit);
+        const auto probe_bit=site.fitted_drill_bit();
+        const double bit_kg=site.inventory_kg("drill-bit:"+probe_bit);
+        const auto bit=worker_integral_bit_id("crash-bot-01");
         const double rock_before=site.station_info("crash-station-a").cache_rock_kg;
+        assert(site.start_bot_build(0,"crash-bot-01","crash-station-a",dock,cache_stop,outcrop_stop));
+        assert(site.detach_tool(0) && site.advance_ticks(SimCore::kFixedStepTicks));
+        assert(site.outcrop_job_kind().empty() && !site.bot_info("crash-bot-01").exists);
+        assert(site.station_info("crash-station-a").cache_rock_kg==rock_before &&
+               site.fitted_drill_bit()==probe_bit && site.inventory_kg("drill-bit:"+probe_bit)==bit_kg);
+        assert(site.attach_tool(0));
+        recharge(SimCore::kBotBuildJ+12000.0);
+        follow(65,30,60);
         assert(site.start_bot_build(0,"crash-bot-01","crash-station-a",dock,cache_stop,outcrop_stop) && site.outcrop_job_kind()=="bot");
         assert(site.advance_ticks(SimCore::kBotBuildTicks+SimCore::kFixedStepTicks));
         auto binfo=site.bot_info("crash-bot-01");
         assert(binfo.exists && binfo.bot.state=="docked" && binfo.bot.battery_j==0.0 && binfo.bot.drill_bit_lot==bit);
-        assert(site.fitted_drill_bit().empty() && site.inventory_kg("drill-bit:"+bit)==0.0 && binfo.bot.drill_bit_kg==bit_kg);
+        assert(site.fitted_drill_bit()==probe_bit && site.inventory_kg("drill-bit:"+probe_bit)==bit_kg);
+        assert(binfo.bot.drill_bit_kg==kWorkerIntegralBitKg && bit!=probe_bit);
         assert(std::abs(site.station_info("crash-station-a").cache_rock_kg-(rock_before-4.0))<1e-9);
-        assert(site.drill_blocker(0,"crash-outcrop-a")=="Grind a drill bit from a hard lot first");
+        assert(site.drill_blocker(0,"crash-outcrop-a")!="Grind a drill bit from a hard lot first");
         const auto bot_saved=site.save_json();
         SimCore seventh;
         assert(!bot_saved.empty() && seventh.load_json(bot_saved) && seventh.save_json()==bot_saved);
@@ -3202,7 +3212,14 @@ int main() {
         forged_bot.probes[0].worker_bots[0].battery_j=99999.0;
         assert(!eighth.load_json(serialize_save_game(forged_bot)));
         forged_bot=deserialize_save_game(mid_save);
-        forged_bot.probes[0].probe.material_inventory_kg["drill-bit:"+bit]=bit_kg;
+        forged_bot.probes[0].worker_bots[0].drill_bit_kg=0.2;
+        assert(!eighth.load_json(serialize_save_game(forged_bot)));
+        forged_bot=deserialize_save_game(mid_save);
+        forged_bot.probes[0].worker_bots[0].drill_bit_lot=worker_integral_bit_id("crash-bot-02");
+        assert(!eighth.load_json(serialize_save_game(forged_bot)));
+        forged_bot=deserialize_save_game(mid_save);
+        forged_bot.probes[0].worker_bots[0].drill_bit_lot=probe_bit;
+        forged_bot.probes[0].worker_bots[0].drill_bit_kg=bit_kg;
         assert(!eighth.load_json(serialize_save_game(forged_bot)));
         // Stop: it goes home and parks.
         assert(site.set_bot_working("crash-bot-01",false));
@@ -3430,8 +3447,8 @@ int main() {
         assert(site.has_upgrade("cache-wall") && site.cache_info("crash-cache-a").capacity_kg==45.0);
         assert(std::abs(site.station_info("crash-station-a").rock_cache_kg.at(bid)-(b_rock-2.0))<1e-9);
         assert(site.fabricate_blocker(0,"crash-fab-a","cache-wall",bid)=="The cache wall is already raised");
-        // Hard-faced bit: the parked miner's bit (the probe has none fitted).
-        assert(site.fitted_drill_bit().empty() && site.facing_target_bit()==bit);
+        // Hard-face the parked miner; the probe still has its independent bit.
+        assert(site.fitted_drill_bit()==probe_bit && site.facing_target_bit()==bit);
         recharge(4000.0);
         {
             const auto blk=site.fabricate_blocker(0,"crash-fab-a","hard-faced-bit",bid);
@@ -3439,7 +3456,7 @@ int main() {
         }
         assert(site.start_fabricate(0,"crash-fab-a","hard-faced-bit",bid) && site.advance_ticks(60*everward::simulation::SimulationClock::TicksPerSecond+SimCore::kFixedStepTicks));
         assert(site.has_upgrade("hard-faced-bit:"+bit) && site.drill_pass_j(bit)==SimCore::kHardFacedPassJ);
-        assert(site.fabricate_blocker(0,"crash-fab-a","hard-faced-bit",bid)=="That drill bit is already hard-faced");
+        assert(site.facing_target_bit()==probe_bit && !site.hard_faced(probe_bit));
         const auto fabbed=site.save_json();
         SimCore twelfth;
         assert(!fabbed.empty() && twelfth.load_json(fabbed) && twelfth.save_json()==fabbed);
@@ -3653,11 +3670,7 @@ int main() {
             const Vector3d dock2{3.55,-1.45,-3.65}, cache2{3.113,-1.813,-3.65}, cstop2{6.3,-1.50,-3.65};
             follow(65,30,60);
             recharge(SimCore::kBotBuildJ+12000.0);
-            assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2)=="Fit a drill bit to the probe first; the bot takes it");
-            // C's banked lot is hard and intact: grind it into the second bit.
-            assert(site.drill_bit_blocker(clot).empty());
-            assert(site.start_drill_bit(clot) && site.advance_ticks(SimCore::kDrillBitTicks+SimCore::kFixedStepTicks));
-            assert(site.fitted_drill_bit()==clot);
+            assert(site.fitted_drill_bit()==probe_bit);
             assert(site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,{6.3,-1.2,-3.65})=="Outcrop stop is not at the outcrop");
             {
                 const auto blk=site.bot_build_blocker(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2);
@@ -3665,7 +3678,7 @@ int main() {
             }
             assert(site.start_bot_build(0,"crash-bot-02","crash-station-a",dock2,cache2,cstop2) && site.advance_ticks(SimCore::kBotBuildTicks+SimCore::kFixedStepTicks));
             const auto b2=site.bot_info("crash-bot-02");
-            assert(b2.exists && b2.bot.kind=="miner" && b2.bot.outcrop_id==cid && b2.bot.drill_bit_lot==clot && site.fitted_drill_bit().empty());
+            assert(b2.exists && b2.bot.kind=="miner" && b2.bot.outcrop_id==cid && b2.bot.drill_bit_lot==worker_integral_bit_id("crash-bot-02") && b2.bot.drill_bit_kg==kWorkerIntegralBitKg && site.fitted_drill_bit()==probe_bit && site.inventory_kg("drill-bit:"+probe_bit)==bit_kg);
             assert(site.bot_build_blocker(0,"crash-bot-03","crash-station-a",{3.9,-1.6,-3.65},cache2,cstop2)=="Two mining bots at the crash site for now");
             const auto two=site.save_json();
             SimCore check2;

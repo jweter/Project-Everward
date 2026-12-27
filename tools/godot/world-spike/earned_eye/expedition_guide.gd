@@ -199,11 +199,11 @@ func next_test(rock: String, record: Dictionary) -> String:
 		return question
 	return ""
 
-## The fabricator's own mining bot keeps the first drill bit, so the probe needs another.
+## Restore the probe's drill when it is missing (including legacy transferred-bit saves).
 func drill_step(goal: Dictionary) -> Dictionary:
 	if not t.host.sim.get_fitted_drill_bit().is_empty():
 		return {}
-	var why:="The mining bot has your drill bit, and rock out in the basin takes one."
+	var why:="The probe has no fitted drill bit, and rock out in the basin takes one."
 	if not String(t.recovery.drill_bit_candidate()["lot"]).is_empty():
 		return t.build_step(goal["title"],why+" You have a hard sample to grind another from.","bit_button")
 	var records: Array=t.latest_snapshot.get("campaign_research",[])
@@ -215,12 +215,19 @@ func drill_step(goal: Dictionary) -> Dictionary:
 				return research
 	if not hard.is_empty():
 		return t.take_portion(goal["title"],hard,why+" Take a portion of rock that is known to be hard, to grind another.")
-	# None of it left in the cache: the bot that has the bit can fetch some.
+	# None of it left in the cache: a miner can fetch some.
 	var known: Dictionary=fab().get("rock_proven_hard",{})
 	for rock in known:
 		if known[rock] and t.rock_left(rock):
-			return t.fetch_rock({"title":"%s. %s"%[goal["title"],why.trim_suffix(".")]},rock,0.5)
-	return {}
+			var fetched: Dictionary=t.fetch_rock({"title":"%s. %s"%[goal["title"],why.trim_suffix(".")]},rock,0.5)
+			if not fetched.is_empty():
+				return fetched
+	# A transferred-bit legacy save or an empty cache may still have loose rock
+	# or a reachable ledge cut. Never send a drill-less probe on a mining trip.
+	var recover: Dictionary=t.hard_rock_guidance(true)
+	if not recover.is_empty():
+		return recover
+	return {"text":goal["title"]+". "+why+" "+t.recovery.bit_whereabouts(),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Outcrop: cut and drill"}
 
 func store_step(carried: Array) -> Dictionary:
 	if t.low_for_arm_job():
