@@ -76,6 +76,16 @@ func set_small(wanted: bool) -> void:
 	for title: String in SIGNS:
 		values[title].add_theme_font_size_override("font_size", 16 if wanted else 19)
 
+## In the narrowest window a long sentence ends in dots rather than pushing its
+## neighbours out of view. 0 shows it whole.
+func trim_advice(by: float) -> void:
+	advice.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	advice.custom_minimum_size.x = 0.0
+	if by > 0.0:
+		var whole := advice.get_combined_minimum_size().x
+		advice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		advice.custom_minimum_size.x = maxf(whole - ceilf(by), 60.0)
+
 func draw_gauge() -> void:
 	var body := Rect2(1, 1, gauge.size.x - 9.0, gauge.size.y - 2.0)
 	var ink := Look.RED if critical else Look.ICE if filling or fraction > 0.35 else Look.AMBER

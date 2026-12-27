@@ -187,6 +187,9 @@ const Icons = preload("res://earned_eye/icons.gd")
 const ReserveStrip = preload("res://earned_eye/reserve_strip.gd")
 var reserve_strip: HBoxContainer
 var hold_button: Button
+var header_line: HBoxContainer
+var header_title: Label
+var header_fitted: Array = []
 const MenuBackdrop = preload("res://earned_eye/menu_backdrop.gd")
 var backdrop: MenuBackdrop
 const ConditionScreen = preload("res://earned_eye/condition_screen.gd")
@@ -256,7 +259,9 @@ func mount(eye: Node) -> void:
 	menu.add_child(layout)
 	var header := HBoxContainer.new()
 	layout.add_child(header)
+	header_line = header
 	var title := Look.text("Everward", 25, Look.INK, true)
+	header_title = title
 	title.tooltip_text = "The probe's onboard computer. Press F6 to report a problem."
 	title.mouse_filter = Control.MOUSE_FILTER_PASS
 	header.add_child(title)
@@ -311,9 +316,7 @@ func mount(eye: Node) -> void:
 	# A wide window has room for a bigger live picture in the rail.
 	menu.resized.connect(func():
 		rail.custom_minimum_size.x=clampf(menu.size.x*0.128,142.0,240.0)
-		title.visible=menu.get_viewport_rect().size.x>=1120.0
-		if reserve_strip!=null:
-			reserve_strip.set_small(menu.get_viewport_rect().size.x<1120.0)
+		fit_header.call_deferred()
 		# In a low window the buttons close up, so that all of them stay in view.
 		var low: bool=menu.size.y<640.0
 		for button in module_tabs.get_children():
@@ -971,10 +974,44 @@ func _process(delta: float) -> void:
 func refresh_hold() -> void:
 	if hold_button == null:
 		return
-	hold_button.visible = host.hold_while_reading and menu.visible and host.could_hold()
-	hold_button.set_pressed_no_signal(host.hold_waived)
-	hold_button.text = "Time is running: hold it" if host.hold_waived else "Time held while you read: let it run"
+	show_hold(host.hold_while_reading and menu.visible and host.could_hold())
 	hold_button.tooltip_text = "Nothing is running, so the clock and the battery stand still while this computer is open. Turn it off for good under Esc, Settings."
+
+func show_hold(on: bool) -> void:
+	hold_button.visible = on
+	hold_button.set_pressed_no_signal(host.hold_waived)
+	fit_header()
+
+## The top line never asks for more than the window is wide: that would push the whole
+## computer past the right edge. It gives up words first, then the name, then size.
+func fit_header() -> void:
+	if header_line == null:
+		return
+	var room := menu.get_viewport_rect().size.x - menu.get_theme_stylebox("panel").get_minimum_size().x
+	# Called every frame, so it measures again only when a word in the line has changed.
+	var now := [room]
+	if reserve_strip != null:
+		now.append_array([hold_button.visible, host.hold_waived, reserve_strip.visible, reserve_strip.advice.text, reserve_strip.net_words.text])
+		now.append_array(reserve_strip.values.values().map(func(value): return value.text))
+	now.append_array(header_line.get_children().map(func(part): return [part.visible and part != header_title, part.text if part is Button else ""]))
+	if now == header_fitted:
+		return
+	header_fitted = now
+	if reserve_strip != null:
+		reserve_strip.trim_advice(0.0)
+	# A small window starts with the small line, which is lower too.
+	for step in range(3 if room < 1084.0 else 0, 4):
+		header_title.visible = step < 2
+		if reserve_strip != null:
+			reserve_strip.set_small(step == 3)
+			var words := ["Time held while you read: let it run", "Time is running: hold it"] if step == 0 else ["Time held", "Time is running"]
+			var text: String = words[1 if host.hold_waived else 0]
+			if hold_button.text != text:
+				hold_button.text = text
+		if header_line.get_combined_minimum_size().x <= room:
+			return
+	if reserve_strip != null:
+		reserve_strip.trim_advice(header_line.get_combined_minimum_size().x - room)
 
 ## Every button answers (playtest report): the newest result shows for a few
 ## seconds at the foot of the computer, whichever screen is open.
