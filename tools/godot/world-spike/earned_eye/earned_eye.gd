@@ -1929,7 +1929,7 @@ func _refresh() -> void:
 				fan_known=int(fan_now)
 			sun_furnace.sync(kiln_now,sim.get_outcrop_job(),world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 			var made: Array=metal_now.get("parts",[]).filter(func(p): return p["cast"]).map(func(p): return p["id"])
-			mirror_field.sync(kiln_now,made,world_sun.global_basis.z)
+			mirror_field.sync(kiln_now,made,world_sun.global_basis.z,clampf(float(survival_energy().get("irradiance_w_m2",0.0))/1000.0,0.0,1.0))
 			if sim.has_method("get_tender"):
 				var bot_now: Dictionary=sim.get_tender(0)
 				var way: PackedFloat64Array=bot_now.get("route",PackedFloat64Array())
