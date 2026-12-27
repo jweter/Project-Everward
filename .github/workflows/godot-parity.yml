@@ -88,14 +88,19 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_upgrade_reveal.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_steady_frames.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_drive_marker.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_site_guide.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_december_playtest.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_onboard_look.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_power_screen.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_map_screen.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_pause_menu.gd
@@ -111,6 +116,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_lab_orders.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_lab_project.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_second_miner.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_far_mining.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_worker_team.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_flyer.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_time_lapse.gd
@@ -126,7 +132,9 @@ jobs:
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/occlusion_probe.gd
-          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup
+          set -o pipefail
+          timeout 900 "$godot" --headless --path "$test_project" res://earned_eye/awakening.tscn -- --verify-opening-startup 2>&1 | tee "$RUNNER_TEMP/startup.log"
+          if grep -q "ERROR:" "$RUNNER_TEMP/startup.log"; then echo "The opening prints errors; the Windows copy would be refused"; exit 1; fi
 
       - name: Verify interactive MAPS preview through native simulation
         run: "./Godot_v${GODOT_VERSION}_linux.x86_64 --headless --path tools/godot/sim-binding/project --script res://tests/maps_preview_smoke.gd"
@@ -188,6 +196,8 @@ jobs:
             flags: ""
           - walk: resume
             flags: "-- --resume"
+          - walk: workshop
+            flags: "-- --workshop"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -232,4 +242,4 @@ jobs:
             fi
           }
           export -f walk
-          printf '%s\n' arm battery solar acoustics instrument:metrology instrument:xrf instrument:fragments | xargs -P 3 -I{} bash -c 'walk "$1"' _ {}
+          printf '%s\n' arm battery solar acoustics instrument:metrology instrument:xrf instrument:fragments instrument:burn | xargs -P 3 -I{} bash -c 'walk "$1"' _ {}

@@ -324,6 +324,18 @@ const LAB_PARTS := [
 static func stood_strong_press(record: Dictionary) -> bool:
 	return positive_value(record.get("no_fracture_at_n")) and float(record["no_fracture_at_n"])>750.0
 
+## The way from the wreck to orbit. Every other project is optional research.
+const MAIN_PATH := ["optics","battery","endurance","solar","arm","propulsion"]
+static func optional(id: String) -> bool:
+	return not id.is_empty() and not id in MAIN_PATH
+
+## One use answers what the part was built for. More rock can be tested in
+## Research, but it must not keep the goal open for every sample there is.
+static func lab_part_used(id: String, records: Array) -> bool:
+	if id=="burn":
+		return records.any(func(r): return known_number(r.get("reaction_test_tick")))
+	return records.any(func(r): return stood_strong_press(r) or positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"])>750.0)
+
 static func lab_part_projects(s: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary]=[]
 	for spec in LAB_PARTS:
@@ -342,7 +354,9 @@ static func lab_part_projects(s: Dictionary) -> Array[Dictionary]:
 		if not built and waiting.is_empty():
 			continue
 		var item:=project("instrument:"+String(spec[0]),spec[2],spec[3],spec[4],spec[5],"PROTOTYPE INSTALLED" if built else "RESEARCH REQUIRED")
-		if not target.is_empty():
+		if built and lab_part_used(spec[0],s.get("campaign_research",[])):
+			item["score"]=18
+		elif not target.is_empty():
 			item["state"]="EXPERIMENT AVAILABLE" if target["state"]=="ready" else "RESEARCH BLOCKED"
 			item["lot"]=target["lot"]
 			item["question_id"]=spec[0]
@@ -360,6 +374,7 @@ static func vibration_project(s: Dictionary) -> Dictionary:
 	var installed: Dictionary={}
 	var candidate: Dictionary={}
 	var tap: Dictionary={}
+	var tapped: bool=s.get("campaign_research",[]).any(func(r): return r.has("tap_test_tick"))
 	for record in s.get("campaign_research",[]):
 		if known_number(record.get("vibration_install_tick")) and record["vibration_install_tick"]>0:
 			installed=record
@@ -373,7 +388,7 @@ static func vibration_project(s: Dictionary) -> Dictionary:
 		item["state"]="PROTOTYPE INSTALLED"
 		item["score"]=18
 		item["why"]="Vibration sensor installed from "+String(installed["lot"])+". Tap intact specimens in Research (30 J each)."
-		if not tap.is_empty():
+		if not tap.is_empty() and not tapped:
 			item["tap_lot"]=tap["lot"]
 	elif not candidate.is_empty():
 		item["lot"]=candidate["lot"]
@@ -481,7 +496,7 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 # Only earned observations, live inventory and native question gates participate.
 const COMPONENT_PATH := ["inspect","electrical","thermal","melt","refine","qualify_electrical","form_electrical","inspect_electrical"]
 const PROTOTYPE_PATHS := {"solar":["qualify_pv","form_collector","inspect_collector","install_collector"],"propulsion":["qualify_drive","install_drive"]}
-const PURPOSES := {"burn":"Heat a small spot in vacuum, then in rock gas, and weigh it: does this rock react?","inspect":"Record appearance before testing the material.","electrical":"Find out whether this rock carries current.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate the useful part of the rock from the rest. This uses the specimen up.","qualify_electrical":"See whether the refined material carries current well enough for electrical parts. From then on it can only become an electrical part, not a storage tray.","form_electrical":"Press the refined material into an electrical part. This uses it up.","inspect_electrical":"Check the new electrical part before anything is built from it.","qualify_pv":"Shine light on the part and see whether it makes current. Not every part does.","form_collector":"Turn the electrical part into a solar collector. It cannot become anything else after that.","inspect_collector":"Measure how much power the collector gives before it is mounted.","install_collector":"Mount the collector on the probe, so the battery charges faster.","qualify_drive":"Measure how hard the part can pull as a motor.","install_drive":"Build the part into the tracks, so the probe can drive.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution.","drop_test":"Drop an intact specimen 0.30 m and time the fall: g = 2h/t². Flight needs thrust greater than mass times this gravity.","outgas_test":"Warm a sealed specimen to 373 K and measure the gas it releases. Rock with at least 2% gas by mass is worth capturing as thruster propellant.","capture_gas":"Seat the whole gas-rich specimen and heat it to 373 K in the sealed fixture; its gas goes into the propellant tank and the degassed rock stays in storage. It can no longer be melted or cast as a whole specimen.","form_thruster":"Machine 90 g of a QC-passed electrical part into a nozzle and valve; the rest is scrap and the part can no longer become anything else.","test_thruster":"Fire a 5 g pulse of captured gas through the nozzle on the fixture and measure thrust; it must exceed the wreck's weight at measured gravity.","install_thruster":"Mount the tested thruster on the wreck; its thrust must exceed the wreck's weight now, so strip dead structure first if it falls short. A guided hop then needs kilograms of gas from baked drilled rock; specimen gas covers only grams.","measure_filter":"Measure how strongly the cast glass prefers red, green or blue; neutral or weak glass cannot make a filter.","cut_filter":"Cut 5 g of the blank into a filter disc for its colour band.","install_filter":"Mount the filter after the lens; standing still, the feed then shows that colour band.","install_vibration":"Turn a QC-passed conductor into a contact transducer; it can no longer become a collector, drive or other instrument.","tap_test":"Tap the intact specimen and record its ring frequency and decay (Q); non-destructive, a screen for flaws, not proof of strength."}
+const PURPOSES := {"coat_filters":"Lay thin films on clear glass, one stack each for red, green and blue. Each lets one colour through and turns the rest back, so the eye sees in full colour.","burn":"Heat a small spot in vacuum, then in rock gas, and weigh it: does this rock react?","inspect":"Record appearance before testing the material.","electrical":"Find out whether this rock carries current.","thermal":"Measure heat response before trying to process the specimen.","melt":"Find out whether this sample can be melted with the available fixture.","refine":"Separate the useful part of the rock from the rest. This uses the specimen up.","qualify_electrical":"See whether the refined material carries current well enough for electrical parts. From then on it can only become an electrical part, not a storage tray.","form_electrical":"Press the refined material into an electrical part. This uses it up.","inspect_electrical":"Check the new electrical part before anything is built from it.","qualify_pv":"Shine light on the part and see whether it makes current. Not every part does.","form_collector":"Turn the electrical part into a solar collector. It cannot become anything else after that.","inspect_collector":"Measure how much power the collector gives before it is mounted.","install_collector":"Mount the collector on the probe, so the battery charges faster.","qualify_drive":"Measure how hard the part can pull as a motor.","install_drive":"Build the part into the tracks, so the probe can drive.","cast_blank":"Cast the melted specimen into a solid blank; a blank is the lens feedstock.","qualify_lens":"Shine light through the blank; a lens needs at least 50% transmission. Suitability is not known beforehand.","form_lens":"Grind 20 g of the blank into a 12 g lens; 8 g becomes scrap.","inspect_lens":"Measure how much detail the lens resolves; it must beat the old optic by enough to be worth fitting (240 px).","install_lens":"Fit the checked lens; the optical feed then renders at the measured resolution.","drop_test":"Drop an intact specimen 0.30 m and time the fall: g = 2h/t². Flight needs thrust greater than mass times this gravity.","outgas_test":"Warm a sealed specimen to 373 K and measure the gas it releases. Rock with at least 2% gas by mass is worth capturing as thruster propellant.","capture_gas":"Seat the whole gas-rich specimen and heat it to 373 K in the sealed fixture; its gas goes into the propellant tank and the degassed rock stays in storage. It can no longer be melted or cast as a whole specimen.","form_thruster":"Machine 90 g of a QC-passed electrical part into a nozzle and valve; the rest is scrap and the part can no longer become anything else.","test_thruster":"Fire a 5 g pulse of captured gas through the nozzle on the fixture and measure thrust; it must exceed the wreck's weight at measured gravity.","install_thruster":"Mount the tested thruster on the wreck; its thrust must exceed the wreck's weight now, so strip dead structure first if it falls short. A guided hop then needs kilograms of gas from baked drilled rock; specimen gas covers only grams.","measure_filter":"Measure how strongly the cast glass prefers red, green or blue; neutral or weak glass cannot make a filter.","cut_filter":"Cut 5 g of the blank into a filter disc for its colour band.","install_filter":"Mount the filter after the lens; standing still, the feed then shows that colour band.","install_vibration":"Turn a QC-passed conductor into a contact transducer; it can no longer become a collector, drive or other instrument.","tap_test":"Tap the intact specimen and record its ring frequency and decay (Q); non-destructive, a screen for flaws, not proof of strength."}
 
 static func prototype_goal(id: String, s: Dictionary) -> Dictionary:
 	if not PROTOTYPE_PATHS.has(id):

@@ -9,14 +9,14 @@ const CrashSite = preload("res://earned_eye/crash_site.gd")
 const SalvageSteps = preload("res://earned_eye/salvage_steps.gd")
 const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const PARTS := ["road-wheels","gas-bottle","fan-array"]
-const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","tender-sled","mirror-row-3","mirror-row-4","mirror-row-5","launch-nozzle","launch-tank"]
+const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","mirror-row-3","mirror-row-4","tender-sled","mirror-row-5","launch-nozzle","launch-tank"]
 const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
 const WORLD := {"id":"living-world","title":"A world with life","why":"Watch it for a year, and take nothing."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
 const WHY := {
-	"tender-sled":"The tender hauls three times as much ice on a sled, and you cut wreckage four times as fast.",
+	"tender-sled":"The tender hauls three times as much ice on a sled, and you cut wreckage twice as fast.",
 	"mirror-row-1":"More mirrors, more sunlight on the hearth: ice bakes and metal melts sooner.",
 	"mirror-row-2":"Every row makes the next one quicker.",
 	"mirror-row-3":"Every row makes the next one quicker.",
@@ -43,7 +43,8 @@ func wheels_first() -> bool:
 	var metal: Dictionary=t.recovery.salvage_info()
 	if metal.is_empty() or bool(t.recovery.cast_info("road-wheels").get("cast",true)):
 		return false
-	return asked or float(metal["scrap_kg"])+float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))>1e-6
+	# Before the ice is found, metal in hand was cut for the wheels. After that it is for the launch.
+	return asked or (t.workshop_first or not t.recovery.seam_found()) and float(metal["scrap_kg"])+float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))>1e-6
 
 func wheels() -> Dictionary:
 	if not wheels_first():
@@ -102,8 +103,16 @@ func daylight(why: String) -> Dictionary:
 	return wait
 
 func missing() -> Array:
-	var refit:=uncast(PARTS)
+	# Wheels, bottle and fan are extras: they lead only when the player wants them.
+	var refit:=uncast(PARTS if asked or t.workshop_first else ["road-wheels"] if wheels_first() else [])
 	return refit if not refit.is_empty() or not t.recovery.seam_found() else uncast(LAUNCH_PARTS)
+
+## The first hop still waits for gas, so the hearth belongs to rock.
+func gas_first() -> bool:
+	if t.workshop_first or wheels_first():
+		return false
+	var f: Dictionary=t.host.sim.get_flight_readiness()
+	return bool(f.get("thruster_installed",false)) and int(f.get("hops_flown",0))==0 and float(f["propellant_kg"])+1e-6<float(f["reference_hop_kg"])
 
 func uncast(parts: Array) -> Array:
 	return parts.map(func(id): return t.recovery.cast_info(id)).filter(func(part): return not part.is_empty() and not part["cast"] and not String(part["blocker"]).begins_with("Build the furnace tender"))
@@ -112,6 +121,12 @@ func part_now() -> Dictionary:
 	var left:=missing()
 	return {} if left.is_empty() else left[0]
 
+## What the list under Salvage is about: the next part, or an extra nobody asked for yet.
+func part_offered() -> Dictionary:
+	var part:=part_now()
+	var extras:=uncast(PARTS)
+	return part if not part.is_empty() or extras.is_empty() else extras[0]
+
 ## The wheels alone first, so they come soon; then one load for everything else.
 ## The launch parts come one by one too: each row of mirrors speeds up the next,
 ## and the sled waits for two rows, because it takes long to melt with one dish.
@@ -119,10 +134,9 @@ func metal_wanted() -> float:
 	var left:=missing()
 	return float(left[0]["metal_kg"]) if left[0]["id"]=="road-wheels" or left[0]["id"] in LAUNCH_PARTS else all_wanted()
 
-## For the launch, never more than two parts ahead: before the sled every cut is small.
 func all_wanted() -> float:
 	var left:=missing()
-	if not left.is_empty() and left[0]["id"] in LAUNCH_PARTS:
+	if t.workshop_first and not left.is_empty() and left[0]["id"] in LAUNCH_PARTS:
 		left=left.slice(0,2)
 	return left.reduce(func(sum,part): return sum+float(part["metal_kg"]),0.0)
 
@@ -132,8 +146,17 @@ func metal_short() -> float:
 	if metal.is_empty() or missing().is_empty():
 		return 0.0
 	var have:=float(metal["metal_kg"])+float(metal.get("melt",{}).get("kg",0.0))+float(metal["scrap_kg"])
+	if not t.workshop_first and missing()[0]["id"] in LAUNCH_PARTS:
+		return maxf(0.0,all_wanted()-have)   # one press cuts all the launch needs
 	var now:=metal_wanted()-have
 	return now if now>1e-6 else maxf(0.0,all_wanted()-have)
+
+## On the way to a launch: what is poured and what is in the hearth will do for every part.
+func metal_covered() -> bool:
+	if t.workshop_first or not asked and not t.recovery.seam_found():
+		return false
+	var metal: Dictionary=t.recovery.salvage_info()
+	return float(metal.get("metal_kg",0.0))+float(metal.get("melt",{}).get("kg",0.0))+1e-6>=all_wanted()
 
 func work(goal: Dictionary, part: Dictionary, p: Dictionary) -> Dictionary:
 	if bool(t.host.sim.get_hop().get("in_flight",false)):
@@ -232,7 +255,7 @@ func leave(p: Dictionary) -> Dictionary:
 	if away["flying"]:
 		return t.look_step("You are on your way up.","watch")
 	if t.host.time_lapse.too_dark() and not t.recovery.seam_found():
-		return daylight("The fan array is up and waits for the sun.")
+		return daylight("It is too dark to look for ice.")
 	var need:=float(away["load_kg"])
 	if not t.recovery.seam_found():
 		return find_ice(p,need)
@@ -469,7 +492,22 @@ func at_works(up: Node) -> Dictionary:
 	return t.look_step("The survey probe hangs in the ring of the dock and waits for its orders.","press G to send it out")
 
 func find_ice(p: Dictionary, need: float) -> Dictionary:
-	var why:="The wreck is whole enough to leave. Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0)
+	return look_for_ice(p,"Reaching orbit takes about %.0f kg of gas, and the crags hold a few kilograms each. In full colour the eye can tell ice from sand."%(ceilf(need/10.0)*10.0))
+
+## Ice gives half its weight in gas, so one load is enough for the first hop.
+func ice_for_hop(p: Dictionary) -> Dictionary:
+	if t.recovery.seam_found():
+		var bot: Dictionary=t.recovery.tender_info()
+		if bot["working"] and String(bot["rock"])!=CrashSite.SEAM["id"] and CrashSite.SEAM["id"] in t.host.sim.get_tender_rocks():
+			return t.expedition.on_floor(t.build_step("Ice gives far more gas than any crag","Call the tender home, then send it to the ice.","tender_button"))
+		return {}
+	if Array(t.host.sim.get_colour_filters().get("bands",[])).size()<3:
+		return {}
+	if t.host.time_lapse.too_dark():
+		return daylight("It is too dark to look for ice.")
+	return look_for_ice(p,"A hop takes gas, and ice gives far more of it than rock. In full colour the eye can tell ice from sand.")
+
+func look_for_ice(p: Dictionary, why: String) -> Dictionary:
 	if String(t.recovery.survey_result).contains("nothing new"):
 		return {}
 	if t.recovery.surveying:
@@ -494,6 +532,17 @@ func launch_gas(p: Dictionary, why: String, need: float, on_board: float, ready:
 		if not t.recovery.furnace_in_reach(info):
 			return t.expedition.drive_to(t.furnace_stop(info),p,fetch)
 		return t.furnace_visit(info,p,fetch)
+	# Metal left in the hearth keeps the ice out of it.
+	var melt: Dictionary=t.recovery.salvage_info().get("melt",{})
+	if not melt.is_empty():
+		var full:=why+" The ice needs the furnace, and there is still metal in it."
+		if not melt["done"]:
+			return wait_step(p,full+" It is %.0f%% melted."%floorf(100.0*float(melt["melted"])),"it has melted")
+		if not p.get("off_spine",false) or not p.get("on_level_ground",true):
+			return t.first_steps_down(p,full)
+		if not t.recovery.furnace_in_reach(info):
+			return t.expedition.drive_to(t.furnace_stop(info),p,full)
+		return t.furnace_visit(info,p,full)
 	if bot["working"]:
 		if String(bot["rock"])!=CrashSite.SEAM["id"]:
 			return t.expedition.on_floor(t.build_step(why+" Ice gives far more of it than any crag","Call the tender home, then send it to the seam.","tender_button"))

@@ -12,6 +12,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 - Joined, the card says to **press H**. The hauler drops off the stern and burns away, and the
   stern's eye follows it. **T** passes the time until it is back.
+- It cuts plates from every section that lies in the basin, also from the niobium and steel the sun furnace cannot melt. A game that melted nearly all it could still finds its plates.
 - It brings 60 kg of the wreck's old hull. **G** then welds it over the break, strap by strap.
 - Welded, the two halves are one hull and can no longer let go. H now fetches gas from the
   furnace's jar.

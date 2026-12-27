@@ -980,7 +980,7 @@ int main() {
                                         must("cut",sv.salvage_blocker(0,"main-engine"));
                                         assert(sv.start_salvage(0,"main-engine") && sv.outcrop_job_kind()=="salvage" && sv.save_json().empty());
                                         assert(sv.cancel_outcrop_cut() && sv.inventory_kg(salvage_scrap_lot)==0.0);
-                                        for (int i=0;i<4;++i) {must("cut",sv.salvage_blocker(0,"main-engine")); assert(sv.start_salvage(0,"main-engine")); job(SimCore::kSalvagePassTicks);}
+                                        for (int i=0;i<2;++i) {must("cut",sv.salvage_blocker(0,"main-engine")); assert(sv.start_salvage(0,"main-engine")); job(SimCore::kSalvagePassTicks);}
                                         assert(sv.inventory_kg(salvage_scrap_lot)==12.0 && sv.salvage().left_kg("main-engine")==93.0);
                                         stand(14.0,38.2,kSunFurnaceId);
                                         assert(sv.cast_blocker(0,"road-wheels").starts_with("12 kg of metal required"));
@@ -996,6 +996,18 @@ int main() {
                                             stand(14.0,38.2,kSunFurnaceId);
                                         }
                                         const auto hot=sv.save_json(); assert(!hot.empty());
+                                        // Poured without reloading, the hearth is left empty for rock, however much scrap is on board.
+                                        {
+                                            auto g=deserialize_save_game(hot);
+                                            auto& q=g.probes[0]; q.salvage.taken_kg["main-engine"]+=6.0;
+                                            q.probe.material_inventory_kg[salvage_scrap_lot]+=6.0; q.probe.storage_used_kg+=6.0;
+                                            for (const bool again:{false,true}) {
+                                                SimCore pour; assert(pour.load_json(serialize_save_game(g)) && pour.start_metal_service(0,again));
+                                                assert(pour.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks) && pour.outcrop_job_kind().empty());
+                                                assert((pour.salvage().melt()!=nullptr)==again && pour.inventory_kg(salvage_scrap_lot)==(again?0.0:6.0));
+                                                const auto j=pour.save_json(); SimCore same; assert(same.load_json(j) && same.save_json()==j);
+                                            }
+                                        }
                                         must("pour",sv.metal_service_blocker(0)); assert(sv.start_metal_service(0)); job(SimCore::kFurnaceServiceTicks);
                                         assert(!sv.salvage().melt() && sv.inventory_kg(salvage_metal_lot)==12.0 && sv.inventory_kg(salvage_scrap_lot)==0.0);
                                         assert(sv.cast_blocker(0,"gas-bottle").starts_with("Build the furnace tender first"));
@@ -1052,7 +1064,7 @@ int main() {
                                         }
                                         // Forged: scrap or metal nobody cut, a melt the light could not have done, a part without
                                         // metal, a section that was never cut, one that lies elsewhere, rock and metal together, no furnace.
-                                        for (int k=0;k<9;++k) {
+                                        for (int k=0;k<10;++k) {
                                             auto g=deserialize_save_game(k==2 ? hot : k<2 ? metal : fitted); auto& q=g.probes[0]; auto& inv=q.probe.material_inventory_kg;
                                             auto lies=std::find_if(q.static_bodies.begin(),q.static_bodies.end(),[&](const auto& b){return b.body_id==W;});
                                             if (k==0) {inv[salvage_scrap_lot]+=1; q.probe.storage_used_kg+=1;}
@@ -1064,6 +1076,7 @@ int main() {
                                             if (k==6) q.furnace_loads.push_back({"crash-crag-g",4.0,q.salvage.melts[0].load_tick,-1});
                                             if (k==7) {q.salvage.melts[0].load_tick=0;}
                                             if (k==8) q.salvage.taken_kg["main-engine"]=500;
+                                            if (k==9) q.salvage.taken_kg["main-engine"]=130; // steel for the hearth, with no hauler to have cut it
                                             bool loaded=false;
                                             try {loaded=same.load_json(serialize_save_game(g));} catch (const std::exception&) {}
                                             if (loaded) {std::fprintf(stderr,"SALVAGE forged %d loaded\n",k); std::abort();}
@@ -2039,6 +2052,25 @@ int main() {
             assert(filter_band_v1("awakening-specimen-08")==2 && filter_screen_pass("awakening-specimen-08",TrayStage{0,1,40,filter_selectivity_v1("awakening-specimen-08")}));
             assert(filter_band_v1("awakening-specimen-29")==3 && !filter_screen_pass("awakening-specimen-29",TrayStage{0,1,40,0.60}));
             std::fprintf(stderr,"FILTER_NATIVE_PASS band=%s selectivity=%.2f\n",filter_band_name[2],rr->filter_stages[0].measurement);
+            // Coated glass: one job on the lens's own blank gives all three colours, and nothing before it has to be measured.
+            {
+                SimCore cg; assert(cg.load_json(lens_save) && !cg.coated_filters() && cg.mounted_filter_count()==0);
+                assert(!cg.coat_blocker("lot-second").empty());
+                assert(cg.seat_campaign_crusher("lot-second") && cg.coat_blocker("lot-second").empty());
+                const double energy=cg.stored_energy_j();
+                assert(cg.run_research_question("lot-second",coat_question).accepted && cg.save_json().empty());
+                assert(cg.advance_ticks(60000000) && !cg.tray_job());
+                assert(cg.stored_energy_j()<energy && cg.coated_filters() && cg.mounted_filter_count()==filter_band_count);
+                for (int band=0;band<filter_band_count;++band) assert(cg.filter_selectivity(band)==coat_selectivity);
+                assert(std::abs(cg.inventory_kg(campaign_cast_lot("lot-second"))-optical_cast_remaining_kg(.31,4,0,true))<1e-12);
+                const auto done=cg.save_json(); assert(!done.empty() && cg.load_json(done) && cg.save_json()==done && cg.coated_filters());
+                assert(cg.seat_campaign_crusher("lot-second") && !cg.run_research_question("lot-second",coat_question).accepted);
+                auto cheap=deserialize_save_game(done);
+                for (auto& x:cheap.probes[0].specimen_provenance) if (x.filter_coat) x.filter_coat->energy_j=1.0;
+                bool loaded=false; try {loaded=fw.load_json(serialize_save_game(cheap));} catch (const std::exception&) {}
+                assert(!loaded);
+                std::fprintf(stderr,"COATED_NATIVE_PASS selectivity=%.2f\n",coat_selectivity);
+            }
         }
         }
 

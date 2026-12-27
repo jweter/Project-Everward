@@ -29,6 +29,13 @@ func words() -> void:
 	check(card.contains("FIRST: The refined material has to sit in the test fixture first. The button \"Set up for this test\" does it in one press."), "the card says what is missing and which button puts it right: " + card)
 	check(card.contains("NEXT (7/12): Research → Specimen 2 → Does it conduct? → Set up for this test") and card.ends_with("WHERE: Over there."), "and what to press, and where: " + card)
 
+	Plain.known = {"awakening-lot-02":"Nickel ore", "crash-outcrop-a":"Iron ore"}
+	check(Plain.lot("awakening-lot-02-fresh-04") == "Nickel ore (specimen 2), piece 4", "a known rock is called by its material: " + Plain.lot("awakening-lot-02-fresh-04"))
+	check(Plain.lot("crash-outcrop-a-portion-01") == "Iron ore (outcrop A), portion 1" and Plain.lot("awakening-lot-03") == "Specimen 3", "and an unknown one is not")
+	check(Plain.lot("campaign-refined:awakening-lot-02") == "Refined part of Nickel ore (specimen 2)", "what is made from it says so: " + Plain.lot("campaign-refined:awakening-lot-02"))
+	check(Plain.place("crash-outcrop-a", "Outcrop A") == "Outcrop A (iron ore)" and Plain.place("crash-outcrop-b", "Outcrop B") == "Outcrop B", "places say what lies there")
+	Plain.known = {}
+
 func work() -> void:
 	var melt: Dictionary = WorkNow.fixture({"lot":"awakening-lot-02","operation":"phase research","state":"heating","temperature_k":773.15,"liquid_fraction":0.0})
 	check(melt["title"] == "Melting test" and melt["does"].ends_with("Now 500 °C.") and melt["lot"] == "Specimen 2" and melt["scene"] == "fixture", "a melt shows its temperature: %s" % melt)

@@ -2,6 +2,7 @@ extends SceneTree
 const Scene = preload("res://earned_eye/earned_eye.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const Browser = preload("res://earned_eye/project_browser.gd")
+const Needs = preload("res://earned_eye/part_needs.gd")
 const Dependencies = preload("res://earned_eye/engineering_dependencies.gd")
 var checks := 0
 var failures := 0
@@ -42,7 +43,7 @@ func order_checks() -> void:
 		b.rows.append({"id": spec[0], "title": spec[1], "lot": "", "method": "", "status": spec[2], "group": spec[3], "score": 1, "done": spec[4], "total": spec[5], "order": i, "step": "", "next": "", "next_lot": ""})
 		i += 1
 	b.rebuild()
-	check(drawn(b) == ["blocked", "bare", "ready", "near", "later", "done"], "by type, the list keeps its groups: %s" % [drawn(b)])
+	check(drawn(b) == ["near", "blocked", "bare", "ready", "later", "done"], "by type, the list keeps its groups: %s" % [drawn(b)])
 	for spec in [["Most important first", ["blocked", "bare", "ready", "near", "later", "done"]], ["Ready first", ["ready", "near", "blocked", "bare", "later", "done"]],
 			["Fewest steps left", ["near", "blocked", "ready", "bare", "later", "done"]], ["Closest to finished", ["blocked", "near", "ready", "bare", "later", "done"]],
 			["Name", ["done", "near", "ready", "blocked", "later", "bare"]]]:
@@ -54,6 +55,17 @@ func order_checks() -> void:
 	b.sorting.item_selected.emit(0)
 	check(not b.list.find_children("*", "FoldableContainer", true, false).is_empty(), "the groups come back")
 	b.queue_free()
+## The rock a part needs: one tested sample speaks for all of its rock.
+func needs_checks() -> void:
+	var records := [{"lot":"crash-outcrop-b-portion-01","electrical_kind":"conductor","electrical_qc_pass":true,"electrical_stage_count":3,"no_fracture_at_n":750.0},
+		{"lot":"crash-outcrop-a-portion-01","fracture_at_n":750.0},{"lot":"crash-outcrop-a-portion-02"},{"lot":"awakening-lot-02-fresh-01","phase_melted":false},{"lot":"awakening-lot-02-fresh-02"},{"lot":"awakening-lot-04"}]
+	var current := Needs.rocks("conductor", records)
+	check(current == {"fits":["Outcrop B"],"left":["Outcrop A","Specimen 4"],"out":["Specimen 2"]}, "rocks that fit, are left and are out: %s" % current)
+	check(Needs.rocks("hard", records) == {"fits":["Outcrop B"],"left":[],"out":["Outcrop A"]}, "loose stones do not count as hard rock")
+	check(Needs.hunt("solar", records) == "" and Needs.hunt("optics", records).contains("2 rocks left") == false and Needs.hunt("optics", records).contains("clear glass"), "the card hunts only while no rock fits: " + Needs.hunt("optics", records))
+	check(Browser.Plan.Planner.optional("instrument:burn") and not Browser.Plan.Planner.optional("propulsion"), "the reaction cell is optional, the drive is not")
+	var used := Browser.Plan.Planner.lab_part_projects({"fabricator":{"reaction_cell":true},"campaign_research":[{"lot":"a","reaction_test_tick":5,"questions":[]},{"lot":"b","questions":[{"id":"burn","state":"ready"}]}]})
+	check(used.size() == 1 and used[0]["state"] == "PROTOTYPE INSTALLED" and not used[0].has("question_id"), "one reaction test finishes the project, however many samples there are")
 ## Grouping, badges, search and sorting of the project list.
 func browser_checks(t: CanvasLayer) -> void:
 	var b: Browser = t.projects
@@ -152,7 +164,10 @@ func run() -> void:
 	check(t.detail.text.contains("Four rocks become a test cell") and t.detail.text.contains("No fabricator is needed"), "the battery page says what it takes")
 	check(not t.detail.text.contains("PREREQUISITE EVIDENCE") and not t.detail.text.contains("manufacturing equipment"), "the page lists only steps the player can do")
 	check(not t.research_link.visible, "no fabricated research link without candidate")
-	check(String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order") and t.current_plan["steps"].size() >= 3, "battery shows an ordered plan")
+	check(t.plan_box.get_children().any(func(line): return String(line.text).begins_with("Do these in order")) and t.current_plan["steps"].size() >= 3, "battery shows an ordered plan")
+	var said: Array = t.plan_box.get_children().map(func(line): return String(line.text))
+	check(said.any(func(line): return line.begins_with("IT NEEDS: rock that carries current")) and said.any(func(line): return line.begins_with("IT NEEDS: rock that blocks current")), "the plan says first which rock it needs")
+	needs_checks()
 	check(t.selected_label.text.contains("Additional battery"), "active project label still names the project")
 	var empty_graph := Dependencies.for_project("battery", {})
 	check(empty_graph["valid"] and empty_graph["recorded"] == 0 and empty_graph["next"].is_empty(), "unknown facts do not satisfy prerequisites")
@@ -230,7 +245,7 @@ func run() -> void:
 	var native_before: String = eye.sim.save_json()
 	for module in ["Power", "Materials", "Diagnostics", "Knowledge"]:
 		t.show_module(module)
-		check(t.active_module == module and (t.data_scroll.visible or t.material_browser.visible) and not t.engineering_body.visible, "module switches to " + module)
+		check(t.active_module == module and (t.data_scroll.visible or t.material_browser.visible or t.rock_book.visible or t.health.visible) and not t.engineering_body.visible, "module switches to " + module)
 		check(not t.data_label.text.is_empty(), "module has data: " + module)
 		check(t.chosen_id == "battery", "module switch retains chosen project")
 	t.show_module("Power")

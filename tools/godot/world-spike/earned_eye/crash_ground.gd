@@ -77,6 +77,7 @@ var ramp: MeshInstance3D
 var grit: Node3D
 var ramp_rows: Array[PackedVector3Array] = []
 var scatter: Array[MultiMeshInstance3D] = []
+var far_scatter := {}   # the same stones for a distance, by their place in scatter
 var stones: Array = []             # where each of them lies, node by node
 ## Bounds of everything a stone must keep clear of.
 var work_area := Rect2()
@@ -130,13 +131,12 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	for rock in rock_bodies:
 		var c: Vector3 = rock["center"]
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
-	var rubble: Material = site.material(Color(0.36,0.315,0.27), 0.55)
-	var stone: Material = site.material(Color(0.45,0.385,0.33), 0.75)
+	var stone: Material = site.material(Color(0.255,0.232,0.225), 0.75)
 	# Loose stones: broken faces, and less dust than the bedrock keeps.
-	for look in [["loose", 1.0], ["facet", 0.4], ["dust", 0.42]]:
+	for look in [["loose", 1.0], ["facet", 0.8], ["dust", 0.24]]:
 		(stone as ShaderMaterial).set_shader_parameter(look[0], look[1])
 	for rock in rock_bodies:
-		mounds.append(_mound(rock["center"], rock["radius"], rubble))
+		mounds.append(_mound(rock["center"], rock["radius"], GroundMaterial.feathered()))
 	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)
 	add_child(Rift.build(ground_y))
 	middle_land = _land("BasinRim", MIDDLE, 2.0, 4.0, NEAR)
@@ -145,8 +145,10 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	var slab := site.get_node_or_null("BasinFloor") as Node3D
 	if slab != null:
 		slab.hide()
-	spine = _spine(site.material(Color(0.37,0.325,0.295), 0.8))
-	ramp = _ramp(GroundMaterial.shared())
+	var bedrock: ShaderMaterial = site.material(Color(0.37,0.325,0.295), 0.5)
+	bedrock.set_shader_parameter("beds", 0.7)
+	spine = _spine(bedrock)
+	ramp = _ramp(GroundMaterial.feathered())
 	_cradle(stone)
 	_scatter(int(preset.get("scatter", 0)), stone)
 	_debris(int(preset.get("scatter", 0)) > 0)
@@ -224,6 +226,8 @@ func _ramp(mat: Material) -> MeshInstance3D:
 		rows.append(row)
 		x += 0.16
 	for r in range(rows.size() - 1):
+		# Blue: how thinly it lies where it runs out over the crest.
+		st.set_color(Color(1, 0, 1.0 - smoothstep(0.0, 7.0, float(r))))
 		for i in range(RAMP_COLUMNS - 1):
 			_quad(st, rows[r][i], rows[r][i + 1], rows[r + 1][i + 1], rows[r + 1][i])
 	ramp_rows = rows
@@ -361,10 +365,14 @@ func _mound(center: Vector3, radius: float, mat: Material) -> MeshInstance3D:
 				h = -0.02
 			row.append(Vector3(center.x + dir.x*maxf(rr, 0.001), floor_y + h, center.z + dir.y*maxf(rr, 0.001)))
 		grid.append(row)
+	# The basin's own ground, thinning out grain by grain at the foot.
+	var thin := func(r: int) -> Color: return Color(1, 0, 0.95*smoothstep(0.50, 1.0, float(r)/rings))
 	for r in range(rings):
 		for s in range(segments):
 			var t := (s + 1) % segments
-			_quad(st, grid[r][s], grid[r][t], grid[r + 1][t], grid[r + 1][s])
+			for corner in [[r, s], [r + 1, t], [r, t], [r, s], [r + 1, s], [r + 1, t]]:
+				st.set_color(thin.call(corner[0]))
+				st.add_vertex(grid[corner[0]][corner[1]])
 	st.generate_normals()
 	var node := MeshInstance3D.new()
 	node.name = "RubbleApron"
@@ -695,6 +703,24 @@ func _scatter(count: int, mat: Material) -> void:
 		add_child(node)
 		scatter.append(node)
 		stones.append(list)
+		if key.y >= 2:
+			# From farther off the same stones with a quarter of the faces.
+			var far := MultiMeshInstance3D.new()
+			far.name = "RegolithFar"
+			# Filled stone by stone: a copy made with duplicate() is an error
+			# where nothing is drawn, and the check of the Windows copy stops at it.
+			far.multimesh = MultiMesh.new()
+			far.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			far.multimesh.mesh = Surfaces.rock(key.x, key.y - 1)
+			far.multimesh.instance_count = list.size()
+			for i in range(list.size()):
+				far.multimesh.set_instance_transform(i, list[i])
+			far.material_override = mat
+			var middle := mm.get_aabb().size.length()*0.5
+			node.visibility_range_end = 14.0 + middle
+			far.visibility_range_begin = 14.0 + middle
+			add_child(far)
+			far_scatter[scatter.size() - 1] = far
 
 # Blocks that have come off the scarp and lie along its foot, clear of every
 # work point, route and the ground the wreck drives on.
@@ -902,6 +928,8 @@ func release() -> void:
 func _lay(n: int, i: int, at: Transform3D) -> void:
 	stones[n][i] = at
 	scatter[n].multimesh.set_instance_transform(i, at)
+	if far_scatter.has(n):
+		far_scatter[n].multimesh.set_instance_transform(i, at)
 
 func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: float, height: float = INF) -> void:
 	var detail := 0 if size < 0.07 else 1 if size < 0.20 else 2 if size < 0.55 else 3
@@ -910,7 +938,10 @@ func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: fl
 	var basis := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.35, 0.35))*Basis(Vector3.FORWARD, rng.randf()*TAU)
 	basis = basis.scaled(Vector3(size, size*rng.randf_range(0.46, 0.76), size))
 	p.y = (ground_y(p.x, p.z) if height == INF else height) + size*rng.randf_range(-0.06, 0.20)
-	var key := Vector4i(rng.randi() % Surfaces.KINDS, detail, floori(p.x/tile), floori(p.z/tile))
+	var cell := Vector2i(floori(p.x/tile), floori(p.z/tile))
+	# Two shapes to a patch of ground: turned every way they pass for many, and a patch costs two draws.
+	var kind := posmod(cell.x*5 + cell.y*3 + (rng.randi() % 2)*4, Surfaces.KINDS)
+	var key := Vector4i(kind, detail, cell.x, cell.y)
 	if not groups.has(key):
 		groups[key] = []
 	groups[key].append(Transform3D(basis, p))

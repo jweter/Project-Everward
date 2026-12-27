@@ -4,6 +4,7 @@ extends RefCounted
 ## fix. It recommends; the player decides. Nothing here changes the simulation,
 ## and nothing is granted: every number comes from native readouts, from the
 ## observation log below, or from BUILD, which repeats the Recovery build costs.
+const Plain = preload("res://earned_eye/plain_words.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ORIGIN := "\"I don't care how you do it. Just Fix_It.\""
 
@@ -47,6 +48,7 @@ const RECIPES := {
 	"hard-faced-bit":{"title":"Hard-face the drill bit","limit":"Every drill pass with a plain bit costs 1500 J and 60 s.","gain":"A pass costs 900 J and 36 s: 40% less energy and time.","trade":"The upgrade belongs to that one bit, and the miner must be parked.","control":"fab_bit_button","saves_charge":true},
 	"insulated-lead":{"title":"Insulate the charging lead","limit":"The bots charge slowly from the probe.","gain":"Bots charge at twice the power.","trade":"The probe's reserve falls faster while a bot charges.","control":"fab_lead_button","saves_charge":true},
 	"wide-tray":{"title":"Widen the bot cargo trays","limit":"Each trip brings 1 kg of rock.","gain":"A trip brings 1.5 kg.","trade":"The rock used is gone.","control":"fab_tray_button"},
+	"track-rollers":{"title":"Put the bots on rollers","limit":"The tracks drag, so a bot's battery only takes it to the nearest rocks.","gain":"The bots drive three times as fast and far, and fetch from any rock on this side of the rift.","trade":"The rock used is gone.","control":"fab_roller_button"},
 	"starboard-arm":{"title":"Repair the damaged arm","limit":"The starboard arm is seized, so nothing braces the wreck and the port arm has to press gently.","gain":"Every arm job takes a third less time for the same energy.","trade":"The rock becomes bearings, and the arm braces the wreck: it does not carry a second tool.","control":"fab_arm_button"},
 	"scan-mirror":{"title":"Give the eye a scan mirror","limit":"The new lens is sharper than the few pixels behind it.","gain":"Every picture has three times the detail across.","trade":"Pictures are only half as sharp while driving.","control":"fab_eye_buttons:scan-mirror"},
 	"fine-scan":{"title":"Give the eye a fine stage","limit":"The scan mirror moves in coarse steps.","gain":"The eye reaches its full sharpness.","trade":"It takes a clear crystal, and pictures soften while driving.","control":"fab_eye_buttons:fine-scan"},
@@ -461,7 +463,7 @@ static func upgrade_findings(f: Dictionary, block: Dictionary, out: Array[Dictio
 		out.append(finding("prove-hard",NEXT,"Prove a rock hard","The fabricator has no rock it can trust.","It only works rock that survived the 750 N crush.","Opens every fabricator upgrade.",
 			{"material":"0.1 kg test portion","needs":"Prepare a portion, bank it, then crush it at 750 N in Research.","blocker":block.get("portion",""),"control":"portion_button","alternatives":"Survey for harder rock if this one fractures."}))
 		return
-	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"starboard-arm":bool(fab.get("starboard_arm",false)),"wide-tray":bool(fab.get("wide_tray",false)),
+	var done: Dictionary={"cache-wall":bool(fab.get("cache_wall",false)),"hard-faced-bit":bit_faced(f),"insulated-lead":bool(fab.get("insulated_lead",false)),"starboard-arm":bool(fab.get("starboard_arm",false)),"wide-tray":bool(fab.get("wide_tray",false)),"track-rollers":bool(fab.get("track_rollers",false)),
 		"scan-mirror":bool(fab.get("scan_mirror",false)),"fine-scan":bool(fab.get("fine_scan",false)),
 		"strong-press":bool(fab.get("strong_press",false)),"reaction-cell":bool(fab.get("reaction_cell",false)),"recycler":bool(fab.get("recycler",false)),"sample-changer":bool(fab.get("sample_changer",false))}
 	for recipe in fab.get("recipes",{}):
@@ -515,7 +517,7 @@ static func history_text(f: Dictionary) -> String:
 		lines.append("%.1f simulated h: %s"%[float(row[0])/3600000000.0,row[1]])
 	for upgrade in f.get("fab",{}).get("upgrades",PackedStringArray()):
 		var parts: PackedStringArray=String(upgrade).split(":",true,1)
-		lines.append("Upgrade: "+parts[0].replace("-"," ")+(" (%s)"%parts[1] if parts.size()>1 else ""))
+		lines.append("Upgrade: "+parts[0].replace("-"," ")+(" (%s)"%Plain.lot(parts[1]) if parts.size()>1 else ""))
 	if lines.size()==1:
 		lines.append("Nothing built yet.")
 	return "\n".join(lines)

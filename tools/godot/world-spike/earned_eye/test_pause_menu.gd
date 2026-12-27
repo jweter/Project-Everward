@@ -177,6 +177,7 @@ func run() -> void:
 	eye._refresh()
 	check(eye.hud.next_line.visible and eye.hud.next_line.text.begins_with("NEXT"), "the picture shows the next step: " + eye.hud.next_line.text)
 	check(CameraHud.next_step("Why.\nNEXT: View eye, hold W to drive 3 m") == "NEXT: Hold W to drive 3 m", "without telling a player who is looking to look")
+	check(CameraHud.next_step("Why.\nNEXT: Recovery → Local specimen 04 → Acquire local specimen", true) == "NEXT: Press G to pick up Local specimen 04", "one key where one key does it")
 	check(t.answer_box != null, "buttons answer")
 	t.menu.show()
 	await frames(2)

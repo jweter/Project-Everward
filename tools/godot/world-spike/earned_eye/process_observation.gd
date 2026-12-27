@@ -60,7 +60,7 @@ var inspect_key:=""
 
 func mount() -> void:
 	var title := Label.new()
-	title.text = "MAPS // INSTRUMENT OBSERVATION"
+	title.text = "Observe the instruments"
 	title.add_theme_font_size_override("font_size", 20)
 	add_child(title)
 	compact_header=Label.new()
@@ -96,7 +96,13 @@ func mount() -> void:
 	screen.custom_minimum_size = Vector2(0, 150)
 	screen.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(screen)
+	# The picture is as wide as its place, so no black bars stand beside it.
+	screen.resized.connect(func():
+		if screen.size.x > 32.0 and screen.size.y > 32.0:
+			var tall := clampi(int(screen.size.y * 1.5), 300, 1080)
+			feed.size = Vector2i(int(tall * clampf(screen.size.x / screen.size.y, 1.2, 4.0)), tall))
 	var footer := Label.new()
+	footer.theme_type_variation = "MutedLabel"
 	footer.text = "Drawn from the readings, not a camera picture. Each rock has a look of its own, but a look proves nothing: only the readings do. Close or switch tabs to continue unattended; results are banked in Research."
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(footer)

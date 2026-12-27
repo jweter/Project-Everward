@@ -167,6 +167,7 @@ struct WorkerBotSaveData {
     WorkerTrail trail{};
     std::vector<Vector3d> via_m{};
     double route_s_m{0.0};
+    std::string next_rock{};       // Far Mining Mk I: where it goes once it is home and empty
     std::string giving_way_to{};   // the worker it backs up for, until that one is past
 };
 inline constexpr double kWorkerBotBatteryJ = 12000.0;
@@ -174,6 +175,7 @@ inline constexpr double kSurveySiteKg = 40.0;       // rock in a newly found out
 inline constexpr double kSurveyCoreKg = 0.50;       // core the surveyor brings back
 inline constexpr double kWorkerBotCargoKg = 1.0;
 inline constexpr double kWorkerBotWideTrayKg = 1.5;          // "wide-tray" upgrade (mine slice 13)
+inline constexpr const char* track_rollers_upgrade = "track-rollers";  // Far Mining Mk I
 inline constexpr double kWorkerBotRadiusM = 0.12;
 inline constexpr int kWorkerBotMaxMiners = 2;             // mine slice 12: a second miner
 [[nodiscard]] inline bool worker_bot_state_valid(const std::string& s) {
@@ -252,6 +254,8 @@ struct SpecimenProvenance {
     std::vector<TrayStage> lens_stages;
     // Colour Filter Wheel Mk I stages on the same cast blank (filter_v1). Absent on older saves.
     std::vector<TrayStage> filter_stages;
+    // Three coated discs cut from the same blank (coat_v1). Absent on older saves.
+    std::optional<TrayStage> filter_coat;
 };
 // Fictional coupon response at 1000 W/m², matched 10 ohm test load.
 // Zero response is a real negative result. No chemical identity inferred.
@@ -1710,6 +1714,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 entry.set("via_m", detail::worker_way_to_json(b.via_m));
                 entry.set("route_s_m", JsonValue(b.route_s_m));
             }
+            if (!b.next_rock.empty()) entry.set("next_rock", JsonValue(b.next_rock));
             if (!b.giving_way_to.empty()) entry.set("giving_way_to", JsonValue(b.giving_way_to));
             bots.push_back(std::move(entry));
         }
@@ -1916,6 +1921,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 }
                 e.set("filter_v1",std::move(stages));
             }
+            if (r.filter_coat) {
+                JsonValue v = JsonValue::make_object();
+                v.set("start_tick",detail::int64_to_json(r.filter_coat->start_tick));
+                v.set("end_tick",detail::int64_to_json(r.filter_coat->end_tick));
+                v.set("energy_j",JsonValue(r.filter_coat->energy_j));
+                e.set("coat_v1",std::move(v));
+            }
             if (!r.link_stages.empty()) {
                 JsonValue stages=JsonValue::make_array();
                 for (const auto& s:r.link_stages) {
@@ -2097,7 +2109,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* upgrades = value.find("opening_upgrades")) {
         for (const auto& u : upgrades->as_array()) {
             const auto id = u.as_string();
-            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || id == sample_changer_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
+            const bool ok = id == "cache-wall" || id == "insulated-lead" || id == "starboard-arm" || id == "wide-tray" || id == track_rollers_upgrade || id == "scan-mirror" || id == "fine-scan" || id == "strong-press" || id == "reaction-cell" || id == recycler_upgrade || id == sample_changer_upgrade || (id.starts_with("hard-faced-bit:") && id.size() > 15);
             if (!ok || std::find(data.opening_upgrades.begin(), data.opening_upgrades.end(), id) != data.opening_upgrades.end())
                 throw std::runtime_error("invalid opening upgrade");
             data.opening_upgrades.push_back(id);
@@ -2315,7 +2327,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     if (const JsonValue* e = value.find("salvage_v1")) {
         for (const auto& [id, kg] : e->require("taken_kg").as_object()) {
             const double amount = kg.as_double();
-            if (!std::isfinite(amount) || amount <= 0.0 || amount > salvage_section_kg(id) + 1e-9) throw std::runtime_error("invalid salvage");
+            const auto section = strip_section_v1(id);
+            if (!section || !std::isfinite(amount) || amount <= 0.0 || amount > section->mass_kg + 1e-9) throw std::runtime_error("invalid salvage");
             data.salvage.taken_kg[id] = amount;
         }
         for (const auto& x : e->require("melts").as_array()) {
@@ -2472,6 +2485,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (const JsonValue* o = entry.find("orders")) b.orders = detail::worker_orders_from_json(*o);
             if (surveyor && (b.orders.keep_kg != 0.0 || b.orders.stop_when_met)) throw std::runtime_error("invalid worker orders");
             if (const JsonValue* w = entry.find("trail_m")) b.trail = detail::worker_way_from_json(*w);
+            if (const JsonValue* w = entry.find("next_rock")) {
+                b.next_rock = w->as_string();
+                if (surveyor || std::none_of(data.world_deposits.begin(), data.world_deposits.end(), [&](const auto& d) { return d.body_id == b.next_rock; }))
+                    throw std::runtime_error("invalid worker order");
+            }
             if (const JsonValue* w = entry.find("giving_way_to")) b.giving_way_to = w->as_string();
             if (const JsonValue* w = entry.find("via_m")) {
                 b.via_m = detail::worker_way_from_json(*w);
@@ -2693,7 +2711,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     (raw != inv.end() && raw->second != 0.0) || output == inv.end() ||
                     std::abs(output->second - optical_cast_remaining_kg(r.collected_mass_kg,
                         e.find("lens_v1") != nullptr && e.find("lens_v1")->is_array() ? e.find("lens_v1")->as_array().size() : 0,
-                        e.find("filter_v1") != nullptr && e.find("filter_v1")->is_array() ? e.find("filter_v1")->as_array().size() : 0)) > 1e-12)
+                        e.find("filter_v1") != nullptr && e.find("filter_v1")->is_array() ? e.find("filter_v1")->as_array().size() : 0,
+                        e.find("coat_v1") != nullptr)) > 1e-12)
                     throw std::runtime_error("invalid cast provenance or inventory");
                 for (const auto& t : r.crush_trials) if (t.tick > c.start_tick) throw std::runtime_error("crush after cast start");
                 if (const auto* lens = e.find("lens_v1")) {
@@ -2745,6 +2764,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     const double part_kg = part == inv.end() ? 0.0 : part->second;
                     if (part_kg != (r.filter_stages.size() == 2 ? filter_feed_kg : 0.0))
                         throw std::runtime_error("invalid filter inventory");
+                }
+                if (const auto* coat = e.find("coat_v1")) {
+                    const TrayStage s{detail::int64_from_json(coat->require("start_tick")),detail::int64_from_json(coat->require("end_tick")),
+                        coat->require("energy_j").as_double(),coat_selectivity};
+                    if (s.start_tick < c.end_tick || s.end_tick <= s.start_tick || s.energy_j != coat_work_j || r.collected_mass_kg < coat_feed_kg ||
+                        double(s.end_tick-s.start_tick)/SimulationClock::TicksPerSecond + 0.02 < coat_work_j/tray_work_power_w ||
+                        r.lens_stages.empty() || !lens_transmission_pass(r.lens_stages[0]))
+                        throw std::runtime_error("invalid filter coating");
+                    r.filter_coat = s;
                 }
                 if (r.electrical_tick && *r.electrical_tick > c.start_tick) throw std::runtime_error("electrical evidence after cast start");
                 r.cast_evidence = c;
@@ -3247,7 +3275,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     // banked outcrop lot that survived the 750 N crush); a hard-faced bit is
     // the probe's fitted bit or a miner's bit.
     const auto mounted_filters=std::count_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.filter_stages.size()==3;});
-    for (const auto& r:data.rock_readings) if (r.bands>mounted_filters) throw std::runtime_error("rock reading in more colours than the filters mounted");
+    const bool coated_filters=std::any_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.filter_coat.has_value();});
+    for (const auto& r:data.rock_readings) if (r.bands>(coated_filters?filter_band_count:mounted_filters)) throw std::runtime_error("rock reading in more colours than the filters mounted");
     if (!data.opening_upgrades.empty()) {
         const bool fab=std::any_of(data.opening_structures.begin(),data.opening_structures.end(),[](const auto& st){return st.kind=="fabricator";});
         // Outcrops with a banked lot that survived the 750 N crush, and with a
@@ -3267,9 +3296,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         if (std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),"wide-tray")!=data.opening_upgrades.end() &&
             std::none_of(data.worker_bots.begin(),data.worker_bots.end(),[](const auto& b){return b.kind=="miner";}))
             throw std::runtime_error("wide tray without a mining bot");
+        if (std::find(data.opening_upgrades.begin(),data.opening_upgrades.end(),track_rollers_upgrade)!=data.opening_upgrades.end() &&
+            std::none_of(data.worker_bots.begin(),data.worker_bots.end(),[](const auto& b){return b.kind=="miner";}))
+            throw std::runtime_error("track rollers without a mining bot");
         if (!fab || (needs_hard && !hard)) throw std::runtime_error("upgrade without a fabricator or hard rock");
         for (const auto& u:data.opening_upgrades) {
-            if (u=="wide-tray" || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade || u==sample_changer_upgrade) continue;  // checked above
+            if (u=="wide-tray" || u==track_rollers_upgrade || u=="strong-press" || u=="reaction-cell" || u==recycler_upgrade || u==sample_changer_upgrade) continue;  // checked above
             if (u=="scan-mirror") {
                 if (std::none_of(data.specimen_provenance.begin(),data.specimen_provenance.end(),[](const auto& r){return r.lens_stages.size()==4;}))
                     throw std::runtime_error("scan mirror without an installed lens");
@@ -3622,6 +3654,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         }
         if (data.probe.awakening_fan_peak_w!=(sv.parts.contains("fan-array") ? fan_array_peak_w : 0.0)) throw std::runtime_error("fan array rating lacks its casting");
         const double plates=data.orbit ? orbit_plate_kg(*data.orbit) : 0.0;
+        if (sv.beyond_melting_kg()>plates+1e-9) throw std::runtime_error("more scrap than the hearth can melt");
         if (sv.scrap_kg()-plates < -1e-9 || sv.metal_kg() < -1e-9) throw std::runtime_error("more metal than was cut");
         for (const auto& [lot,mass]:data.probe.material_inventory_kg) {
             if (!salvage_reserved(lot) || mass==0.0) continue;
@@ -3675,6 +3708,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
         std::array<bool,filter_band_count> filled{};
         std::optional<std::int64_t> lens_installed_tick;
         for (const auto& r : data.specimen_provenance) if (r.lens_stages.size() == 4) lens_installed_tick = r.lens_stages[3].end_tick;
+        int coats = 0;
+        for (const auto& r : data.specimen_provenance) if (r.filter_coat) {
+            if (!lens_installed_tick || r.filter_coat->start_tick < *lens_installed_tick) throw std::runtime_error("filter installed without a lens");
+            if (++coats > 1) throw std::runtime_error("filters coated twice");
+        }
         for (const auto& r : data.specimen_provenance) {
             if (r.filter_stages.size() < 3) continue;
             const int band = filter_band_v1(r.source_body_id);
@@ -3938,6 +3976,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             for (const auto& t:r.tray_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future tray evidence");
             for (const auto& t:r.lens_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future lens evidence");
             for (const auto& t:r.filter_stages) if (t.end_tick>save.simulation_tick) throw std::runtime_error("future filter evidence");
+            if (r.filter_coat && r.filter_coat->end_tick>save.simulation_tick) throw std::runtime_error("future filter evidence");
             if (r.refinement_evidence && r.refinement_evidence->cycle.end_tick > save.simulation_tick) throw std::runtime_error("future refinement evidence");
             if (r.cast_evidence && r.cast_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future cast evidence");
             if (r.phase_evidence && r.phase_evidence->end_tick > save.simulation_tick) throw std::runtime_error("future phase evidence");

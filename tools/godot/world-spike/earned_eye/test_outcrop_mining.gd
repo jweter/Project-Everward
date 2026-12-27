@@ -999,7 +999,7 @@ func retarget_checks(eye: Node) -> void:
 		return
 	check(not panel.bot_target_button.disabled, "a parked empty bot can change outcrop: " + panel.bot_target_button.tooltip_text)
 	panel.bot_target_button.pressed.emit()
-	check(sim.get_bot(bot_id)["outcrop_id"] == b_id and panel.bot_status.text.contains("MINING BOT (outcrop B)"), "mining bot now works B: " + panel.bot_status.text)
+	check(sim.get_bot(bot_id)["outcrop_id"] == b_id and panel.bot_status.text.begins_with("MINING BOT (") and panel.bot_status.text.contains("outcrop B): "), "mining bot now works B: " + panel.bot_status.text)
 	check(panel.bot_target_button.text == "Mining bot: work outcrop A", "and can be sent back to A")
 	var retargeted: String = eye.capture_opening_checkpoint()
 	check(not retargeted.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with the bot on B")
@@ -1098,7 +1098,7 @@ func fab_checks(eye: Node) -> void:
 	var bit: String = String(sim.get_bot(bot_id)["drill_bit_lot"])
 	recharge(eye, 8000.0)
 	panel.refresh()
-	check(not panel.fab_bit_button.disabled and panel.fab_status.text.contains(bit), "hard-facing offered for the miner's bit: " + panel.fab_bit_button.tooltip_text)
+	check(not panel.fab_bit_button.disabled and panel.fab_status.text.contains(preload("res://earned_eye/plain_words.gd").lot(bit)), "hard-facing offered for the miner's bit: " + panel.fab_bit_button.tooltip_text)
 	panel.fab_bit_button.pressed.emit()
 	check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)["facing_bit_hard_faced"]) and panel.state != "cutting", 400.0), "the bit is hard-faced: " + panel.message)
 	check(panel.message.contains("900 J"), "result names the new pass cost: " + panel.message)
@@ -1320,7 +1320,7 @@ func bot2_checks(eye: Node) -> void:
 	eye.step(0.2)
 	check(eye.crash_site.bot2_visual.visible and eye.crash_site.bot_visual.visible, "both bots are drawn")
 	panel.refresh()
-	check(not panel.bot2_build_button.visible and panel.bot2_work_button.visible and panel.bot2_status.text.contains("SECOND MINING BOT (outcrop C)"), "second bot controls: " + panel.bot2_status.text)
+	check(not panel.bot2_build_button.visible and panel.bot2_work_button.visible and panel.bot2_status.text.begins_with("SECOND MINING BOT (") and panel.bot2_status.text.contains("outcrop C): "), "second bot controls: " + panel.bot2_status.text)
 	var two: String = eye.capture_opening_checkpoint()
 	check(not two.is_empty() and eye.checkpoint_world_matches(sim), "checkpoint with two bots")
 	# Both bots drill at once.
@@ -1438,6 +1438,9 @@ func bake_gas(eye: Node) -> void:
 		panel.refresh()
 		check(not panel.cache_take_button.disabled, "rock comes from the cache for a bake: " + panel.cache_request_blocker("take"))
 		panel.cache_take_button.pressed.emit()
+		# One load is enough for a bake. Until the sun furnace stands, the arm would go on
+		# fetching rock for it, and be on its way when the next job here is asked for.
+		panel.take_on = false
 		run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "take", 120.0)
 		run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 120.0)
 		hibernate_until(eye, 95000.0)

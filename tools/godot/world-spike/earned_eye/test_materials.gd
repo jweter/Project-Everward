@@ -2,6 +2,7 @@ extends SceneTree
 ## The Materials table and the test reports, on authored records.
 const Browser = preload("res://earned_eye/material_browser.gd")
 const Catalog = preload("res://earned_eye/material_catalog.gd")
+const Identity = preload("res://earned_eye/material_identity.gd")
 const Reports = preload("res://earned_eye/lab_reports.gd")
 var checks := 0
 var failures := 0
@@ -20,6 +21,52 @@ func lot(id: String, more: Dictionary) -> Dictionary:
 
 func shown(b: Browser) -> Array:
 	return b.table.get_root().get_children().map(func(item): return item.get_text(0))
+
+func scan(counts: Array) -> Array:
+	var out := []
+	for i in 6:
+		out.append({"element": ["Ti", "Mn", "Fe", "Ni", "Cu", "Zn"][i], "energy_kev": 6.4, "counts": counts[i]})
+	return out
+
+## A name only ever says what a test has shown.
+func identity() -> void:
+	var called := func(seen): return Identity.name_of("awakening-lot-02", seen)
+	check(called.call({}) == "" and called.call({"no_fracture_at_n": 750.0}) == "", "no name before a test that tells")
+	check(called.call({"resistance_ohm": 45.0}) == "Metal-bearing rock" and called.call({"resistance_ohm": 7.0e5}) == "Stony rock", "current tells ore from stone")
+	check(called.call({"resistance_ohm": 7.0e5, "volatile_fraction": 0.065}) == "Claystone" and called.call({"resistance_ohm": 45.0, "volatile_fraction": 0.1}) == "Claystone with metal", "bound water tells clay")
+	check(called.call({"volatile_fraction": 0.55}) == "Dirty ice" and Identity.name_of("crash-crag-w", {}) == "Dirty ice", "ice")
+	check(called.call({"resistance_ohm": 45.0, "xrf_channels": scan([599, 2, 1, 841, 609, 640])}) == "Nickel ore", "the strongest X-ray line names the ore")
+	check(called.call({"xrf_channels": scan([15, 11, 169, 5, 732, 15])}) == "Copper ore" and called.call({"xrf_channels": scan([779, 4, 379, 605, 189, 726])}) == "Titanium and zinc ore", "one metal, or two nearly as strong")
+	check(called.call({"xrf_channels": scan([1, 2, 3, 4, 5, 6])}) == "Plain stone", "no line, no ore")
+	var pieces := [lot("awakening-lot-02", {"resistance_ohm": 84.0}), lot("awakening-lot-02-fresh-02", {})]
+	check(Identity.names(pieces) == {"awakening-lot-02": "Metal-bearing rock"}, "a test on one piece names them all")
+	check(Identity.rock_of("crash-outcrop-a-cut-01") == "crash-outcrop-a" and Identity.rock_of("fracture-lot") == "fracture-lot", "which rock a piece is from")
+	var words := Identity.describe("awakening-lot-02", {"xrf_channels": scan([15, 11, 969, 5, 32, 15]), "feed_purity": 0.64, "refined_purity": 0.92, "electrical_kind": "conductor"})
+	check(words.contains("64% of the rock is iron mineral. Refined, it is iron metal, 92% pure"), "refining says what came out: " + words)
+	check(Identity.describe("awakening-lot-02", {"resistance_ohm": 45.0}).contains("Why refine it"), "and why to do it")
+
+func grouped(b: Browser) -> void:
+	if b.sort_column != 0:
+		b.sort_by(0)
+	b.present([
+		lot("awakening-lot-01", {"intact_mass_kg": 0.0}), lot("awakening-lot-01-fresh-02", {"intact_mass_kg": 0.42, "resistance_ohm": 45.0}),
+		lot("awakening-lot-01-fresh-03", {"intact_mass_kg": 0.42}), lot("awakening-lot-02", {"intact_mass_kg": 0.31})], [], "")
+	check(shown(b) == ["Specimen 1", "Specimen 2"], "one line for each rock: %s" % [shown(b)])
+	var rock: TreeItem = b.table.get_root().get_child(0)
+	check(rock.collapsed and rock.get_child_count() == 3 and rock.get_text(1) == "840.0 g" and rock.get_text(3) == "2 of 3 left" and rock.get_child(0).get_text(0) == "First piece" and rock.get_child(2).get_text(0) == "Piece 3" and rock.get_text(4) == "45.0 Ω", "with its pieces inside, their weight together and what any of them showed: %s" % [range(8).map(func(i): return rock.get_text(i))])
+	b.select("awakening-lot-01-fresh-03")
+	check(rock.is_selected(0), "a piece inside a closed line marks the line")
+	rock.collapsed = false
+	b.select("awakening-lot-01")
+	check(b.table.get_selected() == rock.get_child(0), "and itself once it is open")
+	b.present([
+		lot("awakening-lot-01", {"intact_mass_kg": 0.5}), lot("awakening-lot-02", {"intact_mass_kg": 0.42}), lot("awakening-lot-02-fresh-02", {"intact_mass_kg": 0.42}),
+		lot("awakening-lot-03", {"intact_mass_kg": 0.0}), lot("awakening-lot-03-fresh-02", {"intact_mass_kg": 0.0})], [], "")
+	b.sort_by(1)
+	check(shown(b) == ["Specimen 2", "Specimen 1", "Specimen 3"], "a rock sorts by all its pieces together: %s" % [shown(b)])
+	b.sort_by(3)
+	check(shown(b) == ["Specimen 2", "Specimen 1", "Specimen 3"], "most pieces left first, used up last: %s" % [shown(b)])
+	b.sort_by(0)
 
 func run() -> void:
 	var records: Array = [
@@ -75,5 +122,7 @@ func run() -> void:
 	var heat := Reports.reports_for(records[2], log_rows)
 	check(heat.size() == 2 and heat[0]["calculated"][0].contains("556 J/(kg·K)"), "calculated values are kept apart from measured ones: %s" % [heat[0]["calculated"]])
 	check(Reports.text(heat[1], records[2]).contains("3.0 µA") and Reports.text(heat[1]).contains("not impedance spectroscopy"), "tests that only mark the record get a report too")
+	identity()
+	grouped(b)
 	print("MATERIALS_%s checks=%d failures=%d" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(0 if failures == 0 else 1)

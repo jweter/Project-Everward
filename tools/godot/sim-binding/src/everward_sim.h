@@ -224,7 +224,7 @@ public:
     bool start_furnace_build(int arm);
     Dictionary get_salvage(int arm) const;
     bool start_salvage(int arm,const String& section_id);
-    bool start_metal_service(int arm);
+    bool start_metal_service(int arm, bool reload = true);
     bool start_cast(int arm,const String& part_id);
     bool start_furnace_service(int arm);
     Dictionary get_tender(int arm) const;
@@ -307,6 +307,8 @@ public:
     String get_bot_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route) const;
     bool start_bot_build(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route);
     String get_bot_target_blocker(const String& id, const String& outcrop, const PackedFloat64Array& stop) const;
+    String get_send_miner_blocker(const String& id, const String& rock) const;
+    bool send_miner(const String& id, const String& rock);
     bool set_bot_target(const String& id, const String& outcrop, const PackedFloat64Array& stop);
     String get_scout_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route,
                                    const String& site_id, const PackedFloat64Array& site) const;

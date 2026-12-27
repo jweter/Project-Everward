@@ -155,17 +155,18 @@ func run() -> void:
 	eye.terminal.recovery.cut_job = "furnace_build"
 	eye.terminal.recovery.state = "cut_deploy"
 	for i in range(2400):
-		if eye.terminal.recovery.state == "blocked":
+		if eye.terminal.recovery.state in ["blocked", "idle"]:
 			break
 		eye.step(0.05)
-	check(eye.terminal.recovery.state == "blocked" and eye.terminal.recovery.message.contains("cannot reach the furnace"), "an order out of reach fails: " + eye.terminal.recovery.message)
+	var failed: String = eye.terminal.recovery.state
+	check(failed in ["blocked", "idle"] and eye.terminal.recovery.message.contains("cannot reach the furnace"), "an order out of reach fails: " + eye.terminal.recovery.message)
 	t.open_saves()
 	check(not saves.save_button.disabled, "the game can be saved after a failed arm order: " + eye.opening_checkpoint_blocker())
 	var stuck: String = eye.sim.save_json()
 	saves.name_edit.text = "After a failed order"
 	saves.save_button.pressed.emit()
 	var after := path_of(saves, "After a failed order")
-	check(not after.is_empty() and eye.terminal.recovery.state == "blocked", "that save is written and the game stays as it was")
+	check(not after.is_empty() and eye.terminal.recovery.state == failed, "that save is written and the game stays as it was")
 	eye.step(1.0)
 	check(saves.library.load_save(after) and eye.sim.save_json() == stuck and eye.terminal.recovery.state == "idle", "it loads exactly, with the arm free for a new order")
 
@@ -214,12 +215,26 @@ func run() -> void:
 	check(eye.sim.save_json() == live and saves.status.text.contains("could not be loaded"), "a save with invalid contents is refused and the game kept")
 
 	# Delete asks first and removes only the chosen file.
+	for path in [first, older]:
+		Image.create_empty(32, 18, false, Image.FORMAT_RGB8).save_jpg(SaveLibrary.picture_path(path))
+	saves.cards.pictures.clear()
+	check(saves.cards.picture(first) != null and saves.items.size() == 8, "a save shows what the eye saw, and the picture is not a save of its own")
 	pick(saves, older)
 	saves.delete_button.pressed.emit()
 	check(FileAccess.file_exists(older), "delete waits for confirmation")
 	confirm(saves)
 	check(not FileAccess.file_exists(older) and saves.items.size() == 7 and FileAccess.file_exists(first), "only the chosen save is deleted")
+	check(not FileAccess.file_exists(SaveLibrary.picture_path(older)) and FileAccess.file_exists(SaveLibrary.picture_path(first)), "its picture goes with it, and no other")
 	check(not saves.library.delete("user://interface-elsewhere.json"), "files outside the save folder cannot be deleted")
+
+	# A save from before Dec 26 holds the collector's smaller peak of that time.
+	# The game works the number out anew, and everything else must match exactly.
+	var dec25 := FileAccess.get_file_as_string("res://earned_eye/tank_save.json")
+	var peak := 'awakening_collector_peak_w\\": 3.929310000000001'
+	check(dec25.contains(peak) and eye.restore_opening_checkpoint(dec25.replace(peak, 'awakening_collector_peak_w\\": 1.4288400000000001')), "a save with the older collector figure still opens")
+	eye.terminal.goal_closed="Your goal is done."
+	check(eye.restore_opening_checkpoint(dec25) and eye.terminal.goal_closed.is_empty(), "a loaded save does not bring along the last game's finished goal")
+	check(eye.as_written_now("a\nb", "a\nc").is_empty(), "a save that differs anywhere else is refused")
 
 	eye.queue_free()
 	cleanup(dir)

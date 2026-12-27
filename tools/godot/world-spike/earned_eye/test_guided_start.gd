@@ -11,12 +11,13 @@ extends SceneTree
 ## checks only what is still ahead.
 const Machine := preload("res://earned_eye/machine_sounds.gd")
 const Scene = preload("res://earned_eye/awakening.tscn")
+const Stages := preload("res://earned_eye/plan_stages.gd")
 const STEP_LIMIT := 1600
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
 const CIRCLES := 13
-const SAVE_EVERY := 5
+const SAVE_EVERY := 4
 const LOADS_WANTED := 20
 var eye: Node
 var t: CanvasLayer
@@ -28,7 +29,12 @@ var loads := 0
 ## Why time-lapses ended by themselves.
 var stops: Array[String] = []
 var quickest := 0.0
-const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+## The short road to orbit, which every new game leads down (docs/TWO_HOURS_TO_ORBIT.md).
+const ROAD: Array[String] = ["eye","specimen","collector","lens","first filter","true colour","drive","basin","new rock","far rock","ice seam","drill bit","thruster","furnace","tender","tank filled","first flight","scrap","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+## With -- --workshop the card leads through everything the probe can build first.
+const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","first filter","true colour","thruster","furnace","tender","tank filled","first flight","second bit","far rock","ice seam","fine eye","scrap","road wheels","gas bottle","fan array","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+var milestones: Array[String] = ROAD
+var workshop := false
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -108,10 +114,11 @@ func drive_as_told(said: String) -> void:
 		press(KEY_SPACE,true)
 		settle(1.0)
 		if not bool(eye.sim.get_departure().get("flying",false)):
+			# The arms fold first, and then it goes by itself.
 			settle(15.0)
-			if not eye.arms_moving() and "Stowing" in eye.drive_notice:
-				fail("the feed still says it is folding the arms")
-			return
+			if not bool(eye.sim.get_departure().get("flying",false)):
+				fail("one press of Space does not launch: "+eye.last_command+" "+eye.drive_notice)
+				return
 		if t.menu.visible:
 			fail("the launch happens behind the onboard computer")
 		for i in 3000:
@@ -244,7 +251,7 @@ func note_milestones() -> void:
 		"orbit":bool(eye.sim.get_departure().get("in_orbit",false)),
 		"the stern":bool(eye.flying_free.get("stern_found",false))}
 	for name in done:
-		if done[name] and not name in reached:
+		if done[name] and name in milestones and not name in reached:
 			reached.append(name)
 			print("GUIDED ",name," at ",int(eye.sim.get_tick()/1000000)," s")
 
@@ -266,6 +273,7 @@ func resume(step: int) -> bool:
 	eye.queue_free()
 	eye=next
 	t=eye.terminal
+	t.workshop_first=workshop
 	r=t.recovery
 	await process_frame
 	loads+=1
@@ -291,6 +299,9 @@ func come_back() -> void:
 	var up: String=eye.capture_opening_checkpoint()
 	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
 		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
+		return
+	if eye.departure_view.saved.is_empty():
+		fail("a game loaded in orbit does not know the way back to the basin")
 		return
 	loads+=1
 	eye.route_optical_power(true)
@@ -681,6 +692,9 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	t=eye.terminal
+	workshop="--workshop" in OS.get_cmdline_user_args()
+	milestones=WORKSHOP if workshop else ROAD
+	t.workshop_first=workshop
 	r=t.recovery
 	var last:=""
 	var repeats:=0
@@ -696,7 +710,7 @@ func run() -> void:
 				fail("cannot load "+argument)
 			note_milestones()
 			# Some of them only show while they happen, so count all up to the last.
-			before=MILESTONES.slice(0,MILESTONES.find(reached.back())+1)
+			before=milestones.slice(0,milestones.find(reached.back())+1)
 			reached=before.duplicate()
 			asked="wider trays" in before
 			strayed="tender" in before
@@ -711,6 +725,10 @@ func run() -> void:
 			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
 			break
 		var module: String=t.guidance_state()["module"]
+		var unclear: Array[String]=Stages.audit(t.entries,t.latest_snapshot) if steps%10==0 else ([] as Array[String])
+		if not unclear.is_empty():
+			fail("step %d, Engineering: %s"%[steps,"; ".join(unclear)])
+			break
 		if not "NEXT:" in said and not "NEXT (" in said:
 			fail("step %d gives no next step: %s"%[steps,said])
 			break
@@ -766,11 +784,10 @@ func run() -> void:
 			fail("nothing marks the end of the flight")
 		else:
 			come_back()
-	var ahead:=MILESTONES.filter(func(name): return not name in before)
-	# The blue glass for the first filter turns up before or after the climb to the
-	# fine eye, depending on which rock comes back in time. Both are a fair game.
+	var ahead:=milestones.filter(func(name): return not name in before)
+	# The first filter can be cut from tinted rock or coated with the rest. Both are a fair game.
 	var free:=func(name): return name!="first filter" and not name in before
-	if reached.filter(free)!=MILESTONES.filter(free) or not "first filter" in reached:
+	if reached.filter(free)!=milestones.filter(free) or not "first filter" in reached:
 		fail("milestones reached: "+", ".join(reached))
 	if before.is_empty() and not stops.has("There is enough gas in the jar to fly."):
 		fail("time ran on after there was enough gas: "+", ".join(stops))

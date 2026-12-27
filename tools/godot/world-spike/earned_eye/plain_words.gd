@@ -3,6 +3,16 @@ extends RefCounted
 ## what is stored, compared or sent back to the simulation keeps its own spelling.
 static var _ledge: RegEx
 static var _cut: RegEx
+static var _form: RegEx
+
+## What the player's tests have shown each rock to be: {"awakening-lot-02": "Nickel ore"}.
+## The terminal fills this in from material_identity.gd each time it reads the records.
+static var known := {}
+
+## What was made from a sample, by the front of its stored name.
+const FORMS := {"refined":"Refined part of", "residue":"Waste rock from", "cast":"Cast blank of", "fragments":"Fragments of", "tray":"Tray of",
+	"electrical":"Electrical part of", "solar":"Solar collector of", "sieve-fine":"Fine grains of", "sieve-coarse":"Coarse grains of",
+	"coupon-fine":"Pressed fine grains of", "coupon-coarse":"Pressed coarse grains of"}
 
 ## Why a test cannot run yet, as the simulation says it, and what a player reads.
 ## Anything that is not here is shown as it came: a missing word is never guessed.
@@ -32,7 +42,8 @@ static func reason(native: String) -> String:
 			return pair[1]
 	return tidy(native)
 
-## "awakening-lot-02-fresh-04" is the fourth piece of the second specimen.
+## "awakening-lot-02-fresh-04" is the fourth piece of the second specimen. Once the
+## player knows the material, that comes first: "Nickel ore (specimen 2), piece 4".
 static func lot(id: String) -> String:
 	return tidy(id)
 
@@ -53,12 +64,23 @@ static func tidy(text: String) -> String:
 	if _ledge == null:
 		_ledge = RegEx.create_from_string("awakening-lot-(\\d+)(?:-fresh-(\\d+))?")
 		_cut = RegEx.create_from_string("crash-(outcrop|crag)-([a-z])[:-](cut|portion)-(\\d+)")
+		_form = RegEx.create_from_string("campaign-([a-z-]+):(?=awakening-lot-|crash-)")
+	for hit in _form.search_all(text):
+		if FORMS.has(hit.get_string(1)):
+			text = _swap(text, hit.get_string(), FORMS[hit.get_string(1)] + " ")
 	for hit in _ledge.search_all(text):
 		var piece := hit.get_string(2)
-		text = _swap(text, hit.get_string(), "Specimen %d%s" % [int(hit.get_string(1)), "" if piece.is_empty() else ", piece %d" % int(piece)])
+		text = _swap(text, hit.get_string(), "%s%s" % [_called("awakening-lot-" + hit.get_string(1), "Specimen %d" % int(hit.get_string(1))), "" if piece.is_empty() else ", piece %d" % int(piece)])
 	for hit in _cut.search_all(text):
-		text = _swap(text, hit.get_string(), "%s %s, %s %d" % [hit.get_string(1).capitalize(), hit.get_string(2).to_upper(), "sample" if hit.get_string(3) == "cut" else "portion", int(hit.get_string(4))])
+		text = _swap(text, hit.get_string(), "%s, %s %d" % [_called("crash-%s-%s" % [hit.get_string(1), hit.get_string(2)], "%s %s" % [hit.get_string(1).capitalize(), hit.get_string(2).to_upper()]), "sample" if hit.get_string(3) == "cut" else "portion", int(hit.get_string(4))])
 	return text.replace("campaign-cell:", "Cell of ")
+
+static func _called(rock: String, place: String) -> String:
+	return "%s (%s)" % [known[rock], place.left(1).to_lower() + place.substr(1)] if known.has(rock) else place
+
+## A place the player goes to, with what it is made of behind it: "Outcrop A (iron ore)".
+static func place(rock: String, called: String) -> String:
+	return "%s (%s)" % [called, String(known[rock]).to_lower()] if known.has(rock) else called
 
 ## The first one only, so "…-02" does not eat the start of "…-02-fresh-04".
 static func _swap(text: String, old: String, new: String) -> String:

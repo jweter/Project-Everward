@@ -3,16 +3,16 @@ const Plain = preload("res://earned_eye/plain_words.gd")
 ## Player-facing guidance only. A need is not a recipe or an authorization.
 const NEEDS := {
 	"optics":"See the surroundings so the probe can locate and handle specimens.",
-	"solar":"Generate more power to sustain experiments and future repairs.",
+	"solar":"A bigger collector catches more sun, so the battery fills faster.",
 	"battery":"Store more energy for work when generation is low.",
 	"endurance":"Keep enough energy to continue working without shutting down.",
 	"arm":"Free the seized second arm, so that every arm job takes a third less time.",
-	"propulsion":"Reach new material sources with ground mobility.",
-	"acoustics":"Investigate vibration sensing; a working sensor is not available yet."
+	"propulsion":"Get the wheels turning and drive down into the basin, to rock nobody has seen.",
+	"acoustics":"Hear how a rock rings, to find cracks inside it without breaking it."
 }
 
 static func need(project: Dictionary) -> String:
-	return String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair.")))
+	return Plain.tidy(String(NEEDS.get(project.get("id",""),project.get("why","Collect evidence for the next repair."))))
 
 # Unknown blockers remain native explanations, never guessed recipes.
 ## One press does every quick step a test still needs (engineering_terminal.gd, set_up_experiment).
@@ -22,7 +22,7 @@ static func experiment_step(target: Dictionary, setup: String = "") -> String:
 	var question: String=String(target.get("question",target.get("question_id","Experiment")))
 	var path: String="Research → %s → %s"%[Plain.lot(String(target.get("lot","Choose specimen"))),question]
 	if target.get("state")=="ready":
-		return path+" → Run selected experiment"
+		return path+" → "+(setup if not setup.is_empty() else "Run selected experiment")
 	if target.get("state")=="blocked":
 		return path+" → "+(setup if not setup.is_empty() else "Read setup requirement (red)")
 	return path+" → Review evidence (not runnable)"
@@ -41,7 +41,7 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 		var purpose: String=target.get("purpose","")
 		if not purpose.is_empty() and not (not project.is_empty() and purpose==need(project)):
 			lines.append("NEED: "+purpose)
-		if target.get("state")=="blocked" and not String(target.get("reason","")).is_empty():
+		if target.get("state")=="blocked" and not advice.get("one_press",false) and not String(target.get("reason","")).is_empty():
 			lines.append(("FIRST: "+Plain.reason(String(target["reason"]))+" The button \"%s\" does it in one press."%SET_UP) if setup==SET_UP else "BLOCKED: "+Plain.reason(String(target["reason"])))
 		if target.has("stage") and target.has("total"):
 			lines.append("NEXT (%d/%d): %s"%[target["stage"],target["total"],experiment_step(target,setup)])

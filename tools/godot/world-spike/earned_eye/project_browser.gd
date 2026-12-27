@@ -28,13 +28,15 @@ const STATUSES := {
 	FUTURE: {"color": Color("8d9a9a"), "means": "Not in this build yet."},
 	DONE: {"color": Color("6bcf7f"), "means": "Built and working."},
 }
-const GROUPS := ["Critical survival", "Power generation", "Energy storage", "Repairs and maintenance", "Mobility",
-	"Material characterization", "Scientific instruments", "Material processing", "Manufacturing", "Sensors",
+const GROUPS := ["Critical survival", "Sensors", "Power generation", "Energy storage", "Repairs and maintenance", "Mobility",
+	"Material characterization", "Scientific instruments", "Material processing", "Manufacturing",
 	"Future engineering opportunities", "Completed projects"]
-## Folded until the player opens them: nothing in them is waiting.
-const QUIET := ["Future engineering opportunities", "Completed projects"]
+## Folded until the player opens them: nothing waits for what is in them.
+const QUIET := ["Material characterization", "Scientific instruments", "Material processing", "Manufacturing", "Future engineering opportunities", "Completed projects"]
+## Nothing on the way to launch waits for these.
+const OPTIONAL := ["Material characterization", "Scientific instruments", "Material processing", "Manufacturing"]
 const HOME := {"endurance": "Critical survival", "solar": "Power generation", "battery": "Energy storage",
-	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Sensors",
+	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Scientific instruments",
 	"instrument:metrology": "Scientific instruments", "instrument:xrf": "Scientific instruments",
 	"instrument:fragments": "Material processing", "instrument:burn": "Scientific instruments", "instrument:higher_load": "Scientific instruments"}
 const CHARACTERIZE := ["inspect", "electrical", "thermal", "melt", "crush", "higher_load", "scan_xrf", "fine_electrical", "fine_thermal", "coarse_electrical", "coarse_thermal", "fine_coupon_electrical", "coarse_coupon_electrical"]
@@ -173,10 +175,18 @@ func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now
 		var plan: Dictionary = Plan.for_item(item, snapshot)
 		var status := status_of(item, plan, running_lot)
 		rows.append({"id": item["id"], "title": item["title"], "lot": item.get("lot", ""), "method": method_of(item), "status": status,
-			"group": group_of(item, status), "score": item["score"], "step": step_key(plan), "next": plan.get("next", {}).get("title", ""), "next_lot": plan.get("next", {}).get("lot", ""), "done": plan.get("done", 0), "total": plan.get("total", 0), "order": i})
+			"group": group_of(item, status), "score": item["score"], "step": step_key(plan), "next": plan.get("next", {}).get("title", ""), "next_lot": plan.get("next", {}).get("lot", ""), "done": plan.get("done", 0), "total": plan.get("total", 0), "stops": stops_of(plan, item), "order": i})
 	active_id = chosen
 	selected_id = inspected_now
 	rebuild()
+
+const PlanStages = preload("res://earned_eye/plan_stages.gd")
+## [done, all] of the few steps the plan beside the list shows.
+static func stops_of(plan: Dictionary, item: Dictionary) -> Array:
+	if plan.get("steps", []).is_empty():
+		return [0, 0]
+	var stages := PlanStages.of(plan, item)
+	return [stages.filter(func(one): return one["state"] == Plan.DONE).size(), stages.size()]
 
 func visible_rows() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
@@ -222,7 +232,11 @@ func count(status: String) -> int:
 
 func rebuild() -> void:
 	var now := visible_rows()
-	summary.text = "%d of %d projects shown. %d can go forward now." % [now.size(), rows.size(), count(AVAILABLE) + count(CRITICAL)]
+	var open := rows.filter(func(row): return row["status"] not in [DONE, FUTURE])
+	var side := open.filter(func(row): return row["group"] in OPTIONAL).size()
+	summary.text = "%d main project%s. %d more are optional research: do them when you are curious." % [open.size() - side, "" if open.size() - side == 1 else "s", side]
+	if now.size() < rows.size():
+		summary.text += " Showing %d of %d." % [now.size(), rows.size()]
 	var best := best_step()
 	if not best.is_empty():
 		summary.text += "\nHelps the most, %d projects at once: %s%s." % [best["projects"].size(), String(best["title"]).trim_suffix("."), " (%s)" % Plain.lot(best["lot"]) if best["lot"] != "" else ""]
@@ -260,11 +274,19 @@ func mark(id: String) -> void:
 func _group(group: String, members: Array) -> Control:
 	var box := FoldableContainer.new()
 	var ready := members.filter(func(row): return row["status"] in [AVAILABLE, CRITICAL]).size()
-	box.title = "%s  (%d%s)" % [group, members.size(), ", %d ready" % ready if ready > 0 else ""]
-	# A search opens what it finds.
-	box.folded = folded.get(group, group in QUIET) and search.text.strip_edges().is_empty() and filter.selected <= 0
+	box.title = "%s%s  (%d%s)" % ["Optional: " if group in OPTIONAL else "", group, members.size(), ", %d ready" % ready if ready > 0 else ""]
+	# A search opens what it finds, and the player's own goal is never hidden.
+	box.folded = folded.get(group, group in QUIET and not members.any(func(row): return row["id"] in [active_id, selected_id])) and search.text.strip_edges().is_empty() and filter.selected <= 0
 	box.folding_changed.connect(func(is_folded): folded[group] = is_folded)
+	# The name of a group is a quiet line over its cards, not another plate.
+	for look in ["title_panel", "title_hover_panel", "title_collapsed_panel", "title_collapsed_hover_panel"]:
+		box.add_theme_stylebox_override(look, Look.box(Color(Look.RAISED, 0.35 if look.contains("hover") else 0.0), 2, 3, 6))
+	box.add_theme_stylebox_override("panel", Look.box(Color.TRANSPARENT, 0, 1, 0))
+	box.add_theme_font_size_override("font_size", 14)
+	box.add_theme_color_override("font_color", Look.MUTED)
+	box.add_theme_color_override("collapsed_font_color", Look.MUTED)
 	var inside := VBoxContainer.new()
+	inside.add_theme_constant_override("separation", 4)
 	box.add_child(inside)
 	var methods := {}
 	for row in members:
@@ -294,7 +316,8 @@ func progress(row: Dictionary) -> String:
 func _row(row: Dictionary, text: String) -> Control:
 	var line := HBoxContainer.new()
 	var button := Button.new()
-	button.theme_type_variation = "NavButton"
+	button.theme_type_variation = "RowButton"
+	button.icon = Icons.get_icon(sign_of(row), 22, STATUSES[row["status"]]["color"])
 	button.toggle_mode = true
 	button.text = text + ("  (your active project)" if row["id"] == active_id else "")
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -304,9 +327,49 @@ func _row(row: Dictionary, text: String) -> Control:
 		mark(row["id"])
 		inspected.emit(row["id"]))
 	line.add_child(button)
-	line.add_child(badge(row["status"]))
+	var ends := HBoxContainer.new()
+	ends.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ends.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	ends.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ends.offset_right = -10
+	button.add_child(ends)
+	ends.add_child(badge(row["status"]))
+	ends.add_child(_ring(row))
+	# The words end where the badge begins.
+	ends.minimum_size_changed.connect(func():
+		var plate := Look.box(Color(Look.RAISED, 0.35), 12, 9, 8)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			plate = Look.box(Look.RAISED if state != "normal" else Color(Look.RAISED, 0.35), 12, 9, 8, Look.AMBER if state.contains("pressed") else Color.TRANSPARENT)
+			plate.content_margin_right = ends.get_combined_minimum_size().x + 18.0
+			button.add_theme_stylebox_override(state, plate))
 	buttons[row["id"]] = button
 	return line
+
+const Icons = preload("res://earned_eye/icons.gd")
+const SIGNS := {"endurance": "battery", "solar": "solar", "battery": "cell", "arm": "arm", "propulsion": "wheel", "optics": "lens", "acoustics": "sound_test", "drill-bit": "drill", "instrument:metrology": "weigh", "instrument:xrf": "xray", "instrument:fragments": "grind", "instrument:burn": "melt", "instrument:higher_load": "weight"}
+static func sign_of(row: Dictionary) -> String:
+	return SIGNS.get(row["id"], {"Mobility": "wheel", "Sensors": "lens", "Power generation": "solar", "Energy storage": "battery", "Material characterization": "Research", "Scientific instruments": "xray", "Material processing": "refine"}.get(row["group"], "parts"))
+
+## How much of the plan is done, as a ring with the steps left inside it.
+static func _ring(row: Dictionary) -> Control:
+	var stops: Array = row.get("stops", [row["done"], row["total"]])
+	var ring := Control.new()
+	ring.custom_minimum_size = Vector2(28, 28)
+	ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.draw.connect(func():
+		var at := Vector2(14, 14)
+		if row["status"] == DONE:
+			ring.draw_texture_rect(Icons.get_icon("done", 22, Look.GREEN), Rect2(3, 3, 22, 22), false)
+			return
+		if stops[1] == 0:
+			return
+		ring.draw_arc(at, 11.5, 0.0, TAU, 40, Look.LINE, 3.0, true)
+		ring.draw_arc(at, 11.5, -PI*0.5, -PI*0.5 + TAU*float(stops[0])/float(stops[1]), 40, Look.GREEN, 3.0, true)
+		var font := Look.lettering(0.4)
+		var words := str(stops[1] - stops[0])
+		ring.draw_string(font, at + Vector2(-font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x*0.5, 5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.INK))
+	return ring
 
 static func badge(status: String) -> Control:
 	var ink: Color = STATUSES[status]["color"]

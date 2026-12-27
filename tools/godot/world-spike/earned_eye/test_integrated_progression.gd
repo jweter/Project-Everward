@@ -281,11 +281,7 @@ func acquire(index: int) -> bool:
 func select_lot(lot: String) -> bool:
 	t.show_module("Research")
 	t.refresh()
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==lot:
-			t.pick_sample(i)
-			return true
-	return false
+	return t.choose_lot(lot)
 ## Headless smoke check of every Engineering plan at this point of the
 ## campaign: the plan is well formed, its next step exists and is not a dead
 ## end, and "Go to step" opens that step without changing the simulation.
@@ -471,7 +467,7 @@ func verify_lens(scene: Node) -> bool:
 		audit_plans("after lens install")
 		var done_plan:=optics_plan()
 		var nxt: Dictionary=done_plan["next"]
-		check(nxt.get("question_id")=="measure_filter" and nxt.get("lot")==lot,"optics plan: lens done, next screens the same blank for a colour filter: "+str(nxt))
+		check(nxt.get("question_id")=="coat_filters" and not String(nxt.get("lot","")).is_empty(),"optics plan: lens done, next coats clear glass for full colour: "+str(nxt))
 		var s: String=eye.sim.save_json()
 		check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"installed lens save round trip")
 		ok=ok and filter_route(lot)
@@ -512,10 +508,10 @@ func filter_route(lot: String) -> bool:
 	var mat:=eye.image.material as ShaderMaterial
 	check(mat.get_shader_parameter("band_mask")==Vector3(1,0,0) and float(mat.get_shader_parameter("saturation"))>0.45,"feed shader shows the red band while still")
 	var plan:=optics_plan()
-	# The steps for seeing farther (scan mirror, fine scan) come after the glass.
+	# The red glass counts, and coated clear glass is what is left to do (docs/COATED_COLOUR_GLASS_MK1.md).
 	var plan_titles: Array=plan["steps"].map(func(step): return String(step["title"]))
-	var glass_at:=plan_titles.find("Find coloured glass for the next filter")
-	check(glass_at>0 and String(plan_titles[glass_at-1]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
+	var counted:=plan_titles.find("Colour filters: 1 of 3 bands mounted (red)")
+	check(counted>0 and plan_titles.find(Plan.STEP_TITLES["coat_filters"])>counted,"optics plan counts the mounted band and goes on to coated glass: "+str(plan_titles))
 	var s: String=eye.sim.save_json()
 	if not check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip"):
 		return false
@@ -1151,8 +1147,8 @@ func run() -> void:
 	# Owner request 2026-12-20: every project shows its ordered plan, and the
 	# "Go to step" button only navigates.
 	var plan_rows: Array=t.current_plan.get("steps",[])
-	check(plan_rows.size()>=13 and t.plan_box.get_child_count()>plan_rows.size() and String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order"),"solar shows its full ordered plan")
-	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Screen electrical resistance"),"plan next step is the real native question")
+	check(plan_rows.size()>=13 and t.plan_stages.size()<=6 and t.plan_box.get_children().any(func(line): return String(line.text).begins_with("Do these in order")),"solar shows a short plan")
+	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Test it without harming it"),"plan next step is the real native question")
 	t.plan_go.pressed.emit()
 	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"plan step button navigates without executing")
 	t.show_module("Engineering")
@@ -1270,10 +1266,7 @@ func run() -> void:
 	check(t.research_lot==planned["lot"] and t.research_id==planned["id"],"hypothesis navigates to exact native question")
 	check(t.research_run.disabled==(planned["state"]!="ready"),"hypothesis respects native gate")
 	check(eye.sim.save_json()==compare_save,"hypothesis selection never executes experiment")
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==sample:
-			t.pick_sample(i)
-			break
+	t.choose_lot(sample)
 	var measured_receipt: Dictionary=t.specimen_receipt(sample)
 	var before_view: String=eye.sim.save_json()
 	eye._refresh()
@@ -1587,6 +1580,9 @@ func battery_campaign() -> bool:
 	check(not eye.installed_hardware.parts["battery"].visible,"banked module not mounted")
 	check(lab.diagram_package.text.contains("BANKED / NOT INSTALLED") and lab.diagram_state==cell,"banked module receipt distinct from installation")
 	await battery_capture("03_banked",lab)
+	# Making the battery goes on to fit it by itself. Hold that for one tick to look at the plan.
+	check(t.press.active and t.press.cell==cell_id,"making the battery goes on to fit it")
+	t.press.active=false
 	eye.step(0.05)
 	audit_plans("before battery install")
 	t.show_module("Research")
@@ -1594,7 +1590,8 @@ func battery_campaign() -> bool:
 	if not choose(lab.step_picker,"install_battery") or not check(not lab.run_button.disabled,"installation ready"):
 		return false
 	reserve=eye.sim.get_stored_energy_j()
-	lab.run_button.pressed.emit()
+	t.press.active=true
+	t.press.advance(10.0)
 	t.refresh()
 	cell=eye.sim.get_test_cells()[0]
 	check(cell["module_installed"] and eye.sim.get_inventory_kg(cell["module_lot"])==0.0,"native installation consumes banked module")

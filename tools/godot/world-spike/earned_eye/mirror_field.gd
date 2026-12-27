@@ -19,7 +19,9 @@ const HULKS := [[-7.6, 9.8], [12.4, 8.6], [-11.4, 13.2], [-6.2, 15.4], [14.6, 11
 const REFLECT := """shader_type spatial;
 render_mode cull_disabled, unshaded;
 uniform vec3 sun = vec3(0.0, 1.0, 0.0);
+uniform float light = 1.0;       // how much sun the basin gets, as everywhere else
 uniform float floor_y = -3.75;
+const vec3 GIANT = vec3(0.2602, 0.3256, -0.9090);   // as in opening_sky.gd
 varying vec3 at;
 varying vec3 out_way;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453); }
@@ -34,8 +36,8 @@ void vertex() {
 void fragment() {
 	vec3 look = normalize(at - CAMERA_POSITION_WORLD);
 	vec3 n = normalize(out_way);
-	float day = smoothstep(-0.03, 0.38, sun.y);
-	vec3 sand = vec3(0.40, 0.255, 0.165);
+	float day = light;
+	vec3 sand = vec3(0.36, 0.215, 0.130);
 	if (dot(n, look) > 0.0) {
 		ALBEDO = vec3(0.055, 0.056, 0.060)*(0.12 + 0.88*day)*(0.7 + 0.5*clamp(-n.y, 0.0, 1.0));
 	} else {
@@ -43,7 +45,7 @@ void fragment() {
 		vec2 wave = vec2(noise(at.xy*3.1 + at.z*2.0), noise(at.zy*3.3 + at.x*2.0)) - 0.5;
 		n = normalize(n + vec3(wave.x, 0.0, wave.y)*0.018);
 		vec3 r = reflect(look, n);
-		vec3 haze = vec3(0.36, 0.30, 0.25);
+		vec3 haze = vec3(0.32, 0.26, 0.20);
 		vec3 seen;
 		float ridge = 0.14 + 0.11*noise(vec2(atan(r.x, r.z)*7.0, 1.0)) + 0.03*noise(vec2(atan(r.x, r.z)*31.0, 4.0));
 		if (r.y < -0.004) {
@@ -56,11 +58,24 @@ void fragment() {
 			float strata = noise(vec2(r.y*90.0, atan(r.x, r.z)*3.0));
 			seen = mix(sand*(0.55 + 0.45*strata), haze, 0.45);
 		} else {
-			seen = mix(haze, vec3(0.17, 0.17, 0.185), smoothstep(ridge, 0.75, r.y));
+			// The same sky as overhead: dust low down, then nearly space, and the giant in it.
+			float dust = (1.0 - exp(-0.062/(r.y + 0.030)))/0.8734;
+			seen = haze*dust + vec3(0.012, 0.026, 0.062)*(1.0 - dust);
+			float off = dot(r, GIANT);
+			if (off > 0.9801) {
+				vec3 round_it = normalize((r - GIANT*off)*5.03 - GIANT*sqrt(max(1.0 - (1.0 - off*off)*25.3, 0.0)));
+				float lit = smoothstep(-0.10, 0.65, dot(round_it, sun));
+				float belts = 0.62 + 0.38*noise(vec2(dot(round_it, vec3(0.42, 0.90, 0.10))*9.0, 2.0));
+				seen += vec3(0.42, 0.33, 0.27)*belts*lit*(1.0 - dust);
+			}
+			seen += haze*0.8*pow(max(dot(r, sun), 0.0), 6.0);
 		}
 		float glare = max(dot(r, sun), 0.0);
 		seen = seen*(0.035 + 0.965*day) + vec3(1.0, 0.90, 0.74)*day*(pow(glare, 60.0)*1.2 + pow(glare, 1800.0)*40.0);
-		ALBEDO = seen*0.36;
+		// Dust settles on the plate, most along its lower edge.
+		float film = 0.10 + 0.16*noise(at.xz*2.7 + at.y*3.0) + 0.22*smoothstep(0.35, 0.0, UV.y);
+		seen = mix(seen, sand*(0.10 + 0.90*max(dot(n, sun), 0.0))*day, film);
+		ALBEDO = seen*0.46;
 	}
 }
 """
@@ -109,6 +124,7 @@ func _panel() -> ArrayMesh:
 			var tilt := Vector3(ix*0.006, iy*0.006, 0.0)
 			var corner := func(x: float, y: float) -> Vector3: return c + Vector3(x*e, y*e, tilt.x*x + tilt.y*y)
 			for v in [corner.call(-1, -1), corner.call(1, 1), corner.call(1, -1), corner.call(-1, -1), corner.call(-1, 1), corner.call(1, 1)]:
+				st.set_uv(Vector2(v.x, v.y)/SIDE + Vector2(0.5, 0.5))
 				st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
@@ -200,7 +216,7 @@ func mirror(i: int) -> Transform3D:
 	return Transform3D(Basis.looking_at(-face, Vector3.UP), at)
 
 ## info: get_furnace; cast: ids of cast parts; toward_sun: unit vector.
-func sync(info: Dictionary, cast: Array, toward_sun: Vector3) -> void:
+func sync(info: Dictionary, cast: Array, toward_sun: Vector3, light: float = 1.0) -> void:
 	var count := 0
 	if bool(info.get("built", false)):
 		for n in range(ROWS.size()):
@@ -211,6 +227,7 @@ func sync(info: Dictionary, cast: Array, toward_sun: Vector3) -> void:
 		shown = 0
 		return
 	glass.material_override.set_shader_parameter("sun", toward_sun.normalized())
+	glass.material_override.set_shader_parameter("light", light)
 	var h: PackedFloat64Array = info["hearth"]
 	var at := Vector3(h[1], GROUND, -h[0])
 	var moved := at != hearth
