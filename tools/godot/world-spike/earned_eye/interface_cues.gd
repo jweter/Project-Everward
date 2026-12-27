@@ -229,8 +229,9 @@ func sync_controls() -> void:
 	if master == null:
 		return
 	master.set_pressed_no_signal(enabled)
-	master.text = ("Turn sound off [M]" if enabled else "Turn sound on [M]") + (" (unsaved)" if save_failed else "")
-	master.tooltip_text = "Interface tones, machine sounds and music. Adjust levels in Power. Text warnings stay on."
+	master.text = "[M]" + (" (unsaved)" if save_failed else "")
+	master.icon = preload("res://earned_eye/icons.gd").get_icon("sound" if enabled else "silent", 24, Color.WHITE)
+	master.tooltip_text = ("Turn sound off. " if enabled else "Turn sound on. ") + "Interface tones, machine sounds and music. Adjust levels in Power. Text warnings stay on."
 	interface_picker.select(interface_level)
 	alert_picker.select(alert_level)
 	machine_picker.select(machine_level)

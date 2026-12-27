@@ -13,56 +13,89 @@ const MEANING := {
 	"Load": "Power your switched-on circuits use now, in watts. Turn circuits on and off in Power.",
 	"Net": "Solar minus load. Green: the battery is filling. Amber: it is draining."}
 
-func _ready() -> void:
-	add_theme_constant_override("separation", 16)
-	var meter := VBoxContainer.new()
-	meter.add_theme_constant_override("separation", 0)
-	meter.tooltip_text = "How full the battery is. The white mark is the charge you asked for in Recovery. The bar turns red when the reserve is critical."
-	meter.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(meter)
-	var meter_title := Label.new()
-	meter_title.text = "Battery"
-	meter_title.theme_type_variation = "MutedLabel"
-	meter_title.add_theme_font_size_override("font_size", 12)
-	meter.add_child(meter_title)
+const Icons = preload("res://earned_eye/icons.gd")
+const SIGNS := {"Solar": "sun", "Load": "load", "Net": "net"}
+## What the player reads beside the gauge; `caption` holds the full sentence.
+var advice: Label
+var net_words: Label
+var filling := false
+var small_words: Array[Label] = []
+var is_small := false
+
+func _init() -> void:
+	add_theme_constant_override("separation", 20)
 	gauge = Control.new()
-	gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gauge.custom_minimum_size = Vector2(144, 20)
+	gauge.tooltip_text = "How full the battery is. The white mark is the charge you asked for in Recovery. It turns red when the reserve is critical."
+	gauge.custom_minimum_size = Vector2(158, 38)
+	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	gauge.draw.connect(draw_gauge)
-	meter.add_child(gauge)
-	for title in ["Reserve", "Solar", "Load", "Net"]:
-		var cell := VBoxContainer.new()
-		cell.add_theme_constant_override("separation", -3)
+	add_child(gauge)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", -2)
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.mouse_filter = Control.MOUSE_FILTER_PASS
+	words.tooltip_text = MEANING["Reserve"]
+	add_child(words)
+	advice = Look.text("", 16, Look.INK, true)
+	words.add_child(advice)
+	var store := Look.text("", 13, Look.MUTED)
+	words.add_child(store)
+	values["Reserve"] = store
+	for title: String in SIGNS:
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 7)
+		cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		cell.tooltip_text = MEANING[title]
 		add_child(cell)
-		var name_label := Label.new()
-		name_label.text = title
-		name_label.theme_type_variation = "MutedLabel"
-		name_label.add_theme_font_size_override("font_size", 12)
-		cell.add_child(name_label)
-		var value := Label.new()
-		value.add_theme_font_size_override("font_size", 15)
-		cell.add_child(value)
+		cell.add_child(Icons.mark(SIGNS[title], 24, Look.MUTED))
+		var pair := VBoxContainer.new()
+		pair.add_theme_constant_override("separation", -5)
+		cell.add_child(pair)
+		var value := Look.text("", 19, Look.INK, true)
+		pair.add_child(value)
+		net_words = Look.text({"Solar": "from the sun", "Load": "in use", "Net": "to the battery"}[title], 12, Look.MUTED)
+		pair.add_child(net_words)
+		small_words.append(net_words)
 		values[title] = value
 	caption = Label.new()
-	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	caption.add_theme_font_size_override("font_size", 13)
+	caption.hide()
 	add_child(caption)
 	hide()
 
+## One line of figures where there is no room for the words under them.
+func set_small(wanted: bool) -> void:
+	if wanted == is_small:
+		return
+	is_small = wanted
+	add_theme_constant_override("separation", 12 if wanted else 20)
+	gauge.custom_minimum_size = Vector2(118, 28) if wanted else Vector2(158, 38)
+	for label in small_words + [values["Reserve"]]:
+		label.visible = not wanted
+	advice.add_theme_font_size_override("font_size", 14 if wanted else 16)
+	for title: String in SIGNS:
+		values[title].add_theme_font_size_override("font_size", 16 if wanted else 19)
+
 func draw_gauge() -> void:
-	var width := gauge.size.x - 6.0
-	var y := floorf(gauge.size.y / 2.0)
-	gauge.draw_rect(Rect2(1, y - 4, width, 8), Look.RAISED)
-	gauge.draw_rect(Rect2(1, y - 4, width * fraction, 8), Look.RED if critical else Look.ICE)
-	for i in range(1, 10):
-		var x := 1.0 + floorf(width * i / 10.0)
-		gauge.draw_line(Vector2(x, y - 4), Vector2(x, y + 4), Look.BASALT, 2.0)
-	var mark := 1.0 + floorf(width * goal)
-	gauge.draw_line(Vector2(mark, y - 8), Vector2(mark, y + 8), Color.WHITE, 2.0)
+	var body := Rect2(1, 1, gauge.size.x - 9.0, gauge.size.y - 2.0)
+	var ink := Look.RED if critical else Look.ICE if filling or fraction > 0.35 else Look.AMBER
+	gauge.draw_style_box(Look.box(Look.LINE, 0, 0, 3), Rect2(body.end.x - 1.0, body.get_center().y - 7.0, 7, 14))
+	gauge.draw_style_box(Look.box(Color(Look.BASALT, 0.92), 0, 0, 8, Look.LINE), body)
+	var room := body.grow(-4.0)
+	if fraction > 0.0:
+		gauge.draw_style_box(Look.box(ink.darkened(0.22), 0, 0, 5), Rect2(room.position, Vector2(maxf(room.size.x*fraction, 5.0), room.size.y)))
+		gauge.draw_style_box(Look.box(Color(ink, 0.55), 0, 0, 3), Rect2(room.position + Vector2(2, 2), Vector2(maxf(room.size.x*fraction - 4.0, 1.0), 4)))
+	var mark := room.position.x + roundf(room.size.x*goal)
+	gauge.draw_line(Vector2(mark, room.position.y), Vector2(mark, room.end.y), Color(Color.WHITE, 0.9), 2.0)
+	var font := Look.lettering(0.45)
+	var text := "%d%%" % floori(fraction*100.0)
+	var tall := 17 if is_small else 21
+	var at := Vector2(body.get_center().x - font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall).x*0.5, body.get_center().y + tall*0.36)
+	gauge.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall, 6, Color(Look.BASALT, 0.75))
+	gauge.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall, Color.WHITE)
+
+static func watts(w: float) -> String:
+	return "%.0f W" % w if absf(w) >= 10.0 else "%.1f W" % w
 
 static func outlook(p: Dictionary, target: float) -> String:
 	if p.depleted:
@@ -87,17 +120,20 @@ func present(p: Dictionary, target: float) -> void:
 	fraction = clampf(p.charge_fraction, 0, 1)
 	goal = target
 	critical = p.critical
-	values["Reserve"].text = "%.2f / %.0f kJ" % [p.reserve_j/1000.0, p.capacity_j/1000.0]
-	values["Solar"].text = "%.1f W" % p.generation_w
-	values["Load"].text = "%.1f W" % p.load_w
-	values["Net"].text = "%+.1f W" % p.net_w
-	values["Reserve"].add_theme_color_override("font_color", Look.RED if critical else Look.INK)
+	filling = p.net_w >= 0
+	var amount: float = p.reserve_j/1000.0
+	values["Reserve"].text = ("%.2f" if amount < 10.0 else "%.1f") % amount + " of %.0f kJ" % (p.capacity_j/1000.0)
+	values["Solar"].text = watts(p.generation_w)
+	values["Load"].text = watts(p.load_w)
+	net_words.text = "to the battery" if p.net_w >= 0 else "from the battery"
+	values["Net"].text = watts(absf(p.net_w))
 	values["Net"].add_theme_color_override("font_color", Look.AMBER if p.net_w < 0 else Look.GREEN)
 	var warning := String(p.warning) + "  " if critical else ""
 	var summary := "%d%%   /   %d%% target     %s%s" % [floori(fraction * 100), roundi(goal * 100), warning, outlook(p, target)]
 	if caption.text != summary:
 		caption.text = summary
-		caption.add_theme_color_override("font_color", Look.RED if critical else Look.ICE)
+		advice.text = (warning + outlook(p, target)).replace("~", "About ").replace(" if net draw holds", "")
+		advice.add_theme_color_override("font_color", Look.RED if critical else Look.INK)
 		gauge.queue_redraw()
 	elif not is_equal_approx(fraction, previous):
 		gauge.queue_redraw()

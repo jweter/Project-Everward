@@ -144,6 +144,8 @@ func _ready() -> void:
 			if DisplayServer.get_name() != "headless":
 				add_child(WindowFit.new())
 	_mount_terminal()
+	if integrated_awakening and not research_demo and get_tree().current_scene==self:
+		terminal.landing="Ship"
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()
@@ -1763,6 +1765,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				return
 			if event.keycode == KEY_N:
 				route.cycle_local()
+				return
+			if event.keycode == KEY_Z:
+				site_guide.next_range()
 				return
 			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
 				if not worker_view.next():
