@@ -16,6 +16,7 @@ const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const PauseMenu = preload("res://earned_eye/pause_menu.gd")
+const AchievementShow = preload("res://earned_eye/achievement_show.gd")
 const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
@@ -51,6 +52,7 @@ var living_view: Node
 var family_desk: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
+var achievement_show: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
 var time_lapse := TimeLapse.new()
@@ -703,6 +705,9 @@ func _mount_terminal() -> void:
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
+		achievement_show = AchievementShow.new()
+		add_child(achievement_show)
+		achievement_show.mount(self)
 		hold_while_reading = get_tree().current_scene == self
 		pause_menu = PauseMenu.new()
 		add_child(pause_menu)
@@ -1585,6 +1590,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.show_module("Recovery")
 	terminal.refresh()
 	terminal.hardware_view.forget_news()
+	if achievement_show!=null:
+		achievement_show.forget()
 	saved_at_s=float(sim.get_tick())/1000000.0
 	return restored_exactly
 

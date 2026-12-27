@@ -229,6 +229,115 @@ def voices():
         if i >= 2: put(x, sub(lo[0] - 12, d - 1.5, 3, 3) * .32 * g, s)
     for k, (o, m) in enumerate(((0, 69), (3, 76), (6, 83), (11, 79))): put(x, bow(m, 3.2 if k < 3 else 5, 60, 1.1, 2, .7, 3) * .42, 28 + o)
     return room(x, 6.5, .6, 5000, .04)
+# ---------- fanfares: an upgrade is finished ----------
+def brass(m, d, loud=1.0, seed=0, players=3, kind="trumpet", fall=.16):
+    """Horns: the tone brightens as it is blown harder, each player lands and drifts a little apart."""
+    f = hz(m); t = T(d + fall + .1); n = len(t); out = np.zeros((n, 2))
+    top, bump = {"trumpet": (2600, 1250), "horn": (1100, 480), "trombone": (1500, 620)}[kind]
+    for v in range(players):
+        r = rng(m * 53 + v + seed * 1009); late = r.uniform(0, .012); u = np.clip(t - late, 0, None)
+        blow = np.interp(u, [0, .028, .09, max(.1, d * .6), max(.11, d), d + fall], [0, 1, .8, .86, .9 if d > .5 else .7, 0]) ** 1.2
+        vib = .0042 * np.clip((u - .35) / .5, 0, 1) * np.sin(TAU * r.uniform(5.0, 5.8) * u + r.uniform(0, 6))
+        scoop = -.022 * np.exp(-u / .022)
+        ph = TAU * np.cumsum(f * (1 + vib + scoop + .0009 * drift(n, 2, m * 3 + v) + r.uniform(-.0022, .0022))) / SR + r.uniform(0, 6); x = np.zeros(n)
+        for k in range(1, int(min(28, 11000 / f)) + 1):
+            fk = f * k; g = (1 / (1 + (fk / (top * (.6 + .6 * loud))) ** 2.2)) * (.55 + np.exp(-((fk - bump) / (bump * .55)) ** 2))
+            x += g * blow ** (1 + .16 * k) * np.sin(k * ph + .3 * k)
+        x += bp(r.standard_normal(n), 900, 5000) * .05 * blow * np.exp(-u * 9)
+        out += pan(np.tanh(x * .5) * 1.6, -.5 + (v + .5) / players)
+    return out * .2 * loud / np.sqrt(players)
+def timpani(m, g=1.0, seed=0):
+    t = T(1.9); f = hz(m) * (1 + .03 * np.exp(-t * 26)); ph = TAU * np.cumsum(f) / SR
+    x = sum(a * np.sin(q * ph) * np.exp(-t * k) for q, a, k in [(1, 1, 2.6), (1.5, .55, 3.4), (1.99, .35, 4.6), (2.44, .2, 6.5)])
+    x += lp(rng(seed + 300).standard_normal(len(t)), 900) * np.exp(-t * 45) * 1.1
+    return pan(x * np.minimum(1, t / .002) * np.minimum(1, (1.9 - t) / .2), -.2) * .42 * g
+def snare(g=1.0, seed=0):
+    t = T(.24); r = rng(seed + 500); w = r.standard_normal((len(t), 2))
+    x = bp(w, 1500, 9000) * np.exp(-t * 26)[:, None] * .8 + (np.sin(TAU * 196 * t) * np.exp(-t * 38) * .5)[:, None]
+    return x * np.minimum(1, t / .001)[:, None] * .34 * g
+def cymbals(g=1.0, secs=3.6, seed=0):
+    """A pair, clashed: two plates of dense, unrelated partials that meet a hair apart, then shimmer."""
+    t = T(secs); n = len(t); r = rng(seed + 700); out = np.zeros((n, 2))
+    for plate, late in ((0, 0.0), (1, .014)):
+        u = np.clip(t - late, 0, None); x = np.zeros(n)
+        for f in np.exp(r.uniform(np.log(310), np.log(11500), 90)):
+            x += np.sin(TAU * f * u + r.uniform(0, 6)) * np.exp(-u * r.uniform(.7, 1.6) * (.75 + f / 6500)) * r.uniform(.4, 1)
+        w = r.standard_normal(n)
+        hiss = hp(w, 5200) * np.exp(-u * 1.7) * 1.5 + bp(w, 1800, 6000) * np.exp(-u * 4.5) * 1.6 + hp(w, 3000) * np.exp(-u * 28) * 3.4
+        x = (x / 9 + hiss) * (1 - np.exp(-u / .0012)); out += pan(x, -.45 if plate == 0 else .45)
+    return out * np.minimum(1, (secs - t) / .5)[:, None] * .14 * g
+def swell(secs, g=1.0, seed=0):
+    """A cymbal rolled up into the hit."""
+    t = T(secs); w = rng(seed + 800).standard_normal((len(t), 2))
+    return hp(w, 4200) * ((t / secs) ** 3.2 * np.minimum(1, (secs - t) / .012))[:, None] * .12 * g
+def shout(secs, high, r):
+    """One person in the crowd: yeah, or whoo, each with their own throat and their own moment."""
+    t = T(secs); n = len(t); whoo = r.random() < .38; s = np.linspace(0, 1, n)
+    base = (r.uniform(260, 420) if high else r.uniform(150, 250)) * (1.35 if whoo else 1)
+    pitch = base * np.interp(s, [0, .18, .5, 1], [.8, 1.18, 1.05, .72] if not whoo else [.72, 1.25, 1.45, .95]) * (1 + .012 * drift(n, 6, int(r.integers(1e6))))
+    ph = TAU * np.cumsum(pitch) / SR
+    a, b = ([(330, 100), (850, 140)], [(380, 100), (950, 150)]) if whoo else ([(420, 90), (2050, 220)], [(820, 150), (1350, 200)])
+    m = np.clip(s / .32, 0, 1); size = r.uniform(1.0, 1.16) if high else r.uniform(.88, 1.0)
+    form = [((a[i][0] + (b[i][0] - a[i][0]) * m) * size, a[i][1] * 1.2) for i in (0, 1)] + [(np.full(n, 2750 * size), 330)]
+    x = np.zeros(n)
+    for k in range(1, 15):
+        fk = pitch * k; x += sum(g / (1 + ((fk - c) / w) ** 2) for (c, w), g in zip(form, (1, .75, .3))) * np.sin(k * ph + k) * (fk < 7000)
+    rough = 1 + .3 * np.sin(ph / 2) * r.uniform(0, 1)
+    x = x * rough + bp(r.standard_normal(n), 700, 4500) * .16
+    return np.tanh(x * 1.3) * np.interp(s, [0, .07, .55, 1], [0, 1, .85, 0])
+def crowd(secs, people, claps, seed=0):
+    """A cheer that breaks out all at once and dies away in applause."""
+    r = rng(seed + 900); n = int(secs * SR); out = np.zeros((n, 2))
+    for i in range(people):
+        at = abs(r.normal(0, .13)) if i < people * .45 else r.uniform(.15, secs * .66); d = r.uniform(.55, 1.5); far = r.uniform(.25, 1)
+        x = shout(d, r.random() < .55, r); x = lp(x, 1600 + 5200 * far)
+        put(out, pan(x, r.uniform(-.95, .95)) * far * (1 - .3 * at / secs), at)
+    for i in range(max(2, people // 22)):                 # somebody always whistles
+        t = T(.62); f = r.uniform(1900, 2500) * np.interp(t, [0, .12, .3, .62], [.8, 1.25, 1.0, 1.35])
+        put(out, pan(np.sin(TAU * np.cumsum(f) / SR) * np.sin(np.pi * t / .62) ** .6, r.uniform(-.8, .8)) * .2, r.uniform(.25, secs * .5))
+    hands = [bp(r.standard_normal(int(.035 * SR)), lo, lo * 2.6) * np.exp(-T(.035) * r.uniform(110, 200)) for lo in r.uniform(700, 1700, 24)]
+    for i in range(claps):
+        at = secs * .93 * r.beta(1.3, 1.9); put(out, pan(hands[int(r.integers(24))], r.uniform(-1, 1)) * r.uniform(.3, 1.3), at)
+    t = np.arange(n) / SR
+    return out * np.interp(t, [0, .1, secs * .3, secs * .6, secs], [0, .8, 1.3, 1.7, 0])[:, None] * .75 / np.sqrt(people)
+def band(L, notes, hits, rolls, cheer, beat):
+    """notes: (beat, midi, beats, loud, kind); hits: (beat, size, timpani note); rolls: (beat from, beats)."""
+    x = np.zeros((int(L * SR), 2)); hall = np.zeros_like(x)
+    for i, (s, m, d, g, kind) in enumerate(notes): put(hall, brass(m, d * beat * .92, g, i, 3 if kind == "trumpet" else 2, kind), s * beat + .03)
+    for i, (s, g, m) in enumerate(hits):
+        put(hall, timpani(m, g, i), s * beat + .03)
+        if g >= .8: put(x, cymbals(g, 4.2, i) * 1.3, s * beat + .03); put(hall, swell(min(.9, max(.3, s * beat)), g, i), max(0, s * beat + .03 - min(.9, max(.3, s * beat))))
+    for i, (s, d) in enumerate(rolls):
+        k = max(2, int(d * beat / .058))
+        for j in range(k): put(hall, snare(.25 + .6 * j / k, i * 100 + j), (s + d * j / k) * beat + .03)
+    people, claps, at, secs = cheer
+    put(hall, crowd(secs, people, claps, people) * 1.7, at * beat - .05)
+    return x + room(hall, 1.9, .3, 7000, .018)
+def chord(s, notes, d, g): return [(s, m, d, g, "trumpet" if m >= 67 else "horn" if m >= 55 else "trombone") for m in notes]
+def fanfare_1():
+    """Three quick calls and a leap: ta-ta-ta TAA, ta TAAA."""
+    n = [(i / 3, 69, .3, .75, "trumpet") for i in range(3)] + [(i / 3, 64, .3, .7, "horn") for i in range(3)]
+    n += chord(1, (45, 57, 64, 69, 73), .95, .9) + chord(2, (50, 57, 66, 74), .6, .85) + chord(2.67, (52, 59, 68, 76), .32, .9) + chord(3, (45, 52, 57, 64, 69, 73, 76, 81), 3.2, 1.1)
+    return band(6.4, n, [(1, .55, 45), (3, 1, 45)], [(0, .95), (2, .95)], (85, 420, 3, 4.4), .46)
+def fanfare_2():
+    """A dotted climb, the horns answering underneath."""
+    n = chord(0, (57, 64, 69), .68, .75) + chord(.75, (69,), .22, .7) + chord(1, (50, 57, 66, 71, 74), .7, .85) + chord(1.75, (74,), .22, .8) + chord(2, (52, 59, 64, 71, 76), .92, .95)
+    n += chord(3, (45, 52, 57, 64, 69, 73, 76, 81), 3.4, 1.1) + [(3.5, 64, .4, .7, "horn"), (4, 69, .4, .75, "horn"), (4.5, 73, 1.6, .8, "horn")]
+    return band(6.4, n, [(0, .5, 45), (2, .6, 52), (3, 1, 45)], [(2, .95)], (80, 460, 3, 4.4), .46)
+def fanfare_3():
+    """The Return Signal, A E B G, given to the trumpets, and turned to a bright A."""
+    n = [(0, 69, .45, .8, "trumpet"), (.5, 76, .45, .85, "trumpet"), (1, 83, .9, .95, "trumpet"), (2, 79, .9, .95, "trumpet")]
+    n += chord(0, (45, 57, 64), .9, .75) + chord(1, (52, 59, 64, 71), .9, .8) + chord(2, (43, 55, 62, 71, 74), .92, .9) + chord(3, (45, 52, 57, 64, 69, 73, 76, 81), 3.3, 1.1)
+    return band(6.4, n, [(0, .5, 45), (1, .5, 40), (2, .6, 43), (3, 1, 45)], [(2, .95)], (90, 420, 3, 4.4), .46)
+def fanfare_grand():
+    """For the great ones: the whole theme, two clashes, voices, and a crowd that will not stop."""
+    n = [(0, 57, .3, .7, "horn"), (.33, 57, .3, .7, "horn"), (.67, 57, .3, .75, "horn")]
+    n += [(1, 69, .95, .85, "trumpet"), (2, 76, .95, .9, "trumpet"), (3, 83, 1.4, 1, "trumpet"), (4.5, 81, .45, .9, "trumpet"), (5, 79, .95, .95, "trumpet"), (6, 76, .6, .9, "trumpet"), (6.67, 74, .3, .85, "trumpet")]
+    n += chord(1, (45, 57, 64), 1.9, .8) + chord(3, (41, 53, 60, 69, 72), 1.9, .9) + chord(5, (43, 55, 62, 71), .95, .9) + chord(6, (52, 59, 68, 71), .95, .95)
+    n += chord(7, (33, 45, 52, 57, 64, 69, 73, 76, 81), 1.8, 1.1) + chord(9, (50, 57, 66, 74, 78), .9, 1) + chord(10, (33, 45, 52, 57, 64, 69, 73, 76, 81, 85), 4, 1.15)
+    x = band(11.5, n, [(1, .6, 45), (3, .85, 41), (5, .5, 43), (6, .6, 40), (7, 1, 45), (9, .6, 50), (10, 1.1, 45)], [(0, .95), (5, 1.95), (9, .95)], (150, 1100, 7, 7.6), .48)
+    for m, s, d in ((57, 7, 7), (64, 7, 7), (69, 7, 7), (73, 7, 7)): put(x, choir(m, d * .48, 5, .25, 1.2, "ah", 5) * .55, s * .48)
+    return x
 # name: [maker, loudness in LUFS (None: peak at 0.5), kind]
 SOUNDS = {
     "drill": [lambda: drill(False), -20, "loop"], "cutter": [lambda: drill(True), -20, "loop"],
@@ -238,6 +347,7 @@ SOUNDS = {
     "arm_heavy": [lambda: arm(True), -22, "loop"], "arm_heavy_stop": [lambda: arm_stop(True), None, "once"],
     "chime": [chime, -21, "once"], "buzzer": [buzzer, -21, "once"],
     "music_liftoff": [liftoff, -17, "music"], "music_piano": [glasswing, -19, "music"], "music_voices": [voices, -19, "music"],
+    "fanfare_1": [fanfare_1, -16, "once"], "fanfare_2": [fanfare_2, -16, "once"], "fanfare_3": [fanfare_3, -16, "once"], "fanfare_grand": [fanfare_grand, -15, "once"],
 }
 def loud(x):
     """Gated loudness, close to LUFS."""
@@ -250,7 +360,7 @@ def finish(name):
         x = x * (10 ** ((target - loud(x)) / 20) if target else .5 / np.abs(x).max()); a = np.abs(x)
         x = np.where(a > .55, np.sign(x) * (.55 + .32 * np.tanh((a - .55) / .32)), x)
     if kind != "loop":
-        f = int((1.5 if kind == "music" else .12) * SR); x[-f:] *= np.cos(np.linspace(0, np.pi / 2, f))[:, None] ** 2; x[:96] *= np.linspace(0, 1, 96)[:, None]
+        f = int((1.5 if kind == "music" else .6 if name.startswith("fanfare") else .12) * SR); x[-f:] *= np.cos(np.linspace(0, np.pi / 2, f))[:, None] ** 2; x[:96] *= np.linspace(0, 1, 96)[:, None]
     return x
 def main():
     for name in sys.argv[1:] or SOUNDS:

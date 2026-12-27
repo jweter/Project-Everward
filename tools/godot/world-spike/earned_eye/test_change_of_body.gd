@@ -2,6 +2,7 @@ extends SceneTree
 ## Change of Body Mk I in the game (docs/CHANGE_OF_BODY_MK1.md): the player builds the second probe
 ## as told, moves into it instead of waking it, and flies it out of the ring by the words on the card.
 const Scene = preload("res://earned_eye/awakening.tscn")
+const Achievements = preload("res://earned_eye/achievements.gd")
 var checks := 0
 var failures := 0
 var eye: Node
@@ -108,12 +109,14 @@ func run() -> void:
 	check(not desk.visible and not sim.get_successor()["awake"], "it can be left")
 	wait(1.0)
 	var before: String = sim.save_json()
+	check(Achievements.read(eye)["child"]["n"] == 1, "the finished probe is an achievement")
 	var wreck: Transform3D = from_dock(eye.wreck_model)
 	var stern: Transform3D = from_dock(flight.aft)
 	press(KEY_G)
 	desk.move_button.pressed.emit()
 	eye.sync_hull()
 	check(flight.moved() and sim.get_legacy()["name"] == "Ada", "the player is in the new body")
+	check(Achievements.read(eye)["child"]["n"] == 1 and Achievements.read(eye)["body"]["n"] == 1, "which still counts as a probe that was built, so the next one is won too")
 	check(eye.terminal.saves.library.entries().any(func(it): return "Just before the new body" in str(it)), "the game was saved first")
 	check(flight.eye_opened() < 0.05, "it begins in the dark")
 	wait(1.0)

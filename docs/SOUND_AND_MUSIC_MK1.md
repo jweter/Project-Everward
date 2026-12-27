@@ -9,7 +9,8 @@ Godot does not try to import (as with `*.surf`), 3.3 MB in all. `sound_files.gd`
 
 A fresh start stays silent. **M**, or the button at the top of the onboard computer, switches all
 sound on and off, and the choice is remembered. Power has a level each for interface, alerts,
-machine and music.
+machine, music and fanfares. Only the fanfares for something built are heard on a fresh start,
+until the player turns sound off ([Achievements](ACHIEVEMENTS_MK1.md)).
 
 ## Machines
 
