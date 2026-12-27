@@ -13,6 +13,7 @@ The owner asked (26 December 2026) for an interface that is "easy to look at", s
 | `hold_view.gd`, `item_tile.gd`, `item_stage.gd`, `property_cards.gd` | The Materials screen: tiles, a turntable and the measured facts as cards. The old table is behind the "Table" button. |
 | `ship_screen.gd` | The first screen: road to orbit, power, hold, ground, condition. |
 | `site_guide.gd`, `relief.gd`, `map_marks.gd` | The round mini map in the eye's picture, its shaded ground and its badges. The Map and Ship screens use the same ground and badges. Z changes its range. |
+| `condition_screen.gd` | Diagnostics: the four hurt systems, and what you built that helps each. |
 | `rock_book.gd` | The Knowledge screen: one page for every rock, its picture and what it is good for. |
 | `save_cards.gd` | The save list. A save keeps a small `.jpg` of the eye's picture beside its `.json`; it is no part of the save and may be missing. |
 | `guidance_card.gd` | The NEXT card. It says everything on Ship and keeps to the step on the other screens. |

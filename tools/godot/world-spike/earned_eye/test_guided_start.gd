@@ -17,7 +17,7 @@ const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
 ## honest work repeats is ten drill passes for the first cache.
 const CIRCLES := 13
-const SAVE_EVERY := 5
+const SAVE_EVERY := 4
 const LOADS_WANTED := 20
 var eye: Node
 var t: CanvasLayer
@@ -299,6 +299,9 @@ func come_back() -> void:
 	var up: String=eye.capture_opening_checkpoint()
 	if up.is_empty() or not eye.restore_opening_checkpoint(up) or not bool(eye.sim.get_flight().get("docked",false)):
 		fail("the joined probe does not survive a save: "+eye.opening_checkpoint_blocker())
+		return
+	if eye.departure_view.saved.is_empty():
+		fail("a game loaded in orbit does not know the way back to the basin")
 		return
 	loads+=1
 	eye.route_optical_power(true)

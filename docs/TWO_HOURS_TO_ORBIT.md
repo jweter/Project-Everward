@@ -8,7 +8,7 @@ The owner planned about two hours from a new game to the launch. On December 26 
 The NEXT card now leads only through what a launch needs, and every stop is an upgrade you can see or feel:
 
 1. Eye, first specimen, solar collector.
-2. Lens, then full colour in one job ([Coated colour glass](COATED_COLOUR_GLASS_MK1.md)).
+2. Lens, then full colour in one job ([Coated colour glass](COATED_COLOUR_GLASS_MK1.md)). If it is night by then, the card first lets the morning come, so that the first look in colour is a sunrise.
 3. Ground drive and the way down to the basin, where the look round finds the ice seam.
 4. Drill bit and thruster.
 5. One load of rock for the sun furnace and its crawler, then the first flight.

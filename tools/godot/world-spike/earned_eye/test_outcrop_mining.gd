@@ -1438,6 +1438,9 @@ func bake_gas(eye: Node) -> void:
 		panel.refresh()
 		check(not panel.cache_take_button.disabled, "rock comes from the cache for a bake: " + panel.cache_request_blocker("take"))
 		panel.cache_take_button.pressed.emit()
+		# One load is enough for a bake. Until the sun furnace stands, the arm would go on
+		# fetching rock for it, and be on its way when the next job here is asked for.
+		panel.take_on = false
 		run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "take", 120.0)
 		run_until(eye, func(): return sim.get_outcrop_job().is_empty() and panel.state != "cutting", 120.0)
 		hibernate_until(eye, 95000.0)

@@ -187,8 +187,8 @@ var reserve_strip: HBoxContainer
 var hold_button: Button
 const MenuBackdrop = preload("res://earned_eye/menu_backdrop.gd")
 var backdrop: MenuBackdrop
-const HealthView = preload("res://earned_eye/health_view.gd")
-var health: HealthView
+const ConditionScreen = preload("res://earned_eye/condition_screen.gd")
+var health: ConditionScreen
 const NoteView = preload("res://earned_eye/note_view.gd")
 const PrettyList = preload("res://earned_eye/pretty_list.gd")
 const PlanLine = preload("res://earned_eye/plan_line.gd")
@@ -424,7 +424,8 @@ func mount(eye: Node) -> void:
 	data_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	data_label.hide()
 	content.add_child(data_label)
-	health = HealthView.new(true)
+	health = ConditionScreen.new()
+	health.host = host
 	data_scroll.get_parent().add_child(health)
 	data_scroll.get_parent().move_child(health, data_scroll.get_index())
 	health.hide()
@@ -1161,6 +1162,8 @@ func show_module(module: String) -> void:
 		if module == "Saves":
 			saves.open()
 	health.visible = module == "Diagnostics"
+	if health.visible:
+		data_scroll.hide()
 	rock_book.visible = module == "Knowledge"
 	if module == "Knowledge":
 		data_scroll.visible = rock_book.method_toggle.button_pressed
@@ -1486,11 +1489,21 @@ var workshop_first := false
 ## what the launch needs, and full colour as soon as there is power for it. Bots,
 ## buildings and the fabricator are the player's own choice.
 func launch_road() -> Dictionary:
-	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
+	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_colours,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
 		var step: Dictionary=goal.call()
 		if not step.is_empty():
 			return step
 	return {}
+
+## The first look in full colour is the reward for the whole eye, so it does not
+## happen at night. The sun that shows it also charges the battery for the wheels.
+func first_colours() -> Dictionary:
+	var p: Dictionary=host.survival_energy()
+	if Array(host.sim.get_colour_filters().get("bands",[])).size()<3:
+		return {}
+	if float(p.get("drive_force_n",0.0))>0.0 or p.get("off_spine",false) or not host.time_lapse.too_dark() or not host.time_lapse.blocker().is_empty():
+		return {}
+	return refit.daylight("Your eye sees in full colour now, but it is night. Let morning come and look at your world.").merged({"suggested_project":{"id":"colour-eye","title":"The first morning in colour","why":"The world has its colours back. See it."}})
 
 ## The next step of one of the first two electrical parts, empty once it is fitted.
 func first_part(id: String) -> Dictionary:
@@ -3067,10 +3080,8 @@ func refresh_module() -> void:
 			health.present(latest_snapshot.get("integrity", {}))
 			if active_module == "Knowledge":
 				rock_book.present(latest_snapshot, map_screen.collect() if map_screen != null and host.eye_online else [])
-			if active_module == "Diagnostics":
-				# The dials say the rest, and what is fitted stands in Hardware.
-				data_view.present("Red: badly hurt. Amber: it limps along. Green: as good as new.\nOptical feed: %s" % ("active" if latest_snapshot.get("eye_online", false) else "offline"))
-			else: data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
+			if active_module != "Diagnostics":
+				data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
 
 func present_materials(s: Dictionary) -> void:
 	var physical: Array=s.get("campaign_research",[]).filter(func(r): return r.get("provenance")=="physical intake receipt")
