@@ -1519,6 +1519,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		send_off.forget()
 	if terminal!=null and terminal.recovery!=null:
 		terminal.recovery.empty_surveys.clear()
+		terminal.recovery.lookout=Vector2.INF
 	fan_known=-1
 	loads_before_sleep=PackedFloat64Array()
 	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
