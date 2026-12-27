@@ -359,10 +359,10 @@ func leave_ground(space: float, leaving: bool) -> void:
 			place.visible=not below
 	if leaving==ground_fog.is_empty():
 		if leaving:
-			ground_fog={"end":world_environment.fog_depth_end,"thin":world_environment.volumetric_fog_density,"volume":world_environment.volumetric_fog_enabled,"far":camera.far}
+			ground_fog={"end":world_environment.fog_depth_end,"dense":world_environment.fog_density,"thin":world_environment.volumetric_fog_density,"volume":world_environment.volumetric_fog_enabled,"far":camera.far}
 		else:
 			world_environment.fog_depth_end=ground_fog["end"]
-			world_environment.fog_density=1.0
+			world_environment.fog_density=ground_fog["dense"]
 			world_environment.volumetric_fog_density=ground_fog["thin"]
 			world_environment.volumetric_fog_enabled=ground_fog["volume"]
 			camera.far=ground_fog["far"]
@@ -372,10 +372,11 @@ func leave_ground(space: float, leaving: bool) -> void:
 		return
 	camera.far=60000.0
 	world_environment.fog_depth_end=lerpf(float(ground_fog["end"]),40000.0,smoothstep(0.0,0.10,space))
-	world_environment.fog_density=1.0-smoothstep(0.0,0.8,space)
+	world_environment.fog_density=float(ground_fog["dense"])*(1.0-smoothstep(0.0,0.8,space))
 	world_environment.volumetric_fog_density=float(ground_fog["thin"])*(1.0-smoothstep(0.0,0.2,space))
 	world_environment.volumetric_fog_enabled=bool(ground_fog["volume"]) and space<0.2
-	opening_sky.rise(space)
+	var over_plain:=maxf(0.0,camera.global_position.y-DepartureView.PLAIN_Y)
+	opening_sky.rise(space,acos(DepartureView.RADIUS/(DepartureView.RADIUS+over_plain)))
 
 ## The stern's cargo lander goes down for hull plates or for gas (docs/HAULER_MK1.md).
 func order_dock() -> bool:
