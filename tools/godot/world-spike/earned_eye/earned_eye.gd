@@ -1131,6 +1131,7 @@ func step(delta: float) -> void:
 	if integrated_awakening and not research_demo and terminal.recovery != null:
 		var previous_state: String=terminal.recovery.state
 		terminal.recovery.advance_route()
+		terminal.recovery.advance_strip()
 		terminal.recovery.advance_survey()
 		terminal.recovery.watch_ledge()
 		terminal.press.advance(delta if is_finite(delta) else 0.0)
