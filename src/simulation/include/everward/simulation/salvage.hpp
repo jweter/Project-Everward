@@ -1,5 +1,6 @@
 #pragma once
-// Salvage Mk I (docs/SALVAGE_MK1.md). Versioned gameplay balance (v1).
+// Salvage Mk I (docs/SALVAGE_MK1.md). Versioned gameplay balance (v2: lighter
+// launch parts and bigger cuts, docs/TWO_HOURS_TO_ORBIT.md).
 //
 // The sections cut off the wreck slide down the talus and come to rest on the
 // basin floor. The probe can park beside one, cut it up, melt the scrap in the
@@ -24,8 +25,8 @@ inline constexpr const char* salvage_scrap_lot = "scrap:hull";
 inline constexpr const char* salvage_metal_lot = "metal:hull-alloy";
 inline constexpr double salvage_hulk_radius_m = 0.55;
 inline constexpr double salvage_hulk_z_m = -3.60;
-inline constexpr double salvage_pass_kg = 3.0;
-inline constexpr double salvage_pass_j = 1200.0;
+inline constexpr double salvage_pass_kg = 6.0;
+inline constexpr double salvage_pass_j = 2400.0;
 // Straight onto the tender's sled, with its wide blade (docs/DEPARTURE_MK1.md).
 inline constexpr double salvage_sled_pass_kg = 12.0;
 inline constexpr double salvage_sled_pass_j = 2400.0;
@@ -60,17 +61,18 @@ inline constexpr std::array<SalvagePart, 12> salvage_parts{{
     {"gas-bottle", "Gas bottle", 6.0, 3000.0, 90000000},
     {"fan-array", "Fan array", 18.0, 6000.0, 150000000},
     {"flyer", "Flyer", flyer_dry_kg, 4000.0, 120000000},
-    {"tender-sled", "Tender sled", 12.0, 4000.0, 120000000},
-    {"mirror-row-1", "First mirrors", 6.0, 2000.0, 60000000},
-    {"mirror-row-2", "Second row", 12.0, 2000.0, 60000000},
-    {"mirror-row-3", "Third row", 24.0, 3000.0, 90000000},
-    {"mirror-row-4", "Fourth row", 48.0, 4000.0, 120000000},
-    {"mirror-row-5", "Last row", 54.0, 4000.0, 120000000},
-    {"launch-tank", "Launch tank", 36.0, 5000.0, 150000000},
-    {"launch-nozzle", "Launch nozzle", 24.0, 5000.0, 150000000}}};
+    {"tender-sled", "Tender sled", 4.0, 4000.0, 120000000},
+    {"mirror-row-1", "First mirrors", 1.2, 2000.0, 60000000},
+    {"mirror-row-2", "Second row", 2.4, 2000.0, 60000000},
+    {"mirror-row-3", "Third row", 4.8, 3000.0, 90000000},
+    {"mirror-row-4", "Fourth row", 9.6, 4000.0, 120000000},
+    {"mirror-row-5", "Last row", 10.8, 4000.0, 120000000},
+    {"launch-tank", "Launch tank", 12.0, 5000.0, 150000000},
+    {"launch-nozzle", "Launch nozzle", 8.0, 5000.0, 150000000}}};
 // Each row roughly doubles the field, so every row takes about as long as the last.
 struct MirrorRowSpec { const char* id; double area_m2; };
-inline constexpr double mirror_kg_per_m2 = 1.5;
+// Foil a tenth of a millimetre thick (0.27 kg/m2) with a wire edge: there is no wind here to bend it.
+inline constexpr double mirror_kg_per_m2 = 0.3;
 inline constexpr std::array<MirrorRowSpec, 5> mirror_rows{{
     {"mirror-row-1", 4.0}, {"mirror-row-2", 8.0}, {"mirror-row-3", 16.0}, {"mirror-row-4", 32.0}, {"mirror-row-5", 36.0}}};
 inline constexpr double salvage_field_melt_kg_per_m2 = 1.5;  // more light melts a bigger charge

@@ -47,7 +47,7 @@ const STAGES := {
 ## The most steps any project may show.
 const MOST := 10
 const TESTS := {"look":["inspect","electrical","thermal","tap_test"],"part":["melt","refine","qualify_electrical","form_electrical","inspect_electrical"],
-	"glass":["cast_blank","qualify_lens"],"lens":["form_lens","inspect_lens","install_lens"],"filter":["measure_filter","cut_filter","install_filter"],
+	"glass":["cast_blank","qualify_lens"],"lens":["form_lens","inspect_lens","install_lens"],"filter":["measure_filter","cut_filter","install_filter","coat_filters"],
 	"collector":["qualify_pv","form_collector","inspect_collector","install_collector"],"drive":["qualify_drive","install_drive"],"gas":["drop_test","outgas_test"],
 	"thruster":["capture_gas","form_thruster","test_thruster"],"mount":["install_thruster"],"instrument":["install_metrology","install_xrf","calibrate_xrf","install_vibration"],"use":["scan_xrf","burn"]}
 ## By how the title of a step begins.

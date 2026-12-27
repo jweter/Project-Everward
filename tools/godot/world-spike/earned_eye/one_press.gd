@@ -6,6 +6,7 @@ extends RefCounted
 ## After each result it asks the goal what comes next and stops when that is
 ## another sample or another stage. Not saved: after a load, press again.
 const Plain = preload("res://earned_eye/plain_words.gd")
+const Guide = preload("res://earned_eye/purpose_guidance.gd")
 const Consumption = preload("res://earned_eye/consumption_warnings.gd")
 
 ## Tests that belong together, with the words on the button: at the start and
@@ -16,17 +17,19 @@ const STAGES := {
 	"part": {"tests":["melt","refine","qualify_electrical","form_electrical","inspect_electrical"],"start":"Melt it and make the part","go_on":"Go on making the part"},
 	"glass": {"tests":["melt","cast_blank","qualify_lens","measure_filter"],"start":"Melt it and cast the glass","go_on":"Go on with the glass"},
 	"lens": {"tests":["form_lens","inspect_lens","install_lens"],"start":"Make and fit the lens","go_on":"Go on with the lens"},
+	"colour": {"tests":["coat_filters"],"start":"Coat the glass and see in colour","go_on":"Coat the glass and see in colour"},
 	"filter": {"tests":["cut_filter","install_filter"],"start":"Cut and fit the filter","go_on":"Fit the filter"},
 	"collector": {"tests":["qualify_pv","form_collector","inspect_collector","install_collector"],"start":"Make and fit the collector","go_on":"Go on with the collector"},
 	"drive": {"tests":["qualify_drive","install_drive"],"start":"Test the part and build the drive","go_on":"Build the drive"},
+	"gas": {"tests":["outgas_test","capture_gas"],"start":"Warm it and catch the gas","go_on":"Catch the gas"},
 	"thruster": {"tests":["form_thruster","test_thruster","install_thruster"],"start":"Make, fire and fit the thruster","go_on":"Go on with the thruster"},
 	"scanner": {"tests":["install_xrf","calibrate_xrf"],"start":"Build and check the scanner","go_on":"Check the scanner"},
 }
 const SHORT := {"inspect":"look at it","electrical":"resistance","thermal":"heat","bias_pulse":"bias pulse","drop_test":"timed drop","tap_test":"tap","measure_density":"density","scan_xrf":"X-ray scan",
 	"crush":"250 N","higher_load":"more force","melt":"melt","refine":"refine","qualify_electrical":"check the current","form_electrical":"form","inspect_electrical":"check the part",
-	"cast_blank":"cast","qualify_lens":"check how clear it is","measure_filter":"check its colour","form_lens":"grind","inspect_lens":"check the lens","install_lens":"fit","cut_filter":"cut","install_filter":"fit",
+	"cast_blank":"cast","qualify_lens":"check how clear it is","measure_filter":"check its colour","form_lens":"grind","inspect_lens":"check the lens","install_lens":"fit","cut_filter":"cut","install_filter":"fit","coat_filters":"coat it for red, green and blue",
 	"qualify_pv":"check its light response","form_collector":"form","inspect_collector":"check its power","install_collector":"fit","qualify_drive":"check its pull","install_drive":"build",
-	"form_thruster":"machine","test_thruster":"fire","install_thruster":"fit","install_xrf":"build","calibrate_xrf":"check"}
+	"outgas_test":"warm it and weigh the gas","capture_gas":"heat it and keep the gas","form_thruster":"machine","test_thruster":"fire","install_thruster":"fit","install_xrf":"build","calibrate_xrf":"check"}
 ## Goals that need glass; every other goal that melts a rock wants an electrical part.
 const GLASS_GOALS := ["optics","lens","fine-eye","colour-eye"]
 const SINGLE := "Run this test"
@@ -34,6 +37,8 @@ const CELL_TESTS := "Run all the cell tests"
 ## So that each result can be read before the next test starts.
 const PAUSE_S := 2.5
 const SETUPS := 12
+## A made part goes straight on into what it was made for.
+const GOES_ON := {"part":["collector","drive","thruster"], "glass":["lens"], "look":["gas"]}
 
 var t: CanvasLayer
 var active := false
@@ -45,6 +50,7 @@ var cell := ""             # a battery cell on the bench instead of a sample
 var running := false       # the test was accepted and its work is going on
 var wait := 0.0
 var setups := 0
+var charged := false       # slept for this test already
 var log: Array[String] = []
 var note := ""
 
@@ -89,7 +95,7 @@ static func promise(test: String, for_goal: String) -> String:
 	if key == "look":
 		return "One press runs every harmless test your goal needs on this sample, and sets each one up." if for_goal != "battery" else "One press looks at each rock and measures its resistance, heat and bias pulse. None of it harms them."
 	var ahead: Array = tests.slice(tests.find(test))
-	var text := "One press does all of it: %s. It stops if a result changes the plan." % ", ".join(ahead.map(func(one): return SHORT[one]))
+	var text := "One press does all of it: %s%s. It sleeps first when the battery is low, and stops if a result changes the plan." % [", ".join(ahead.map(func(one): return SHORT[one])), ", then builds it in" if GOES_ON.has(key) else ""]
 	if ahead.any(func(one): return Consumption.WARNINGS.has(one)):
 		text += " It uses the material up."
 	elif ahead.any(func(one): return Consumption.CHANGES.has(one)):
@@ -174,7 +180,10 @@ func advance(delta: float) -> void:
 		finish_test(q)
 	elif running:
 		stop("Stopped: %s was cut short. Press again to repeat it." % String(q["question"]).trim_suffix("?"))
+	elif charge_first(q):
+		pass
 	elif q["state"] == "ready":
+		charged = false
 		var result: Dictionary = sim.run_research_question(lot, id)
 		if not result["accepted"]:
 			stop("Stopped. Refused: " + String(result["refusal"]))
@@ -183,6 +192,26 @@ func advance(delta: float) -> void:
 		t.refresh()
 	else:
 		set_up(q)
+
+## Heating on a low battery stops half done, so the press sleeps first and wakes
+## the same circuits, as the button in Power does. Once for each test.
+func charge_first(q: Dictionary) -> bool:
+	if charged or not Guide.needs_charge({"question_id":id, "reason":q["explanation"], "work_j":q.get("work_j", 0.0)}, t.host.survival_energy()):
+		return false
+	if not String(t.host.sim.get_campaign_crusher_lot()).is_empty():
+		return t.host.sim.release_campaign_crusher()
+	var before: float = t.host.sim.get_stored_energy_j()
+	var from: int = t.host.sim.get_tick()
+	t.power_screen.sleep_to_target()
+	charged = true
+	if t.host.sim.get_stored_energy_j() <= before:
+		return false
+	var words := "✓ Slept %s in the sun: the battery is at %.0f%%." % [t.power_screen.minutes(float(t.host.sim.get_tick() - from)/1.0e6), 100.0*t.host.sim.get_stored_energy_j()/t.host.sim.get_energy_capacity_j()]
+	log.append(words)
+	t.research_message = words
+	wait = PAUSE_S
+	t.refresh()
+	return true
 
 func set_up(q: Dictionary) -> void:
 	setups += 1
@@ -214,7 +243,7 @@ func finish_test(q: Dictionary) -> void:
 	# 750 N is as far as it goes by itself: a sample that held may be wanted whole.
 	if goal.is_empty() or stage.is_empty() or id == "higher_load":
 		stop("Done. " + log[-1])
-	elif g.get("module", "") == "goal_research" and goal_of(g) == goal and stage_of(String(target.get("question_id", "")), goal) == stage \
+	elif g.get("module", "") == "goal_research" and goal_of(g) == goal and next_stage(target) \
 			and (target["lot"] == lot or goal == "battery" and stage == "look"):
 		lot = target["lot"]
 		id = target["question_id"]
@@ -223,6 +252,12 @@ func finish_test(q: Dictionary) -> void:
 		t.refresh()
 	else:
 		stop("Done: %d test%s. %s" % [log.size(), "" if log.size() == 1 else "s", log[-1]] if g.get("module", "") != "Power" else String(g["text"]))
+
+func next_stage(target: Dictionary) -> bool:
+	var key := stage_of(String(target.get("question_id", "")), goal)
+	if key in GOES_ON.get(stage, []) and lot == target.get("lot", ""):
+		stage = key
+	return key == stage
 
 ## Measure, two rounds of charging, then the heat check; or fitting a finished battery.
 static func next_cell_test(c: Dictionary) -> String:
