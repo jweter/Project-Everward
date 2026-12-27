@@ -2363,7 +2363,6 @@ public:
     [[nodiscard]] bool lab_due(const SpecimenProvenance& r, const std::string& id) const {
         if (!lab_whole(r)) return false;
         if (id == "inspect") return !r.optical_inspection_tick;
-        if (!r.optical_inspection_tick) return lab_.wants("inspect");  // after it has been looked at
         if (id == "electrical") return !r.electrical_tick;
         if (id == "thermal") return !r.thermal_tick;
         if (id == "bias_pulse") return !r.bias_pulse;
@@ -3538,10 +3537,11 @@ private:
         if (stored_energy_j() < lab_reserve * energy_capacity_j() + 1000.0) { lab_status_ = "Waiting for the battery: it leaves 30% alone."; return; }
         std::string waiting;
         // True when the report is filed. Otherwise the next sample may be ready when this one is not.
-        const auto test = [&](const std::string& lot, const std::string& id, const char* whose) {
+        // Every other test needs a sample that has been looked at, so that comes first, ticked or not.
+        const auto test = [&](const std::string& lot, std::string id, const char* whose) {
             const auto it = specimen_receipts_.find(lot);
             if (it == specimen_receipts_.end() || lab_.keeps(lot) || !lab_due(it->second, id)) return false;
-            if (id != "inspect" && !it->second.optical_inspection_tick) return false;
+            if (!it->second.optical_inspection_tick) id = "inspect";
             const std::string name = lot;
             const auto why = run_lab_test(name, id);
             if (!why.empty()) {

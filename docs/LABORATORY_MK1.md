@@ -14,7 +14,7 @@ A sample changer on the research station: a small carousel that puts the next sa
 Sample changers like this are ordinary equipment in real laboratories. The numbers are game balance.
 
 ## The program
-- **Tests**, always in this order, so that what leaves a sample whole comes first: look at it, electrical resistance, response to heat, bias pulse, tap test, reaction cell, press at 750 N. A test is only listed once its equipment is built.
+- **Tests**, always in this order, so that what leaves a sample whole comes first: look at it, electrical resistance, response to heat, bias pulse, tap test, reaction cell, press at 750 N. A test is only listed once its equipment is built. Every other test needs a sample that has been looked at, so it looks first even when that is not ticked.
 - **Samples.** Every whole sample on board is in the program. Untick one to keep it out.
 - **The press** can break a sample, so it only takes drilled test portions, and stops once one of them has shown what its rock does at 750 N.
 - Samples that come in later are tested too.

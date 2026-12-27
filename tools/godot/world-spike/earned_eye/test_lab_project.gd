@@ -83,6 +83,21 @@ func run() -> void:
 	t.refresh_module()
 	var card: Dictionary = t.workers.laboratory
 	check(not lab()["project"] and not card["needs"].visible, "nobody ordered it yet")
+	# One test ticked, without the look it depends on: a sample cut for it still gets its answer.
+	var rested: String = eye.sim.save_json()
+	for sample in lab()["samples"]:
+		eye.sim.set_lab_kept(sample["lot"], true)
+	eye.sim.set_lab_test("thermal", true)
+	eye.sim.set_lab_cut(true)
+	eye.sim.set_laboratory_working(true)
+	var looked := reports(2, 3000)
+	check(looked.size() == 2 and looked[0].contains("inspect") and looked[1].contains("thermal"), "it looks first, then warms it: " + str(looked) + " " + lab()["status"])
+	check(eye.sim.load_json(rested) and not lab()["cut"], "back to where it was")
+	eye.set_survival_circuit(2, true)
+	eye.set_survival_circuit(3, true)
+	eye.route_optical_power(true)
+	t.refresh()
+
 	t.chosen_id = ""
 	card["project"].button_pressed = true
 	check(lab()["project"] and lab()["jobs"].is_empty() and card["needs"].text.begins_with("No active project"), "without an active project it says so: " + card["needs"].text)
