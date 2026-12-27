@@ -160,7 +160,7 @@ static func apply(env: Environment, sun: DirectionalLight3D, name: String) -> Di
 	env.fog_depth_begin = 25.0
 	env.fog_depth_end = p["fog_depth_end"]
 	env.fog_depth_curve = 1.0
-	env.fog_density = 1.0
+	env.fog_density = 0.74   # the last range keeps some of its own colour
 	env.fog_light_color = HAZE
 	env.fog_sun_scatter = 0.10
 	# What stands far off takes the colour of the sky behind it, not one flat haze.

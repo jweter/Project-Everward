@@ -7,6 +7,7 @@ const SampleLook = preload("res://earned_eye/sample_look.gd")
 const InterfaceTheme = preload("res://earned_eye/interface_theme.gd")
 const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
+const MovingAir = preload("res://earned_eye/moving_air.gd")
 const HullDust = preload("res://earned_eye/hull_dust.gd")
 const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
@@ -952,6 +953,10 @@ func _build_world() -> bool:
 			var dust_air := DustAir.new()
 			add_child(dust_air)
 			dust_air.mount(crash_ground.floor_y,preset_settings["dust"])
+			moving_air=MovingAir.new()
+			add_child(moving_air)
+			moving_air.mount(crash_ground.floor_y)
+			crash_site.air=moving_air
 		return true
 	var floor_mesh := BoxMesh.new()
 	floor_mesh.size = Vector3(80, 0.4, 80)
@@ -1013,6 +1018,9 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 	instance.position = pos
 
 func _process(delta: float) -> void:
+	# Hurried work is the simulation's load, not the picture's.
+	if feed!=null and feed.render_target_update_mode==SubViewport.UPDATE_ALWAYS and work_rate<=1.0 and not time_lapse.active:
+		steady_frames.apply(feed,delta)
 	if running:
 		work_rate=work_rate_after(delta)
 		var began:=Time.get_ticks_usec()
@@ -1029,6 +1037,8 @@ const WORK_RATE := 12.0
 const ARM_RATE := 3.0          # an arm on its way is worth watching, and is steered as it goes
 const WORK_REAL_S := 1.5       # at true speed first, so it is clear what began
 const WORK_RAMP := 4.0         # times faster, more each second
+var moving_air: Node3D
+var steady_frames: RefCounted = preload("res://earned_eye/steady_frames.gd").new()
 var work_rate := 1.0
 var work_seen_s := 0.0
 
@@ -1949,6 +1959,10 @@ func _refresh() -> void:
 				# Presentation only: no world is identified and no sensor data added.
 				world_environment.background_color=Color(0.012,0.015,0.018).lerp(VisualQuality.HAZE,light_fraction)
 				opening_sky.sync(world_environment.background_color,light_fraction,sun_at,glow)
+			if crash_site!=null:
+				crash_site.daylight=light_fraction
+			if moving_air!=null:
+				moving_air.sync(camera.global_position,light_fraction,get_process_delta_time(),crash_ground.ground_y)
 		telemetry = "RESERVE %.2f kJ | SOLAR %.1f W | LOAD %.1f W | NET %+.1f W%s" % [energy/1000.0,power["generation_w"],power["load_w"],power["net_w"]," | CRITICAL" if power["critical"] else ""]
 	if native_arm!=null:
 		native_arm.sync(sim if ready_for_boot else null,eye_online)
