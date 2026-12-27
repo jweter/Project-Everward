@@ -15,6 +15,7 @@ uniform vec3 haze = vec3(0.095,0.112,0.14);
 uniform float daylight = 1.0;
 // 0 on the ground, 1 above the last of the dust (departure_view.gd).
 uniform float space = 0.0;
+uniform float drop = 0.0;   // how far the edge of the world has sunk below eye level, as a sine
 // Light the dust still scatters round sunset, and where the sun went.
 uniform vec3 afterglow = vec3(0.0);
 uniform vec3 sun = vec3(0.0,1.0,0.0);
@@ -162,8 +163,9 @@ vec4 giant(vec3 d, vec3 sunward) {
 float dust_along(float up) { return (1.0-exp(-0.062/(up+0.030)))/0.8734; }
 float lobe(float c, float g) { return (1.0-g*g)/pow(1.0+g*g-2.0*g*c,1.5); }
 void sky() {
-	float up=max(EYEDIR.y,0.0);
-	float dust=(1.0-space)*dust_along(up);
+	float up=max(EYEDIR.y+drop,0.0);
+	// Seen from higher and higher up, the dust is a thinner and thinner line on the ground.
+	float dust=(1.0-space)*dust_along(up*(1.0+9.0*space));
 	// Dust lofted in sheets: the haze is never perfectly even.
 	float veil=noise(EYEDIR*vec3(2.4,15.0,2.4)+2.0)*0.6+noise(EYEDIR*vec3(6.0,41.0,6.0))*0.4;
 	dust*=1.0+0.42*(veil-0.5)*smoothstep(0.02,0.12,up)*(1.0-smoothstep(0.4,0.8,up));
@@ -263,8 +265,9 @@ func sync(haze: Color, light_fraction: float, sun: Vector3 = Vector3.UP, aftergl
 	material.set_shader_parameter("daylight", light_fraction)
 
 ## 0 on the ground, 1 above the dust: a black sky with every star in it.
-func rise(space: float) -> void:
+func rise(space: float, dip: float = 0.0) -> void:
 	if material == null or absf(space - lifted) < 0.002 and not (space == 0.0 and lifted != 0.0):
 		return
 	lifted = space
 	material.set_shader_parameter("space", space)
+	material.set_shader_parameter("drop", sin(dip))
