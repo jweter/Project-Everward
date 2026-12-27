@@ -22,7 +22,7 @@ func mount(eye: Node) -> void:
 	library.host = eye
 	var heading := Label.new()
 	heading.theme_type_variation = "HeadingLabel"
-	heading.text = "SAVE GAMES"
+	heading.text = "Save games"
 	add_child(heading)
 	var name_row := HBoxContainer.new()
 	add_child(name_row)

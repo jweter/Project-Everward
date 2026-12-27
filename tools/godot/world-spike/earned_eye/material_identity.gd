@@ -106,9 +106,9 @@ static func describe(rock: String, seen: Dictionary) -> String:
 	var called := name_of(rock, seen)
 	var lines: Array[String] = []
 	if called.is_empty():
-		lines.append("NOT IDENTIFIED YET: look at it, then test whether it carries current. That already tells ore from stone.")
+		lines.append("Not identified yet: look at it, then test whether it carries current. That already tells ore from stone.")
 	else:
-		lines.append("%s: %s." % [called.to_upper(), "; ".join(known) if not known.is_empty() else "seen from outside"])
+		lines.append("%s: %s." % [called, "; ".join(known) if not known.is_empty() else "seen from outside"])
 		if not seen.has("xrf_channels") and called != "Dirty ice":
 			lines.append("Which metals are in it? The X-ray instrument (XRF) shows that, and the rock then gets its real name.")
 	if seen.has("feed_purity"):
@@ -116,5 +116,5 @@ static func describe(rock: String, seen: Dictionary) -> String:
 	elif seen.get("phase_melted") == false:
 		lines.append("It does not melt in this fixture, so it cannot be refined here.")
 	elif called != "Dirty ice" and not called.is_empty():
-		lines.append("WHY REFINE IT: a rock is a mix of minerals. Refining melts it and pulls the useful one out of the waste, and wire, insulation and other parts need that pure material.")
+		lines.append("Why refine it: a rock is a mix of minerals. Refining melts it and pulls the useful one out of the waste, and wire, insulation and other parts need that pure material.")
 	return "\n".join(lines)

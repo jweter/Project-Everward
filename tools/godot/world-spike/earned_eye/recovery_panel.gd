@@ -1,6 +1,8 @@
 extends VBoxContainer
 ## Player-operated first acquisition. Native planner and inventory remain authoritative.
 ## The route follower submits one waypoint at a time; only the host advances time.
+const Look = preload("res://earned_eye/interface_theme.gd")
+const Icons = preload("res://earned_eye/icons.gd")
 const TARGET := "awakening-specimen-01"
 const LOT := "awakening-lot-01"
 const TARGET_POSITION := [4.397281894227165,-1.25866818744088,-0.373935691844637]
@@ -261,7 +263,7 @@ func mount(eye: Node) -> void:
 	pause_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(pause_button)
 	tool_button = Button.new()
-	tool_button.text = "Fit processing tool (native fixture)"
+	tool_button.text = "Fit processing tool"
 	tool_button.pressed.connect(fit_tool)
 	tool_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(tool_button)
@@ -272,12 +274,12 @@ func mount(eye: Node) -> void:
 	commands.add_child(research_button)
 	commands=section("Recharge")
 	recharge_button=Button.new()
-	recharge_button.text="Wait 10 simulated min (1 cycle)"
+	recharge_button.text="Wait 10 min (one day here)"
 	recharge_button.pressed.connect(wait_for_recharge)
 	recharge_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_button)
 	recharge_batch_button=Button.new()
-	recharge_batch_button.text="Wait up to 40 simulated min (4 cycles)"
+	recharge_batch_button.text="Wait up to 40 min (four days here)"
 	recharge_batch_button.pressed.connect(wait_for_recharge.bind(4))
 	recharge_batch_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(recharge_batch_button)
@@ -634,7 +636,27 @@ func mount(eye: Node) -> void:
 	# The stop control stays beside the specimen commands it can interrupt.
 	move_child(outcrop_cancel_button,sections["Specimen recovery"].get_index()+1)
 	move_child(sections["José: drive to a known place"],sections["Recharge"].get_index()+1)
+	dress_buttons(self)
 	refresh()
+
+## A sign for each command, by what it does. The first word that fits decides.
+const BUTTON_SIGNS := [["Stop", "close"], ["Pause", "clock"], ["Resume", "clock"], ["Wait", "clock"], ["Fast-forward", "clock"], ["Recharge", "battery"], ["José", "wheel"], ["Lead me", "flag"], ["Open Research", "Research"], ["Save", "Saves"], ["Fabricate", "fabricator"], ["Build storage", "cache"], ["Store rock", "cache"], ["Take rock", "cache"], ["Build research", "station"], ["Build fabricator", "fabricator"],
+	["Build", "Workers"], ["Start mining", "drill"], ["Start second", "drill"], ["Mining bot", "Workers"], ["Send", "Workers"], ["Call", "Workers"], ["Drill", "drill"], ["Grind", "drill"], ["Cut", "crush"], ["Bake", "gas"], ["Melt", "melt"], ["Cast", "cast"], ["Prepare", "box"], ["Portion", "rock"], ["Survey", "look"], ["Read", "look"], ["Select", "target"], ["Remove proc", "arm"], ["Fit proc", "arm"], ["Acquire", "arm"], ["Recovered", "done"], ["Next", "arrow"]]
+
+func dress_buttons(node: Node) -> void:
+	for child in node.get_children():
+		if child is OptionButton:
+			child.fit_to_longest_item=false
+			child.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		if child is Button and not child is OptionButton and child.icon == null:
+			for pair in BUTTON_SIGNS:
+				if child.text.begins_with(pair[0]):
+					child.icon=Icons.get_icon(pair[1],20,Look.MUTED)
+					break
+		# Two of them share a row in the smallest window too.
+		if child is Button and child.get_parent() is GridContainer:
+			child.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		dress_buttons(child)
 
 ## A titled, collapsible group. Returns the grid that holds its controls.
 func section(title: String) -> GridContainer:
@@ -1048,25 +1070,32 @@ func refresh() -> void:
 	pause_button.text = "Resume acquisition" if paused else "Pause after current waypoint"
 	pause_button.disabled = not valid or done or state in ["idle","blocked"]
 	var attached: bool=valid and host.sim.get_arm_state(0).get("tool_attached",false)
-	tool_button.text="Remove processing tool" if attached else "Fit processing tool (native fixture)"
+	tool_button.text="Remove processing tool" if attached else "Fit processing tool"
 	tool_button.disabled = not tool_change_allowed()
 	research_button.disabled = not done
-	var location := "Local specimen registered. Select a specimen to recover." if online else "Local target telemetry withheld: optical feed offline."
+	var location := "Pick a specimen in the picture, then let the arm fetch it." if online else "The eye is off, so the arm cannot see the specimens."
 	if online and not done and host.sim.get_body_center(target()).is_empty():
-		location = "No registered local intake target."
+		location = "This specimen is not lying here any more."
 	elif online and not done and not at_source_station(selected):
 		var pos: PackedFloat64Array=host.sim.get_position()
 		var station_x: float=float(sources()[selected].get("station_x",0.0))
 		location=OFF_SPINE if off_spine() else SQUARE_UP_FIRST % absf(heading()) if not squared_up() else "%s is outside this station. Its survey station is at X=%.3f m; you are at X=%.3f m (%.3f m %s). Choose it below and let José take the wheel, or drive with the Power mobility controls and stop there." % [source_name(selected),station_x,pos[0],absf(station_x-pos[0]),"+X" if station_x>pos[0] else "-X"]
 
 	if done:
-		location = "Physical intake receipt recorded. Open Research to inspect the acquired lot. Revisiting it shows the stored receipt; it is not a second intake."
+		location = "You have this one on board. Open Research to test it."
 	refresh_jose()
 	refresh_outcrop()
 	var feedback:=message
 	if message==INITIAL_MESSAGE and online:
 		feedback="Select Acquire local specimen. The arm will approach, grasp and deliver the sample."
-	status.text = "%s\n\n%s\nState: %s | %s\n\n%s" % [location,"Deploy / approach / grasp / carry / bank / inspect",state,"paused" if paused else "active" if not state in ["idle","blocked"] and not done else "waiting",feedback]
+	var lines: Array[String]=[location]
+	if paused:
+		lines.append("The arm is paused.")
+	elif not state in ["idle","blocked"] and not done:
+		lines.append("The arm is at work: %s." % state.replace("_"," "))
+	if not feedback.is_empty() and feedback != location:
+		lines.append(feedback)
+	status.text = "\n".join(lines)
 	refresh_sections()
 
 func start_or_retry() -> void:
@@ -3463,7 +3492,7 @@ Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.
 			line+="\n%s (%.1f kg hard rock, %.0f J, %.0f s): %s. %s" % [part[1],float(r.get("rock_kg",0.0)),float(r.get("energy_j",0.0)),float(r.get("seconds",0.0)),part[2],"Fitted." if bool(info.get(String(part[0]).replace("-","_"),false)) else "Not yet."]
 		var arm: Dictionary=recipes.get("starboard-arm",{})
 		line+="\nStarboard arm: "+("repaired. It braces the wreck, so every arm job takes a third less time for the same energy." if bool(info.get("starboard_arm",false)) else "seized. New hard-rock bearings (%.1f kg rock, %.0f J, %.0f s) free it to brace the wreck: every arm job then takes a third less time." % [float(arm.get("rock_kg",0.0)),float(arm.get("energy_j",0.0)),float(arm.get("seconds",0.0))])
-		fab_status.text=line
+		fab_status.text=Plain.tidy(line)
 	var kind:=String(host.sim.get_outcrop_job().get("kind",""))
 	if kind in FAB_JOBS:
 		fab_status.text+="
@@ -3757,4 +3786,4 @@ func refresh_outcrop() -> void:
 		text+="\nA loose cut sample is waiting at the outcrop foot."
 	elif not refusal.is_empty():
 		text+="\nCut unavailable: "+refusal
-	outcrop_status.text=text
+	outcrop_status.text=Plain.tidy(text)

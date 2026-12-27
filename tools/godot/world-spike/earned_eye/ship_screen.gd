@@ -35,10 +35,10 @@ func mount(eye: Node) -> void:
 	host = eye
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 8)
 	var first := _panel(self, "The road to orbit", "", "")
 	road = Control.new()
-	road.custom_minimum_size.y = 78
+	road.custom_minimum_size.y = 70
 	road.draw.connect(_draw_road)
 	first.add_child(road)
 	var row := HBoxContainer.new()
@@ -56,19 +56,22 @@ func mount(eye: Node) -> void:
 	pair.add_theme_constant_override("separation", 18)
 	energy.add_child(pair)
 	ring = Control.new()
-	ring.custom_minimum_size = Vector2(118, 118)
+	ring.custom_minimum_size = Vector2(96, 96)
 	ring.draw.connect(_draw_ring)
 	pair.add_child(ring)
 	flow = Control.new()
-	flow.custom_minimum_size = Vector2(200, 118)
+	flow.custom_minimum_size = Vector2(200, 96)
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.draw.connect(_draw_flow)
 	pair.add_child(flow)
 
 	var cargo := _panel(left, "In the hold", "Materials", "box")
+	# The hold takes what height is left, so both columns end on one line.
+	cargo.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	strip = HBoxContainer.new()
+	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	strip.add_theme_constant_override("separation", 6)
-	strip.custom_minimum_size.y = 74
+	strip.custom_minimum_size.y = 64
 	strip.clip_contents = true
 	cargo.add_child(strip)
 	hold_bar = ProgressBar.new()
@@ -77,7 +80,13 @@ func mount(eye: Node) -> void:
 	hold_bar.custom_minimum_size.y = 8
 	cargo.add_child(hold_bar)
 	hold_words = Look.text("", 14, Look.MUTED)
-	cargo.add_child(hold_words)
+	hold_words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	hold_words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hold_words.size_flags_stretch_ratio = 2.0
+	hold_words.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Beside the title: the panel has to fit a small window.
+	cargo.get_child(0).add_child(hold_words)
+	cargo.get_child(0).move_child(hold_words, 2)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -88,7 +97,7 @@ func mount(eye: Node) -> void:
 	ground.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart = Control.new()
 	chart.clip_contents = true
-	chart.custom_minimum_size.y = 130
+	chart.custom_minimum_size.y = 96
 	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart.draw.connect(_draw_chart)
 	ground.add_child(chart)
@@ -107,6 +116,7 @@ func _panel(into: Control, title: String, module: String, sign_name: String) -> 
 	var column := VBoxContainer.new()
 	plate.add_child(column)
 	var head := HBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
 	column.add_child(head)
 	if not sign_name.is_empty():
 		head.add_child(Icons.mark(sign_name, 22, Look.MUTED))
@@ -135,7 +145,7 @@ func present(s: Dictionary) -> void:
 			done += float(_has(need, have, s))
 		steps.append(float(bool(host.eye_online)) if stop[2].is_empty() else done/stop[2].size())
 	_show_hold(s)
-	spots = host.terminal.map_screen.collect() if host.eye_online else []
+	spots.assign(host.terminal.map_screen.collect() if host.eye_online else [])
 	chart.queue_redraw()
 	for part in [road, ring, flow]:
 		part.queue_redraw()
@@ -164,14 +174,16 @@ func _show_hold(s: Dictionary) -> void:
 	for group in groups:
 		items.append_array(group[2].filter(func(i): return not i.get("gone", false)))
 	hold_words.text = "Empty. Pick up a specimen in Recovery." if items.is_empty() else "%d kinds of material, %.1f of %.0f kg on board" % [items.size(), stored, room]
-	var key := var_to_str(items.map(func(i): return [i["key"], i.get("tint")])) + str(int(strip.size.x/80.0))
+	# As many as the window has room for; asking the strip itself would only ever let it grow.
+	var many := clampi(int((get_viewport_rect().size.x - 330.0)*0.58/82.0), 4, 12)
+	var key := var_to_str(items.map(func(i): return [i["key"], i.get("tint")])) + str(many)
 	if key == strip_shown:
 		return
 	strip_shown = key
 	for child in strip.get_children():
 		strip.remove_child(child)
 		child.queue_free()
-	for item in items.slice(0, maxi(int(strip.size.x/80.0), 5)):
+	for item in items.slice(0, many):
 		var well := PanelContainer.new()
 		well.add_theme_stylebox_override("panel", Look.box(Look.BASALT.darkened(0.12), 3, 3, 8))
 		well.tooltip_text = "%s, %s" % [item["name"], item["amount"]]
@@ -180,8 +192,9 @@ func _show_hold(s: Dictionary) -> void:
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		picture.custom_minimum_size = Vector2(68, 66)
+		picture.custom_minimum_size = Vector2(68, 56)
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		well.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		well.add_child(picture)
 		strip.add_child(well)
 
@@ -197,7 +210,7 @@ func _draw_road() -> void:
 	var gap := road.size.x/ROAD.size()
 	var now := next_stop()
 	var r := minf(22.0, gap*0.30)
-	var y := 26.0
+	var y := 24.0
 	for i in ROAD.size() - 1:
 		var from := Vector2((i + 0.5)*gap + r + 4.0, y)
 		var to := Vector2((i + 1.5)*gap - r - 4.0, y)
@@ -231,14 +244,14 @@ func _draw_ring() -> void:
 	var middle := ring.size*0.5
 	var share := clampf(float(power["charge_fraction"]), 0.0, 1.0)
 	var ink := Look.RED if power["critical"] else Look.ICE
-	ring.draw_arc(middle, 50.0, 0.0, TAU, 72, Look.RAISED, 11.0, true)
+	ring.draw_arc(middle, 41.0, 0.0, TAU, 72, Look.RAISED, 9.0, true)
 	if share > 0.0:
-		ring.draw_arc(middle, 50.0, -PI*0.5, -PI*0.5 + TAU*share, 72, ink, 11.0, true)
+		ring.draw_arc(middle, 41.0, -PI*0.5, -PI*0.5 + TAU*share, 72, ink, 9.0, true)
 	var font := Look.lettering(0.4)
 	var text := "%d%%" % floori(share*100.0)
-	ring.draw_string(font, middle + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x*0.5, 7), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Look.INK)
+	ring.draw_string(font, middle + Vector2(-font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x*0.5, 5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Look.INK)
 	var under := "%.0f kJ" % (float(power["reserve_j"])/1000.0)
-	ring.draw_string(font, middle + Vector2(-font.get_string_size(under, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x*0.5, 26), under, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Look.MUTED)
+	ring.draw_string(font, middle + Vector2(-font.get_string_size(under, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x*0.5, 21), under, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Look.MUTED)
 
 ## What comes in and what goes out, as two bars on one scale.
 func _draw_flow() -> void:
@@ -247,7 +260,7 @@ func _draw_flow() -> void:
 	var font := Look.lettering(0.2)
 	var most := maxf(maxf(float(power["generation_w"]), float(power["load_w"])), 60.0)
 	var wide := flow.size.x
-	for row in [[8.0, "sun", "Coming in from the sun", float(power["generation_w"]), Look.AMBER], [66.0, "load", "Used by what is switched on", float(power["load_w"]), Look.ICE]]:
+	for row in [[2.0, "sun", "Coming in from the sun", float(power["generation_w"]), Look.AMBER], [52.0, "load", "Used by what is switched on", float(power["load_w"]), Look.ICE]]:
 		var y: float = row[0]
 		flow.draw_texture_rect(Icons.get_icon(row[1], 24, row[4]), Rect2(0, y, 26, 26), false)
 		flow.draw_string(font, Vector2(36, y + 14), row[2], HORIZONTAL_ALIGNMENT_LEFT, wide - 100.0, 15, Look.INK)

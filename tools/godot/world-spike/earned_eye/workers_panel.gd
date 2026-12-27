@@ -754,6 +754,9 @@ func _want_tile(rock: String) -> Dictionary:
 	fill.custom_minimum_size.y = 6
 	column.add_child(fill)
 	var pick := OptionButton.new()
+	pick.fit_to_longest_item = false
+	pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	pick.custom_minimum_size.x = 120
 	for kg in KEEP_ROCK:
 		pick.add_item("None" if kg <= 0.0 else "Keep %.0f kg" % kg)
 	pick.item_selected.connect(want_rock.bind(rock))
@@ -774,6 +777,9 @@ func _choice(parent: Node, caption: String, lines: Array, changed: Callable) -> 
 	label.custom_minimum_size.x = 220
 	row.add_child(label)
 	var pick := OptionButton.new()
+	pick.fit_to_longest_item = false
+	pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	pick.custom_minimum_size.x = 120
 	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for line in lines:
 		pick.add_item(line)

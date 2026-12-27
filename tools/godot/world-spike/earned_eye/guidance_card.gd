@@ -9,6 +9,7 @@ var stack: VBoxContainer
 var shown := "-"
 var also := ""                 # something the workers could do meanwhile; never the next step
 var shown_also := ""
+const WAY_PX := 190.0
 const Icons = preload("res://earned_eye/icons.gd")
 var sign_box: Control
 var sign_name := "target"
@@ -105,21 +106,26 @@ func _step(line: String) -> void:
 	var parts := rest.split(" → ")
 	sign_name = parts[0] if Icons.has(parts[0]) else "target"
 	for i in parts.size():
+		# The arrow belongs to what it leads to, so the two wrap together.
+		var stop := HBoxContainer.new()
+		stop.add_theme_constant_override("separation", 8)
 		if i > 0:
-			way.add_child(Icons.mark("ready", 11, Look.MUTED.darkened(0.2)))
+			stop.add_child(Icons.mark("ready", 11, Look.MUTED.darkened(0.2)))
 		var last := i == parts.size() - 1
-		var words := Look.text(parts[i], 19 if last else 17, Look.AMBER if last else Look.INK, true)
+		var words := Look.text(parts[i], 19 if last else 16, Look.AMBER if last else Look.INK, true)
 		if parts.size() == 1:
 			# A whole sentence wraps like one.
 			words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		elif i > 0 and not last and words.get_minimum_size().x > 230.0:
+			stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		elif i > 0 and not last and words.get_minimum_size().x > WAY_PX:
 			# The way there may be cut short, never its end.
 			words.tooltip_text = parts[i]
 			words.mouse_filter = Control.MOUSE_FILTER_PASS
 			words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			words.custom_minimum_size.x = 230.0
-		way.add_child(words)
+			words.custom_minimum_size.x = WAY_PX
+		stop.add_child(words)
+		way.add_child(stop)
 
 func _note(line: String, ink: Color) -> Control:
 	var head := line.get_slice(":", 0)
@@ -135,7 +141,13 @@ func _note(line: String, ink: Color) -> Control:
 			words = line.trim_prefix(head + ":").strip_edges()
 			break
 	var label := Look.text(words, Look.SMALL, ink)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if brief and ink != Look.RED:
+		# One line on the other screens; the whole of it is in the tooltip and on Ship.
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.tooltip_text = words
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+	else:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
 	stack.add_child(row)

@@ -57,6 +57,10 @@ static func metal_of(seen: Dictionary) -> String:
 	var ore := Identity.leading(seen)
 	return "" if ore.is_empty() else ore[0]
 
+## Pictures of rocks the tests have named may show their colour.
+static func show_named(known: Dictionary) -> void:
+	Pictures.set_named(known.keys().filter(func(rock): return tint_of(rock, known[rock]) != null))
+
 ## What the shape of a made thing is: insulation is not wire.
 static func shape_of(label: String, r: Dictionary) -> String:
 	return "bead" if label == "Electrical part" and r.get("electrical_kind", "") == "insulator" else Models.FORMS.get(label, "ingot")
@@ -67,7 +71,7 @@ static func groups(now: Array, all: Array, stores: Dictionary) -> Array:
 	var rocks := {}
 	for r in now:
 		rocks.get_or_add(Identity.rock_of(String(r["lot"])), []).append(r)
-	Pictures.set_named(known.keys().filter(func(rock): return tint_of(rock, known[rock]) != null))
+	show_named(known)
 	var whole: Array[Dictionary] = []
 	var made: Array[Dictionary] = []
 	var gone: Array[Dictionary] = []

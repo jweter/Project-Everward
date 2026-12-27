@@ -114,6 +114,11 @@ var research_circuit_buttons: Dictionary = {}
 var research_tool_button: Button
 var research_power_feedback: Label
 var research_work_label: Label
+const RECORD := "The full record of this sample, and comparing it"
+var record_toggle: Button
+var sample_picture: TextureRect
+var research_facts: VBoxContainer
+var rock_book: RockBook
 var research_work_bar: ProgressBar
 var method_reference: Label
 var xrf_spectrum: Control
@@ -167,6 +172,7 @@ var module_tabs: VBoxContainer
 var module_scroll: ScrollContainer
 const Look = preload("res://earned_eye/interface_theme.gd")
 const Readout = preload("res://earned_eye/readout.gd")
+const RockBook = preload("res://earned_eye/rock_book.gd")
 const GuidanceCard = preload("res://earned_eye/guidance_card.gd")
 ## Styled view of data_label, which keeps the plain report text.
 var data_view: VBoxContainer
@@ -420,6 +426,12 @@ func mount(eye: Node) -> void:
 	data_scroll.get_parent().add_child(health)
 	data_scroll.get_parent().move_child(health, data_scroll.get_index())
 	health.hide()
+	rock_book = RockBook.new()
+	rock_book.asked.connect(test_specimen)
+	data_scroll.get_parent().add_child(rock_book)
+	data_scroll.get_parent().move_child(rock_book, data_scroll.get_index())
+	rock_book.hide()
+	rock_book.method_toggle.toggled.connect(func(_on: bool): show_module("Knowledge"))
 	data_view = Readout.new()
 	data_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	data_scroll.add_child(data_view)
@@ -529,8 +541,25 @@ func mount(eye: Node) -> void:
 	research_body = VBoxContainer.new()
 	research_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(research_body)
+	# The specimen itself beside what is known of it.
+	var sample_head := HBoxContainer.new()
+	sample_head.add_theme_constant_override("separation", 14)
+	research_body.add_child(sample_head)
+	var well := PanelContainer.new()
+	well.add_theme_stylebox_override("panel", Look.box(Look.BASALT.darkened(0.12), 4, 4, 9))
+	well.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	sample_head.add_child(well)
+	sample_picture = TextureRect.new()
+	sample_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sample_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sample_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	sample_picture.custom_minimum_size = Vector2(112, 104)
+	well.add_child(sample_picture)
+	research_facts = VBoxContainer.new()
+	research_facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sample_head.add_child(research_facts)
 	var sample_row := HBoxContainer.new()
-	research_body.add_child(sample_row)
+	research_facts.add_child(sample_row)
 	var sample_title := Label.new()
 	sample_title.text = "Sample:"
 	sample_row.add_child(sample_title)
@@ -541,7 +570,7 @@ func mount(eye: Node) -> void:
 	sample_picker.item_selected.connect(pick_sample)
 	sample_row.add_child(sample_picker)
 	piece_row = HBoxContainer.new()
-	research_body.add_child(piece_row)
+	research_facts.add_child(piece_row)
 	var piece_title := Label.new()
 	piece_title.text = "Piece:"
 	piece_row.add_child(piece_title)
@@ -560,14 +589,14 @@ func mount(eye: Node) -> void:
 	sample_identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sample_identity.theme_type_variation = "MutedLabel"
 	sample_identity.hide()
-	research_body.add_child(sample_identity)
+	research_facts.add_child(sample_identity)
 	sample_need = Label.new()
 	sample_need.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sample_need.hide()
-	research_body.add_child(sample_need)
+	research_facts.add_child(sample_need)
 	# What is in the fixture, and one button that gets the chosen specimen in.
 	load_row = HBoxContainer.new()
-	research_body.add_child(load_row)
+	research_facts.add_child(load_row)
 	load_status = Label.new()
 	load_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	load_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -582,7 +611,7 @@ func mount(eye: Node) -> void:
 	load_row.add_child(unload_button)
 	load_note = Label.new()
 	load_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	research_body.add_child(load_note)
+	research_facts.add_child(load_note)
 	var research_split := HBoxContainer.new()
 	research_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	research_body.add_child(research_split)
@@ -679,20 +708,35 @@ func mount(eye: Node) -> void:
 	by_hand.add_child(research_power_feedback)
 	research_work_label=Label.new()
 	research_work_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	research_right.add_child(research_work_label)
+	# The header shows the battery all the time; the full budget belongs to the switches.
+	(by_hand if press != null else research_right).add_child(research_work_label)
 	research_work_bar=ProgressBar.new()
 	research_work_bar.show_percentage=false
 	research_work_bar.custom_minimum_size.y=8
-	research_right.add_child(research_work_bar)
+	(by_hand if press != null else research_right).add_child(research_work_bar)
 	var info_scroll := ScrollContainer.new()
 	info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	info_scroll.custom_minimum_size.y=156
+	if press != null:
+		# What the tests found stands at the top; the raw record opens on request.
+		record_toggle = Button.new()
+		record_toggle.toggle_mode = true
+		record_toggle.text = "▸ " + RECORD
+		record_toggle.toggled.connect(func(on: bool):
+			info_scroll.visible = on
+			record_toggle.text = ("▾ " if on else "▸ ") + RECORD)
+		research_right.add_child(record_toggle)
+		info_scroll.hide()
 	research_right.add_child(info_scroll)
 	var info_box := VBoxContainer.new()
 	info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info_scroll.add_child(info_box)
 	xrf_spectrum=XrfSpectrum.new()
-	info_box.add_child(xrf_spectrum)
+	if press != null:
+		research_right.add_child(xrf_spectrum)
+		research_right.move_child(xrf_spectrum, record_toggle.get_index())
+	else:
+		info_box.add_child(xrf_spectrum)
 	xrf_spectrum.hide()
 	method_reference=Label.new()
 	method_reference.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -724,7 +768,7 @@ func mount(eye: Node) -> void:
 	hypothesis_button.pressed.connect(select_hypothesis_experiment)
 	info_box.add_child(hypothesis_button)
 	specimen_view_button=Button.new()
-	specimen_view_button.text="Examine recorded optical proxy"
+	specimen_view_button.text="Look at it closely"
 	specimen_view_button.disabled=true
 	specimen_view_button.pressed.connect(open_specimen_view)
 	sample_row.add_child(specimen_view_button)
@@ -998,6 +1042,7 @@ func snapshot() -> Dictionary:
 							thermal_by_lot[observation["lot"]]=observation
 			var knowledge: Array=host.sim.get_research_knowledge().filter(func(r): return r.get("provenance")=="physical intake receipt")
 			rock_evidence=Identity.evidence(knowledge)
+			RockBook.Hold.show_named(rock_evidence)
 			Plain.known=Identity.names(knowledge)
 			for record in knowledge:
 				var entry: Dictionary = record.duplicate()
@@ -1108,6 +1153,9 @@ func show_module(module: String) -> void:
 		if module == "Saves":
 			saves.open()
 	health.visible = module == "Diagnostics"
+	rock_book.visible = module == "Knowledge"
+	if module == "Knowledge":
+		data_scroll.visible = rock_book.method_toggle.button_pressed
 	if fix_it != null:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
@@ -2990,6 +3038,8 @@ func refresh_module() -> void:
 			power_screen.present(power)
 			# The screen shows the budget; below it stays what the drive reports.
 			health.present(latest_snapshot.get("integrity", {}))
+			if active_module == "Knowledge":
+				rock_book.present(latest_snapshot, map_screen.collect() if map_screen != null and host.eye_online else [])
 			if active_module == "Diagnostics":
 				# The dials say the rest, and what is fitted stands in Hardware.
 				data_view.present("Red: badly hurt. Amber: it limps along. Green: as good as new.\nOptical feed: %s" % ("active" if latest_snapshot.get("eye_online", false) else "offline"))
@@ -3293,6 +3343,7 @@ func refresh_research() -> void:
 		research_id = ""
 	list_samples(samples)
 	selected=sample_lots.find(research_lot)
+	sample_picture.texture=ItemPictures.of(Identity.rock_of(research_lot))
 	refresh_loading(sample_lots)
 	sample_identity.visible=not host.sim.is_research_bench() and rock_evidence.has(Identity.rock_of(research_lot))
 	if sample_identity.visible:
@@ -3524,7 +3575,7 @@ func refresh_specimen_summary() -> void:
 	specimen_summary.text=Plain.tidy("\n".join(lines))
 	var view_receipt:=specimen_receipt(research_lot)
 	specimen_view_button.disabled=view_receipt.is_empty()
-	specimen_view_button.text=("Examine retained fractions and coupons" if view_receipt.has("fine_compact_tick") or view_receipt.has("coarse_compact_tick") else "Examine retained fractions") if view_receipt.has("fragment_screen_tick") else "Examine recorded optical proxy"
+	specimen_view_button.text=("Examine retained fractions and coupons" if view_receipt.has("fine_compact_tick") or view_receipt.has("coarse_compact_tick") else "Examine retained fractions") if view_receipt.has("fragment_screen_tick") else "Look at it closely"
 	refresh_comparison(host.sim.get_research_knowledge() if host.sim.has_method("get_research_knowledge") else [])
 
 # Comparison is evidence-only. No material identity or relative ranking is inferred.
