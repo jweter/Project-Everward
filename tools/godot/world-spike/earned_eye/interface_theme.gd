@@ -43,6 +43,15 @@ static var _letters: FontFile
 static var _cuts := {}
 ## The computer's own lettering, a little heavier or airier where asked. Signs it
 ## does not have (arrows, accents) come from the engine's font.
+## "MINING TEAM (watched)" reads as "Mining team (watched)". Short names such as CPU stay.
+static func calm(words: String) -> String:
+	var out := PackedStringArray()
+	for word in words.split(" "):
+		var letters := word.trim_prefix("(").trim_suffix(",").trim_suffix(")").trim_suffix(":")
+		var loud := letters.length() > 1 and letters == letters.to_upper() and letters != letters.to_lower() and not letters in ["CPU", "XRF", "NEXT", "II", "III", "I", "X-RAY"] and not letters.left(1).is_valid_int()
+		out.append((word.left(1) if out.is_empty() else word.left(1).to_lower()) + word.substr(1).to_lower() if loud else word)
+	return " ".join(out)
+
 static func lettering(weight := 0.0, spread := 0) -> Font:
 	if _letters == null:
 		_letters = FontFile.new()

@@ -1026,7 +1026,7 @@ func refresh() -> void:
 			var present: bool=center.size()==3
 			var nearby:=at_source_station(i)
 			if present:
-				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby})
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby,"lot":String(source["id"]),"name":source_name(i)})
 			var name: String=source_name(i)
 			picker.add_item("%s — %s" % [name,"recovered; another comes loose within a day" if not present and not source.has("outcrop_cut") and not source.has("portion") and source["id"]==newest_piece(source) else "recovered" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)

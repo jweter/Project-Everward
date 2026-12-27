@@ -3,6 +3,8 @@ extends VBoxContainer
 ## Buttons only navigate or set advice aside; none of them runs a job.
 const Look = preload("res://earned_eye/interface_theme.gd")
 const Program = preload("res://earned_eye/fix_it_program.gd")
+const NoteView = preload("res://earned_eye/note_view.gd")
+const PrettyList = preload("res://earned_eye/pretty_list.gd")
 var terminal: Node
 var program: RefCounted=Program.new()
 var state: Dictionary={}
@@ -29,6 +31,7 @@ func mount(t: Node) -> void:
 	terminal=t
 	version_label=text_label(self)
 	version_label.add_theme_color_override("font_color",Look.ICE)
+	NoteView.new().follow(version_label)
 	var split:=HBoxContainer.new()
 	add_child(split)
 	picker=ItemList.new()
@@ -36,10 +39,13 @@ func mount(t: Node) -> void:
 	picker.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	picker.item_selected.connect(inspect)
 	split.add_child(picker)
+	split.add_theme_constant_override("separation",20)
+	PrettyList.new().dress(picker,func(_i): return "")
 	var right:=VBoxContainer.new()
 	right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	split.add_child(right)
 	detail=text_label(right)
+	NoteView.new().follow(detail)
 	var row:=HFlowContainer.new()
 	right.add_child(row)
 	go_button=Button.new()
@@ -50,8 +56,10 @@ func mount(t: Node) -> void:
 	defer_button.pressed.connect(toggle_deferred)
 	row.add_child(defer_button)
 	watch_label=text_label(self)
+	NoteView.new().follow(watch_label)
 	history_label=text_label(self)
 	history_label.add_theme_color_override("font_color",Look.MUTED)
+	NoteView.new().follow(history_label)
 
 func clear_session() -> void:
 	program.clear()
@@ -89,7 +97,6 @@ func refresh() -> void:
 		if item["id"]==inspected:
 			at=i
 	watch_label.text=Program.watch_text(state)
-	watch_label.visible=not watch_label.text.is_empty()
 	history_label.text=Program.history_text(state)
 	if findings.is_empty():
 		detail.text="Nothing needs fixing that Fix_It can see."

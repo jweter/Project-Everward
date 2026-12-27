@@ -63,7 +63,7 @@ func _label(text: String) -> Label:
 	return label
 
 func _heading(text: String) -> void:
-	_label(text).theme_type_variation = "HeadingLabel"
+	_label(Look.calm(text)).theme_type_variation = "HeadingLabel"
 
 func _button(row: Control, text: String, action: Callable) -> Button:
 	var button := Button.new()
