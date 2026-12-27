@@ -1474,6 +1474,9 @@ func lab_part_checks(eye: Node) -> void:
 		check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)[part[1]]) and panel.state != "cutting", 400.0), "%s is made: %s" % [part[0], panel.message])
 		panel.refresh()
 		check(not button.visible, "a fitted part is not offered twice")
+		t.chosen_id = part[2]
+		t.refresh()
+		check((t.chosen_id.is_empty() and "is done" in t.guidance.text) or t.guidance_state()["module"] != "Hardware", "a finished lab part leads on, or to its first test: " + t.guidance.text)
 	t.show_module("Research")
 	t.refresh()
 	check(t.crusher_top.visible, "the fixture shows its 1500 N button")

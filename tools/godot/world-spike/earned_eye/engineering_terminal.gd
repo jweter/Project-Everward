@@ -2032,7 +2032,8 @@ func close_finished_goal() -> void:
 	for item in entries:
 		if item["id"]==chosen_id:
 			chosen_title=item["title"]
-			if not (chosen_id=="arm" and item["state"]=="OPERATING"):
+			var built: bool=item["state"]=="PROTOTYPE INSTALLED" and Plan.for_item(item,latest_snapshot)["next"].is_empty()
+			if not built and not (chosen_id=="arm" and item["state"]=="OPERATING"):
 				return
 			why="is done. "+String(item["why"]).trim_suffix(".")
 	goal_closed="Your goal %s%s. This is a good next step, or pick another project in Engineering."%["" if chosen_title.is_empty() else "\"%s\" "%chosen_title,why]
