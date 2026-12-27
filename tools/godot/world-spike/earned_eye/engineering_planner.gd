@@ -324,6 +324,18 @@ const LAB_PARTS := [
 static func stood_strong_press(record: Dictionary) -> bool:
 	return positive_value(record.get("no_fracture_at_n")) and float(record["no_fracture_at_n"])>750.0
 
+## The way from the wreck to orbit. Every other project is optional research.
+const MAIN_PATH := ["optics","battery","endurance","solar","arm","propulsion"]
+static func optional(id: String) -> bool:
+	return not id.is_empty() and not id in MAIN_PATH
+
+## One use answers what the part was built for. More rock can be tested in
+## Research, but it must not keep the goal open for every sample there is.
+static func lab_part_used(id: String, records: Array) -> bool:
+	if id=="burn":
+		return records.any(func(r): return known_number(r.get("reaction_test_tick")))
+	return records.any(func(r): return stood_strong_press(r) or positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"])>750.0)
+
 static func lab_part_projects(s: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary]=[]
 	for spec in LAB_PARTS:
@@ -342,7 +354,9 @@ static func lab_part_projects(s: Dictionary) -> Array[Dictionary]:
 		if not built and waiting.is_empty():
 			continue
 		var item:=project("instrument:"+String(spec[0]),spec[2],spec[3],spec[4],spec[5],"PROTOTYPE INSTALLED" if built else "RESEARCH REQUIRED")
-		if not target.is_empty():
+		if built and lab_part_used(spec[0],s.get("campaign_research",[])):
+			item["score"]=18
+		elif not target.is_empty():
 			item["state"]="EXPERIMENT AVAILABLE" if target["state"]=="ready" else "RESEARCH BLOCKED"
 			item["lot"]=target["lot"]
 			item["question_id"]=spec[0]
@@ -360,6 +374,7 @@ static func vibration_project(s: Dictionary) -> Dictionary:
 	var installed: Dictionary={}
 	var candidate: Dictionary={}
 	var tap: Dictionary={}
+	var tapped: bool=s.get("campaign_research",[]).any(func(r): return r.has("tap_test_tick"))
 	for record in s.get("campaign_research",[]):
 		if known_number(record.get("vibration_install_tick")) and record["vibration_install_tick"]>0:
 			installed=record
@@ -373,7 +388,7 @@ static func vibration_project(s: Dictionary) -> Dictionary:
 		item["state"]="PROTOTYPE INSTALLED"
 		item["score"]=18
 		item["why"]="Vibration sensor installed from "+String(installed["lot"])+". Tap intact specimens in Research (30 J each)."
-		if not tap.is_empty():
+		if not tap.is_empty() and not tapped:
 			item["tap_lot"]=tap["lot"]
 	elif not candidate.is_empty():
 		item["lot"]=candidate["lot"]

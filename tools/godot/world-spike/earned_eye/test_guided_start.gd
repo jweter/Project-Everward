@@ -11,6 +11,7 @@ extends SceneTree
 ## checks only what is still ahead.
 const Machine := preload("res://earned_eye/machine_sounds.gd")
 const Scene = preload("res://earned_eye/awakening.tscn")
+const Stages := preload("res://earned_eye/plan_stages.gd")
 const STEP_LIMIT := 1600
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
@@ -711,6 +712,10 @@ func run() -> void:
 			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
 			break
 		var module: String=t.guidance_state()["module"]
+		var unclear: Array[String]=Stages.audit(t.entries,t.latest_snapshot) if steps%10==0 else ([] as Array[String])
+		if not unclear.is_empty():
+			fail("step %d, Engineering: %s"%[steps,"; ".join(unclear)])
+			break
 		if not "NEXT:" in said and not "NEXT (" in said:
 			fail("step %d gives no next step: %s"%[steps,said])
 			break

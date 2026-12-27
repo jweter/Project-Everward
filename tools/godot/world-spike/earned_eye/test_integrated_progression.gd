@@ -1151,8 +1151,8 @@ func run() -> void:
 	# Owner request 2026-12-20: every project shows its ordered plan, and the
 	# "Go to step" button only navigates.
 	var plan_rows: Array=t.current_plan.get("steps",[])
-	check(plan_rows.size()>=13 and t.plan_box.get_child_count()>plan_rows.size() and String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order"),"solar shows its full ordered plan")
-	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Screen electrical resistance"),"plan next step is the real native question")
+	check(plan_rows.size()>=13 and t.plan_stages.size()<=6 and t.plan_box.get_children().any(func(line): return String(line.text).begins_with("PLAN — do these in order")),"solar shows a short plan")
+	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Test it without harming it"),"plan next step is the real native question")
 	t.plan_go.pressed.emit()
 	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"plan step button navigates without executing")
 	t.show_module("Engineering")
@@ -1587,6 +1587,9 @@ func battery_campaign() -> bool:
 	check(not eye.installed_hardware.parts["battery"].visible,"banked module not mounted")
 	check(lab.diagram_package.text.contains("BANKED / NOT INSTALLED") and lab.diagram_state==cell,"banked module receipt distinct from installation")
 	await battery_capture("03_banked",lab)
+	# Making the battery goes on to fit it by itself. Hold that for one tick to look at the plan.
+	check(t.press.active and t.press.cell==cell_id,"making the battery goes on to fit it")
+	t.press.active=false
 	eye.step(0.05)
 	audit_plans("before battery install")
 	t.show_module("Research")
@@ -1594,7 +1597,8 @@ func battery_campaign() -> bool:
 	if not choose(lab.step_picker,"install_battery") or not check(not lab.run_button.disabled,"installation ready"):
 		return false
 	reserve=eye.sim.get_stored_energy_j()
-	lab.run_button.pressed.emit()
+	t.press.active=true
+	t.press.advance(10.0)
 	t.refresh()
 	cell=eye.sim.get_test_cells()[0]
 	check(cell["module_installed"] and eye.sim.get_inventory_kg(cell["module_lot"])==0.0,"native installation consumes banked module")

@@ -682,9 +682,20 @@ static func lab_part_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var name := "strong press" if press else "reaction cell"
 	var steps := fabricator_steps(fab, built)
 	steps.append(step("Fabricate the " + name, "Recovery", DONE if built else (NEXT if ready else TODO), "" if built else String(item.get("requirements", "")), {"module":"Recovery","recipe":"strong-press" if press else "reaction-cell"} if ready and not built else {}))
-	var used: bool = records(s).any(func(r): return Planner.stood_strong_press(r) or (Planner.positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"]) > 750.0) if press else r.has("reaction_test_tick"))
+	var used := Planner.lab_part_used("higher_load" if press else "burn", records(s))
 	var title := "Press a specimen that stood 750 N" if press else String(STEP_TITLES["burn"])
-	if item.has("question_id"):
+	if item.has("question_id") and String(item.get("requirements", "")).contains("Measure its resistance first"):
+		# A step of its own: the card once named only the refusal, for ever.
+		var ohms := {}
+		for r in records(s):
+			if r["lot"] == item["lot"]:
+				ohms = question_of(r, "electrical")
+		steps.append(step(String(STEP_TITLES["electrical"]), "Research • " + String(item["lot"]), NEXT if ohms.get("state") == "ready" else BLOCKED, String(ohms.get("explanation", "")), {"lot":item["lot"],"question_id":"electrical"}))
+		steps.append(step(title, "Research", TODO, String(Planner.PURPOSES["burn"])))
+	elif item.has("question_id") and String(item.get("requirements", "")).contains("captured gas in the tank"):
+		steps.append(step("Catch 2 g of gas from heated rock", "Recovery", NEXT, "The test burns the spot in gas of its own, so the tank has to hold a little.", {"module":"Recovery","gas":true}))
+		steps.append(step(title, "Research", TODO, String(Planner.PURPOSES["burn"])))
+	elif item.has("question_id"):
 		steps.append(step(title, "Research • " + String(item["lot"]), NEXT if item["state"] == "EXPERIMENT AVAILABLE" else BLOCKED, String(item.get("requirements", "")), {"lot":item["lot"],"question_id":item["question_id"]}))
 	else:
 		steps.append(step(title, "Research", DONE if used else TODO, "" if used else "Needs a whole specimen that has already stood 750 N." if press else "Needs a whole specimen with its resistance measured."))
