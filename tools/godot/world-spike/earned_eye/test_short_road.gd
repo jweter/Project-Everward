@@ -85,8 +85,7 @@ func run() -> void:
 		var order: Dictionary=r.furnace_order(r.furnace_info())
 		if order["job"]!="furnace_service":
 			fail("leftover scrap goes into the hearth before the ice: "+str(order))
-		var had:=float(eye.sim.get_flight_readiness()["propellant_kg"])
-		await follow(25,func(): return float(eye.sim.get_flight_readiness()["propellant_kg"])>had+20.0)
+		await follow(25,func(): return float(r.tender_info().get("jar_kg",0.0))>20.0)
 		if float(r.salvage_info()["scrap_kg"])<4.9:
 			fail("the leftover scrap was melted anyway")
 
