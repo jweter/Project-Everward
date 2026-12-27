@@ -104,15 +104,21 @@ void fragment() {
 	}
 	vec3 p = mix(vec3(y), out_c, saturation);
 	p *= exposure;
-	float l = max(dot(p, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+	const vec3 W = vec3(0.2126, 0.7152, 0.0722);
 	vec2 dot_at = floor(UV / TEXTURE_PIXEL_SIZE);
-	l = max(l + night * 0.07 * (speck(dot_at + floor(TIME * 8.0) * 17.0) - 0.5), 0.0001);
-	float s = clamp((l - mix(0.045, 0.004, night)) / 0.80, 0.0, 1.0);
-	// After dark the shadows are held open instead of deepened.
-	s = mix(mix(s, s * s * (3.0 - 2.0 * s), 0.62), pow(s, 0.92), night);
+	p += night * 0.055 * (speck(dot_at + floor(TIME * 8.0) * 17.0) - 0.5);
+	// The curve bends each colour on its own, so nothing bright can turn into another hue.
+	float toe = mix(0.030, 0.004, night);
+	vec3 s = clamp((p - toe) / (0.97 - toe), 0.0, 1.0);
+	vec3 bent = mix(s, s * s * (3.0 - 2.0 * s), mix(0.42, 0.10, night));
+	// Shadows lean to the sky that fills them, light to the sun that throws it.
+	float l = dot(bent, W);
+	vec3 split = mix(vec3(0.90, 0.985, 1.12), vec3(1.035, 1.0, 0.955), smoothstep(0.04, 0.62, l));
+	bent *= mix(vec3(1.0), split, saturation * 0.75);
+	bent = mix(vec3(dot(bent, W)), bent, 1.0 + 0.14 * saturation);
 	vec2 q = UV - 0.5;
-	s *= 1.0 - 0.55 * smoothstep(0.10, 0.52, dot(q, q));
-	COLOR = vec4(mix(p, p * s / l, grade), 1.0);
+	bent *= 1.0 - 0.30 * smoothstep(0.16, 0.62, dot(q, q));
+	COLOR = vec4(mix(p, clamp(bent, 0.0, 1.0), grade), 1.0);
 }"""
 
 ## One-time notice when the feed changes size; empty when nothing changed.

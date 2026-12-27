@@ -33,6 +33,7 @@ float ledge(float h, float dip) {
 	return h+k*((smoothstep(0.5,1.0,f)-f)*0.50*17.0+(smoothstep(0.5,1.0,g)-g)*0.16*6.5);
 }
 struct Layer { vec4 c; vec4 n; };
+""" + RockMaterial.STRATA + """
 // Two turned copies, swapped in patches, so the eye never finds the repeat.
 Layer patched(sampler2D colour, sampler2D relief, vec2 p, float scale, float pick) {
 	vec2 a=p*scale;
@@ -91,10 +92,23 @@ void fragment() {
 	sand.c.rgb*=1.0+0.085*resolved*(1.0-far)*sin(crest);
 	float drift=smoothstep(0.40,0.64,macro*0.55+broad*0.35+0.22*mask.g+0.10*(local-0.5)-0.18*mask.r);
 	drift=smoothstep(0.30,0.70,drift+0.45*(sand.c.a-gravel.c.a));
+	// Two grounds, not one: rust-coloured dust that blew in, and the dark broken
+	// lava it lies on, swept bare in long tongues.
+	float swept=smoothstep(0.47,0.66,0.62*broad+0.38*macro+0.16*mask.r-0.10*mask.g+0.07*(local-0.5));
+	drift*=1.0-0.85*swept;
+	float grey=dot(gravel.c.rgb,vec3(0.33));
+	gravel.c.rgb=mix(gravel.c.rgb*vec3(1.06,0.88,0.72),grey*vec3(0.68,0.62,0.60),0.25+0.70*swept);
+	sand.c.rgb*=vec3(1.16,0.92,0.70);
 	vec4 c=mix(gravel.c,sand.c,drift); vec4 m=mix(gravel.n,sand.n,drift);
 	vec2 g2=m.rg*2.0-1.0; vec3 g=vec3(g2.x,0.0,g2.y);
 	// Sediment is pale, old channels are swept dark.
-	c.rgb*=mix(0.80,1.16,broad)*mix(vec3(1.0),vec3(1.07,1.0,0.92),macro)*(1.0+0.16*mask.g-0.24*mask.r*(1.0-mask.g));
+	c.rgb*=mix(0.74,1.16,broad)*mix(vec3(0.95,0.98,1.03),vec3(1.09,1.0,0.90),macro)*(1.0+0.16*mask.g-0.24*mask.r*(1.0-mask.g));
+	// The floor is level for the drive, but wind has worked it: low swells and hollows,
+	// too shallow to climb, that only a low sun picks out.
+	vec4 swell=texture(grain_map,wp.xz*0.0165+0.21); vec4 heave=texture(grain_map,wp.xz*0.061+0.47);
+	vec2 roll=(swell.rg*2.0-1.0)*0.34+(heave.rg*2.0-1.0)*0.20*(1.0-smoothstep(60.0,160.0,away));
+	g+=vec3(roll.x,0.0,roll.y)*(1.0-0.55*drift);
+	c.rgb*=0.80+0.40*mix(swell.a,heave.a,0.4);
 	float steep=1.0-n.y;
 	float bare=smoothstep(0.13,0.27,steep+0.10*(macro-0.5)+0.10*(local-0.5));
 	if (bare>0.0) {
@@ -105,7 +119,8 @@ void fragment() {
 		vec3 k=vec3(q.x*w.y,-q.y,q.x*w.x)*sign(vec3(1.0));
 		// Rubble lodges on ledges first.
 		bare=smoothstep(0.25,0.75,bare+0.5*(cliff.c.a-0.5));
-		c.rgb=mix(c.rgb,cliff.c.rgb*mix(0.72,1.05,broad)*vec3(0.86,0.83,0.84),bare); m=mix(m,cliff.n,bare); g=mix(g,k*1.25,bare);
+		vec3 beds=strata(wp.y+2.2*(macro-0.5)+3.0*(broad-0.5),0.030)*(0.45+0.55*dot(cliff.c.rgb,vec3(0.33))/0.139);
+		c.rgb=mix(c.rgb,beds*mix(0.80,1.10,broad),bare); m=mix(m,cliff.n,bare); g=mix(g,k*1.25,bare);
 	}
 	// Freshly broken rock down in a crack: dark, and darker the less sky it sees.
 	float deep=COLOR.g;

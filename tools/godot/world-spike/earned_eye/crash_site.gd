@@ -394,7 +394,9 @@ func build(sources: Array) -> void:
 	# Never shift the native specimen to make the artwork fit.
 	arch=RockArch.new()
 	add_child(arch)
-	arch.build(floor_surface_y,material(Color(0.37,0.325,0.295),0.75))
+	var arch_rock:=material(Color(0.37,0.325,0.295),0.75)
+	arch_rock.set_shader_parameter("beds",0.7)
+	arch.build(floor_surface_y,arch_rock)
 
 	# The outcrop is visible native collision geometry, like the rocks: a
 	# partly buried bedrock knob whose sphere is the authoritative envelope.

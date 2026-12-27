@@ -130,8 +130,8 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	for rock in rock_bodies:
 		var c: Vector3 = rock["center"]
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
-	var rubble: Material = site.material(Color(0.36,0.315,0.27), 0.55)
-	var stone: Material = site.material(Color(0.45,0.385,0.33), 0.75)
+	var rubble: Material = site.material(Color(0.32,0.265,0.225), 0.75)
+	var stone: Material = site.material(Color(0.345,0.30,0.275), 0.75)
 	# Loose stones: broken faces, and less dust than the bedrock keeps.
 	for look in [["loose", 1.0], ["facet", 0.4], ["dust", 0.42]]:
 		(stone as ShaderMaterial).set_shader_parameter(look[0], look[1])
@@ -145,7 +145,9 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	var slab := site.get_node_or_null("BasinFloor") as Node3D
 	if slab != null:
 		slab.hide()
-	spine = _spine(site.material(Color(0.37,0.325,0.295), 0.8))
+	var bedrock: ShaderMaterial = site.material(Color(0.37,0.325,0.295), 0.8)
+	bedrock.set_shader_parameter("beds", 0.7)
+	spine = _spine(bedrock)
 	ramp = _ramp(GroundMaterial.shared())
 	_cradle(stone)
 	_scatter(int(preset.get("scatter", 0)), stone)

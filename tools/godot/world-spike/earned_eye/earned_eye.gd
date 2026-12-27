@@ -1915,7 +1915,8 @@ func _refresh() -> void:
 			night_sky_light.light_energy = VisualQuality.starlight(light_fraction)
 		var sun_at: Vector3 = world_sun.global_basis.z if world_sun != null else Vector3.UP
 		if image != null and image.material is ShaderMaterial:
-			image.material.set_shader_parameter("exposure", VisualQuality.exposure(light_fraction, sun_at.y) if integrated_awakening and not research_demo else 1.0)
+			if world_environment != null and integrated_awakening and not research_demo:
+				world_environment.tonemap_exposure = VisualQuality.eye_exposure(light_fraction, sun_at.y)
 			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
