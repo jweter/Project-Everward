@@ -10,6 +10,7 @@ const ROLE_JOBS := [
 	"Lets charge cross slowly between the electrodes. The more it let through in the bias test the better, but it must block electrons, or the cell drains itself.",
 	"Keeps the electrodes apart so they cannot short. It must block electrons."]
 const Rule = preload("res://earned_eye/cell_rule.gd")
+const OnePress = preload("res://earned_eye/one_press.gd")
 const Look = preload("res://earned_eye/interface_theme.gd")
 const Plain = preload("res://earned_eye/plain_words.gd")
 const Planner = preload("res://earned_eye/engineering_plan.gd")
@@ -34,6 +35,7 @@ var cell_picker: OptionButton
 var step_picker: OptionButton
 var assembly_button: Button
 var run_button: Button
+var all_button: Button   # every test the cell still needs, in one press
 var status_text: Label
 var last_result := ""
 var cell_diagram: VBoxContainer
@@ -114,6 +116,11 @@ func mount(host: Node) -> void:
 	assembly_button.text = "Assemble sealed test cell (0.02 kg per role / 80 J)"
 	assembly_button.pressed.connect(_assemble)
 	assembly.add_child(assembly_button)
+	all_button = Button.new()
+	all_button.text = OnePress.CELL_TESTS
+	all_button.tooltip_text = "Measures the cell, charges and discharges it twice, then checks its heat. About 500 J."
+	all_button.pressed.connect(_run_all)
+	add_child(all_button)
 	var action_row := HBoxContainer.new()
 	add_child(action_row)
 	cell_picker = OptionButton.new()
@@ -253,7 +260,7 @@ func _roles() -> PackedStringArray:
 
 ## The button a plan step means, in the words on it.
 static func button_name(action: String) -> String:
-	return {"assemble":"choose four specimens, then Assemble","manufacture":"Manufacture battery module"}.get(action, "%s → Run cell experiment" % action)
+	return OnePress.CELL_TESTS if action in ["measure","charge","discharge","thermal"] else {"assemble":"choose four specimens, then Assemble","manufacture":"Manufacture battery module"}.get(action, "%s → Run cell experiment" % action)
 
 func _specimens(r: PackedStringArray) -> bool:
 	return r.size() == 4 and not r.has("") and r[0] != r[1] and r[0] != r[2] and r[0] != r[3] and r[1] != r[2] and r[1] != r[3] and r[2] != r[3]
@@ -331,10 +338,21 @@ func _run() -> void:
 	var step := _selected_text(step_picker)
 	_done(eye.sim.run_cell_step(cell_id, step), "Native cell experiment recorded: %s." % step, "Cell experiment refused by native simulation.")
 
+func _run_all() -> void:
+	if not _ready_sim() or all_button.disabled:
+		return
+	eye.terminal.press.start_cell(_selected_text(cell_picker))
+	eye.terminal.press.advance(0.0)
+	refresh()
+
 func _pack() -> void:
 	if not _ready_sim():
 		return
-	_done(eye.sim.manufacture_battery(_selected_text(cell_picker),_selected_text(conductor_picker),_selected_text(insulator_picker)), "Module manufactured; select install_battery (50 J) on a later tick.", "Module refused by native simulation.")
+	var cell_id := _selected_text(cell_picker)
+	_done(eye.sim.manufacture_battery(_selected_text(cell_picker),_selected_text(conductor_picker),_selected_text(insulator_picker)), "The battery is made. It is being fitted.", "Module refused by native simulation.")
+	# Fitting it is the only thing left to do with it.
+	if eye.terminal.press != null and eye.sim.get_test_cells().any(func(c): return c["lot"] == cell_id and c.get("module_manufactured", false)):
+		eye.terminal.press.start_cell(cell_id)
 
 func refresh_parts(picker: OptionButton, kind: String) -> void:
 	var previous := _selected_text(picker)
@@ -457,7 +475,7 @@ func refresh(auto_select: bool = true) -> void:
 		return
 	show_cell_receipt({})
 	if not _ready_sim():
-		for button in [assembly_button,run_button,pack_button,trial_button,use_best_button]:
+		for button in [assembly_button,all_button,run_button,pack_button,trial_button,use_best_button]:
 			button.disabled = true
 		status_text.text = "Campaign experimental cell laboratory unavailable; physical intake and powered instruments required."
 		return
@@ -501,6 +519,9 @@ func refresh(auto_select: bool = true) -> void:
 					reason = ""
 					run_button.disabled = false
 					break
+	var due := cells.filter(func(c): return c["lot"] == cell_id and not OnePress.next_cell_test(c) in ["", "install_battery"])
+	all_button.visible = not due.is_empty()
+	all_button.disabled = due.is_empty() or eye.terminal.press == null or eye.terminal.press.active or not eye.sim.get_cell_step_blocker(cell_id, OnePress.next_cell_test(due[0])).is_empty()
 	refresh_parts(conductor_picker,"conductor")
 	refresh_parts(insulator_picker,"insulator")
 	var pack_reason: String = eye.sim.get_battery_manufacture_blocker(cell_id,_selected_text(conductor_picker),_selected_text(insulator_picker))
@@ -535,6 +556,6 @@ func focus_plan_action(cell_id: String, action: String) -> void:
 					step_picker.select(j)
 					refresh(false)
 					# The button itself, not the list beside it, is the next thing to press.
-					(step_picker if run_button.disabled else run_button).grab_focus()
+					(step_picker if run_button.disabled else all_button if action != "install_battery" else run_button).grab_focus()
 					return
 	status_text.text += "\nPlanned cell or action unavailable; review current receipts."

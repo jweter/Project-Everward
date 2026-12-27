@@ -32,7 +32,7 @@ the screen list, and `site_guide.gd` as a banner on the camera view.
   Crushed and used-up samples go last. When the goal needs a sample that does
   not exist yet, a line under the list says what to do first.
 - "BLOCKED" is kept for steps that lack something. A sample that only has to be
-  put in the fixture reads "SET UP FIRST".
+  put in the fixture is no obstacle: one press puts it there (`RESEARCH_STAGES.md`).
 
 ## The arm repair
 

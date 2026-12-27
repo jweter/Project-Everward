@@ -1080,7 +1080,7 @@ func could_hold() -> bool:
 	var power := survival_energy()
 	if power.is_empty() or power["hibernate"] or power["depleted"] or float(power["net_w"]) >= 0.0:
 		return false
-	if terminal.active_module in MACHINE_SCREENS and machines_working():
+	if terminal.press!=null and terminal.press.active or terminal.active_module in MACHINE_SCREENS and machines_working():
 		return false
 	var route = terminal.recovery
 	if route.jose_engaged or route.state not in ["idle","complete","blocked"] or folding_arms or arms_moving() or probe_moving():
@@ -1096,7 +1096,7 @@ func flight_rate() -> float:
 ## The sample changer keeps its hands off while the player uses the arm or the Research screen.
 func share_the_lab() -> void:
 	if sim.has_method("set_laboratory_clear"):
-		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research"))
+		sim.set_laboratory_clear(terminal.recovery.state in ["idle","complete"] and not (terminal.menu.visible and terminal.active_module=="Research") and not (terminal.press!=null and terminal.press.active))
 
 ## The ship is away to the living world, or looks at it: another picture, other keys, its own pace of time.
 func at_living_world() -> bool:
@@ -1133,6 +1133,7 @@ func step(delta: float) -> void:
 		terminal.recovery.advance_route()
 		terminal.recovery.advance_survey()
 		terminal.recovery.watch_ledge()
+		terminal.press.advance(delta if is_finite(delta) else 0.0)
 		if terminal.recovery.state!=previous_state:
 			_refresh()
 
@@ -1562,6 +1563,11 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	# If it no longer fits (an edited save), it simply stays in storage.
 	if not String(seated).is_empty():
 		sim.seat_campaign_crusher(seated)
+	# A test run belongs to the game it was started in.
+	if terminal.press != null:
+		terminal.press.active=false
+		terminal.press.log.clear()
+		terminal.press.note=""
 	if interface_cues != null:
 		interface_cues.stop()
 	terminal.map_screen.load_notes(map_notes)
