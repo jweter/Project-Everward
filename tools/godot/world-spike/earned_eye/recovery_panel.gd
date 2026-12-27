@@ -2652,7 +2652,8 @@ func station_request_blocker(job: String) -> String:
 			if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
 				return "Find outcrop C first: the second bot works it."
 			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
-				return "Needs a second drill bit fitted to the probe; the bot takes it. "+String(drill_bit_candidate()["reason"]) if String(drill_bit_candidate()["lot"]).is_empty() else "Needs a second drill bit fitted to the probe; the bot takes it. Press Grind drill bit, under Outcrop: cut and drill."
+				var bit:=drill_bit_candidate()
+				return "Needs a second drill bit fitted to the probe; the bot takes it. "+(String(bit["reason"]) if String(bit["lot"]).is_empty() else "Press Grind drill bit, under Outcrop: cut and drill.")
 			if float(cache["stored_kg"])+1e-9<4.0:
 				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<6001.0:
