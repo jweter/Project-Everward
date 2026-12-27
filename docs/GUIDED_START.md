@@ -98,7 +98,7 @@ nothing, runs the battery flat, or takes more than 1600 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
-every five steps. The card must lead on to the same end. With
+every four steps. The card must lead on to the same end. With
 `-- --from-save=<file>` it plays on from a saved game. A staged specimen is
 not part of a save, so the card asks for it to be staged again.
 
