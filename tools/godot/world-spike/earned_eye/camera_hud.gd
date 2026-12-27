@@ -49,6 +49,7 @@ static func next_step(advice: String) -> String:
 	return ""
 
 func _init() -> void:
+	resized.connect(fit)
 	add_theme_constant_override("separation", 9)
 	next_row = HBoxContainer.new()
 	next_row.hide()
@@ -94,6 +95,18 @@ func _init() -> void:
 	feed_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	middle.add_child(feed_line)
 
+## In a small window the lines close up, so that the picture keeps most of the screen.
+func fit() -> bool:
+	var small := is_inside_tree() and get_viewport_rect().size.y < SMALL_WINDOW
+	reserve.set_small(small)
+	add_theme_constant_override("separation", 4 if small else 9)
+	next_line.add_theme_font_size_override("font_size", 17 if small else 20)
+	message.add_theme_font_size_override("font_size", 14 if small else 16)
+	var pane := get_parent() as PanelContainer
+	if pane != null and pane.get_theme_stylebox("panel") is StyleBoxTexture:
+		pane.get_theme_stylebox("panel").content_margin_top = 20 if small else 34
+	return small
+
 ## key_list: [[key, action], ...]
 func present(phase: String, power: Dictionary, target: float, feedback: String, key_list: Array, waypoint: String = "", next: String = "") -> void:
 	next_line.text = next
@@ -108,7 +121,7 @@ func present(phase: String, power: Dictionary, target: float, feedback: String, 
 	navigation.text = waypoint
 	navigation.visible = not waypoint.is_empty()
 	# In a small window the picture matters more than the keys it can do without.
-	var small := is_inside_tree() and get_viewport_rect().size.y < SMALL_WINDOW
+	var small := fit()
 	if small:
 		key_list = key_list.filter(func(pair): return not pair[0] in EXTRA_KEYS)
 	if key_list == shown_keys:
@@ -124,7 +137,7 @@ func present(phase: String, power: Dictionary, target: float, feedback: String, 
 		var cap := PanelContainer.new()
 		cap.theme_type_variation = "KeyCap"
 		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		cap.add_child(Look.text(pair[0], 13 if quiet else 16, Look.MUTED if quiet else Look.AMBER, true))
+		cap.add_child(Look.text(pair[0], 13 if quiet or small else 16, Look.MUTED if quiet else Look.AMBER, true))
 		row.add_child(cap)
-		row.add_child(Look.text(pair[1], 13 if quiet else 15, Look.MUTED if quiet else Look.INK))
+		row.add_child(Look.text(pair[1], 13 if quiet or small else 15, Look.MUTED if quiet else Look.INK))
 		keys.add_child(row)

@@ -140,10 +140,10 @@ static func _make() -> Theme:
 	t.set_font_size("font_size", "PrimaryButton", 19)
 
 	t.set_type_variation("NavButton", "Button")
-	t.set_stylebox("normal", "NavButton", box(Color.TRANSPARENT, 12, 4, 6))
-	t.set_stylebox("hover", "NavButton", box(Color(RAISED, 0.7), 12, 4, 6))
+	t.set_stylebox("normal", "NavButton", box(Color.TRANSPARENT, 12, 2, 6))
+	t.set_stylebox("hover", "NavButton", box(Color(RAISED, 0.7), 12, 2, 6))
 	for state in ["pressed", "hover_pressed"]:
-		t.set_stylebox(state, "NavButton", box(AMBER, 12, 4, 6))
+		t.set_stylebox(state, "NavButton", box(AMBER, 12, 2, 6))
 		t.set_color("font_" + ("pressed" if state == "pressed" else "hover_pressed") + "_color", "NavButton", BASALT)
 		t.set_color("icon_" + ("pressed" if state == "pressed" else "hover_pressed") + "_color", "NavButton", BASALT)
 	t.set_color("font_color", "NavButton", INK.darkened(0.12))

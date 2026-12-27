@@ -144,6 +144,8 @@ func _ready() -> void:
 			if DisplayServer.get_name() != "headless":
 				add_child(WindowFit.new())
 	_mount_terminal()
+	if integrated_awakening and not research_demo and get_tree().current_scene==self:
+		terminal.landing="Ship"
 	if not ClassDB.class_exists("EverwardSim"):
 		last_command = "Native simulation unavailable. Optical boot refused."
 		_refresh()

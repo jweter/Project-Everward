@@ -19,6 +19,8 @@ const SIGNS := {"Solar": "sun", "Load": "load", "Net": "net"}
 var advice: Label
 var net_words: Label
 var filling := false
+var small_words: Array[Label] = []
+var is_small := false
 
 func _init() -> void:
 	add_theme_constant_override("separation", 20)
@@ -54,11 +56,25 @@ func _init() -> void:
 		pair.add_child(value)
 		net_words = Look.text({"Solar": "from the sun", "Load": "in use", "Net": "to the battery"}[title], 12, Look.MUTED)
 		pair.add_child(net_words)
+		small_words.append(net_words)
 		values[title] = value
 	caption = Label.new()
 	caption.hide()
 	add_child(caption)
 	hide()
+
+## One line of figures where there is no room for the words under them.
+func set_small(wanted: bool) -> void:
+	if wanted == is_small:
+		return
+	is_small = wanted
+	add_theme_constant_override("separation", 12 if wanted else 20)
+	gauge.custom_minimum_size = Vector2(118, 28) if wanted else Vector2(158, 38)
+	for label in small_words + [values["Reserve"]]:
+		label.visible = not wanted
+	advice.add_theme_font_size_override("font_size", 14 if wanted else 16)
+	for title: String in SIGNS:
+		values[title].add_theme_font_size_override("font_size", 16 if wanted else 19)
 
 func draw_gauge() -> void:
 	var body := Rect2(1, 1, gauge.size.x - 9.0, gauge.size.y - 2.0)
@@ -73,9 +89,10 @@ func draw_gauge() -> void:
 	gauge.draw_line(Vector2(mark, room.position.y), Vector2(mark, room.end.y), Color(Color.WHITE, 0.9), 2.0)
 	var font := Look.lettering(0.45)
 	var text := "%d%%" % floori(fraction*100.0)
-	var at := Vector2(body.get_center().x - font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x*0.5, body.get_center().y + 7.5)
-	gauge.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 6, Color(Look.BASALT, 0.75))
-	gauge.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color.WHITE)
+	var tall := 17 if is_small else 21
+	var at := Vector2(body.get_center().x - font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall).x*0.5, body.get_center().y + tall*0.36)
+	gauge.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall, 6, Color(Look.BASALT, 0.75))
+	gauge.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, tall, Color.WHITE)
 
 static func watts(w: float) -> String:
 	return "%.0f W" % w if absf(w) >= 10.0 else "%.1f W" % w
