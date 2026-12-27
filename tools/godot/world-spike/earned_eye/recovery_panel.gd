@@ -2030,7 +2030,11 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
 				return cast_order(part)
 	if not melt.is_empty() or (not hearth_taken and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])):
-		var more:=not gas_first and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
+		# Scrap nobody needs stays on board: in the hearth it would keep the ice out.
+		var covered: bool=host.terminal.refit.metal_covered()
+		if melt.is_empty() and covered:
+			return {}
+		var more:=not gas_first and not covered and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
 		return {"job":"metal_service","reload":more or melt.is_empty(),"text":"Melt the scrap" if melt.is_empty() else "Pour the metal and reload" if more else "Pour the metal","energy_j":info["service_energy_j"]}
 	return {}
 

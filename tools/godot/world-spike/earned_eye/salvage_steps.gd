@@ -20,7 +20,7 @@ static func read(panel: Node) -> Dictionary:
 	var hulks: Array = salvage.get("hulks", [])
 	if hulks.is_empty() and not bool(panel.host.sim.get_flight_readiness().get("gravity_measured", false)):
 		return {}
-	var part: Dictionary = panel.host.terminal.refit.part_now()
+	var part: Dictionary = panel.host.terminal.refit.part_offered()
 	if part.is_empty() or panel.departure_info().get("in_orbit", false):
 		return {}
 	var kiln: Dictionary = panel.furnace_info()
