@@ -245,7 +245,7 @@ func run() -> void:
 	var native_before: String = eye.sim.save_json()
 	for module in ["Power", "Materials", "Diagnostics", "Knowledge"]:
 		t.show_module(module)
-		check(t.active_module == module and (t.data_scroll.visible or t.material_browser.visible) and not t.engineering_body.visible, "module switches to " + module)
+		check(t.active_module == module and (t.data_scroll.visible or t.material_browser.visible or t.rock_book.visible) and not t.engineering_body.visible, "module switches to " + module)
 		check(not t.data_label.text.is_empty(), "module has data: " + module)
 		check(t.chosen_id == "battery", "module switch retains chosen project")
 	t.show_module("Power")

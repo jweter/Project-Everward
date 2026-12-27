@@ -60,7 +60,7 @@ var inspect_key:=""
 
 func mount() -> void:
 	var title := Label.new()
-	title.text = "MAPS // INSTRUMENT OBSERVATION"
+	title.text = "Observe the instruments"
 	title.add_theme_font_size_override("font_size", 20)
 	add_child(title)
 	compact_header=Label.new()

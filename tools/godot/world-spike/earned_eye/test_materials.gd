@@ -43,7 +43,7 @@ func identity() -> void:
 	check(Identity.rock_of("crash-outcrop-a-cut-01") == "crash-outcrop-a" and Identity.rock_of("fracture-lot") == "fracture-lot", "which rock a piece is from")
 	var words := Identity.describe("awakening-lot-02", {"xrf_channels": scan([15, 11, 969, 5, 32, 15]), "feed_purity": 0.64, "refined_purity": 0.92, "electrical_kind": "conductor"})
 	check(words.contains("64% of the rock is iron mineral. Refined, it is iron metal, 92% pure"), "refining says what came out: " + words)
-	check(Identity.describe("awakening-lot-02", {"resistance_ohm": 45.0}).contains("WHY REFINE IT"), "and why to do it")
+	check(Identity.describe("awakening-lot-02", {"resistance_ohm": 45.0}).contains("Why refine it"), "and why to do it")
 
 func grouped(b: Browser) -> void:
 	if b.sort_column != 0:

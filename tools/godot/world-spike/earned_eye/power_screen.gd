@@ -3,6 +3,10 @@ extends VBoxContainer
 ## days of light bring at this load, and sleeping until there is enough of it.
 ## Every figure is the simulation's own; the forecast repeats its light cycle.
 const Look = preload("res://earned_eye/interface_theme.gd")
+const Plain = preload("res://earned_eye/plain_words.gd")
+const Icons = preload("res://earned_eye/icons.gd")
+const BAR_ROW := 34.0
+const SIGNS := {"Surviving solar fragment": "solar", "Other collectors": "solar", "Refolded fan": "solar", "Fans of the stern": "solar", "Computer": "computer", "Optics": "lens", "Thermal": "heat", "Propulsion": "propulsion", "Together": "net", "Running now": "clock"}
 
 const DAY_S := 600.0
 const AHEAD_S := 1200.0
@@ -21,6 +25,8 @@ var outlook: Label
 var sources: GridContainer
 var loads: GridContainer
 var chart: Control
+var from_bars: Control
+var to_bars: Control
 var to_target: Button
 var to_light: Button
 var only_cpu: Button
@@ -44,7 +50,7 @@ func _init(owner_eye: Node) -> void:
 	wake = _button(actions, "Turn the circuits back on", wake_up)
 	note = _label("")
 	note.theme_type_variation = "MutedLabel"
-	_heading("THE NEXT TWO DAYS AT THIS LOAD")
+	_heading("The next two days at this load")
 	chart = Control.new()
 	chart.custom_minimum_size = Vector2(0, 168)
 	chart.tooltip_text = "Yellow: solar power. Red line: what your circuits use. Blue: how full the battery will be. One day here is 10 minutes."
@@ -52,8 +58,10 @@ func _init(owner_eye: Node) -> void:
 	add_child(chart)
 	_heading("WHERE POWER COMES FROM")
 	sources = _grid(4)
+	from_bars = _bars(sources)
 	_heading("WHERE IT GOES")
 	loads = _grid(4)
+	to_bars = _bars(loads)
 
 func _label(text: String) -> Label:
 	var label := Label.new()
@@ -78,6 +86,48 @@ func _grid(columns: int) -> GridContainer:
 	grid.add_theme_constant_override("h_separation", 24)
 	add_child(grid)
 	return grid
+
+## The rows of a grid as bars on one scale. The grid keeps the words and stays hidden.
+func _bars(grid: GridContainer) -> Control:
+	grid.hide()
+	var bars := Control.new()
+	bars.draw.connect(func(): _draw_bars(bars, grid))
+	bars.resized.connect(bars.queue_redraw)
+	add_child(bars)
+	return bars
+
+func _draw_bars(bars: Control, grid: GridContainer) -> void:
+	var font := Look.lettering(0.2)
+	var words := grid.get_children().map(func(l): return l.text)
+	var most := 1.0
+	for i in range(grid.columns, words.size(), grid.columns):
+		most = maxf(most, maxf(words[i + 1].to_float(), words[i + 2].to_float()))
+	var name_w := minf(320.0, bars.size.x*0.30)
+	var bar_w := bars.size.x*0.26
+	var y := 0.0
+	for i in range(grid.columns, words.size(), grid.columns):
+		var now: float = words[i + 1].to_float()
+		var ink := Look.AMBER if grid == sources else Look.ICE
+		var whole: bool = words[i] == "Together"
+		if whole:
+			bars.draw_line(Vector2(0, y + 1), Vector2(bars.size.x, y + 1), Look.LINE, 1.0)
+		var lit := Look.INK if now > 0.0 or whole else Look.MUTED
+		bars.draw_texture_rect(Icons.get_icon(SIGNS.get(words[i], "solar"), 22, ink if now > 0.0 else Look.MUTED), Rect2(2, y + 6, 22, 22), false)
+		bars.draw_string(font, Vector2(34, y + 22), words[i], HORIZONTAL_ALIGNMENT_LEFT, name_w - 38.0, 16, lit)
+		var x := name_w
+		if not words[i + 1].is_empty():
+			bars.draw_style_box(Look.box(Look.RAISED, 0, 0, 5), Rect2(x, y + 12, bar_w, 10))
+			# The faint part is what it could be: full light, or switched on.
+			var could: float = words[i + 2].to_float()
+			if could > now:
+				bars.draw_style_box(Look.box(Color(ink, 0.22), 0, 0, 5), Rect2(x, y + 12, maxf(bar_w*could/most, 10.0), 10))
+			if now > 0.0:
+				bars.draw_style_box(Look.box(ink, 0, 0, 5), Rect2(x, y + 12, maxf(bar_w*now/most, 10.0), 10))
+			bars.draw_string(font, Vector2(x + bar_w + 14, y + 22), words[i + 1], HORIZONTAL_ALIGNMENT_LEFT, 80, 16, ink if now > 0.0 else Look.MUTED)
+			x += bar_w + 84.0
+		var note_text: String = words[i + 3] if grid == loads else "%s in full light, %s over a day" % [words[i + 2], words[i + 3]]
+		bars.draw_string(bars.get_theme_default_font(), Vector2(x, y + 22), note_text, HORIZONTAL_ALIGNMENT_LEFT, maxf(bars.size.x - x, 40.0), 14, Look.MUTED)
+		y += BAR_ROW
 
 func _fill(grid: GridContainer, rows: Array) -> void:
 	for child in grid.get_children():
@@ -147,7 +197,7 @@ func source_rows() -> Array:
 		for r in host.sim.get_research_knowledge():
 			if r.get("collector_installed", false):
 				listed += float(r.get("collector_peak_w", 0.0))
-				add.call("Collector from %s" % r["lot"], float(r.get("collector_peak_w", 0.0)))
+				add.call("Collector from %s" % Plain.lot(String(r["lot"])), float(r.get("collector_peak_w", 0.0)))
 	var other := float(power.get("collector_peak_w", 0.0)) - listed
 	if other > 0.001:
 		add.call("Other collectors", other)
@@ -194,6 +244,9 @@ func present(p: Dictionary) -> void:
 		shown = key
 		_fill(sources, source_rows())
 		_fill(loads, load_rows())
+		for pair in [[from_bars, sources], [to_bars, loads]]:
+			pair[0].custom_minimum_size.y = BAR_ROW*(pair[1].get_child_count()/pair[1].columns - 1)
+			pair[0].queue_redraw()
 	var full: bool = float(p["reserve_j"]) >= goal()*float(p["capacity_j"])
 	var light := float(p["irradiance_w_m2"]) >= DAYLIGHT
 	to_target.text = charge_words()

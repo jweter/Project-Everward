@@ -161,8 +161,10 @@ func controls() -> void:
 	await key(KEY_M)
 	check(cues.enabled == sound, "M toggles sound back")
 	# N cycles the local specimen target once the eye works.
+	# The guide has already aimed at the rock it asks for, so only the change counts.
+	var aimed: int = r.selected
 	await key(KEY_N)
-	check(r.selected == 1, "N moves the optical target to the next local specimen")
+	check(r.selected != aimed, "N moves the optical target to the next local specimen")
 	await key(KEY_N)
 	check(r.selected != 1, "N moves on again")
 	while r.selected != 0:
