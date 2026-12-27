@@ -164,7 +164,7 @@ func run() -> void:
 	check(t.detail.text.contains("Four rocks become a test cell") and t.detail.text.contains("No fabricator is needed"), "the battery page says what it takes")
 	check(not t.detail.text.contains("PREREQUISITE EVIDENCE") and not t.detail.text.contains("manufacturing equipment"), "the page lists only steps the player can do")
 	check(not t.research_link.visible, "no fabricated research link without candidate")
-	check(t.plan_box.get_children().any(func(line): return String(line.text).begins_with("PLAN — do these in order")) and t.current_plan["steps"].size() >= 3, "battery shows an ordered plan")
+	check(t.plan_box.get_children().any(func(line): return String(line.text).begins_with("Do these in order")) and t.current_plan["steps"].size() >= 3, "battery shows an ordered plan")
 	var said: Array = t.plan_box.get_children().map(func(line): return String(line.text))
 	check(said.any(func(line): return line.begins_with("IT NEEDS: rock that carries current")) and said.any(func(line): return line.begins_with("IT NEEDS: rock that blocks current")), "the plan says first which rock it needs")
 	needs_checks()

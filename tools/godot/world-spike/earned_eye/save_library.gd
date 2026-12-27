@@ -7,6 +7,7 @@ const DIR := "user://saves"
 ## The single slot used before named saves existed. Still listed and loadable.
 const LEGACY_PATH := "user://genesis-opening-v1.json"
 const NAME_MAX := 60
+const OpticalFeed = preload("res://earned_eye/optical_feed.gd")
 
 var host: Node
 var dir := DIR
@@ -85,8 +86,26 @@ func save(raw_name: String) -> String:
 			if not host.write_checkpoint_file(path, JSON.stringify(data)):
 				return ""
 			host.saved_at_s = data["played_s"]
+			keep_picture(path)
 			return path
 	return ""
+
+static func picture_path(path: String) -> String:
+	return path.get_basename() + ".jpg"
+
+## What the eye saw last, small, beside the save. Only a help to recognise it: a save
+## without one is as good. Grey while the eye has no colour filters.
+func keep_picture(path: String) -> void:
+	if DisplayServer.get_name() == "headless" or not host.eye_online or host.feed == null:
+		return
+	var image: Image = host.feed.get_texture().get_image()
+	if image == null or image.is_empty():
+		return
+	image.resize(348, 195, Image.INTERPOLATE_NEAREST if image.get_width() < 348 else Image.INTERPOLATE_LANCZOS)
+	if OpticalFeed.colour_mode(host.sim.get_colour_filters() if host.sim.has_method("get_colour_filters") else {}, false)["bands"] == 0:
+		image.convert(Image.FORMAT_L8)
+		image.convert(Image.FORMAT_RGB8)
+	image.save_jpg(picture_path(path), 0.88)
 
 func load_save(path: String) -> bool:
 	return host.restore_opening_checkpoint(host.read_checkpoint_file(path))
@@ -95,4 +114,6 @@ func delete(path: String) -> bool:
 	# Only files this library lists can be removed.
 	if path != legacy_path and path.get_base_dir() != dir:
 		return false
+	if path != legacy_path and FileAccess.file_exists(picture_path(path)):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(picture_path(path)))
 	return FileAccess.file_exists(path) and DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK

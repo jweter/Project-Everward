@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Saves tab: name and save the current game, or load or delete any earlier one.
 const SaveLibrary = preload("res://earned_eye/save_library.gd")
+const SaveCards = preload("res://earned_eye/save_cards.gd")
 
 var host: Node
 var library := SaveLibrary.new()
@@ -12,6 +13,7 @@ var delete_button: Button
 var status: Label
 var dialog: ConfirmationDialog
 var items: Array[Dictionary] = []
+var cards: SaveCards
 var message := ""
 ## Confirmed action: "load" or "delete", for the save at pending_path.
 var pending := ""
@@ -48,6 +50,8 @@ func mount(eye: Node) -> void:
 	list.item_selected.connect(func(_index: int): refresh())
 	list.item_activated.connect(func(_index: int): ask("load"))
 	add_child(list)
+	cards = SaveCards.new()
+	cards.mount(list, func() -> Array: return items)
 	var row := HBoxContainer.new()
 	add_child(row)
 	load_button = Button.new()
@@ -75,6 +79,7 @@ func focus_name() -> void:
 
 func reload(select_path: String) -> void:
 	items = library.entries()
+	cards.pictures.clear()
 	list.clear()
 	for i in items.size():
 		list.add_item(line(items[i]))
