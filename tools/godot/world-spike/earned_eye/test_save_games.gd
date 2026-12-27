@@ -147,6 +147,39 @@ func run() -> void:
 	check(eye.terminal.recovery.state == "cutting", "the game plays on normally after that load")
 	eye.terminal.recovery.outcrop_cancel_button.pressed.emit()
 
+	# Playtest Dec 26: a furnace order given out of reach failed, and the game
+	# then refused every save. A failed order is over: nothing is running.
+	for i in range(400):
+		eye.step(0.05)
+	eye.terminal.recovery.arm_target = "no-such-place"
+	eye.terminal.recovery.cut_job = "furnace_build"
+	eye.terminal.recovery.state = "cut_deploy"
+	for i in range(2400):
+		if eye.terminal.recovery.state == "blocked":
+			break
+		eye.step(0.05)
+	check(eye.terminal.recovery.state == "blocked" and eye.terminal.recovery.message.contains("cannot reach the furnace"), "an order out of reach fails: " + eye.terminal.recovery.message)
+	t.open_saves()
+	check(not saves.save_button.disabled, "the game can be saved after a failed arm order: " + eye.opening_checkpoint_blocker())
+	var stuck: String = eye.sim.save_json()
+	saves.name_edit.text = "After a failed order"
+	saves.save_button.pressed.emit()
+	var after := path_of(saves, "After a failed order")
+	check(not after.is_empty() and eye.terminal.recovery.state == "blocked", "that save is written and the game stays as it was")
+	eye.step(1.0)
+	check(saves.library.load_save(after) and eye.sim.save_json() == stuck and eye.terminal.recovery.state == "idle", "it loads exactly, with the arm free for a new order")
+
+	# The number of saves has no limit.
+	var before_many: int = saves.library.entries().size()
+	for i in range(30):
+		check(not saves.library.save("").is_empty(), "save %d of many" % i)
+	t.open_saves()
+	check(saves.items.size() == before_many + 30, "thirty more saves are all kept and listed")
+	for i in range(30):
+		saves.library.delete(saves.items[i]["path"])
+	check(saves.library.entries().size() == before_many and FileAccess.file_exists(after), "only those thirty are removed again")
+	saves.library.delete(after)
+
 	# The earlier single-slot checkpoint is listed and loads.
 	DirAccess.make_dir_recursive_absolute(dir.path_join("legacy"))
 	var fresh = spawn_eye()

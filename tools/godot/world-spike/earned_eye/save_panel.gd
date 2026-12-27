@@ -116,7 +116,7 @@ func refresh() -> void:
 	if items.is_empty():
 		lines.append("No saves yet. Type a name and select Save game.")
 	elif message.is_empty() and save_blocker.is_empty():
-		lines.append("Each save is kept separately with its date and time. Select one to load it.")
+		lines.append("%d saves. Each is kept separately with its date and time, and there is no limit. Select one to load it." % items.size())
 	status.text = "\n".join(lines)
 
 func save_game() -> void:
