@@ -352,6 +352,16 @@ func mount(eye: Node) -> void:
 	tender_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note("Sun furnace",tender_status)
 	commands=section("Salvage")
+	salvage_steps=SalvageSteps.new()
+	var salvage_stack: VBoxContainer=sections["Salvage"].get_child(0)
+	salvage_stack.add_child(salvage_steps)
+	salvage_stack.move_child(salvage_steps,0)
+	salvage_lead_button=Button.new()
+	salvage_lead_button.text="Lead me through these steps"
+	salvage_lead_button.tooltip_text="The NEXT card takes you through them one by one, and says where to drive."
+	salvage_lead_button.pressed.connect(func(): host.terminal.lead_salvage())
+	salvage_lead_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(salvage_lead_button)
 	salvage_button=Button.new()
 	salvage_button.pressed.connect(work_salvage)
 	salvage_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -1799,6 +1809,9 @@ func begin_furnace_job() -> bool:
 
 # ---- salvage (docs/SALVAGE_MK1.md)
 const HULK_NAMES := {"main-engine":"engine bell","debris-shield":"debris shield","main-tankage":"burst tank"}
+const SalvageSteps = preload("res://earned_eye/salvage_steps.gd")
+var salvage_steps: VBoxContainer
+var salvage_lead_button: Button
 var salvage_button: Button
 var melt_button: Button
 var cast_buttons:={}
@@ -1945,6 +1958,9 @@ func refresh_salvage() -> void:
 		return
 	var info:=salvage_info()
 	var hulks: Array=info.get("hulks",[])
+	var plan:=SalvageSteps.read(self)
+	salvage_steps.present(plan)
+	salvage_lead_button.visible=not plan.is_empty() and not host.terminal.refit.wheels_first() and not cast_info("road-wheels").get("cast",false)
 	var shown: bool=optical_online() and not hulks.is_empty()
 	salvage_button.visible=shown
 	melt_button.visible=shown
@@ -1969,8 +1985,7 @@ func refresh_salvage() -> void:
 		cast_buttons[id].text="Cast %s (%.0f kg)" % [String(part["name"]).to_lower(),float(part["metal_kg"])]
 		cast_buttons[id].tooltip_text=metal_blocker(part,part["blocker"])
 		cast_buttons[id].disabled=not cast_buttons[id].tooltip_text.is_empty()
-	var text:="SALVAGE: the sections you cut off the wreck slid down to the basin floor. Cut one up, melt the scrap in the sun furnace, then cast parts there."
-	text+="\nOn board: %.1f kg of scrap, %.1f kg of metal." % [float(info["scrap_kg"]),float(info["metal_kg"])]
+	var text:="On board: %.1f kg of scrap, %.1f kg of metal." % [float(info["scrap_kg"]),float(info["metal_kg"])]
 	for hulk in hulks:
 		text+="\n%s: %s, %s." % [String(HULK_NAMES[hulk["section"]]).capitalize(),hulk_tag(hulk),host.direction_text(hulk_offset(hulk)).to_lower()]
 	if not melt.is_empty():
@@ -3105,7 +3120,7 @@ func refresh_fab() -> void:
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
 	if not shown:
-		fab_status.text=""
+		fab_status.text="FABRICATOR: not built. The storage cache and the research station come first; it stands right beside them. Its button appears here then." if optical_online() and not outcrop_info().is_empty() else ""
 		return
 	if not built:
 		fab_status.text="FABRICATOR: not built. A press bench beside the station takes %.1f kg of cache rock, %.0f J and %.0f simulated s. It turns rock proven hard into upgrades." % [float(info.get("build_kg",6.0)),float(info.get("build_energy_j",5000.0)),float(info.get("build_seconds",120.0))]
@@ -3343,7 +3358,7 @@ func refresh_strip() -> void:
 		b.disabled=not why.is_empty()
 		if bool(e["stripped"]):
 			b.text="%s: cut free" % String(e["name"])
-			b.tooltip_text="Already cut free; it lies beside the wreck."
+			b.tooltip_text="Already cut free. It slid down to the basin floor, where you can cut it up for metal."
 		else:
 			b.text="Cut free %s: -%.0f kg (%.0f kJ, %.0f s)" % [String(e["name"]).to_lower(),float(e["mass_kg"]),float(e["energy_j"])/1000.0,float(e["seconds"])]
 			b.tooltip_text=why if not why.is_empty() else "The port arm's tool cuts at %.0f W. Needs %.0f kJ in the battery including CPU and sensor load." % [float(c["power_w"]),float(e["reserve_j"])/1000.0]
@@ -3354,6 +3369,10 @@ func refresh_strip() -> void:
 			text+=" The installed thruster cannot hop this mass yet."
 	if float(c["mass_kg"])<=float(c["core_mass_kg"]):
 		text+=" Stripped to the flight core."
+	if salvage_info().get("hulks",[]).is_empty():
+		text+="\nEach piece you cut off slides down to the basin floor by itself. You use its metal down there, so there is nothing to carry."
+	else:
+		text+="\nThe pieces you cut off are on the basin floor. The steps under Salvage say what to do with them."
 	if not cutting.is_empty():
 		text+="\nCutting: %.0f%% done. Stop cut forfeits the energy used; the section stays attached." % (100.0*float(c.get("progress",0.0)))
 	var result:=String(c.get("last_result",""))

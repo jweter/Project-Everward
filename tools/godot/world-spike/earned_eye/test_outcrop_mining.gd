@@ -670,6 +670,9 @@ func cache_checks(eye: Node) -> void:
 	panel.cache_build_button.pressed.emit()
 	check(run_until(eye, func(): return sim.get_outcrop_job().get("kind", "") == "build", 120.0), "arm takes the tool to the cache site and builds")
 	check(sim.save_json().is_empty(), "no save while building")
+	eye.step(2.0)
+	var work: Dictionary = eye.site_guide.work
+	check(work.get("title", "") == "Building the storage cache" and work["site"] == cache_id and work["share"] > 0.0 and work["share"] < 1.0 and work["left_s"] > 0.0, "the picture says what is being built and how far it is: %s" % work)
 	check(run_until(eye, func(): return not sim.get_cache(cache_id).is_empty() and panel.state != "cutting", 120.0), "cache built: " + panel.message)
 	var cache: Dictionary = sim.get_cache(cache_id)
 	check(cache.get("stored_kg") == 0.0 and is_equal_approx(float(sim.get_outcrop(id)["bulk_stock_kg"]), 1.0), "building used 5.0 kg of rock")
@@ -709,6 +712,13 @@ func station_checks(eye: Node) -> void:
 	check(eye.route_optical_power(true), "optics on for the station")
 	panel.keep_drilling.button_pressed = false
 	panel.refresh()
+	eye.terminal.menu.hide()
+	eye.terminal.refresh_guidance()
+	eye.set_work_view(true)
+	var marked: Array = eye.markers.places.map(func(m): return m["name"])
+	check("STORAGE CACHE" in marked and "RESEARCH STATION GOES HERE" in marked and not "FABRICATOR GOES HERE" in marked, "the picture names the cache and the place of the next building: %s" % [marked])
+	check(eye.terminal.map_screen.collect().any(func(s): return s["kind"] == "planned" and s["name"] == "Research station goes here"), "the map has that place too")
+	eye.terminal.menu.show()
 	check(sim.get_station(station_id).is_empty() and panel.station_build_button.visible and panel.station_build_button.disabled and panel.station_request_blocker("station").contains("8.0 kg"), "station needs 8 kg of cache rock: " + panel.station_request_blocker("station"))
 	var passes := 0
 	while float(sim.get_cache(cache_id)["stored_kg"]) + float(sim.get_outcrop(id)["bulk_stock_kg"]) < 9.0 - 1e-6 and passes < 20:
@@ -1022,6 +1032,9 @@ func fab_checks(eye: Node) -> void:
 	var b_lot: String = b_id + "-portion-01"
 	check(eye.route_optical_power(true), "optics on for the fabricator")
 	panel.refresh()
+	check(eye.terminal.planned_building().get("name", "") == "Fabricator", "the fabricator's place is marked once the station stands")
+	var site: Dictionary = eye.terminal.CrashSite.BUILDINGS[2]
+	check(eye.terminal.building_place(site).contains("3 m ahead and to the left") and eye.terminal.building_place(site).contains("You do not pick the spot"), "the card says where it goes: " + eye.terminal.building_place(site))
 	check(not bool(sim.get_fabricator(fab_id)["exists"]) and panel.fab_build_button.visible and not eye.crash_site.fab_visual.visible, "fabricator offered once the station exists")
 	# The mining bot gathers rock (B if it was retargeted) until the cache can
 	# pay for the fabricator and both recipes.
@@ -1052,6 +1065,7 @@ func fab_checks(eye: Node) -> void:
 	check(is_equal_approx(float(sim.get_cache(cache_id)["stored_kg"]), cache_before - 6.0), "it used 6.0 kg of cache rock")
 	check(eye.crash_site.fab_visual.visible and eye.crash_site.fab_visual.get_node("FabBase").global_position.distance_to(CrashSite.point(CrashSite.FAB["native"])) < 0.3, "the fabricator is drawn at its site")
 	panel.refresh()
+	check(eye.terminal.planned_building().is_empty(), "nothing is marked once all three stand")
 	check(panel.fab_wall_button.visible and panel.fab_wall_button.disabled and panel.fab_wall_button.tooltip_text.contains("Prove a rock hard"), "recipes wait for hard proof: " + panel.fab_wall_button.tooltip_text)
 	check(panel.fab_status.text.contains("none yet"), "status explains the proof: " + panel.fab_status.text)
 	# Prove B hard: no fracture at 750 N.
@@ -1460,6 +1474,9 @@ func lab_part_checks(eye: Node) -> void:
 		check(run_until(eye, func(): return bool(sim.get_fabricator(fab_id)[part[1]]) and panel.state != "cutting", 400.0), "%s is made: %s" % [part[0], panel.message])
 		panel.refresh()
 		check(not button.visible, "a fitted part is not offered twice")
+		t.chosen_id = part[2]
+		t.refresh()
+		check((t.chosen_id.is_empty() and "is done" in t.guidance.text) or t.guidance_state()["module"] != "Hardware", "a finished lab part leads on, or to its first test: " + t.guidance.text)
 	t.show_module("Research")
 	t.refresh()
 	check(t.crusher_top.visible, "the fixture shows its 1500 N button")

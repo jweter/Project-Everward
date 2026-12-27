@@ -136,6 +136,13 @@ var scout_light: OmniLight3D
 var survey_beacon: Node3D
 var beam: OmniLight3D
 # Bright enough to be found from the wreck. Seen from a worker's mast, right beside them, they are turned down.
+## The three buildings of the crash site in the order they are built, with the
+## Recovery button that starts each. Their places are fixed: the arm must reach them.
+const BUILDINGS := [
+	{"id":"crash-cache-a","name":"Storage cache","job":"Build the storage cache","kind":"build","button":"cache_build_button","native":CACHE["native"],"radius":CACHE["radius"],"seconds":60.0},
+	{"id":"crash-station-a","name":"Research station","job":"Build the research station","kind":"station","button":"station_build_button","native":STATION["native"],"radius":STATION["radius"],"seconds":90.0},
+	{"id":"crash-fab-a","name":"Fabricator","job":"Build the fabricator","kind":"fabricator","button":"fab_build_button","native":FAB["native"],"radius":FAB["radius"],"seconds":120.0},
+]
 const SCOUT_LIGHT := 1.4
 const BEACON_LIGHT := 0.8
 const UP_CLOSE := 0.08
@@ -187,6 +194,13 @@ static func crag_colour(id: String) -> Color:
 	if id==SEAM["id"]:
 		return Color(0.44,0.47,0.49)
 	return GLASS_COLOUR.get(glass_of(id),Color(0.35,0.315,0.29))
+
+## The building to put up next, or empty. The cache is only named once NEXT asks for it.
+static func next_building(sim: Object) -> Dictionary:
+	for site in BUILDINGS:
+		if sim.get_body_center(site["id"]).is_empty():
+			return {} if site["id"]==CACHE["id"] else site
+	return {}
 
 static func point(p: Array) -> Vector3:
 	return Vector3(p[1],p[2],-p[0])

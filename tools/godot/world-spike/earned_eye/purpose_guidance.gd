@@ -1,11 +1,12 @@
 extends RefCounted
+const Plain = preload("res://earned_eye/plain_words.gd")
 ## Player-facing guidance only. A need is not a recipe or an authorization.
 const NEEDS := {
 	"optics":"See the surroundings so the probe can locate and handle specimens.",
 	"solar":"Generate more power to sustain experiments and future repairs.",
 	"battery":"Store more energy for work when generation is low.",
 	"endurance":"Keep enough energy to continue working without shutting down.",
-	"arm":"Handle physical specimens so the probe can recover materials.",
+	"arm":"Free the seized second arm, so that every arm job takes a third less time.",
 	"propulsion":"Reach new material sources with ground mobility.",
 	"acoustics":"Investigate vibration sensing; a working sensor is not available yet."
 }
@@ -19,7 +20,7 @@ const SET_UP := "Set up for this test"
 
 static func experiment_step(target: Dictionary, setup: String = "") -> String:
 	var question: String=String(target.get("question",target.get("question_id","Experiment")))
-	var path: String="Research → %s → %s"%[target.get("lot","Choose specimen"),question]
+	var path: String="Research → %s → %s"%[Plain.lot(String(target.get("lot","Choose specimen"))),question]
 	if target.get("state")=="ready":
 		return path+" → Run selected experiment"
 	if target.get("state")=="blocked":
@@ -41,7 +42,7 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 		if not purpose.is_empty() and not (not project.is_empty() and purpose==need(project)):
 			lines.append("NEED: "+purpose)
 		if target.get("state")=="blocked" and not String(target.get("reason","")).is_empty():
-			lines.append(("NEEDS: " if setup==SET_UP else "BLOCKED: ")+String(target["reason"]))
+			lines.append(("FIRST: "+Plain.reason(String(target["reason"]))+" The button \"%s\" does it in one press."%SET_UP) if setup==SET_UP else "BLOCKED: "+Plain.reason(String(target["reason"])))
 		if target.has("stage") and target.has("total"):
 			lines.append("NEXT (%d/%d): %s"%[target["stage"],target["total"],experiment_step(target,setup)])
 		else:
@@ -54,6 +55,8 @@ static func describe(advice: Dictionary, project: Dictionary, selected: bool, se
 		var action: String=advice.get("control","")
 		if not action.is_empty():
 			lines.append("NEXT: "+action)
+	if not String(advice.get("where","")).is_empty():
+		lines.append("WHERE: "+String(advice["where"]))
 	return "\n".join(lines)
 
 # Interpret only explicit native setup refusals and observed actionable controls.

@@ -86,6 +86,49 @@ class CutWorld:
 	func get_specimen_pieces(id: String) -> int: return sim.get_specimen_pieces(id)
 	func get_tender(arm: int) -> Dictionary: return sim.get_tender(arm)
 
+## The steps under Salvage: the number of the one in hand, counted from 1.
+func step_now(panel: Node) -> int:
+	panel.refresh()
+	var steps: Array = panel.SalvageSteps.read(panel).get("steps", [])
+	for i in steps.size():
+		if steps[i]["state"] == "now":
+			return i + 1
+	return 0
+
+func listed_title(panel: Node) -> String:
+	return panel.SalvageSteps.read(panel).get("title", "")
+
+func listed(panel: Node) -> String:
+	return "\n".join(panel.salvage_steps.get_children().map(func(line): return line.text))
+
+## The card has the salvage step in hand, and never sends the player up the ridge for it.
+func card_leads(eye: Node, number: int, words: String) -> void:
+	eye.terminal.refresh()
+	var said: String = eye.terminal.guidance.text
+	check(said.contains("Step %d of 5." % number) and said.contains(words) and not said.contains("crash site"), "NEXT leads step %d: %s" % [number, said])
+
+## The owner's report of December 26: the pieces cut off up on the ridge were on the
+## floor all along, and nothing said so in time.
+func steps_before_cutting(eye: Node, panel: Node) -> void:
+	check(stand(eye, -4.0, 20.0), "stand on the open floor")
+	check(step_now(panel) == 3, "the pieces are down, the furnace stands: cutting up is next")
+	check(listed(panel).contains("nothing to fetch from the ridge") and listed(panel).contains("Cut up a fallen piece for 12 kg of metal") and listed(panel).contains("°"), "the list says where: "+listed(panel))
+	check(panel.salvage_steps.get_index() == 0, "above the buttons")
+	for button in panel.strip_buttons.values():
+		check(not button.tooltip_text.contains("beside the wreck") and button.tooltip_text.contains("slid down"), "the hint on a cut section says where it went: "+button.tooltip_text)
+	check(panel.strip_status.text.contains("on the basin floor"), "so does the flight core: "+panel.strip_status.text)
+	check(eye.terminal.pieces_below().contains("already down there"), "and the drive down")
+	eye.terminal.map_screen.refresh()
+	var pieces: Array = eye.terminal.map_screen.spots.filter(func(s): return s["kind"] == "salvage")
+	check(pieces.size() == 3 and pieces.any(func(s): return s["name"] == "Engine Bell"), "the map marks all three")
+	eye.terminal.map_screen.choose(pieces[0]["id"])
+	check(eye.terminal.map_screen.detail.text.contains("press F to cut it up"), "and says what to do there: "+eye.terminal.map_screen.detail.text)
+	check(not eye.terminal.salvage_hint().is_empty() and not panel.salvage_lead_button.is_queued_for_deletion() and panel.salvage_lead_button.visible, "an offer, until the player takes it")
+	panel.salvage_lead_button.pressed.emit()
+	card_leads(eye, 3, "drive")
+	check(not panel.salvage_lead_button.visible and eye.terminal.salvage_hint().is_empty(), "then the offer is gone")
+	check(eye.terminal.drive_goal.is_finite(), "the picture marks the spot to drive to")
+
 ## The third part: metal for it, the casting, the light it adds and what is drawn.
 func fan_array(eye: Node, hearth: PackedFloat64Array) -> void:
 	var sim = eye.sim
@@ -159,7 +202,9 @@ func run() -> void:
 	check(hulks.size() == 3, "all three cut sections lie on the floor")
 	check(opening_checkpoint_accepts(hulks[0]), "an opening checkpoint accepts a fallen section, and only one that is really there")
 	var bell: Dictionary = hulks.filter(func(h): return h["section"] == "main-engine")[0]
+	steps_before_cutting(eye, panel)
 	check(stand(eye, bell["center"][0] - 1.0, bell["center"][1] + 1.8), "stand beside the engine bell")
+	check(step_now(panel) == 3 and listed(panel).contains("in reach: press F"), "the step says F works here")
 	eye.markers.refresh()
 	check(eye.markers.marks.any(func(m): return m["name"] == "ENGINE BELL" and m["tag"] == "105 kg of metal"), "its mark says what it holds")
 	check(eye.wreck_salvage.hulks["main-engine"]["root"].visible, "it is drawn")
@@ -178,6 +223,9 @@ func run() -> void:
 	check(bites.filter(func(b): return b.visible).size() < bites.size() and bites[0].visible, "the bell has lost plates")
 	panel.refresh()
 	check(panel.salvage_status.text.contains("12.0 kg of scrap") and panel.melt_button.disabled and panel.melt_button.tooltip_text.contains("out of arm reach"), "Recovery says what is on board and where to go: "+panel.melt_button.tooltip_text)
+	eye.terminal.refit.asked = false
+	check(step_now(panel) == 4 and listed(panel).contains("2 loads"), "enough scrap: melting is next, in two loads")
+	card_leads(eye, 4, "ready to melt")
 	var hearth: PackedFloat64Array = sim.get_furnace(0)["hearth"]
 	for n in range(2):
 		check(stand(eye, hearth[0] - 3.0, hearth[1] + 1.7), "stand at the furnace")
@@ -192,6 +240,7 @@ func run() -> void:
 		check(eye.markers.marks.any(func(m): return m["name"] == "FURNACE" and String(m["tag"]).begins_with("melting")), "its mark says how far it is")
 		check(eye.time_lapse.furnace_baking() and eye.time_lapse.metal_melting(), "a time-lapse waits for the metal")
 		check(panel.furnace_order(sim.get_furnace(0))["blocker"].begins_with("Still melting"), "nothing else goes in meanwhile")
+		check(step_now(panel) == 4 and listed(panel).contains("Press T"), "the step says how to wait: "+listed(panel))
 		sim.advance_ticks(int(float(melt["seconds_left"])*1e6) + 2000000)
 	check(stand(eye, hearth[0] - 3.0, hearth[1] + 1.7), "back at the furnace")
 	check(panel.basin_prompt() == "F: pour the metal", "the last of it is ready: "+panel.basin_prompt())
@@ -200,13 +249,15 @@ func run() -> void:
 	eye._refresh()
 	check(Plan.salvage_step({"salvage":sim.get_salvage(0), "sun_furnace":sim.get_furnace(0)})["state"] == Plan.TODO, "Engineering still has the wheels to do")
 	check(panel.basin_prompt() == "F: cast road wheels", "wheels come first: "+panel.basin_prompt())
-	panel.refresh()
+	check(step_now(panel) == 5, "casting is the last step")
+	card_leads(eye, 5, "enough metal")
 	check(not panel.cast_buttons["road-wheels"].disabled and panel.cast_buttons["gas-bottle"].tooltip_text.begins_with("Build the furnace tender first"), "both parts are listed, the bottle waits for the tender")
 	check(not panel.cast_buttons["mirror-row-1"].visible and panel.launch_text().is_empty(), "nothing hints at a launch before the ice is found")
 	press(eye, KEY_F)
 	check(run_until(eye, func(): return panel.state == "idle", 240.0), "cast: "+panel.message)
 	eye._refresh()
 	check(is_equal_approx(sim.get_salvage(0)["drive_mps"], 1.1) and sim.get_salvage(0)["metal_kg"] < 0.001, "the drive is faster and the metal is used")
+	check(not eye.terminal.refit.wheels_first() and listed_title(panel) == "Fan array", "the list goes on with the next part")
 	check(eye.hull_detail.wheels[0].get_child(1).get_meta("cast", false), "the new wheels are drawn")
 	check(Plan.salvage_step({"salvage":sim.get_salvage(0), "sun_furnace":sim.get_furnace(0)})["state"] == Plan.DONE, "Engineering ticks it off")
 	var text: String = sim.save_json()

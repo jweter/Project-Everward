@@ -13,6 +13,7 @@ func known(key: String) -> bool:
 ## What the player set out to have, read from the simulation and not from the plan.
 func finished(project: String) -> bool:
 	match project:
+		"arm": return bool(eye.sim.get_fabricator("crash-fab-1").get("starboard_arm",false))
 		"battery": return eye.sim.get_test_cells().any(func(cell): return bool(cell.get("module_installed",false)))
 		"solar": return int(power("collector_mounts_used"))>=int(power("collector_mounts"))
 		"propulsion": return power("drive_force_n")>0.0
@@ -79,6 +80,8 @@ func run() -> void:
 		if not on_screen(module):
 			fail("step %d opens %s with its button out of view: %s"%[steps,module,said])
 			break
+		if module=="goal_research" and not t.sample_picker.get_item_text(0).begins_with("NEEDED NOW: "):
+			fail("step %d needs a sample that is not first in the list: %s"%[steps,t.sample_picker.get_item_text(0)])
 		var did:=obey(module,said)
 		settle(1.0)
 		if talk:
@@ -91,6 +94,10 @@ func run() -> void:
 			break
 		if resuming and steps%SAVE_EVERY==0 and not await resume(steps):
 			break
+	if failures==0 and project=="arm":
+		t.refresh()
+		if not t.chosen_id.is_empty() or not "Your goal \"Manipulator recovery\" is done" in t.guidance.text or not "NEXT" in t.guidance.text:
+			fail("the repaired arm does not lead on: "+t.guidance.text)
 	if lowest_j<=1.0:
 		fail("following the card ran the battery flat")
 	print("PLAN_WALK_","PASS" if failures==0 else "FAIL"," project=",project," steps=",steps," loads=",loads," lowest_kj=%.1f"%(lowest_j/1000.0))

@@ -93,7 +93,7 @@ func browser_checks(t: CanvasLayer) -> void:
 		entries.append({"id": "research:" + lot, "lot": lot, "title": "Investigate phase transition [%s]" % lot, "question_id": "melt", "state": "RESEARCH BLOCKED", "score": 60, "requirements": "", "why": ""})
 	entries.append({"id": "arm", "title": "Manipulator recovery", "state": "RESEARCH REQUIRED", "score": 90, "requirements": "", "why": ""})
 	own.present(entries, {"eye_online": true, "campaign_research": [{"lot": "x", "provenance": "physical intake receipt"}]}, "", "")
-	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "crash-outcrop-a-cut-01", "two specimens under one method show their full ids")
+	check(own.buttons["research:crash-outcrop-a-cut-01"].text == "Outcrop A, sample 1", "two specimens under one method show their full names")
 	check(own.list.get_child_count() == 2 and own.list.get_child(1).title.begins_with("Future") and own.list.get_child(1).folded, "future work sits last, folded")
 	check(own.best_step().is_empty(), "no step is praised when none helps two projects")
 	for spec in [["battery", "Make a conductor", "a-lot"], ["vibration", "Make a conductor", "a-lot"], ["solar", "Make a conductor", "b-lot"]]:
