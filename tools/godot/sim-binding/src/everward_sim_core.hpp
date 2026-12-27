@@ -4421,8 +4421,8 @@ public:
             inventory_kg(r.solar_stages.size()>=2?campaign_solar_lot(lot):r.link_stages.size()>=2?campaign_link_lot(lot):r.tray_stages.size()<2?campaign_refined_lot(lot):campaign_tray_lot(lot))==r.refinement_evidence->balance.retained_kg();
         // Optical Lens Mk I works on the lot's cast blank (see lens_blocker).
         // Colour Filter Wheel Mk I cuts filters from the same blank (see filter_blocker).
-        const bool cast_blank=r.cast_evidence && (r.lens_stages.size()<4 || r.filter_stages.size()<3) &&
-            std::abs(inventory_kg(campaign_cast_lot(lot))-optical_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size(),r.filter_stages.size()))<=1e-12;
+        const bool cast_blank=r.cast_evidence && (r.lens_stages.size()<4 || r.filter_stages.size()<3 || !r.filter_coat) &&
+            std::abs(inventory_kg(campaign_cast_lot(lot))-optical_cast_remaining_kg(r.collected_mass_kg,r.lens_stages.size(),r.filter_stages.size(),r.filter_coat.has_value()))<=1e-12;
         // Cold-gas thruster Mk I: the machined nozzle/valve returns to the fixture
         // for its fire test and installation (see thruster_blocker).
         const bool thruster_part=r.thruster_form && !r.thruster_install &&
@@ -5897,7 +5897,7 @@ public:
         // the rock's light through filters can (start_rock_reading).
         std::string look=lens_transmission_v1(id)>=scan_crystal_min_transmission || volatile_fraction_v1(id)>=0.05 ? "pale" : "dark";
         bool filters=false;
-        for (const auto& [lot,r]:specimen_receipts_) filters=filters || r.filter_stages.size()==filter_work_j.size();
+        for (const auto& [lot,r]:specimen_receipts_) filters=filters || r.filter_coat || r.filter_stages.size()==filter_work_j.size();
         if (filters && filter_band_v1(id)<filter_band_count && filter_selectivity_v1(id)>=filter_min_selectivity)
             look+=std::string(", tinted ")+filter_band_name[static_cast<std::size_t>(filter_band_v1(id))];
         return look;
@@ -5922,6 +5922,7 @@ public:
     // ---- Reading a rock's light (docs/ROCK_LIGHT_MK1.md): one exposure through each
     // mounted filter. Says what to expect before the drive; only samples prove it.
     [[nodiscard]] int mounted_filter_count() const {
+        if (coated_filters()) return filter_band_count;
         int n=0;
         for (const auto* f:installed_filters()) n+=f!=nullptr;
         return n;
@@ -6612,8 +6613,10 @@ public:
         if (!salvage_.melt() && inventory_kg(salvage_scrap_lot)+1e-9<salvage_min_melt_kg) return "Bring at least 1 kg of scrap from the wreck's fallen sections";
         return at_furnace(arm,kFurnaceServiceJ);
     }
-    bool start_metal_service(int arm) {
-        return metal_service_blocker(arm).empty() && begin_metal_job(OutcropJobKind::MetalService,kSunFurnaceId,arm,kFurnaceServiceJ,kFurnaceServiceTicks,"");
+    // Without reload the hearth stays empty after the pour, free for rock.
+    bool start_metal_service(int arm,bool reload=true) {
+        if (!reload && !metal_done()) return false;
+        return metal_service_blocker(arm).empty() && begin_metal_job(OutcropJobKind::MetalService,kSunFurnaceId,arm,kFurnaceServiceJ,kFurnaceServiceTicks,reload?"":"pour");
     }
     [[nodiscard]] std::string cast_blocker(int arm,const std::string& id) const {
         const auto* p=salvage_part(id);
@@ -6725,7 +6728,7 @@ private:
             std::snprintf(text,sizeof text,"Poured %.1f kg of metal into ingots (%.1f kg on board).",m.kg,inventory_kg(salvage_metal_lot));
             said=text;
         }
-        if (!salvage_.melt() && !furnace_load() && inventory_kg(salvage_scrap_lot)+1e-9>=salvage_min_melt_kg) {
+        if (c.detail!="pour" && !salvage_.melt() && !furnace_load() && inventory_kg(salvage_scrap_lot)+1e-9>=salvage_min_melt_kg) {
             const double kg=std::min(salvage_.max_melt_kg(runtime_.tick()),inventory_kg(salvage_scrap_lot));
             runtime_.consume_stored_material_kg(salvage_scrap_lot,kg);
             salvage_.melts.push_back({kg,runtime_.tick(),-1});
@@ -6775,6 +6778,34 @@ public:
         }
         return bands;
     }
+    [[nodiscard]] bool coated_filters() const {
+        for (const auto& [id,r]:specimen_receipts_) if (r.filter_coat) return true;
+        return false;
+    }
+    // Which colours the wheel holds, and how cleanly each splits off.
+    [[nodiscard]] double filter_selectivity(int band) const {
+        const auto* own=installed_filters()[static_cast<std::size_t>(band)];
+        return own ? own->filter_stages[0].measurement : coated_filters() ? coat_selectivity : 0.0;
+    }
+    // Any blank proven clear will do; the lens's own has plenty left (docs/COATED_COLOUR_GLASS_MK1.md).
+    [[nodiscard]] std::string coat_blocker(const std::string& lot) const {
+        if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
+        if (phase_cycle_ || tray_job_) return "Fixture process active";
+        const auto it=specimen_receipts_.find(lot);
+        if (it==specimen_receipts_.end() || !it->second.cast_evidence) return "Cast blank required";
+        const auto& r=it->second;
+        if (mounted_filter_count()>=filter_band_count) return "The wheel already holds red, green and blue";
+        if (!installed_lens()) return "Install a lens first; the filter wheel mounts on the lens's optical head";
+        if (r.lens_stages.empty()) return "Measure how clear this glass is first";
+        if (!lens_transmission_pass(r.lens_stages[0])) return "This glass is too cloudy to coat; use the glass of the lens";
+        if (inventory_kg(campaign_cast_lot(lot))<coat_feed_kg-1e-12) return "Cast blank below the 15 g the three discs take";
+        if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the cast blank at the fixture";
+        const auto& s=runtime_.snapshot();
+        if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
+        if (!s.sensors_operational || s.power_allocated_sensors_w<50.0) return "Powered optics required";
+        if (s.stored_energy_j<coat_work_j) return "Insufficient stored energy";
+        return {};
+    }
     [[nodiscard]] std::string filter_blocker(const std::string& lot,int stage) const {
         if (research_bench_ || specimen_research_preview_) return "Campaign physical intake required";
         if (phase_cycle_ || tray_job_) return "Fixture process active";
@@ -6792,7 +6823,7 @@ public:
         if (stage==1 && inventory_kg(campaign_cast_lot(lot))<filter_feed_kg-1e-12) return "Cast blank below the 5 g filter feed";
         if (stage==1 && specimen_identity_used("",campaign_filter_lot(lot))) return "Filter output identity occupied";
         if (stage==2 && !installed_lens()) return "Install a lens first; the filter wheel mounts on the lens's optical head";
-        if (stage==2 && installed_filters()[filter_band_v1(r.source_body_id)]) return "A filter is already installed in this band";
+        if (stage==2 && (coated_filters() || installed_filters()[filter_band_v1(r.source_body_id)])) return "A filter is already installed in this band";
         if (campaign_crusher_lot_!=lot || campaign_crusher_step_!=0 || !can_seat_campaign_crusher(lot)) return "Seat the cast blank at the fixture";
         const auto& s=runtime_.snapshot();
         if (!s.computation_operational || s.power_allocated_computation_w<25.0) return "Powered computation required";
@@ -7137,6 +7168,7 @@ public:
         if (q.id=="capture_gas") { const auto it=specimen_receipts_.find(lot); if (it!=specimen_receipts_.end()) return leftover_energy_j_v1(it->second.source_body_id,it->second.collected_mass_kg,crushed_specimen(it->second)); }
         for (std::size_t i=0;i<lens_question.size();++i) if (q.id==lens_question[i]) return lens_work_j[i];
         for (std::size_t i=0;i<filter_question.size();++i) if (q.id==filter_question[i]) return filter_work_j[i];
+        if (q.id==coat_question) return coat_work_j;
         if (q.id=="install_vibration") return vibration_install_j;
         if (q.id=="tap_test") return tap_test_j;
         if (q.id=="burn") return reaction_test_j;
@@ -7228,6 +7260,14 @@ public:
                 questions.push_back({lens_question[i],lens_operation[i],
                     done?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
                     std::nullopt,done?std::string(result):reason.empty()?"Run the Optical Lens Mk I stage on the seated cast blank.":reason,std::nullopt});
+            }
+            // Offered once there is a lens to mount the wheel on, on glass known to be clear.
+            if (r.filter_coat || (r.cast_evidence && installed_lens() && mounted_filter_count()<filter_band_count && !r.lens_stages.empty() && lens_transmission_pass(r.lens_stages[0]))) {
+                const auto reason=coat_blocker(lot);
+                questions.push_back({coat_question,coat_operation,
+                    r.filter_coat?ResearchQuestionState::Investigated:reason.empty()?ResearchQuestionState::Ready:ResearchQuestionState::Blocked,
+                    std::nullopt,r.filter_coat?"Three coated discs turn in the wheel: red, green and blue. Hold still, and you see in full colour.":
+                    reason.empty()?"900 J: cut three 5 g discs, coat each with thin films in the vacuum, and fit them.":reason,std::nullopt});
             }
             if (r.cast_evidence) for (int i=0;i<3;++i) {
                 const auto reason=filter_blocker(lot,i);
@@ -7439,6 +7479,12 @@ public:
                 const auto reason=drive_blocker(lot,install);
                 if(!reason.empty()) return {false,reason,std::nullopt};
                 tray_job_=TrayJob{install?14:13,runtime_.tick(),0};
+                return {true,{},std::nullopt};
+            }
+            if (id==coat_question) {
+                const auto reason=coat_blocker(lot);
+                if (!reason.empty()) return {false,reason,std::nullopt};
+                tray_job_=TrayJob{coat_job_stage,runtime_.tick(),0};
                 return {true,{},std::nullopt};
             }
             if (!research_bench_ && !specimen_research_preview_) for (int i=0;i<3;++i) if (id==filter_question[i]) {
@@ -8904,6 +8950,19 @@ private:
         auto& job=*tray_job_;
         if (!can_seat_campaign_crusher(campaign_crusher_lot_) || !s.computation_operational || s.power_allocated_computation_w<25.0) {
             release_campaign_crusher(); return;
+        }
+        if (job.stage==coat_job_stage) {
+            if (!s.sensors_operational || s.power_allocated_sensors_w<50 || campaign_crusher_step_!=0) {release_campaign_crusher();return;}
+            const double remaining=coat_work_j-job.input_j;
+            const double work=std::min(tray_work_power_w*seconds,remaining);
+            if (s.stored_energy_j<work) {release_campaign_crusher();return;}
+            runtime_.consume_stored_energy_j(work);
+            job.input_j=work==remaining?coat_work_j:job.input_j+work;
+            if (job.input_j<coat_work_j) return;
+            auto& r=specimen_receipts_.at(campaign_crusher_lot_);
+            runtime_.consume_stored_material_kg(campaign_cast_lot(r.lot_id),coat_feed_kg);
+            r.filter_coat=TrayStage{job.start_tick,runtime_.tick(),coat_work_j,coat_selectivity};
+            release_campaign_crusher();return;
         }
         if (job.stage>=31 && job.stage<=33) {
             const int i=job.stage-31;

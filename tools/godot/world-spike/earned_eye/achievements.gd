@@ -78,7 +78,10 @@ static func _probe(out: Dictionary, sim: Object) -> void:
 	add(out, "battery", cells, many("Battery", cells), "You can do more before you have to rest.", "core", "Reserve", "%.0f kJ" % (float(power.get("capacity_j", 0.0))/1000.0))
 	var lens: Dictionary = sim.get_optical_lens()
 	add(out, "lens", 1 if lens.get("installed", false) else 0, "Optical lens", "The world comes into focus.", "eye", "Picture", "%.0f pixels wide" % float(lens.get("feed_px", 0.0)))
-	for band in ["red", "green", "blue"]:
+	# Coated glass brings all three at once, and that is one great win.
+	var coated := bool(sim.get_colour_filters().get("coated", false))
+	add(out, "full-colour", 1 if coated else 0, "Full colour", "The world has its colours back. Hold still and look.", "filters", "Colours", "3 of 3")
+	for band in [] if coated else ["red", "green", "blue"]:
 		var fitted: Array = sim.get_colour_filters().get("bands", [])
 		add(out, "filter-" + band, 1 if band in fitted else 0, band.capitalize() + " filter",
 			"Hold still, and you see in full colour." if fitted.size() == 3 else "One colour of the world comes back.", "filters", "Colours", "%d of 3" % fitted.size())

@@ -4,6 +4,7 @@ extends PanelContainer
 const Look = preload("res://earned_eye/interface_theme.gd")
 var source: Label
 var button: Button
+var leave: Button              # shown while the goal is optional research
 var stack: VBoxContainer
 var shown := "-"
 var also := ""                 # something the workers could do meanwhile; never the next step
@@ -29,7 +30,15 @@ func _init() -> void:
 	button.theme_type_variation = "PrimaryButton"
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.custom_minimum_size.x = 112
-	row.add_child(button)
+	var buttons := VBoxContainer.new()
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(buttons)
+	buttons.add_child(button)
+	leave = Button.new()
+	leave.text = "Main path"
+	leave.tooltip_text = "This goal is optional research. Nothing you need to launch waits for it. Press to go back to the main path; you can return to it in Engineering."
+	leave.hide()
+	buttons.add_child(leave)
 
 func present() -> void:
 	if source.text == shown and also == shown_also:

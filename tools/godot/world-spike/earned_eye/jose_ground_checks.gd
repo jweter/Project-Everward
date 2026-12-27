@@ -29,5 +29,6 @@ static func verify() -> Array[Dictionary]:
 	results.append({"name":"José drives across the basin when he faces the place","ok":roam.call({})["action"]=="drive" and roam.call({})["throttle"]==1})
 	results.append({"name":"José brakes, then turns, when he is off course","ok":roam.call({"heading":40.0,"driving":true})["action"]=="brake" and roam.call({"heading":40.0})["action"]=="turn" and is_zero_approx(roam.call({"heading":40.0})["heading"])})
 	results.append({"name":"José backs up a little rather than turning round","ok":roam.call({"to":Vector2(-0.4,0)})["throttle"]==-1 and roam.call({"to":Vector2(-4,0)})["action"]=="turn"})
+	results.append({"name":"José turns the arm's side to the rock before he calls it arrived","ok":roam.call({"to":Vector2(0.1,0),"face":152.0})["action"]=="turn" and is_equal_approx(roam.call({"to":Vector2(0.1,0),"face":152.0})["heading"],152.0) and roam.call({"to":Vector2(0.1,0),"face":152.0,"driving":true})["action"]=="brake" and roam.call({"to":Vector2(0.1,0),"face":152.0,"heading":152.4})["action"]=="arrived"})
 	results.append({"name":"José gives the wheel back when stuck or low on power","ok":roam.call({"stuck_s":30.0})["action"]=="stop" and roam.call({"energy_j":12500.0})["action"]=="stop"})
 	return results

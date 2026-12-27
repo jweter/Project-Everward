@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Workers screen (docs/WORKER_ORDERS_MK1.md): every machine that works for you, what it is
 ## doing, the standing orders it follows, and its controls. Native keeps and obeys the orders.
+const Plain = preload("res://earned_eye/plain_words.gd")
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
@@ -706,7 +707,7 @@ func _show_team(there: Array) -> void:
 		var line: Dictionary = team["wants"][rock]
 		line["pick"].get_parent().visible = rocks.has(rock)
 		line["pick"].select(nearest(KEEP_ROCK, float(state["want"].get(rock, 0.0))))
-		line["name"].text = "%s, %s" % [CrashSite.rock_name(rock).capitalize(), "used up today" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
+		line["name"].text = "%s, %s" % [Plain.place(rock, CrashSite.rock_name(rock).capitalize()), "used up today" if float(host.sim.get_outcrop(rock).get("remaining_kg", 1.0)) <= 1e-6 else "%.1f kg in store" % float(state["stock"].get(rock, 0.0))]
 	var on := bool(state["working"])
 	team["work"].text = "Stop the project" if on else "Start the project"
 	team["work"].disabled = not on and not String(state["blocker"]).is_empty()

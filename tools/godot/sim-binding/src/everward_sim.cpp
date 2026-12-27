@@ -217,7 +217,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_furnace_build", "arm"), &EverwardSim::start_furnace_build);
     ClassDB::bind_method(D_METHOD("get_salvage", "arm"), &EverwardSim::get_salvage);
     ClassDB::bind_method(D_METHOD("start_salvage", "arm", "section_id"), &EverwardSim::start_salvage);
-    ClassDB::bind_method(D_METHOD("start_metal_service", "arm"), &EverwardSim::start_metal_service);
+    ClassDB::bind_method(D_METHOD("start_metal_service", "arm", "reload"), &EverwardSim::start_metal_service, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("start_cast", "arm", "part_id"), &EverwardSim::start_cast);
     ClassDB::bind_method(D_METHOD("start_furnace_service", "arm"), &EverwardSim::start_furnace_service);
     ClassDB::bind_method(D_METHOD("get_tender", "arm"), &EverwardSim::get_tender);
@@ -409,6 +409,13 @@ Dictionary EverwardSim::get_phase_cycle() const {
                 d["gas_total_g"]=1000.0*everward::simulation::leftover_gas_kg_v1(r->source_body_id,r->collected_mass_kg,crushed);
                 d["heater_w"]=everward::simulation::capture_power_w;
             }
+            return d;
+        }
+        if (job->stage==everward::simulation::coat_job_stage) {
+            d["operation"]="colour coating";
+            d["state"]=everward::simulation::coat_operation;
+            d["input_j"]=job->input_j;
+            d["work_fraction"]=job->input_j/everward::simulation::coat_work_j;
             return d;
         }
         if (job->stage>=19 && job->stage<=21) {
@@ -717,7 +724,7 @@ Dictionary EverwardSim::get_salvage(int arm) const {
     return d;
 }
 bool EverwardSim::start_salvage(int arm,const String& section_id) { return core_.start_salvage(arm,section_id.utf8().get_data()); }
-bool EverwardSim::start_metal_service(int arm) { return core_.start_metal_service(arm); }
+bool EverwardSim::start_metal_service(int arm, bool reload) { return core_.start_metal_service(arm,reload); }
 bool EverwardSim::start_cast(int arm,const String& part_id) { return core_.start_cast(arm,part_id.utf8().get_data()); }
 // The bot that keeps the furnace fed: what it costs, where it is and what it is doing.
 Dictionary EverwardSim::get_tender(int arm) const {
@@ -970,13 +977,13 @@ Dictionary EverwardSim::get_colour_filters() const {
     Dictionary d;
     Array bands;
     Dictionary selectivity;
-    const auto filters=core_.installed_filters();
-    for (int b=0;b<everward::simulation::filter_band_count;++b) if (filters[b]) {
+    for (int b=0;b<everward::simulation::filter_band_count;++b) if (const double clean=core_.filter_selectivity(b); clean>0.0) {
         const String name(everward::simulation::filter_band_name[b]);
         bands.push_back(name);
-        selectivity[name]=filters[b]->filter_stages[0].measurement;
+        selectivity[name]=clean;
     }
     d["bands"]=bands;
+    d["coated"]=core_.coated_filters();
     d["selectivity"]=selectivity;
     d["lens_installed"]=core_.installed_lens()!=nullptr;
     return d;

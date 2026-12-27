@@ -229,7 +229,7 @@ func sync_controls() -> void:
 	if master == null:
 		return
 	master.set_pressed_no_signal(enabled)
-	master.text = ("Sound on [M]" if enabled else "Sound off [M]") + (" (unsaved)" if save_failed else "")
+	master.text = ("Turn sound off [M]" if enabled else "Turn sound on [M]") + (" (unsaved)" if save_failed else "")
 	master.tooltip_text = "Interface tones, machine sounds and music. Adjust levels in Power. Text warnings stay on."
 	interface_picker.select(interface_level)
 	alert_picker.select(alert_level)

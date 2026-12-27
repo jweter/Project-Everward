@@ -68,6 +68,10 @@ func run() -> void:
 		t.menu.show()
 		t.chosen_id=project
 		t.refresh()
+		var unclear: Array[String]=Stages.audit(t.entries,t.latest_snapshot)
+		if not unclear.is_empty():
+			fail("step %d, Engineering: %s"%[steps,"; ".join(unclear)])
+			break
 		var said: String=t.guidance.text
 		var module: String=t.guidance_state()["module"]
 		if t.guidance_button.disabled or not "NEXT" in said:

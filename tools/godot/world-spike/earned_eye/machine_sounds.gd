@@ -174,7 +174,7 @@ static func observe(sim: Object, main_engine := false) -> Dictionary:
 			o["process"] = "drill"
 		elif kind in ["cut", "salvage"]:
 			o["process"] = "cut"
-		elif kind in ["bit", "build", "store", "take", "station", "portion"]:
+		elif not kind in ["", "survey", "reading"]:   # those two are only looking
 			o["process"] = "work"
 	if sim.has_method("get_awakening_energy"):
 		o["driving"] = bool(sim.get_awakening_energy().get("ground_trial_active", false))

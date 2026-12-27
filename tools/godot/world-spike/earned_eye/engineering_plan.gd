@@ -53,6 +53,7 @@ const STEP_TITLES := {
 	"measure_filter":"Measure the blank's colour transmission",
 	"cut_filter":"Cut a colour filter from the blank",
 	"install_filter":"Mount the filter in the wheel",
+	"coat_filters":"Coat clear glass for red, green and blue",
 	"install_vibration":"Build the vibration sensor (tap test)",
 	"tap_test":"Tap-test an intact specimen",
 	"burn":"Heat a spot in vacuum and in rock gas",
@@ -60,6 +61,8 @@ const STEP_TITLES := {
 
 ## Optical Lens Mk I route on one lot (docs/OPTICAL_LENS_MK1.md).
 const LENS_ROUTE := ["inspect","thermal","melt","cast_blank","qualify_lens","form_lens","inspect_lens","install_lens"]
+## The short way to full colour: thin films on any clear blank (docs/COATED_COLOUR_GLASS_MK1.md).
+const COAT_ROUTE := ["inspect","thermal","melt","cast_blank","qualify_lens","coat_filters"]
 const FILTER_ROUTE := ["measure_filter","cut_filter","install_filter"]
 
 static func label(state: String) -> String:
@@ -527,16 +530,16 @@ static func lens_dead(record: Dictionary) -> bool:
 ## The lot furthest along the lens route; ties prefer one whose next step can run now.
 ## Melting and casting need the whole intact specimen, so a lot that was
 ## refined, cut or used in a test cell before casting can never make a lens.
-static func lens_lot(s: Dictionary) -> Dictionary:
+static func lens_lot(s: Dictionary, route: Array = LENS_ROUTE) -> Dictionary:
 	var best: Dictionary = {}
 	var best_rank := -1
 	for r in records(s):
 		if lens_dead(r):
 			continue
-		var at := Planner.route_position(r, LENS_ROUTE)
+		var at := Planner.route_position(r, route)
 		if at.is_empty():
 			continue
-		if int(at["index"]) <= LENS_ROUTE.find("cast_blank") and not Planner.whole_specimen(r):
+		if int(at["index"]) <= route.find("cast_blank") and not Planner.whole_specimen(r):
 			continue
 		var rank: int = int(at["index"]) * 2 + (1 if at["question"].get("state") == "ready" else 0)
 		if rank > best_rank:
@@ -595,11 +598,19 @@ static func filter_steps(s: Dictionary, lens_installed: bool) -> Array[Dictionar
 	var filters: Dictionary = s.get("colour_filters", {}) if s.get("colour_filters") is Dictionary else {}
 	var bands: Array = filters.get("bands", []) if filters.get("bands") is Array else []
 	if not lens_installed:
-		out.append(step("Colour filters (red, green, blue)", "Research", TODO, "After the lens: cut coloured-glass filters from cast blanks; the detector stays monochrome, so colour comes from one exposure per filter."))
+		out.append(step("Colour filters (red, green, blue)", "Research", TODO, "After the lens: coat clear glass with thin films, one each for red, green and blue. The detector sees only brightness, so colour comes from one exposure through each."))
 		return out
 	var have := "%d of 3 bands mounted%s" % [bands.size(), (" (" + ", ".join(bands) + ")") if not bands.is_empty() else ""]
 	if bands.size() >= 3:
 		out.append(step("Colour filters: " + have, "Research", DONE))
+		return out
+	var glass := lens_lot(s, COAT_ROUTE)
+	if not glass.is_empty() and int(Planner.route_position(glass, COAT_ROUTE)["index"]) >= COAT_ROUTE.find("qualify_lens"):
+		var on := Planner.route_position(glass, COAT_ROUTE)
+		var coat: Dictionary = on["question"]
+		if not bands.is_empty():
+			out.append(step("Colour filters: " + have, "Research", DONE))
+		out.append_array(lot_route(glass, COAT_ROUTE, {"lot":glass["lot"],"question_id":COAT_ROUTE[on["index"]],"state":String(coat.get("state","blocked")),"reason":String(coat.get("explanation",""))}))
 		return out
 	var best: Dictionary = {}
 	var best_rank := -1
@@ -682,9 +693,20 @@ static func lab_part_plan(item: Dictionary, s: Dictionary) -> Array[Dictionary]:
 	var name := "strong press" if press else "reaction cell"
 	var steps := fabricator_steps(fab, built)
 	steps.append(step("Fabricate the " + name, "Recovery", DONE if built else (NEXT if ready else TODO), "" if built else String(item.get("requirements", "")), {"module":"Recovery","recipe":"strong-press" if press else "reaction-cell"} if ready and not built else {}))
-	var used: bool = records(s).any(func(r): return Planner.stood_strong_press(r) or (Planner.positive_value(r.get("fracture_at_n")) and float(r["fracture_at_n"]) > 750.0) if press else r.has("reaction_test_tick"))
+	var used := Planner.lab_part_used("higher_load" if press else "burn", records(s))
 	var title := "Press a specimen that stood 750 N" if press else String(STEP_TITLES["burn"])
-	if item.has("question_id"):
+	if item.has("question_id") and String(item.get("requirements", "")).contains("Measure its resistance first"):
+		# A step of its own: the card once named only the refusal, for ever.
+		var ohms := {}
+		for r in records(s):
+			if r["lot"] == item["lot"]:
+				ohms = question_of(r, "electrical")
+		steps.append(step(String(STEP_TITLES["electrical"]), "Research • " + String(item["lot"]), NEXT if ohms.get("state") == "ready" else BLOCKED, String(ohms.get("explanation", "")), {"lot":item["lot"],"question_id":"electrical"}))
+		steps.append(step(title, "Research", TODO, String(Planner.PURPOSES["burn"])))
+	elif item.has("question_id") and String(item.get("requirements", "")).contains("captured gas in the tank"):
+		steps.append(step("Catch 2 g of gas from heated rock", "Recovery", NEXT, "The test burns the spot in gas of its own, so the tank has to hold a little.", {"module":"Recovery","gas":true}))
+		steps.append(step(title, "Research", TODO, String(Planner.PURPOSES["burn"])))
+	elif item.has("question_id"):
 		steps.append(step(title, "Research • " + String(item["lot"]), NEXT if item["state"] == "EXPERIMENT AVAILABLE" else BLOCKED, String(item.get("requirements", "")), {"lot":item["lot"],"question_id":item["question_id"]}))
 	else:
 		steps.append(step(title, "Research", DONE if used else TODO, "" if used else "Needs a whole specimen that has already stood 750 N." if press else "Needs a whole specimen with its resistance measured."))

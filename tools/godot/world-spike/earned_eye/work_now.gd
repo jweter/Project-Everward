@@ -2,7 +2,7 @@ extends RefCounted
 ## What the probe is busy with this moment, in one place for every picture that
 ## shows it: {title, does, share (0 to 1, or -1), left_s (or -1), scene, site}.
 ## `scene` says which picture belongs to it: "eye" for work out on the ground,
-## "fixture" for a test. Read only; empty when nothing runs.
+## "fixture" for a test, "worker" for a worker that sets out. Read only; empty when nothing runs.
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const Plain = preload("res://earned_eye/plain_words.gd")
 
@@ -57,6 +57,9 @@ const FIXTURE := {
 static func read(host: Node) -> Dictionary:
 	if host == null or host.sim == null or not host.ready_for_boot or host.terminal == null or host.terminal.recovery == null:
 		return {}
+	# Short news, so it goes before a job that takes minutes.
+	if host.send_off != null and host.send_off.showing():
+		return host.send_off.read()
 	var phase: Dictionary = host.sim.get_phase_cycle()
 	if not phase.is_empty():
 		return fixture(phase)

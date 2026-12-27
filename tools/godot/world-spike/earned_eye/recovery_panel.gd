@@ -27,6 +27,7 @@ const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
 const Jose = preload("res://earned_eye/jose_ground.gd")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const FixIt = preload("res://earned_eye/fix_it_program.gd")
+const Plain = preload("res://earned_eye/plain_words.gd")
 ## José Take the Wheel: places the probe has been, by native X (y=z=0 track).
 const JOSE_PLACES := [
 	{"name":"Crash site (specimens 01–10)","x":0.0},
@@ -752,7 +753,7 @@ func select_plot_source(i: int) -> void:
 func source_name(i: int) -> String:
 	var source: Dictionary=sources()[i]
 	if source.has("outcrop_cut"):
-		return "Outcrop cut sample %02d" % int(source["outcrop_cut"])
+		return Plain.place(CrashSite.OUTCROP["id"],"Outcrop cut sample %02d" % int(source["outcrop_cut"]))
 	if source.has("portion"):
 		var rock_id: String=String(source.get("rock",""))
 		return "Station test portion %02d" % int(source["portion"]) + (" (outcrop B)" if rock_id==CrashSite.SCOUT["site"]["id"] else " (outcrop C)" if rock_id==CrashSite.SCOUT["next_site"]["id"] else "")
@@ -760,7 +761,7 @@ func source_name(i: int) -> String:
 		for first in SOURCES.size():
 			if String(source["id"]).begins_with(String(SOURCES[first]["id"])+":"):
 				return "%s, fresh piece %d"%[source_name(first),int(source["fresh"])]
-	return "Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1]
+	return Plain.place(String(source["lot"]),"Survey station at X=%.3f m - specimen %02d" % [float(source["station_x"]), i + 1] if source.has("station_x") else "Local specimen %02d" % [i + 1])
 
 func acquisition_allowed() -> bool:
 	if not optical_online() or state not in ["idle", "blocked"]:
@@ -891,8 +892,11 @@ func basin_prompt() -> String:
 		return "Open ground. B: survey the basin for rock"
 	var rock:=floor_rock()
 	var name_text: String=CrashSite.rock_name(rock["id"]).capitalize()+"  "+rock_hint(rock).to_lower()
+	var order:=rock_order()
+	if not order.is_empty():
+		return name_text+"   "+("F: "+String(order["text"]) if String(order["blocker"]).is_empty() else String(order["blocker"]))
 	if floor_in_reach():
-		return name_text+"   Tab: drill it from Recovery"
+		return name_text
 	return name_text+("   R: read %s's light" % CrashSite.rock_name(light_target()["id"]) if light_blocker().is_empty() else "   W A S D: drive")
 
 func inspect_delivery() -> void:
@@ -1176,6 +1180,16 @@ func jose_target(place: Dictionary) -> Vector2:
 	var at: PackedFloat64Array=host.sim.get_body_center(place["id"])
 	return host.terminal.arm_stop(Vector2(at[0],at[1])) if at.size()==3 else Vector2.INF
 
+## What the arm works at this place, INF where there is nothing to work.
+func jose_thing(place: Dictionary) -> Vector2:
+	match String(place.get("id","")):
+		"", "foot":
+			return Vector2.INF
+		"furnace":
+			return Vector2(furnace_info()["hearth"][0],furnace_info()["hearth"][1])
+	var at: PackedFloat64Array=host.sim.get_body_center(place["id"])
+	return Vector2(at[0],at[1]) if at.size()==3 else Vector2.INF
+
 func jose_in_reach(place: Dictionary) -> bool:
 	match String(place.get("id","")):
 		"", "foot":
@@ -1218,12 +1232,17 @@ func jose_refusal(place: Dictionary) -> String:
 		return "The rubble ridge is in the way. Hop back over it first (Power)."
 	if host.terminal.expedition.beyond(here)!=host.terminal.expedition.beyond(to):
 		return "The rift is in the way. Only a hop gets across."
-	if jose_in_reach(place) or here.distance_to(to)<=Jose.REACHED_M:
+	# Standing on the mark is not enough: the arm's side has to face the work.
+	if jose_in_reach(place) or here.distance_to(to)<=Jose.REACHED_M and jose_turned(place):
 		return "You are here."
 	# Turning into the parking spot at the top costs him several pulses more.
 	if host.terminal.low_for_drive(jose_distance(place) if place.has("id") else 1.5*jose_distance(place)+8.0):
 		return "The battery is too low for the way there (about %.0f m). Recharge first." % jose_distance(place)
 	return ""
+
+func jose_turned(place: Dictionary) -> bool:
+	var thing:=jose_thing(place)
+	return thing==Vector2.INF or absf(angle_difference(deg_to_rad(heading()),host.terminal.arm_ahead(thing).angle()))<=deg_to_rad(Jose.FACE_DEG)
 
 func jose_distance(place: Dictionary) -> float:
 	var here: Vector2=host.terminal.expedition.here()
@@ -1351,9 +1370,12 @@ func advance_roaming(place: Dictionary, p: Dictionary, here: Vector2, driving: b
 		jose_nearest=minf(jose_nearest,here.distance_to(leg))
 		jose_nearest_s=now
 	var held: bool=p.get("ground_drive_held",false)
-	var d: Dictionary=Jose.roam({"close":Jose.MARK_M if final and place["id"]!="foot" else Jose.REACHED_M,"here":here,"to":leg,"heading":heading(),"turning":driving and not held,"driving":held,
+	var ctx:={"close":Jose.MARK_M if final and place["id"]!="foot" else Jose.REACHED_M,"here":here,"to":leg,"heading":heading(),"turning":driving and not held,"driving":held,
 		"in_reach":jose_in_reach(place),"on_ramp":not bool(p.get("on_level_ground",true)),"blocker":String(p.get("ground_trial_blocker","")),
-		"energy_j":float(p.get("reserve_j",0.0)),"floor_j":float(p.get("critical_reserve_j",0.0))+1000.0,"stuck_s":now-jose_nearest_s})
+		"energy_j":float(p.get("reserve_j",0.0)),"floor_j":float(p.get("critical_reserve_j",0.0))+1000.0,"stuck_s":now-jose_nearest_s}
+	if final and jose_thing(place)!=Vector2.INF:
+		ctx["face"]=rad_to_deg(host.terminal.arm_ahead(jose_thing(place)).angle())
+	var d: Dictionary=Jose.roam(ctx)
 	match d["action"]:
 		"arrived":
 			host.sim.stop_ground_trial()
@@ -1711,8 +1733,28 @@ func furnace_in_reach(info: Dictionary) -> bool:
 	var key: Array=[host.sim.get_position(),heading(),host.probe_moving(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),info.get("built",false)]
 	if key!=furnace_key:
 		furnace_key=key
-		furnace_reached=furnace_offset(info).length()<8.0 and not host.sim.get_tool_work_pose(0,FURNACE_ID).is_empty()
+		furnace_reached=furnace_offset(info).length()<8.0 and not failed_here(FURNACE_ID) and not host.sim.get_tool_work_pose(0,FURNACE_ID).is_empty()
 	return furnace_reached
+
+## Where the arm set out for something on the floor and could not get there. The
+## hull has to move before it is worth another try, whatever the reach says.
+var no_way: Array=[]
+func failed_here(body: String) -> bool:
+	if no_way.is_empty() or no_way[0]!=body or no_way[1]!=host.sim.get_instance_id():
+		return false
+	var at: PackedFloat64Array=host.sim.get_position()
+	return Vector2(at[0],at[1]).distance_to(no_way[2])<0.3 and absf(angle_difference(deg_to_rad(heading()),deg_to_rad(no_way[3])))<deg_to_rad(4.0)
+
+func no_way_there(what: String) -> void:
+	var at: PackedFloat64Array=host.sim.get_position()
+	no_way=[arm_target,host.sim.get_instance_id(),Vector2(at[0],at[1]),heading()]
+	furnace_key=[]
+	hulk_key=[]
+	route.clear()
+	state="idle"
+	message="The arm cannot reach the %s from here. Move the probe a little: NEXT says where to." % what
+	survey_result=message
+	refresh()
 
 ## The one thing the furnace needs from the arm now, and why it cannot be done yet.
 func furnace_order(info: Dictionary) -> Dictionary:
@@ -1727,12 +1769,12 @@ func furnace_order(info: Dictionary) -> Dictionary:
 	var baking: bool=not load.is_empty() and not load["done"]
 	if jar>0.0:
 		order["text"]="Collect %.1f kg of gas" % jar if jar>=0.95 else "Collect %.0f g of gas" % (1000.0*jar)
-	elif baking and not bot.is_empty() and not bot["built"] and float(info["rock_on_board_kg"])+1e-9>=float(bot["build_kg"]):
+	elif (baking or load.is_empty() and not host.terminal.workshop_first) and not bot.is_empty() and not bot["built"] and float(info["rock_on_board_kg"])+1e-9>=float(bot["build_kg"]):
 		order["job"]="furnace_tender"
 		order["text"]="Build a furnace tender"
 	# Metal: cast what there is enough for, pour what has melted, melt what was cut.
 	var metal:=metal_order(info,jar>0.0 or not load.is_empty())
-	if not metal.is_empty() and jar<=0.0 and (load.is_empty() or metal["job"]=="cast_part" and baking):
+	if not metal.is_empty() and order["job"]!="furnace_tender" and jar<=0.0 and (load.is_empty() or metal["job"]=="cast_part" and baking):
 		order.merge(metal,true)
 	if not optical_online():
 		order["blocker"]="Restore the optical feed first."
@@ -1767,7 +1809,59 @@ func work_furnace() -> bool:
 	if not wreckage.is_empty():
 		return take_order(salvage_order(wreckage))
 	var info:=furnace_info()
-	return false if info.is_empty() else take_order(furnace_order(info))
+	var kiln: Dictionary={} if info.is_empty() else furnace_order(info)
+	if not kiln.is_empty() and String(kiln["blocker"]).is_empty() and (info["built"] or not floor_in_reach()):
+		return take_order(kiln)
+	var rock:=rock_order()
+	if not rock.is_empty():
+		return take_rock_order(rock)
+	return false if kiln.is_empty() else take_order(kiln)
+
+## What F does with the rock the wreck stands beside: line the hull up, grind a
+## bit, or drill. Empty when no rock is near enough to be meant.
+const ROCK_NEAR_M := 8.0
+func rock_order() -> Dictionary:
+	if not optical_online() or not on_floor() or jose_engaged or host.probe_moving() or state not in ["idle","complete","blocked"]:
+		return {}
+	var rock:=floor_rock()
+	if rock_offset(rock).length()>ROCK_NEAR_M:
+		return {}
+	var known: String=CrashSite.rock_name(rock["id"])
+	if not floor_in_reach():
+		var place:=jose_index(rock["id"])
+		if place<0 or not jose_available():
+			return {}
+		return {"job":"line_up","place":place,"text":"Line up with "+known,"blocker":jose_refusal(jose_places()[place])}
+	if host.sim.get_fitted_drill_bit().is_empty():
+		var bit:=drill_bit_candidate()
+		if not String(bit["lot"]).is_empty():
+			return {"job":"bit","text":"Grind a drill bit, then drill "+known,"blocker":""}
+		return {"job":"bit","text":"Drill "+known,"blocker":"In reach, but the probe has no drill bit. "+bit_whereabouts()}
+	return {"job":"drill","text":"Drill "+known,"blocker":drill_request_blocker()}
+
+## Where the bit went, and what gets this rock drilled.
+func bit_whereabouts() -> String:
+	if not String(bot_info().get("drill_bit_lot","")).is_empty():
+		return "It is in the mining bot. Q: drive the bot here to mine this rock."
+	return drill_bit_candidate()["reason"]
+
+func take_rock_order(order: Dictionary) -> bool:
+	survey_result=""
+	if not String(order["blocker"]).is_empty():
+		message=order["blocker"]
+		survey_result=message
+		refresh()
+		return false
+	match String(order["job"]):
+		"line_up":
+			select_jose_place(order["place"])
+			toggle_jose()
+			return false
+		"bit":
+			start_drill_bit()
+		"drill":
+			start_outcrop_drill()
+	return true
 
 func take_order(order: Dictionary) -> bool:
 	survey_result=""
@@ -1780,6 +1874,7 @@ func take_order(order: Dictionary) -> bool:
 	cut_job=order["job"]
 	arm_target=String(order.get("target",FURNACE_ID))
 	cast_part=String(order.get("part",""))
+	metal_reload=bool(order.get("reload",true))
 	state="cut_deploy"
 	if cut_job=="salvage":
 		salvage_goal_kg=float(salvage_info()["scrap_kg"])+maxf(float(salvage_info()["pass_kg"]),host.terminal.refit.metal_short())
@@ -1807,7 +1902,7 @@ func begin_furnace_job() -> bool:
 			message="Cutting it up: %.0f simulated seconds a pass." % float(salvage_info()["pass_seconds"])
 		"metal_service":
 			refusal=salvage_info()["service_blocker"]
-			started=refusal.is_empty() and host.sim.start_metal_service(0)
+			started=refusal.is_empty() and host.sim.start_metal_service(0,metal_reload)
 			message="Working the hearth: %.0f simulated seconds." % float(info["service_seconds"])
 		"cast_part":
 			var part:=cast_info(cast_part)
@@ -1857,6 +1952,7 @@ func launch_text() -> String:
 var salvage_status: Label
 var arm_target:=FURNACE_ID
 var cast_part:=""
+var metal_reload:=true
 
 func salvage_info() -> Dictionary:
 	return host.sim.get_salvage(0) if ready_native() and host.sim.has_method("get_salvage") else {}
@@ -1888,7 +1984,7 @@ func hulk_in_reach() -> Dictionary:
 	var key: Array=[host.sim.get_position(),heading(),host.probe_moving(),host.sim.get_instance_id(),host.sim.get_arm_state(0).get("deployed",false),hulk["body"]]
 	if key!=hulk_key:
 		hulk_key=key
-		hulk_reached=not host.sim.get_tool_work_pose(0,hulk["body"]).is_empty()
+		hulk_reached=not failed_here(hulk["body"]) and not host.sim.get_tool_work_pose(0,hulk["body"]).is_empty()
 	return hulk if hulk_reached else {}
 
 func arm_busy() -> String:
@@ -1917,20 +2013,23 @@ func metal_order(info: Dictionary, hearth_taken: bool) -> Dictionary:
 	if metal.is_empty() or not info["built"]:
 		return {}
 	var melt: Dictionary=metal.get("melt",{})
-	if melt.is_empty() or not melt["done"]:
-		for id in cast_buttons:
-			# The flyer is the player's own choice: F never spends metal on it.
-			if id=="flyer":
-				continue
-			var part:=cast_info(id)
-			if part["cast"] or not part_wanted(id) or String(part["blocker"]).begins_with("Build the furnace tender"):
-				continue
+	# The hop waits for gas: empty the hearth, and put no scrap back in.
+	var gas_first: bool=host.terminal.refit.gas_first()
+	if gas_first and melt.is_empty():
+		return {}
+	if not gas_first and (melt.is_empty() or not melt["done"]):
+		var part: Dictionary=host.terminal.refit.part_now()
+		if part.is_empty():
+			# Off the main road F still casts whatever extra there is metal for.
+			for id in REFIT_PARTS:
+				if part.is_empty() and not cast_info(id)["cast"] and not String(cast_info(id)["blocker"]).begins_with("Build the furnace tender"):
+					part=cast_info(id)
+		if not part.is_empty():
 			if float(metal["metal_kg"])+1e-9>=float(part["metal_kg"]) and not String(part["blocker"]).begins_with("Build"):
 				return cast_order(part)
-			break
 	if not melt.is_empty() or (not hearth_taken and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])):
-		var more:=float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
-		return {"job":"metal_service","text":"Melt the scrap" if melt.is_empty() else "Pour the metal and reload" if more else "Pour the metal","energy_j":info["service_energy_j"]}
+		var more:=not gas_first and float(metal["scrap_kg"])+1e-9>=float(metal["min_melt_kg"])
+		return {"job":"metal_service","reload":more or melt.is_empty(),"text":"Melt the scrap" if melt.is_empty() else "Pour the metal and reload" if more else "Pour the metal","energy_j":info["service_energy_j"]}
 	return {}
 
 func cast_order(part: Dictionary) -> Dictionary:
@@ -2137,7 +2236,41 @@ func advance_survey() -> void:
 		surveying=false
 		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
 		survey_result=message
+		lookout=Vector2.INF
+		if message.contains("nothing new"):
+			empty_surveys.append(here())
 		refresh()
+
+## Places on this side of the rift that, between them, see the whole basin floor
+## with the first eye. They are laid out evenly and say nothing about the rocks.
+const LOOKOUTS := [Vector2(14.0,10.0),Vector2(13.0,21.0),Vector2(2.0,22.0),Vector2(-7.0,15.0),Vector2(-9.0,27.0),Vector2(3.0,33.0),Vector2(17.0,35.0),Vector2(-8.0,36.0)]
+## Where a survey found nothing since the game was opened.
+var empty_surveys: Array[Vector2]=[]
+## The place the probe is on its way to for the next survey; INF for none.
+var lookout:=Vector2.INF
+const LOOKOUT_NEAR_M := 2.0
+
+func here() -> Vector2:
+	var at: PackedFloat64Array=host.sim.get_position()
+	return Vector2(at[0],at[1])
+
+## The nearest place still worth a survey while this one has been searched; INF when
+## the player may as well survey here.
+func next_lookout() -> Vector2:
+	var reach: float=0.6*minf(float(survey_info().get("range_m",8.0)),15.0)
+	var searched:=func(spot: Vector2) -> bool: return empty_surveys.any(func(done): return done.distance_to(spot)<reach)
+	# Once named it stays marked until the probe is there or has surveyed elsewhere.
+	if lookout.is_finite() and not searched.call(lookout):
+		return Vector2.INF if here().distance_to(lookout)<LOOKOUT_NEAR_M else lookout
+	lookout=Vector2.INF
+	if not searched.call(here()):
+		return Vector2.INF
+	var best:=Vector2.INF
+	for spot in LOOKOUTS:
+		if not searched.call(spot) and here().distance_to(spot)<here().distance_to(best):
+			best=spot
+	lookout=best
+	return best
 
 static func navigation_ids() -> Array:
 	return CrashSite.floor_rocks().map(func(rock): return rock["id"])
@@ -2276,12 +2409,18 @@ func advance_cut(arm: Dictionary) -> bool:
 		if angles.is_empty():
 			# The basin floor has no authored pose: the native arm finds one from here.
 			angles=Array(host.sim.get_tool_work_pose(0,arm_target if cut_job in FURNACE_JOBS else work_outcrop()["id"]).get("angles",PackedFloat64Array()))
+			if angles.is_empty() and cut_job in FURNACE_JOBS:
+				no_way_there("wreckage" if cut_job=="salvage" else "furnace")
+				return true
 			if angles.is_empty():
-				block("The arm cannot reach the %s from here. Stow it, move the probe and try again." % ("wreckage" if cut_job=="salvage" else "furnace" if cut_job in FURNACE_JOBS else "outcrop face"))
+				block("The arm cannot reach the %s from here. Stow it, move the probe and try again." % "outcrop face")
 				resume_state="cut_deploy"
 				return true
 		var site: String="wreckage." if cut_job=="salvage" else "furnace site." if cut_job in FURNACE_JOBS else "fabricator site." if cut_job in FAB_JOBS else "research station." if cut_job in STATION_JOBS else "cache site." if cut_job in CACHE_JOBS else "outcrop face."
 		var path: Dictionary=host.sim.plan_arm_path(0,angles[0],angles[1],angles[2])
+		if not path.get("ok",false) and cut_job in FURNACE_JOBS:
+			no_way_there("wreckage" if cut_job=="salvage" else "furnace")
+			return true
 		if not path.get("ok",false):
 			block("Native planner found no clear path to the "+site)
 			resume_state="cut_deploy"
@@ -2313,6 +2452,13 @@ func advance_cut(arm: Dictionary) -> bool:
 				order_tender()
 				if bool(tender_info()["working"]):
 					message="Furnace tender built. "+message
+			elif cut_job in ["cast_part","metal_service"] and not host.terminal.workshop_first:
+				# One press casts everything there is metal for, and puts the next scrap in.
+				var next:=furnace_order(furnace_info())
+				if next["job"] in ["cast_part","metal_service"] and String(next["blocker"]).is_empty() and not host.terminal.low_for_arm_job():
+					take_order(next)
+					message=result+" "+String(next["text"])+" follows by itself."
+					return true
 			refresh()
 			return true
 		if cut_job in STATION_JOBS:
@@ -2949,7 +3095,7 @@ func refresh_bot() -> void:
 
 # ------------------------------------------------------------------ mine slice 6: survey bot
 static func rock_label(rock: String) -> String:
-	return CrashSite.rock_name(rock)+" rock"
+	return "%s from %s"%[String(Plain.known[rock]).to_lower(),CrashSite.rock_name(rock)] if Plain.known.has(rock) else CrashSite.rock_name(rock)+" rock"
 
 func portion_rocks(large: bool=false) -> Array:
 	var out: Array=[]
