@@ -29,7 +29,7 @@ func mount(eye: Node) -> void:
 	view.world_3d = eye.get_world_3d()
 	add_child(view)
 	camera = Camera3D.new()
-	camera.fov = 48.0
+	camera.fov = 30.0
 	camera.near = 0.05
 	camera.current = true
 	view.add_child(camera)

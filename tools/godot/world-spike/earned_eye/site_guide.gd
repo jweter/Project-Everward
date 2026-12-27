@@ -17,6 +17,8 @@ var pieces: Array[Vector2] = []
 var chosen := Vector2.INF
 var range_m: float = RANGES[0]
 var due := 0
+## A worker setting out, for as long as that is news.
+var picture: TextureRect
 ## The arm job being timed: the native answer gives only the time that is left.
 var timed := {"key": "", "left": 0.0, "all": 0.0}
 
@@ -24,6 +26,14 @@ func mount(eye: Node) -> void:
 	host = eye
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	picture = TextureRect.new()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.size = Vector2(320, 180)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.texture = host.send_off.view.get_texture()
+	picture.material = host.image.material   # no colour the eye has not earned
+	picture.hide()
+	add_child(picture)
 
 func refresh(shown: bool) -> void:
 	work = with_share(WorkNow.read(host))
@@ -95,6 +105,7 @@ func pixel(at: Vector2) -> Vector2:
 
 func _draw() -> void:
 	var font := get_theme_default_font()
+	picture.visible = work.get("scene", "") == "worker"
 	if not work.is_empty():
 		_draw_work(font)
 	if size.x >= SMALL_WINDOW.x and size.y >= SMALL_WINDOW.y:
@@ -113,9 +124,7 @@ func _draw_work(font: Font) -> void:
 	draw_string(font, at + Vector2(0, 22), tail, HORIZONTAL_ALIGNMENT_RIGHT, wide, Look.SMALL, Look.ICE)
 	draw_string(font, at + Vector2(0, 44), work["does"], HORIZONTAL_ALIGNMENT_LEFT, wide, Look.SMALL, Look.INK.darkened(0.12))
 	if work["scene"] == "worker":
-		var picture := Rect2(16, box.end.y, 320, 180)
-		draw_texture_rect(host.send_off.view.get_texture(), picture, false)
-		draw_rect(picture, Look.LINE, false, 1.0)
+		picture.position = Vector2(16, box.end.y)
 	if has_bar:
 		draw_rect(Rect2(at + Vector2(0, 55), Vector2(wide, 6)), Look.RAISED)
 		draw_rect(Rect2(at + Vector2(0, 55), Vector2(wide*work["share"], 6)), Look.ICE)
