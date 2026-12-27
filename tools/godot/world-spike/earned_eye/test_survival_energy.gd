@@ -62,6 +62,12 @@ func run() -> void:
 	t.cpu_button.pressed.emit()
 	t.sensor_button.pressed.emit()
 	check(eye.eye_online and eye.sim.get_power_allocations()[1]==0.0,"player restarts perception without propulsion")
+	# Dec 26 playtest: the goal to save power ended without a word.
+	t.chosen_id="endurance"
+	t.chosen_title="Save battery power"
+	t.entries=t.entries.filter(func(item): return item["id"]!="endurance")
+	t.close_finished_goal()
+	check(t.goal_closed.contains("is done") and t.goal_closed.contains("%"),"a power goal that is met says so: "+t.goal_closed)
 	eye.queue_free()
 	print("SURVIVAL_ENERGY_", "PASS" if failures==0 else "FAIL"," checks=",checks)
 	quit(0 if failures==0 else 1)

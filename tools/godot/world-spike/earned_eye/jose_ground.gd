@@ -89,14 +89,21 @@ const BACK_UP_M := 1.0
 const AIM_DEG := 3.0
 ## On the ramp there is little room to either side.
 const AIM_RAMP_DEG := 1.2
+## At the mark he turns until the arm's side faces the work this closely.
+const FACE_DEG := 1.0
 ## Seconds without getting nearer before he gives the wheel back.
 const STUCK_S := 25.0
 
 ## One action for this frame. ctx: here, to (Vector2, native x and y), heading,
-## turning, driving, in_reach, on_ramp, blocker, energy_j, floor_j, stuck_s.
+## turning, driving, in_reach, on_ramp, blocker, energy_j, floor_j, stuck_s, and
+## face: the heading that puts the thing on the arm's side, once he stands at its mark.
 static func roam(ctx: Dictionary) -> Dictionary:
 	var way: Vector2 = Vector2(ctx["to"]) - Vector2(ctx["here"])
-	if bool(ctx.get("in_reach", false)) or way.length() <= float(ctx.get("close", REACHED_M)):
+	if bool(ctx.get("in_reach", false)):
+		return {"action":"arrived","reason":"Arrived."}
+	var there: bool = way.length() <= float(ctx.get("close", REACHED_M))
+	var facing: bool = not ctx.has("face") or absf(angle_difference(deg_to_rad(float(ctx["heading"])), deg_to_rad(float(ctx["face"])))) <= deg_to_rad(FACE_DEG)
+	if there and facing:
 		return {"action":"arrived","reason":"Arrived."}
 	if float(ctx.get("stuck_s", 0.0)) > STUCK_S:
 		return {"action":"stop","reason":"Something is in the way and he got no nearer. Drive round it, then ask him again."}
@@ -109,6 +116,8 @@ static func roam(ctx: Dictionary) -> Dictionary:
 		if blocker == "Stow both arms":
 			return {"action":"stow","reason":"Stowing both arms before driving."}
 		return {"action":"stop","reason":"Cannot drive: %s." % blocker}
+	if there:
+		return {"action":"brake" if bool(ctx.get("driving", false)) else "turn","heading":float(ctx["face"]),"reason":"Turning the arm's side toward it."}
 	var wanted := rad_to_deg(way.angle())
 	var off := absf(angle_difference(deg_to_rad(float(ctx["heading"])), deg_to_rad(wanted)))
 	var back: bool = way.length() < BACK_UP_M and off > PI / 2.0

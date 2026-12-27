@@ -281,11 +281,7 @@ func acquire(index: int) -> bool:
 func select_lot(lot: String) -> bool:
 	t.show_module("Research")
 	t.refresh()
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==lot:
-			t.pick_sample(i)
-			return true
-	return false
+	return t.choose_lot(lot)
 ## Headless smoke check of every Engineering plan at this point of the
 ## campaign: the plan is well formed, its next step exists and is not a dead
 ## end, and "Go to step" opens that step without changing the simulation.
@@ -336,7 +332,7 @@ func check_playtest_reports(lab: VBoxContainer, roles: Array[String]) -> void:
 	for i in picker.item_count:
 		if picker.is_item_separator(i):
 			continue
-		var lot: String=picker.get_item_text(i)
+		var lot: String=lab.item_lot(picker,i)
 		var status: Dictionary=eye.sim.get_cell_role_status(lot)
 		check(picker.is_item_disabled(i)==(not status["ready"] and String(status["test"]).is_empty()),"only a specimen that can still qualify is offered: "+lot)
 		check(status["ready"]==roles.has(lot),"the lab and the plan agree on "+lot+": "+String(status["reason"]))
@@ -1151,8 +1147,8 @@ func run() -> void:
 	# Owner request 2026-12-20: every project shows its ordered plan, and the
 	# "Go to step" button only navigates.
 	var plan_rows: Array=t.current_plan.get("steps",[])
-	check(plan_rows.size()>=13 and t.plan_box.get_child_count()>plan_rows.size() and String(t.plan_box.get_child(0).text).begins_with("PLAN — do these in order"),"solar shows its full ordered plan")
-	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Screen electrical resistance"),"plan next step is the real native question")
+	check(plan_rows.size()>=13 and t.plan_stages.size()<=6 and t.plan_box.get_children().any(func(line): return String(line.text).begins_with("PLAN — do these in order")),"solar shows a short plan")
+	check(t.current_plan["next"].get("question_id")=="electrical" and t.current_plan["next"].get("lot")==lot and t.plan_go.visible and t.plan_go.text.contains("Test it without harming it"),"plan next step is the real native question")
 	t.plan_go.pressed.emit()
 	check(t.active_module=="Research" and t.research_lot==lot and t.research_id=="electrical" and eye.sim.save_json()==before_goal,"plan step button navigates without executing")
 	t.show_module("Engineering")
@@ -1270,10 +1266,7 @@ func run() -> void:
 	check(t.research_lot==planned["lot"] and t.research_id==planned["id"],"hypothesis navigates to exact native question")
 	check(t.research_run.disabled==(planned["state"]!="ready"),"hypothesis respects native gate")
 	check(eye.sim.save_json()==compare_save,"hypothesis selection never executes experiment")
-	for i in range(t.sample_picker.item_count):
-		if t.sample_lots[i]==sample:
-			t.pick_sample(i)
-			break
+	t.choose_lot(sample)
 	var measured_receipt: Dictionary=t.specimen_receipt(sample)
 	var before_view: String=eye.sim.save_json()
 	eye._refresh()
@@ -1461,7 +1454,7 @@ func mobility_campaign() -> bool:
 
 func choose(picker: OptionButton, value: String) -> bool:
 	for i in range(picker.item_count):
-		if picker.get_item_text(i)==value:
+		if picker.get_item_text(i)==value or str(picker.get_item_metadata(i))==value:
 			picker.select(i)
 			picker.item_selected.emit(i)
 			return true
@@ -1529,7 +1522,7 @@ func battery_campaign() -> bool:
 	check(lab.diagram_measurement.text.contains("not yet measured"),"no fabricated electrical measurement")
 	await battery_capture("01_assembled",lab)
 	for i in range(4):
-		check(lab.diagram_roles[i].text.contains(roles[i]),"actual role provenance "+roles[i])
+		check(lab.diagram_roles[i].text.contains(lab.Plain.lot(roles[i])),"actual role provenance "+roles[i])
 	for lot in roles:
 		check(eye.sim.get_inventory_kg(lot)==0.02,"retained role material "+lot)
 	for step in ["measure","charge","discharge","charge","discharge","thermal"]:
@@ -1587,6 +1580,9 @@ func battery_campaign() -> bool:
 	check(not eye.installed_hardware.parts["battery"].visible,"banked module not mounted")
 	check(lab.diagram_package.text.contains("BANKED / NOT INSTALLED") and lab.diagram_state==cell,"banked module receipt distinct from installation")
 	await battery_capture("03_banked",lab)
+	# Making the battery goes on to fit it by itself. Hold that for one tick to look at the plan.
+	check(t.press.active and t.press.cell==cell_id,"making the battery goes on to fit it")
+	t.press.active=false
 	eye.step(0.05)
 	audit_plans("before battery install")
 	t.show_module("Research")
@@ -1594,7 +1590,8 @@ func battery_campaign() -> bool:
 	if not choose(lab.step_picker,"install_battery") or not check(not lab.run_button.disabled,"installation ready"):
 		return false
 	reserve=eye.sim.get_stored_energy_j()
-	lab.run_button.pressed.emit()
+	t.press.active=true
+	t.press.advance(10.0)
 	t.refresh()
 	cell=eye.sim.get_test_cells()[0]
 	check(cell["module_installed"] and eye.sim.get_inventory_kg(cell["module_lot"])==0.0,"native installation consumes banked module")

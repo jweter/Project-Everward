@@ -17,6 +17,15 @@ inline constexpr std::array<const char*,3> filter_operation{
     "Cut and polish a colour filter disc",
     "Mount the filter in the optical head's wheel"};
 inline constexpr std::array<const char*,4> filter_band_name{"red","green","blue","neutral"};
+// Coated colour glass (docs/COATED_COLOUR_GLASS_MK1.md): three discs of clear glass, each
+// with its own stack of thin films, laid down in the vacuum outside. The films pass one
+// colour and mirror the others away by interference, so no coloured rock is needed.
+inline constexpr const char* coat_question = "coat_filters";
+inline constexpr const char* coat_operation = "Coat clear glass with thin films for red, green and blue";
+inline constexpr int coat_job_stage = 40;
+inline constexpr double coat_work_j = 900.0;        // three discs: cut, coat, fit
+inline constexpr double coat_feed_kg = 3.0 * filter_feed_kg;
+inline constexpr double coat_selectivity = 0.55;    // thin films split colours better than most tinted rock
 inline std::string campaign_filter_lot(const std::string& lot) { return "campaign-filter:" + lot; }
 inline bool filter_reserved(const std::string& lot) { return lot.starts_with("campaign-filter:"); }
 // Preferred band of the source's glass (0 red, 1 green, 2 blue, 3 none).
@@ -31,7 +40,7 @@ inline bool filter_screen_pass(const std::string& source_id, const TrayStage& s)
     return filter_band_v1(source_id) < filter_band_count && s.measurement >= filter_min_selectivity;
 }
 // Cast-blank mass expected in storage after the recorded lens and filter stages.
-inline double optical_cast_remaining_kg(double collected_kg, std::size_t lens_stages, std::size_t filter_stages) {
-    return lens_cast_remaining_kg(collected_kg, lens_stages) - (filter_stages >= 2 ? filter_feed_kg : 0.0);
+inline double optical_cast_remaining_kg(double collected_kg, std::size_t lens_stages, std::size_t filter_stages, bool coated = false) {
+    return lens_cast_remaining_kg(collected_kg, lens_stages) - (filter_stages >= 2 ? filter_feed_kg : 0.0) - (coated ? coat_feed_kg : 0.0);
 }
 }  // namespace everward::simulation

@@ -28,13 +28,15 @@ const STATUSES := {
 	FUTURE: {"color": Color("8d9a9a"), "means": "Not in this build yet."},
 	DONE: {"color": Color("6bcf7f"), "means": "Built and working."},
 }
-const GROUPS := ["Critical survival", "Power generation", "Energy storage", "Repairs and maintenance", "Mobility",
-	"Material characterization", "Scientific instruments", "Material processing", "Manufacturing", "Sensors",
+const GROUPS := ["Critical survival", "Sensors", "Power generation", "Energy storage", "Repairs and maintenance", "Mobility",
+	"Material characterization", "Scientific instruments", "Material processing", "Manufacturing",
 	"Future engineering opportunities", "Completed projects"]
-## Folded until the player opens them: nothing in them is waiting.
-const QUIET := ["Future engineering opportunities", "Completed projects"]
+## Folded until the player opens them: nothing waits for what is in them.
+const QUIET := ["Material characterization", "Scientific instruments", "Material processing", "Manufacturing", "Future engineering opportunities", "Completed projects"]
+## Nothing on the way to launch waits for these.
+const OPTIONAL := ["Material characterization", "Scientific instruments", "Material processing", "Manufacturing"]
 const HOME := {"endurance": "Critical survival", "solar": "Power generation", "battery": "Energy storage",
-	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Sensors",
+	"arm": "Repairs and maintenance", "propulsion": "Mobility", "optics": "Sensors", "acoustics": "Scientific instruments",
 	"instrument:metrology": "Scientific instruments", "instrument:xrf": "Scientific instruments",
 	"instrument:fragments": "Material processing", "instrument:burn": "Scientific instruments", "instrument:higher_load": "Scientific instruments"}
 const CHARACTERIZE := ["inspect", "electrical", "thermal", "melt", "crush", "higher_load", "scan_xrf", "fine_electrical", "fine_thermal", "coarse_electrical", "coarse_thermal", "fine_coupon_electrical", "coarse_coupon_electrical"]
@@ -222,7 +224,11 @@ func count(status: String) -> int:
 
 func rebuild() -> void:
 	var now := visible_rows()
-	summary.text = "%d of %d projects shown. %d can go forward now." % [now.size(), rows.size(), count(AVAILABLE) + count(CRITICAL)]
+	var open := rows.filter(func(row): return row["status"] not in [DONE, FUTURE])
+	var side := open.filter(func(row): return row["group"] in OPTIONAL).size()
+	summary.text = "%d main project%s. %d more are optional research: do them when you are curious." % [open.size() - side, "" if open.size() - side == 1 else "s", side]
+	if now.size() < rows.size():
+		summary.text += " Showing %d of %d." % [now.size(), rows.size()]
 	var best := best_step()
 	if not best.is_empty():
 		summary.text += "\nHelps the most, %d projects at once: %s%s." % [best["projects"].size(), String(best["title"]).trim_suffix("."), " (%s)" % Plain.lot(best["lot"]) if best["lot"] != "" else ""]
@@ -260,9 +266,9 @@ func mark(id: String) -> void:
 func _group(group: String, members: Array) -> Control:
 	var box := FoldableContainer.new()
 	var ready := members.filter(func(row): return row["status"] in [AVAILABLE, CRITICAL]).size()
-	box.title = "%s  (%d%s)" % [group, members.size(), ", %d ready" % ready if ready > 0 else ""]
-	# A search opens what it finds.
-	box.folded = folded.get(group, group in QUIET) and search.text.strip_edges().is_empty() and filter.selected <= 0
+	box.title = "%s%s  (%d%s)" % ["Optional: " if group in OPTIONAL else "", group, members.size(), ", %d ready" % ready if ready > 0 else ""]
+	# A search opens what it finds, and the player's own goal is never hidden.
+	box.folded = folded.get(group, group in QUIET and not members.any(func(row): return row["id"] in [active_id, selected_id])) and search.text.strip_edges().is_empty() and filter.selected <= 0
 	box.folding_changed.connect(func(is_folded): folded[group] = is_folded)
 	var inside := VBoxContainer.new()
 	box.add_child(inside)
