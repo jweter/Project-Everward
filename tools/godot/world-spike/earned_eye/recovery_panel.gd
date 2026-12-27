@@ -2451,7 +2451,33 @@ func drill_bit_candidate() -> Dictionary:
 			reason=why
 	if not soft.is_empty() and not hard_rock_possible():
 		return {"lot":soft,"reason":"","soft":true}
+	if reason!="A drill bit is already fitted" and reason!="A cut, drill or bit job is already running":
+		var how:=bit_help(records)
+		if not how.is_empty():
+			reason=how
 	return {"lot":"","reason":reason}
+
+## Rocks with a sample that stood 750 N, of the kind the bench can cut another piece from.
+func proven_hard_rocks(records: Array) -> Array:
+	var out: Array=[]
+	for record in records:
+		var rock:=Planner.rock_of(String(record.get("lot","")))
+		if rock.begins_with("crash-") and float(record.get("no_fracture_at_n",0.0))>=750.0 and not rock in out:
+			out.append(rock)
+	return out
+
+## No sample can become a bit right now: what to do about it, or "" when no rock is known to be hard.
+func bit_help(records: Array) -> String:
+	var seated: String=host.sim.get_campaign_crusher_lot()
+	if records.any(func(r): return r["lot"]==seated and float(r.get("no_fracture_at_n",0.0))>=750.0):
+		return "The hard sample is still in the fixture. Take it out first: Research, Release."
+	var hard:=proven_hard_rocks(records)
+	if hard.is_empty():
+		return ""
+	var stocked: Array=hard.filter(func(rock): return portion_rocks().has(rock))
+	if stocked.is_empty():
+		return "Every hard sample is used up. A bit needs a new piece of %s, and the cache has none. Send the mining bot for some." % rock_label(hard[0])
+	return "Every hard sample is used up. Make a new piece of %s: Prepare test portion, under Research station. Then in Research look at it and press it at 250 N and 750 N." % rock_label(stocked[0])
 
 ## Whether a specimen in storage or lying about may still stand 750 N.
 func hard_rock_possible() -> bool:
@@ -2626,7 +2652,7 @@ func station_request_blocker(job: String) -> String:
 			if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
 				return "Find outcrop C first: the second bot works it."
 			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
-				return "Needs a second drill bit fitted to the probe; the bot takes it."
+				return "Needs a second drill bit fitted to the probe; the bot takes it. "+String(drill_bit_candidate()["reason"]) if String(drill_bit_candidate()["lot"]).is_empty() else "Needs a second drill bit fitted to the probe; the bot takes it. Press Grind drill bit, under Outcrop: cut and drill."
 			if float(cache["stored_kg"])+1e-9<4.0:
 				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<6001.0:
