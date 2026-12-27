@@ -11,13 +11,13 @@ Owner's playtest of December 26: he cut every section off on the ridge, was sent
 - The flight core buttons, the NEXT card before the drive down and the Map screen all say that the pieces are on the basin floor.
 
 - Each section cut free slides down the talus and comes to rest on level floor clear of the ramp. The view marks it with the metal it still holds. Old saves get theirs when they load.
-- Park beside one with the port arm's cutter fitted and press **F**: 3 kg of scrap per pass, 1200 J, 60 s. Plates disappear from it as they are taken.
+- Park beside one with the port arm's cutter fitted and press **F**: 6 kg of scrap per pass, 2400 J, 60 s. Plates disappear from it as they are taken.
 - At the sun furnace **F** melts the scrap, 1 to 6 kg at a time, and takes out the metal. Six kilograms need about 6.4 MJ of sunlight, which is several light cycles. While there is metal in the hearth it cannot bake rock, and the tender waits.
 - Three parts are cast there, once each:
   - **Road wheels**, 12 kg, 5000 J, 120 s. Top speed on level floor goes from 0.75 to 1.10 m/s.
   - **Gas bottle**, 6 kg, 3000 J, 90 s. It needs the furnace tender, and its jar then holds 10 kg instead of 4, so one visit can cover a return trip over the rift.
   - **Fan array**, 18 kg, 6000 J, 150 s. It adds up to 24 W ([Probe form Mk I](PROBE_FORM_MK1.md)).
-- Once the ice seam is found, eight more parts for the launch: five rows of mirrors, a tender sled, a launch nozzle and a launch tank ([Departure Mk I](DEPARTURE_MK1.md)). Mirrors raise the largest charge from 6 to 54 kg, and the sled raises a cut from 3 to 12 kg.
+- Once the ice seam is found, eight more parts for the launch: five rows of mirrors, a tender sled, a launch nozzle and a launch tank ([Departure Mk I](DEPARTURE_MK1.md)). Mirrors raise the largest charge from 6 to 54 kg, and the sled raises a cut from 6 to 12 kg.
 - When collecting gas leaves the hearth empty and there is scrap on board, the scrap goes next. Recovery → Salvage has the same orders as buttons, Engineering lists the steps, and the NEXT card leads through them once the eye sees in full colour ([Guided start](GUIDED_START.md)).
 
 ## Model (`salvage.hpp`)

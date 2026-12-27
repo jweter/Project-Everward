@@ -196,13 +196,14 @@ var scout_status: Label
 const FAB_JOBS := ["fabricator","fabricate"]
 ## Native job name for each furnace order.
 const FURNACE_JOBS := {"furnace_build":"furnace","furnace_service":"furnace_service","furnace_tender":"furnace_tender","salvage":"salvage","metal_service":"metal_service","cast_part":"cast_part"}
-const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste","sample-changer":"Sample changer for the lab"}
+const FAB_RECIPES := {"cache-wall":"Raise cache wall","hard-faced-bit":"Hard-face drill bit","insulated-lead":"Insulate bot charging lead","starboard-arm":"Repair starboard arm","wide-tray":"Widen bot cargo trays","track-rollers":"Track rollers for the bots","scan-mirror":"Scan mirror for the eye","fine-scan":"Fine crystal stage for the eye","strong-press":"Strong press for the lab","reaction-cell":"Reaction cell for the lab","recycler":"Recycler for lab waste","sample-changer":"Sample changer for the lab"}
 var fab_recipe := ""
 var fab_build_button: Button
 var fab_wall_button: Button
 var fab_bit_button: Button
 var fab_lead_button: Button
 var fab_tray_button: Button
+var fab_roller_button: Button
 ## The eye's own upgrades (docs/SCAN_MIRROR_MK1.md): recipe -> button.
 var fab_eye_buttons: Dictionary={}
 ## Lab parts (docs/STRONG_PRESS_AND_REACTION_CELL_MK1.md): recipe -> button.
@@ -305,7 +306,7 @@ func mount(eye: Node) -> void:
 	commands.add_child(drill_button)
 	keep_drilling=CheckBox.new()
 	keep_drilling.text="Keep drilling"
-	keep_drilling.tooltip_text="One press drills pass after pass. It stops at the amount on the button, or when the battery falls to a quarter."
+	keep_drilling.tooltip_text="One press drills pass after pass up to the amount on the button. When the battery falls to a quarter it sleeps in the sun, then goes on."
 	keep_drilling.button_pressed=true
 	commands.add_child(keep_drilling)
 	bit_button=Button.new()
@@ -549,6 +550,11 @@ func mount(eye: Node) -> void:
 	fab_tray_button.pressed.connect(start_fab_job.bind("fabricate","wide-tray"))
 	fab_tray_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(fab_tray_button)
+	fab_roller_button=Button.new()
+	fab_roller_button.text="Fabricate: "+FAB_RECIPES["track-rollers"]
+	fab_roller_button.pressed.connect(start_fab_job.bind("fabricate","track-rollers"))
+	fab_roller_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	commands.add_child(fab_roller_button)
 	for recipe in ["scan-mirror","fine-scan"]:
 		var b:=Button.new()
 		b.text="Fabricate: "+FAB_RECIPES[recipe]
@@ -1869,6 +1875,7 @@ func take_order(order: Dictionary) -> bool:
 	arm_target=String(order.get("target",FURNACE_ID))
 	cast_part=String(order.get("part",""))
 	metal_reload=bool(order.get("reload",true))
+	arm_job_text=String(order["text"])
 	state="cut_deploy"
 	if cut_job=="salvage":
 		salvage_goal_kg=float(salvage_info()["scrap_kg"])+maxf(float(salvage_info()["pass_kg"]),host.terminal.refit.metal_short())
@@ -1947,6 +1954,7 @@ var salvage_status: Label
 var arm_target:=FURNACE_ID
 var cast_part:=""
 var metal_reload:=true
+var arm_job_text:=""   # what the button said when the arm set out
 
 func salvage_info() -> Dictionary:
 	return host.sim.get_salvage(0) if ready_native() and host.sim.has_method("get_salvage") else {}
@@ -2433,7 +2441,7 @@ func advance_cut(arm: Dictionary) -> bool:
 		var result: String=host.sim.get_last_outcrop_result()
 		# One press cuts all the metal the next parts need, like the drill.
 		if cut_job=="salvage" and result.begins_with("Cut ") and not result.begins_with("Cut stopped") and salvage_left_kg()>1e-6:
-			if host.sim.get_stored_energy_j()<DRILL_FLOOR*host.sim.get_energy_capacity_j():
+			if not rested():
 				result+=" The battery is down to a quarter: recharge, then cut again."
 			elif salvage_info()["hulks"].any(func(h): return h["body"]==arm_target and String(h["blocker"]).is_empty()):
 				if begin_furnace_job():
@@ -2487,7 +2495,7 @@ func advance_cut(arm: Dictionary) -> bool:
 			if keep_drilling.button_pressed and result.begins_with("Drill pass complete"):
 				var drilled:=float(info.get("drilled_kg",0.0))-drill_from_kg
 				var short: bool=drilled+1e-6<drill_goal_kg
-				var charged: bool=host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j()
+				var charged: bool=not short or rested()
 				if short and charged and host.sim.get_drill_blocker(0,work_outcrop()["id"]).is_empty():
 					begin_drill_pass()
 					message="Drilled %.1f of %.1f kg. The next pass has started by itself."%[drilled,drill_goal_kg]
@@ -2538,6 +2546,16 @@ func salvage_progress() -> String:
 		return ""
 	return "Cutting up the wreckage: %.0f kg still to go. The arm carries on by itself."%ceilf(salvage_left_kg())
 
+## A long job sleeps through a flat battery by itself, in the sun, and goes on afterwards.
+func rested() -> bool:
+	if host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j():
+		return true
+	var doing:=state
+	state="idle"
+	host.terminal.power_screen.sleep_to_target()
+	state=doing
+	return host.sim.get_stored_energy_j()>=DRILL_FLOOR*host.sim.get_energy_capacity_j()
+
 ## The share of a full battery at which drilling stops by itself.
 const DRILL_FLOOR := 0.25
 var drill_goal_kg := 0.0
@@ -2550,11 +2568,27 @@ func drill_need() -> Dictionary:
 		return {"kg":2.5,"why":"a load to take home"}
 	var stored:=float(cache_info().get("stored_kg",0.0))
 	var held:=bulk_in_probe_kg()
+	# On the short road to orbit the first building is the furnace, with its crawler.
+	var kiln:=furnace_info()
+	if cache_info().is_empty() and not kiln.is_empty() and not kiln["built"] and host.terminal!=null and not host.terminal.workshop_first:
+		var total:=float(kiln["build_kg"])+float(tender_info().get("build_kg",3.0))+0.5
+		return {"kg":maxf(0.5,total-held),"why":"the sun furnace and its crawler","total":total,"enough":total-held<=1e-6}
 	for need in [[cache_info().is_empty(),FixIt.BUILD["cache"]["kg"],0.0,"the storage cache"],[station_info().is_empty(),FixIt.BUILD["station"]["kg"],stored,"the research station"],[bot_info().is_empty(),FixIt.BUILD["miner"]["kg"],stored,"the mining bot"]]:
 		if need[0]:
 			var short: float=float(need[1])-float(need[2])-held
 			return {"kg":maxf(0.5,short),"why":need[3],"total":need[1],"enough":short<=1e-6}
 	return {"kg":2.0,"why":"the cache"}
+
+## What the arm is busy with, for the card. Empty for a plain pick-up.
+func arm_job_now() -> String:
+	for line in [drill_progress(),salvage_progress()]:
+		if not line.is_empty():
+			return line
+	if not cut_job in FURNACE_JOBS or not state in ["cut_deploy","cut_approach","cutting"] or arm_job_text.is_empty():
+		return ""
+	if state!="cutting":
+		return arm_job_text+": the arm is reaching over."
+	return "%s: %.0f s of arm work to go, and it carries on by itself."%[arm_job_text,ceilf(float(host.sim.get_outcrop_job().get("remaining_s",0.0)))]
 
 ## How far the running drill job has come, for the card.
 func drill_progress() -> String:
@@ -2996,6 +3030,42 @@ func miner_stops() -> Array:
 func miner_reaches(rock: String) -> bool:
 	return miner_stops().any(func(stop): return stop[0]==rock)
 
+## With track rollers: every known rock a miner can drive to. The rift stops tracks, and ice melts on the way.
+func far_rocks() -> Array:
+	if not has_rollers():
+		return []
+	var noticed:=known_floor_rocks().size()>1 or off_spine()
+	return known_floor_rocks().map(func(r): return r["id"]).filter(func(id): return id!=CrashSite.SEAM["id"] and not stands_beyond_rift(id) and (id!=CrashSite.FLOOR["id"] or noticed))
+
+func has_rollers() -> bool:
+	return bool(fab_info().get("track_rollers",false))
+
+func stands_beyond_rift(rock: String) -> bool:
+	return CrashSite.floor_rocks().any(func(r): return r["id"]==rock and float(r["native"][1])>SurveyNavigation.RIFT_MIDDLE_M)
+
+## Sends a miner to any rock it can drive to, and says what comes of it.
+func send_miner(id: String, rock: String) -> String:
+	var why: String=host.sim.get_send_miner_blocker(id,rock)
+	if not why.is_empty():
+		return why+"."
+	var called:=String(host.worker_view.NAMES[id]).to_lower()
+	var place:=CrashSite.rock_name(rock)
+	if not host.sim.send_miner(id,rock):
+		return "The %s finds no clear way to %s. If the probe is parked beside it, drive away and try again." % [called,place]
+	var info: Dictionary=host.sim.get_bot(id)
+	if String(info["next_rock"]).is_empty() or info["state"]=="docked":
+		return "The %s is on its way to %s, and brings the rock home to the cache by itself." % [called,place]
+	return "The %s brings home what it has first. Then it goes to %s." % [called,place]
+
+## The rock a miner works, or is about to.
+func digs_at(id: String) -> String:
+	var info: Dictionary=host.sim.get_bot(id)
+	return String(info["outcrop_id"]) if String(info["next_rock"]).is_empty() else String(info["next_rock"])
+
+## Every rock a miner can be sent to: the ones beside the crash site, and with rollers the basin's.
+func minable() -> Array:
+	return miner_stops().map(func(stop): return stop[0])+far_rocks()
+
 func bot_other_target() -> Array:
 	var info:=bot_info()
 	if info.is_empty():
@@ -3209,6 +3279,11 @@ func fab_job_blocker(job: String, recipe: String) -> String:
 			return "The cargo trays are already widened."
 		if bot_info().is_empty() and bot2_info().is_empty():
 			return "Build a mining bot first."
+	if recipe=="track-rollers":
+		if bool(info.get("track_rollers",false)):
+			return "The bots already drive on rollers."
+		if bot_info().is_empty() and bot2_info().is_empty():
+			return "Build a mining bot first."
 	if recipe=="insulated-lead":
 		if bool(info.get("insulated_lead",false)):
 			return "The charging lead is already insulated."
@@ -3331,11 +3406,12 @@ func refresh_fab() -> void:
 	fab_lead_button.visible=shown and built and not bool(info.get("insulated_lead",false))
 	fab_arm_button.visible=shown and built and not bool(info.get("starboard_arm",false))
 	fab_tray_button.visible=shown and built and not bool(info.get("wide_tray",false))
+	fab_roller_button.visible=shown and built and not bool(info.get("track_rollers",false))
 	for recipe in fab_eye_buttons:
 		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
 	for recipe in fab_lab_buttons:
 		fab_lab_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false))
-	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
+	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_roller_button,"fabricate","track-rollers"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
 	for pair in fab_jobs:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
@@ -3370,6 +3446,8 @@ Insulated charging lead (%.1f kg rock, %.0f J, %.0f s): bots charge at %.0f W in
 		var tray: Dictionary=recipes.get("wide-tray",{})
 		line+="
 Wide cargo trays (%.1f kg hard rock, %.0f J, %.0f s): each mining bot carries %.1f kg (three drill passes) per trip instead of 1.0 kg. %s" % [float(tray.get("rock_kg",0.0)),float(tray.get("energy_j",0.0)),float(tray.get("seconds",0.0)),float(info.get("wide_tray_kg",1.5)),"Done." if bool(info.get("wide_tray",false)) else "Not yet."]
+		var rollers: Dictionary=recipes.get("track-rollers",{})
+		line+="\nTrack rollers (%.1f kg hard rock, %.0f J, %.0f s): the bots drive three times as fast and far on the same power, and find their own way to any rock on this side of the rift. %s" % [float(rollers.get("rock_kg",0.0)),float(rollers.get("energy_j",0.0)),float(rollers.get("seconds",0.0)),"Fitted: choose a rock on the Map or in Workers." if bool(info.get("track_rollers",false)) else "Not yet."]
 		var eye_info: Dictionary=host.sim.get_optical_lens()
 		var mirror: Dictionary=recipes.get("scan-mirror",{})
 		line+="\nScan mirror (%.1f kg hard rock, %.0f J, %.0f s): steps the eye's image across its sensor for three times the detail. %s" % [float(mirror.get("rock_kg",0.0)),float(mirror.get("energy_j",0.0)),float(mirror.get("seconds",0.0)),"Mounted." if bool(info.get("scan_mirror",false)) else "Not yet."]
@@ -3540,18 +3618,37 @@ func refresh_bake() -> void:
 			text+="\n"+String(r["last_result"])
 	bake_status.text=text
 
+## One press cuts every dead section off, one after the other, and sleeps for the
+## charge between them. "Stop cut" ends it.
+var strip_on := false
+func advance_strip() -> void:
+	if not strip_on or state not in ["idle","complete"] or not String(host.sim.get_flight_core().get("cutting","")).is_empty():
+		return
+	for section in host.sim.get_flight_core().get("sections",[]):
+		if bool(section["stripped"]):
+			continue
+		if String(section["blocker"]).begins_with("Charge to "):
+			host.terminal.power_screen.sleep_to_target()
+		strip_on=false
+		if String(host.sim.get_strip_blocker(section["id"])).is_empty():
+			start_strip(section["id"])
+		return
+	strip_on=false
+
 ## Slice 5C: the native core gates every cut; this only shows its answer.
 func start_strip(id: String) -> void:
 	var refusal:=String(host.sim.get_strip_blocker(id))
 	if not refusal.is_empty() or not host.sim.start_strip(id):
 		message="Cut refused: "+(refusal if not refusal.is_empty() else "start rejected")+". No energy spent."
 	else:
+		strip_on=not host.terminal.workshop_first
 		for e in host.sim.get_flight_core().get("sections",[]):
 			if e["id"]==id:
 				message="Cutting free the %s (%.0f kg): %.0f kJ over at least %.0f simulated s." % [String(e["name"]).to_lower(),float(e["mass_kg"]),float(e["energy_j"])/1000.0,float(e["seconds"])]
 	refresh()
 
 func stop_strip() -> void:
+	strip_on=false
 	if host.sim.stop_strip():
 		message=String(host.sim.get_flight_core().get("last_result",""))
 	refresh()

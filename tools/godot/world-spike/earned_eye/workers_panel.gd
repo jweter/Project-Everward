@@ -82,6 +82,9 @@ func _card(id: String) -> Dictionary:
 		var lines: Array = (KEEP_GAS if id == TENDER else KEEP_ROCK).map(func(kg): return keep_text(id, kg))
 		card["keep"] = _choice(inside, "Keep in store", lines, func(_i): give(id))
 		card["then"] = _choice(inside, "Once that is there", ["Rest, and top it up when some is used", "Stop work"], func(_i): give(id))
+	if id in MINERS:
+		card["place"] = _choice(inside, "Digs at", [""], func(at): send_to(id, card["places"][at]))
+		card["places"] = []
 	if id != TENDER:
 		card["leave"] = _choice(inside, "Leave in your battery", LEAVE.map(func(j): return "At least %.0f kJ" % (j/1000.0)), func(_i): give(id))
 	box.hide()
@@ -694,9 +697,11 @@ func _show_team(there: Array) -> void:
 	var rocks := {}
 	for stop in host.terminal.recovery.miner_stops():
 		rocks[stop[0]] = true
-	for id in state["known"]:
+	for id in Array(state["known"]) + host.terminal.recovery.far_rocks():
 		rocks[id] = true
-	for rock in rocks:
+	var in_order := rocks.keys()
+	in_order.sort_custom(func(a, b): return a < b if a.contains("outcrop") == b.contains("outcrop") else a.contains("outcrop"))
+	for rock in in_order:
 		if not team["wants"].has(rock):
 			var pick := _choice(team["list"], "", KEEP_ROCK.map(func(kg): return "None" if kg <= 0.0 else "Keep %.0f kg" % kg), want_rock.bind(rock))
 			team["wants"][rock] = {"pick":pick, "name":pick.get_parent().get_child(0)}
@@ -708,7 +713,7 @@ func _show_team(there: Array) -> void:
 	var on := bool(state["working"])
 	team["work"].text = "Stop the project" if on else "Start the project"
 	team["work"].disabled = not on and not String(state["blocker"]).is_empty()
-	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up for the day. Drive one of them to a new rock and press F there, and they all know the way." + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
+	team["why"].text = "One list for the whole team. Each one takes the rock you are shortest of, and moves on when a rock is used up for the day. " + ("They find their own way to any rock on this side of the rift." if host.terminal.recovery.has_rollers() else "Drive one of them to a new rock and press F there, and they all know the way. Track rollers from the fabricator take them to every rock on this side of the rift.") + ("" if on or String(state["blocker"]).is_empty() else "\n%s." % state["blocker"])
 
 func _button(row: Node, action: Callable) -> Button:
 	var button := Button.new()
@@ -782,6 +787,34 @@ func next_rock(id: String) -> void:
 		panel.toggle_bot_target()
 		message = panel.message
 	refresh()
+
+## With track rollers a miner goes to any rock you know this side of the rift.
+func send_to(id: String, rock: String) -> void:
+	if rock == host.terminal.recovery.digs_at(id) and host.sim.get_bot(id)["working"]:
+		return
+	message = host.terminal.recovery.send_miner(id, rock)
+	refresh()
+
+func _show_place(id: String, card: Dictionary, teamed: bool) -> void:
+	var pick: OptionButton = card["place"]
+	var on: bool = host.terminal.recovery.has_rollers() and not teamed
+	pick.get_parent().visible = on
+	if not on:
+		return
+	var goes: String = host.terminal.recovery.digs_at(id)
+	var rocks: Array = host.terminal.recovery.minable()
+	if not goes in rocks:
+		rocks.append(goes)
+	if card["places"] != rocks:
+		card["places"] = rocks
+		pick.clear()
+		for rock in rocks:
+			pick.add_item("")
+	for i in rocks.size():
+		var gone := float(host.sim.get_outcrop(rocks[i]).get("remaining_kg", 0.0)) <= 1e-9
+		pick.set_item_text(i, CrashSite.rock_name(rocks[i]).capitalize() + (", used up today" if gone else ""))
+		pick.set_item_disabled(i, gone)
+	pick.select(rocks.find(goes))
 
 func take_controls(id: String) -> void:
 	var why: String = host.worker_view.blocker(id)
@@ -871,6 +904,10 @@ func _show(id: String, card: Dictionary) -> void:
 			rock.disabled = not rock.tooltip_text.is_empty()
 	else:
 		rock.hide()
+	if card.has("place"):
+		_show_place(id, card, teamed)
+		if card["place"].get_parent().visible:
+			rock.hide()
 	if card.has("keep"):
 		card["keep"].select(nearest(KEEP_GAS if id == TENDER else KEEP_ROCK, float(orders["keep_kg"])))
 		for i in range(1, card["keep"].item_count):

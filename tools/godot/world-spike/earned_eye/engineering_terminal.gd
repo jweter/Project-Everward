@@ -1356,7 +1356,7 @@ func guidance_state() -> Dictionary:
 	if not host.eye_online:
 		return {"text":"NEED: A working optical feed so the probe can find materials. The eye is off; switch it on.","label":"Restore eye","module":"eye","enabled":true,"control":"Restore eye (button here)"}
 	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
-		return {"text":recovery.drill_progress() if not recovery.drill_progress().is_empty() else recovery.salvage_progress() if not recovery.salvage_progress().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
+		return {"text":recovery.arm_job_now() if not recovery.arm_job_now().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 	if recovery!=null and recovery.state=="blocked":
 		return {"text":"The arm stopped: "+Plain.tidy(String(recovery.message)),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
@@ -1454,7 +1454,7 @@ const PROMISING := {
 	"propulsion":["awakening-specimen-29","It glints like metal, so it may carry current."],
 	"drill-bit":["awakening-specimen-08","It fell without a crack, so it may be hard."],
 	"thruster":["awakening-specimen-54","It is heavy and glints like metal."],
-	"gas":["second-low","There is frost where the last piece broke off, so it may hold gas."]}
+	"gas":["crash-outcrop-a","There is frost in the cracks it came from, so it may hold gas."]}
 
 # The project the player can move forward now: an experiment that can still
 # run, or fresh material when no recovered lot can carry the project. A first
@@ -1814,6 +1814,9 @@ func gas_step(f: Dictionary, p: Dictionary, wanted: float, why: String) -> Dicti
 func rock_to_load(info: Dictionary) -> float:
 	var walls:=float(info["build_kg"])+3.0
 	var on_board:=float(info["rock_on_board_kg"])
+	if not workshop_first:
+		# The crawler is built before the first load, so one kind of rock does for both.
+		return maxf(0.0,walls+0.5-on_board)
 	var next:=String(info["next_rock"])
 	var to_bake:=float(host.sim.get_outcrop(next).get("bulk_stock_kg",0.0)) if not next.is_empty() else 0.0
 	return minf(maxf(walls-(on_board-to_bake),0.5-to_bake),walls+float(info["max_load_kg"])-on_board)
@@ -1844,6 +1847,12 @@ func lead_salvage() -> void:
 	refresh()
 
 func furnace_site_step(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
+	if not workshop_first and not p.get("off_spine",false):
+		# The furnace melts the wreck's metal and the launch carries what is left of it, so the cutting
+		# is done now, while the wreck is up here: later it would take another climb.
+		var shed:=cut_wreck({"title":"Shed the dead weight"},host.sim.get_flight_readiness(),"A ton of dead hull holds you down. Cut loose, it slides to the basin floor, and its metal becomes mirrors, a nozzle and a tank.")
+		if not shed.is_empty():
+			return shed
 	if not p.get("off_spine",false) or not p.get("on_level_ground",true):
 		var down:=first_steps_down(p,why+" You have the rock to build a sun furnace."+pieces_below())
 		if not down.is_empty():
@@ -1956,6 +1965,8 @@ func gas_for_test(goal: Dictionary, why: String="") -> Dictionary:
 			if not sizeable(record) and not recovery.portion_rocks().is_empty():
 				continue
 			var next:=Plan.gas_question(record,question)
+			if not next.is_empty() and record.get("questions",[]).any(func(q): return q["id"]=="inspect" and q["state"] in ["ready","blocked"]):
+				next="inspect"
 			var step:=research_step(record["lot"],next,goal) if not next.is_empty() else {}
 			if not step.is_empty():
 				return step
@@ -1972,6 +1983,10 @@ func gas_for_test(goal: Dictionary, why: String="") -> Dictionary:
 		return take_portion(goal["title"],gassy,why+" Take another portion of rock that gives gas off.")
 	if not untried.is_empty():
 		return take_portion(goal["title"],untried,why+" Take a portion of rock, then warm it to see if it gives gas off.")
+	if not workshop_first and recovery.sources().all(func(s): return not String(s["id"]).begins_with(CrashSite.OUTCROP["id"]+":") or host.sim.get_body_center(s["id"]).size()!=3):
+		var cut:=build_step(goal["title"],why+" There is frost in the cracks of the outcrop. Cut a sample off it, then warm that.","outcrop_button")
+		if not recovery.outcrop_info().is_empty() and (not recovery.outcrop_button.disabled or host.survival_energy().get("off_spine",false)):
+			return cut
 	return fetch_specimen(goal,0.0,Callable(),"gas")
 
 # Every dead section cut off is weight the thruster no longer has to lift.
@@ -2183,6 +2198,8 @@ func gather_rock(job: Dictionary, needed: float) -> Dictionary:
 	var stored: float=float(recovery.cache_info().get("stored_kg",0.0))
 	var short: float=needed-stored-recovery.bulk_in_probe_kg()
 	var why: String="It needs %.1f kg of rock in the cache."%needed
+	if recovery.cache_info().is_empty():
+		why="It needs %.1f kg of rock on board."%needed
 	if short<=1e-6 and recovery.cache_request_blocker("store").is_empty():
 		return build_step(job["title"],why,"cache_store_button")
 	# Once there is a mining bot it holds the drill bit, so it fetches the rock.

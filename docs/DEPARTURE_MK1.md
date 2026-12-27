@@ -30,20 +30,20 @@ All numbers are a versioned gameplay balance proposal (v1).
 - One 4 m² dish averages 600 W over a light cycle. Baking 300 kg of gas out of
   ice takes roughly 850 MJ: about 16 days.
 - The wreck holds 594 kg of metal that the furnace can melt. Wheels, bottle and
-  fan use 36 kg.
+  fan use 36 kg, the launch parts about 53 kg.
 
 ## Player view
 
-1. With the fan array up and all three filters mounted, the NEXT card sets the
-   goal: leave this world. A new survey (**B**) finds the **ice seam**, which a
+1. Once the probe has flown for the first time, the NEXT card sets the goal:
+   leave this world ([Two hours to orbit](TWO_HOURS_TO_ORBIT.md)). A survey (**B**) finds the **ice seam**, which a
    monochrome eye takes for a swell of sand. It holds 900 kg, 55% of it ice.
 2. **Mirrors.** The furnace casts rows of 4, 8, 16, 32 and 36 m² from the wreck's
    metal. They stand round the hearth, follow the sun and light it. More light
    bakes and melts faster, and it melts a larger charge at once (up to 54 kg).
-3. **Tender sled** (12 kg of metal). The tender hauls 9 kg a trip instead of 3,
-   and the arm cuts wreckage 12 kg at a time instead of 3. The card casts it after
+3. **Tender sled** (4 kg of metal). The tender hauls 9 kg a trip instead of 3,
+   and the arm cuts wreckage 12 kg at a time instead of 6. The card casts it after
    two rows of mirrors: with a single dish it would take six minutes to melt.
-4. **Launch nozzle** (24 kg), which doubles the thrust, and **launch tank** (36 kg,
+4. **Launch nozzle** (8 kg), which doubles the thrust, and **launch tank** (12 kg,
    400 kg of gas), which stands at the furnace.
 5. The tender works the seam until there is gas enough. The player takes it on
    board, waits for light, and presses **Space**. This is the longest wait, so
@@ -69,13 +69,13 @@ not before. The same screen has a line with what the launch still lacks.
 
 ## Time budget (v1, estimated at 60x time-lapse)
 
-- Mirror rows of 4, 8, 16, 32 and 36 m², cast at 1.5 kg of metal per m²: 144 kg
-  of metal, about 14 minutes. Each row takes roughly as long as the last one.
+- Mirror rows of 4, 8, 16, 32 and 36 m², cast at 0.3 kg of metal per m²: 29 kg
+  of metal, under 3 minutes of melting. It used to be 1.5 kg per m² and 14 minutes.
 - With 100 m², baking 300 kg of gas out of the seam (0.55 water) takes about
   15 minutes.
 - The tender's 3 kg tray would need about 180 trips, one per light cycle: 30
-  minutes, longer than the bake. A cast sled (12 kg of metal) brings 9 kg a trip, one full hearth.
-- Total at 60x: about 28 minutes, against the 40 minute target. With the haul at 150x it is under 20.
+  minutes, longer than the bake. A cast sled (4 kg of metal) brings 9 kg a trip, one full hearth.
+- Total at 60x: about 17 minutes, against the 40 minute target. With the haul at 150x it is shorter still.
 
 ## Limits and open points
 
