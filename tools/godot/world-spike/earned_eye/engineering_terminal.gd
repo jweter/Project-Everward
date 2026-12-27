@@ -1311,8 +1311,14 @@ func guidance_state() -> Dictionary:
 	if recovery!=null and recovery.state not in ["idle","complete","blocked"]:
 		return {"text":recovery.drill_progress() if not recovery.drill_progress().is_empty() else recovery.salvage_progress() if not recovery.salvage_progress().is_empty() else "Acquisition in progress. Watch the optical feed or inspect Recovery.","label":"View eye","module":"view","enabled":true,"control":"View eye (button here)"}
 	if recovery!=null and recovery.state=="blocked":
-		return {"text":"Acquisition interrupted. Read the native refusal before retrying.","label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
+		return {"text":"The arm stopped: "+Plain.tidy(String(recovery.message)),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
+		if not workshop_first and chosen_id.is_empty():
+			var first:=fetch_specimen({"id":"solar","title":"A first piece of rock"},Planner.PART_LOT_KG,Callable(),"solar")
+			if first.get("module","")=="goal_recovery":
+				first["text"]="NEED: Rock to make things from. Recover %s."%recovery.source_name(int(first["index"]))+" "+String(PROMISING["solar"][1])
+				first.erase("suggested_project")
+				return first
 		return {"text":"NEED: Physical material to investigate for future repairs. Recover a nearby specimen; its properties are still unknown.","label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → select a local specimen → Acquire local specimen"}
 	if press!=null and press.active and not press_asking:
 		return {"text":"The bench is doing one test after another. Watch, or read the results in Research.","label":"Observe","module":"Observe","enabled":true,"control":"Observe → current process"}
@@ -1365,10 +1371,52 @@ func first_outing(p: Dictionary) -> Dictionary:
 		return {"text":"No new rock near enough for this eye to pick out here. Look from another place.","label":"View eye","module":"look","enabled":true,"control":"View eye, %s to the yellow mark, then press B to survey again"%steer_to(lookout,p),"to":lookout}
 	return {"text":"You are on the basin floor. Look round for rock you have not seen yet.","label":"View eye","module":"look","enabled":true,"control":"View eye, press B to survey the basin"}
 
+## The player asked for the cache, the bots and the fabricator before the launch.
+var workshop_first := false
+
+## The short way from the first look to orbit (docs/TWO_HOURS_TO_ORBIT.md): only
+## what the launch needs, and full colour as soon as there is power for it. Bots,
+## buildings and the fabricator are the player's own choice.
+func launch_road() -> Dictionary:
+	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
+		var step: Dictionary=goal.call()
+		if not step.is_empty():
+			return step
+	return {}
+
+## The next step of one of the first two electrical parts, empty once it is fitted.
+func first_part(id: String) -> Dictionary:
+	# One of each is enough to fly. More collectors are a choice in Engineering.
+	if float(host.survival_energy().get("collector_peak_w" if id=="solar" else "drive_force_n",0.0))>0.0:
+		return {}
+	for item in entries:
+		if item["id"]!=id or item.get("prototype",{}).get("state","complete")=="complete":
+			continue
+		var target:=live_project_target(item)
+		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
+			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":item}
+		if item["prototype"]["state"]=="acquire":
+			return fetch_specimen(item,Planner.PART_LOT_KG,Callable(),id)
+	return {}
+
+## What the eye can already tell about the loose specimens on the ledge, so the
+## first try is a likely one. The tests still decide.
+const PROMISING := {
+	"solar":["second-low","It glints like metal, so it may carry current."],
+	"lens":["cast-source","Light shines through its thin edge, so it may make clear glass."],
+	"propulsion":["awakening-specimen-29","It glints like metal, so it may carry current."],
+	"drill-bit":["awakening-specimen-08","It fell without a crack, so it may be hard."],
+	"thruster":["awakening-specimen-54","It is heavy and glints like metal."],
+	"gas":["second-low","There is frost where the last piece broke off, so it may hold gas."]}
+
 # The project the player can move forward now: an experiment that can still
 # run, or fresh material when no recovered lot can carry the project. A first
 # collector and the ground drive lead, since they open the rest of the game.
 func suggested_guidance() -> Dictionary:
+	if not workshop_first:
+		var step:=launch_road()
+		if not step.is_empty():
+			return clear_to_wait(step)
 	# What the player has begun on the wreck comes before what else could be done.
 	var wheels:=refit.wheels()
 	if not wheels.is_empty():
@@ -1422,11 +1470,9 @@ func hard_rock_guidance() -> Dictionary:
 		if not target.is_empty() and not (target["state"]=="blocked" and Planner.lot_spent(target["reason"])):
 			return {"text":"","label":"Research","module":"goal_research","enabled":true,"target":target,"suggested_project":goal}
 	var known: Array=latest_snapshot.get("campaign_research",[])
-	var untried:=next_goal_source(0,func(s): return not Planner.known_soft(s,known))
-	if untried.has("index"):
-		var fetch:=acquire_guidance("Drill bit",{},untried)
-		fetch["suggested_project"]=goal
-		return fetch
+	var untried:=fetch_specimen(goal,0.05,func(rock): return not known.any(func(r): return Planner.rock_of(String(r.get("lot","")))==rock and Planner.known_soft(r,known)),"drill-bit")
+	if not untried.is_empty():
+		return untried
 	# Every hard specimen is spent. Softer rock still makes a bit, only a slower
 	# one, and the outcrop always has another sample of that.
 	var records: Array=latest_snapshot.get("campaign_research",[])
@@ -1531,8 +1577,10 @@ func research_step(lot: String, question: String, goal: Dictionary) -> Dictionar
 # A lens from melted rock is the first big step up for the eye. Cached rock
 # comes before loose specimens: there is more of it, and one portion is enough.
 func next_sight() -> Dictionary:
-	if recovery==null or bool(host.sim.get_optical_lens().get("installed",false)):
+	if recovery==null:
 		return {}
+	if bool(host.sim.get_optical_lens().get("installed",false)):
+		return next_colour()
 	var goal: Dictionary={"id":"lens","title":"A better eye","why":"Cast a lens from clear glass, and see the basin in far more detail."}
 	var records: Array=latest_snapshot.get("campaign_research",[])
 	var fresh: Array=recovery.portion_rocks().filter(func(rock): return not Planner.portions_of(rock,records).any(Plan.lens_dead))
@@ -1544,18 +1592,44 @@ func next_sight() -> Dictionary:
 			return step
 	if not fresh.is_empty():
 		return take_portion(goal["title"],fresh,"Take a portion of rock to melt. If it cools into clear glass, it can become a lens.")
-	return fetch_specimen(goal,0.0)
+	return fetch_specimen(goal,0.0,Callable(),"lens")
+
+## Thin films on clear glass give all three colours in one job, right after the lens.
+func next_colour() -> Dictionary:
+	if Array(host.sim.get_colour_filters().get("bands",[])).size()>=3:
+		return {}
+	var goal: Dictionary={"id":"colour-eye","title":"See in full colour","why":"Coat clear glass with thin films, one each for red, green and blue."}
+	var records: Array=latest_snapshot.get("campaign_research",[])
+	var record:=Plan.lens_lot({"campaign_research":records},Plan.COAT_ROUTE)
+	if not record.is_empty():
+		var at:=Planner.route_position(record,Plan.COAT_ROUTE)
+		var step:=research_step(record["lot"],Plan.COAT_ROUTE[at["index"]],goal)
+		if not step.is_empty():
+			return step
+	var clear: Array=recovery.portion_rocks().filter(func(rock): return not Planner.portions_of(rock,records).any(Plan.lens_dead))
+	if not clear.is_empty():
+		return take_portion(goal["title"],clear,"Take a portion of rock to melt. If it cools into clear glass, it can carry the colour films.")
+	return fetch_specimen(goal,0.0,Callable(),"lens")
 
 # A loose crumb is hardly worth the battery while the cache has real rock.
 func sizeable(record: Dictionary) -> bool:
 	return float(record.get("collected_mass_kg",0.0))>=0.1-1e-9 or record.has("cast_lot")
 
 # The nearest uncollected specimen that is heavy enough for the job.
-func fetch_specimen(goal: Dictionary, least_kg: float, wanted: Callable=Callable()) -> Dictionary:
-	var source:=next_goal_source(0,func(s): return float(s["mass"])+1e-9>=least_kg and (not wanted.is_valid() or wanted.call(Planner.rock_of(String(s["lot"])))))
+func fetch_specimen(goal: Dictionary, least_kg: float, wanted: Callable=Callable(), promising: String="") -> Dictionary:
+	var fits:=func(s): return float(s["mass"])+1e-9>=least_kg and (not wanted.is_valid() or wanted.call(Planner.rock_of(String(s["lot"]))))
+	var clue: String=""
+	var source: Dictionary={}
+	if PROMISING.has(promising):
+		var id:=String(PROMISING[promising][0])
+		source=next_goal_source(0,func(s): return fits.call(s) and (s["id"]==id or String(s["id"]).begins_with(id+":")))
+		clue=" "+String(PROMISING[promising][1]) if source.has("index") else ""
+	if not source.has("index"):
+		source=next_goal_source(0,fits)
 	if not source.has("index"):
 		return {}
 	var fetch:=acquire_guidance(goal["title"],{},source)
+	fetch["text"]=String(fetch["text"])+clue
 	fetch["suggested_project"]=goal
 	return fetch
 
@@ -1575,7 +1649,7 @@ func next_flight() -> Dictionary:
 				return step
 		if not recovery.portion_rocks().is_empty():
 			return take_portion(goal["title"],recovery.portion_rocks(),"Take a portion of rock to drop, to measure how strong gravity is here.")
-		return fetch_specimen(goal,0.0)
+		return fetch_specimen(goal,0.0,Callable(),"thruster")
 	if not f["thruster_built"]:
 		return thruster_part(goal,records)
 	if not f["thruster_tested"]:
@@ -1655,6 +1729,19 @@ func gas_step(f: Dictionary, p: Dictionary, wanted: float, why: String) -> Dicti
 	var bot: Dictionary=recovery.tender_info()
 	var load: Dictionary=info.get("load",{})
 	var jar:=float(bot.get("jar_kg",0.0))
+	if not workshop_first and not bot.get("built",false):
+		# The crawler feeds the hearth from the first load on, so nobody has to.
+		if on_board+1e-6<float(bot.get("build_kg",3.0)):
+			return take_rock(why+" A small crawler can fetch rock and keep the furnace fed.",float(bot.get("build_kg",3.0))-on_board)
+		return furnace_visit(info,p,"A small crawler can fetch rock and keep the furnace fed while you do other things.")
+	var ice:=refit.ice_for_hop(p) if not workshop_first and jar<=0.0 else {}
+	if not ice.is_empty():
+		return ice
+	var melt: Dictionary=recovery.salvage_info().get("melt",{})
+	if not melt.is_empty() and jar<=0.0:
+		if melt["done"]:
+			return furnace_visit(info,p,"The metal in the furnace has melted. Take it out, and the hearth is free for gas.")
+		return refit.wait_step(p,why+" First the metal in the furnace has to melt: %.0f%% done."%floorf(100.0*float(melt["melted"])),"it has melted")
 	if jar>0.0 and (jar+float(f["propellant_kg"])+1e-6>=wanted or bot.get("jar_full",false)):
 		return furnace_visit(info,p,"The furnace has %.1f kg of gas ready for you."%jar)
 	if not bot.get("built",false):
@@ -1749,7 +1836,8 @@ func furnace_visit(info: Dictionary, p: Dictionary, why: String) -> Dictionary:
 	if not host.sim.get_campaign_crusher_lot().is_empty():
 		return {"text":why+" Take the sample out of the fixture first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 	if not String(order["blocker"]).is_empty():
-		return {"text":why+" "+String(order["blocker"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, wait for a moment"}
+		var slow: bool=String(order["blocker"]).begins_with("Still ")
+		return {"text":why+" "+String(order["blocker"]),"label":"View eye","module":"look","enabled":true,"control":"View eye, press T to speed up time until it is done" if slow else "View eye, wait for a moment"}
 	var step:=build_step(why.trim_suffix("."),"The arm does the work from here.","furnace_button")
 	step["on_floor"]=true
 	return step
@@ -1796,7 +1884,10 @@ func thruster_part(goal: Dictionary, records: Array) -> Dictionary:
 			step=research_step(target["lot"],target["question_id"],goal)
 			if not step.is_empty():
 				return step
-	return fetch_specimen(goal,THRUSTER_LOT_KG)
+	var heavy_one:=fetch_specimen(goal,THRUSTER_LOT_KG,Callable(),"thruster")
+	if not heavy_one.is_empty() or workshop_first:
+		return heavy_one
+	return look_step("The nozzle needs a specimen of 0.2 kg, and none is left on the ledge. It sheds fresh pieces a day after you took the last.","press T to speed up time until new pieces lie there")
 
 # The fire test needs a few grams of gas. Warming a small sample shows which
 # rock gives gas off, and a whole sample of that rock holds enough for the test.
@@ -1834,7 +1925,7 @@ func gas_for_test(goal: Dictionary, why: String="") -> Dictionary:
 		return take_portion(goal["title"],gassy,why+" Take another portion of rock that gives gas off.")
 	if not untried.is_empty():
 		return take_portion(goal["title"],untried,why+" Take a portion of rock, then warm it to see if it gives gas off.")
-	return fetch_specimen(goal,0.0)
+	return fetch_specimen(goal,0.0,Callable(),"gas")
 
 # Every dead section cut off is weight the thruster no longer has to lift.
 func cut_wreck(goal: Dictionary, f: Dictionary, why: String="") -> Dictionary:
@@ -2113,6 +2204,9 @@ func charge_first(g: Dictionary, p: Dictionary) -> Dictionary:
 	var target: Dictionary=g.get("target",{})
 	if target.is_empty() or not PurposeGuide.needs_charge(target,p):
 		return g
+	# The big button in Research sleeps by itself before heating.
+	if press!=null and not workshop_first:
+		return g
 	var why: String="The battery is too low for the next experiment (%s). Charge it first, or the work is lost half done."%String(target["question"])
 	var advice: Dictionary={"text":why,"label":"Power","module":"Power","enabled":true,"control":charge_control()}
 	if not host.sim.get_campaign_crusher_lot().is_empty():
@@ -2167,6 +2261,8 @@ func active_goal_guidance() -> Dictionary:
 		var onward:=next_sight() if chosen_id=="optics" and host.eye_online else next_flight() if chosen_id=="propulsion" and route.get("state")=="complete" else {}
 		if chosen_id=="propulsion" and route.get("state")=="complete" and refit.wheels_first():
 			onward=refit.wheels()
+		elif chosen_id=="propulsion" and route.get("state")=="complete" and not workshop_first:
+			onward=launch_road()
 		if onward.is_empty() and chosen_id=="propulsion" and route.get("state")=="complete":
 			onward=next_hop()
 		if not onward.is_empty():

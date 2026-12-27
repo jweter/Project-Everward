@@ -102,7 +102,7 @@ static func read(host: Object) -> Dictionary:
 	for id in ["boom", "dish", "ventral", "reactor", "payload", "storage"]:
 		out[id] = [LATER, "Nothing. It was lost in the crash.", "It cannot be rebuilt yet.", 0]
 	out["eye"] = [PART, "The damaged first eye.", "Cast a lens.", 0]
-	out["filters"] = [LATER, "None. You see in grey.", "Cast a lens, then cut a filter from coloured glass.", 0]
+	out["filters"] = [LATER, "None. You see in grey.", "Cast a lens, then coat clear glass for red, green and blue.", 0]
 	out["head"] = [PART, "Yours, damaged. It came down with you.", "Repairs to the eye and arm fill it in.", 0]
 	out["arms"] = [PART, "One arm of four.", "The other three cannot be rebuilt yet.", 0]
 	out["tools"] = [PART, "The hand.", "Make a drill bit from a lot that did not break when it was loaded.", 0]
@@ -119,7 +119,7 @@ static func read(host: Object) -> Dictionary:
 			var has: String = ["A lens", "A lens and a scan mirror", "A lens, a scan mirror and the fine stage"][stage]
 			out["eye"] = [HAVE if stage == 2 else PART, "%s. The lens is cast from %s. The picture is %d pixels wide." % [has, lens.get("lot", "?"), roundi(float(lens.get("feed_px", 0.0)))],
 				["Add the scan mirror.", "Add the fine stage.", "Nothing. This is its full detail."][stage], stage + 1]
-			out["filters"][2] = "Cut a filter from coloured glass."
+			out["filters"][2] = "Coat clear glass for red, green and blue."
 	if sim.has_method("get_colour_filters"):
 		var fitted: Array = sim.get_colour_filters().get("bands", [])
 		if not fitted.is_empty():
