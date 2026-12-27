@@ -1752,6 +1752,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if event.keycode == KEY_N:
 				route.cycle_local()
 				return
+			if event.keycode == KEY_Z:
+				site_guide.next_range()
+				return
 			if event.keycode == KEY_Q and worker_view!=null and not worker_view.built().is_empty():
 				if not worker_view.next():
 					last_command=worker_view.blocker(worker_view.built()[0])+"."

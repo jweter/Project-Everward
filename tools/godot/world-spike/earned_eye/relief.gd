@@ -112,8 +112,8 @@ void fragment() {
 	vec2 lamp=vec2(-0.70*c-0.70*s,0.70*s-0.70*c);
 	float lit=0.5+0.5*dot(normalize(vec3(-slope.x*1.6,1.0,-slope.y*1.6)),normalize(vec3(lamp.x,0.85,lamp.y)));
 	float steep=clamp(length(slope)*1.1,0.0,1.0);
-	vec3 low_ink=vec3(0.145,0.185,0.215);
-	vec3 top_ink=vec3(0.46,0.47,0.44);
+	vec3 low_ink=vec3(0.200,0.245,0.275);
+	vec3 top_ink=vec3(0.60,0.59,0.53);
 	vec3 col=mix(low_ink,top_ink,clamp(h/14.0,0.0,1.0)*0.75+0.10);
 	col*=mix(0.30,1.75,pow(lit,1.6));
 	col+=vec3(0.028,0.022,0.010)*(noise(p*3.1)-0.5);
@@ -122,7 +122,7 @@ void fragment() {
 	float k=abs(fract(h/gap+0.5)-0.5)*gap;
 	float w=max(length(slope)*px,0.004);
 	float line=(1.0-smoothstep(0.55*w,1.35*w,k))*smoothstep(0.03,0.12,steep);
-	col=mix(col,vec3(0.62,0.70,0.70),line*0.20);
+	col=mix(col,vec3(0.62,0.70,0.70),line*0.30);
 	if (with_rift) {
 		float x=p.x-bend(p.y);
 		float gape=smoothstep(0.0,15.0,min(p.y-ends.x,ends.y-p.y));
