@@ -18,7 +18,7 @@ const REPEATS := 6
 ## honest work repeats is ten drill passes for the first cache.
 const CIRCLES := 13
 const SAVE_EVERY := 5
-const LOADS_WANTED := 20
+const LOADS_WANTED := 18
 var eye: Node
 var t: CanvasLayer
 var r: VBoxContainer

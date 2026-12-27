@@ -1486,11 +1486,21 @@ var workshop_first := false
 ## what the launch needs, and full colour as soon as there is power for it. Bots,
 ## buildings and the fabricator are the player's own choice.
 func launch_road() -> Dictionary:
-	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
+	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_colours,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
 		var step: Dictionary=goal.call()
 		if not step.is_empty():
 			return step
 	return {}
+
+## The first look in full colour is the reward for the whole eye, so it does not
+## happen at night. The sun that shows it also charges the battery for the wheels.
+func first_colours() -> Dictionary:
+	var p: Dictionary=host.survival_energy()
+	if Array(host.sim.get_colour_filters().get("bands",[])).size()<3:
+		return {}
+	if float(p.get("drive_force_n",0.0))>0.0 or p.get("off_spine",false) or not host.time_lapse.too_dark() or not host.time_lapse.blocker().is_empty():
+		return {}
+	return refit.daylight("Your eye sees in full colour now, but it is night. Let morning come and look at your world.").merged({"suggested_project":{"id":"colour-eye","title":"The first morning in colour","why":"The world has its colours back. See it."}})
 
 ## The next step of one of the first two electrical parts, empty once it is fitted.
 func first_part(id: String) -> Dictionary:
