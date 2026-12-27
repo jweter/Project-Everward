@@ -718,10 +718,13 @@ func at_source_station(i: int) -> bool:
 	var vel: PackedFloat64Array=host.sim.get_velocity()
 	return squared_up() and absf(pos[0]-float(sources()[i].get("station_x",0.0)))<=0.025 and absf(pos[1])<=0.005 and absf(pos[2])<=0.005 and absf(vel[0])+absf(vel[1])+absf(vel[2])<0.000001 and not host.survival_energy().get("ground_trial_active",false)
 
+## The rock the player chose, or -1 while the guide's is taken (engineering_terminal.gd, aim_at).
+var hand_pick := -1
 func select_source(i: int) -> void:
 	if not optical_online() or state not in ["idle","complete"] or i<0 or i>=sources().size():
 		return
 	selected=i
+	hand_pick=i
 	state="complete" if delivered() else "idle"
 	paused=false
 	message="Selected local specimen."
@@ -740,6 +743,10 @@ func next_index() -> int:
 
 func cycle_local() -> void:
 	var i := next_index()
+	# With one just picked up, the next is the one the guide asks for.
+	var wanted := int(host.terminal.card.get("index", -1)) if host.terminal != null and host.terminal.card.get("module", "") == "goal_recovery" else -1
+	if state == "complete" and wanted >= 0 and wanted != selected:
+		i = wanted
 	if i >= 0:
 		select_source(i)
 		host._refresh()

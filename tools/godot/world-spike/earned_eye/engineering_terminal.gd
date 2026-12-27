@@ -2834,16 +2834,14 @@ func refresh_guidance() -> void:
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
 
-## The rock the guide asks for is also the one G picks up from the eye. Once per
-## rock: a player who then goes on with N has chosen for themselves.
-var aimed_at := -1
+## The rock the guide asks for is also the one G picks up from the eye, until the
+## player chooses another.
 func aim_at(g: Dictionary) -> void:
 	var wanted:=int(g.get("index",-1)) if g.get("module","")=="goal_recovery" else -1
-	if wanted==aimed_at:
+	if wanted<0 or recovery==null or recovery.state!="idle" or recovery.selected==wanted or recovery.hand_pick==recovery.selected:
 		return
-	aimed_at=wanted
-	if wanted>=0 and recovery!=null and recovery.selected!=wanted and active_module!="Recovery":
-		recovery.select_source(wanted)
+	recovery.select_source(wanted)
+	recovery.hand_pick=-1
 
 ## The building NEXT is working towards, as an entry of CrashSite.BUILDINGS, or empty.
 var build_goal: Dictionary = {}
