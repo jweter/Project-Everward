@@ -31,6 +31,14 @@ Filters are cut from a lot's **cast blank**, the same blank the lens uses. They 
 - A survey names a crag's tint once one filter is mounted, and Engineering names every found crag whose colour the wheel still lacks. `crash_site.gd` draws the same tint, which only a colour eye shows.
 - `specimen_native_smoke.cpp` mounts green, blue and red by the ordinary bench route (`TRUE_COLOUR_NATIVE_PASS`); the drilled rock itself is placed in the cache by the test. `test_true_colour.gd` then checks the picture from that save (`EVERWARD_COLOUR_SAVE`).
 
+### Thin films (December 27)
+
+The short road does not wait for three tinted glasses. One clear cast blank takes three
+stacks of thin films, one each for red, green and blue: interference lets one band through
+and turns the rest back, as in real dichroic filters. Full colour then comes at about
+step 16 of a new game. Tinted glass still works, and a wheel already begun with it is
+completed with films. See [Coated colour glass](COATED_COLOUR_GLASS_MK1.md).
+
 ## Save data (`filter_v1`)
 
 - `SpecimenProvenance.filter_stages`, saved as `filter_v1`: start/end tick, energy and measurement per stage.

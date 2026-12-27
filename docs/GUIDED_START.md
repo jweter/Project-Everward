@@ -8,6 +8,12 @@ repeat a step for nothing, run the battery flat or lose work.
 
 ## What the card covers
 
+Since December 27 the card leads the **short road** ([Two hours to orbit](TWO_HOURS_TO_ORBIT.md)):
+sight, sunlight, lens, full colour, road wheels, drill bit, thruster, sun furnace,
+first hop, mirrors, launch engine, orbit. The storage cache, the station, the bots
+and the fabricator are offered beside it and never needed. The longer order below
+is the **workshop road** (`workshop_first`), which the walk `-- --workshop` keeps playable.
+
 First eye, first specimen, solar collector, ground drive, the ramp and basin,
 a survey that finds new rock, the way home, a specimen hard enough for a drill
 bit, the storage cache, the research station and the mining bot at work. Then
@@ -92,7 +98,8 @@ nothing, runs the battery flat, or takes more than 1600 steps. It runs in the
 parity workflow.
 
 With `-- --resume` it also saves, starts the game again and loads that save
-every five steps. The card must lead on to the same end. A staged specimen is
+every five steps. The card must lead on to the same end. With
+`-- --from-save=<file>` it plays on from a saved game. A staged specimen is
 not part of a save, so the card asks for it to be staged again.
 
 ## Limits

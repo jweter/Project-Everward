@@ -82,6 +82,7 @@ var hint: Label
 var reveal: Reveal            # the screen on which the new part locks onto the probe
 var up_close := false         # only in a game that is really being played, or when a test asks
 var waited := 0.0
+var recent := {}              # id -> what was won in this sitting, with what it was before
 var random := RandomNumberGenerator.new()
 
 func mount(eye: Node) -> void:
@@ -165,6 +166,7 @@ static func pass_clicks(control: Control) -> void:
 func forget() -> void:
 	known = false
 	waiting.clear()
+	recent.clear()
 	stop()
 
 func stop() -> void:
@@ -204,7 +206,10 @@ func look() -> void:
 		best.clear()
 		Achievements.gained({}, now, best)
 	else:
-		waiting.append_array(Achievements.gained(states, now, best))
+		for win in Achievements.gained(states, now, best):
+			waiting.append(win)
+			recent.erase(win["id"])
+			recent[win["id"]] = win.duplicate()   # the newest is last
 	known = true
 	states = now
 
@@ -227,12 +232,16 @@ func stands_still() -> bool:
 		return false
 	return host.flying_free.is_empty() or not host.free_flight.wheel.driving()
 
+## The last thing built in this sitting: id, title, line. Empty when there is none.
+func newest() -> Dictionary:
+	return {} if recent.is_empty() else recent.values()[-1]
+
 ## Seen again from the Hardware screen, whenever the player likes.
 func replay(id: String) -> void:
 	var now := Achievements.read(host)
 	if showing or not now.has(id) or not reveal.fits(id) and Reveal.Subject.find(host, id).is_empty():
 		return
-	var win: Dictionary = now[id].merged({"id":id, "great":id in Achievements.GREAT, "was":"", "unknown":true, "kicker":"SEEN AGAIN"})
+	var win: Dictionary = now[id].merged({"id":id, "great":id in Achievements.GREAT, "was":recent.get(id, {}).get("was", ""), "unknown":not recent.has(id), "kicker":"SEEN AGAIN"})
 	show_up_close([win])
 
 func horns(win: Dictionary) -> Array:
@@ -390,7 +399,7 @@ func burst() -> void:
 	if reveal.active:
 		many /= 2                 # the part is what is to be looked at
 	for i in many:
-		var side := -1.0 if i % 2 == 0 else 1.0
+		var side := -1.0 if i % 2 == 0 or reveal.active else 1.0
 		var lean := random.randf_range(0.10, 0.62)
 		paper.append({
 			"at":Vector2(room.x*(0.5 + side*0.52), room.y*random.randf_range(0.80, 1.0)),
@@ -412,8 +421,13 @@ func shine() -> void:
 
 func draw_paper() -> void:
 	var fade := clampf((ends() - time)/1.2, 0.0, 1.0)
+	var words: float = reveal.words_at()*falling.size.x if reveal.active else INF
 	for p in paper:
-		var color := Color(p["color"], fade)
+		# It never falls over the words of the upgrade screen.
+		var clear_of := clampf((words - p["at"].x)/(falling.size.x*0.05), 0.0, 1.0)
+		if clear_of <= 0.0:
+			continue
+		var color := Color(p["color"], fade*clear_of)
 		if p["spark"]:
 			falling.draw_line(p["at"], p["at"] - p["v"]*0.035, color.lightened(0.3), 2.0, true)
 			continue

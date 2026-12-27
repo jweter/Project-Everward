@@ -177,7 +177,7 @@ func place(rock: Dictionary, metres: float) -> Dictionary:
 	if host.worker_view != null and host.worker_view.driving():
 		var from: PackedFloat64Array = host.worker_view.info["position"]
 		metres = Vector2(float(rock["native"][0]) - from[0], float(rock["native"][1]) - from[1]).length()
-	var mark := {"selected":selected,"name":String(rock["id"]).right(1).to_upper(), "native":rock["native"], "metres":metres, "side":0, "tag":host.terminal.recovery.light_tag(rock["id"])}
+	var mark := {"selected":selected,"name":"Ice seam" if rock["id"]==CrashSite.SEAM["id"] else String(rock["id"]).right(1).to_upper(), "native":rock["native"], "metres":metres, "side":0, "tag":host.terminal.recovery.light_tag(rock["id"])}
 	var spot := camera.unproject_position(at)/Vector2(host.feed.size) if local.z < -0.1 else Vector2(-1, -1)
 	var visible_area := Navigation.visible_feed(area,size)
 	var projected := area.position+spot*area.size
@@ -211,6 +211,9 @@ func _draw() -> void:
 	var rows: Array[Rect2] = []
 	_draw_goal(font, rows, optical_area, bottom)
 	_draw_places(font, rows, optical_area, bottom)
+	var map: Array[Rect2] = []
+	if host.site_guide != null and host.site_guide.covered().has_area():
+		map.append(host.site_guide.covered())
 	# Brackets come first: no label may cover the thing another one points at.
 	var middle := feed_rect().get_center()
 	var looked_at: Dictionary = {}
@@ -264,7 +267,7 @@ func _draw() -> void:
 			if edge_count[side] >= 3:
 				continue
 			var plate := Rect2(at.x - wide - 14.0 if side > 0 else at.x - 2.0, at.y - 10.0, wide + 18.0, 20.0)
-			plate = Navigation.edge_slot(plate,rows,optical_area.position.y+6.0,bottom)
+			plate = Navigation.edge_slot(plate,rows+map,optical_area.position.y+6.0,bottom)
 			if not plate.has_area():
 				continue # Persistent HUD still reports the waypoint even in a cramped view.
 			edge_count[side] += 1

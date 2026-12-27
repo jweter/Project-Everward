@@ -4,6 +4,7 @@ extends RefCounted
 ## fix. It recommends; the player decides. Nothing here changes the simulation,
 ## and nothing is granted: every number comes from native readouts, from the
 ## observation log below, or from BUILD, which repeats the Recovery build costs.
+const Plain = preload("res://earned_eye/plain_words.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
 const ORIGIN := "\"I don't care how you do it. Just Fix_It.\""
 
@@ -516,7 +517,7 @@ static func history_text(f: Dictionary) -> String:
 		lines.append("%.1f simulated h: %s"%[float(row[0])/3600000000.0,row[1]])
 	for upgrade in f.get("fab",{}).get("upgrades",PackedStringArray()):
 		var parts: PackedStringArray=String(upgrade).split(":",true,1)
-		lines.append("Upgrade: "+parts[0].replace("-"," ")+(" (%s)"%parts[1] if parts.size()>1 else ""))
+		lines.append("Upgrade: "+parts[0].replace("-"," ")+(" (%s)"%Plain.lot(parts[1]) if parts.size()>1 else ""))
 	if lines.size()==1:
 		lines.append("Nothing built yet.")
 	return "\n".join(lines)

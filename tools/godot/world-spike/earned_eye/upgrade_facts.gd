@@ -45,9 +45,9 @@ const WORDS := {
 	"gas-bottle":{"was":"The gas store was full at 4 kg.", "now":"The furnace has room for 10 kg of gas.", "go":"Let the furnace fill it.", "show":"bar", "from":4.0, "to":10.0, "unit":"kg", "label":"Gas in store"},
 	"fan-array":{"was":"One torn strip of the old fan.", "now":"In full light it gives as much as three collectors.", "go":"Face the sun and watch Solar.", "show":"bar", "label":"Power from the fan"},
 	"flyer":{"was":"What lay behind a rise stayed hidden.", "now":"You can look at the basin from above.", "go":"Press Q to fly it yourself.", "show":"reach", "label":"What you can see of the basin"},
-	"tender-sled":{"was":"The tender brought 1 kg of ice at a time.", "now":"It brings three times as much.", "go":"Watch it come home.", "show":"bar", "from":1.0, "to":3.0, "unit":"x", "label":"Ice from one trip"},
+	"tender-sled":{"was":"The tender carried 3 kg at a time.", "now":"It fills the whole furnace in one trip.", "go":"Watch it come home.", "show":"bar", "from":3.0, "to":9.0, "unit":"kg", "label":"Ice from one trip"},
 	"mirror-row-1":{"was":"One small dish of sunlight.", "now":"More light falls on the furnace.", "go":"The next cast is quicker.", "show":"bar", "from":0.0, "to":4.0, "unit":"m²", "label":"Mirrors on the furnace"},
-	"mirror-row-2":{"was":"Four square metres.", "now":"Twice the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":4.0, "to":8.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
+	"mirror-row-2":{"was":"Four square metres.", "now":"Three times the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":4.0, "to":8.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
 	"mirror-row-3":{"was":"A small field.", "now":"More than twice the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":12.0, "to":16.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
 	"mirror-row-4":{"was":"A field.", "now":"More than twice the mirrors.", "go":"The next cast is quicker.", "show":"bar", "from":28.0, "to":32.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
 	"mirror-row-5":{"was":"One row short.", "now":"The field is whole.", "go":"Bake the gas for the launch.", "show":"bar", "from":60.0, "to":36.0, "unit":"m²", "added":true, "label":"Mirrors on the furnace"},
@@ -62,12 +62,12 @@ const WORDS := {
 	"silo":{"was":"The store was full.", "now":"The dock keeps more in store.", "go":"Let the diggers fill it.", "show":"make", "label":"What you can keep"},
 	"engine":{"was":"Its throat had burned away.", "now":"Your own engine can burn again.", "go":"Try it.", "show":"reach", "label":"Where you can go"},
 	"factory":{"was":"You ordered every machine by hand.", "now":"It keeps a whole fleet built.", "go":"Give it its list in Workers.", "show":"work", "label":"Who builds the fleet"},
-	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":60.0, "to":10.0, "unit":"", "label":"The same letter"},
+	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["mirror-row-2", "mirror-row-3", "mirror-row-4", "silo", "digger", "freighter", "probe"]
+const SMALL := ["silo", "digger", "freighter", "probe"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

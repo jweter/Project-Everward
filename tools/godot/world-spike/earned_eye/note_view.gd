@@ -33,6 +33,13 @@ static func chip(words: String, ink: Color) -> Control:
 	plate.add_child(Look.text(words, 13, ink))
 	return plate
 
+## The native record's own wording for a look at a specimen, said plainly.
+static func plain(line: String) -> String:
+	const PROXY := "Native spherical geometry proxy: diameter "
+	if not line.begins_with(PROXY):
+		return line
+	return "About %.0f cm across. A look alone does not tell what it is made of." % (100.0*line.trim_prefix(PROXY).to_float())
+
 func present() -> void:
 	shown = source.text
 	for child in get_children():
@@ -40,7 +47,7 @@ func present() -> void:
 		child.queue_free()
 	var first := with_title
 	for raw in shown.split("\n"):
-		var line := raw.strip_edges()
+		var line := plain(raw.strip_edges())
 		if line.is_empty():
 			continue
 		if first:
@@ -82,5 +89,6 @@ static func row(sign_name: String, words: String, ink: Color, meaning := "") -> 
 	var text := Look.text(words, 15, ink)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	line.add_child(text)
 	return line

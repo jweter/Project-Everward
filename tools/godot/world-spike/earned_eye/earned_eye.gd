@@ -23,9 +23,11 @@ const SENSOR_W := 50.0
 const COMPUTATION_W := 25.0
 const WRECK := "res://wreck_preview/awakening_wreck_power.glb"
 
+const StationTools = preload("res://earned_eye/station_tools.gd")
 const InstalledHardware = preload("res://earned_eye/installed_hardware.gd")
 const OpticalFeed = preload("res://earned_eye/optical_feed.gd")
 var installed_hardware: Node3D
+var station_tools: Node3D          # what the fabricator adds to the research station
 const EngineeringTerminal = preload("res://earned_eye/engineering_terminal.gd")
 @export var integrated_awakening := false
 var terminal: CanvasLayer
@@ -1539,6 +1541,21 @@ static func outcrop_whole(info: Dictionary,full:=float(CrashSite.OUTCROP["remain
 	var left:=float(info["remaining_kg"])
 	return left<=full+1e-6 and left+float(info["extracted_kg"])>=full-1e-6
 
+## A save must come back exactly as it was written. One number may differ: the
+## collector's peak is worked out anew from its measured lots, and saves from
+## before Dec 26 hold the smaller figure of that time. Empty when anything else does.
+static func as_written_now(saved: String, now: String) -> String:
+	if saved==now:
+		return saved
+	var before:=saved.split("\n")
+	var after:=now.split("\n")
+	if before.size()!=after.size():
+		return ""
+	for i in before.size():
+		if before[i]!=after[i] and not (before[i].strip_edges().begins_with("\"awakening_collector_peak_w\":") and after[i].strip_edges().begins_with("\"awakening_collector_peak_w\":")):
+			return ""
+	return now
+
 func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if send_off!=null:
 		send_off.forget()
@@ -1572,7 +1589,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	var native: String=data["native"]
 	var candidate: Object=ClassDB.instantiate("EverwardSim")
-	if candidate==null or not candidate.load_json(native) or candidate.save_json()!=native or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
+	if candidate==null or not candidate.load_json(native):
+		return false
+	native=as_written_now(native,candidate.save_json())
+	if native.is_empty() or candidate.get_awakening_energy().is_empty() or not checkpoint_world_matches(candidate):
 		return false
 	if not terminal.recovery.accepts_navigation(candidate,waypoint):
 		return false
@@ -1618,6 +1638,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.research_message=""
 	terminal.comparison_lot=""
 	terminal.chosen_id=active_project
+	# "Your goal is done" belongs to the game that was just left.
+	terminal.chosen_title=""
+	terminal.goal_closed=""
 	terminal.seen_question_states.clear()
 	terminal.newly_ready_questions.clear()
 	if terminal.recovery!=null:
@@ -1790,6 +1813,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				terminal.ask_jose()
 				_refresh()
 				return
+			if event.keycode == KEY_G and route.state == "complete" and route.wanted_rock() >= 0:
+				route.select_source(route.wanted_rock())
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
 				route.start_or_retry()
 				set_work_view(true)
@@ -1871,6 +1896,11 @@ func _refresh() -> void:
 	sync_specimens()
 	if crash_site!=null:
 		crash_site.sync(sim if ready_for_boot else null,eye_online)
+		if station_tools==null and crash_site.station_visual!=null:
+			station_tools=StationTools.new()
+			station_tools.mount(crash_site)
+		if station_tools!=null and ready_for_boot:
+			station_tools.sync(sim)
 		if sun_furnace!=null and ready_for_boot and eye_online and sim.has_method("get_furnace"):
 			var kiln_now: Dictionary=sim.get_furnace(0)
 			var metal_now: Dictionary=sim.get_salvage(0) if sim.has_method("get_salvage") else {}
@@ -2088,5 +2118,5 @@ func _refresh() -> void:
 		if at_world and eye_online:
 			key_list=living_view.key_list()
 		var waypoint: String="" if at_world else terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""
-		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,living_view.next_line() if at_world and eye_online else "" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text))
+		hud.present(phase.replace(" // UI TONES ON","").replace(" // UI TONES OFF",""),power,terminal.recovery.recharge_target_fraction if terminal.recovery!=null else 0.0,action_feedback,key_list,waypoint,living_view.next_line() if at_world and eye_online else "" if at_worker or time_lapse.active or departing.get("flying",false) or terminal.recovery==null else CameraHud.next_step(terminal.guidance_card.source.text,terminal.recovery!=null and terminal.recovery.g_takes_wanted()))
 	status.text = phase + "\n" + telemetry + "\n" + action_feedback + "\nTab: onboard computer   O: optics on   X: optics off" + ("   C: CPU   H: hibernate" if not power.is_empty() else "") + ("   V: switch view" if eye_online and integrated_awakening and not research_demo else "") + ("   P: photo mode" if photo_mode!=null and eye_online else "") + ("   F6: report a problem" if bug_report!=null else "") + ("   M: sound" if interface_cues!=null else "")
