@@ -17,10 +17,10 @@ void fragment() {
 	vec2 to=abs(fract(UV*vec2(3.0,18.0))-0.5);
 	float bus=smoothstep(0.5-0.045-px.x,0.5-0.02,to.x)*(1.0-smoothstep(0.3,0.8,px.x));
 	float finger=smoothstep(0.5-0.10-px.y,0.5-0.04,to.y)*(1.0-smoothstep(0.3,0.8,px.y));
-	float trace=max(bus,finger*0.45);
-	ALBEDO=mix(mix(vec3(0.012,0.024,0.075),vec3(0.030,0.030,0.10),COLOR.g),vec3(0.55,0.57,0.60),trace);
-	METALLIC=mix(0.35,0.8,trace); ROUGHNESS=mix(0.13,0.34,trace); SPECULAR=0.6;
-	CLEARCOAT=0.7; CLEARCOAT_ROUGHNESS=0.06;
+	float trace=max(bus,finger*0.26);
+	ALBEDO=mix(mix(vec3(0.014,0.040,0.150),vec3(0.034,0.046,0.200),COLOR.g),vec3(0.55,0.57,0.60),trace);
+	METALLIC=mix(0.10,0.8,trace); ROUGHNESS=mix(0.13,0.34,trace); SPECULAR=0.35;
+	CLEARCOAT=0.18; CLEARCOAT_ROUGHNESS=0.10;
 }
 """
 static var _cell: ShaderMaterial

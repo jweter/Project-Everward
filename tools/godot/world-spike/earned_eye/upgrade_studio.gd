@@ -32,9 +32,9 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
 uniform float heat = 0.0;
 uniform float mark = 0.0;
 void fragment() {
-	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.4);
+	float edge = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 4.0);
 	vec3 hot = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.72, 0.34), heat);
-	ALBEDO = hot*heat*heat*(0.35 + 1.5*edge) + vec3(1.0, 0.72, 0.32)*edge*mark;
+	ALBEDO = hot*heat*heat*(0.06 + 1.25*edge) + vec3(1.0, 0.72, 0.32)*edge*mark;
 }
 """
 ## Soft boxes round the hall: only metal sees them, as streaks of light.
@@ -91,6 +91,7 @@ var floor_disc: MeshInstance3D
 var flash: OmniLight3D
 var sparks: CPUParticles3D
 var old_parts: Node3D
+var asked := {}                # a view the subject wants: yaw, pitch
 var pieces: Array[Dictionary] = []     # {node, ghost, home, from, at_s, heat, size}
 var ghost_look: ShaderMaterial
 var whole := AABB()            # all of it, in the hall
@@ -131,7 +132,7 @@ func _ready() -> void:
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.25
+	env.tonemap_exposure = 1.10
 	env.ssao_enabled = true
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
@@ -163,6 +164,13 @@ func _ready() -> void:
 	ghost_look.shader = _shader(GHOST)
 	old_parts = Node3D.new()
 	view.add_child(old_parts)
+
+## For a slow computer: the same hall with fewer costly touches.
+func modest(on: bool) -> void:
+	view.msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_4X
+	camera.environment.ssao_enabled = not on
+	camera.environment.glow_enabled = not on
+	view.scaling_3d_scale = 0.75 if on else 1.0
 
 ## The code goes in before the material is used: a node keeps drawing white otherwise.
 static func painted(code: String) -> ShaderMaterial:
@@ -228,6 +236,7 @@ func put(subject: Dictionary, with_new := true) -> bool:
 	clear()
 	if subject.is_empty():
 		return false
+	asked = subject
 	var items := Subject.pieces(subject)
 	if items.is_empty():
 		return false
@@ -305,6 +314,8 @@ func _order() -> void:
 
 ## The side from which the new part is seen best.
 func facing() -> float:
+	if asked.has("yaw"):
+		return asked["yaw"]
 	var way := spot.get_center() - whole.get_center()
 	way.y = 0.0
 	if way.length() < size()*0.10:
@@ -313,6 +324,8 @@ func facing() -> float:
 
 ## From above for what lies on top, from low down for what hangs beneath.
 func lean() -> float:
+	if asked.has("pitch"):
+		return asked["pitch"]
 	var up := (spot.get_center().y - whole.get_center().y)/size()
 	var flat := spot.size.y < maxf(spot.size.x, spot.size.z)*0.6
 	return clampf(0.20 + up*0.9 + (0.16 if flat and up > -0.35 else 0.0), 0.03, 0.52)

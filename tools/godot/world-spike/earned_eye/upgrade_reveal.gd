@@ -220,6 +220,7 @@ func begin(horns: Array) -> void:
 	pull = 0.0
 	before = false
 	look_before.set_pressed_no_signal(false)
+	studio.modest(host.graphics_preset == "low")
 	subject = Subject.find(host, win["id"])
 	studio.put(subject)
 	screen.texture = studio.view.get_texture()
@@ -234,6 +235,8 @@ func begin(horns: Array) -> void:
 	compare_title.visible = not compare_title.text.is_empty()
 	var shown: Dictionary = win.merged({"gain":feed_gain, "colour":sees_colour()})
 	compare.present(shown, feed_picture)
+	if compare.chart:
+		compare_title.text += "  (A TEST CHART: IT IS DARK OUTSIDE)"
 	now_text.text = facts["now"]
 	now_text.visible = not now_text.text.is_empty()
 	try_text.text = facts["go"]
@@ -321,6 +324,8 @@ func draw_marks() -> void:
 			var turn := TAU*k/4.0 + PI*0.25
 			marks.draw_arc(centre, r, turn - 0.35, turn + 0.35, 12, Color(Look.ICE, a), 2.5*u, true)
 		return
+	if subject.has("beams") and not before:
+		_beams(since)
 	if whole_is_new():
 		return
 	# From the part to a tag above it, inside the free side of the screen.
@@ -336,6 +341,29 @@ func draw_marks() -> void:
 	marks.draw_circle(top, 4.0*u, Color(tone, show_a), true, -1.0, true)
 	marks.draw_style_box(Look.box(Color(Look.BASALT, 0.88*show_a), 0, 0, roundi(4*u), Color(tone, 0.7*show_a)), Rect2(tag, Vector2(wide, 30.0*u)))
 	marks.draw_string(font, tag + Vector2(12.0, 20.5)*u, text_now, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(tone, show_a))
+
+## Each new mirror throws its light on the hearth.
+func _beams(since: float) -> void:
+	var u := unit
+	var to: Vector2 = studio.on_picture(subject["beam_to"])*size
+	var list: Array = subject["beams"]
+	var all := 0.0
+	for i in list.size():
+		var on := ease_out((since - 0.35 - 0.9*i/list.size())/0.4)
+		all += on/list.size()
+		if on <= 0.0:
+			continue
+		var from: Vector2 = studio.on_picture(list[i])*size
+		var tip := from.lerp(to, on)
+		for layer: Vector2 in [Vector2(9.0, 0.07), Vector2(4.0, 0.14), Vector2(1.4, 0.55)]:
+			marks.draw_polyline_colors(PackedVector2Array([from, tip]), PackedColorArray([Color(GOLD, layer.y*0.35), Color(1.0, 0.93, 0.76, layer.y)]), layer.x*u, true)
+	for k in 6:
+		var r := (6.0 + 7.0*k)*u*(1.0 + 0.05*sin(time*11.0 + k))
+		marks.draw_circle(to, r, Color(1.0, 0.88, 0.62, 0.16*all*(1.0 - k/7.0)), true, -1.0, true)
+
+## Where the words are, 0..1 of the screen's width: paper does not fall there.
+func words_at() -> float:
+	return 1.0 - (SIDE + EDGE*1.4)*unit/maxf(size.x, 1.0)
 
 func advance() -> void:
 	if time < lock_s:
