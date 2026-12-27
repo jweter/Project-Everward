@@ -29,7 +29,12 @@ var loads := 0
 ## Why time-lapses ended by themselves.
 var stops: Array[String] = []
 var quickest := 0.0
-const MILESTONES: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+## The short road to orbit, which every new game leads down (docs/TWO_HOURS_TO_ORBIT.md).
+const ROAD: Array[String] = ["eye","specimen","collector","lens","first filter","true colour","drive","basin","new rock","far rock","ice seam","drill bit","thruster","furnace","tender","tank filled","first flight","scrap","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+## With -- --workshop the card leads through everything the probe can build first.
+const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+var milestones: Array[String] = ROAD
+var workshop := false
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -245,7 +250,7 @@ func note_milestones() -> void:
 		"orbit":bool(eye.sim.get_departure().get("in_orbit",false)),
 		"the stern":bool(eye.flying_free.get("stern_found",false))}
 	for name in done:
-		if done[name] and not name in reached:
+		if done[name] and name in milestones and not name in reached:
 			reached.append(name)
 			print("GUIDED ",name," at ",int(eye.sim.get_tick()/1000000)," s")
 
@@ -267,6 +272,7 @@ func resume(step: int) -> bool:
 	eye.queue_free()
 	eye=next
 	t=eye.terminal
+	t.workshop_first=workshop
 	r=t.recovery
 	await process_frame
 	loads+=1
@@ -682,6 +688,9 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	t=eye.terminal
+	workshop="--workshop" in OS.get_cmdline_user_args()
+	milestones=WORKSHOP if workshop else ROAD
+	t.workshop_first=workshop
 	r=t.recovery
 	var last:=""
 	var repeats:=0
@@ -697,7 +706,7 @@ func run() -> void:
 				fail("cannot load "+argument)
 			note_milestones()
 			# Some of them only show while they happen, so count all up to the last.
-			before=MILESTONES.slice(0,MILESTONES.find(reached.back())+1)
+			before=milestones.slice(0,milestones.find(reached.back())+1)
 			reached=before.duplicate()
 			asked="wider trays" in before
 			strayed="tender" in before
@@ -771,11 +780,10 @@ func run() -> void:
 			fail("nothing marks the end of the flight")
 		else:
 			come_back()
-	var ahead:=MILESTONES.filter(func(name): return not name in before)
-	# The blue glass for the first filter turns up before or after the climb to the
-	# fine eye, depending on which rock comes back in time. Both are a fair game.
+	var ahead:=milestones.filter(func(name): return not name in before)
+	# The first filter can be cut from tinted rock or coated with the rest. Both are a fair game.
 	var free:=func(name): return name!="first filter" and not name in before
-	if reached.filter(free)!=MILESTONES.filter(free) or not "first filter" in reached:
+	if reached.filter(free)!=milestones.filter(free) or not "first filter" in reached:
 		fail("milestones reached: "+", ".join(reached))
 	if before.is_empty() and not stops.has("There is enough gas in the jar to fly."):
 		fail("time ran on after there was enough gas: "+", ".join(stops))

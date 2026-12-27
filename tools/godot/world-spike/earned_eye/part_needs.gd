@@ -81,4 +81,4 @@ static func hunt(goal: String, records: Array) -> String:
 	if not known["fits"].is_empty() or known["left"].is_empty():
 		return ""
 	var left: int = known["left"].size()
-	return "This needs %s. %s." % [WORDS[kind], "This is the one rock left to try" if left == 1 else "You have %d rocks left to try, and one sample of each is enough" % left]
+	return "This needs %s. %s." % [WORDS[kind], "See if this rock has it" if left == 1 else "You have %d rocks to try. One sample of each is enough" % left]
