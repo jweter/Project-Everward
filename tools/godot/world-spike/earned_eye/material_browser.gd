@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Plain = preload("res://earned_eye/plain_words.gd")
 ## The Materials screen: every recovered specimen in a table that sorts and filters,
 ## its details and test reports beside it, and a second specimen next to it to compare.
 const Look = preload("res://earned_eye/interface_theme.gd")
@@ -166,7 +167,7 @@ func sort_by(column: int, _button: int = MOUSE_BUTTON_LEFT) -> void:
 
 static func cell(r: Dictionary, column: int) -> String:
 	match column:
-		0: return r["lot"]
+		0: return Plain.lot(String(r["lot"]))
 		1: return "%.1f g" % (1000.0*float(r.get("intact_mass_kg", 0.0))) if float(r.get("intact_mass_kg", 0.0)) > 0.0 else "none"
 		2: return "%.1f g" % (1000.0*Catalog.processed_kg(r)) if Catalog.processed_kg(r) > 0.0 else "none"
 		3: return Catalog.condition(r)
@@ -196,7 +197,7 @@ static func sort_value(r: Dictionary, column: int) -> Variant:
 
 func visible_records() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
-	var out := records.filter(func(r): return Catalog.matches_filter(r, filter_key) and (wanted.is_empty() or (String(r["lot"]) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r))).to_lower().contains(wanted)))
+	var out := records.filter(func(r): return Catalog.matches_filter(r, filter_key) and (wanted.is_empty() or (String(r["lot"]) + " " + Plain.lot(String(r["lot"])) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r))).to_lower().contains(wanted)))
 	out.sort_custom(func(a, b):
 		var x: Variant = sort_value(a, sort_column)
 		var y: Variant = sort_value(b, sort_column)
@@ -266,7 +267,7 @@ func summary(r: Dictionary) -> String:
 func show_detail() -> void:
 	var r := record(selected_lot)
 	var there := not r.is_empty()
-	heading.text = selected_lot if there else "No specimens recovered yet"
+	heading.text = Plain.lot(selected_lot) if there else "No specimens recovered yet"
 	compare_button.disabled = not there
 	compare_button.text = "Compare with another" if pinned_lot.is_empty() else "Stop comparing"
 	research_button.disabled = not there or not Catalog.has_stock(r)
@@ -292,7 +293,7 @@ func show_detail() -> void:
 	if not other.is_empty() and pinned_lot != selected_lot:
 		# The same report from both, or the two summaries.
 		right_box.visible = true
-		right_head.text = pinned_lot
+		right_head.text = Plain.lot(pinned_lot)
 		var twin: Array = Reports.reports_for(other, observations).filter(func(o): return picked > 0 and o["test"] == reports[picked - 1]["test"])
 		right_text.present(summary(other) if picked == 0 else Reports.text(twin[-1], other) if not twin.is_empty() else "This specimen has not had this test.")
 	shown_report = {} if picked == 0 else reports[picked - 1]

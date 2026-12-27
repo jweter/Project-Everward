@@ -3105,7 +3105,7 @@ func refresh_fab() -> void:
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
 	if not shown:
-		fab_status.text=""
+		fab_status.text="FABRICATOR: not built. The storage cache and the research station come first; it stands right beside them. Its button appears here then." if optical_online() and not outcrop_info().is_empty() else ""
 		return
 	if not built:
 		fab_status.text="FABRICATOR: not built. A press bench beside the station takes %.1f kg of cache rock, %.0f J and %.0f simulated s. It turns rock proven hard into upgrades." % [float(info.get("build_kg",6.0)),float(info.get("build_energy_j",5000.0)),float(info.get("build_seconds",120.0))]

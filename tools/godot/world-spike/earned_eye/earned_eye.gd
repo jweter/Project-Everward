@@ -72,6 +72,8 @@ var crash_site: Node3D
 const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
+const SiteGuide=preload("res://earned_eye/site_guide.gd")
+var site_guide: Control
 const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
 const MirrorField = preload("res://earned_eye/mirror_field.gd")
 const LaunchGear = preload("res://earned_eye/launch_gear.gd")
@@ -755,6 +757,9 @@ func _build_interface() -> void:
 		markers = RockMarkers.new()
 		layer.add_child(markers)
 		markers.mount(self)
+		site_guide = SiteGuide.new()
+		layer.add_child(site_guide)
+		site_guide.mount(self)
 	var panel := PanelContainer.new()
 	status_panel=panel
 	var style := StyleBoxFlat.new()
@@ -1962,6 +1967,7 @@ func _refresh() -> void:
 	if markers!=null:
 		markers.refresh()
 		markers.visible=not departing.get("flying",false) and not at_world
+		site_guide.refresh(flying_free.is_empty() and markers.visible and not at_worker)
 		if not flying_free.is_empty():
 			free_flight.marks.visible=not at_world and eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()

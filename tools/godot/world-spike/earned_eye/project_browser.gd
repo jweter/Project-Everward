@@ -3,6 +3,7 @@ extends VBoxContainer
 ## with its status on a badge. Reads plans; never changes the simulation.
 const Look = preload("res://earned_eye/interface_theme.gd")
 const Plan = preload("res://earned_eye/engineering_plan.gd")
+const Plain = preload("res://earned_eye/plain_words.gd")
 
 signal inspected(id: String)
 
@@ -167,7 +168,7 @@ func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now
 func visible_rows() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
 	var only := "" if filter.selected <= 0 else filter.get_item_text(filter.selected)
-	var out := rows.filter(func(row): return (only.is_empty() or row["status"] == only) and (wanted.is_empty() or (row["title"] + " " + row["group"] + " " + row["status"]).to_lower().contains(wanted)))
+	var out := rows.filter(func(row): return (only.is_empty() or row["status"] == only) and (wanted.is_empty() or (row["title"] + " " + row["group"] + " " + row["status"] + " " + Plain.lot(row["lot"])).to_lower().contains(wanted)))
 	var ready := STATUSES.keys()
 	var left := func(row): return row["total"] - row["done"]
 	var share := func(row): return float(row["done"])/maxf(1.0, row["total"])
@@ -198,7 +199,7 @@ func rebuild() -> void:
 	summary.text = "%d of %d projects shown. %d can go forward now." % [now.size(), rows.size(), count(AVAILABLE) + count(CRITICAL)]
 	var best := best_step()
 	if not best.is_empty():
-		summary.text += "\nHelps the most, %d projects at once: %s%s." % [best["projects"].size(), String(best["title"]).trim_suffix("."), " (%s)" % best["lot"] if best["lot"] != "" else ""]
+		summary.text += "\nHelps the most, %d projects at once: %s%s." % [best["projects"].size(), String(best["title"]).trim_suffix("."), " (%s)" % Plain.lot(best["lot"]) if best["lot"] != "" else ""]
 		summary.tooltip_text = "It is the next step for: " + ", ".join(best["projects"])
 	else:
 		summary.tooltip_text = ""
@@ -248,7 +249,7 @@ func _group(group: String, members: Array) -> Control:
 			head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			inside.add_child(head)
 		for row in methods[method]:
-			inside.add_child(_row(row, row["lot"] if shared else "%s: %s" % [method, row["lot"]] if method != "" else row["title"]))
+			inside.add_child(_row(row, Plain.lot(row["lot"]) if shared else "%s: %s" % [method, Plain.lot(row["lot"])] if method != "" else row["title"]))
 	return box
 
 func _row(row: Dictionary, text: String) -> Control:

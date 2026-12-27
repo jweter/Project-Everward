@@ -13,6 +13,9 @@ var host: Node
 var marks: Array[Dictionary] = []
 ## The one spot to drive to now: a pin standing on it, or an arrow at the edge of the picture.
 var goal_mark: Dictionary = {}
+## The buildings at the crash site, and the frame of the one that comes next.
+var places: Array[Dictionary] = []
+const PLACE_RANGE_M := 12.0
 
 func mount(eye: Node) -> void:
 	host = eye
@@ -30,10 +33,12 @@ func refresh() -> void:
 	var panel = host.terminal.recovery if host.terminal != null else null
 	visible = panel != null and host.eye_online and not host.terminal.menu.visible and host.camera != null
 	marks.clear()
+	places.clear()
 	goal_mark = {}
 	if not visible:
 		return
 	goal_mark = place_goal(panel)
+	mark_places()
 	var known: Array = panel.known_floor_rocks()
 	# From the crash point only surveyed crags are marked; outcrop E joins on the way down.
 	if not panel.off_spine():
@@ -71,6 +76,45 @@ func refresh() -> void:
 			return a["metres"] < b["metres"]
 		return a["name"] < b["name"])
 	queue_redraw()
+
+func mark_places() -> void:
+	if host.worker_view != null and host.worker_view.driving():
+		return
+	var next: Dictionary = host.terminal.planned_building()
+	var job := String(host.sim.get_outcrop_job().get("kind", "")) if host.sim.has_method("get_outcrop_job") else ""
+	for site in CrashSite.BUILDINGS:
+		var stands: bool = not host.sim.get_body_center(site["id"]).is_empty()
+		if not stands and next.get("id", "") != site["id"]:
+			continue
+		var at := CrashSite.point(site["native"])
+		var far: float = host.camera.global_position.distance_to(at)
+		if far > PLACE_RANGE_M:
+			continue
+		var name := String(site["name"]).to_upper()
+		# The distance is the one the guide gives: over the ground, from the probe.
+		var from: PackedFloat64Array = host.sim.get_position()
+		var mark := place({"id": site["id"], "native": site["native"], "radius": site["radius"]}, Vector2(site["native"][0] - from[0], site["native"][1] - from[1]).length())
+		mark["name"] = name if stands else "BUILDING: " + name if job == site["kind"] else name + " GOES HERE"
+		mark["planned"] = not stands
+		mark["frame"] = frame_of(at, float(site["radius"])) if not stands and mark["side"] == 0 else PackedVector2Array()
+		places.append(mark)
+
+## The twelve edges of a box round the place, as pairs of points in the picture.
+func frame_of(at: Vector3, r: float) -> PackedVector2Array:
+	var camera: Camera3D = host.camera
+	var area := feed_rect()
+	var seen: Array[Vector2] = []
+	for i in 8:
+		var corner := at + Vector3(r if i & 1 else -r, r if i & 2 else -r*0.6, r if i & 4 else -r)
+		if camera.is_position_behind(corner):
+			return PackedVector2Array()
+		seen.append(area.position + camera.unproject_position(corner)/Vector2(host.feed.size)*area.size)
+	var lines := PackedVector2Array()
+	for i in 8:
+		for bit in [1, 2, 4]:
+			if not i & bit:
+				lines.append_array([seen[i], seen[i | bit]])
+	return lines
 
 ## José's own goal while he drives, else the one NEXT asks for.
 func goal_spot(panel) -> Vector2:
@@ -166,6 +210,7 @@ func _draw() -> void:
 	var bottom := minf(optical_area.end.y,host.status_panel.get_global_rect().position.y-global_position.y)-6.0
 	var rows: Array[Rect2] = []
 	_draw_goal(font, rows, optical_area, bottom)
+	_draw_places(font, rows, optical_area, bottom)
 	# Brackets come first: no label may cover the thing another one points at.
 	var middle := feed_rect().get_center()
 	var looked_at: Dictionary = {}
@@ -229,6 +274,42 @@ func _draw() -> void:
 			_line(tip, tip + Vector2(-side*9.0, -8.0), ink)
 			_line(tip, tip + Vector2(-side*9.0, 8.0), ink)
 			_text(font, at + Vector2(-wide - 8.0 if side > 0 else 8.0, 5.0), text, ink)
+
+## A name on what stands there, a frame in amber where something will stand.
+func _draw_places(font: Font, rows: Array[Rect2], area: Rect2, bottom: float) -> void:
+	for mark in places:
+		var planned: bool = mark["planned"]
+		var ink := Look.AMBER if planned else Look.GREEN
+		var text := "%s  %.0f m" % [mark["name"], mark["metres"]] if planned else String(mark["name"])
+		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x
+		var at: Vector2 = mark["at"]
+		if mark["side"] != 0:
+			# Out of the picture only the one to build is pointed at.
+			if not planned:
+				continue
+			if not host.work_view and not host.terminal.recovery.off_spine():
+				# It lies below the forward view; the work view looks down at it.
+				text += "   V: look down"
+				wide = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Look.SMALL).x
+				var low := Vector2(area.get_center().x - area.size.x*0.2, bottom - 4.0)
+				_arrow(low, Vector2.DOWN)
+				var under := Rect2(low.x - wide*0.5, low.y - 44.0, wide, 20.0)
+				rows.append(under.grow(6))
+				_text(font, under.position + Vector2(0, 15), text, ink)
+				continue
+			var side: int = mark["side"]
+			var tip := Vector2(at.x + side*10.0, lerpf(area.position.y, bottom, 0.5))
+			_arrow(tip, Vector2(side, 0))
+			var plate := Rect2(tip.x - 30.0 - wide if side > 0 else tip.x + 30.0, tip.y - 10.0, wide, 20.0)
+			rows.append(plate.grow(6))
+			_text(font, plate.position + Vector2(0, 15), text, ink)
+			continue
+		var frame: PackedVector2Array = mark["frame"]
+		for i in range(0, frame.size(), 2):
+			_line(frame[i], frame[i + 1], ink)
+		var h: float = mark["half"]
+		var box := _clear_row(rows, Rect2(clampf(at.x - wide*0.5, 12.0, maxf(size.x - wide - 12.0, 12.0)), clampf(at.y - h - 24.0, 6.0, maxf(bottom - 20.0, 6.0)), wide, 18.0))
+		_text(font, box.position + Vector2(0, 13), text, ink)
 
 func _draw_goal(font: Font, rows: Array[Rect2], area: Rect2, bottom: float) -> void:
 	if goal_mark.is_empty():

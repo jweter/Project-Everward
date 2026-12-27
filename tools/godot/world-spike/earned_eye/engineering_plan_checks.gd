@@ -331,8 +331,15 @@ static func verify() -> Array[Dictionary]:
 		var repair := stocked.duplicate(true)
 		repair["arm_repair"] = row[0]
 		var arm_item := item(Planner.recommend(repair), "arm")
+		repair["fabricator"] = {"exists":true,"rock_proven_hard":{"outcrop-b":true}}
 		var arm_repair := Plan.for_item(arm_item, repair)
-		results.append({"name":"arm repair step is %s for %s" % [row[1], str(row[0])],"ok":states(arm_repair) == [Plan.DONE, Plan.DONE, row[1]] and (arm_repair["next"].is_empty() if row[1] == Plan.DONE else arm_repair["next"].get("module") == "Recovery") and (arm_item["state"] == "OPERATING") == bool(row[0]["repaired"])})
+		results.append({"name":"arm repair step is %s for %s" % [row[1], str(row[0])],"ok":states(arm_repair) == [Plan.DONE, Plan.DONE, Plan.DONE, Plan.DONE, row[1]] and (arm_repair["next"].is_empty() if row[1] == Plan.DONE else arm_repair["next"].get("module") == "Recovery") and (arm_item["state"] == "OPERATING") == bool(row[0]["repaired"])})
+	for row in [[{},"Build the fabricator"],[{"exists":true,"rock_proven_hard":{"outcrop-a":false}},"Prove a rock hard"]]:
+		var early := stocked.duplicate(true)
+		early["arm_repair"] = {"repaired":false,"blocker":"Prove a rock hard first."}
+		early["fabricator"] = row[0]
+		var early_plan := Plan.for_item(item(Planner.recommend(early), "arm"), early)
+		results.append({"name":"the arm plan leads to: " + row[1],"ok":early_plan["next"].get("title") == row[1] and early_plan["next"].has("building") and states(early_plan)[-1] == Plan.TODO})
 	var acoustic := Plan.for_item(item(Planner.recommend(stocked), "acoustics"), stocked)
 	results.append({"name":"vibration sensor plan: conductor, build the sensor, then tap tests","ok":acoustic["total"] == 3 and acoustic["steps"][1]["title"] == "Build the vibration sensor (tap test)" and acoustic["steps"][2]["title"] == "Tap-test an intact specimen"})
 	var vib_s := stocked.duplicate(true)
@@ -497,7 +504,7 @@ static func verify() -> Array[Dictionary]:
 		Plan.for_item(e, stocked)
 	results.append({"name":"building plans never mutates the snapshot","ok":var_to_str(stocked) == before})
 	var text := Plan.plan_text(plan)
-	results.append({"name":"plan text numbers steps and names where to do each one","ok":text.begins_with("PLAN — do these in order (6 of ") and text.contains("[NEXT]") == false and text.contains("[BLOCKED] Qualify refined feed for electrical use — Research • lot-04")})
+	results.append({"name":"plan text numbers steps and names where to do each one","ok":text.begins_with("PLAN — do these in order (6 of ") and text.contains("[NEXT]") == false and text.contains("[BLOCKED] Check that the refined material carries current — Research • lot-04")})
 	var xrf_used := {"lot":"used","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"blocked"}]}
 	var xrf_raw := {"lot":"raw","provenance":"physical intake receipt","questions":[{"id":"scan_xrf","state":"ready"}]}
 	for receipts in [[xrf_used,xrf_raw],[xrf_raw,xrf_used]]:
