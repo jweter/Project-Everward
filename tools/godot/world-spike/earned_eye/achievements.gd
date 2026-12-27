@@ -11,6 +11,7 @@ const FITTED := {
 	"insulated-lead":["Insulated charging lead", "Your bots charge twice as fast.", ""],
 	"starboard-arm":["Second arm", "It moves again. It braces the wreck, and every arm job takes a third less time.", "arms"],
 	"wide-tray":["Wide cargo trays", "Each mining bot brings home half as much again.", ""],
+	"track-rollers":["Track rollers", "Your bots drive three times as fast, to any rock on this side of the rift.", ""],
 	"scan-mirror":["Scan mirror", "Your eye sees three times the detail.", "eye"],
 	"fine-scan":["Fine crystal stage", "Your eye is as sharp as it can be made.", "eye"],
 	"strong-press":["Strong press", "The laboratory presses twice as hard.", "head"],

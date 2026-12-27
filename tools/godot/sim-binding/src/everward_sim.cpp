@@ -264,6 +264,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("start_bot_build", "arm", "id", "station", "route"), &EverwardSim::start_bot_build);
     ClassDB::bind_method(D_METHOD("get_bot_target_blocker", "id", "outcrop", "stop"), &EverwardSim::get_bot_target_blocker);
     ClassDB::bind_method(D_METHOD("set_bot_target", "id", "outcrop", "stop"), &EverwardSim::set_bot_target);
+    ClassDB::bind_method(D_METHOD("get_send_miner_blocker", "id", "rock"), &EverwardSim::get_send_miner_blocker);
+    ClassDB::bind_method(D_METHOD("send_miner", "id", "rock"), &EverwardSim::send_miner);
     ClassDB::bind_method(D_METHOD("get_scout_build_blocker", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::get_scout_build_blocker);
     ClassDB::bind_method(D_METHOD("start_scout_build", "arm", "id", "station", "route", "site_id", "site"), &EverwardSim::start_scout_build);
     ClassDB::bind_method(D_METHOD("get_scout_site_blocker", "id", "site_id", "site", "stop"), &EverwardSim::get_scout_site_blocker);
@@ -1832,6 +1834,7 @@ Dictionary EverwardSim::get_fabricator(const String& id) const {
     d["insulated_lead"] = core_.has_upgrade("insulated-lead");
     d["insulated_charge_w"] = SimCore::kInsulatedChargeW;
     d["wide_tray"] = core_.has_upgrade("wide-tray");
+    d["track_rollers"] = core_.has_upgrade(everward::simulation::track_rollers_upgrade);
     d["wide_tray_kg"] = SimCore::kWideTrayKg;
     d["scan_mirror"] = core_.has_upgrade("scan-mirror");
     d["fine_scan"] = core_.has_upgrade("fine-scan");
@@ -2004,6 +2007,11 @@ Dictionary EverwardSim::get_bot(const String& id) const {
     d["status"] = String::utf8(b.status.c_str());
     d["drill_bit_lot"] = String::utf8(b.drill_bit_lot.c_str());
     d["outcrop_id"] = String::utf8(b.outcrop_id.c_str());
+    d["next_rock"] = String::utf8(b.next_rock.c_str());
+    d["haul_m"] = SimCore::bot_haul_m(b);
+    PackedVector2Array road;   // from its dock past the cache to its rock, for the Map
+    for (const auto& p : core_.bot_road(b)) road.push_back(Vector2(static_cast<real_t>(p.x), static_cast<real_t>(p.y)));
+    d["road"] = road;
     d["cache_id"] = String::utf8(b.cache_id.c_str());
     d["built_tick"] = static_cast<int64_t>(b.built_tick);
     PackedFloat64Array pos;
@@ -2019,7 +2027,7 @@ Dictionary EverwardSim::get_bot(const String& id) const {
         d["cargo_capacity_kg"] = SimCore::kSurveyCoreKgNative;
     }
     d["charge_w"] = core_.bot_charge_w();
-    d["speed_mps"] = SimCore::kBotSpeedMps;
+    d["speed_mps"] = core_.bot_speed_mps();
     return d;
 }
 String EverwardSim::get_bot_build_blocker(int64_t arm, const String& id, const String& station, const PackedFloat64Array& route) const {
@@ -2053,6 +2061,10 @@ String EverwardSim::get_bot_target_blocker(const String& id, const String& outcr
 bool EverwardSim::set_bot_target(const String& id, const String& outcrop, const PackedFloat64Array& stop) {
     return stop.size() == 3 && core_.set_bot_target(to_std(id), to_std(outcrop), {stop[0], stop[1], stop[2]});
 }
+String EverwardSim::get_send_miner_blocker(const String& id, const String& rock) const {
+    return String::utf8(core_.send_miner_blocker(to_std(id), to_std(rock)).c_str());
+}
+bool EverwardSim::send_miner(const String& id, const String& rock) { return core_.send_miner(to_std(id), to_std(rock)); }
 String EverwardSim::get_scout_site_blocker(const String& id, const String& site_id, const PackedFloat64Array& site,
                                            const PackedFloat64Array& stop) const {
     if (site.size() != 4 || stop.size() != 3) return "Invalid survey site";
