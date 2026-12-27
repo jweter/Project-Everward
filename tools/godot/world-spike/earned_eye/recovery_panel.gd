@@ -208,6 +208,9 @@ var fab_eye_buttons: Dictionary={}
 var fab_lab_buttons: Dictionary={}
 var fab_arm_button: Button
 var fab_status: Label
+## Why the grey buttons are grey, above them, and the way back when the place is wrong.
+var fab_why: Label
+var fab_home_button: Button
 ## Mine slice 7: which outcrop the mining bot works.
 var bot_target_button: Button
 ## Mine slice 5: the mining bot (built at the station; works on its own).
@@ -511,6 +514,15 @@ func mount(eye: Node) -> void:
 	scout_send_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	commands.add_child(scout_send_button)
 	commands=section("Fabricator")
+	fab_why=Label.new()
+	fab_why.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	commands.get_parent().add_child(fab_why)
+	commands.get_parent().move_child(fab_why,0)
+	fab_home_button=Button.new()
+	fab_home_button.text="José, take me back to the crash site"
+	fab_home_button.pressed.connect(jose_home)
+	commands.get_parent().add_child(fab_home_button)
+	commands.get_parent().move_child(fab_home_button,1)
 	fab_build_button=Button.new()
 	fab_build_button.text="Build fabricator"
 	fab_build_button.pressed.connect(start_fab_job.bind("fabricator",""))
@@ -2552,7 +2564,33 @@ func drill_bit_candidate() -> Dictionary:
 			reason=why
 	if not soft.is_empty() and not hard_rock_possible():
 		return {"lot":soft,"reason":"","soft":true}
+	if reason!="A drill bit is already fitted" and reason!="A cut, drill or bit job is already running":
+		var how:=bit_help(records)
+		if not how.is_empty():
+			reason=how
 	return {"lot":"","reason":reason}
+
+## Rocks with a sample that stood 750 N, of the kind the bench can cut another piece from.
+func proven_hard_rocks(records: Array) -> Array:
+	var out: Array=[]
+	for record in records:
+		var rock:=Planner.rock_of(String(record.get("lot","")))
+		if rock.begins_with("crash-") and float(record.get("no_fracture_at_n",0.0))>=750.0 and not rock in out:
+			out.append(rock)
+	return out
+
+## No sample can become a bit right now: what to do about it, or "" when no rock is known to be hard.
+func bit_help(records: Array) -> String:
+	var seated: String=host.sim.get_campaign_crusher_lot()
+	if records.any(func(r): return r["lot"]==seated and float(r.get("no_fracture_at_n",0.0))>=750.0):
+		return "The hard sample is still in the fixture. Take it out first: Research, Release."
+	var hard:=proven_hard_rocks(records)
+	if hard.is_empty():
+		return ""
+	var stocked: Array=hard.filter(func(rock): return portion_rocks().has(rock))
+	if stocked.is_empty():
+		return "Every hard sample is used up. A bit needs a new piece of %s, and the cache has none. Send the mining bot for some." % rock_label(hard[0])
+	return "Every hard sample is used up. Make a new piece of %s: Prepare test portion, under Research station. Then in Research look at it and press it at 250 N and 750 N." % rock_label(stocked[0])
 
 ## Whether a specimen in storage or lying about may still stand 750 N.
 func hard_rock_possible() -> bool:
@@ -2727,7 +2765,8 @@ func station_request_blocker(job: String) -> String:
 			if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
 				return "Find outcrop C first: the second bot works it."
 			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
-				return "Needs a second drill bit fitted to the probe; the bot takes it."
+				var bit:=drill_bit_candidate()
+				return "Needs a second drill bit fitted to the probe; the bot takes it. "+(String(bit["reason"]) if String(bit["lot"]).is_empty() else "Press Grind drill bit, under Outcrop: cut and drill.")
 			if float(cache["stored_kg"])+1e-9<4.0:
 				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<6001.0:
@@ -3197,6 +3236,41 @@ func begin_fab_job() -> bool:
 		message="%s from %.1f kg of %s: prepaid %.0f J, %.0f simulated seconds." % [FAB_RECIPES[fab_recipe],float(r["rock_kg"]),rock_label(rock),float(r["energy_j"]),float(r["seconds"])]
 	return true
 
+## Standing in the wrong place turns every button grey at once, so that is said first and once.
+func away_from_fabricator() -> bool:
+	var shared:=station_request_blocker("portion")
+	return shared==OFF_SPINE or shared.begins_with("The probe is turned") or shared.begins_with("Return to the crash site")
+
+func jose_home() -> void:
+	if not jose_engaged:
+		select_jose_place(0)
+	toggle_jose()
+
+func refresh_fab_why(shown: bool, jobs: Array) -> void:
+	var lines: Array=[]
+	var away:=shown and away_from_fabricator()
+	if away:
+		lines.append("José is driving you back." if jose_engaged else "Everything here is grey because you are not parked at the crash site. The arm reaches the fabricator only from there.")
+	var grey:=0
+	for job in jobs if shown else []:
+		if not job[0].visible or not job[0].disabled:
+			continue
+		grey+=1
+		var why:=fab_job_blocker(job[1],job[2])
+		if not why.is_empty():
+			lines.append("%s: %s" % [job[0].text.trim_prefix("Fabricate: "),why])
+	if grey>0 and lines.is_empty():
+		lines.append(fab_request_blocker("fabricate" if bool(fab_info().get("exists",false)) else "fabricator","cache-wall") if state!="blocked" else "The arm is stopped. Retry or finish what it was doing under Specimen recovery.")
+	fab_why.text="\n".join(lines)
+	fab_why.visible=not fab_why.text.is_empty()
+	var refusal:=jose_refusal(jose_places()[0]) if away else ""
+	fab_home_button.visible=away
+	fab_home_button.text="Take back the wheel" if jose_engaged else "José, take me back to the crash site"
+	fab_home_button.disabled=not jose_engaged and not refusal.is_empty()
+	fab_home_button.tooltip_text=refusal
+	if away and not jose_engaged and not refusal.is_empty():
+		fab_why.text+="\nJosé: "+refusal
+
 func refresh_fab() -> void:
 	if fab_build_button==null:
 		return
@@ -3213,10 +3287,12 @@ func refresh_fab() -> void:
 		fab_eye_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false)) and (recipe=="scan-mirror" or bool(info.get("scan_mirror",false)))
 	for recipe in fab_lab_buttons:
 		fab_lab_buttons[recipe].visible=shown and built and not bool(info.get(recipe.replace("-","_"),false))
-	for pair in [[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r]):
+	var fab_jobs: Array=[[fab_build_button,"fabricator",""],[fab_wall_button,"fabricate","cache-wall"],[fab_bit_button,"fabricate","hard-faced-bit"],[fab_lead_button,"fabricate","insulated-lead"],[fab_tray_button,"fabricate","wide-tray"],[fab_arm_button,"fabricate","starboard-arm"]]+fab_eye_buttons.keys().map(func(r): return [fab_eye_buttons[r],"fabricate",r])+fab_lab_buttons.keys().map(func(r): return [fab_lab_buttons[r],"fabricate",r])
+	for pair in fab_jobs:
 		var refusal:=fab_request_blocker(pair[1],pair[2])
 		pair[0].disabled=not refusal.is_empty() or state=="blocked"
 		pair[0].tooltip_text=refusal
+	refresh_fab_why(shown,fab_jobs)
 	if not shown:
 		fab_status.text="FABRICATOR: not built. The storage cache and the research station come first; it stands right beside them. Its button appears here then." if optical_online() and not outcrop_info().is_empty() else ""
 		return

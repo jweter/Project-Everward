@@ -858,6 +858,68 @@ static func module_worth(cell: Dictionary) -> String:
 		return ""
 	return "It will add about %.0f kJ to your battery. " % (80.0 * float(cell["load_output_j"]) / float(cell["charge_input_j"]))
 
+## The lots reserved for the test cell: four that fit together, or the four most-screened.
+static func cell_lots(candidates: Array, best: Array) -> Array:
+	var ranked := candidates.duplicate()
+	ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ra := screen_progress(a)
+		var rb := screen_progress(b)
+		if ra != rb:
+			return ra > rb
+		# Small specimens can do nothing bigger, so the cell takes those first.
+		if Planner.too_small_for_part(a) != Planner.too_small_for_part(b):
+			return Planner.too_small_for_part(a)
+		return String(a["lot"]) < String(b["lot"]))
+	return (ranked.slice(0, CELL_ROLES) if best.is_empty() else best).map(func(r): return r["lot"])
+
+## What the sample changer can do for a project (docs/LABORATORY_MK1.md): the tests its
+## unfinished steps ask of samples on board, in plan order, and the lots it needs whole.
+## The hot reaction is left out, because it spends gas: the player ticks that one.
+const LAB_TESTS := {"inspect":"inspect","electrical":"electrical","thermal":"thermal","bias_pulse":"bias_pulse","tap_test":"tap_test","crush":"crush","higher_load":"crush"}
+
+static func lab_needs(item: Dictionary, s: Dictionary) -> Dictionary:
+	var jobs: Array = []
+	var spare: Array = []
+	if item.get("id") == "battery" and best_cell(s).is_empty():
+		var candidates := records(s).filter(func(r): return cell_role_candidate(r))
+		for lot in cell_lots(candidates, CellRule.best(candidates)):
+			spare.append(lot)
+			for id in CELL_SCREEN:
+				add_lab_job(jobs, record_for(s, lot), id)
+		# No four of the tested ones fit together: the untested ones are next.
+		if jobs.is_empty() and CellRule.best(candidates).is_empty():
+			for r in candidates:
+				for id in CELL_SCREEN:
+					add_lab_job(jobs, r, id)
+	for row in for_item(item, s)["steps"]:
+		if row["state"] in [DONE, SKIPPED, FUTURE] or not row.has("lot") or not row.has("question_id"):
+			continue
+		var id := String(row["question_id"])
+		var record := record_for(s, String(row["lot"]))
+		if record.is_empty():
+			continue
+		if id in ["crush", "higher_load"]:
+			if lab_can_press(record, s):
+				add_lab_job(jobs, record, id)
+			continue
+		add_lab_job(jobs, record, id)
+		if not spare.has(row["lot"]):
+			spare.append(row["lot"])
+	return {"jobs":jobs, "spare":spare}
+
+## The changer presses only drilled portions, up to 750 N, until one has shown what its rock does.
+static func lab_can_press(record: Dictionary, s: Dictionary) -> bool:
+	var rock := Planner.rock_of(String(record["lot"]))
+	return String(record["lot"]).contains("-portion-") and not Planner.portions_of(rock, records(s)).any(func(r):
+		return Planner.positive_value(r.get("fracture_at_n")) or (Planner.positive_value(r.get("no_fracture_at_n")) and float(r["no_fracture_at_n"]) >= 750.0))
+
+static func add_lab_job(jobs: Array, record: Dictionary, id: String) -> void:
+	if not LAB_TESTS.has(id) or question_of(record, id).get("state") == "investigated":
+		return
+	var job := {"lot":record["lot"], "test":LAB_TESTS[id]}
+	if not jobs.has(job):
+		jobs.append(job)
+
 static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 	var cell := best_cell(s)
 	var assembled := not cell.is_empty()
@@ -925,21 +987,7 @@ static func battery_plan(s: Dictionary) -> Array[Dictionary]:
 		ready = ready and done
 	var banked := bool(cell.get("module_manufactured", false))
 	# Until the cell is assembled, keep the role specimens out of the melt route.
-	# The four most-screened candidates are reserved for the cell.
-	var roles: Array = []
-	if not assembled:
-		var ranked := candidates.duplicate()
-		ranked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var ra := screen_progress(a)
-			var rb := screen_progress(b)
-			if ra != rb:
-				return ra > rb
-			# Small specimens can do nothing bigger, so the cell takes those first.
-			if Planner.too_small_for_part(a) != Planner.too_small_for_part(b):
-				return Planner.too_small_for_part(a)
-			return String(a["lot"]) < String(b["lot"]))
-		for r in ranked.slice(0, CELL_ROLES) if best.is_empty() else best:
-			roles.append(r["lot"])
+	var roles: Array = [] if assembled else cell_lots(candidates, best)
 	for kind in ["conductor","insulator"]:
 		if banked:
 			steps.append(step("Make a QC-passed electrical %s" % kind, "Research", DONE))

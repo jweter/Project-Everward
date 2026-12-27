@@ -168,6 +168,27 @@ func run() -> void:
 	kept = eye.capture_opening_checkpoint()
 	check(not kept.is_empty() and eye.restore_opening_checkpoint(kept), "the game's own save and load work: " + eye.opening_checkpoint_blocker())
 	check(lab()["working"] and int(lab()["reports"]) >= 14, "with the program and its count")
+
+	# Away from the crash site every fabricator button is grey: it says so once, and offers the way back.
+	var panel = t.recovery
+	t.show_module("Recovery")
+	eye.sim.set_laboratory_working(false)
+	recharge()
+	for place in [1, 0]:
+		if place == 1:
+			panel.select_jose_place(1)
+			panel.toggle_jose()
+		else:
+			t.refresh_module()
+			check(panel.fab_why.text.contains("not parked at the crash site") and panel.fab_home_button.visible and not panel.fab_home_button.disabled, "it says why everything is grey: " + panel.fab_why.text)
+			panel.fab_home_button.pressed.emit()
+		check(panel.jose_engaged, "José drives: " + panel.jose_message)
+		for i in range(3000):
+			if not panel.jose_engaged:
+				break
+			eye.step(0.1)
+	t.refresh_module()
+	check(not panel.fab_home_button.visible and not panel.fab_why.text.contains("not parked"), "back home the line is gone: " + panel.fab_why.text)
 	finish()
 
 func finish() -> void:

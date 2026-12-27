@@ -290,6 +290,10 @@ public:
     bool set_lab_test(const String& id, bool on);
     bool set_lab_kept(const String& lot, bool keep);
     bool set_laboratory_working(bool on);
+    bool set_lab_cut(bool on);
+    bool set_lab_fetch(bool on);
+    bool set_lab_project(bool on);
+    bool set_lab_needs(const Array& jobs, const PackedStringArray& spare);
     void set_laboratory_clear(bool clear);
     Dictionary get_recycler() const;
     bool set_recycler_automatic(bool on);
