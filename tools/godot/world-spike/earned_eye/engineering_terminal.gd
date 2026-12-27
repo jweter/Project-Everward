@@ -1104,10 +1104,10 @@ func show_module(module: String) -> void:
 		ship.visible = module == "Ship"
 		guidance_card.brief = module != "Ship"
 		guidance_card.present()
-	health.visible = module == "Diagnostics"
 		saves.visible = module == "Saves"
 		if module == "Saves":
 			saves.open()
+	health.visible = module == "Diagnostics"
 	if fix_it != null:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
@@ -2988,7 +2988,10 @@ func refresh_module() -> void:
 			power_screen.present(power)
 			# The screen shows the budget; below it stays what the drive reports.
 			health.present(latest_snapshot.get("integrity", {}))
-			data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
+			if active_module == "Diagnostics":
+				# The dials say the rest, and what is fitted stands in Hardware.
+				data_view.present("Red: badly hurt. Amber: it limps along. Green: as good as new.\nOptical feed: %s" % ("active" if latest_snapshot.get("eye_online", false) else "offline"))
+			else: data_view.present(data_label.text if power.is_empty() else "GROUND DRIVE\n\n"+data_label.text.substr(data_label.text.find("Ground drive:")))
 
 func present_materials(s: Dictionary) -> void:
 	var physical: Array=s.get("campaign_research",[]).filter(func(r): return r.get("provenance")=="physical intake receipt")

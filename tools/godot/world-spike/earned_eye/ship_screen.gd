@@ -271,7 +271,7 @@ func _draw_chart() -> void:
 	box = box.grow(3.0)
 	var middle := box.get_center()
 	var scale_px := clampf(minf(chart.size.y/box.size.x, chart.size.x/box.size.y), 2.0, 40.0)
-	relief.show_ground(middle, scale_px, 0.0, host.site_guide.seen_ground(), host.terminal.map_screen.knows_rift())
+	relief.show_ground(middle, scale_px, 0.0, host.site_guide.seen_ground(spots), host.terminal.map_screen.knows_rift())
 	var spot := func(at: Vector2) -> Vector2: return chart.size*0.5 + Vector2(at.y - middle.y, middle.x - at.x)*scale_px
 	var down: Array[Vector2] = []
 	for s in spots:

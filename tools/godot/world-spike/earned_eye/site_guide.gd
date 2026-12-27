@@ -102,12 +102,12 @@ func glide(delta: float) -> void:
 		relief.show_ground(here(), box.size.x*0.5/shown_range, shown_turn, seen_ground(), host.terminal.map_screen.knows_rift())
 
 ## Circles of ground the probe has looked at: x and y in metres, and how far round.
-func seen_ground() -> Array:
+func seen_ground(places: Array = spots) -> Array:
 	var now := here()
 	var out := [Vector3(now.x, now.y, EYE_M), Vector3(0.0, 0.0, EYE_M)]
-	for s in spots:
+	for s in places:
 		if s["kind"] in ["rock", "ice", "built"] and s["at"].length() > 6.0:
-			out.append(Vector3(s["at"].x, s["at"].y, 7.0))
+			out.append(Vector3(s["at"].x, s["at"].y, 9.0))
 	var last := now
 	for i in range(trail.size() - 1, -1, -1):
 		if trail[i].distance_to(last) > 7.0 and trail[i].length() > 6.0:
@@ -220,6 +220,19 @@ func _draw_work() -> void:
 		draw_rect(Rect2(at + Vector2(0, 60), Vector2(wide, 5)), Look.RAISED)
 		draw_rect(Rect2(at + Vector2(0, 60), Vector2(wide*work["share"], 5)), Look.ICE)
 
+## The way each miner at work drives, from its dock to its rock.
+func _draw_roads(middle: Vector2, reach: float) -> void:
+	for id in host.terminal.workers.MINERS:
+		var info: Dictionary = host.sim.get_bot(id)
+		if not info.get("working", false):
+			continue
+		var road: PackedVector2Array = info.get("road", PackedVector2Array())
+		for i in range(1, road.size()):
+			var from := pixel(road[i - 1])
+			var to := pixel(road[i])
+			if from.distance_to(middle) < reach and to.distance_to(middle) < reach and from.distance_to(to) > 1.0:
+				draw_dashed_line(from, to, Color(MapScreen.INK["worker"], 0.55), 1.6, 5.0, true, true)
+
 func _draw_map() -> void:
 	var box := map_rect()
 	var middle := box.get_center()
@@ -235,6 +248,7 @@ func _draw_map() -> void:
 	draw_polygon(fan, glow)
 	draw_arc(middle, out_r*0.5, 0.0, TAU, 64, Color(Look.INK, 0.10), 1.0, true)
 	_draw_trail(middle, out_r)
+	_draw_roads(middle, out_r - 6.0)
 	MapScreen.draw_hull(self, middle, 0.0, scale_px)
 
 	var inner := out_r - 15.0

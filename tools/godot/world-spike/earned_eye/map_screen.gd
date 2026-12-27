@@ -9,6 +9,9 @@ const Catalog = preload("res://earned_eye/material_catalog.gd")
 const Rift = preload("res://earned_eye/rift.gd")
 const Navigation = preload("res://earned_eye/survey_navigation.gd")
 
+const Marks = preload("res://earned_eye/map_marks.gd")
+const Icons = preload("res://earned_eye/icons.gd")
+const Relief = preload("res://earned_eye/relief.gd")
 const NOTES_MAX := 40
 const NOTE_LENGTH := 60
 const SCALE_MIN := 4.0
@@ -20,6 +23,7 @@ const LEGEND := [["you", "You"], ["ledge", "Specimens"], ["rock", "Rock"], ["ice
 
 var host: Node
 var chart: Control
+var relief: ColorRect
 var title: Label
 var detail: Label
 var drive: Button
@@ -77,12 +81,25 @@ func mount(eye: Node) -> void:
 	chart.gui_input.connect(_chart_input)
 	chart.resized.connect(func(): if zoom <= 0.0: show_all())
 	add_child(chart)
+	relief = Relief.new()
+	relief.show_behind_parent = true
+	relief.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chart.add_child(relief)
 	var key := HFlowContainer.new()
 	add_child(key)
 	for entry in LEGEND:
-		var mark := Label.new()
-		mark.text = ("□  " if entry[0] == "planned" else "●  ") + entry[1]
-		mark.add_theme_color_override("font_color", INK[entry[0]])
+		var mark := HBoxContainer.new()
+		mark.add_theme_constant_override("separation", 5)
+		var round_sign := Control.new()
+		round_sign.custom_minimum_size = Vector2(18, 18)
+		round_sign.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		round_sign.draw.connect(func():
+			if entry[0] == "you":
+				Marks.dart(round_sign, Vector2(9, 9), 0.0, 8.0)
+			else:
+				Marks.badge(round_sign, Vector2(9, 9), {"id": "", "kind": entry[0]}, INK[entry[0]], 7.5))
+		mark.add_child(round_sign)
+		mark.add_child(Look.text(entry[1], 13, Look.MUTED))
 		key.add_child(mark)
 
 func _button(row: Control, text: String, action: Callable) -> Button:
@@ -435,10 +452,11 @@ static func draw_hull(on: CanvasItem, at: Vector2, turned: float, scale_px: floa
 	on.draw_polyline(corners, Color(INK["you"], 0.75), 1.5, true)
 
 func _draw_chart() -> void:
-	chart.draw_rect(Rect2(Vector2.ZERO, chart.size), Color("#141b22"))
-	if zoom <= 0.0 or host.sim == null:
+	relief.visible = zoom > 0.0 and host.sim != null
+	if not relief.visible:
 		return
-	var font := chart.get_theme_default_font()
+	relief.show_ground(centre, zoom, 0.0, host.site_guide.seen_ground(spots), knows_rift())
+	var font := Look.lettering(0.2)
 	var step := 1.0
 	for size_m in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]:
 		step = size_m
@@ -448,42 +466,27 @@ func _draw_chart() -> void:
 	var high := ground(Vector2(chart.size.x, 0.0))
 	for i in range(floori(low.x / step), ceili(high.x / step) + 1):
 		var y := pixel(Vector2(i * step, 0)).y
-		chart.draw_line(Vector2(0, y), Vector2(chart.size.x, y), Color("#222d37"))
+		chart.draw_line(Vector2(0, y), Vector2(chart.size.x, y), Color(1, 1, 1, 0.035))
 	for i in range(floori(low.y / step), ceili(high.y / step) + 1):
 		var x := pixel(Vector2(0, i * step)).x
-		chart.draw_line(Vector2(x, 0), Vector2(x, chart.size.y), Color("#222d37"))
+		chart.draw_line(Vector2(x, 0), Vector2(x, chart.size.y), Color(1, 1, 1, 0.035))
 	if knows_rift():
-		var line := PackedVector2Array()
-		for i in 81:
-			var ahead := lerpf(low.x - 2.0, high.x + 2.0, i / 80.0)
-			line.append(pixel(Vector2(ahead, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-ahead))))
-		chart.draw_polyline(line, Color("#33424f"), maxf(3.0, (Rift.FAR_LIP - Rift.NEAR_LIP) * zoom), true)
-		chart.draw_string(font, line[40] + Vector2(8, 0), "The rift", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#8ba0b2"))
+		var middle := (low.x + high.x) * 0.5
+		var at_rift := pixel(Vector2(middle, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-middle)))
+		Marks.words(chart, at_rift + Vector2(12, 0), "The rift", Look.MUTED)
 	draw_roads()
 	var taken: Array[Rect2] = []
 	var turned := deg_to_rad(float(host.survival_energy().get("heading_degrees", 0.0)))
 	draw_hull(chart, pixel(here()), turned, zoom)
 	for s in spots:
-		var at := pixel(s["at"])
-		var ink: Color = INK[s["kind"]]
-		var r := 7.0 if s["kind"] in ["rock", "ice", "ledge"] else 5.0
-		if s["kind"] == "rock":
-			r = maxf(r, CrashSite.rock_radius(s["id"]) * zoom)
-		if s["kind"] == "planned":
-			chart.draw_rect(Rect2(at - Vector2.ONE * 6.0, Vector2.ONE * 12.0), ink, false, 2.0)
-		elif s["kind"] in ["built", "wreck"]:
-			chart.draw_rect(Rect2(at - Vector2.ONE * r, Vector2.ONE * 2.0 * r), ink)
-		else:
-			chart.draw_circle(at, r, ink)
-		if s["id"] == chosen:
-			chart.draw_arc(at, r + 5.0, 0.0, TAU, 32, Color.WHITE, 2.0, true)
+		var r := badge_px(s)
+		Marks.badge(chart, pixel(s["at"]), s, INK[s["kind"]], r, s["id"] == chosen)
 	if pointed != Vector2.INF:
 		var p := pixel(pointed)
 		chart.draw_line(p - Vector2(7, 0), p + Vector2(7, 0), Color.WHITE, 1.5)
 		chart.draw_line(p - Vector2(0, 7), p + Vector2(0, 7), Color.WHITE, 1.5)
 	var me := pixel(here())
-	var nose := Vector2.UP.rotated(turned)
-	chart.draw_colored_polygon(PackedVector2Array([me + nose * 13.0, me + nose.rotated(2.5) * 10.0, me + nose.rotated(-2.5) * 10.0]), INK["you"])
+	Marks.dart(chart, me, turned, 13.0)
 	taken.append(Rect2(me - Vector2.ONE * 10.0, Vector2.ONE * 20.0))
 	# Names go where there is room. A crowded one is left out until the player zooms in.
 	var order := spots.duplicate()
@@ -491,17 +494,20 @@ func _draw_chart() -> void:
 	for s in order:
 		var at := pixel(s["at"])
 		var wide := font.get_string_size(s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
-		for corner in [Vector2(15, -9), Vector2(-15 - wide.x, -9), Vector2(-wide.x * 0.5, 10), Vector2(-wide.x * 0.5, -28)]:
+		for corner in [Vector2(16, -9), Vector2(-16 - wide.x, -9), Vector2(-wide.x * 0.5, 13), Vector2(-wide.x * 0.5, -31)]:
 			var plate := Rect2(at + corner, Vector2(wide.x, 18))
 			if taken.any(func(t): return t.intersects(plate)) or not Rect2(Vector2.ZERO, chart.size).encloses(plate):
 				continue
 			taken.append(plate)
 			chart.draw_string_outline(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color("#141b22"))
-			chart.draw_string(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK[s["kind"]])
+			Marks.words(chart, plate.position + Vector2(0, 14), s["name"], Color.WHITE if s["id"] == chosen else INK[s["kind"]].lerp(Look.INK, 0.45), 14)
 			break
 	var bar := Vector2(16, chart.size.y - 16)
 	chart.draw_line(bar, bar + Vector2(step * zoom, 0), Color.WHITE, 2.0)
 	chart.draw_string(font, bar - Vector2(0, 7), "%.0f m" % step, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+
+func badge_px(s: Dictionary) -> float:
+	return maxf(11.0 if s["kind"] in ["rock", "ice", "ledge", "built"] else 9.0, minf(CrashSite.rock_radius(s["id"]) * zoom * 0.6, 20.0) if s["kind"] == "rock" else 0.0)
 
 ## The way each miner at work drives, dashed, from its dock to its rock. The chosen rock's stands out.
 func draw_roads() -> void:

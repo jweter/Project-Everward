@@ -15,6 +15,7 @@ static var _kept := {}
 static var _waiting: Array[Dictionary] = []
 static var _colour := false
 static var _named := {}
+static var _bodies := {}
 var view: SubViewport
 var table: Node3D
 var current := {}
@@ -55,6 +56,32 @@ static func of(lot: String, form := "rock", metal := "") -> Texture2D:
 			_kept[key] = ImageTexture.create_from_image(Image.create(SIDE, SIDE, false, Image.FORMAT_RGBA8))
 			_ask(key)
 	return _kept[key]
+
+## A picture of something that stands in the world, taken from a copy of it. `body` gives
+## the node to copy, and is asked again for each picture.
+static func of_body(id: String, body: Callable) -> Texture2D:
+	var key := "body||" + id
+	if not _kept.has(key):
+		if _blind():
+			return Icons.get_icon("Workers", 64, Color(0.7, 0.72, 0.74))
+		_bodies[key] = body
+		_kept[key] = ImageTexture.create_from_image(Image.create(SIDE, SIDE, false, Image.FORMAT_RGBA8))
+		_ask(key)
+	return _kept[key]
+
+static func _copy(node: Node3D) -> Node3D:
+	var out := Node3D.new()
+	for part: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		if not part.is_visible_in_tree() and node.is_visible_in_tree() or part.mesh == null:
+			continue
+		var twin := MeshInstance3D.new()
+		twin.mesh = part.mesh
+		twin.material_override = part.material_override
+		for i in part.get_surface_override_material_count():
+			twin.set_surface_override_material(i, part.get_surface_override_material(i))
+		twin.transform = node.global_transform.affine_inverse()*part.global_transform
+		out.add_child(twin)
+	return out
 
 static func _ask(key: String) -> void:
 	if _blind() or _waiting.any(func(w): return w["key"] == key):
@@ -133,8 +160,17 @@ func _process(_delta: float) -> void:
 		table.remove_child(old)
 		old.queue_free()
 	var parts: PackedStringArray = String(current["key"]).split("|")
-	var thing := Models.build(parts[0], parts[1], parts[2])
-	thing.rotation.y = 0.45
+	var thing: Node3D
+	if parts[0] == "body":
+		var node: Node3D = _bodies[current["key"]].call() if (_bodies[current["key"]] as Callable).is_valid() else null
+		if node == null:
+			_kept.erase(current["key"])   # asked for again the next time it is shown
+			current = {}
+			return
+		thing = _copy(node)
+	else:
+		thing = Models.build(parts[0], parts[1], parts[2])
+	thing.rotation.y = 2.5 if parts[0] == "body" else 0.45
 	table.add_child(thing)
 	aim(view.get_camera_3d(), thing, parts[0])
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE

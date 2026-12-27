@@ -352,6 +352,7 @@ static func sign_of(row: Dictionary) -> String:
 
 ## How much of the plan is done, as a ring with the steps left inside it.
 static func _ring(row: Dictionary) -> Control:
+	var stops: Array = row.get("stops", [row["done"], row["total"]])
 	var ring := Control.new()
 	ring.custom_minimum_size = Vector2(28, 28)
 	ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -361,12 +362,12 @@ static func _ring(row: Dictionary) -> Control:
 		if row["status"] == DONE:
 			ring.draw_texture_rect(Icons.get_icon("done", 22, Look.GREEN), Rect2(3, 3, 22, 22), false)
 			return
-		if row["stops"][1] == 0:
+		if stops[1] == 0:
 			return
 		ring.draw_arc(at, 11.5, 0.0, TAU, 40, Look.LINE, 3.0, true)
-		ring.draw_arc(at, 11.5, -PI*0.5, -PI*0.5 + TAU*float(row["stops"][0])/float(row["stops"][1]), 40, Look.GREEN, 3.0, true)
+		ring.draw_arc(at, 11.5, -PI*0.5, -PI*0.5 + TAU*float(stops[0])/float(stops[1]), 40, Look.GREEN, 3.0, true)
 		var font := Look.lettering(0.4)
-		var words := str(row["stops"][1] - row["stops"][0])
+		var words := str(stops[1] - stops[0])
 		ring.draw_string(font, at + Vector2(-font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x*0.5, 5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.INK))
 	return ring
 
