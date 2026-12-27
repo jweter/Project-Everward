@@ -124,6 +124,19 @@ func screens() -> void:
 		await settle()
 		var wide: float = t.menu.get_combined_minimum_size().x
 		check(wide <= 960.0, "%s fits a window 960 wide: it wants %.0f" % [module, wide])
+	# The top line at its fullest: time held while reading, a long warning, any window.
+	eye.running = false
+	for wide in [960, 1100, 1280, 1366, 1440, 1600]:
+		root.size = Vector2i(wide, 720)
+		await settle()
+		for held in ["Time held", "Time is running"]:
+			for said in ["About 12.1 min to empty.", "Critical reserve.  About 12.1 min to empty.", "Target reached. Restart CPU in Power."]:
+				eye.hold_waived = held != "Time held"
+				t.reserve_strip.advice.text = said
+				t.show_hold(true)
+				var needs: float = t.header_line.get_combined_minimum_size().x + 36.0
+				check(needs <= wide, "the top line fits a window %d wide with \"%s\" and \"%s\": it wants %.0f" % [wide, held, said, needs])
+				check(t.hold_button.visible and t.hold_button.text.begins_with(held), "and still says so: " + t.hold_button.text)
 	eye.free()
 
 func run() -> void:

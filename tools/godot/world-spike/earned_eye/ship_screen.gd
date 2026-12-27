@@ -254,10 +254,10 @@ func _draw_road() -> void:
 		var side := r*1.15
 		road.draw_texture_rect(Icons.get_icon(ROAD[i][1], 24, Look.BASALT if here else Look.GREEN if done else Look.MUTED.darkened(0.15)), Rect2(at - Vector2.ONE*side*0.5, Vector2.ONE*side), false)
 		# Where the stops stand close, a name of two words takes two lines.
-		var lines: PackedStringArray = ROAD[i][0].split(" ") if gap < 88.0 else PackedStringArray([ROAD[i][0]])
+		var lines: PackedStringArray = ROAD[i][0].split(" ") if gap < 84.0 else PackedStringArray([ROAD[i][0]])
 		for n in lines.size():
 			var words := font.get_string_size(lines[n], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			road.draw_string(font, Vector2(clampf(at.x - words*0.5, 0.0, road.size.x - words), y + r + (24.0 if gap >= 88.0 else 18.0) + 15.0*n), lines[n], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Look.AMBER if here else Look.INK if done else Look.MUTED)
+			road.draw_string(font, Vector2(clampf(at.x - words*0.5, 0.0, road.size.x - words), y + r + (24.0 if gap >= 84.0 else 18.0) + 15.0*n), lines[n], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Look.AMBER if here else Look.INK if done else Look.MUTED)
 
 func _draw_ring() -> void:
 	if power.is_empty():
