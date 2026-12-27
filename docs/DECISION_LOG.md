@@ -98,6 +98,8 @@ See `ENGINE_DIRECTION.md`, `VISUAL_DIRECTION.md`, and `TECHNOLOGY_DECISIONS.md`.
 - avoid gratuitous decisions that make later co-op impossible if an equally good single-player design exists,
 - time acceleration and simulation ownership remain single-player-first.
 
+**Amended December 27, 2026:** the owner chose to start on co-op now, with "Teach and send" first ([TEACH_AND_SEND_MK1](TEACH_AND_SEND_MK1.md)): two separate games that talk over the home network. The consequences above still hold, because neither game's simulation, clock or save depends on the other.
+
 ## ADR-0007 — Runtime LLM agency
 
 **Status:** ACCEPTED

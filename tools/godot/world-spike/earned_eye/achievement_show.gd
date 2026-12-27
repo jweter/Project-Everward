@@ -278,7 +278,7 @@ func begin(close_up := true) -> void:
 	waiting = []
 	great = win["great"]
 	part = win["part"]
-	kicker.text = "%s   NUMBER %d" % ["A GREAT ACHIEVEMENT" if great else "ACHIEVEMENT", Achievements.count(best)]
+	kicker.text = win.get("kicker", "%s   NUMBER %d" % ["A GREAT ACHIEVEMENT" if great else "ACHIEVEMENT", Achievements.count(best)])
 	title.text = win["title"]
 	line.text = win["line"]
 	stat.text = "" if String(win["value"]).is_empty() else "%s: %s" % [win["what"], win["value"]] if String(win["was"]).is_empty() or win["was"] == win["value"] else "%s: %s → %s" % [win["what"], win["was"], win["value"]]

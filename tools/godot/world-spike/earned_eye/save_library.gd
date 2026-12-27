@@ -96,16 +96,21 @@ static func picture_path(path: String) -> String:
 ## What the eye saw last, small, beside the save. Only a help to recognise it: a save
 ## without one is as good. Grey while the eye has no colour filters.
 func keep_picture(path: String) -> void:
+	var image := eye_picture(Vector2i(348, 195))
+	if image != null:
+		image.save_jpg(picture_path(path), 0.88)
+
+func eye_picture(size: Vector2i) -> Image:
 	if DisplayServer.get_name() == "headless" or not host.eye_online or host.feed == null:
-		return
+		return null
 	var image: Image = host.feed.get_texture().get_image()
 	if image == null or image.is_empty():
-		return
-	image.resize(348, 195, Image.INTERPOLATE_NEAREST if image.get_width() < 348 else Image.INTERPOLATE_LANCZOS)
+		return null
+	image.resize(size.x, size.y, Image.INTERPOLATE_NEAREST if image.get_width() < size.x else Image.INTERPOLATE_LANCZOS)
 	if OpticalFeed.colour_mode(host.sim.get_colour_filters() if host.sim.has_method("get_colour_filters") else {}, false)["bands"] == 0:
 		image.convert(Image.FORMAT_L8)
 		image.convert(Image.FORMAT_RGB8)
-	image.save_jpg(picture_path(path), 0.88)
+	return image
 
 func load_save(path: String) -> bool:
 	return host.restore_opening_checkpoint(host.read_checkpoint_file(path))
