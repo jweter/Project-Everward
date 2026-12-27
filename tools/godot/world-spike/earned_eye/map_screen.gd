@@ -24,6 +24,8 @@ var title: Label
 var detail: Label
 var drive: Button
 var waypoint: Button
+var send: Button
+var sender := ""
 var forget: Button
 var words: LineEdit
 var add: Button
@@ -54,6 +56,7 @@ func mount(eye: Node) -> void:
 	var row := HFlowContainer.new()
 	add_child(row)
 	drive = _button(row, "Let José drive there", send_jose)
+	send = _button(row, "Send a mining bot", send_miner)
 	waypoint = _button(row, "Mark it in the camera view", set_waypoint)
 	forget = _button(row, "Remove this note", remove_note)
 	words = LineEdit.new()
@@ -193,7 +196,7 @@ func describe() -> void:
 	match String(s["kind"]):
 		"wreck": detail.text = "Where the wreck came down, on a ridge of rock. The specimens and the first buildings are around it."
 		"ledge": detail.text = "%d of %d specimens lie here now. A day after you take one, another piece of the same rock comes loose." % [s["lying"], recovery().SOURCES.size()]
-		"rock", "ice": detail.text = rock_text(s)
+		"rock", "ice": detail.text = rock_text(s) + miners_text(chosen)
 		"built": detail.text = built_text(String(s["id"]))
 		"planned": detail.text = "This is where the arm will build it. The place is fixed: it has to be in reach of the arm while the probe is parked at the crash site."
 		"salvage": detail.text = "You cut this off the wreck, and it slid down here. " + ("Nothing is left in it to melt." if s["tag"] == "stripped" else "It holds %s. Park beside it and press F to cut it up." % s["tag"])
@@ -251,6 +254,7 @@ func refresh_buttons() -> void:
 	var why: String = "" if place < 0 else recovery().jose_refusal(recovery().jose_places()[place])
 	drive.disabled = not why.is_empty() or recovery().jose_engaged
 	drive.tooltip_text = why
+	offer_miner(s)
 	waypoint.visible = not s.is_empty() and s["kind"] in ["rock", "ice"] and recovery().navigation != null and chosen in recovery().navigation.ids
 	waypoint.disabled = waypoint.visible and recovery().navigation.selected_id == chosen
 	forget.visible = note
@@ -258,6 +262,8 @@ func refresh_buttons() -> void:
 	add.visible = not note
 	add.disabled = words.text.strip_edges().is_empty() or notes.size() >= NOTES_MAX
 	tell.text = why if drive.visible and not why.is_empty() else ""
+	if send.visible and send.disabled:
+		tell.text = (tell.text + "\n" if not tell.text.is_empty() else "") + "Mining bots: %s." % send.tooltip_text
 	tell.visible = not tell.text.is_empty()
 
 func send_jose() -> void:
@@ -266,6 +272,49 @@ func send_jose() -> void:
 	tell.text = "José has the wheel."
 	tell.visible = true
 	drive.disabled = true
+
+## The miner that is free goes first, then one that digs somewhere else.
+func offer_miner(s: Dictionary) -> void:
+	var miners: Array = host.terminal.workers.MINERS.filter(func(id): return not host.sim.get_bot(id).is_empty())
+	send.visible = not s.is_empty() and s["kind"] in ["rock", "ice"] and not miners.is_empty() and (recovery().has_rollers() or not recovery().miner_reaches(chosen)) and not miners.all(func(id): return digs(id, chosen))
+	if not send.visible:
+		return
+	sender = ""
+	var why := ""
+	miners.sort_custom(func(a, b): return int(host.sim.get_bot(a)["working"]) < int(host.sim.get_bot(b)["working"]))
+	for id in miners:
+		if digs(id, chosen):
+			continue
+		var refusal: String = host.sim.get_send_miner_blocker(id, chosen)
+		if refusal.is_empty():
+			sender = id
+			break
+		why = refusal
+	send.disabled = sender.is_empty()
+	send.tooltip_text = why if sender.is_empty() else ""
+	send.text = "Send a mining bot" if sender.is_empty() else "Send the %s" % String(host.worker_view.NAMES[sender]).to_lower()
+
+func digs(id: String, rock: String) -> bool:
+	return bool(host.sim.get_bot(id)["working"]) and recovery().digs_at(id) == rock
+
+func miners_text(rock: String) -> String:
+	var text := ""
+	for id in host.terminal.workers.MINERS:
+		var info: Dictionary = host.sim.get_bot(id)
+		if info.is_empty() or not digs(id, rock):
+			continue
+		var there: bool = info["state"] == "drilling" and String(info["next_rock"]).is_empty()
+		text += "\n%s %s" % [String(host.worker_view.NAMES[id]), "is drilling here" if there else "works here"]
+		if String(info["next_rock"]).is_empty():
+			text += ", %.0f m from the cache, about %.0f min of driving there and back" % [float(info["haul_m"]), maxf(1.0, 2.0 * float(info["haul_m"]) / float(info["speed_mps"]) / 60.0)]
+		text += "."
+	return text
+
+func send_miner() -> void:
+	var said: String = recovery().send_miner(sender, chosen)
+	refresh()
+	tell.text = said
+	tell.visible = true
 
 func set_waypoint() -> void:
 	recovery().navigation.selected_id = chosen
@@ -410,6 +459,7 @@ func _draw_chart() -> void:
 			line.append(pixel(Vector2(ahead, Navigation.RIFT_MIDDLE_M + Rift.bend_x(-ahead))))
 		chart.draw_polyline(line, Color("#33424f"), maxf(3.0, (Rift.FAR_LIP - Rift.NEAR_LIP) * zoom), true)
 		chart.draw_string(font, line[40] + Vector2(8, 0), "The rift", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#8ba0b2"))
+	draw_roads()
 	var taken: Array[Rect2] = []
 	var turned := deg_to_rad(float(host.survival_energy().get("heading_degrees", 0.0)))
 	draw_hull(chart, pixel(here()), turned, zoom)
@@ -446,11 +496,27 @@ func _draw_chart() -> void:
 			if taken.any(func(t): return t.intersects(plate)) or not Rect2(Vector2.ZERO, chart.size).encloses(plate):
 				continue
 			taken.append(plate)
+			chart.draw_string_outline(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color("#141b22"))
 			chart.draw_string(font, plate.position + Vector2(0, 14), s["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, INK[s["kind"]])
 			break
 	var bar := Vector2(16, chart.size.y - 16)
 	chart.draw_line(bar, bar + Vector2(step * zoom, 0), Color.WHITE, 2.0)
 	chart.draw_string(font, bar - Vector2(0, 7), "%.0f m" % step, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+
+## The way each miner at work drives, dashed, from its dock to its rock. The chosen rock's stands out.
+func draw_roads() -> void:
+	for id in host.terminal.workers.MINERS:
+		var info: Dictionary = host.sim.get_bot(id)
+		if info.is_empty() or not info["working"]:
+			continue
+		var ink: Color = INK["worker"]
+		ink.a = 1.0 if String(info["outcrop_id"]) == chosen else 0.45
+		var road: PackedVector2Array = info["road"]
+		for i in range(1, road.size()):
+			var from := pixel(road[i - 1])
+			var to := pixel(road[i])
+			if from.distance_to(to) > 1.0:
+				chart.draw_dashed_line(from, to, ink, 2.0, 7.0, true, true)
 
 ## The rift is drawn once a rock on its far side is known, or the probe is close to it.
 func knows_rift() -> bool:
