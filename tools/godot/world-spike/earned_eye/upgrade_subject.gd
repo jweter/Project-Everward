@@ -117,7 +117,8 @@ static func on_probe(host: Node, id: String) -> Array:
 		"lens": return hull.eye_of(1)
 		"scan-mirror": return hull.eye_of(2)
 		"fine-scan": return hull.eye_of(3)
-		"filter-red", "filter-green", "filter-blue", "full-colour": return hull.eye_of(4)
+		"filter-red", "filter-green", "filter-blue": return hull.pane_of(id.trim_prefix("filter-"))
+		"full-colour": return hull.eye_of(4)
 		"fan-array": return [hull.fan]
 		"starboard-arm": return [host.brace_arm]
 		"bit", "hard-bit": return [host.native_arm.drill_head]
