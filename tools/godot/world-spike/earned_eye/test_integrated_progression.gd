@@ -467,7 +467,7 @@ func verify_lens(scene: Node) -> bool:
 		audit_plans("after lens install")
 		var done_plan:=optics_plan()
 		var nxt: Dictionary=done_plan["next"]
-		check(nxt.get("question_id")=="measure_filter" and nxt.get("lot")==lot,"optics plan: lens done, next screens the same blank for a colour filter: "+str(nxt))
+		check(nxt.get("question_id")=="coat_filters" and not String(nxt.get("lot","")).is_empty(),"optics plan: lens done, next coats clear glass for full colour: "+str(nxt))
 		var s: String=eye.sim.save_json()
 		check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"installed lens save round trip")
 		ok=ok and filter_route(lot)
@@ -508,10 +508,10 @@ func filter_route(lot: String) -> bool:
 	var mat:=eye.image.material as ShaderMaterial
 	check(mat.get_shader_parameter("band_mask")==Vector3(1,0,0) and float(mat.get_shader_parameter("saturation"))>0.45,"feed shader shows the red band while still")
 	var plan:=optics_plan()
-	# The steps for seeing farther (scan mirror, fine scan) come after the glass.
+	# The red glass counts, and coated clear glass is what is left to do (docs/COATED_COLOUR_GLASS_MK1.md).
 	var plan_titles: Array=plan["steps"].map(func(step): return String(step["title"]))
-	var glass_at:=plan_titles.find("Find coloured glass for the next filter")
-	check(glass_at>0 and String(plan_titles[glass_at-1]).contains("1 of 3 bands mounted (red)"),"optics plan counts the mounted band and asks for more coloured glass")
+	var counted:=plan_titles.find("Colour filters: 1 of 3 bands mounted (red)")
+	check(counted>0 and plan_titles.find(Plan.STEP_TITLES["coat_filters"])>counted,"optics plan counts the mounted band and goes on to coated glass: "+str(plan_titles))
 	var s: String=eye.sim.save_json()
 	if not check(not s.is_empty() and eye.sim.load_json(s) and eye.sim.save_json()==s,"mounted filter save round trip"):
 		return false

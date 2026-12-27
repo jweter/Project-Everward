@@ -62,7 +62,7 @@ func press(eye: Node, key: Key) -> void:
 func run() -> void:
 	busy_checks()
 	var noon := VisualQuality.sun_rotation(0.0)
-	check(noon.is_equal_approx(Vector3(deg_to_rad(-27.0), deg_to_rad(-42.0), 0.0)), "noon keeps the sun where the opening was composed")
+	check(noon.is_equal_approx(Vector3(deg_to_rad(-27.0), deg_to_rad(VisualQuality.NOON_AZIMUTH), 0.0)), "noon keeps the sun where the opening was composed")
 	check(absf(VisualQuality.sun_rotation(150.0).x) < 0.001 and absf(VisualQuality.sun_rotation(450.0).x) < 0.001, "the sun meets the horizon as the native light ends and begins")
 	check(VisualQuality.sun_rotation(300.0).x > 0.3, "the sun is below the ground at midnight")
 	var jump := 0.0

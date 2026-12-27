@@ -26,6 +26,8 @@ const ProcessObservation = preload("res://earned_eye/process_observation.gd")
 const CellLabPanel = preload("res://earned_eye/cell_lab_panel.gd")
 const HardwareView = preload("res://earned_eye/hardware_view.gd")
 const ProbePlan = preload("res://earned_eye/probe_plan.gd")
+const UpgradeGallery = preload("res://earned_eye/upgrade_gallery.gd")
+var upgrade_gallery: UpgradeGallery
 var hardware_view: VBoxContainer
 var probe_plan: Control
 var plan_due := 0
@@ -843,6 +845,12 @@ func mount(eye: Node) -> void:
 	process_view.mount()
 	process_view.hide()
 	if host.integrated_awakening:
+		upgrade_gallery = UpgradeGallery.new()
+		upgrade_gallery.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		content.add_child(upgrade_gallery)
+		upgrade_gallery.mount(host)
+		upgrade_gallery.hide()
+		upgrade_gallery.open_details.toggled.connect(func(_on: bool): show_hardware(); refresh_process_view())
 		probe_plan = ProbePlan.new()
 		content.add_child(probe_plan)
 		probe_plan.hide()
@@ -1160,9 +1168,8 @@ func show_module(module: String) -> void:
 		fix_it.visible = module == "Fix_It"
 	research_body.visible = module == "Research"
 	process_view.visible = module == "Observe"
-	hardware_view.visible = module == "Hardware"
+	show_hardware()
 	if probe_plan != null:
-		probe_plan.visible = module == "Hardware"
 		plan_due = 0
 	if module == "Hardware" and host.installed_hardware != null:
 		host.installed_hardware.sync(host.sim if host.ready_for_boot else null)
@@ -1408,6 +1415,12 @@ func guidance_state() -> Dictionary:
 	if recovery!=null and recovery.state=="blocked":
 		return {"text":"The arm stopped: "+Plain.tidy(String(recovery.message)),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Retry current native route (after clearing refusal)"}
 	if host.sim.get_storage_used_kg()<=0.0:
+		# The last sample is spent on a project the player chose: its own next
+		# step says which rock comes next, and where.
+		if not chosen_id.is_empty():
+			var wanted:=active_goal_guidance()
+			if wanted.get("module","") in ["goal_recovery","fix_it_step","arm_step","look","Power"]:
+				return charge_first(wanted,p)
 		if not workshop_first and chosen_id.is_empty():
 			var first:=fetch_specimen({"id":"solar","title":"A first piece of rock"},Planner.PART_LOT_KG,Callable(),"solar")
 			if first.get("module","")=="goal_recovery":
@@ -2847,6 +2860,7 @@ func refresh_guidance() -> void:
 			var hunt:=PartNeeds.hunt(press.goal_of(g),latest_snapshot.get("campaign_research",[])) if stage in ["look","part","glass"] else ""
 			if not hunt.is_empty():
 				target["purpose"]=hunt
+	aim_at(g)
 	needed_lot=String(target.get("lot",""))
 	needed_step=String(g.get("control",""))
 	drive_goal=g.get("to",Vector2.INF)
@@ -2867,6 +2881,15 @@ func refresh_guidance() -> void:
 	guidance_card.brief=active_module!="Ship"
 	guidance_card.present()
 	guidance_button.tooltip_text=String(g.get("target",{}).get("reason",""))
+
+## The rock the guide asks for is also the one G picks up from the eye, until the
+## player chooses another.
+func aim_at(g: Dictionary) -> void:
+	var wanted:=int(g.get("index",-1)) if g.get("module","")=="goal_recovery" else -1
+	if wanted<0 or recovery==null or recovery.state!="idle" or recovery.selected==wanted or recovery.hand_pick==recovery.selected:
+		return
+	recovery.select_source(wanted)
+	recovery.hand_pick=-1
 
 ## The building NEXT is working towards, as an entry of CrashSite.BUILDINGS, or empty.
 var build_goal: Dictionary = {}
@@ -3071,7 +3094,20 @@ func test_specimen(lot: String) -> void:
 	show_module("Research")
 	refresh()
 
+## The probe and its parts first; the drawing and the mounts are behind a button.
+func show_hardware() -> void:
+	var here := active_module == "Hardware"
+	var details: bool = here and (upgrade_gallery == null or upgrade_gallery.details_open())
+	hardware_view.visible = details
+	if probe_plan != null:
+		probe_plan.visible = details
+	if upgrade_gallery != null:
+		upgrade_gallery.visible = here
+		upgrade_gallery.size_flags_vertical = Control.SIZE_FILL if details else Control.SIZE_EXPAND_FILL
+
 func refresh_process_view() -> void:
+	if upgrade_gallery != null:
+		upgrade_gallery.present(menu.visible and active_module == "Hardware")
 	if hardware_view != null:
 		var inspect_hardware := menu.visible and active_module=="Hardware"
 		var online: bool = inspect_hardware and host.ready_for_boot and host.sim != null and not host.sim.is_research_bench() and host.eye_online and host.eligible(host.sim.get_stored_energy_j(),host.sim.get_power_allocations(),host.sim.get_integrity())

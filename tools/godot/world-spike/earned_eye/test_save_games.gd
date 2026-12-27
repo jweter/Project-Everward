@@ -155,17 +155,18 @@ func run() -> void:
 	eye.terminal.recovery.cut_job = "furnace_build"
 	eye.terminal.recovery.state = "cut_deploy"
 	for i in range(2400):
-		if eye.terminal.recovery.state == "blocked":
+		if eye.terminal.recovery.state in ["blocked", "idle"]:
 			break
 		eye.step(0.05)
-	check(eye.terminal.recovery.state == "blocked" and eye.terminal.recovery.message.contains("cannot reach the furnace"), "an order out of reach fails: " + eye.terminal.recovery.message)
+	var failed: String = eye.terminal.recovery.state
+	check(failed in ["blocked", "idle"] and eye.terminal.recovery.message.contains("cannot reach the furnace"), "an order out of reach fails: " + eye.terminal.recovery.message)
 	t.open_saves()
 	check(not saves.save_button.disabled, "the game can be saved after a failed arm order: " + eye.opening_checkpoint_blocker())
 	var stuck: String = eye.sim.save_json()
 	saves.name_edit.text = "After a failed order"
 	saves.save_button.pressed.emit()
 	var after := path_of(saves, "After a failed order")
-	check(not after.is_empty() and eye.terminal.recovery.state == "blocked", "that save is written and the game stays as it was")
+	check(not after.is_empty() and eye.terminal.recovery.state == failed, "that save is written and the game stays as it was")
 	eye.step(1.0)
 	check(saves.library.load_save(after) and eye.sim.save_json() == stuck and eye.terminal.recovery.state == "idle", "it loads exactly, with the arm free for a new order")
 

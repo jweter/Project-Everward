@@ -59,6 +59,14 @@ func grouped(b: Browser) -> void:
 	rock.collapsed = false
 	b.select("awakening-lot-01")
 	check(b.table.get_selected() == rock.get_child(0), "and itself once it is open")
+	b.present([
+		lot("awakening-lot-01", {"intact_mass_kg": 0.5}), lot("awakening-lot-02", {"intact_mass_kg": 0.42}), lot("awakening-lot-02-fresh-02", {"intact_mass_kg": 0.42}),
+		lot("awakening-lot-03", {"intact_mass_kg": 0.0}), lot("awakening-lot-03-fresh-02", {"intact_mass_kg": 0.0})], [], "")
+	b.sort_by(1)
+	check(shown(b) == ["Specimen 2", "Specimen 1", "Specimen 3"], "a rock sorts by all its pieces together: %s" % [shown(b)])
+	b.sort_by(3)
+	check(shown(b) == ["Specimen 2", "Specimen 1", "Specimen 3"], "most pieces left first, used up last: %s" % [shown(b)])
+	b.sort_by(0)
 
 func run() -> void:
 	var records: Array = [

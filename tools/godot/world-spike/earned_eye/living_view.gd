@@ -439,7 +439,9 @@ func sync() -> bool:
 		showing = mine
 		blink = 0.35
 		host.image.texture = view.get_texture() if mine else host.feed.get_texture()
-		host.image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if mine or host.feed.size.x >= 480 else CanvasItem.TEXTURE_FILTER_NEAREST
+		if mine:
+			host.image.material.set_shader_parameter("coarse", 0.0)
+			host.image.material.set_shader_parameter("hurt", 0.0)
 		if not mine:
 			let_go()
 	host.image.material.set_shader_parameter("grade", 0.0 if mine else 1.0)

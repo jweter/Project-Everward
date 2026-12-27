@@ -88,6 +88,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_integrated_progression.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_player_experience.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_upgrade_reveal.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
@@ -96,6 +97,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_site_guide.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_december_playtest.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_one_press.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_short_road.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_materials.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_onboard_look.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_power_screen.gd
@@ -191,6 +193,8 @@ jobs:
             flags: ""
           - walk: resume
             flags: "-- --resume"
+          - walk: workshop
+            flags: "-- --workshop"
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
