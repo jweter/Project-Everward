@@ -1748,9 +1748,9 @@ func upgrade_step(job: Dictionary, chosen:=false) -> Dictionary:
 			return basin_trip(job,rock,needed)
 		return fetch_rock(job,rock,needed)
 	var blocker: String=job["blocker"]
-	if (blocker.is_empty() and low_for_arm_job()) or blocker.ends_with("recharge first."):
+	if (blocker.is_empty() and low_for_arm_job()) or (chosen and blocker.ends_with("recharge first.")):
 		return charge_for("%s. %s"%[job["title"],job["gain"]])
-	if blocker=="Finish or release the fixture first.":
+	if chosen and blocker=="Finish or release the fixture first.":
 		return {"text":String(job["title"])+". The arm is busy holding a sample in the fixture. Take it out first.","label":"Release sample","module":"release_fixture","enabled":true,"control":"Research → Release"}
 	if blocker.is_empty() or blocker==recovery.OFF_SPINE or blocker.begins_with("The probe is turned"):
 		return build_step(job["title"],job["gain"],job["control"])
