@@ -131,13 +131,12 @@ func build(site: Node3D, sources: Array, preset: Dictionary) -> void:
 	for rock in rock_bodies:
 		var c: Vector3 = rock["center"]
 		level_zones.append(Vector3(c.x, c.z, float(rock["radius"])*2.6))
-	var rubble: Material = site.material(Color(0.32,0.265,0.225), 0.75)
 	var stone: Material = site.material(Color(0.255,0.232,0.225), 0.75)
 	# Loose stones: broken faces, and less dust than the bedrock keeps.
 	for look in [["loose", 1.0], ["facet", 0.8], ["dust", 0.24]]:
 		(stone as ShaderMaterial).set_shader_parameter(look[0], look[1])
 	for rock in rock_bodies:
-		mounds.append(_mound(rock["center"], rock["radius"], rubble))
+		mounds.append(_mound(rock["center"], rock["radius"], GroundMaterial.feathered()))
 	terrain = _land("BasinGround", NEAR, 0.5, 2.0, Rift.STRIP)
 	add_child(Rift.build(ground_y))
 	middle_land = _land("BasinRim", MIDDLE, 2.0, 4.0, NEAR)
@@ -366,10 +365,14 @@ func _mound(center: Vector3, radius: float, mat: Material) -> MeshInstance3D:
 				h = -0.02
 			row.append(Vector3(center.x + dir.x*maxf(rr, 0.001), floor_y + h, center.z + dir.y*maxf(rr, 0.001)))
 		grid.append(row)
+	# The basin's own ground, thinning out grain by grain at the foot.
+	var thin := func(r: int) -> Color: return Color(1, 0, 0.95*smoothstep(0.50, 1.0, float(r)/rings))
 	for r in range(rings):
 		for s in range(segments):
 			var t := (s + 1) % segments
-			_quad(st, grid[r][s], grid[r][t], grid[r + 1][t], grid[r + 1][s])
+			for corner in [[r, s], [r + 1, t], [r, t], [r, s], [r + 1, s], [r + 1, t]]:
+				st.set_color(thin.call(corner[0]))
+				st.add_vertex(grid[corner[0]][corner[1]])
 	st.generate_normals()
 	var node := MeshInstance3D.new()
 	node.name = "RubbleApron"
@@ -704,8 +707,12 @@ func _scatter(count: int, mat: Material) -> void:
 			# From farther off the same stones with a quarter of the faces.
 			var far := MultiMeshInstance3D.new()
 			far.name = "RegolithFar"
-			far.multimesh = mm.duplicate()
+			far.multimesh = MultiMesh.new()
+			far.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 			far.multimesh.mesh = Surfaces.rock(key.x, key.y - 1)
+			far.multimesh.instance_count = list.size()
+			for i in range(list.size()):
+				far.multimesh.set_instance_transform(i, list[i])
 			far.material_override = mat
 			var middle := mm.get_aabb().size.length()*0.5
 			node.visibility_range_end = 14.0 + middle
