@@ -54,6 +54,19 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_recycler"),&EverwardSim::get_recycler);
     ClassDB::bind_method(D_METHOD("set_recycler_automatic","on"),&EverwardSim::set_recycler_automatic);
     ClassDB::bind_method(D_METHOD("order_recycling","lot","on"),&EverwardSim::order_recycling);
+    ClassDB::bind_method(D_METHOD("get_neighbour"),&EverwardSim::get_neighbour);
+    ClassDB::bind_method(D_METHOD("get_lessons"),&EverwardSim::get_lessons);
+    ClassDB::bind_method(D_METHOD("get_known_recipes"),&EverwardSim::get_known_recipes);
+    ClassDB::bind_method(D_METHOD("get_learn_blocker","what","rocks"),&EverwardSim::get_learn_blocker);
+    ClassDB::bind_method(D_METHOD("learn","what","rocks"),&EverwardSim::learn);
+    ClassDB::bind_method(D_METHOD("get_parcel_stock"),&EverwardSim::get_parcel_stock);
+    ClassDB::bind_method(D_METHOD("get_send_blocker","key","kg"),&EverwardSim::get_send_blocker);
+    ClassDB::bind_method(D_METHOD("send_parcel","id","to","key","kg"),&EverwardSim::send_parcel);
+    ClassDB::bind_method(D_METHOD("get_receive_blocker","id","key","kg"),&EverwardSim::get_receive_blocker);
+    ClassDB::bind_method(D_METHOD("receive_parcel","id","key","kg"),&EverwardSim::receive_parcel);
+    ClassDB::bind_method(D_METHOD("settle_parcel","id","taken"),&EverwardSim::settle_parcel);
+    ClassDB::bind_method(D_METHOD("tell_parcel","id"),&EverwardSim::tell_parcel);
+    ClassDB::bind_method(D_METHOD("take_back_parcel","id"),&EverwardSim::take_back_parcel);
     ClassDB::bind_method(D_METHOD("get_bulk_degas","outcrop"),&EverwardSim::get_bulk_degas);
     ClassDB::bind_method(D_METHOD("get_bulk_degas_blocker","outcrop"),&EverwardSim::get_bulk_degas_blocker);
     ClassDB::bind_method(D_METHOD("start_bulk_degas","outcrop"),&EverwardSim::start_bulk_degas);
@@ -1958,6 +1971,86 @@ Dictionary EverwardSim::get_recycler() const {
 }
 bool EverwardSim::set_recycler_automatic(bool on) { return core_.set_recycler_automatic(on); }
 bool EverwardSim::order_recycling(const String& lot, bool on) { return core_.order_recycling(to_std(lot), on); }
+
+// Teach and Send Mk I: rock -> the proofs known of it, both ways across the binding. What is not
+// a list of words becomes a proof that no world bears out, and native refuses the lesson.
+static Dictionary proofs_out(const everward::simulation::RockProofs& proofs) {
+    Dictionary out;
+    for (const auto& [rock, known] : proofs) {
+        PackedStringArray list;
+        for (const auto& p : known) list.push_back(String::utf8(p.c_str()));
+        out[String::utf8(rock.c_str())] = list;
+    }
+    return out;
+}
+static everward::simulation::RockProofs proofs_in(const Dictionary& rocks) {
+    everward::simulation::RockProofs out;
+    const Array names = rocks.keys();
+    for (int64_t i = 0; i < names.size() && i <= static_cast<int64_t>(everward::simulation::neighbour_most_rocks); ++i) {
+        auto& known = out[to_std(String(names[i]))];
+        const Variant v = rocks[names[i]];
+        if (v.get_type() != Variant::ARRAY && v.get_type() != Variant::PACKED_STRING_ARRAY) continue;
+        const Array list = v;
+        for (int64_t k = 0; k < list.size() && k < 4; ++k) known.insert(to_std(String(list[k])));
+    }
+    return out;
+}
+Dictionary EverwardSim::get_neighbour() const {
+    const auto& n = core_.neighbour();
+    Dictionary d, received;
+    PackedStringArray taught;
+    for (const auto& id : n.taught) taught.push_back(String::utf8(id.c_str()));
+    for (const auto& [key, kg] : n.received_kg) received[String::utf8(key.c_str())] = kg;
+    Array outbox;
+    for (const auto& p : n.outbox) {
+        Dictionary e;
+        e["id"] = String::utf8(p.id.c_str());
+        e["to"] = String::utf8(p.to.c_str());
+        e["key"] = String::utf8(p.key.c_str());
+        e["kg"] = p.kg;
+        e["refused"] = p.refused;
+        e["told"] = p.told;
+        outbox.push_back(e);
+    }
+    d["taught"] = taught;
+    d["proofs"] = proofs_out(n.proofs);
+    d["received_kg"] = received;
+    d["outbox"] = outbox;
+    return d;
+}
+Dictionary EverwardSim::get_lessons() const {
+    Dictionary d;
+    for (const char* id : everward::simulation::lesson_recipes) {
+        const auto rocks = core_.lesson(id);
+        if (!rocks.empty()) d[id] = proofs_out(rocks);
+    }
+    return d;
+}
+PackedStringArray EverwardSim::get_known_recipes() const {
+    PackedStringArray out;
+    for (const char* id : everward::simulation::lesson_recipes) if (core_.recipe_known(id)) out.push_back(id);
+    return out;
+}
+String EverwardSim::get_learn_blocker(const String& what, const Dictionary& rocks) const {
+    return String::utf8(core_.learn_blocker(to_std(what), proofs_in(rocks)).c_str());
+}
+bool EverwardSim::learn(const String& what, const Dictionary& rocks) { return core_.learn(to_std(what), proofs_in(rocks)); }
+Dictionary EverwardSim::get_parcel_stock() const {
+    Dictionary d;
+    for (const auto& [key, kg] : core_.parcel_stock()) d[String::utf8(key.c_str())] = kg;
+    return d;
+}
+String EverwardSim::get_send_blocker(const String& key, double kg) const { return String::utf8(core_.send_blocker(to_std(key), kg).c_str()); }
+bool EverwardSim::send_parcel(const String& id, const String& to, const String& key, double kg) {
+    return core_.send_parcel(to_std(id), to_std(to), to_std(key), kg);
+}
+String EverwardSim::get_receive_blocker(const String& id, const String& key, double kg) const {
+    return String::utf8(core_.receive_blocker(to_std(id), to_std(key), kg).c_str());
+}
+bool EverwardSim::receive_parcel(const String& id, const String& key, double kg) { return core_.receive_parcel(to_std(id), to_std(key), kg); }
+bool EverwardSim::settle_parcel(const String& id, bool taken) { return core_.settle_parcel(to_std(id), taken); }
+bool EverwardSim::tell_parcel(const String& id) { return core_.tell_parcel(to_std(id)); }
+bool EverwardSim::take_back_parcel(const String& id) { return core_.take_back_parcel(to_std(id)); }
 
 String EverwardSim::get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const {
     return String::utf8(core_.fabricator_build_blocker(static_cast<int>(arm), to_std(id), {x, y, z}, radius).c_str());
