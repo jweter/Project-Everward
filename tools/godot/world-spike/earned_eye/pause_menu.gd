@@ -9,7 +9,7 @@ const SETTINGS := "user://everward_settings.json"
 const UNSAVED_S := 5.0
 const KEYS := [
 	["Esc", "pause menu"], ["Tab", "open or close the onboard computer"], ["F5", "saves"], ["F6", "report a problem"], ["F11", "full screen or window"],
-	["W S A D", "drive and turn, once a drive is fitted (arrow keys work too)"], ["J", "let José drive you somewhere, or take the wheel back"], ["B", "survey the basin"], ["R", "read a rock's light"], ["F", "furnace, or cut up wreckage"],
+	["W S A D", "drive and turn, once a drive is fitted (arrow keys work too)"], ["J", "let JosÃ© drive you somewhere, or take the wheel back"], ["B", "survey the basin"], ["R", "read a rock's light"], ["F", "furnace, or cut up wreckage"],
 	["N   G", "choose the next specimen, acquire it"], ["V", "switch between the forward and work view"], ["I", "letters, once somebody has left"], ["O   X", "optics on, optics off"],
 	["C   H", "computer on, hibernate"], ["T", "speed up time"], ["Space", "hop or launch, once you can"], ["P", "photo mode"], ["M", "sound on or off"]]
 
@@ -204,13 +204,21 @@ func _page_controls() -> void:
 	note.text = "The keys that work right now are always listed under the camera picture."
 	var grid := GridContainer.new()
 	grid.columns = 2
-	body.add_child(grid)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(460, 260)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.focus_mode = Control.FOCUS_ALL
+	body.add_child(scroll)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
 	for pair in KEYS:
 		var key := Label.new()
 		key.text = pair[0]
 		key.add_theme_color_override("font_color", Look.AMBER)
 		grid.add_child(key)
 		var what := Label.new()
+		what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		what.text = pair[1]
 		grid.add_child(what)
 	button("Back [Esc]", show_page.bind("main"))
