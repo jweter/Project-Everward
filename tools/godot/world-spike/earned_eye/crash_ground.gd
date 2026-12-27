@@ -77,6 +77,7 @@ var ramp: MeshInstance3D
 var grit: Node3D
 var ramp_rows: Array[PackedVector3Array] = []
 var scatter: Array[MultiMeshInstance3D] = []
+var far_scatter := {}   # the same stones for a distance, by their place in scatter
 var stones: Array = []             # where each of them lies, node by node
 ## Bounds of everything a stone must keep clear of.
 var work_area := Rect2()
@@ -699,6 +700,18 @@ func _scatter(count: int, mat: Material) -> void:
 		add_child(node)
 		scatter.append(node)
 		stones.append(list)
+		if key.y >= 2:
+			# From farther off the same stones with a quarter of the faces.
+			var far := MultiMeshInstance3D.new()
+			far.name = "RegolithFar"
+			far.multimesh = mm.duplicate()
+			far.multimesh.mesh = Surfaces.rock(key.x, key.y - 1)
+			far.material_override = mat
+			var middle := mm.get_aabb().size.length()*0.5
+			node.visibility_range_end = 14.0 + middle
+			far.visibility_range_begin = 14.0 + middle
+			add_child(far)
+			far_scatter[scatter.size() - 1] = far
 
 # Blocks that have come off the scarp and lie along its foot, clear of every
 # work point, route and the ground the wreck drives on.
@@ -906,6 +919,8 @@ func release() -> void:
 func _lay(n: int, i: int, at: Transform3D) -> void:
 	stones[n][i] = at
 	scatter[n].multimesh.set_instance_transform(i, at)
+	if far_scatter.has(n):
+		far_scatter[n].multimesh.set_instance_transform(i, at)
 
 func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: float, height: float = INF) -> void:
 	var detail := 0 if size < 0.07 else 1 if size < 0.20 else 2 if size < 0.55 else 3
@@ -914,7 +929,10 @@ func _place(groups: Dictionary, rng: RandomNumberGenerator, p: Vector3, size: fl
 	var basis := Basis(Vector3.UP, rng.randf()*TAU)*Basis(Vector3.RIGHT, rng.randf_range(-0.35, 0.35))*Basis(Vector3.FORWARD, rng.randf()*TAU)
 	basis = basis.scaled(Vector3(size, size*rng.randf_range(0.46, 0.76), size))
 	p.y = (ground_y(p.x, p.z) if height == INF else height) + size*rng.randf_range(-0.06, 0.20)
-	var key := Vector4i(rng.randi() % Surfaces.KINDS, detail, floori(p.x/tile), floori(p.z/tile))
+	var cell := Vector2i(floori(p.x/tile), floori(p.z/tile))
+	# Two shapes to a patch of ground: turned every way they pass for many, and a patch costs two draws.
+	var kind := posmod(cell.x*5 + cell.y*3 + (rng.randi() % 2)*4, Surfaces.KINDS)
+	var key := Vector4i(kind, detail, cell.x, cell.y)
 	if not groups.has(key):
 		groups[key] = []
 	groups[key].append(Transform3D(basis, p))

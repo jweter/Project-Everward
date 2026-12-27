@@ -90,6 +90,7 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_probe_plan.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_upgrade_reveal.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_mirror_field.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_steady_frames.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_launch_gear.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_opening_feedback.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_survey_navigation.gd

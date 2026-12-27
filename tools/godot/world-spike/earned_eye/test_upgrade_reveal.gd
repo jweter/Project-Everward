@@ -58,7 +58,10 @@ func run() -> void:
 	eye.terminal.menu.show()
 	eye.terminal.show_module("Hardware")
 	eye.terminal.refresh_process_view()
-	check(gallery.active and gallery.queue.is_empty() and gallery.selected.is_empty(), "a new game's Hardware screen has the probe and no parts yet")
+	check(gallery.active and gallery.selected.is_empty() and gallery.tags.is_empty() and gallery.tally.text.begins_with("0 of"), "a new game's Hardware screen has the probe and no parts yet")
+	gallery.cards["drive"].pressed.emit()
+	check(gallery.studio.pieces.size() > 0 and not gallery.studio.pieces[0]["node"].visible and gallery.studio.pieces[0]["ghost"].visible and not gallery.again.visible, "a part not built yet is a drawing in its place")
+	gallery.choose("")
 	eye.terminal.menu.hide()
 
 	# A game that has come as far as the last mirror row.
@@ -120,8 +123,6 @@ func run() -> void:
 	eye.terminal.show_module("Hardware")
 	eye.terminal.refresh_process_view()
 	check(gallery.tags.size() >= 5, "the parts are named on the probe: %d" % gallery.tags.size())
-	for id in gallery.cards:
-		check(gallery.cards[id].disabled == (int(now[id]["n"]) == 0), "%s opens only when it is built" % id)
 	gallery.cards["collector"].pressed.emit()
 	check(gallery.selected == "collector" and gallery.detail.visible and gallery.again.visible, "a picture opens its part")
 	gallery.again.pressed.emit()
@@ -130,5 +131,17 @@ func run() -> void:
 	press(KEY_ESCAPE)
 	check(not reveal.active and eye.terminal.menu.visible, "Escape closes the picture and leaves the computer open")
 	check(eye.sim.save_json() == before, "the Hardware screen changed nothing either")
+	# What was built last stands first, and still knows what it was before.
+	stage.look()
+	check(stage.newest().is_empty(), "a loaded game has nothing new")
+	stage.states["collector"]["n"] = 0
+	stage.states["collector"]["value"] = "0 W"
+	stage.best["collector"] = 0
+	stage.look()
+	check(stage.newest().get("id", "") == "collector" and stage.recent["collector"]["was"] == "0 W", "the newest part is known: " + str(stage.newest()))
+	stage.waiting.clear()
+	gallery.signature = "never"
+	gallery.refresh()
+	check(gallery.cards.keys()[0] == "collector", "and it stands first on the Hardware screen")
 	print("UPGRADE_REVEAL %s checks=%d failures=%d" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(1 if failures > 0 else 0)

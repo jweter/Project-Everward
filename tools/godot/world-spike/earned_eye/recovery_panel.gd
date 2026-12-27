@@ -764,12 +764,22 @@ func next_index() -> int:
 			return i
 	return -1
 
+## The rock the guide asks for, if it is not the one already picked up.
+func wanted_rock() -> int:
+	if host.terminal == null or host.terminal.card.get("module", "") != "goal_recovery":
+		return -1
+	var wanted := int(host.terminal.card.get("index", -1))
+	return -1 if state == "complete" and wanted == selected else wanted
+
+## With G the arm takes the rock the guide asks for: it is chosen already, or one was just picked up.
+func g_takes_wanted() -> bool:
+	return optical_online() and wanted_rock() >= 0 and not off_spine() and at_source_station(wanted_rock()) and (state == "complete" or state == "idle" and wanted_rock() == selected)
+
 func cycle_local() -> void:
 	var i := next_index()
 	# With one just picked up, the next is the one the guide asks for.
-	var wanted := int(host.terminal.card.get("index", -1)) if host.terminal != null and host.terminal.card.get("module", "") == "goal_recovery" else -1
-	if state == "complete" and wanted >= 0 and wanted != selected:
-		i = wanted
+	if state == "complete" and wanted_rock() >= 0:
+		i = wanted_rock()
 	if i >= 0:
 		select_source(i)
 		host._refresh()
@@ -806,7 +816,7 @@ func optical_prompt() -> String:
 	if off_spine():
 		return basin_prompt()
 	if state == "complete":
-		return "Specimen recovered. Tab: open computer" + ("   N: next one" if next_index() >= 0 else "")
+		return "Specimen recovered. Tab: open computer" + ("   G: pick up the next one" if wanted_rock() >= 0 else "   N: next one" if next_index() >= 0 else "")
 	var name_text := source_name(selected)
 	var center: PackedFloat64Array = host.sim.get_body_center(target())
 	if center.size() != 3:

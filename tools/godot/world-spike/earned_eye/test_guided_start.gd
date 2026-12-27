@@ -32,7 +32,7 @@ var quickest := 0.0
 ## The short road to orbit, which every new game leads down (docs/TWO_HOURS_TO_ORBIT.md).
 const ROAD: Array[String] = ["eye","specimen","collector","lens","first filter","true colour","drive","basin","new rock","far rock","ice seam","drill bit","thruster","furnace","tender","tank filled","first flight","scrap","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 ## With -- --workshop the card leads through everything the probe can build first.
-const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","thruster","furnace","tender","tank filled","first flight","second bit","far rock","fine eye","first filter","across the rift","true colour","scrap","road wheels","gas bottle","fan array","ice seam","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","first filter","true colour","thruster","furnace","tender","tank filled","first flight","second bit","far rock","ice seam","fine eye","scrap","road wheels","gas bottle","fan array","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 var milestones: Array[String] = ROAD
 var workshop := false
 

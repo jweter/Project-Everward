@@ -331,6 +331,10 @@ func _draw_trail(middle: Vector2, r: float) -> void:
 			draw_circle(at, 1.6, Color(Look.INK, 0.42), true, -1.0, true)
 
 ## Under the map: the key that changes how far it reaches, and how far that is.
+## What the map and its caption cover, for the marks at the edge of the view.
+func covered() -> Rect2:
+	return map_rect().grow(8).expand(map_rect().end + Vector2(0, 40)) if visible else Rect2()
+
 func _draw_caption(box: Rect2) -> void:
 	var middle := box.get_center().x
 	var text := "%.0f m across, %s" % [2.0*range_m, HELD_NAMES[held]]

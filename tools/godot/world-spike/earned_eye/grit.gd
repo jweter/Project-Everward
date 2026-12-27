@@ -6,7 +6,7 @@ extends Node3D
 const Surfaces = preload("res://earned_eye/surfaces.gd")
 const TILE := 3.0
 const SEED := 0x6217
-const SHADE := 2         # tiles round the eye whose stones throw shadows
+const SHADE := 1         # tiles round the eye whose stones throw shadows
 
 var ground: Node3D
 var stone: Material
@@ -88,10 +88,12 @@ static func layout(key: Vector2i, count: int, noise: FastNoiseLite, clear: Calla
 		out.append(Transform3D(turn.scaled(Vector3(size, size*squash, size)), p))
 	return out
 
-## Broken faces only show close up, so only the nine nearest tiles pay for them.
+## Broken faces only show close up: the stones underfoot get the most, the ring round
+## them fewer, and all the rest are thirty-two faces each.
 func _shape(key: Vector2i) -> Mesh:
-	var near := fine and maxi(absi(key.x - stood.x), absi(key.y - stood.y)) <= 1
-	return Surfaces.rock(posmod(key.x*7 + key.y*13, Surfaces.KINDS), 1 if near else 0)
+	var kind := posmod(key.x*7 + key.y*13, Surfaces.KINDS)
+	var off := maxi(absi(key.x - stood.x), absi(key.y - stood.y))
+	return Surfaces.pebble(kind) if off > 1 else Surfaces.rock(kind, 1 if fine and off == 0 else 0)
 
 ## A shadow costs a stone twice over again, wherever it lies: the distance that hides far stones
 ## does not hide them from the sun. Farther off, a shadow is a pixel or two under the stone.

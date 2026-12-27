@@ -20,6 +20,7 @@ uniform sampler2D gravel_normal : repeat_enable, filter_linear_mipmap_anisotropi
 uniform sampler2D rock_colour : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_normal : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grain_map : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float streamers = 1.0;
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
@@ -109,6 +110,22 @@ void fragment() {
 	vec2 roll=(swell.rg*2.0-1.0)*0.34+(heave.rg*2.0-1.0)*0.20*(1.0-smoothstep(60.0,160.0,away));
 	g+=vec3(roll.x,0.0,roll.y)*(1.0-0.55*drift);
 	c.rgb*=0.80+0.40*mix(swell.a,heave.a,0.4);
+	// Crusted grains and crumbs, for the few metres where they can be told apart.
+	float near=1.0-smoothstep(2.5,10.0,away);
+	if (near>0.0) {
+		vec4 crust=texture(grain_map,wp.xz*1.7); vec4 crumb=texture(grain_map,wp.xz*6.1+0.37);
+		g.xz+=((crust.rg*2.0-1.0)*0.42+(crumb.rg*2.0-1.0)*0.40)*near;
+		c.rgb*=mix(1.0,0.78+0.44*mix(crust.a,crumb.a,0.55),near);
+	}
+	// Dust on the move: thin streamers that run downwind over the flat, in gusts.
+	vec2 along=vec2(0.8601,0.5101);
+	vec2 q=vec2(dot(wp.xz,along),dot(wp.xz,vec2(-along.y,along.x)));
+	q.y+=0.8*sin(q.x*0.21+TIME*0.35)+0.25*sin(q.x*0.9-TIME*0.9);
+	float gust=texture(grain_map,q*vec2(0.007,0.012)-vec2(TIME*0.013,0.0)).a;
+	float wisp=texture(grain_map,vec2(q.x*0.034-TIME*0.075,q.y*0.31)).a;
+	float blown=smoothstep(0.56,0.82,wisp*0.62+gust*0.42)*(1.0-COLOR.g)*(1.0-smoothstep(0.05,0.14,1.0-n.y));
+	blown*=streamers*mix(0.45,1.0,smoothstep(2.0,12.0,away));
+	c.rgb=mix(c.rgb,vec3(0.50,0.375,0.265),0.36*blown); g*=1.0-0.75*blown;
 	float steep=1.0-n.y;
 	float bare=smoothstep(0.13,0.27,steep+0.10*(macro-0.5)+0.10*(local-0.5));
 	if (bare>0.0) {

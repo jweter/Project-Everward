@@ -40,7 +40,7 @@ static func scrim() -> StyleBoxTexture:
 	return box
 
 ## The guide's NEXT line as it reads on the picture itself, where "View eye" is already done.
-static func next_step(advice: String) -> String:
+static func next_step(advice: String, g_takes_it := false) -> String:
 	for line in advice.split("\n"):
 		if line.strip_edges().begins_with("NEXT"):
 			var step := line.strip_edges().get_slice(":", 0) + ": "
@@ -48,6 +48,8 @@ static func next_step(advice: String) -> String:
 			# This picture is the eye, so there is nothing left to press.
 			if rest.begins_with("View eye"):
 				return ""
+			if g_takes_it and rest.ends_with("→ Acquire local specimen"):
+				return step + "Press G to pick up " + rest.get_slice(" → ", 1)
 			return step + rest.left(1).to_upper() + rest.substr(1) + ("   [Tab]" if rest.contains("→") else "")
 	return ""
 
