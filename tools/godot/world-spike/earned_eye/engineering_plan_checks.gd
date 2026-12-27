@@ -466,6 +466,11 @@ static func verify() -> Array[Dictionary]:
 	shed["allocations"] = PackedFloat64Array([0.0, 0.0, 25.0, 0.0])
 	var endure := Plan.for_item(item(Planner.recommend(shed), "endurance"), shed)
 	results.append({"name":"endurance marks circuits shed and points at hibernation","ok":states(endure) == [Plan.DONE, Plan.NEXT, Plan.TODO] and endure["next"].get("module") == "Recovery"})
+	shed["survival_energy"].merge({"reserve_j":100970.0,"capacity_j":120000.0,"generation_w":0.0}, true)
+	results.append({"name":"a draining but well charged battery is not a project","ok":Planner.recommend(shed).all(func(e): return e["id"] != "endurance")})
+	shed["survival_energy"]["reserve_j"] = 30000.0
+	var low := Plan.for_item(item(Planner.recommend(shed), "endurance"), shed)
+	results.append({"name":"a low battery at night brings it back and says when charging starts","ok":String(low["next"].get("note","")).contains("sunrise")})
 	# Metrology density opens its own experiment and finishes once measured.
 	var met := stocked.duplicate(true)
 	var host := GoalChecks.refined("lot-04")

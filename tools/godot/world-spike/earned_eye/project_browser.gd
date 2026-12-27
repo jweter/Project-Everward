@@ -43,6 +43,9 @@ const SORTS := ["Most important first", "Ready first", "Fewest steps left", "Clo
 const SETUP_WORDS := ["seat", "release", "unfold", "stow", "deploy", "zero load", "zero-load", "optics", "powered", "circuit", "cpu", "cool", "port tool", "daylight", "too dark", "restart", "secured"]
 const RESOURCE_WORDS := ["kj", " j ", "energy", "reserve", "charge", " kg", "stock", "recover", "collect", "not enough"]
 
+## Other words a player may look for a project by.
+const ALSO_CALLED := {"optics": "optical optics eye camera lens colour color filter scan mirror sharper picture"}
+
 var search: LineEdit
 var filter: OptionButton
 var sorting: OptionButton
@@ -99,7 +102,7 @@ static func status_of(item: Dictionary, plan: Dictionary, running_lot: String = 
 	var next: Dictionary = plan.get("next", {})
 	if state == "CRITICAL":
 		return CRITICAL
-	if state in ["OPERATING", "PROTOTYPE INSTALLED", "GROUND PROTOTYPE INSTALLED", "EVIDENCE RECORDED", "PROTOTYPE REFERENCE CHECKED"]:
+	if not item.get("unfinished", false) and state in ["OPERATING", "PROTOTYPE INSTALLED", "GROUND PROTOTYPE INSTALLED", "EVIDENCE RECORDED", "PROTOTYPE REFERENCE CHECKED"]:
 		return DONE
 	var lot := String(next.get("lot", item.get("lot", "")))
 	if not running_lot.is_empty() and lot == running_lot:
@@ -108,6 +111,8 @@ static func status_of(item: Dictionary, plan: Dictionary, running_lot: String = 
 		return AVAILABLE
 	if state == "INSTRUMENT REQUIRED":
 		return INSTRUMENT
+	if next.is_empty() and item.get("unfinished", false):
+		return SETUP
 	if next.is_empty():
 		# Every step that can be done is done; the rest is not in the game.
 		return FUTURE if plan.get("steps", []).any(func(row): return row["state"] == Plan.FUTURE) else RESEARCH
@@ -168,7 +173,7 @@ func present(entries: Array, snapshot: Dictionary, chosen: String, inspected_now
 func visible_rows() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
 	var only := "" if filter.selected <= 0 else filter.get_item_text(filter.selected)
-	var out := rows.filter(func(row): return (only.is_empty() or row["status"] == only) and (wanted.is_empty() or (row["title"] + " " + row["group"] + " " + row["status"] + " " + Plain.lot(row["lot"])).to_lower().contains(wanted)))
+	var out := rows.filter(func(row): return (only.is_empty() or row["status"] == only) and (wanted.is_empty() or (row["title"] + " " + row["group"] + " " + row["status"] + " " + Plain.lot(row["lot"]) + " " + ALSO_CALLED.get(row["id"], "")).to_lower().contains(wanted)))
 	var ready := STATUSES.keys()
 	var left := func(row): return row["total"] - row["done"]
 	var share := func(row): return float(row["done"])/maxf(1.0, row["total"])

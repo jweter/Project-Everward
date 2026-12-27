@@ -60,7 +60,7 @@ The lens is made from a lot's **cast blank** (the existing `cast_blank` step: me
 
 ## Presentation (slice 2)
 
-- Engineering → Optical head recovery lists the lens route in order on the lot furthest along it: inspect, thermal, melt, cast blank, then the four lens stages, with the native blocker on the current step. A lot whose blank failed transmission or whose lens failed QC is skipped.
+- Engineering → Improve your view lists the lens route in order on the lot furthest along it: inspect, thermal, melt, cast blank, then the four lens stages, with the native blocker on the current step. A lot whose blank failed transmission or whose lens failed QC is skipped.
 - Research shows a purpose line for each lens step.
 - `optical_feed.gd`: the feed renders at the measured horizontal resolution at 16:9 (285 px → 285 x 160); missing or invalid data keeps 160 x 90. The status reads `LENS MK I // 285 x 160 MONOCHROME`, and a one-time notice names the old and new size.
 - The feed stays monochrome: a lens adds detail, not colour. A colour sensor is listed as a future step with no recipe.
