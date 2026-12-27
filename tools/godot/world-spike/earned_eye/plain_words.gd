@@ -73,7 +73,7 @@ static func tidy(text: String) -> String:
 		text = _swap(text, hit.get_string(), "%s%s" % [_called("awakening-lot-" + hit.get_string(1), "Specimen %d" % int(hit.get_string(1))), "" if piece.is_empty() else ", piece %d" % int(piece)])
 	for hit in _cut.search_all(text):
 		text = _swap(text, hit.get_string(), "%s, %s %d" % [_called("crash-%s-%s" % [hit.get_string(1), hit.get_string(2)], "%s %s" % [hit.get_string(1).capitalize(), hit.get_string(2).to_upper()]), "sample" if hit.get_string(3) == "cut" else "portion", int(hit.get_string(4))])
-	return text
+	return text.replace("campaign-cell:", "Cell of ")
 
 static func _called(rock: String, place: String) -> String:
 	return "%s (%s)" % [known[rock], place.left(1).to_lower() + place.substr(1)] if known.has(rock) else place

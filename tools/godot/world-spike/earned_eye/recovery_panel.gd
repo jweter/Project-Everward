@@ -886,8 +886,11 @@ func basin_prompt() -> String:
 		return "Open ground. B: survey the basin for rock"
 	var rock:=floor_rock()
 	var name_text: String=CrashSite.rock_name(rock["id"]).capitalize()+"  "+rock_hint(rock).to_lower()
+	var order:=rock_order()
+	if not order.is_empty():
+		return name_text+"   "+("F: "+String(order["text"]) if String(order["blocker"]).is_empty() else String(order["blocker"]))
 	if floor_in_reach():
-		return name_text+"   Tab: drill it from Recovery"
+		return name_text
 	return name_text+("   R: read %s's light" % CrashSite.rock_name(light_target()["id"]) if light_blocker().is_empty() else "   W A S D: drive")
 
 func inspect_delivery() -> void:
@@ -1171,6 +1174,16 @@ func jose_target(place: Dictionary) -> Vector2:
 	var at: PackedFloat64Array=host.sim.get_body_center(place["id"])
 	return host.terminal.arm_stop(Vector2(at[0],at[1])) if at.size()==3 else Vector2.INF
 
+## What the arm works at this place, INF where there is nothing to work.
+func jose_thing(place: Dictionary) -> Vector2:
+	match String(place.get("id","")):
+		"", "foot":
+			return Vector2.INF
+		"furnace":
+			return Vector2(furnace_info()["hearth"][0],furnace_info()["hearth"][1])
+	var at: PackedFloat64Array=host.sim.get_body_center(place["id"])
+	return Vector2(at[0],at[1]) if at.size()==3 else Vector2.INF
+
 func jose_in_reach(place: Dictionary) -> bool:
 	match String(place.get("id","")):
 		"", "foot":
@@ -1213,12 +1226,17 @@ func jose_refusal(place: Dictionary) -> String:
 		return "The rubble ridge is in the way. Hop back over it first (Power)."
 	if host.terminal.expedition.beyond(here)!=host.terminal.expedition.beyond(to):
 		return "The rift is in the way. Only a hop gets across."
-	if jose_in_reach(place) or here.distance_to(to)<=Jose.REACHED_M:
+	# Standing on the mark is not enough: the arm's side has to face the work.
+	if jose_in_reach(place) or here.distance_to(to)<=Jose.REACHED_M and jose_turned(place):
 		return "You are here."
 	# Turning into the parking spot at the top costs him several pulses more.
 	if host.terminal.low_for_drive(jose_distance(place) if place.has("id") else 1.5*jose_distance(place)+8.0):
 		return "The battery is too low for the way there (about %.0f m). Recharge first." % jose_distance(place)
 	return ""
+
+func jose_turned(place: Dictionary) -> bool:
+	var thing:=jose_thing(place)
+	return thing==Vector2.INF or absf(angle_difference(deg_to_rad(heading()),host.terminal.arm_ahead(thing).angle()))<=deg_to_rad(Jose.FACE_DEG)
 
 func jose_distance(place: Dictionary) -> float:
 	var here: Vector2=host.terminal.expedition.here()
@@ -1346,9 +1364,12 @@ func advance_roaming(place: Dictionary, p: Dictionary, here: Vector2, driving: b
 		jose_nearest=minf(jose_nearest,here.distance_to(leg))
 		jose_nearest_s=now
 	var held: bool=p.get("ground_drive_held",false)
-	var d: Dictionary=Jose.roam({"close":Jose.MARK_M if final and place["id"]!="foot" else Jose.REACHED_M,"here":here,"to":leg,"heading":heading(),"turning":driving and not held,"driving":held,
+	var ctx:={"close":Jose.MARK_M if final and place["id"]!="foot" else Jose.REACHED_M,"here":here,"to":leg,"heading":heading(),"turning":driving and not held,"driving":held,
 		"in_reach":jose_in_reach(place),"on_ramp":not bool(p.get("on_level_ground",true)),"blocker":String(p.get("ground_trial_blocker","")),
-		"energy_j":float(p.get("reserve_j",0.0)),"floor_j":float(p.get("critical_reserve_j",0.0))+1000.0,"stuck_s":now-jose_nearest_s})
+		"energy_j":float(p.get("reserve_j",0.0)),"floor_j":float(p.get("critical_reserve_j",0.0))+1000.0,"stuck_s":now-jose_nearest_s}
+	if final and jose_thing(place)!=Vector2.INF:
+		ctx["face"]=rad_to_deg(host.terminal.arm_ahead(jose_thing(place)).angle())
+	var d: Dictionary=Jose.roam(ctx)
 	match d["action"]:
 		"arrived":
 			host.sim.stop_ground_trial()
@@ -1762,7 +1783,59 @@ func work_furnace() -> bool:
 	if not wreckage.is_empty():
 		return take_order(salvage_order(wreckage))
 	var info:=furnace_info()
-	return false if info.is_empty() else take_order(furnace_order(info))
+	var kiln: Dictionary={} if info.is_empty() else furnace_order(info)
+	if not kiln.is_empty() and String(kiln["blocker"]).is_empty() and (info["built"] or not floor_in_reach()):
+		return take_order(kiln)
+	var rock:=rock_order()
+	if not rock.is_empty():
+		return take_rock_order(rock)
+	return false if kiln.is_empty() else take_order(kiln)
+
+## What F does with the rock the wreck stands beside: line the hull up, grind a
+## bit, or drill. Empty when no rock is near enough to be meant.
+const ROCK_NEAR_M := 8.0
+func rock_order() -> Dictionary:
+	if not optical_online() or not on_floor() or jose_engaged or host.probe_moving() or state not in ["idle","complete","blocked"]:
+		return {}
+	var rock:=floor_rock()
+	if rock_offset(rock).length()>ROCK_NEAR_M:
+		return {}
+	var known: String=CrashSite.rock_name(rock["id"])
+	if not floor_in_reach():
+		var place:=jose_index(rock["id"])
+		if place<0 or not jose_available():
+			return {}
+		return {"job":"line_up","place":place,"text":"Line up with "+known,"blocker":jose_refusal(jose_places()[place])}
+	if host.sim.get_fitted_drill_bit().is_empty():
+		var bit:=drill_bit_candidate()
+		if not String(bit["lot"]).is_empty():
+			return {"job":"bit","text":"Grind a drill bit, then drill "+known,"blocker":""}
+		return {"job":"bit","text":"Drill "+known,"blocker":"In reach, but the probe has no drill bit. "+bit_whereabouts()}
+	return {"job":"drill","text":"Drill "+known,"blocker":drill_request_blocker()}
+
+## Where the bit went, and what gets this rock drilled.
+func bit_whereabouts() -> String:
+	if not String(bot_info().get("drill_bit_lot","")).is_empty():
+		return "It is in the mining bot. Q: drive the bot here to mine this rock."
+	return drill_bit_candidate()["reason"]
+
+func take_rock_order(order: Dictionary) -> bool:
+	survey_result=""
+	if not String(order["blocker"]).is_empty():
+		message=order["blocker"]
+		survey_result=message
+		refresh()
+		return false
+	match String(order["job"]):
+		"line_up":
+			select_jose_place(order["place"])
+			toggle_jose()
+			return false
+		"bit":
+			start_drill_bit()
+		"drill":
+			start_outcrop_drill()
+	return true
 
 func take_order(order: Dictionary) -> bool:
 	survey_result=""
@@ -2132,7 +2205,32 @@ func advance_survey() -> void:
 		surveying=false
 		message=host.sim.get_last_outcrop_result() if ready_native() else INITIAL_MESSAGE
 		survey_result=message
+		if message.contains("nothing new"):
+			empty_surveys.append(here())
 		refresh()
+
+## Places on this side of the rift that, between them, see the whole basin floor
+## with the first eye. They are laid out evenly and say nothing about the rocks.
+const LOOKOUTS := [Vector2(14.0,10.0),Vector2(13.0,21.0),Vector2(2.0,22.0),Vector2(-7.0,15.0),Vector2(-9.0,27.0),Vector2(3.0,33.0),Vector2(17.0,35.0),Vector2(-8.0,36.0)]
+## Where a survey found nothing since the game was opened.
+var empty_surveys: Array[Vector2]=[]
+
+func here() -> Vector2:
+	var at: PackedFloat64Array=host.sim.get_position()
+	return Vector2(at[0],at[1])
+
+## The nearest place still worth a survey while this one has been searched; INF when
+## the player may as well survey here.
+func next_lookout() -> Vector2:
+	var reach: float=0.6*minf(float(survey_info().get("range_m",8.0)),15.0)
+	var searched:=func(spot: Vector2) -> bool: return empty_surveys.any(func(done): return done.distance_to(spot)<reach)
+	if not searched.call(here()):
+		return Vector2.INF
+	var best:=Vector2.INF
+	for spot in LOOKOUTS:
+		if not searched.call(spot) and here().distance_to(spot)<here().distance_to(best):
+			best=spot
+	return best
 
 static func navigation_ids() -> Array:
 	return CrashSite.floor_rocks().map(func(rock): return rock["id"])

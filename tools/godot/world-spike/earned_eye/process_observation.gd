@@ -4,6 +4,7 @@ const Plain = preload("res://earned_eye/plain_words.gd")
 ## installed on the probe. Never submits commands or advances simulation time.
 const TestBench = preload("res://earned_eye/test_bench.gd")
 const Reports = preload("res://earned_eye/lab_reports.gd")
+const SampleLook = preload("res://earned_eye/sample_look.gd")
 var bench: TestBench
 var feed: SubViewport
 var screen: TextureRect
@@ -28,12 +29,19 @@ var residue: MeshInstance3D
 var display_state: Dictionary = {}
 var process_rig: Node3D
 var cell_rig: Node3D
+## The rock on show: rough, cast smooth, and molten. All dressed as one lot.
+var rough_rock: ShaderMaterial
+var smooth_rock: ShaderMaterial
+var molten_rock: ShaderMaterial
+var dressed := "?"
 var specimen_rig: Node3D
 var specimen_sphere: MeshInstance3D
 var fraction_bins: Node3D
 var fraction_bars: Array[MeshInstance3D]=[]
 var coupon_plates: Array[MeshInstance3D]=[]
 var diameter_gauge: Node3D
+var bench_top: MeshInstance3D
+var mold_front: MeshInstance3D
 var volume_gauge: Node3D
 var cell_layers: Node3D
 var cell_contacts: Node3D
@@ -73,7 +81,8 @@ func mount() -> void:
 	inspect_bar.hide()
 	feed = SubViewport.new()
 	feed.name = "FixtureModelViewport"
-	feed.size = Vector2i(480, 270)
+	feed.size = Vector2i(960, 540)
+	feed.msaa_3d = Viewport.MSAA_4X
 	feed.own_world_3d = true
 	feed.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(feed)
@@ -88,7 +97,7 @@ func mount() -> void:
 	screen.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(screen)
 	var footer := Label.new()
-	footer.text = "Telemetry reconstruction | logical fixture, not a physical camera image. Close or switch tabs to continue unattended; results are banked in Research."
+	footer.text = "Drawn from the readings, not a camera picture. Each rock has a look of its own, but a look proves nothing: only the readings do. Close or switch tabs to continue unattended; results are banked in Research."
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(footer)
 	_build_fixture()
@@ -102,9 +111,7 @@ func material(color: Color, metallic: float, roughness: float) -> StandardMateri
 	return m
 
 func box(parent: Node, pos: Vector3, dimensions: Vector3, mat: Material) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = dimensions
-	return part(parent,mesh,pos,mat)
+	return part(parent,SampleLook.block(dimensions),pos,mat)
 
 func part(parent: Node, mesh: Mesh, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var item := MeshInstance3D.new()
@@ -118,12 +125,7 @@ func _build_fixture() -> void:
 	var stage := Node3D.new()
 	feed.add_child(stage)
 	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.035,0.045,0.05)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.8,0.8,0.8)
-	env.environment.ambient_light_energy = 0.65
+	env.environment = SampleLook.studio()
 	stage.add_child(env)
 	var camera := Camera3D.new()
 	fixture_camera=camera
@@ -135,25 +137,34 @@ func _build_fixture() -> void:
 	var key := DirectionalLight3D.new()
 	stage.add_child(key)
 	key.rotation_degrees = Vector3(-55,-35,0)
-	key.light_energy = 1.5
+	key.light_energy = 1.7
+	key.light_color = Color(1.0,0.965,0.91)
+	key.light_angular_distance = 2.0
+	key.shadow_enabled = true
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_max_distance = 9.0
 	var fill:=DirectionalLight3D.new()
 	stage.add_child(fill)
 	fill.rotation_degrees=Vector3(-28,125,0)
-	fill.light_energy=0.55
-	var steel := material(Color(0.42,0.45,0.47),0.55,0.42)
-	var refractory := material(Color(0.23,0.22,0.19),0.0,0.88)
-	var sample := material(Color(0.59,0.59,0.59),0.0,0.82)
-	var melt := material(Color(0.64,0.66,0.68),0.0,0.25)
-	var copper:=material(Color(0.47,0.29,0.18),0.45,0.48)
-	var dark:=material(Color(0.10,0.12,0.13),0.1,0.7)
+	fill.light_energy=0.35
+	fill.light_color=Color(0.80,0.90,1.0)
+	var steel := SampleLook.worn(Color(0.52,0.54,0.56),0.90,0.36)
+	var refractory := SampleLook.worn(Color(0.42,0.38,0.32),0.0,0.90,false)
+	rough_rock = SampleLook.material_of("")
+	smooth_rock = SampleLook.material_of("")
+	smooth_rock.set_shader_parameter("smooth_cut",1.0)
+	molten_rock = SampleLook.material_of("")
+	molten_rock.set_shader_parameter("melted",1.0)
+	var copper:=SampleLook.worn(Color(0.78,0.43,0.26),0.92,0.34)
+	var dark:=SampleLook.worn(Color(0.075,0.085,0.095),0.25,0.55,false)
+	# A bench top to stand on, so nothing floats in the dark.
+	var top_look:=SampleLook.worn(Color(0.085,0.09,0.095),0.15,0.42,false)
+	top_look.normal_scale=0.10
+	top_look.uv1_scale=Vector3.ONE*2.4
+	bench_top=box(stage,Vector3.ZERO,Vector3(24.0,0.10,24.0),top_look)
 	specimen_rig=Node3D.new()
 	stage.add_child(specimen_rig)
-	var sphere:=SphereMesh.new()
-	sphere.radius=0.72
-	sphere.height=1.44
-	sphere.radial_segments=32
-	sphere.rings=16
-	specimen_sphere=part(specimen_rig,sphere,Vector3(0,0.72,0),material(Color(0.55,0.55,0.55),0.0,0.85))
+	specimen_sphere=part(specimen_rig,SampleLook.mesh_of("",3),Vector3(0,0.72,0),rough_rock)
 	# Schematic equal-sized bins; colored bars encode mass share, not particle geometry.
 	fraction_bins=Node3D.new()
 	specimen_rig.add_child(fraction_bins)
@@ -172,6 +183,7 @@ func _build_fixture() -> void:
 	var gauge_mat:=material(Color(0.20,0.76,0.78),0.0,0.6)
 	diameter_gauge=Node3D.new()
 	specimen_rig.add_child(diameter_gauge)
+	diameter_gauge.position.z=0.86
 	box(diameter_gauge,Vector3(0,-0.12,0),Vector3(1.44,0.025,0.035),gauge_mat)
 	for i in range(11):
 		var h:=0.15 if i in [0,5,10] else 0.07
@@ -204,23 +216,15 @@ func _build_fixture() -> void:
 	box(stage,Vector3(0,1.25,-0.65),Vector3(2.45,0.16,0.18),steel)
 	box(stage,Vector3(0,0.17,0),Vector3(1.55,0.28,1.3),refractory)
 	# Open-top proxy molds: geometry is presentational, never collision authority.
-	var tray := CylinderMesh.new()
-	tray.top_radius = 0.68
-	tray.bottom_radius = 0.68
-	tray.height = 0.14
-	round_mold = part(stage,tray,Vector3(0,0.37,0),steel)
+	round_mold = part(stage,SampleLook.pot(0.525,0.62,0.30,0.435,0.68),Vector3.ZERO,refractory)
 	cast_mold = Node3D.new()
 	stage.add_child(cast_mold)
 	box(cast_mold,Vector3(0,0.37,0),Vector3(1.35,0.14,0.9),steel)
-	for x in [-0.64,0.64]:
-		box(cast_mold,Vector3(x,0.48,0),Vector3(0.07,0.22,0.9),steel)
-	box(cast_mold,Vector3(0,0.48,-0.42),Vector3(1.35,0.22,0.07),steel)
-	var rock := SphereMesh.new()
-	rock.radius = 0.36
-	rock.height = 0.66
-	rock.radial_segments = 7
-	rock.rings = 4
-	solid = part(stage,rock,Vector3(0,0.70,0),sample)
+	for x in [-0.61,0.61]:
+		box(cast_mold,Vector3(x,0.53,0),Vector3(0.12,0.32,0.9),steel)
+	box(cast_mold,Vector3(0,0.53,-0.395),Vector3(1.35,0.32,0.11),steel)
+	mold_front=box(cast_mold,Vector3(0,0.53,0.395),Vector3(1.35,0.32,0.11),steel)
+	solid = part(stage,SampleLook.mesh_of("",3),Vector3(0,0.70,0),rough_rock)
 	solid.rotation_degrees = Vector3(13,21,19)
 	var pool := CylinderMesh.new()
 	pool.top_radius = 0.52
@@ -229,7 +233,7 @@ func _build_fixture() -> void:
 	circular_pool=pool
 	rectangular_pool=BoxMesh.new()
 	rectangular_pool.size=Vector3(1.10,0.20,0.68)
-	liquid = part(stage,pool,Vector3(0,0.48,0),melt)
+	liquid = part(stage,pool,Vector3(0,0.48,0),molten_rock)
 	# Distinct logical fixtures. Heater rails and feed lines are schematic,
 	# not evidence of particular installed technology or temperatures.
 	heater=Node3D.new()
@@ -254,7 +258,7 @@ func _build_fixture() -> void:
 	box(separation_channel,Vector3(0.69,0.38,0.34),Vector3(0.43,0.09,0.20),steel)
 	for z in [0.22,0.46]:
 		box(separation_channel,Vector3(0.69,0.45,z),Vector3(0.43,0.12,0.04),steel)
-	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),sample)
+	blank = box(stage,Vector3(0,0.55,0),Vector3(1.1,0.22,0.68),smooth_rock)
 	residue_tray = box(stage,Vector3(0.94,0.16,0.55),Vector3(0.60,0.12,0.68),steel)
 	residue = box(stage,Vector3(0.94,0.29,0.55),Vector3(0.48,0.14,0.54),refractory)
 	metrology_head = Node3D.new()
@@ -326,6 +330,30 @@ func build_cell_rig(steel: Material, dark: Material) -> void:
 	for x in [-0.98,0.98]:
 		box(cell_mount,Vector3(x,0.11,0),Vector3(0.16,0.20,1.25),steel)
 
+## Gives the rock on show the colour, grain and shape of the lot it is.
+func dress(lot: String) -> void:
+	if dressed==lot:
+		return
+	dressed=lot
+	for surface in [rough_rock,smooth_rock,molten_rock]:
+		SampleLook.dress(surface,lot)
+	specimen_sphere.mesh=SampleLook.mesh_of(lot,3)
+	specimen_sphere.scale=SampleLook.size_of(lot,0.72)
+	# It lies on the bench top beside its ruler, whatever its shape.
+	specimen_sphere.position.y=SPECIMEN_TOP-SampleLook.lowest(specimen_sphere.mesh)*specimen_sphere.scale.y
+	solid.mesh=SampleLook.mesh_of(lot,3)
+	solid_size=SampleLook.size_of(lot,0.40)
+
+## The rough rock's own size; the tests scale it down as it melts.
+var solid_size := Vector3.ONE*0.4
+
+## A specimen on show turns slowly, so its crystals catch the light.
+const TURN_DEG_S := 9.0
+const SPECIMEN_TOP := -0.135
+func _process(delta: float) -> void:
+	if specimen_sphere!=null and feed.render_target_update_mode!=SubViewport.UPDATE_DISABLED and specimen_sphere.is_visible_in_tree():
+		specimen_sphere.rotate_y(deg_to_rad(TURN_DEG_S)*delta)
+
 const ZOOM_IN := -16.0
 const ZOOM_OUT := 16.0
 var inspect_tilt := 0.0
@@ -376,13 +404,15 @@ func inside_frame(node: Node3D, safe: Rect2) -> bool:
 func apply_inspection() -> void:
 	var is_cell:=cell_rig.visible
 	var installed: bool=is_cell and display_state.get("module_installed",false)
-	var target_y: float=0.52 if bench.visible else (0.32 if fraction_bins.visible else 0.72) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
+	var target_y: float=0.52 if bench.visible else (0.32 if fraction_bins.visible else 0.72 if volume_gauge.visible else 0.42) if specimen_rig.visible else ((0.38 if installed else 0.52) if is_cell else 0.45)
 	var base_fov: float=(34.0 if fraction_bins.visible else 24.0) if specimen_rig.visible else ((28.5 if installed else CELL_FOV) if is_cell else PROCESS_FOV)
 	var arm:=Vector3(2.7,2.4,3.8)
 	arm=arm.rotated(arm.cross(Vector3.UP).normalized(),deg_to_rad(inspect_tilt))
 	fixture_camera.position=arm.rotated(Vector3.UP,deg_to_rad(inspect_yaw))
 	fixture_camera.look_at(Vector3(0,target_y,0))
 	fixture_camera.fov=base_fov
+	# The bench top meets the foot of whatever stands on it.
+	bench_top.position.y=-0.055+(-0.12 if bench.visible else ((-0.06 if fraction_bins.visible else SPECIMEN_TOP) if specimen_rig.visible else ((-0.09 if installed else 0.0) if is_cell else -0.24)))
 	var size:=Vector2(feed.size)
 	var safe:=Rect2(size*0.04,size*0.92)
 	# Widen only if necessary to keep every visible mesh envelope inside.
@@ -412,6 +442,7 @@ func present_test(record: Dictionary, row: Dictionary) -> void:
 	cell_rig.hide()
 	specimen_rig.hide()
 	bench.show()
+	dress(String(record.get("lot","")))
 	bench.show_test(test,record,row)
 	display_state={"test":test,"lot":record.get("lot",""),"tick":report["tick"]}
 	begin_inspection("test:%s:%s:%d"%[record.get("lot",""),test,report["tick"]])
@@ -531,15 +562,18 @@ func present_tray(telemetry: Dictionary) -> void:
 		return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	dress(String(lot))
 	var capturing := operation=="gas capture"
 	heater.visible=capturing
 	gas_gauge.visible=capturing
 	separation_channel.hide()
+	rough_rock.set_shader_parameter("melted",0.0)
 	forming_head.visible=stage in ["tray forming","electrical forming","collector forming","Machine a cold-gas nozzle and valve","Cut and polish a colour filter disc"]
 	# Static schematic die: don't fabricate ram travel from abstract work fraction.
 	metrology_head.visible = telemetry.get("operation")=="metrology"
 	round_mold.hide()
 	cast_mold.show()
+	mold_front.hide()
 	residue_tray.hide()
 	residue.hide()
 	liquid.hide()
@@ -548,7 +582,7 @@ func present_tray(telemetry: Dictionary) -> void:
 	if telemetry.get("operation") == "metrology":
 		blank.hide()
 		solid.show()
-		solid.scale = Vector3.ONE
+		solid.scale = solid_size
 		solid.position.y = 0.70
 		metrology_head.position.y = lerpf(0.28,0.0,float(progress))
 	elif capturing:
@@ -557,7 +591,7 @@ func present_tray(telemetry: Dictionary) -> void:
 		cast_mold.hide()
 		round_mold.show()
 		solid.show()
-		solid.scale = Vector3.ONE
+		solid.scale = solid_size
 		solid.position.y = 0.70
 		gas_needle.rotation_degrees.z=GAUGE_START-GAUGE_SWEEP*float(progress)
 	elif operation == "cold-gas thruster":
@@ -784,11 +818,13 @@ func present_specimen(record: Dictionary) -> void:
 	specimen_sphere.show()
 	fraction_bins.hide()
 	display_state=record.duplicate(true)
+	dress(String(record["lot"]))
+	rough_rock.set_shader_parameter("melted",0.0)
 	var measured:=metrology_text(record)
 	diameter_gauge.show()
 	volume_gauge.visible=not measured.is_empty()
 	begin_inspection("specimen:"+String(record["lot"]))
-	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | 10 gauge divisions (%.3f mm each) | remaining %.3f kg\nNormalized sphere; actual shape, surface texture and composition unknown."%[Plain.lot(String(record["lot"])),diameter,diameter*100.0,mass]
+	status.text="%s | RECORDED OPTICAL PROXY\nDiameter %.6f m | 10 gauge divisions (%.3f mm each) | remaining %.3f kg\nOnly the diameter is measured; actual shape, surface texture and composition unknown."%[Plain.lot(String(record["lot"])),diameter,diameter*100.0,mass]
 	status.text+="\n"+(measured if not measured.is_empty() else "Volume and apparent density: UNKNOWN until measured with earned metrology instrument.")
 	screen.show()
 	feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
@@ -852,6 +888,7 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 			return
 	display_state = telemetry.duplicate()
 	process_rig.show()
+	dress(String(lot))
 	metrology_head.hide()
 	gas_gauge.hide()
 	var casting := operation == "cast blank"
@@ -859,6 +896,8 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	forming_head.hide()
 	separation_channel.visible=refining
 	liquid.mesh=rectangular_pool if casting else circular_pool
+	mold_front.visible=casting
+	molten_rock.set_shader_parameter("crust",1.0-f)
 	residue_tray.visible = refining
 	residue.visible = refining and separated > 0.0 and state != "aborted cooldown"
 	residue.scale.y = maxf(0.001,separated/feed_mass)
@@ -872,7 +911,9 @@ func present(enabled: bool, camera_online: bool, telemetry: Dictionary, cell: Di
 	blank.visible = f < 1.0 and molded
 	liquid.visible = f > 0.0
 	var residual := pow(maxf(0.0,1.0-f),1.0/3.0)
-	solid.scale = Vector3.ONE * residual
+	solid.scale = solid_size * residual
+	# A rock that is melting is wet before it is gone.
+	rough_rock.set_shader_parameter("melted",0.65*smoothstep(0.0,0.5,f))
 	solid.position.y = 0.44 + 0.26*residual
 	blank.scale = Vector3(1.0,maxf(0.001,1.0-f),1.0)
 	blank.position.y = 0.44 + 0.11*(1.0-f)

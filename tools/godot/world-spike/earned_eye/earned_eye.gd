@@ -3,6 +3,7 @@ extends Node3D
 ## allocations; never creates energy, repairs, motion or environmental readings.
 ## The legacy sensor scan floor is a provisional optical power proxy.
 
+const SampleLook = preload("res://earned_eye/sample_look.gd")
 const InterfaceTheme = preload("res://earned_eye/interface_theme.gd")
 const CameraHud = preload("res://earned_eye/camera_hud.gd")
 const DustAir = preload("res://earned_eye/dust_air.gd")
@@ -75,6 +76,8 @@ const Surfaces=preload("res://earned_eye/surfaces.gd")
 const RockMarkers=preload("res://earned_eye/rock_markers.gd")
 var markers: Control
 const SiteGuide=preload("res://earned_eye/site_guide.gd")
+const SendOff=preload("res://earned_eye/send_off.gd")
+var send_off: Node3D
 var site_guide: Control
 const SunFurnace = preload("res://earned_eye/sun_furnace.gd")
 const MirrorField = preload("res://earned_eye/mirror_field.gd")
@@ -762,6 +765,9 @@ func _build_interface() -> void:
 		markers = RockMarkers.new()
 		layer.add_child(markers)
 		markers.mount(self)
+		send_off = SendOff.new()
+		add_child(send_off)
+		send_off.mount(self)
 		site_guide = SiteGuide.new()
 		layer.add_child(site_guide)
 		site_guide.mount(self)
@@ -797,6 +803,8 @@ func _build_interface() -> void:
 ## Colour Filter Wheel Mk I: shader settings from the native filters; colour
 ## only while the probe is stationary (one exposure per filter).
 var colour_bands_seen := -1
+## What F does at a rock, for the list of keys.
+const ROCK_KEYS := {"line_up":"line up with the rock","bit":"grind a drill bit","drill":"drill the rock"}
 var feed_full_size := OpticalFeed.BASELINE
 func probe_moving() -> bool:
 	if sim == null or not ready_for_boot:
@@ -978,16 +986,12 @@ func sync_specimens() -> void:
 		if not specimen_markers.has(id):
 			var part:=MeshInstance3D.new()
 			part.name=id
-			var shape:=SphereMesh.new()
-			shape.radius=0.06
-			shape.height=0.12
-			shape.radial_segments=12
-			shape.rings=6
-			part.mesh=shape
-			var mat:=StandardMaterial3D.new()
-			mat.albedo_color=Color(0.40,0.38,0.33)
-			mat.roughness=1.0
-			part.material_override=mat
+			# The same rock the test pictures show, no larger than its native sphere.
+			part.mesh=SampleLook.mesh_of(source["lot"],2)
+			part.scale=SampleLook.size_of(source["lot"],0.06)
+			part.rotation.y=float(String(source["id"]).hash()%360)
+			part.material_override=SampleLook.material_of(source["lot"])
+			part.material_override.set_shader_parameter("size",SampleLook.look_of(source["lot"])["size"]*7.0)
 			survey_view.add_child(part)
 			specimen_markers[id]=part
 		var marker: MeshInstance3D=specimen_markers[id]
@@ -1011,6 +1015,8 @@ func _process(delta: float) -> void:
 		work_rate=work_rate_after(delta)
 		var began:=Time.get_ticks_usec()
 		step(held_step() if time_held() else delta)
+		if send_off!=null:
+			send_off.sync(delta)
 		if time_lapse.active:
 			time_lapse.pace_to_machine((Time.get_ticks_usec()-began)/1e6,delta)
 
@@ -1509,6 +1515,10 @@ static func outcrop_whole(info: Dictionary,full:=float(CrashSite.OUTCROP["remain
 	return left<=full+1e-6 and left+float(info["extracted_kg"])>=full-1e-6
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
+	if send_off!=null:
+		send_off.forget()
+	if terminal!=null and terminal.recovery!=null:
+		terminal.recovery.empty_surveys.clear()
 	fan_known=-1
 	loads_before_sleep=PackedFloat64Array()
 	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
@@ -1951,6 +1961,8 @@ func _refresh() -> void:
 				# Native reason for a pulse cut short, otherwise the order itself.
 				var result: String=power.get("ground_result","")
 				action_feedback=result if not power.get("ground_trial_active",false) and not result.is_empty() else drive_notice
+				if colour["moving"]:
+					action_feedback+=" "+OpticalFeed.MOVING_NOTE
 			var turned: float=recovery.survey_progress()
 			if turned>=0.0:
 				action_feedback="Surveying the basin: %.0f%% of the circle done." % (100.0*turned)
@@ -2011,6 +2023,10 @@ func _refresh() -> void:
 				key_list.append(["F","furnace"])
 			elif terminal.recovery!=null and not terminal.recovery.hulk_in_reach().is_empty():
 				key_list.append(["F","cut it up"])
+			elif terminal.recovery!=null and terminal.recovery.off_spine():
+				var order: Dictionary=terminal.recovery.rock_order()
+				if not order.is_empty() and String(order["blocker"]).is_empty():
+					key_list.append(["F",ROCK_KEYS[order["job"]]])
 			key_list.append_array([["T","time-lapse"],["P","photo mode"]])
 			if not basin:
 				key_list.append(["X","optics off"])
@@ -2019,7 +2035,7 @@ func _refresh() -> void:
 		if not power.is_empty() and (not basin or not eye_online):
 			key_list.append_array([["C","CPU"],["H","hibernate"]])
 		if interface_cues!=null and not basin:
-			key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
+			key_list.append(["M","turn sound off" if interface_cues.enabled else "turn sound on"])
 		key_list.append_array([["Tab","onboard computer"],["F6","report a problem"],["Esc","menu"]])
 		if at_worker:
 			key_list=worker_view.key_list()
@@ -2029,7 +2045,7 @@ func _refresh() -> void:
 		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
 			key_list=[["Tab","onboard computer"]]
 			if interface_cues!=null:
-				key_list.append(["M","sound on" if interface_cues.enabled else "sound off"])
+				key_list.append(["M","turn sound off" if interface_cues.enabled else "turn sound on"])
 			if not flying_free.is_empty():
 				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
 		if at_world and eye_online:

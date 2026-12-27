@@ -12,6 +12,13 @@ const ROLE_JOBS := [
 const Rule = preload("res://earned_eye/cell_rule.gd")
 const OnePress = preload("res://earned_eye/one_press.gd")
 const Look = preload("res://earned_eye/interface_theme.gd")
+const Plain = preload("res://earned_eye/plain_words.gd")
+const Planner = preload("res://earned_eye/engineering_plan.gd")
+## Everything that is only about sealing a new cell; folded away once one is built.
+var assembly: VBoxContainer
+var built_note: Label
+var another_button: Button
+var building_another := false
 var role_status: Array[Label] = []
 var chosen: Array[bool] = [false, false, false, false]   # the player picked this one
 var trial_button: Button
@@ -44,9 +51,21 @@ func mount(host: Node) -> void:
 	var heading := Label.new()
 	heading.text = "EXPERIMENTAL CELL // FOUR PHYSICAL SPECIMENS"
 	add_child(heading)
+	built_note = Label.new()
+	built_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	built_note.add_theme_color_override("font_color", Look.GREEN)
+	add_child(built_note)
+	another_button = Button.new()
+	another_button.text = "Build another cell"
+	another_button.pressed.connect(func():
+		building_another = not building_another
+		refresh())
+	add_child(another_button)
+	assembly = VBoxContainer.new()
+	add_child(assembly)
 	var row := GridContainer.new()
 	row.columns=2
-	add_child(row)
+	assembly.add_child(row)
 	for label in ROLES:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -75,11 +94,11 @@ func mount(host: Node) -> void:
 		role_status.append(status)
 	overall = Label.new()
 	overall.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(overall)
+	assembly.add_child(overall)
 	# The single-specimen tests say what a cell of these four will read. A dry
 	# trial checks that before any material is sealed in.
 	var trial_row := HBoxContainer.new()
-	add_child(trial_row)
+	assembly.add_child(trial_row)
 	trial_button = Button.new()
 	trial_button.text = "Try this arrangement dry (5 J)"
 	trial_button.tooltip_text = "Clamps the four specimens together without cutting or sealing them. Uses no material."
@@ -92,11 +111,11 @@ func mount(host: Node) -> void:
 	trial_row.add_child(use_best_button)
 	trial_text = Label.new()
 	trial_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(trial_text)
+	assembly.add_child(trial_text)
 	assembly_button = Button.new()
 	assembly_button.text = "Assemble sealed test cell (0.02 kg per role / 80 J)"
 	assembly_button.pressed.connect(_assemble)
-	add_child(assembly_button)
+	assembly.add_child(assembly_button)
 	all_button = Button.new()
 	all_button.text = OnePress.CELL_TESTS
 	all_button.tooltip_text = "Measures the cell, charges and discharges it twice, then checks its heat. About 500 J."
@@ -124,6 +143,9 @@ func mount(host: Node) -> void:
 	conductor_picker = OptionButton.new()
 	insulator_picker = OptionButton.new()
 	for picker in [conductor_picker,insulator_picker]:
+		var part := Label.new()
+		part.text = "Conductor" if picker == conductor_picker else "Insulator"
+		pack_row.add_child(part)
 		picker.tooltip_text = "QC-passed conductor" if picker == conductor_picker else "QC-passed insulator"
 		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		picker.fit_to_longest_item=false
@@ -184,7 +206,7 @@ func show_cell_receipt(record: Dictionary) -> void:
 	diagram_state=record.duplicate(true)
 	diagram_title.text="SEALED CELL // NATIVE RECEIPT SCHEMATIC (not physical geometry)"
 	for i in range(4):
-		diagram_roles[i].text="%s\n%s"%[ROLES[i],roles[i]]
+		diagram_roles[i].text="%s\n%s"%[ROLES[i],Plain.lot(roles[i])]
 	var measured: bool=record.get("measured_tick",0)>0
 	diagram_measurement.text=("Measured: %.2f V open circuit | %.1f ohm internal resistance"%[record["ocv_v"],record["internal_ohm"]]) if measured else "Electrical characterization: not yet measured"
 	diagram_energy.text="Bus input %.1f J  >  Cell buffer %.1f J  >  Isolated load %.1f J (cumulative input/output; buffer current)\n%d completed cycles | %s | %s"%[record["charge_input_j"],record["buffered_j"],record["load_output_j"],record["cycles"],"charged" if record["charged"] else "not charged","thermal tested" if record["thermal_tested"] else "thermal test pending"]
@@ -192,14 +214,43 @@ func show_cell_receipt(record: Dictionary) -> void:
 		diagram_energy.text+=" | %.1f K peak"%record["peak_k"]
 	diagram_package.text="Prototype qualified; packaging not yet recorded" if record.get("qualified_candidate",false) else "Prototype not qualified"
 	if record.get("module_manufactured",false):
-		diagram_package.text="Module %s | %.3f kg | %.1f kJ capacity\nConductor: %s | Insulator: %s"%["INSTALLED" if record.get("module_installed",false) else "BANKED / NOT INSTALLED",record["module_mass_kg"],record["module_capacity_j"]/1000.0,record["conductor_lot"],record["insulator_lot"]]
+		diagram_package.text="Module %s | %.3f kg | %.1f kJ capacity\nConductor: %s | Insulator: %s"%["INSTALLED" if record.get("module_installed",false) else "BANKED / NOT INSTALLED",record["module_mass_kg"],record["module_capacity_j"]/1000.0,Plain.lot(record["conductor_lot"]),Plain.lot(record["insulator_lot"])]
 	cell_diagram.show()
 
 func _ready_sim() -> bool:
 	return eye != null and eye.sim != null and eye.ready_for_boot and not eye.sim.is_research_bench() and eye.sim.has_method("get_test_cells") and eye.sim.has_method("manufacture_battery")
 
+## Lists show plain names and keep the stored one beside each.
+static func add_lot(picker: OptionButton, lot: String) -> void:
+	picker.add_item(Plain.lot(lot))
+	picker.set_item_metadata(picker.item_count - 1, lot)
+
+static func item_lot(picker: OptionButton, index: int) -> String:
+	var stored: Variant = picker.get_item_metadata(index)
+	return stored if stored is String else picker.get_item_text(index)
+
 func _selected_text(picker: OptionButton) -> String:
-	return picker.get_item_text(picker.selected) if picker.selected >= 0 else ""
+	return item_lot(picker, picker.selected) if picker.selected >= 0 else ""
+
+## A sealed cell that has not failed its tests; empty when there is none.
+func good_cell(cells: Array) -> Dictionary:
+	for i in range(cells.size() - 1, -1, -1):
+		if not Planner.failed_cell(cells[i]):
+			return cells[i]
+	return {}
+
+func fold(cells: Array) -> void:
+	var cell := good_cell(cells)
+	built_note.visible = not cell.is_empty()
+	another_button.visible = not cell.is_empty()
+	assembly.visible = cell.is_empty() or building_another
+	if cell.is_empty():
+		building_another = false
+		return
+	another_button.text = "Never mind, keep the cell I have" if building_another else "Build another cell"
+	built_note.text = "Your cell is built" + (" and its battery is installed." if cell["module_installed"] else " and its battery is made: install it below." if cell["module_manufactured"] else " and passed its tests. Make the battery from it below." if cell["qualified_candidate"] else ". Its tests are next, below.")
+	if building_another:
+		built_note.text += " The four slots here are for a second one."
 
 func _roles() -> PackedStringArray:
 	var chosen := PackedStringArray()
@@ -246,7 +297,7 @@ func _use_best() -> void:
 
 func pick_lot(picker: OptionButton, lot: String) -> bool:
 	for i in picker.item_count:
-		if picker.get_item_text(i) == lot and not picker.is_item_separator(i):
+		if item_lot(picker, i) == lot and not picker.is_item_separator(i):
 			picker.select(i)
 			return true
 	return false
@@ -310,7 +361,7 @@ func refresh_parts(picker: OptionButton, kind: String) -> void:
 		if r.get("electrical_kind") == kind and r.get("electrical_qc_pass",false):
 			var lot := String(r.get("electrical_lot",""))
 			if eye.sim.get_inventory_kg(lot)>0.0:
-				picker.add_item(lot)
+				add_lot(picker, lot)
 				if lot == previous:
 					picker.select(picker.item_count-1)
 	if picker.selected<0 and picker.item_count>0:
@@ -339,16 +390,16 @@ func refresh_roles(samples: PackedStringArray, known: Array) -> PackedStringArra
 				wanted.append_array(group[1])
 		var shown: Array[String] = []
 		for k in picker.item_count:
-			shown.append(picker.get_item_text(k))
+			shown.append(item_lot(picker, k))
 		if shown != wanted:
 			picker.clear()
 			for text in wanted:
 				if text in ["CAN BE USED", "NEEDS TESTS FIRST", "CANNOT BE USED"]:
 					picker.add_separator(text)
 				else:
-					picker.add_item(text)
+					add_lot(picker, text)
 			for k in picker.item_count:
-				var lot := picker.get_item_text(k)
+				var lot := item_lot(picker, k)
 				if status.has(lot):
 					picker.set_item_disabled(k, spent.has(lot))
 		# Keep the player's choice; otherwise offer a usable specimen no other role has.
@@ -440,13 +491,14 @@ func refresh(auto_select: bool = true) -> void:
 	trial_text.text = trial_summary(r, known)
 	trial_text.visible = not trial_text.text.is_empty()
 	var cells: Array = eye.sim.get_test_cells()
+	fold(cells)
 	var previous_id := _selected_text(cell_picker)
 	cell_picker.clear()
 	for cell in cells:
-		cell_picker.add_item(String(cell["lot"]))
+		add_lot(cell_picker, String(cell["lot"]))
 	var selected := -1
 	for i in cell_picker.item_count:
-		if cell_picker.get_item_text(i) == previous_id:
+		if item_lot(cell_picker, i) == previous_id:
 			selected = i
 	if selected < 0 and cell_picker.item_count > 0:
 		selected = cell_picker.item_count - 1
@@ -479,18 +531,21 @@ func refresh(auto_select: bool = true) -> void:
 		if c["lot"] != cell_id:
 			continue
 		show_cell_receipt(c)
-		details = "Selected cell: %s | recorded measurements and material lineage below." % c["lot"]
+		details = "Selected cell: %s | recorded measurements and material lineage below." % Plain.lot(c["lot"])
 		details += "\nNative bus capacity: %.2f J | packaging: %s" % [eye.sim.get_energy_capacity_j(),"ready" if pack_reason.is_empty() else pack_reason]
-	status_text.text = "%s\nAssembly: %s\nNext test: %s\n%s" % [last_result, "ready" if assembly_reason.is_empty() else assembly_reason, "ready" if reason.is_empty() else reason, details]
+	status_text.text = "%s\n%sNext test: %s\n%s" % [last_result, "" if not assembly.visible else "Assembly: %s\n" % ("ready" if assembly_reason.is_empty() else assembly_reason), "ready" if reason.is_empty() else reason, details]
 
 # Navigation only; preserve native blockers and never invoke action handlers.
 func focus_plan_action(cell_id: String, action: String) -> void:
 	refresh()
 	if action == "assemble":
+		if not assembly.visible:
+			building_another = true
+			refresh()
 		assembly_button.grab_focus()
 		return
 	for i in cell_picker.item_count:
-		if cell_picker.get_item_text(i) == cell_id:
+		if item_lot(cell_picker, i) == cell_id:
 			cell_picker.select(i)
 			if action == "manufacture":
 				refresh(false)
