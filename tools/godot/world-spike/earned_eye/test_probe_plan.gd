@@ -66,6 +66,8 @@ func said(plan: Control) -> String:
 
 func empty(host: Node, plan: Control) -> void:
 	plan.present(host)
+	var legend := plan.get_node_or_null("SchematicLegend") as Label
+	check(legend != null and legend.is_visible_in_tree() and legend.text.contains("not the physical shape"), "the drawing is visibly identified as a schematic")
 	var now: Dictionary = plan.states
 	check(now.keys().size() == plan.picks.size(), "every part has its own button")
 	check(now["filters"][0] == ProbePlan.LATER and now["wheels"][0] == ProbePlan.LATER and now["eye"][0] == ProbePlan.PART, "nothing is granted without a receipt")
@@ -163,6 +165,8 @@ func laid_out(plan: Control) -> void:
 		plan.size = Vector2(width, 700)
 		await process_frame
 		await process_frame
+		var legend := plan.get_node_or_null("SchematicLegend") as Label
+		check(legend != null and plan.get_global_rect().grow(1.0).encloses(legend.get_global_rect()) and legend.get_global_rect().end.y <= plan.canvas.get_global_rect().position.y, "schematic legend is readable above the drawing at %d wide" % width)
 		for id in plan.picks:
 			check(plan.get_global_rect().grow(1.0).encloses(plan.picks[id].get_global_rect()), "%s fits at %d wide" % [id, width])
 			check(plan.picks[id].focus_mode == Control.FOCUS_ALL, id+" can be reached by keyboard")
