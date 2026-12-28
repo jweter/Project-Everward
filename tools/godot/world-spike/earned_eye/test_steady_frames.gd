@@ -28,6 +28,17 @@ func _initialize() -> void:
 	check(wide_view.scaling_3d_scale == 1.0, "initial stalled root frame leaves scale alone")
 	scaling.apply(wide_view, 1.0)
 	check(is_equal_approx(wide_view.scaling_3d_scale, 0.85), "wide root viewport downscales after persistent stall")
+	# A previously wide viewport can become narrow when the player resizes.
+	wide_view.size = Vector2i(800, 600)
+	scaling.apply(wide_view, 1.0/60.0)
+	check(is_equal_approx(wide_view.scaling_3d_scale, 1.0), "shrinking restores controller-owned resolution")
+	check(wide_view.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR, "shrinking restores normal scaling mode")
+	check(scaling.trust == Steady.TRUST, "shrinking resets adaptive recovery history")
+	wide_view.size = Vector2i(2560, 1494)
+	scaling.apply(wide_view, 1.0)
+	check(is_equal_approx(wide_view.scaling_3d_scale, 1.0), "new wide session ignores first stall")
+	scaling.apply(wide_view, 1.0)
+	check(is_equal_approx(wide_view.scaling_3d_scale, 0.85), "new wide session adapts normally")
 	var optical_view := SubViewport.new()
 	optical_view.size = Vector2i(384, 216)
 	var optical := Steady.new()
@@ -35,6 +46,10 @@ func _initialize() -> void:
 	optical.apply(optical_view, 1.0)
 	check(optical_view.scaling_3d_scale == 1.0, "small optical feed remains pixel-accurate")
 	wide_view.free()
+	# An independently configured small viewport must not be overwritten.
+	optical_view.scaling_3d_scale = 0.77
+	optical.apply(optical_view, 1.0)
+	check(is_equal_approx(optical_view.scaling_3d_scale, 0.77), "independent narrow scale is preserved")
 	optical_view.free()
 	var isolated := Steady.new()
 	isolation_check(isolated)

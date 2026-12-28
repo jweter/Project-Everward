@@ -23,6 +23,7 @@ func follow(delta: float, width: int) -> float:
 		long_frames = 0
 		slow = 0.0
 		easy = 0.0
+		trust = TRUST
 		return 1.0
 	# One >250 ms frame may be a load or a resized window. Repeated such
 	# frames are persistent GPU overload: the old rule ignored *every* frame
@@ -49,7 +50,11 @@ func follow(delta: float, width: int) -> float:
 	return STEPS[step]
 
 func apply(view: Viewport, delta: float) -> void:
+	# follow() resets the adaptive step below WIDE. Detect our previous
+	# downscale first, so shrinking restores it without touching an
+	# independently configured narrow viewport.
+	var was_adapted := step > 0 and is_equal_approx(view.scaling_3d_scale, STEPS[step])
 	var scale := follow(delta, view.size.x)
-	if view.size.x >= WIDE and not is_equal_approx(view.scaling_3d_scale, scale):
+	if (view.size.x >= WIDE or was_adapted) and not is_equal_approx(view.scaling_3d_scale, scale):
 		view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 		view.scaling_3d_scale = scale
