@@ -2221,6 +2221,10 @@ func next_tender_rock() -> void:
 		tender_choice=rocks[(rocks.find(tender_target(tender_info(),rocks))+1)%rocks.size()]
 	refresh()
 
+## Visible recovery advice when the native candidate list is empty.
+func tender_no_crag_advice(info: Dictionary) -> String:
+	return "No eligible crag. Survey a crag within %.0f m of the furnace, on this side of the rift, over open ground. Then return to Recovery and send the tender. You can also load the furnace manually with drilled rock not known to be dry." % float(info["range_m"])
+
 func order_tender() -> void:
 	var info:=tender_info()
 	if not bool(info.get("built",false)):
@@ -2230,8 +2234,12 @@ func order_tender() -> void:
 		message="Tender called home. It brings back whatever it is carrying."
 	else:
 		var rock:=tender_target(info,host.sim.get_tender_rocks())
-		if not rock.is_empty() and host.sim.send_tender(rock):
+		if rock.is_empty():
+			message=tender_no_crag_advice(info)
+		elif host.sim.send_tender(rock):
 			message="The tender works %s now. It feeds the furnace while you explore." % CrashSite.rock_name(rock)
+		else:
+			message="Tender could not start work on %s. Recheck the available crags in Recovery and retry; collect any ready gas at the furnace." % CrashSite.rock_name(rock)
 	refresh()
 
 func refresh_tender() -> void:
@@ -2250,13 +2258,15 @@ func refresh_tender() -> void:
 	var rock:=tender_target(info,rocks) if not working else String(info["rock"])
 	tender_button.text="Call the tender home" if working else "Send the tender to %s" % CrashSite.rock_name(rock) if not rock.is_empty() else "No crag for the tender"
 	tender_button.disabled=not working and rock.is_empty()
-	tender_button.tooltip_text="" if not tender_button.disabled else "It needs a surveyed crag within %.0f m of the furnace, on this side of the rift, over open ground." % float(info["range_m"])
+	tender_button.tooltip_text=tender_no_crag_advice(info) if tender_button.disabled else ""
 	tender_rock_button.text="Choose another crag (%d in range)" % rocks.size()
 	var text:="FURNACE TENDER: %s" % info["status"]
 	text+="\nBattery %.1f of %.0f kJ, carrying %.1f of %.0f kg." % [float(info["battery_j"])/1000.0,float(info["battery_max_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_max_kg"])]
 	text+=" Gas in the jar: %.2f of %.0f kg." % [float(info["jar_kg"]),float(info["jar_max_kg"])]
 	if working:
 		text+=" It works %s, %.0f m away." % [CrashSite.rock_name(rock),float(info["route_m"])]
+	elif tender_button.disabled:
+		text+="\n"+tender_button.tooltip_text
 	tender_status.text=text
 
 static func minutes(seconds: float) -> String:
