@@ -11,6 +11,7 @@ const TRUST := 12.0        # seconds of easy ones before a step up, twice as lon
 const WIDE := 900          # narrower pictures cost too little to matter
 
 var step := 0
+var long_frames := 0  # repeated >250 ms frames, not a one-off scene load
 var slow := 0.0
 var easy := 0.0
 var trust := TRUST
@@ -19,12 +20,22 @@ var trust := TRUST
 func follow(delta: float, width: int) -> float:
 	if width < WIDE:
 		step = 0
+		long_frames = 0
 		slow = 0.0
 		easy = 0.0
 		return 1.0
-	# A single long frame is a load or a window being moved, not a slow machine.
+	# One >250 ms frame may be a load or a resized window. Repeated such
+	# frames are persistent GPU overload: the old rule ignored *every* frame
+	# at 1 FPS and could never recover. Do not thrash resolution every frame.
 	if delta > 0.25:
+		long_frames += 1
+		if long_frames % 2 == 0 and step < STEPS.size() - 1:
+			step += 1
+			trust *= 2.0
+			slow = 0.0
+			easy = 0.0
 		return STEPS[step]
+	long_frames = 0
 	slow = slow + delta if delta > SLOW else maxf(0.0, slow - delta*2.0)
 	easy = easy + delta if delta < EASY else 0.0
 	if slow > PATIENCE and step < STEPS.size() - 1:

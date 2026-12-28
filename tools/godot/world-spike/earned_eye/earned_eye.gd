@@ -1051,8 +1051,13 @@ func _surface(mesh: Mesh, pos: Vector3, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	# Hurried work is the simulation's load, not the picture's.
-	if feed!=null and feed.render_target_update_mode==SubViewport.UPDATE_ALWAYS and work_rate<=1.0 and not time_lapse.active:
-		steady_frames.apply(feed,delta)
+	if running and work_rate<=1.0 and not time_lapse.active:
+		# The 3D world is rendered by the root viewport at monitor resolution,
+		# even while the optical feed is only a few hundred pixels wide. Scale
+		# that expensive view separately; do not degrade the readable UI.
+		world_frames.apply(get_viewport(),delta)
+		if feed!=null and feed.render_target_update_mode==SubViewport.UPDATE_ALWAYS:
+			steady_frames.apply(feed,delta)
 	if running:
 		work_rate=work_rate_after(delta)
 		var began:=Time.get_ticks_usec()
@@ -1071,6 +1076,7 @@ const WORK_REAL_S := 1.5       # at true speed first, so it is clear what began
 const WORK_RAMP := 4.0         # times faster, more each second
 var moving_air: Node3D
 var steady_frames: RefCounted = preload("res://earned_eye/steady_frames.gd").new()
+var world_frames: RefCounted = preload("res://earned_eye/steady_frames.gd").new()
 var work_rate := 1.0
 var work_seen_s := 0.0
 
