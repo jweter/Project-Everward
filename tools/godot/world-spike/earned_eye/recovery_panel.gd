@@ -1919,9 +1919,11 @@ func rock_order() -> Dictionary:
 
 ## Where the bit went, and what gets this rock drilled.
 func bit_whereabouts() -> String:
-	if not String(bot_info().get("drill_bit_lot","")).is_empty():
-		return "It is in the mining bot. Q: drive the bot here to mine this rock."
-	return drill_bit_candidate()["reason"]
+	var candidate:=drill_bit_candidate()
+	var advice: String = "Recovery → Grind drill bit from %s." % Plain.lot(candidate["lot"]) if not String(candidate["lot"]).is_empty() else String(candidate["reason"])
+	if not bot_info().is_empty():
+		advice += " Alternatively, open Workers and remotely control a mining bot; it can work rocks within its reachable terrain."
+	return advice
 
 func take_rock_order(order: Dictionary) -> bool:
 	survey_result=""
@@ -2613,7 +2615,7 @@ func drill_request_blocker() -> String:
 	if not refusal.is_empty() and not refusal.begins_with("Needs "):
 		return refusal
 	if host.sim.get_fitted_drill_bit().is_empty():
-		return "Grind a drill bit first (needs a specimen that stood the crusher)."
+		return "Grind a drill bit first. "+bit_whereabouts()
 	if host.sim.get_stored_energy_j()<float(outcrop_info().get("drill_energy_j",1500.0))+1.0:
 		return "Needs %.0f J stored; recharge first." % float(outcrop_info().get("drill_energy_j",1500.0))
 	return ""
@@ -2753,7 +2755,8 @@ func bit_help(records: Array) -> String:
 		return ""
 	var stocked: Array=hard.filter(func(rock): return portion_rocks().has(rock))
 	if stocked.is_empty():
-		return "Every hard sample is used up. A bit needs a new piece of %s, and the cache has none. Send the mining bot for some." % rock_label(hard[0])
+		var help: String = "Send the mining bot for some." if not bot_info().is_empty() else "Recover a loose specimen with the arm, or cut a reachable outcrop sample without a drill."
+		return "Every hard sample is used up. A bit needs a new piece of %s, and the cache has none. %s" % [rock_label(hard[0]),help]
 	return "Every hard sample is used up. Make a new piece of %s: Prepare test portion, under Research station. Then in Research look at it and press it at 250 N and 750 N." % rock_label(stocked[0])
 
 ## Whether a specimen in storage or lying about may still stand 750 N.
@@ -2936,8 +2939,6 @@ func station_request_blocker(job: String) -> String:
 				return "Build the research station first."
 			if not bot_info().is_empty():
 				return "The mining bot is built."
-			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
-				return "Needs a drill bit fitted to the probe; the bot takes it."
 			if float(cache["stored_kg"])+1e-9<4.0:
 				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<6001.0:
@@ -2951,9 +2952,6 @@ func station_request_blocker(job: String) -> String:
 				return "The second mining bot is built."
 			if host.sim.get_outcrop(CrashSite.SCOUT["next_site"]["id"]).is_empty():
 				return "Find outcrop C first: the second bot works it."
-			if not host.sim.has_method("get_fitted_drill_bit") or String(host.sim.get_fitted_drill_bit()).is_empty():
-				var bit:=drill_bit_candidate()
-				return "Needs a second drill bit fitted to the probe; the bot takes it. "+(String(bit["reason"]) if String(bit["lot"]).is_empty() else "Press Grind drill bit, under Outcrop: cut and drill.")
 			if float(cache["stored_kg"])+1e-9<4.0:
 				return "Needs 4.0 kg of rock stored in the cache (%.1f kg now)." % float(cache["stored_kg"])
 			if host.sim.get_stored_energy_j()<6001.0:
@@ -3032,7 +3030,7 @@ func begin_station_job() -> bool:
 		resume_state="cut_deploy"
 		return false
 	state="cutting"
-	message={"station":"Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds.","portion":"Preparing a %s from cache rock: prepaid 300 J, %.0f simulated seconds." % ["0.300 kg large sample" if portion_large else "0.100 kg test portion",job_s(20.0)],"bot":"Assembling the mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0),"scout":"Assembling the survey bot from 3.0 kg of cache rock: prepaid 4000 J, %.0f simulated seconds." % job_s(90.0),"bot2":"Assembling the second mining bot from 4.0 kg of cache rock and the probe's drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0)}[cut_job]
+	message={"station":"Building the research station: prepaid 4000 J; the tool must stay at the site for 90 simulated seconds.","portion":"Preparing a %s from cache rock: prepaid 300 J, %.0f simulated seconds." % ["0.300 kg large sample" if portion_large else "0.100 kg test portion",job_s(20.0)],"bot":"Assembling the mining bot from 4.0 kg of cache rock including its own drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0),"scout":"Assembling the survey bot from 3.0 kg of cache rock: prepaid 4000 J, %.0f simulated seconds." % job_s(90.0),"bot2":"Assembling the second mining bot from 4.0 kg of cache rock including its own drill bit: prepaid 6000 J, %.0f simulated seconds." % job_s(120.0)}[cut_job]
 	return true
 
 func refresh_station() -> void:
@@ -3103,7 +3101,7 @@ func refresh_bot2() -> void:
 	bot2_build_button.visible=info.is_empty() and first and c_known and optical_online()
 	bot2_work_button.visible=not info.is_empty() and optical_online()
 	if info.is_empty():
-		bot2_status.text="SECOND MINING BOT: not built. Same cost as the first (4.0 kg of cache rock, the probe's fitted drill bit, 6000 J, %.0f s); it has its own dock and works outcrop C, so both bots can drill at once." % job_s(120.0) if bot2_build_button.visible else ""
+		bot2_status.text="SECOND MINING BOT: not built. Same cost as the first (4.0 kg of cache rock including its own drill bit, 6000 J, %.0f s); it has its own dock and works outcrop C, so both bots can drill at once." % job_s(120.0) if bot2_build_button.visible else ""
 		return
 	bot2_work_button.text="Stop second mining bot" if bool(info.get("working",false)) else "Start second mining bot"
 	var line:="SECOND MINING BOT (%s): %s. Battery %.1f of %.0f kJ, carrying %.2f of %.1f kg." % [rock_label(String(info.get("outcrop_id",""))).trim_suffix(" rock"),BOT_STATES.get(String(info["state"]),String(info["state"])),float(info["battery_j"])/1000.0,float(info["battery_capacity_j"])/1000.0,float(info["cargo_kg"]),float(info["cargo_capacity_kg"])]
@@ -3210,7 +3208,7 @@ func refresh_bot() -> void:
 	var other:=bot_other_target() if not info.is_empty() else []
 	bot_target_button.visible=not other.is_empty() and optical_online()
 	if info.is_empty():
-		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock and the probe's fitted drill bit (the probe loses the bit), 6000 J and %.0f simulated s." % job_s(120.0) if bot_build_button.visible else ""
+		bot_status.text="MINING BOT: not built. Assembled at the station from 4.0 kg of cache rock including its own drill bit (your fitted bit stays with you), 6000 J and %.0f simulated s." % job_s(120.0) if bot_build_button.visible else ""
 		return
 	bot_work_button.text="Stop mining bot" if bool(info.get("working",false)) else "Start mining bot"
 	if bot_target_button.visible:

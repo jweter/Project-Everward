@@ -177,7 +177,7 @@ Native: `get_station`, `get_station_build_blocker`, `start_station_build`, `get_
 
 ## Mine slice 5: first worker bot, the miner (Dec 21)
 
-A small tracked bot that drills the outcrop and hauls the rock to the cache on its own, so the arm stays free for Research. Recovery → **Build mining bot** needs the station, the cache and a fitted drill bit. It uses **4.0 kg of cache rock**, a prepaid **6000 J** and **120 s** at the station. The fitted bit moves into the bot.
+A small tracked bot that drills the outcrop and hauls the rock to the cache on its own, so the arm stays free for Research. Recovery → **Build mining bot** needs the station and the cache. It uses **4.0 kg of cache rock (including its own 100 g cutting head)**, a prepaid **6000 J** and **120 s** at the station. The probe keeps its fitted bit.
 
 **Start/Stop mining bot.** The bot works a fixed loop (`BOT` route in `crash_site.gd`): dock → outcrop → drill → cache → unload → back. It has its own **12 kJ** battery and carries **1.0 kg**. It charges from the probe at **40 W** only while docked and working, and never takes the probe below **20 kJ**. It leaves the dock once it holds 4000 J (two drill passes, the trip and the unload). It drives at 0.05 m/s for 6 W. Each drill pass is the same 1500 J / 60 s / 0.5 kg as the arm's, prepaid from the bot's battery. Unloading costs 100 J and 15 s and fills the cache. When stopped, it finishes its current step, returns and parks.
 
@@ -239,7 +239,7 @@ Once the research station exists, Recovery offers **Build fabricator**: a press 
 The fabricator turns cache rock into upgrades, but only rock **proven hard**: a banked lot from that outcrop must have survived the 750 N crush with no fracture. Outcrop B (915 N) qualifies once one of its test portions is crushed; brittle outcrop A (405 N) never does. Each recipe uses the proven rock with the most cache stock.
 
 - **Raise cache wall** (2.0 kg rock, 3000 J, 90 s): a second course of hard blocks lifts the cache from 30 to 45 kg.
-- **Hard-face drill bit** (1.0 kg rock, 2500 J, 60 s): the probe's fitted bit, or else the bit of the parked mining bot. A hard-faced bit drills each 0.5 kg pass for 900 J and 36 s instead of 1500 J and 60 s, for the probe's drill and for the miner.
+- **Hard-face drill bit** (1.0 kg rock, 2500 J, 60 s): an unfaced parked miner's bit first, then the probe's fitted bit. A hard-faced bit drills each 0.5 kg pass for 900 J and 36 s instead of 1500 J and 60 s, for the probe's drill and for the miner.
 
 Like other arm jobs, energy is prepaid and never refunded, and stopping a job uses no rock. The bench's ram strokes and its lamp turns amber while a job runs; the cache shows the wall once it is raised.
 
@@ -325,7 +325,7 @@ Native: the recipe's `proof` field (`"hard"` or `"insulator"`), `rock_proven_ins
 
 ## Mine slice 12: a second mining bot (Dec 22)
 
-Once outcrop C is found and the first mining bot exists, Recovery offers **Build second mining bot**. It costs the same as the first: 4.0 kg of cache rock, the probe's fitted drill bit (so grind a second bit from another hard lot), 6000 J and 120 s. `BOT2` `crash-bot-02` has its own dock (3.55, -1.45), a cache stop on the north-east side of the cache (3.113, -1.813) and a stop on the north side of C (6.3, -1.50). Its route crosses no other bot's dock or stops. It starts at C, so the two bots can drill at once (C from both sides, or the first bot at A or B). Both charge from the probe, which never drops below 20 kJ. The darker hull tells the two apart.
+Once outcrop C is found and the first mining bot exists, Recovery offers **Build second mining bot**. It costs the same as the first: 4.0 kg of cache rock including its own cutting head, 6000 J and 120 s. `BOT2` `crash-bot-02` has its own dock (3.55, -1.45), a cache stop on the north-east side of the cache (3.113, -1.813) and a stop on the north side of C (6.3, -1.50). Its route crosses no other bot's dock or stops. It starts at C, so the two bots can drill at once (C from both sides, or the first bot at A or B). Both charge from the probe, which never drops below 20 kJ. The darker hull tells the two apart.
 
 Native: `start_bot_build` now picks the outcrop whose stop is beside the new bot (gap at most 0.10 m), instead of the first outcrop. At most `kWorkerBotMaxMiners` = 2 miners. With two parked miners, hard-facing goes to the one whose bit isn't faced yet.
 

@@ -13,7 +13,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 - With the fan array cast, Recovery's Salvage list offers a flyer for 8 kg of metal. It needs the
   furnace tender, because it burns the gas from the tender's jar. F never spends metal on it.
 - It stands on a pad near the furnace and fills up by itself.
-- The Workers screen has its card: **Search the basin** and **Take its controls**.
+- The Workers screen has its card: **Search the basin** and **Remote control**.
 - At its controls **Space** and **C** go up and down, **W/S** push and **A/D** turn. Let go and it hangs still.
   Arrow keys work too: left and right turn, up and down change height.
 - The line in the middle says how high and how far it is, and for how long the gas lasts.

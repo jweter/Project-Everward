@@ -26,7 +26,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 ## Taking the controls (`worker_drive.hpp`, `worker_view.gd`)
 
-- **Q** in the optical view, or "Take its controls" on the Workers screen. The picture then comes
+- **Q** in the optical view, or "Remote control" on the Workers screen (no need to approach the worker; availability and blockers are visible on the card). The picture then comes
   from the worker's own mast. It is no free camera: you see what that machine can see.
 - **W S** drive (0.30 m/s), **A D** turn, **F** work the rock beside it from now on, **Q** next
   worker, **E** back to the probe.

@@ -140,11 +140,14 @@ inline bool opening_portion_mass(double kg) { return kg==kOpeningPortionKg || kg
 // from the probe battery at its dock. Its collision sphere lives in
 // static_bodies under the same id ("bot:<id>"). Additive field, written only
 // when a bot exists. Provisional constants.
+// Integrated cutting head: 100 g of the miner's existing 4 kg build cost.
+inline constexpr double kWorkerIntegralBitKg = 0.10;
+inline std::string worker_integral_bit_id(const std::string& body_id) { return "bot-bit:" + body_id; }
 struct WorkerBotSaveData {
     std::string body_id;
     std::string kind;              // "miner"
     std::int64_t built_tick{0};
-    std::string drill_bit_lot;     // the hard lot its bit was ground from
+    std::string drill_bit_lot;     // unique integral bit ID, or a legacy transferred specimen lot
     double drill_bit_kg{0.0};
     std::string outcrop_id;
     std::string cache_id;
@@ -3424,6 +3427,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     }
     for (const auto& b:data.worker_bots) {
         if (b.kind=="surveyor") continue;  // carries no bit
+        if (b.drill_bit_lot.starts_with("bot-bit:")) {
+            if (b.drill_bit_lot != worker_integral_bit_id(b.body_id) ||
+                std::abs(b.drill_bit_kg-kWorkerIntegralBitKg)>1e-9)
+                throw std::runtime_error("invalid integral worker bit");
+            continue;
+        }
         const auto r=std::find_if(data.specimen_provenance.begin(),data.specimen_provenance.end(),
             [&](const auto& p){return p.lot_id==b.drill_bit_lot;});
         const auto lot=data.probe.material_inventory_kg.find(b.drill_bit_lot);
