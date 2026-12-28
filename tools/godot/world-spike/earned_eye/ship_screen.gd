@@ -18,6 +18,13 @@ const ROAD := [["Sight", "Observe", []], ["Sunlight", "solar", ["collector"]], [
 
 var host: Node
 var road: Control
+var launch_panel: Control
+var ground_panel: Control
+var bridge: VBoxContainer
+var fleet: VBoxContainer
+var fleet_summary: Label
+var dock_summary: Label
+var surface_toggle: Button
 var steps: Array = []          # share done of each stop on the road, 0 to 1
 var ring: Control
 var flow: Control
@@ -37,6 +44,24 @@ func mount(eye: Node) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 8)
 	var first := _panel(self, "The road to orbit", "", "")
+	launch_panel = first.get_parent()
+	bridge = _panel(self, "Orbital command", "", "")
+	bridge.get_parent().hide()
+	dock_summary = Look.text("", 15, Look.MUTED)
+	dock_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bridge.add_child(dock_summary)
+	var actions := HFlowContainer.new()
+	bridge.add_child(actions)
+	for target in ["Workers", "Hardware", "Saves"]:
+		var button := Button.new()
+		button.text = {"Workers":"Fleet orders", "Hardware":"Ship hardware", "Saves":"Save / load"}[target]
+		button.pressed.connect(func(): opened.emit(target))
+		actions.add_child(button)
+	surface_toggle = Button.new()
+	surface_toggle.text = "Surface tools"
+	surface_toggle.toggle_mode = true
+	surface_toggle.tooltip_text = "Show the original basin pages. This does not move your ship."
+	actions.add_child(surface_toggle)
 	road = Control.new()
 	road.custom_minimum_size.y = 70
 	road.draw.connect(_draw_road)
@@ -94,6 +119,13 @@ func mount(eye: Node) -> void:
 	right.add_theme_constant_override("separation", 10)
 	row.add_child(right)
 	var ground := _panel(right, "Where you are", "Map", "Map")
+	ground_panel = ground.get_parent()
+	fleet = _panel(right, "Fleet", "", "")
+	fleet.get_parent().hide()
+	fleet.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fleet_summary = Look.text("", 15, Look.INK)
+	fleet_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fleet.add_child(fleet_summary)
 	ground.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ground.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	chart = Control.new()
@@ -136,6 +168,8 @@ func _panel(into: Control, title: String, module: String, sign_name: String) -> 
 func present(s: Dictionary) -> void:
 	if host.sim == null or not host.ready_for_boot:
 		return
+	var orbital := bool(host.terminal.recovery.departure_info().get("in_orbit", false))
+	show_command(orbital, host.sim.get_works() if orbital else {})
 	power = s.get("survival_energy", {})
 	gauges.present(s.get("integrity", {}))
 	var have: Dictionary = Achievements.read(host)
@@ -146,10 +180,42 @@ func present(s: Dictionary) -> void:
 			done += float(_has(need, have, s))
 		steps.append(float(bool(host.eye_online)) if stop[2].is_empty() else done/stop[2].size())
 	_show_hold(s)
-	spots.assign(host.terminal.map_screen.collect() if host.eye_online else [])
+	spots.assign(host.terminal.map_screen.collect() if host.eye_online and not orbital else [])
 	chart.queue_redraw()
 	for part in [road, ring, flow]:
 		part.queue_redraw()
+
+func show_command(orbital: bool, works: Dictionary) -> void:
+	launch_panel.visible = not orbital
+	ground_panel.visible = not orbital
+	bridge.get_parent().visible = orbital
+	fleet.get_parent().visible = orbital
+	if orbital:
+		dock_summary.text = dock_goal(works)
+		fleet_summary.text = fleet_report(works)
+
+static func fleet_report(w: Dictionary) -> String:
+	if w.is_empty():
+		return "Dock offline. Check flight guidance for the next rendezvous."
+	var count := "%d diggers   /   %d survey probes   /   %d freighters" % [
+		w["diggers"], w["probes"].size(), w["freighters"].size()]
+	var progress := "%d of %d surveyed" % [w["seen"], w["bodies"].size()]
+	var repair := "Main engine repaired" if w["engine"] else "Heavy metal: %.1f of %.1f kg for engine repair" % [
+		w["heavy_kg"], w["engine_heavy_kg"]]
+	return "\n".join([count, progress, repair])
+
+static func dock_goal(w: Dictionary) -> String:
+	if w.is_empty():
+		return "Join the stern, weld the hull and build an asteroid dock."
+	if w["engine"]:
+		return "Choose a successor design at the dock or review the fleet and its routes."
+	if not w["all_seen"]:
+		if w["probes"].is_empty():
+			return "Build a survey probe in Fleet to find new mining sites."
+		return "Survey running. Use T in flight to advance time, or direct a digger in Fleet." if w["surveying"] else "Resume the survey in Fleet to unlock freighters."
+	if w["heavy_kg"] >= w["engine_heavy_kg"]:
+		return "Main engine repair needs %.0f kg iron and %.0f kg heavy metal at the dock." % [w["engine_iron_kg"], w["engine_heavy_kg"]]
+	return "Build a freighter in Fleet to reach the iron splinter." if w["freighters"].is_empty() else "Check freight routes to the iron splinter for heavy metal."
 
 func _has(need: String, have: Dictionary, s: Dictionary) -> bool:
 	match need:

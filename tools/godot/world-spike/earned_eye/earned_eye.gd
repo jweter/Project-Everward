@@ -554,12 +554,6 @@ func launch() -> bool:
 	set_work_view(false)
 	return true
 
-func return_to_basin() -> bool:
-	var ok: bool=terminal.saves.library.load_save(departure_view.saved)
-	last_command="Back in the basin, just before the launch." if ok else "The save from before the launch would not load. Open Saves and choose another."
-	_refresh()
-	return ok
-
 ## While a rock's light is read, the eye turns to it, closes in, holds, and lets go.
 func hold_on_rock() -> void:
 	var wide:=100.0 if work_view else 82.0
@@ -2176,7 +2170,7 @@ func _refresh() -> void:
 			if interface_cues!=null:
 				key_list.append(["M","turn sound off" if interface_cues.enabled else "turn sound on"])
 			if not flying_free.is_empty():
-				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","go back"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
+				key_list=free_flight.joined_keys() if free_flight.moored() else [["Any key","take the controls"],["Tab","onboard computer"]] if free_flight.docking() or free_flight.latched() and not free_flight.whole() else [["G","join your stern"],["B","flight log"],["Tab","onboard computer"]] if free_flight.can_dock() else free_flight.flying_keys()
 		if at_world and eye_online:
 			key_list=living_view.key_list()
 		var waypoint: String="" if at_world else terminal.recovery.navigation_hint() if terminal.recovery!=null and eye_online and not at_worker and not time_lapse.active and not (sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)) else ""

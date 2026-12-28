@@ -934,7 +934,7 @@ func joined_keys() -> Array:
 		keys.append(["G", "let go"])
 	if not hauling.is_empty() and not bool(hauling["ordered"]):
 		keys.append(["H", "hauler for hull plates" if next_cargo() == "plates" else "hauler for gas"])
-	keys.append_array([["T", "time-lapse"], ["B", "go back"], ["Tab", "onboard computer"]])
+	keys.append_array([["T", "time-lapse"], ["B", "flight log"], ["Tab", "onboard computer"]])
 	return keys
 
 ## Everything the pilot can press, once there is something to steer.
@@ -977,7 +977,7 @@ func flying_keys() -> Array:
 			keys.append(["L", next_eye_name()])
 		if foot_view():               # the ship is not in this picture, and F is not for it
 			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "L"])
-	return keys + [["B", "go back"], ["Tab", "onboard computer"]]
+	return keys + [["B", "flight log"], ["Tab", "onboard computer"]]
 
 ## One line on where the hauler is, and when it is back.
 static func hauler_line(h: Dictionary) -> String:
@@ -1149,7 +1149,7 @@ func _think() -> void:
 		doing = "push"
 	match doing:
 		"empty":
-			said = "press B to go back to the basin, just before the launch"
+			said = "Out of gas. Open Saves [F5] to review your checkpoints"
 		"stop":
 			said = "hold Space to stop beside it"
 		"slow":
