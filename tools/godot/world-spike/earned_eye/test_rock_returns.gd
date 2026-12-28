@@ -73,9 +73,41 @@ func run() -> void:
 	check(r.sources().size()==r.SOURCES.size()+1 and r.sources()[-1]["lot"]==piece["lot"],"Recovery lists it: "+piece["lot"])
 	pass_time(DAY)
 	check(eye.sim.get_specimen_pieces(first["id"])==2,"one piece at a time")
+	# Use the actual picker, not a fabricated selection: the fresh piece is
+	# a dynamic entry beyond the authored source array.
+	sleep_until(60000.0)
+	r.select_source(r.sources().size()-1)
+	check(r.target()==piece["id"] and r.hand_pick==r.selected,"player selects the fresh piece")
 	var saved: String=eye.capture_opening_checkpoint()
 	check(not saved.is_empty() and eye.restore_opening_checkpoint(saved),"saves and loads with the piece lying there")
 	r=eye.terminal.recovery
+	check(r.target()==piece["id"] and r.hand_pick==r.selected,"reload preserves the exact picked fresh piece")
+	var invalid_choice: Dictionary=JSON.parse_string(saved)
+	invalid_choice["selected_source_id"]="missing-rock:fresh-02"
+	var before_invalid: String=eye.sim.save_json()
+	r.lookout=Vector2(0.25,0.5)
+	check(not eye.restore_opening_checkpoint(JSON.stringify(invalid_choice)),"unknown saved selection is refused")
+	check(r.target()==piece["id"] and r.lookout==Vector2(0.25,0.5) and eye.sim.save_json()==before_invalid,"refused save leaves current selection, lookout and native state")
+	var legacy: Dictionary=JSON.parse_string(saved)
+	legacy.erase("selected_source_id")
+	legacy.erase("source_pinned")
+	legacy["selected_source"]=0
+	check(eye.restore_opening_checkpoint(JSON.stringify(legacy)),"legacy authored index still loads")
+	check(eye.restore_opening_checkpoint(saved),"return to fresh piece checkpoint")
+	r=eye.terminal.recovery
+	# Native general registration knows distinct IDs but not the authored
+	# one-piece-per-site rule. A second live piece at the site is impossible.
+	var forged: Object=ClassDB.instantiate("EverwardSim")
+	check(forged.load_json(JSON.parse_string(saved)["native"]),"isolated candidate loads")
+	var next_piece: Dictionary=r.fresh_piece(first,3)
+	var pos: Array=next_piece["position"]
+	if check(forged.add_specimen(next_piece["id"],pos[0],pos[1],pos[2],0.06,next_piece["lot"],next_piece["mass"]),"general native registration accepts isolated fixture"):
+		check(not eye.checkpoint_world_matches(forged),"checkpoint refuses two live pieces at one site")
+	# A pathological numeric suffix has no legitimate provenance and must
+	# be rejected before an unbounded source enumeration.
+	var huge: Dictionary=r.fresh_piece(first,1000000)
+	if check(forged.add_specimen(huge["id"],pos[0],pos[1],pos[2],0.06,huge["lot"],huge["mass"]),"isolated fixture has out-of-range identity"):
+		check(not eye.checkpoint_world_matches(forged),"checkpoint rejects out-of-range piece sequence")
 	sleep_until(60000.0)
 	check(collect(r,r.sources().size()-1),"the fresh piece is collected like the first")
 	var lots: Array=eye.sim.get_research_knowledge().map(func(k): return k.get("lot",""))

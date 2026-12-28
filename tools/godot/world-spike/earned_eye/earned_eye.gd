@@ -1262,8 +1262,11 @@ func capture_opening_checkpoint() -> String:
 	var waypoint: String=terminal.recovery.navigation.selected_id if terminal.recovery.navigation != null else ""
 	if not terminal.recovery.accepts_navigation(sim,waypoint):
 		waypoint=""
+	var sources: Array=terminal.recovery.sources()
+	var selected: int=clampi(terminal.recovery.selected,0,sources.size()-1)
 	var checkpoint: Dictionary={"version":1,"scene":"genesis-opening-v1","native":native,
-		"selected_source":terminal.recovery.selected if terminal.recovery.selected<terminal.recovery.SOURCES.size() else 0,"reserve_target":terminal.recovery.recharge_target_picker.selected,
+		"selected_source":selected if selected<terminal.recovery.SOURCES.size() else 0,"reserve_target":terminal.recovery.recharge_target_picker.selected,
+		"selected_source_id":sources[selected]["id"],"source_pinned":terminal.recovery.hand_pick==selected,
 		"active_project":terminal.chosen_id,"basin_waypoint":waypoint}
 	if not seated.is_empty():
 		checkpoint["seated_specimen"]=seated
@@ -1306,8 +1309,16 @@ func checkpoint_world_matches(probe: Object) -> bool:
 	# but the last must have been taken in.
 	var ledge: Array=[]
 	for source in terminal.recovery.SOURCES:
-		for n in range(1,maxi(1,probe.get_specimen_pieces(source["id"]))+1):
-			ledge.append(terminal.recovery.fresh_piece(source,n))
+		var count: int=probe.get_specimen_pieces(source["id"])
+		# A forged numerical suffix must not turn a checkpoint into an
+		# unbounded loop. Native return_specimen never issues more than 99.
+		if count<1 or count>terminal.recovery.MAX_SPECIMEN_PIECES:
+			return false
+		for n in range(1,count+1):
+			var piece: Dictionary=terminal.recovery.fresh_piece(source,n)
+			if n<count and not receipts.has(piece["lot"]):
+				return false
+			ledge.append(piece)
 	for source in ledge:
 		expected[source["lot"]]=true
 		var center: PackedFloat64Array=probe.get_body_center(source["id"])
@@ -1587,13 +1598,6 @@ static func as_written_now(saved: String, now: String) -> String:
 	return now
 
 func restore_opening_checkpoint(checkpoint: String) -> bool:
-	if send_off!=null:
-		send_off.forget()
-	if terminal!=null and terminal.recovery!=null:
-		terminal.recovery.empty_surveys.clear()
-		terminal.recovery.lookout=Vector2.INF
-	fan_known=-1
-	loads_before_sleep=PackedFloat64Array()
 	# Loading replaces the whole game, so unlike saving it needs no quiet moment:
 	# a stuck arm or a dead battery must never lock the player out of a save.
 	if not opening_available() or checkpoint.is_empty() or checkpoint.to_utf8_buffer().size()>CHECKPOINT_MAX_BYTES:
@@ -1612,6 +1616,10 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if not active_project is String or active_project.length()>128:
 		return false
 	var source: Variant=data.get("selected_source")
+	var source_id: Variant=data.get("selected_source_id","")
+	var source_pinned: Variant=data.get("source_pinned",false)
+	if not source_pinned is bool or not source_id is String or source_id.length()>128 or (data.has("selected_source_id") and source_id.is_empty()):
+		return false
 	var goal: Variant=data.get("reserve_target")
 	if not (source is int or source is float) or not (goal is int or goal is float) or not is_finite(float(source)) or not is_finite(float(goal)):
 		return false
@@ -1626,6 +1634,20 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 		return false
 	if not terminal.recovery.accepts_navigation(candidate,waypoint):
 		return false
+	# Legacy version-1 checkpoints contain only an authored index. New
+	# checkpoints also carry the stable body ID, including dynamic samples.
+	var restored_source: int=int(source)
+	if not source_id.is_empty():
+		restored_source=terminal.recovery.source_index(terminal.recovery.sources_for(candidate),source_id)
+		if restored_source<0:
+			return false
+	# Reject invalid saves before clearing any live presentation state.
+	if send_off!=null:
+		send_off.forget()
+	terminal.recovery.empty_surveys.clear()
+	terminal.recovery.lookout=Vector2.INF
+	fan_known=-1
+	loads_before_sleep=PackedFloat64Array()
 	if not sim.load_json(native):
 		# The live simulation refuses while a job is running. The candidate has
 		# just accepted this exact save on a fresh simulation: continue on it.
@@ -1648,7 +1670,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.map_screen.load_notes(map_notes)
 	terminal.refit.asked=false
 	var panel=terminal.recovery
-	panel.selected=int(source)
+	panel.selected=restored_source
+	panel.hand_pick=restored_source if source_pinned else -1
+	panel.ledge_checked=-1
 	if panel.navigation != null:
 		panel.navigation.selected_id=waypoint
 	panel.state="idle"
