@@ -54,6 +54,10 @@ var rows := {}        # row name -> [key label, value label]
 
 func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var legend := Look.text("Schematic side view: blocks show module locations and status, not the physical shape of the containers.", Look.SMALL, Look.MUTED)
+	legend.name = "SchematicLegend"
+	legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(legend)
 	# The report stands beside the drawing, so both are seen at once.
 	pair = BoxContainer.new()
 	pair.add_theme_constant_override("separation", 14)
