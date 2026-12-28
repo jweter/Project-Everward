@@ -1,6 +1,6 @@
 extends SceneTree
 ## The launch as it is shown (docs/DEPARTURE_MK1.md): what the eye sees follows the
-## native flight, keeps the horizon in the picture and ends with a way back.
+## native flight, keeps the horizon in the picture and keeps flight milestones safe.
 const View := preload("res://earned_eye/departure_view.gd")
 const Recovery := preload("res://earned_eye/recovery_panel.gd")
 const VisualQuality := preload("res://earned_eye/visual_quality.gd")
@@ -31,6 +31,39 @@ func _initialize() -> void:
 func run() -> void:
 	var host := Host.new()
 	root.add_child(host)
+	var ship = preload("res://earned_eye/ship_screen.gd").new()
+	host.add_child(ship)
+	ship.mount(host)
+	var works := {"diggers":3, "probes":[{}, {}], "bodies":[{}, {}, {}, {}], "seen":2,
+		"surveying":true, "all_seen":false, "engine":false, "heavy_kg":0.0,
+		"engine_heavy_kg":30.0, "freighters":[]}
+	ship.show_command(true, works)
+	check(not ship.launch_panel.visible and not ship.ground_panel.visible and ship.bridge.is_visible_in_tree(), "orbit replaces surface roadmap and map")
+	check("2 of 4" in ship.fleet_summary.text and "Survey running" in ship.dock_summary.text, "dock reports running survey")
+	var pages := []
+	ship.opened.connect(func(page): pages.append(page))
+	ship.surface_toggle.get_parent().get_child(0).pressed.emit()
+	check(pages == ["Workers"], "fleet orders open the worker controls")
+	works["all_seen"] = true
+	works["seen"] = 4
+	ship.show_command(true, works)
+	check("freighter" in ship.dock_summary.text, "completed survey offers freight")
+	ship.show_command(false, {})
+	check(ship.launch_panel.visible and ship.ground_panel.visible and not ship.bridge.is_visible_in_tree(), "surface dashboard restored")
+	ship.free()
+	var desk = preload("res://earned_eye/successor_design.gd").new()
+	host.add_child(desk)
+	desk.mount(host)
+	desk.show()
+	for variant in ["eye", "engine", "hold"]:
+		desk.chosen["better"] = variant
+		desk.inspect_hull()
+		var stage = desk.preview.get_child(1).get_child(0)
+		var hull = stage.get_child(0).get_child(0)
+		check(hull.built_for == variant and hull.shown() > 0, "assembled preview " + variant)
+		desk.end_preview()
+		check(desk.preview == null and desk.form.visible and desk.chosen["better"] == variant, "return to design " + variant)
+	desk.free()
 	var view: Node3D = View.new()
 	host.add_child(view)
 	var start := Vector3(18, -2.75, -2)
@@ -82,7 +115,7 @@ func run() -> void:
 	view.ending(info(250.0), host)
 	check(view.card != null and not view.asking(), "reaching orbit is not the end")
 	view.show_card()
-	check(view.asking() and view.words.text.contains("controls are yours"), "but the way back is there when asked for")
+	check(view.asking() and view.words.text.contains("controls are yours"), "the log is there when asked for")
 	view.stay.pressed.emit()
 	var found := info(255.0)
 	found["found"] = true
@@ -94,7 +127,7 @@ func run() -> void:
 	check(not view.asking(), "and to stop")
 	found["still"] = true
 	view.ending(found, host)
-	check(view.card != null and view.card.visible and view.back.visible and view.words.text.contains("271 kg"), "reaching the stern says what was done")
+	check(view.card != null and view.card.visible and view.stay.has_focus() and view.words.text.contains("271 kg"), "reaching the stern says what was done")
 	view.stay.pressed.emit()
 	check(not view.card.visible, "staying puts the card away")
 	view.ending(found, host)
@@ -104,8 +137,14 @@ func run() -> void:
 	view.stay.pressed.emit()
 	view.ending(found, host)
 	check(not view.card.visible, "staying puts the card away for good")
-	view.back.pressed.emit()
-	check(host.returned, "and the way back loads the save")
+	view.show_card()
+	for down in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_SPACE
+		key.pressed = down
+		root.push_input(key)
+	check(not host.returned and not view.asking(), "Space dismisses the log without restoring the surface")
+	check(view.card.find_children("*", "Button", true, false).size() == 1, "the only milestone action is continue")
 	check(view.sync({"flying":false}, start, Basis.IDENTITY) == start and not view.visible, "after that the basin is as it was")
 	print("DEPARTURE_VIEW checks=%d failures=%d" % [checks, failures])
 	quit(1 if failures else 0)

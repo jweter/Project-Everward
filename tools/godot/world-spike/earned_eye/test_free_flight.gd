@@ -75,7 +75,7 @@ func run() -> void:
 		"let go and coast":{"attitude":aimed, "velocity_mps":toward*4.0},
 		"hold F to stop drifting up":{"attitude":aimed, "velocity_mps":toward + Vector3(0, 0, 2)},
 		"too fast: hold Space":{"attitude":aimed, "velocity_mps":toward*4.0, "stern_gap_m":20.0},
-		"press B":{"gas_kg":0.0}}
+		"Out of gas":{"gas_kg":0.0}}
 	for words in cases:
 		straight.doing = ""
 		straight.sync(info(cases[words]), at, Vector3.RIGHT, 0.0)

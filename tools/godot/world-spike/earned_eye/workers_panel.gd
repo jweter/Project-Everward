@@ -235,6 +235,9 @@ func _works_card() -> Dictionary:
 	card["send"] = _button(row, survey)
 	card["freighter"] = _button(row, make.bind("freighter"))
 	card["engine"] = _button(row, make.bind("engine"))
+	card["design"] = _button(row, open_design)
+	card["ear"] = _button(row, build_dish)
+	card["letters"] = _button(row, open_letters)
 	card["where"] = _button(row, where_to)
 	card["drive"] = _button(row, drive_digger)
 	card["dig"] = _choice(inside, "Dig for", ["Ice and iron alike", "Ice first, for gas", "Iron first, to build with"], func(i): dig_for(DIG_FOR[i]))
@@ -261,6 +264,20 @@ func drive_digger() -> void:
 	if message == "":
 		host.terminal.menu.hide()
 	refresh()
+
+func open_design() -> void:
+	if host.free_flight.next_work() == "design":
+		host.terminal.menu.hide()
+		host.work_dock("design")
+
+func build_dish() -> void:
+	if host.free_flight.next_work() == "ear":
+		make("ear")
+
+func open_letters() -> void:
+	if not host.free_flight.family.is_empty():
+		host.terminal.menu.hide()
+		host.read_letters()
 
 func make(what: String) -> void:
 	host.work_dock(what)
@@ -396,6 +413,16 @@ func _show_works() -> void:
 		works[what].disabled = not String(info[what + "_blocker"]).is_empty()
 		works[what].tooltip_text = String(info[what + "_blocker"])
 		works[what].visible = int(info["diggers"]) < int(info["diggers_most"]) if what == "digger" else info["probes"].size() < int(info["probes_most"])
+	var family: Dictionary = host.free_flight.family
+	var next: String = host.free_flight.next_work()
+	works["design"].visible = next == "design"
+	works["design"].text = "Design a successor"
+	works["ear"].visible = next == "ear"
+	works["ear"].text = "Build listening dish (%.0f kg iron)" % float(family.get("ear_iron_kg", 0.0))
+	works["ear"].tooltip_text = String(info.get("ear_blocker", ""))
+	works["ear"].disabled = not works["ear"].tooltip_text.is_empty()
+	works["letters"].visible = not family.is_empty()
+	works["letters"].text = "Messages (%d unread)" % int(family.get("unread", 0))
 	works["drive"].visible = int(info["diggers"]) > 0 and not host.free_flight.away()
 	works["drive"].text = "Drive a digger"
 	works["send"].visible = not info["probes"].is_empty() and not info["all_seen"]
@@ -887,6 +914,8 @@ func refresh() -> void:
 	var there: Array = host.worker_view.built()
 	var any := not there.is_empty()
 	intro.text = "Give workers standing orders or select Remote control from wherever the probe is parked. W/A/S/D drive, F assigns a rock, Q switches workers, and E returns to the probe. The probe eye must be online; there is no need to approach each worker." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
+	if host.terminal.recovery.departure_info().get("in_orbit", false):
+		intro.text = "Orbital fleet orders. Choose what to mine, survey nearby bodies and assign freight routes as they unlock."
 	status.text = message
 	status.visible = not message.is_empty()
 	_show_old_body()

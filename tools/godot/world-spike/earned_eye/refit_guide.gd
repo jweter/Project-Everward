@@ -285,7 +285,7 @@ func joined(up: Node) -> Dictionary:
 	if h["ordered"] and up.building.get("done",false) and not h["keep_going"]:
 		return t.look_step("The dock is finished, and the hauler comes home and stays.","press T to let time pass")
 	if h["ordered"] and up.building.get("done",false):
-		return t.look_step("The dock is finished and digs by itself.","press H to call the hauler home")
+		return t.look_step("The dock mines independently. Open Fleet to direct diggers and surveys, or recall the hauler to continue.","press H to call the hauler home")
 	if h["ordered"]:
 		return t.look_step(up.hauler_line(h)+".","press T to let time pass")
 	if h["welded"]:
@@ -294,7 +294,7 @@ func joined(up: Node) -> Dictionary:
 		return t.look_step("The plates are in the bay, enough to close the break for good.","press G to weld it")
 	if String(h["blocker"]).is_empty():
 		return t.look_step("Only latches hold your two halves together. The hauler in your stern can fetch %.0f kg of hull plates from the basin to weld them."%float(h["weld_plate_kg"]),"press H to send it")
-	return t.look_step("Only latches hold your two halves together. The hauler could fetch plates to weld them, but: "+String(h["blocker"]).left(1).to_lower()+String(h["blocker"]).substr(1)+".","press B to go back to the basin, just before the launch")
+	return t.look_step("Only latches hold your two halves together. The hauler could fetch plates to weld them, but: "+String(h["blocker"]).left(1).to_lower()+String(h["blocker"]).substr(1)+".","open Fleet to check the hauler")
 
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
@@ -340,7 +340,7 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 	var blue:=blue_light(up)
 	if not blue.is_empty():
 		return blue
-	return t.look_step("Your family has told you about everything that goes round out there, and you have been to the one light that does not. This is as far as the story goes for now.","press G to make another of them, press J to go somewhere yourself, or press B to go back to the basin. The dock takes more orders on the Workers screen")
+	return t.look_step("Your family has told you about everything that goes round out there, and you have been to the one light that does not. This is as far as the story goes for now.","press G to make another of them, press J to go somewhere yourself, or open Fleet to manage the dock")
 
 ## Something to read, or a question that waits for an answer (docs/FAR_FAMILY_MK1.md).
 func letters(up: Node) -> Dictionary:

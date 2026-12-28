@@ -116,7 +116,6 @@ void fragment() {
 var planet: MeshInstance3D
 var card: CanvasLayer
 var words: Label
-var back: Button
 var stay: Button
 var run := Vector2()             # how far the ground has gone by since then, in orbit
 var home := Vector3()            # where the wreck stood when it left
@@ -253,7 +252,7 @@ func prompt(info: Dictionary) -> String:
 	var fast := rate(seconds, burn)
 	return "%s up   %.0f of %.0f m/s   %.0f s of burn left%s" % ["%.0f m" % float(info["height_m"]) if float(info["height_m"]) < 1000.0 else "%.1f km" % (float(info["height_m"])/1000.0), float(info["speed_mps"]), float(info["orbit_mps"]), maxf(burn - seconds, 0.0), "   shown %.0f times faster" % fast if fast > 1.5 else ""]
 
-## Once in orbit for a few seconds: what was done, and the way back.
+## Once in orbit for a few seconds: review flight milestones without loading a save.
 var place: CenterContainer
 var found_at := -1.0
 var shown_whole := false
@@ -279,7 +278,7 @@ func ending(info: Dictionary, host: Node) -> void:
 		return
 	if card == null:
 		_card(host)
-		words.text = "You are in orbit, and the controls are yours.\n\nThe rest of the probe drifts ahead of you. You can also go back to the basin, to the moment before the launch."
+		words.text = "You are in orbit, and the controls are yours.\n\nThe rest of the probe drifts ahead of you."
 	if resumed:
 		resumed = false
 		shown_card = bool(info.get("found", false))
@@ -444,9 +443,8 @@ func asking() -> bool:
 func show_card() -> void:
 	if card == null:
 		return
-	back.visible = not saved.is_empty()
 	card.show()
-	back.grab_focus() if back.visible else stay.grab_focus()
+	stay.grab_focus()
 
 func _card(host: Node) -> void:
 	card = CanvasLayer.new()
@@ -472,14 +470,8 @@ func _card(host: Node) -> void:
 	words = Label.new()
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(words)
-	back = Button.new()
-	back.text = "Go back to the basin, just before the launch"
-	back.pressed.connect(func():
-		card.hide()
-		host.return_to_basin())
-	column.add_child(back)
 	stay = Button.new()
-	stay.text = "Stay up here and look"
+	stay.text = "Continue in orbit"
 	stay.pressed.connect(func(): card.hide())
 	column.add_child(stay)
 	card.hide()

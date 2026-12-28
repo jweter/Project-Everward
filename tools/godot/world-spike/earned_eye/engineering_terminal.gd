@@ -883,6 +883,7 @@ func mount(eye: Node) -> void:
 		content.add_child(ship)
 		ship.mount(host)
 		ship.opened.connect(show_module)
+		ship.surface_toggle.toggled.connect(func(_on): refresh_navigation())
 		ship.hide()
 		map_screen = MapScreen.new()
 		content.add_child(map_screen)
@@ -3078,7 +3079,22 @@ func follow_guidance() -> void:
 				reveal(recovery.action)
 	refresh_guidance()
 
+const SURFACE_PAGES := ["Fix_It", "Recovery", "Map", "Research", "Engineering"]
+func refresh_navigation() -> void:
+	if ship == null or recovery == null:
+		return
+	var orbital := bool(recovery.departure_info().get("in_orbit", false))
+	if not orbital:
+		ship.surface_toggle.set_pressed_no_signal(false)
+	for button in module_tabs.get_children():
+		var page: String = button.get_meta("module", "")
+		if page in SURFACE_PAGES:
+			button.visible = not orbital or ship.surface_toggle.button_pressed or page == active_module
+		elif page == "Workers":
+			button.text = "Fleet" if orbital else "Workers"
+
 func refresh_module() -> void:
+	refresh_navigation()
 	# The next step is read off Recovery's buttons, whatever screen is open, so
 	# they are brought up to date first. Otherwise the card is one look behind.
 	if recovery!=null and (menu.visible or active_module=="Recovery"):
@@ -4045,6 +4061,8 @@ func load_refusal(lot: String) -> String:
 	if recovery.state not in ["idle", "complete"]:
 		return "The arm is busy. Finish that in Recovery"
 	if arm_folded() and host.survival_energy().get("off_spine", false):
+		if recovery.departure_info().get("in_orbit", false):
+			return "This fixture needs the surface arm. Open Fleet for orbital work"
 		return "The arm cannot unfold down here. Drive back up to the crash site first"
 	return ""
 
