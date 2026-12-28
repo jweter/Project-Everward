@@ -1628,7 +1628,12 @@ func hard_rock_guidance(for_manual_mining: bool=false) -> Dictionary:
 	if recovery==null or not host.sim.has_method("get_fitted_drill_bit") or not host.sim.get_fitted_drill_bit().is_empty() or (not for_manual_mining and not recovery.bot_info().is_empty()):
 		return {}
 	var goal: Dictionary={"id":"drill-bit","title":"Drill bit","why":"Drill rock by the kilogram for everything you build from here on."}
-	if not String(recovery.drill_bit_candidate()["lot"]).is_empty() and Planner.hard_lot_in(latest_snapshot.get("campaign_research",[])):
+	# A proven bit still in the press is not a banked candidate until released.
+	var records_for_bit: Array=latest_snapshot.get("campaign_research",[])
+	var held: String=host.sim.get_campaign_crusher_lot()
+	if not held.is_empty() and records_for_bit.any(func(r): return r.get("lot","")==held and Planner.hard_lot_in([r])):
+		return way_home({"suggested_project":goal},host.survival_energy())
+	if Planner.hard_lot_in(records_for_bit) and (not for_manual_mining or not String(recovery.drill_bit_candidate()["lot"]).is_empty()):
 		return {"text":"One of your specimens survived 750 N, so it can become a drill bit.","label":"Show me","module":"fix_it_step","enabled":true,"suggested_project":goal,"control":"Recovery → "+recovery.bit_button.text,"advice":{"id":"bit","module":"Recovery","control":"bit_button"}}
 	for step in Planner.hard_rock_steps(latest_snapshot.get("campaign_research",[])):
 		var target:=live_project_target(step)
@@ -2533,7 +2538,7 @@ func lab_part_step(item: Dictionary) -> Dictionary:
 	if out.is_empty() and item["id"]=="arm" and not next.is_empty():
 		out={"text":"GOAL: %s — %s. %s"%[item["title"],next["title"],next.get("note","")],"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Fabricator"}
 	out.erase("suggested_project")
-	return way_home(out,host.survival_energy()) if out.get("module","")=="fix_it_step" else out
+	return way_home(out,host.survival_energy()) if out.get("module","") in ["fix_it_step","goal_recovery"] else out
 
 ## Projects whose card follows the plan that Engineering shows. The evidence tree
 ## behind the battery once sent the card to a crushed specimen for ever (report 17).
