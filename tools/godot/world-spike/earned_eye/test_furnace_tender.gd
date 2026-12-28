@@ -61,7 +61,61 @@ func wake(eye: Node) -> void:
 	eye.terminal.menu.hide()
 	eye._refresh()
 
+# A synthetic Recovery panel isolates dispatch/refusal feedback from the native
+# route solver. The real scene below continues to verify native movement and gas.
+class TenderDispatchSim extends RefCounted:
+	var rocks: Array = []
+	var accept := false
+	var attempts := 0
+	func get_tender_rocks() -> Array:
+		return rocks
+	func send_tender(_rock: String) -> bool:
+		attempts += 1
+		return accept
+
+class TenderDispatchHost extends Node:
+	var sim := TenderDispatchSim.new()
+
+class TenderDispatchPanel extends "res://earned_eye/recovery_panel.gd":
+	func tender_info() -> Dictionary:
+		return {"built":true,"working":false,"status":"idle","range_m":45.0,
+			"battery_j":1000.0,"battery_max_j":14000.0,"cargo_kg":0.0,
+			"cargo_max_kg":3.0,"jar_kg":0.0,"jar_max_kg":4.0}
+	func furnace_info() -> Dictionary:
+		return {}
+	func refresh() -> void:
+		refresh_tender()
+
+func check_tender_recovery() -> void:
+	var panel := TenderDispatchPanel.new()
+	var mock_host := TenderDispatchHost.new()
+	panel.host = mock_host
+	panel.add_child(mock_host)
+	panel.furnace_button = Button.new()
+	panel.tender_button = Button.new()
+	panel.tender_rock_button = Button.new()
+	panel.tender_status = Label.new()
+	for control in [panel.furnace_button,panel.tender_button,panel.tender_rock_button,panel.tender_status]:
+		panel.add_child(control)
+	panel.refresh_tender()
+	check(panel.tender_button.disabled, "empty native candidate list is disabled")
+	check(panel.tender_status.text.contains("Survey a crag within 45 m") and panel.tender_status.text.contains("load the furnace manually"), "no-crag recovery is visible without a tooltip")
+	check(panel.tender_status.text.contains(panel.tender_button.tooltip_text), "visible and tooltip recovery agree")
+	panel.message = "stale successful dispatch"
+	panel.order_tender()
+	check(panel.message.contains("No eligible crag") and mock_host.sim.attempts == 0, "empty list replaces stale feedback without sending")
+	mock_host.sim.rocks = [CrashSite.FLOOR["id"]]
+	panel.refresh_tender()
+	check(not panel.tender_button.disabled and panel.tender_button.tooltip_text.is_empty() and not panel.tender_status.text.contains("No eligible crag"), "eligible crag clears obsolete blocker")
+	panel.order_tender()
+	check(panel.message.contains("could not start work") and panel.message.contains("retry") and mock_host.sim.attempts == 1, "native rejection gives actionable feedback, not stale success")
+	mock_host.sim.accept = true
+	panel.order_tender()
+	check(panel.message.contains("The tender works") and mock_host.sim.attempts == 2, "accepted dispatch preserves success feedback")
+	panel.free()
+
 func run() -> void:
+	check_tender_recovery()
 	var eye = Scene.instantiate()
 	eye.running = false
 	root.add_child(eye)
