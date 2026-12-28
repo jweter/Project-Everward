@@ -32,7 +32,7 @@ var quickest := 0.0
 ## The short road to orbit, which every new game leads down (docs/TWO_HOURS_TO_ORBIT.md).
 const ROAD: Array[String] = ["eye","specimen","collector","lens","first filter","true colour","drive","basin","new rock","far rock","ice seam","drill bit","thruster","furnace","tender","tank filled","first flight","scrap","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 ## With -- --workshop the card leads through everything the probe can build first.
-const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","first filter","true colour","thruster","furnace","tender","tank filled","first flight","second bit","far rock","ice seam","fine eye","scrap","road wheels","gas bottle","fan array","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
+const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","probe retains drill","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","first filter","true colour","thruster","furnace","tender","tank filled","first flight","far rock","ice seam","fine eye","scrap","road wheels","gas bottle","fan array","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 var milestones: Array[String] = ROAD
 var workshop := false
 
@@ -231,7 +231,7 @@ func note_milestones() -> void:
 		"tender":bool(r.tender_info().get("built",false)),
 		"tank filled":float(eye.sim.get_flight_readiness().get("propellant_kg",0.0))>1.0,
 		"first flight":int(eye.sim.get_flight_readiness().get("hops_flown",0))>0,
-		"second bit":not r.bot_info().is_empty() and not eye.sim.get_fitted_drill_bit().is_empty(),
+		"probe retains drill":not r.bot_info().is_empty() and not eye.sim.get_fitted_drill_bit().is_empty() and String(r.bot_info().get("drill_bit_lot","")) != eye.sim.get_fitted_drill_bit(),
 		"far rock":r.survey_info().get("found",[]).size()>3,
 		"fine eye":bool(r.fab_info().get("fine_scan",false)),
 		"first filter":not Array(eye.sim.get_colour_filters().get("bands",[])).is_empty(),

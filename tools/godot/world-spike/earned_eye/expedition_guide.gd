@@ -226,7 +226,8 @@ func drill_step(goal: Dictionary) -> Dictionary:
 	# or a reachable ledge cut. Never send a drill-less probe on a mining trip.
 	var recover: Dictionary=t.hard_rock_guidance(true)
 	if not recover.is_empty():
-		return recover
+		# A completed press can still hold the arm. Release it before sending the player to Acquire.
+		return t.at_crash_site(recover) if recover.get("module","") == "goal_recovery" else recover
 	return {"text":goal["title"]+". "+why+" "+t.recovery.bit_whereabouts(),"label":"Recovery","module":"Recovery","enabled":true,"control":"Recovery → Outcrop: cut and drill"}
 
 func store_step(carried: Array) -> Dictionary:
