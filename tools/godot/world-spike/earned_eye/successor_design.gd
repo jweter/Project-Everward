@@ -24,6 +24,9 @@ var chosen := {"better":"", "task":""}
 var buttons := {"better":{}, "task":{}}
 var notes := {}
 var focus_before: Control
+var form: VBoxContainer
+var inspect_button: Button
+var preview: VBoxContainer
 
 func mount(eye: Node) -> void:
 	name = "SuccessorDesign"
@@ -44,7 +47,14 @@ func mount(eye: Node) -> void:
 	rows.custom_minimum_size.x = 860
 	rows.add_theme_constant_override("separation", 9)
 	box.add_child(rows)
-	_heading(rows, "THE NEXT ONE")
+	form = rows
+	var header := HBoxContainer.new()
+	rows.add_child(header)
+	_heading(header, "THE NEXT ONE")
+	inspect_button = Button.new()
+	inspect_button.text = "Preview hull"
+	inspect_button.pressed.connect(inspect_hull)
+	header.add_child(inspect_button)
 	_words(rows, "It will have your plans, and what you know up to the day it wakes. After that it is not you: you cannot see through it, or steer it, or call it back.")
 	_choice(rows, "better", "One thing it does better than you", BETTER)
 	_choice(rows, "task", "The first thing you tell it", TASKS)
@@ -135,7 +145,66 @@ func open() -> void:
 	show()
 	buttons["better"]["engine"].grab_focus()
 
+## Use the same assembled hull as change-of-body. Allocate only while inspecting.
+func inspect_hull() -> void:
+	var variant := String(chosen["better"])
+	if preview != null or variant.is_empty():
+		return
+	preview = VBoxContainer.new()
+	form.get_parent().add_child(preview)
+	form.hide()
+	var caption := {"engine":"Extra engine chambers", "eye":"Thermal eye", "hold":"Extended cargo bays"}
+	_heading(preview, version_box.text.strip_edges() + "  /  " + String(caption[variant]))
+	var frame := SubViewportContainer.new()
+	frame.custom_minimum_size = Vector2(800, 400)
+	preview.add_child(frame)
+	var stage := SubViewport.new()
+	stage.size = Vector2i(800, 400)
+	stage.own_world_3d = true
+	stage.transparent_bg = true
+	frame.add_child(stage)
+	stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var pivot := Node3D.new()
+	stage.add_child(pivot)
+	var hull := preload("res://earned_eye/successor.gd").new()
+	pivot.add_child(hull)
+	hull.wear(variant)
+	hull.position.z = -hull.MIDDLE
+	pivot.rotation.y = 0.55 if variant == "engine" else -0.55
+	var camera := Camera3D.new()
+	stage.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 8.0
+	camera.position = Vector3(16, 5, 0)
+	camera.look_at(Vector3.ZERO)
+	for side in [1, -1]:
+		var light := DirectionalLight3D.new()
+		stage.add_child(light)
+		light.light_energy = 1.7 if side == 1 else 0.85
+		light.light_color = Color("fff0dd") if side == 1 else Color("a2ceff")
+		light.rotation_degrees = Vector3(-38 * side, 60 * side, 0)
+	frame.gui_input.connect(func(event):
+		if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			pivot.rotation.y += event.relative.x * 0.012
+			hull.body.rotation.z -= event.relative.y * 0.012
+			stage.render_target_update_mode = SubViewport.UPDATE_ONCE)
+	var back := Button.new()
+	back.text = "Back to design [Esc]    /    Drag the model to rotate"
+	back.pressed.connect(end_preview)
+	preview.add_child(back)
+	back.grab_focus()
+
+func end_preview() -> void:
+	if preview == null:
+		return
+	preview.hide()
+	preview.queue_free()
+	preview = null
+	form.show()
+	inspect_button.grab_focus()
+
 func close() -> void:
+	end_preview()
 	hide()
 	if is_instance_valid(focus_before) and focus_before.is_visible_in_tree():
 		focus_before.grab_focus()
@@ -187,6 +256,7 @@ func taken(text: String) -> bool:
 	return f.get("children", []).any(func(c): return c["name"] == text) or String(body.get("name", "")) == text
 
 func refresh() -> void:
+	inspect_button.disabled = chosen["better"] == ""
 	for what in chosen:
 		var all: Array = BETTER if what == "better" else TASKS
 		notes[what].text = "Choose one."
@@ -229,5 +299,8 @@ func refresh() -> void:
 
 func _input(event: InputEvent) -> void:
 	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		close()
+		if preview != null:
+			end_preview()
+		else:
+			close()
 		get_viewport().set_input_as_handled()
