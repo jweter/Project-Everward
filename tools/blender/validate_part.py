@@ -17,7 +17,12 @@ import json
 import sys
 
 import bpy
-from mathutils import Vector
+
+
+def socket_positions(empties):
+    """Socket positions in the imported part/assembly coordinate system."""
+    return {o.name: [round(c, 5) for c in o.matrix_world.translation]
+            for o in empties if o.name.startswith("socket_")}
 
 
 def main() -> None:
@@ -28,6 +33,7 @@ def main() -> None:
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb)
+    bpy.context.view_layer.update()
 
     objects = list(bpy.context.scene.objects)
     meshes = [o for o in objects if o.type == "MESH"]
@@ -40,8 +46,8 @@ def main() -> None:
     lo = [float("inf")] * 3
     hi = [float("-inf")] * 3
     for obj in meshes:
-        for corner in obj.bound_box:
-            world = obj.matrix_world @ Vector(corner)
+        for vertex in obj.data.vertices:
+            world = obj.matrix_world @ vertex.co
             for i in range(3):
                 lo[i] = min(lo[i], world[i])
                 hi[i] = max(hi[i], world[i])
@@ -53,8 +59,7 @@ def main() -> None:
         "meshes": len(meshes),
         "empties": len(empties),
         "sockets": sockets,
-        "socket_positions": {o.name: [round(c, 5) for c in o.location] for o in empties
-                             if o.name.startswith("socket_")},
+        "socket_positions": socket_positions(empties),
         "triangles": triangles,
         "materials": materials,
         "blender_extent": {"x": round(extent[0], 4), "y": round(extent[1], 4), "z": round(extent[2], 4)},

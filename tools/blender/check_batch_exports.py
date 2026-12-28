@@ -38,17 +38,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--before", required=True, type=Path)
     parser.add_argument("--after", required=True, type=Path)
+    parser.add_argument("--standalone", action="store_true", help="Compare a single static part rather than four-arm assembly")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     a, b = inspect(args.before), inspect(args.after)
-    for key in ("arms", "radiators", "materials"):
+    for key in (("materials",) if args.standalone else ("arms", "radiators", "materials")):
         assert a[key] == b[key], (key, a[key], b[key])
-    assert len(b["arms"]) == 4 and len(b["radiators"]) == 2
+    if not args.standalone:
+        assert len(b["arms"]) == 4 and len(b["radiators"]) == 2
     assert 0 < b["meshes"] < a["meshes"]
     assert a["sockets"] and a["sockets"].keys() == b["sockets"].keys()
     assert max(abs(x - y) for k in a["sockets"]
                for x, y in zip(a["sockets"][k], b["sockets"][k])) < 1e-4
     assert max(abs(x - y) for x, y in zip(a["bounds"], b["bounds"])) < 1e-4
-    print("ASSEMBLY_REIMPORT_PASS", a["meshes"], b["meshes"],
+    print("PART_REIMPORT_PASS" if args.standalone else "ASSEMBLY_REIMPORT_PASS", a["meshes"], b["meshes"],
           dict(b["arms"]), b["radiators"], len(b["sockets"]), b["bounds"])
 
 

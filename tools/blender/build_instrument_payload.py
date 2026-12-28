@@ -24,8 +24,10 @@ def build():
         a,b=math.tau*i/n,math.tau*(i+1)/n
         rod("longeron",p(.10,a,.98),p(4.10,a,.98),.035,"machined_alloy")
         for z0,z1 in ((.10,1.40),(1.40,2.80),(2.80,4.10)):
-            rod("diagonal",p(z0,a,.98),p(z1,b,.98),.018,"bronze_accent",6)
-            rod("reverse_diagonal",p(z0,b,.98),p(z1,a,.98),.018,"bronze_accent",6)
+            rod("diagonal",p(z0,a,.98),p(z1,b,.98),.024,"composite",8)
+            rod("reverse_diagonal",p(z0,b,.98),p(z1,a,.98),.024,"composite",8)
+        for z in (.10,1.40,2.80,4.10):
+            eb.sphere("truss_joint",p(z,a,.98),.045,"bronze_accent",segments=8)
     for z in (.075,4.125):
         # Open annular mating flange, not a solid disc.
         for i in range(24):
@@ -54,6 +56,7 @@ def build():
     eb.socket("socket_aft",(0,-L,0))
     eb.socket("socket_radiator_top",(0,-1.25,1.05))
     eb.socket("socket_radiator_bottom",(0,-1.25,-1.05))
+    eb.apply_reference_finish()
     eb.finalise("instrument_payload",out)
 
 if __name__=="__main__":

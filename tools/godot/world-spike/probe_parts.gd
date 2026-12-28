@@ -66,6 +66,23 @@ static func has_part(part_name: String) -> bool:
 	return ResourceLoader.load(path) is PackedScene
 
 
+# Only accept the authored articulated arm shape when its real pivot chain
+# and tool socket survived import. A loadable but broken GLB must not mark
+# the manifest as modeled or masquerade as an upgrade.
+static func articulated_arm_nodes(part: Node3D) -> Dictionary:
+	var shoulder := part.find_child("joint_shoulder", true, false) as Node3D
+	var elbow := part.find_child("joint_elbow", true, false) as Node3D
+	var wrist := part.find_child("joint_wrist", true, false) as Node3D
+	var mount := part.find_child("socket_mount", true, false) as Node3D
+	var tool := part.find_child("socket_tool", true, false) as Node3D
+	if shoulder == null or elbow == null or wrist == null or mount == null or tool == null:
+		return {}
+	if elbow.get_parent() != shoulder or wrist.get_parent() != elbow or tool.get_parent() != wrist:
+		return {}
+	if shoulder.is_ancestor_of(mount):
+		return {}
+	return {"shoulder": shoulder, "elbow": elbow, "wrist": wrist, "mount": mount, "tool": tool}
+
 # Instance a modelled part under `parent`, or return null when there is none. The caller treats null as
 # "draw it procedurally", which is what keeps the fallback honest: there is exactly one place that decides.
 static func instance_part(parent: Node3D, part_name: String, origin: Vector3,
@@ -81,6 +98,9 @@ static func instance_part(parent: Node3D, part_name: String, origin: Vector3,
 		node.queue_free()
 		return null
 	var part := node as Node3D
+	if part_name == "manipulator_arm" and articulated_arm_nodes(part).is_empty():
+		part.free()
+		return null
 	part.name = part_name
 	part.position = origin
 	if rotation_deg != Vector3.ZERO:

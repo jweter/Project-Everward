@@ -17,6 +17,7 @@ def load_generator():
     fake_mathutils.Vector = tuple
     fake_build = types.ModuleType("everward_build")
     fake_build.socket = Mock()
+    fake_build.rod = Mock()
     with patch.dict(sys.modules, {"bpy": fake_bpy, "mathutils": fake_mathutils,
                                   "everward_build": fake_build}):
         spec = importlib.util.spec_from_file_location("prime_generator_test", SCRIPT)
