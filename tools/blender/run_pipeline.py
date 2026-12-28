@@ -244,9 +244,11 @@ def main() -> int:
             # treating its silence as "zero parts loaded" made --stage fail against a perfectly good build.
             if "modelled" in info:
                 reported_manifest = True
-                if staged_any and info["modelled"] == 0:
-                    print("    WARNING: parts were staged but the manifest reports none loaded -- the game"
-                          " is still drawing the procedural fallback.")
+                missing = sorted(set(report["staged"]) - set(info.get("parts", [])))
+                if missing:
+                    info["missing_staged"] = missing
+                    print("    FAILED: staged parts not instanced in this acceptance mode: %s"
+                          % ", ".join(missing))
                     ok = False
                 if info.get("ignored"):
                     print("    FAILED: the game loaded these part files but never instanced them, so they"

@@ -57,13 +57,16 @@ pass and:
 Measured directly on the first real asset: `modelled=0/12` before the import pass, `modelled=1/12` after,
 with identical `PASS` output either side. Nothing in a rendered frame distinguishes the two.
 
-This is why the pipeline reads the **parts manifest** rather than trusting an exit code, and why it warns
-when parts were staged but the manifest did not move:
+This is why the pipeline reads the **parts manifest** rather than trusting an exit code. Every staged part
+must appear by ID in each manifest-reporting acceptance mode; an unrelated previously loaded model
+cannot satisfy that requirement. Missing IDs are recorded as `missing_staged` in the JSON report:
 
 ```
-WARNING: parts were staged but the manifest reports none loaded --
-         the game is still drawing the procedural fallback.
+FAILED: staged parts not instanced in this acceptance mode: radiator
 ```
+
+Modes without a manifest (such as visualtest) may still supply other evidence, but at least one
+manifest-reporting mode is required when staging assets. This verifies instancing, not artistic approval.
 
 ## Writing a generator
 
