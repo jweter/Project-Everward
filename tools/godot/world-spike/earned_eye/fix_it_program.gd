@@ -381,10 +381,10 @@ static func build_findings(f: Dictionary, block: Dictionary, out: Array[Dictiona
 		out.append(finding("portion",IMPROVE,"Bank the test portion","A portion is waiting on the bench.","The bench holds one portion at a time.","Frees the bench and opens its tests.",{"time":"one arm trip"}))
 	if f["miner"].is_empty():
 		out.append(finding("miner",NEXT,"Build the mining bot","Each drill pass ties up the probe's arm.","Drilling and hauling can run while the probe does something else.","Rock arrives in the cache without the arm.",
-			with_cost("miner",{"needs":"Rock in the cache and a fitted drill bit.","blocker":block.get("miner",""),"control":"bot_build_button","trade":"The bot keeps the probe's drill bit and charges from the probe.","alternatives":"Keep drilling with the arm.","boost":10})))
+			with_cost("miner",{"needs":"Rock in the cache; the bot includes its own drill bit.","blocker":block.get("miner",""),"control":"bot_build_button","trade":"The bot has its own drill bit and charges from the probe.","alternatives":"Keep drilling with the arm.","boost":10})))
 	elif f.get("miner2",{}).is_empty() and f["outcrops"].has(CrashSite.SCOUT["next_site"]["id"]):
 		out.append(finding("miner2",IMPROVE,"Build the second mining bot","One miner works one outcrop at a time.","Outcrop C is known and has room for another miner.","Two outcrops, or both sides of C, worked at once.",
-			with_cost("miner",{"needs":"Rock in the cache and a second fitted drill bit.","blocker":block.get("miner2",""),"control":"bot2_build_button","trade":"Two miners share the charge the probe can give."})))
+			with_cost("miner",{"needs":"Rock in the cache; the second miner includes its own drill bit.","blocker":block.get("miner2",""),"control":"bot2_build_button","trade":"Two miners share the charge the probe can give."})))
 	if f["scout"].is_empty():
 		out.append(finding("scout",NEXT if not f["miner"].is_empty() else IMPROVE,"Build the survey bot","Only rock within reach of the arm is known.","Upgrades need rock that is proven hard.","Finds rock beyond the arm's reach and brings back a core.",
 			with_cost("scout",{"needs":"Rock in the cache.","blocker":block.get("scout",""),"control":"scout_build_button","trade":"Charges from the probe."})))

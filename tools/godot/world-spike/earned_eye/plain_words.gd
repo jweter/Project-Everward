@@ -59,6 +59,7 @@ static func note(text: String) -> String:
 
 ## A sentence or a list entry with every such id in it spelled out.
 static func tidy(text: String) -> String:
+	text=text.replace("bot-bit:crash-bot-01","Mining bot drill bit").replace("bot-bit:crash-bot-02","Second mining bot drill bit")
 	if not "awakening-lot-" in text and not "crash-" in text:
 		return text
 	if _ledge == null:

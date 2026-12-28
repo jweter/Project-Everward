@@ -22,7 +22,7 @@ fabricator upgrades: cache wall, hard-faced bit, wider bot trays and the
 repaired starboard arm. After
 those, a lens for the eye and a scan mirror behind it, a thruster strong enough to lift the wreck, and the
 gas for the first hop. After the first flight it leads out into the basin: a
-second drill bit, clear crystal for the eye's fine stage, green and blue glass,
+probe drill recovery if needed, clear crystal for the eye's fine stage, green and blue glass,
 and over the rift and back for the red glass that completes the colour picture.
 
 Then the wreck itself (`refit_guide.gd`): cut up the sections that lie on the
@@ -107,9 +107,9 @@ not part of a save, so the card asks for it to be staged again.
 - The guided path ends when the family has told about the last light ([Far Family Mk I](FAR_FAMILY_MK1.md)). Reading rock by its light and the
   open experiments are left to Engineering.
 - The second mining bot is on the path once outcrop C is known and nothing at the
-  fabricator is waiting: a new piece of proven hard rock, its three tests, the bit,
-  the bot (`second_miner()`, `test_second_miner.gd`). A grey "Grind drill bit" says
-  the same in words.
+  fabricator is waiting: its own cutter is included in the 4 kg fabrication.
+  Even a legacy save without a probe bit can build it; manual drilling still
+  needs a fitted bit and the guide gives the recovery path.
 - The last melts are mostly waiting: about 12 minutes at full time-lapse, during
   which the player is free to explore.
 - The drive home from the basin floor is by hand. José cannot climb the ramp.

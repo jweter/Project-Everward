@@ -1,7 +1,7 @@
 extends SceneTree
 ## The owner got lost between the first mining bot and the second (December 26, 2026): the bit
 ## was gone, and the grey button only said "The whole intact lot must still be in storage".
-## Here the NEXT card alone leads from there to a second bot at work.
+## A legacy save without a probe bit may still build an independently tooled miner.
 ## The start is a saved game with the second bot taken out and every hard sample used up.
 const Scene = preload("res://earned_eye/awakening.tscn")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
@@ -74,7 +74,7 @@ func run() -> void:
 	print("SECOND_MINER ", r.bit_button.tooltip_text, "\n", r.bot2_build_button.tooltip_text)
 	check(r.bit_button.disabled and r.bit_button.tooltip_text.contains("Prepare test portion") and r.bit_button.tooltip_text.contains("outcrop B"), "the grey button says what to do: " + r.bit_button.tooltip_text)
 	check(r.outcrop_status.text.contains("Prepare test portion"), "and so does the text under it, without a hover")
-	check(r.bot2_build_button.disabled and r.bot2_build_button.tooltip_text.contains("Prepare test portion"), "and the second bot's button")
+	check(not r.bot2_build_button.tooltip_text.contains("Prepare test portion"), "the second bot recipe no longer requires a probe bit")
 	var steps: Array = []
 	for i in range(80):
 		if eye.sim.get_bot(SECOND).get("working", false):
@@ -94,7 +94,8 @@ func run() -> void:
 			if r.state in ["idle", "complete", "blocked"] and eye.sim.get_outcrop_job().is_empty():
 				break
 			settle(1.0)
-	check(steps.any(func(x): return x.contains("Prepare test portion")) and steps.size() <= 20, "by way of a new sample, without going round in circles")
+	check(not steps.any(func(x): return x.contains("Grind drill bit") or x.contains("Prepare test portion")), "no repeat sample or separately ground drill bit required")
+	check(eye.sim.get_fitted_drill_bit().is_empty(), "legacy missing probe bit is not magically restored")
 	check(eye.sim.get_bot(SECOND).get("working", false), "the card alone leads to a second bot at work")
 	finish()
 

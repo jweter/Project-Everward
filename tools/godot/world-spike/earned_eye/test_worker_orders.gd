@@ -67,6 +67,10 @@ func run() -> void:
 	t.show_module("Workers")
 	t.refresh_module()
 	check(eye.worker_view.built() == [BOT, SCOUT, TENDER], "three workers are listed")
+	check(t.workers.intro.text.contains("no need to approach"), "remote control requires no trip to a worker")
+	check(t.workers.cards[BOT]["wheel"].text == "Remote control", "remote control is labelled")
+	check(t.workers.cards[BOT]["link"].text.begins_with("Remote control ready"), "available link shown without hover")
+	check(t.workers.remote_status("Stop the probe first").contains("Stop the probe first"), "unavailable link explains blocker")
 	for id in [BOT, SCOUT, TENDER]:
 		check(t.workers.cards[id]["box"].visible, id + " has a card")
 	check(not t.workers.cards["crash-bot-02"]["box"].visible, "one that was never built has none")
