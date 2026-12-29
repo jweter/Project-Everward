@@ -5,6 +5,10 @@ from pathlib import Path
 import sys
 import bpy
 
+STATIC_PARTS = ("radio_dish", "optical_telescope", "front_instrument_head",
+                "computation_core", "reactor_module", "instrument_payload",
+                "material_storage", "propulsion_module", "engine_bell", "radiator_fan")
+
 def socket_snapshot(scene):
     bpy.context.view_layer.update()
     result = {}
@@ -65,10 +69,10 @@ def batch_static(scene, standalone_part=None):
     """Join only static leaves sharing a module root, parent and material.
 
     Unparented geometry is ambiguous in an assembly. It can be grouped only
-    by explicitly identifying the known standalone radio-dish source.
+    by explicitly identifying a known standalone static module source.
     """
-    if standalone_part not in (None, "radio_dish"):
-        raise ValueError("Only radio_dish is approved for standalone static batching")
+    if standalone_part is not None and standalone_part not in STATIC_PARTS:
+        raise ValueError("Only listed standalone static modules may be batched")
     bpy.context.view_layer.update()
     meshes = mesh_inventory(scene)
     if not meshes:
@@ -118,8 +122,8 @@ def batch_static(scene, standalone_part=None):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output", required=True, type=Path)
-    p.add_argument("--standalone-part", choices=["radio_dish"],
-                   help="Explicitly batch unparented static meshes in the radio dish source")
+    p.add_argument("--standalone-part", choices=STATIC_PARTS,
+                   help="Explicitly batch unparented static meshes in one named module source")
     args = p.parse_args(sys.argv[sys.argv.index("--")+1:])
     out = args.output.resolve()
     stem = args.standalone_part or "prime_batched"
@@ -128,7 +132,7 @@ def main():
     if args.standalone_part:
         source = Path(bpy.data.filepath).resolve()
         if source.name != stem + ".blend" or not source.is_file():
-            raise RuntimeError("Open the unbatched radio_dish.blend source first")
+            raise RuntimeError(f"Open the unbatched {stem}.blend source first")
         if any(path.exists() for path in (blend_path, glb_path)):
             raise RuntimeError("Standalone output already exists; use a fresh isolated directory")
     out.mkdir(parents=True, exist_ok=True)

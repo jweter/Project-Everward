@@ -89,6 +89,29 @@ def material(family: str):
     return mat
 
 
+# Explicit art-preview opt-in, not a change to the lifted runtime fallback
+# palette. Moderate metallic values allow review without a reflection probe;
+# the material family names and shader types stay the same.
+REFERENCE_FINISH = {
+    "machined_alloy": (0.055, 0.061, 0.070),
+    "blasted_panel": (0.125, 0.130, 0.140),
+    "ceramic_tile": (0.026, 0.029, 0.034),
+    "composite": (0.029, 0.033, 0.039),
+    "optics": (0.022, 0.022, 0.048),
+    "engine_metal": (0.070, 0.062, 0.053),
+    "bronze_accent": (0.245, 0.119, 0.046),
+    "steel_joint": (0.095, 0.100, 0.110),
+}
+
+
+def apply_reference_finish():
+    """Darken only this generator's existing preview materials, not FAMILIES."""
+    for family, mat in _materials.items():
+        if family in REFERENCE_FINISH:
+            rgb = (*REFERENCE_FINISH[family], 1.0)
+            mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = rgb
+            mat.diffuse_color = rgb
+
 def _finish(obj, name: str, family: str):
     obj.name = name
     obj.data.materials.append(material(family))

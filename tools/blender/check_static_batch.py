@@ -42,6 +42,13 @@ before = batch.socket_snapshot(scene)
 # Ordinary assembly mode never mixes loose meshes from unknown modules.
 batch.batch_static(scene)
 assert mesh_count() == 4
+try:
+    batch.batch_static(scene, standalone_part="manipulator_arm")
+except ValueError:
+    pass
+else:
+    raise AssertionError("articulated arm must not be eligible for standalone batching")
+assert "computation_core" in batch.STATIC_PARTS
 batch.batch_static(scene, standalone_part="radio_dish")
 assert mesh_count() == 2
 batch.verify_sockets(scene, before)

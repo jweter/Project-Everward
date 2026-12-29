@@ -399,6 +399,22 @@ static func _arm(parent: Node3D, root: Vector3, yaw_deg: float, down_deg: float)
 	return arm.position + wrist
 
 
+# The inactive stations can use the real model's independent pivots. Keep
+# the two native simulation-owned manipulators on the existing dynamic route.
+static func _stowed_arm(parent: Node3D, root: Vector3, yaw_deg: float, down_deg: float) -> void:
+	var part := ProbeParts.instance_part(parent, "manipulator_arm", root, Vector3(0, yaw_deg, 0))
+	if part == null:
+		_arm(parent, root, yaw_deg, down_deg)
+		return
+	var joints: Dictionary = ProbeParts.articulated_arm_nodes(part)
+	var shoulder: Node3D = joints["shoulder"]
+	var elbow: Node3D = joints["elbow"]
+	var wrist: Node3D = joints["wrist"]
+	# The model's first link rises ~10 degrees in its neutral pose.
+	shoulder.rotate_z(deg_to_rad(-down_deg - 10.0))
+	elbow.rotate_z(deg_to_rad(25.0))
+	wrist.rotate_z(deg_to_rad(-20.0))
+
 # The shoulder hardware at a manipulator station: yoke, bearing race and power feed. Always present, whether
 # or not an arm is fitted there.
 static func _arm_mount(parent: Node3D, root: Vector3) -> void:
@@ -529,8 +545,8 @@ static func build(parent: Node3D) -> Dictionary:
 		_arm_mount(parent, station)
 	sockets["arm_port"] = Vector3(-0.95, -0.25, arm_z)
 	sockets["arm_starboard"] = Vector3(0.95, -0.25, arm_z)
-	_arm(parent, Vector3(-0.80, -0.30, arm_z + 1.5), 214.0, 68.0)
-	_arm(parent, Vector3(0.80, -0.30, arm_z + 1.5), -34.0, 68.0)
+	_stowed_arm(parent, Vector3(-0.80, -0.30, arm_z + 1.5), 214.0, 68.0)
+	_stowed_arm(parent, Vector3(0.80, -0.30, arm_z + 1.5), -34.0, 68.0)
 
 	# Engine bell and the attitude thruster cluster around it.
 	var bell_z: float = TAIL_Z - 0.55
