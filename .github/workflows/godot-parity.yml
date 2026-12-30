@@ -129,6 +129,11 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
+          python -m unittest discover -s tools/godot/playtest -p test_run_chaos.py
+          python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-normal" --profile normal --seed 1 --steps 24
+          python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-rebel-a" --profile rebel --seed 42 --steps 24
+          python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-rebel-b" --profile rebel --seed 42 --steps 24
+          diff <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-a/engine.log") <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-b/engine.log")
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
