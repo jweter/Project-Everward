@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
 
 
-def classify(code, log: str, steps: int) -> str:
+def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
     """Missing evidence, script errors and timeouts must never pass."""
     if code is None or code == 2 or 'CHAOS_REFUSED' in log:
         return 'ENVIRONMENT_FAILURE'
@@ -25,20 +26,27 @@ def classify(code, log: str, steps: int) -> str:
         ends = records('CHAOS_END ')
         if len(starts) != 1 or len(ends) != 1 or not actions or len(actions) != len(results):
             return 'ENVIRONMENT_FAILURE'
-        if starts[0]['steps'] != steps or [a['index'] for a in actions] != list(range(len(actions))):
+        if (starts[0]['profile'], starts[0]['seed'], starts[0]['steps']) != (profile, seed, steps) or [a['index'] for a in actions] != list(range(len(actions))):
             return 'ENVIRONMENT_FAILURE'
         if [r['index'] for r in results] != list(range(len(actions))) or len(actions) > steps:
             return 'ENVIRONMENT_FAILURE'
+        for action, result in zip(actions, results):
+            if not isinstance(action['action'], str) or not action['action']:
+                return 'ENVIRONMENT_FAILURE'
+            if not 0 <= action['wait_ticks'] <= 60 or not isinstance(result['result'], str):
+                return 'ENVIRONMENT_FAILURE'
+            if not all(math.isfinite(result[key]) for key in ('tick', 'energy_j', 'storage_kg', 'failures')):
+                return 'ENVIRONMENT_FAILURE'
         if code == 1 and ends[0]['failures'] > 0:
             return 'FAIL'
-        if code == 0 and ends[0]['failures'] == 0 and ends[0]['checks'] > 0 and len(actions) == steps:
+        if code == 0 and ends[0]['failures'] == 0 and ends[0]['checks'] >= 2 * steps and len(actions) == steps and all(r['failures'] == 0 for r in results):
             return 'PASS'
     except (ValueError, KeyError, TypeError):
         pass
     return 'ENVIRONMENT_FAILURE'
 
 
-def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: int, timeout: int) -> dict:
+def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: int, timeout: int, build_id: str = "unverified") -> dict:
     if profile not in ('normal', 'rebel') or not 17 <= steps <= 200 or not 1 <= timeout <= 300:
         raise ValueError('profile or execution budget invalid')
     godot, project, out = godot.resolve(), project.resolve(), out.resolve()
@@ -52,7 +60,8 @@ def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: i
     # independently checks the actual path and refuses if isolation failed.
     for key in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
         env[key] = str(sandbox)
-    cmd = [str(godot), '--headless', '--path', str(project), '--script',
+    cmd = [str(godot), '--headless', '--path', str(project), '--log-file',
+           str(sandbox / 'godot.log'), '--script',
            'res://earned_eye/chaos_bot.gd', '--', f'--profile={profile}', f'--seed={seed}',
            f'--steps={steps}', f'--sandbox={sandbox.as_posix()}']
     code = None
@@ -67,8 +76,8 @@ def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: i
             reason = f'launch failed: {exc}'
     log = (out / 'engine.log').read_text(encoding='utf-8', errors='replace')
     report = {'schema': 'everward.chaos/1', 'profile': profile, 'seed': seed, 'steps': steps,
-              'timeout_seconds': timeout, 'exit_code': code, 'classification': classify(code, log, steps),
-              'reason': reason, 'command': cmd, 'visual': 'NOT_RUN', 'release_gate': 'UNCHANGED'}
+              'timeout_seconds': timeout, 'exit_code': code, 'classification': classify(code, log, steps, profile, seed),
+              'reason': reason, 'reported_build_id': build_id, 'command': cmd, 'visual': 'NOT_RUN', 'release_gate': 'UNCHANGED'}
     (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
 
@@ -82,6 +91,7 @@ def main() -> int:
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--steps', type=int, default=24)
     parser.add_argument('--timeout', type=int, default=120)
+    parser.add_argument('--build-id', default='unverified', help='reported source/build identity')
     args = parser.parse_args()
     try:
         report = run(**vars(args))
