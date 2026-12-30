@@ -14,6 +14,10 @@ The R0–R6 cross-disciplinary production quality layer remains in force: gamepl
 
 **Historical context:** the October/early-November Unreal-first priorities and benchmark exit artifacts remain useful as historical implementation evidence; they do not authorize new Unreal gameplay work.
 
+## CHAOS — autonomous gameplay testing (cross-phase QA)
+
+Owner-approved local normal and rebellious players extend existing guided-start and seeded controls tests. See [Everward CHAOS roadmap](EVERWARD_CHAOS.md) for bounded sandbox, action evidence, acceptance checks and follow-on milestones. This is additive machine-owned QA, not a replacement for G3/G4, R5, visual or owner acceptance gates.
+
 ## G3 owner-playtest recovery milestone — December 19, 2026 (P0/P1, before next owner build)
 
 The owner demonstrated physical recovery, meaningful bounded scientific observations,
