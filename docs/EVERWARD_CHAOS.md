@@ -250,6 +250,83 @@ Next CHAOS-09: rendered controls, UI readability and collision/graphics
 evidence on an admitted idle machine; keep GPU acceptance distinct from
 headless evidence.
 
+## CHAOS-09: rendered opening evidence (admitted worker only)
+
+The existing earned-eye opening scene is the test subject, not a staging
+scene or mock UI. The opt-in `run_rendered_chaos.py` launcher creates a new
+disposable home and invokes `chaos_rendered_probe.gd` with a bounded,
+real-window scenario. It refuses regular headless execution before loading
+the native scene. Run **only after the existing owner-authorized worker has
+admitted the idle machine**; the explicit admission reference identifies an
+external decision but does not grant, verify, or replace it. No schedule,
+worker policy or automatic GPU session is added. Example (replace paths and
+the existing admission reference; do not use a live player project or save):
+
+```sh
+python tools/godot/playtest/run_rendered_chaos.py --godot GODOT --project PREPARED_PROJECT \
+  --build-id FULL_COMMIT_SHA --out NEW_DISJOINT_DIR --preset low --resolution 960x540 \
+  --execute-rendered --admission-ref EXISTING_ADMISSION_REFERENCE
+```
+
+The prepared project must be imported with the matching native extension.
+Choose low/medium/high and 960x540 or 1280x720; do not change the installed
+engine pin. A fresh run has a 180-second maximum engine-process budget,
+a strictly capped stdout transcript and a polled duplicate engine-log cap
+(overshoot between polls is possible). The launcher does not start the
+process without explicit execution and external-admission reference.
+It fingerprints the executable and actual prepared source/assets before
+and after. Derived import cache and runtime hashes are not signed
+attestation. Headless, timeout, crash/device-loss, invalid/incomplete
+receipts, or changed runtime fail closed as infrastructure evidence.
+
+Five fixed captures show the blind terminal, powered view, Power page
+with refused drive control, work view during specimen acquisition, and
+post-acquisition. Real keyboard events exercise O, Tab, W, V and G, and
+the actual Power module and native arm are observed. The bounded route
+checks visible NEXT versus hidden source, named control, actual clipped
+rectangles/font-size floor, disabled drive buttons, explained drive refusal
+and unchanged native position, camera toggle without tick/energy spend,
+and recovery with real storage credit. Shared existing mesh-triangle
+occlusion math measures visible/held/clear pose counts using the original
+absolute and fractional thresholds; verify a nonempty mesh set and joint
+alignment to the native points within 0.01 m. This scopes evidence to camera
+visibility and opening no-drive behavior, **not** exhaustive terrain or
+physical collision detection.
+
+The parser independently validates RGB/RGBA8 PNG structure, chunk CRCs,
+bounded decompression, dimensions, capture-receipt SHA-256, sample diversity
+and distinct frame samples. Ordered assertion and geometry counts must
+agree with the original exit. Missing, corrupt, swapped, or forged metadata
+is not a successful render. Uniform or duplicate frames are scoped objective
+capture failures, not automatically an identified root cause. Reported
+software or unknown adapters require review even with otherwise green
+evidence. Adapter identity is engine-reported, not hardware attestation.
+Capture-wait observations include event-loop/draw settling, not dedicated
+GPU or steady-state frame-time benchmarks.
+
+Output is `report.json`, `engine.log`, and five original PNGs in
+`sandbox/frames`; do not publish raw screenshots without privacy review.
+`PASS` on complete objective receipts is only scoped rendered evidence.
+No OCR, text contrast, artistic quality, real-world collision certification,
+frame-rate guarantee, device-loss fix, or G3/G4/R5/release acceptance is
+inferred. Review the actual images for subjective readability and gameplay
+feel; headless receipts never qualify as rendered evidence. No automatic
+issue creation or merge.
+
+The existing Godot parity component stage runs a small real Godot mesh
+fixture (shared ray math) and explicitly requires the rendered runner to
+refuse headless. The Python CHAOS regression suite validates synthetic
+image/receipt contracts, PNG hashes/corruption, software/unknown renderer,
+geometry, admission and process guards. It launches **no GPU sessions**
+in hosted CI. The existing authoritative occlusion probe is retained with
+unchanged thresholds and now uses the same extracted math. No production
+gameplay, resource identity, drill ownership, saved-state format, or
+remote-control behavior changes. Actual rendered evidence remains pending
+until an admitted idle GPU worker executes the prepared runtime.
+
+Next CHAOS-10: coverage-guided exploration and evolving action strategies
+within existing budgets.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |

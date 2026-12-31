@@ -136,6 +136,14 @@ jobs:
           timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/test_chaos_novice_ui.gd --log-file "$RUNNER_TEMP/chaos-novice-ui.log"
           grep '^CHAOS_NOVICE_UI_PASS checks=9' "$RUNNER_TEMP/chaos-novice-ui.log"
           python -m unittest discover -s tools/godot/playtest -p 'test*chaos*.py'
+          # Rendered probe contract: exercise shared mesh geometry and verify the
+          # rendered-only script refuses headless *before* loading the native scene.
+          timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/test_chaos_rendered_geometry.gd
+          rendered_guard_status=0
+          timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/chaos_rendered_probe.gd > "$RUNNER_TEMP/chaos-rendered-guard.log" 2>&1 || rendered_guard_status=$?
+          test "$rendered_guard_status" -eq 2
+          grep '^CHAOS_RENDERED_REFUSED$' "$RUNNER_TEMP/chaos-rendered-guard.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' "$RUNNER_TEMP/chaos-rendered-guard.log"; then exit 1; fi
           python tools/godot/playtest/smoke_chaos_replay.py --godot "$godot" --build-id "$GITHUB_SHA"
           # Retain source identity for both profiles. Try one bounded exact replay on
           # failure, but always propagate the original nonzero gameplay result.
@@ -180,6 +188,7 @@ jobs:
           name: chaos-opening-evidence
           path: |
             ${{ runner.temp }}/chaos-novice-ui.log
+            ${{ runner.temp }}/chaos-rendered-guard.log
             ${{ runner.temp }}/chaos-*/engine.log
             ${{ runner.temp }}/chaos-*/report.json
             ${{ runner.temp }}/chaos-rebel-a/replay-source.json
