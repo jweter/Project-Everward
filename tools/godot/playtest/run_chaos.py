@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -15,38 +14,14 @@ from chaos_replay import encode_plan, inspect_trace
 
 
 def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
-    """Missing evidence, script errors and timeouts must never pass."""
+    """Use the same strict native oracle contract for recording and replay."""
     if code is None or code == 2 or 'CHAOS_REFUSED' in log:
         return 'ENVIRONMENT_FAILURE'
     if 'SCRIPT ERROR' in log or 'Parse Error' in log or 'ERROR:' in log:
         return 'REVIEW_REQUIRED'
-    try:
-        def records(prefix):
-            return [json.loads(line[len(prefix):]) for line in log.splitlines()
-                    if line.startswith(prefix)]
-        starts = records('CHAOS_START ')
-        actions = records('CHAOS_ACTION ')
-        results = records('CHAOS_RESULT ')
-        ends = records('CHAOS_END ')
-        if len(starts) != 1 or len(ends) != 1 or not actions or len(actions) != len(results):
-            return 'ENVIRONMENT_FAILURE'
-        if (starts[0]['profile'], starts[0]['seed'], starts[0]['steps']) != (profile, seed, steps) or [a['index'] for a in actions] != list(range(len(actions))):
-            return 'ENVIRONMENT_FAILURE'
-        if [r['index'] for r in results] != list(range(len(actions))) or len(actions) > steps:
-            return 'ENVIRONMENT_FAILURE'
-        for action, result in zip(actions, results):
-            if not isinstance(action['action'], str) or not action['action']:
-                return 'ENVIRONMENT_FAILURE'
-            if not 0 <= action['wait_ticks'] <= 60 or not isinstance(result['result'], str):
-                return 'ENVIRONMENT_FAILURE'
-            if not all(math.isfinite(result[key]) for key in ('tick', 'energy_j', 'storage_kg', 'failures')):
-                return 'ENVIRONMENT_FAILURE'
-        if code == 1 and ends[0]['failures'] > 0:
-            return 'FAIL'
-        if code == 0 and ends[0]['failures'] == 0 and ends[0]['checks'] >= 2 * steps and len(actions) == steps and all(r['failures'] == 0 for r in results):
-            return 'PASS'
-    except (ValueError, KeyError, TypeError):
-        pass
+    evidence = inspect_trace(code, log, profile, seed, steps, profile)
+    if evidence["classification"] in ("PASS", "FAIL"):
+        return evidence["classification"]
     return 'ENVIRONMENT_FAILURE'
 
 

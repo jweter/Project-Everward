@@ -11,11 +11,13 @@ from run_chaos import classify, run
 def trace(steps=17, failures=0):
     def line(prefix, data):
         return prefix + json.dumps(data) + '\n'
-    log = line('CHAOS_START ', {'profile': 'rebel', 'seed': 7, 'steps': steps})
+    log = line('CHAOS_START ', {'profile': 'rebel', 'seed': 7, 'steps': steps, 'goals': 'rebel'})
     for i in range(steps if failures == 0 else 1):
         log += line('CHAOS_ACTION ', {'index': i, 'action': 'wait', 'wait_ticks': 1})
+        if failures:
+            log += line('CHAOS_ORACLE ', {'id': 'energy_bounds', 'index': i, 'action': 'wait'})
         log += line('CHAOS_RESULT ', {'index': i, 'result': 'attempted', 'tick': i, 'energy_j': 1, 'storage_kg': 0, 'failures': failures})
-    return log + line('CHAOS_END ', {'checks': 2 * steps, 'failures': failures})
+    return log + line('CHAOS_END ', {'checks': 2 * (1 if failures else steps), 'failures': failures, 'saves': 0, 'restores': 0})
 
 
 class ChaosTests(unittest.TestCase):
