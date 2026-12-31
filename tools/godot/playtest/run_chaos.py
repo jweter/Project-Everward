@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run bounded, isolated CHAOS opening or guided progression sessions."""
+"""Run bounded, isolated CHAOS opening, guided progression or adversarial sessions."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 from chaos_guided import PROFILES, inspect_guided
+from chaos_adversarial import PROFILE, MAX_SECONDS, MAX_SEED, inspect_adversarial
 
 
 def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
@@ -71,6 +72,15 @@ def run_guided(godot: Path, project: Path, out: Path, profile: str, timeout: int
                          lambda code, log: inspect_guided(code, log, profile))
 
 
+def run_adversarial(godot: Path, project: Path, out: Path, seed: int, timeout: int,
+                    build_id: str = "unverified") -> dict:
+    if type(seed) is not int or not 0 <= seed <= MAX_SEED or not 1 <= timeout <= MAX_SECONDS:
+        raise ValueError("adversarial seed or execution budget invalid")
+    return _run_isolated(godot, project, out, timeout, "chaos_adversarial.gd",
+                         [f"--seed={seed}"], {"profile": PROFILE, "seed": seed},
+                         build_id, lambda code, log: inspect_adversarial(code, log, seed))
+
+
 def _run_isolated(godot, project, out, timeout, script, flags, identity, build_id, inspect):
     godot, project, out = godot.resolve(), project.resolve(), out.resolve()
     if not (project / 'project.godot').is_file():
@@ -80,8 +90,10 @@ def _run_isolated(godot, project, out, timeout, script, flags, identity, build_i
     sandbox.mkdir()
     if script == "test_guided_start.gd":
         (sandbox / ".everward-chaos-guided").write_bytes(b"everward.chaos-guided/1\n")
+    if script == "chaos_adversarial.gd":
+        (sandbox / ".everward-chaos-adversarial").write_bytes(b"everward.chaos-adversarial/1\n")
     env = os.environ.copy()
-    # Both Godot-side guards check the actual user data path independently.
+    # The Godot-side guards check the actual user data path independently.
     for key in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
         env[key] = str(sandbox)
     cmd = [str(godot), '--headless', '--path', str(project), '--log-file',
@@ -111,7 +123,7 @@ def main() -> int:
     parser.add_argument('--godot', type=Path, required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES), required=True)
+    parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES, PROFILE), required=True)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--steps', type=int)
     parser.add_argument('--timeout', type=int)
@@ -125,6 +137,13 @@ def main() -> int:
             config = {key: value for key, value in config.items() if key not in ("seed", "steps")}
             config["timeout"] = args.timeout if args.timeout is not None else 3600
             report = run_guided(**config)
+        elif args.profile == PROFILE:
+            if args.steps is not None:
+                parser.error("adversarial profile has a fixed bounded case set")
+            config = {key: value for key, value in config.items() if key not in ("profile", "steps")}
+            config["seed"] = args.seed if args.seed is not None else 42
+            config["timeout"] = args.timeout if args.timeout is not None else MAX_SECONDS
+            report = run_adversarial(**config)
         else:
             config["seed"] = args.seed if args.seed is not None else 1
             config["steps"] = args.steps if args.steps is not None else 24
