@@ -19,6 +19,22 @@ Windows: supply the Godot executable and prepared project as absolute paths. The
 * `engine.log` records each planned action before execution and result afterwards (index, action, wait ticks, native tick, energy, inventory, failure count); `report.json` records profile, seed, command, classification, process exit. Keep both and the isolated sandbox for triage. Use a new output path with identical seed/profile/steps and build to repeat the action sequence. A timeout, missing report or isolation refusal cannot pass; engine errors require review. Visual acceptance is NOT_RUN.
 * Current scope is the opening only. The seed controls the action sequence, not a promise of cross-engine bitwise state replay. Real graphical/physics behavior, deeper progression, minimization, deduplication and autonomous defect filing are not yet delivered.
 
+## CHAOS-02: guided progression and evidence (P0)
+
+Use the same bounded launcher against the prepared native earned-eye project. No alternate gameplay driver, direct grants, external save inputs or changes to the resource/bot authorities are added.
+
+```sh
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/road-run --profile guided-road
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/resume-run --profile guided-resume
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/workshop-run --profile guided-workshop
+```
+
+* The real existing `test_guided_start.gd` follows the NEXT card. Road starts blind and goes through launch, orbit and existing post-orbit assertions. Workshop additionally requires the storage cache, research station, mining bot, independent retained probe drill, working bot, fabricator, survey bot and upgrades. Resume uses the harness's repeated in-memory checkpoints and new scene restoration, plus its orbital save checks; it must record actual reloads and at least 20 total loads. It does not load a player's external save.
+* The launcher creates a new data home and marker; the script refuses before scene creation on a mismatched home, absent marker, external save flag or existing named/legacy saves. Keep the prepared test copy and output separate from the active game. The existing 1,600 decision cap is unchanged; guided wall-clock timeout defaults to and cannot exceed 3,600 seconds. Opening profiles retain the original limits.
+* `engine.log` contains ordered `CHAOS_GUIDED` JSON events (decision before action, observed result, milestone, checkpoint reload, explicit failure, post-orbit phase, final receipt). `report.json` includes the last attempted guidance/module, last completed action, milestone list, counts, failures, exact reported build, exit and classification. It rejects missing, misordered, incomplete or inconsistent evidence, wrong routes and missing post-orbit/resume checks. Engine errors require review; a timeout is not a pass. First-filter ordering matches the existing native harness. It preserves the partial trace for debugging, not an exact full replay.
+* The existing three hosted walk jobs use these profiles instead of running another set of long native tests. Each uploads only the synthetic engine log and report for seven days; no save payload. Legacy direct calls still work. Visual acceptance remains NOT_RUN. A successful road run alone cannot stand in for workshop/resume evidence.
+* This slice does not implement persistent surveyed-node identity, additional remote-control features or new resource mechanics; those belong to product code and their own targeted QA. Rebellious deeper progression, interruptions and minimization remain later milestones.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |

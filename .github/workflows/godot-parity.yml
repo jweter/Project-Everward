@@ -11,6 +11,7 @@ on:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
       - "tools/godot/audio/**"
+      - "tools/godot/playtest/**"
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
@@ -22,6 +23,7 @@ on:
       - "src/simulation/**"
       - "tools/godot/sim-binding/**"
       - "tools/godot/audio/**"
+      - "tools/godot/playtest/**"
       - "tools/godot/world-spike/earned_eye/**"
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
@@ -227,11 +229,11 @@ jobs:
       matrix:
         include:
           - walk: plain
-            flags: ""
+            profile: guided-road
           - walk: resume
-            flags: "-- --resume"
+            profile: guided-resume
           - walk: workshop
-            flags: "-- --workshop"
+            profile: guided-workshop
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -240,8 +242,28 @@ jobs:
         uses: ./.github/actions/earned-eye
 
       - name: Play from a new game to orbit
+        env:
+          CHAOS_PROFILE: ${{ matrix.profile }}
         run: |
-          "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_guided_start.gd ${{ matrix.flags }}
+          python -m unittest discover -s tools/godot/playtest -p 'test_chaos_guided.py'
+          out="$RUNNER_TEMP/chaos-guided"
+          if python tools/godot/playtest/run_chaos.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --project "$RUNNER_TEMP/earned-eye" --out "$out" --profile "$CHAOS_PROFILE" --build-id "$GITHUB_SHA"; then
+            grep '^GUIDED_START_PASS ' "$out/engine.log"
+          else
+            if test -f "$out/engine.log"; then tail -n 60 "$out/engine.log"; fi
+            exit 1
+          fi
+
+      - name: Preserve synthetic guided CHAOS evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-guided-${{ matrix.walk }}-evidence
+          path: |
+            ${{ runner.temp }}/chaos-guided/engine.log
+            ${{ runner.temp }}/chaos-guided/report.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Every Engineering plan, chosen in a brand new game and followed to the end on the NEXT card alone.
   plans:
