@@ -35,6 +35,41 @@ const ROAD: Array[String] = ["eye","specimen","collector","lens","first filter",
 const WORKSHOP: Array[String] = ["eye","specimen","collector","drive","basin","new rock","drill bit","storage cache","research station","mining bot","probe retains drill","bot at work","fabricator","survey bot","hard rock","cache wall","hard bit","wider trays","mended arm","lens","sharper eye","first filter","true colour","thruster","furnace","tender","tank filled","first flight","far rock","ice seam","fine eye","scrap","road wheels","gas bottle","fan array","first mirrors","tender sled","last mirrors","launch nozzle","launch tank","launch gas","orbit","the stern"]
 var milestones: Array[String] = ROAD
 var workshop := false
+# Optional CHAOS evidence. The legacy test remains callable without this flag.
+var chaos_guided := false
+
+func chaos_emit(kind: String, fields: Dictionary) -> void:
+	if not chaos_guided:
+		return
+	var event := fields.duplicate()
+	event["event"] = kind
+	print("CHAOS_GUIDED ", JSON.stringify(event))
+
+# The launcher makes a new data home; refuse before creating the scene if the
+# real Godot user directory is not within it. Never accept an external save.
+func chaos_admit(args: PackedStringArray) -> bool:
+	var sandbox := ""
+	var found := false
+	for arg in args:
+		if arg.begins_with("--sandbox=") and not found:
+			found = true
+			sandbox = arg.substr(10).replace("\\", "/").simplify_path()
+		elif arg not in ["--chaos-guided", "--workshop", "--resume"]:
+			return false
+	if sandbox.is_empty() or not sandbox.is_absolute_path() or ("--workshop" in args and "--resume" in args):
+		return false
+	var actual := OS.get_user_data_dir().replace("\\", "/").simplify_path()
+	if OS.get_name() == "Windows":
+		actual = actual.to_lower()
+		sandbox = sandbox.to_lower()
+	if not actual.begins_with(sandbox + "/"):
+		return false
+	# The fresh launcher directory must carry its run marker. A broad path
+	# such as a real home directory is not itself permission to use it.
+	if FileAccess.get_file_as_string(sandbox.path_join(".everward-chaos-guided")) != "everward.chaos-guided/1\n":
+		return false
+	return not FileAccess.file_exists("user://genesis-opening-v1.json") and (
+		not DirAccess.dir_exists_absolute("user://saves") or DirAccess.get_files_at("user://saves").is_empty())
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -254,6 +289,8 @@ func note_milestones() -> void:
 		if done[name] and name in milestones and not name in reached:
 			reached.append(name)
 			print("GUIDED ",name," at ",int(eye.sim.get_tick()/1000000)," s")
+			if chaos_guided:
+				chaos_emit("milestone", {"name": name, "tick": eye.sim.get_tick()})
 
 ## Save, start the game again and load, as a player does between evenings. The
 ## game refuses to save in the middle of a job; that round is simply skipped.
@@ -277,6 +314,8 @@ func resume(step: int) -> bool:
 	r=t.recovery
 	await process_frame
 	loads+=1
+	if chaos_guided:
+		chaos_emit("resume", {"step": step, "loads": loads, "tick": eye.sim.get_tick()})
 	return true
 
 ## A player who picks one of these projects in Engineering gets the same next step.
@@ -304,6 +343,8 @@ func come_back() -> void:
 		fail("a game loaded in orbit does not know the way back to the basin")
 		return
 	loads+=1
+	if chaos_guided:
+		chaos_emit("post_orbit_reload", {"stage": "docked", "loads": loads, "tick": eye.sim.get_tick()})
 	eye.route_optical_power(true)
 	settle(1.0)
 	weld_as_told()
@@ -378,6 +419,8 @@ func weld_as_told() -> void:
 					fail("a hauler on its way does not survive a save: "+eye.opening_checkpoint_blocker())
 					return
 				loads+=1
+				if chaos_guided:
+					chaos_emit("post_orbit_reload", {"stage": "hauler", "loads": loads, "tick": eye.sim.get_tick()})
 				eye.route_optical_power(true)
 				settle(1.0)
 	settle(6.0)
@@ -429,6 +472,8 @@ func mine_as_told() -> void:
 					fail("a dock half built does not survive a save: "+eye.opening_checkpoint_blocker())
 					return
 				loads+=1
+				if chaos_guided:
+					chaos_emit("post_orbit_reload", {"stage": "dock", "loads": loads, "tick": eye.sim.get_tick()})
 				eye.route_optical_power(true)
 				settle(1.0)
 	settle(8.0)
@@ -686,14 +731,27 @@ func fly_as_told(goal:="stern_found") -> void:
 func fail(what: String) -> void:
 	failures+=1
 	printerr("GUIDED_START_FAIL ",what)
+	chaos_emit("failure", {"message": what, "failures": failures})
 
 func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	chaos_guided = "--chaos-guided" in args
+	if chaos_guided and not chaos_admit(args):
+		printerr("CHAOS_GUIDED_REFUSED invalid flags or isolated data home")
+		quit(2)
+		return
+	var route := "guided-workshop" if "--workshop" in args else ("guided-resume" if "--resume" in args else "guided-road")
+	chaos_emit("start", {"profile": route, "step_limit": STEP_LIMIT})
 	root.size=Vector2i(1280,720)
 	eye=Scene.instantiate()
 	eye.running=false
 	root.add_child(eye)
 	await process_frame
 	await process_frame
+	if chaos_guided and not eye.ready_for_boot:
+		printerr("CHAOS_GUIDED_REFUSED native opening unavailable")
+		quit(2)
+		return
 	t=eye.terminal
 	workshop="--workshop" in OS.get_cmdline_user_args()
 	milestones=WORKSHOP if workshop else ROAD
@@ -724,10 +782,12 @@ func run() -> void:
 		t.refresh()
 		var said: String=t.guidance.text
 		t.refresh()
+		var module: String=t.guidance_state()["module"]
+		if chaos_guided:
+			chaos_emit("decision", {"step": steps, "guidance": said, "module": module, "tick": eye.sim.get_tick()})
 		if t.guidance.text!=said:
 			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
 			break
-		var module: String=t.guidance_state()["module"]
 		var unclear: Array[String]=Stages.audit(t.entries,t.latest_snapshot) if steps%10==0 else ([] as Array[String])
 		if not unclear.is_empty():
 			fail("step %d, Engineering: %s"%[steps,"; ".join(unclear)])
@@ -754,6 +814,10 @@ func run() -> void:
 		var did:=obey(module,said)
 		settle(1.0)
 		note_milestones()
+		if chaos_guided:
+			chaos_emit("result", {"step": steps, "action": did, "tick": eye.sim.get_tick(),
+				"energy_j": eye.sim.get_stored_energy_j(), "storage_kg": eye.sim.get_storage_used_kg(),
+				"failures": failures})
 		repeats=repeats+1 if said+did==last else 0
 		last=said+did
 		recent.append(last)
@@ -786,7 +850,9 @@ func run() -> void:
 		if eye.departure_view.card==null or not eye.departure_view.card.visible:
 			fail("nothing marks the end of the flight")
 		else:
+			chaos_emit("post_orbit_start", {})
 			come_back()
+			chaos_emit("post_orbit_result", {"ok": failures == 0})
 	var ahead:=milestones.filter(func(name): return not name in before)
 	# The first filter can be cut from tinted rock or coated with the rest. Both are a fair game.
 	var free:=func(name): return name!="first filter" and not name in before
@@ -803,6 +869,8 @@ func run() -> void:
 	if lowest_j<=1.0:
 		fail("following the card ran the battery flat")
 	print("GUIDED_START_","PASS" if failures==0 else "FAIL"," steps=",steps," loads=",loads," lowest_kj=%.1f"%(lowest_j/1000.0))
+	chaos_emit("end", {"steps": steps, "loads": loads, "lowest_j": lowest_j,
+		"reached": reached, "failures": failures})
 	eye.queue_free()
 	await process_frame
 	quit(0 if failures==0 else 1)

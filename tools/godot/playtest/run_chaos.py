@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a bounded, local CHAOS opening session against a prepared Godot project."""
+"""Run bounded, isolated CHAOS opening or guided progression sessions."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,8 @@ import math
 import os
 from pathlib import Path
 import subprocess
+
+from chaos_guided import PROFILES, inspect_guided
 
 
 def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
@@ -49,21 +51,42 @@ def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
 def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: int, timeout: int, build_id: str = "unverified") -> dict:
     if profile not in ('normal', 'rebel') or not 17 <= steps <= 200 or not 1 <= timeout <= 300:
         raise ValueError('profile or execution budget invalid')
+    return _run_isolated(godot, project, out, timeout, "chaos_bot.gd",
+                         [f"--profile={profile}", f"--seed={seed}", f"--steps={steps}"],
+                         {"profile": profile, "seed": seed, "steps": steps},
+                         build_id, lambda code, log: {"classification": classify(code, log, steps, profile, seed)})
+
+
+def run_guided(godot: Path, project: Path, out: Path, profile: str, timeout: int,
+               build_id: str = "unverified") -> dict:
+    if profile not in PROFILES or not 1 <= timeout <= 3600:
+        raise ValueError("guided profile or execution budget invalid")
+    flags = ["--chaos-guided"]
+    if profile == "guided-resume":
+        flags.append("--resume")
+    elif profile == "guided-workshop":
+        flags.append("--workshop")
+    return _run_isolated(godot, project, out, timeout, "test_guided_start.gd", flags,
+                         {"profile": profile}, build_id,
+                         lambda code, log: inspect_guided(code, log, profile))
+
+
+def _run_isolated(godot, project, out, timeout, script, flags, identity, build_id, inspect):
     godot, project, out = godot.resolve(), project.resolve(), out.resolve()
     if not (project / 'project.godot').is_file():
         raise ValueError('prepared Godot project required')
     out.mkdir(parents=True, exist_ok=False)
     sandbox = out / 'sandbox'
     sandbox.mkdir()
+    if script == "test_guided_start.gd":
+        (sandbox / ".everward-chaos-guided").write_bytes(b"everward.chaos-guided/1\n")
     env = os.environ.copy()
-    # Godot uses XDG on Linux and APPDATA on Windows. The Godot-side guard
-    # independently checks the actual path and refuses if isolation failed.
+    # Both Godot-side guards check the actual user data path independently.
     for key in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):
         env[key] = str(sandbox)
     cmd = [str(godot), '--headless', '--path', str(project), '--log-file',
            str(sandbox / 'godot.log'), '--script',
-           'res://earned_eye/chaos_bot.gd', '--', f'--profile={profile}', f'--seed={seed}',
-           f'--steps={steps}', f'--sandbox={sandbox.as_posix()}']
+           f'res://earned_eye/{script}', '--', *flags, f'--sandbox={sandbox.as_posix()}']
     code = None
     reason = ''
     with (out / 'engine.log').open('w', encoding='utf-8') as stream:
@@ -75,9 +98,10 @@ def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: i
         except OSError as exc:
             reason = f'launch failed: {exc}'
     log = (out / 'engine.log').read_text(encoding='utf-8', errors='replace')
-    report = {'schema': 'everward.chaos/1', 'profile': profile, 'seed': seed, 'steps': steps,
-              'timeout_seconds': timeout, 'exit_code': code, 'classification': classify(code, log, steps, profile, seed),
-              'reason': reason, 'reported_build_id': build_id, 'command': cmd, 'visual': 'NOT_RUN', 'release_gate': 'UNCHANGED'}
+    evidence = inspect(code, log)
+    report = {'schema': 'everward.chaos/1', **identity, 'timeout_seconds': timeout,
+              'exit_code': code, **evidence, 'reason': reason or evidence.get('reason', ''),
+              'reported_build_id': build_id, 'command': cmd, 'visual': 'NOT_RUN', 'release_gate': 'UNCHANGED'}
     (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
 
@@ -87,14 +111,25 @@ def main() -> int:
     parser.add_argument('--godot', type=Path, required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--profile', choices=('normal', 'rebel'), required=True)
-    parser.add_argument('--seed', type=int, default=1)
-    parser.add_argument('--steps', type=int, default=24)
-    parser.add_argument('--timeout', type=int, default=120)
+    parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES), required=True)
+    parser.add_argument('--seed', type=int)
+    parser.add_argument('--steps', type=int)
+    parser.add_argument('--timeout', type=int)
     parser.add_argument('--build-id', default='unverified', help='reported source/build identity')
     args = parser.parse_args()
     try:
-        report = run(**vars(args))
+        config = vars(args)
+        if args.profile in PROFILES:
+            if args.seed is not None or args.steps is not None:
+                parser.error("guided profiles use the existing route and step limit, not seed/steps")
+            config = {key: value for key, value in config.items() if key not in ("seed", "steps")}
+            config["timeout"] = args.timeout if args.timeout is not None else 3600
+            report = run_guided(**config)
+        else:
+            config["seed"] = args.seed if args.seed is not None else 1
+            config["steps"] = args.steps if args.steps is not None else 24
+            config["timeout"] = args.timeout if args.timeout is not None else 120
+            report = run(**config)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(report))
