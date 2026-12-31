@@ -72,6 +72,33 @@ python tools/godot/playtest/replay_chaos.py replay --godot /path/to/godot --proj
 * Reduction is bounded to 32 trial candidates, 300 seconds per process, 600 seconds of shared native trial budget, and a fresh confirmation if time remains. Stop on inconclusive evidence. Outputs are exclusive new directories; engine logs and per-trial reports plus `replay-summary.json` preserve attempts, matching fingerprints and the best candidate. A reproduced defect still exits nonzero. A disposable Godot smoke uses the unchanged driver with a tiny stub scene to verify a healthy replay, rejection of five invalid admissions, and deterministic reduction/confirmation of an injected failure; it never changes the real gameplay scene.
 * CI keeps the two existing seeded rebel runs and adds one explicit native replay against the same built test project, with synthetic evidence only retained seven days. No autonomous issue creation, real campaign save, paid call, schedule, or visual acceptance. Adversarial cases are separate grouped scenario checks, not yet granular input sequences; guided and adversarial replay/reduction remain future extensions. Broader conservation/recovery/softlock oracles are the following milestone.
 
+## CHAOS-05: native conservation and recovery (P0)
+
+From the repository root, compile the test-only standalone executable against the same simulation core used by the Godot extension. Use new output directories:
+
+```sh
+g++ -std=c++20 -O0 -I src/simulation/include tools/godot/sim-binding/src/chaos_conservation_native.cpp -o /tmp/chaos-conservation-native
+python tools/godot/playtest/run_conservation.py record --binary /tmp/chaos-conservation-native --repo . --out /tmp/conservation-source --build-id FULL_COMMIT_SHA
+python tools/godot/playtest/run_conservation.py replay --binary /tmp/chaos-conservation-native --repo . --source /tmp/conservation-source --out /tmp/conservation-replay --build-id FULL_COMMIT_SHA
+```
+
+The six isolated native scenarios have 53 grouped commands and 338 required audits, including continuous energy/storage bounds. A refusal is not inherently a failure; the command's expected effect and its measured state changes are both checked.
+
+| Case | Scoped ledger and recovery |
+|---|---|
+| Mining | Prepaid cut/drill energy, busy duplicate/checkpoint refusal, cancellation without credit/refund, two collected lots from the same source with matching material properties, fitted bit mass, two bulk drill passes against one source key with no new specimen IDs, solar recharge, and explicit daily rock replenishment. |
+| Parcels | Local cache and outbound escrow, imported/exported receipts, blocked returns, duplicate receive and settlement, recovery exactly once after making room. |
+| Manufacturing | Proven source stays proven, prepaid energy, no early rock debit, cancellation without material consumption, exactly one recipe debit and upgrade on retry, duplicate refused. |
+| Mining bots | Existing worker fixture parked in memory at the station; cancel/retry assembly, exact independent cutter recipe mass, retention of the probe's own drill bit, duplicate bot refused. |
+| Power | Native fixed-step solar/load balance, night, an explicitly native-validated 1 J fixture, depletion, refused power request, passive recharge with loads off, restart CPU. |
+| Orbit | Native orbital fixture, refused relaunch, neutral coast, a single bounded thrust tick with expected gas debit, mirrored gas stock, neutral release while still in orbit. |
+
+* Only the three bundled team/worker/orbit fixtures are read; cuts and drill work use a fresh native simulation. No arbitrary file input or save is written. The worker pause/parking and near-empty boundary are in-memory fixtures validated by the core; not full playthroughs. The parcel scenario uses local receipt APIs, not a network peer.
+* Resource mass is reconciled per tested operation and scoped ledger; weather renewal is an explicit source term based on the authored return share and full node mass. It is not classified as duplication. This does not claim globally closed-world mass or change persistent node names, sample rules, replenishment, drill recipes, or other gameplay systems. The source-proven check concerns an existing native material proof, not an assertion of complete UI naming behavior.
+* Each fresh subprocess admits only the exact declared case and a nonempty canonical prefix; no arbitrary reordering or generalized deeper minimization. The Python reader requires each cataloged oracle in order, recomputes numeric equality and bounds, validates receipt/ticks and distinguishes FAIL from INCONCLUSIVE. Failure fingerprints identify the case, action and oracle; a reproduced failure remains red. Successful shortened prefixes do not qualify as a whole-case pass.
+* Record/replay preserves native log and report hashes, binary and bundled fixture SHA-256, supplied full build identifier, exact measured observations and failed-oracle fingerprints. Runtime identity must remain unchanged. The build identifier is supplied provenance, not signed compile attestation. The original is never overwritten. Replay is limited to a 120-second subprocess and 300-second shared budget; new outputs only. Optional repeated `--case` selects declared cases.
+* CI reuses the orbit job and compiler; uploads synthetic manifests, logs and reports for seven days. Both recording and replay must pass. Existing real Godot control tests remain independent. Native headless evidence is not visual acceptance, a live-save migration, or proof the whole game is softlock-free. CHAOS-06 extends save/load and malformed-save recovery.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
