@@ -131,11 +131,15 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
-          python -m unittest discover -s tools/godot/playtest -p test_run_chaos.py
+          python -m unittest discover -s tools/godot/playtest -p 'test*chaos*.py'
+          python tools/godot/playtest/smoke_chaos_replay.py --godot "$godot" --build-id "$GITHUB_SHA"
           python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-normal" --profile normal --seed 1 --steps 24 --build-id "$GITHUB_SHA"
-          python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-rebel-a" --profile rebel --seed 42 --steps 24 --build-id "$GITHUB_SHA"
+          # Record immutable evidence and prepared-runtime hashes before asserting success.
+          python tools/godot/playtest/replay_chaos.py record --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-rebel-a" --profile rebel --seed 42 --steps 24 --build-id "$GITHUB_SHA"
           python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-rebel-b" --profile rebel --seed 42 --steps 24 --build-id "$GITHUB_SHA"
           diff <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-a/engine.log") <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-b/engine.log")
+          # Play the exact recorded decisions, not another interpretation of the seed.
+          python tools/godot/playtest/replay_chaos.py replay --godot "$godot" --project "$test_project" --source "$RUNNER_TEMP/chaos-rebel-a" --out "$RUNNER_TEMP/chaos-replay" --build-id "$GITHUB_SHA" --total-timeout 180
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
@@ -152,6 +156,10 @@ jobs:
           path: |
             ${{ runner.temp }}/chaos-*/engine.log
             ${{ runner.temp }}/chaos-*/report.json
+            ${{ runner.temp }}/chaos-rebel-a/replay-source.json
+            ${{ runner.temp }}/chaos-replay/replay-summary.json
+            ${{ runner.temp }}/chaos-replay/trial-*/engine.log
+            ${{ runner.temp }}/chaos-replay/trial-*/report.json
           if-no-files-found: ignore
           retention-days: 7
 

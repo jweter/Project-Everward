@@ -11,6 +11,7 @@ import subprocess
 
 from chaos_guided import PROFILES, inspect_guided
 from chaos_adversarial import PROFILE, MAX_SECONDS, MAX_SEED, inspect_adversarial
+from chaos_replay import encode_plan, inspect_trace
 
 
 def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
@@ -81,6 +82,18 @@ def run_adversarial(godot: Path, project: Path, out: Path, seed: int, timeout: i
                          build_id, lambda code, log: inspect_adversarial(code, log, seed))
 
 
+def run_replay(godot: Path, project: Path, out: Path, plan: list, seed: int,
+               goals: str, timeout: int, build_id: str) -> dict:
+    encoded = encode_plan(plan)
+    if goals not in ("normal", "rebel") or type(seed) is not int or not 0 <= seed <= MAX_SEED or not 1 <= timeout <= 300:
+        raise ValueError("invalid replay context or process budget")
+    return _run_isolated(godot, project, out, timeout, "chaos_bot.gd",
+                         ["--profile=replay", f"--seed={seed}", f"--steps={len(plan)}",
+                          f"--goals={goals}", f"--replay={encoded}"],
+                         {"profile": "replay", "seed": seed, "steps": len(plan), "goals": goals},
+                         build_id, lambda code, log: inspect_trace(code, log, "replay", seed, len(plan), goals, plan))
+
+
 def _run_isolated(godot, project, out, timeout, script, flags, identity, build_id, inspect):
     godot, project, out = godot.resolve(), project.resolve(), out.resolve()
     if not (project / 'project.godot').is_file():
@@ -92,6 +105,8 @@ def _run_isolated(godot, project, out, timeout, script, flags, identity, build_i
         (sandbox / ".everward-chaos-guided").write_bytes(b"everward.chaos-guided/1\n")
     if script == "chaos_adversarial.gd":
         (sandbox / ".everward-chaos-adversarial").write_bytes(b"everward.chaos-adversarial/1\n")
+    if "--profile=replay" in flags:
+        (sandbox / ".everward-chaos-replay").write_bytes(b"everward.chaos-replay/1\n")
     env = os.environ.copy()
     # The Godot-side guards check the actual user data path independently.
     for key in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'APPDATA', 'LOCALAPPDATA'):

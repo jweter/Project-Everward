@@ -55,6 +55,23 @@ A test-only driver uses fresh awakening scenes and only the checked-in `team_sav
 
 The driver records an attempt before each grouped action and a result afterwards, with case/check identifiers, native tick, energy, inventory, details and success. A fully successful run requires every named check in all seven cases (32 total), matching seed, ordered case-local checks and final receipt. Explicit assertions classify FAIL; missing/incomplete/malformed evidence, timeout or refused environment never pass; engine errors require review. The report preserves last attempted/completed check and failing assertion details. The existing orbit CI job reuses its prepared native project for one run; uploads only the synthetic engine log and report (seven days). No more than 600 wall-clock seconds, fixed scenario loops and fixed assertions; no added long walk or parallel build. Headless/fixture checks are not rendered acceptance. Exact-build replay and broader resource-conservation oracles remain CHAOS-04/05. Persistent source identity and remote-control mechanics are separate product tasks; no changes to those systems in this slice.
 
+## CHAOS-04: explicit opening replay and bounded failure reduction (P0)
+
+Record a fresh **prepared test project**, then replay its exact action-and-wait plan in a new isolated process:
+
+```sh
+python tools/godot/playtest/replay_chaos.py record --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/source --build-id FULL_COMMIT_SHA --profile rebel --seed 42 --steps 24
+python tools/godot/playtest/replay_chaos.py replay --godot /path/to/godot --project /path/to/prepared/project --source /path/to/new/source --out /path/to/new/replay --build-id FULL_COMMIT_SHA
+python tools/godot/playtest/replay_chaos.py replay --godot /path/to/godot --project /path/to/prepared/project --source /path/to/new/failing-source --out /path/to/new/reduction --build-id FULL_COMMIT_SHA --reduce --max-trials 16 --total-timeout 600
+```
+
+* Uses the same real opening input executor and fixed step clock. The explicit allowlist admits 1–200 recorded actions with waits of 1–60 ticks; no arbitrary scripts, input paths, saves, or commands from a trace. Each trial has its own new home and marker. Seeded normal/rebel execution and its original limits are retained. Replay never falls back to seed generation.
+* Source log and report are preserved. The manifest contains SHA-256 digests of both, the supplied full build commit, actual Godot executable and prepared project contents (including the native extension; derived `.godot` cache excluded). Identity is checked before and after execution. This is local provenance, not a signed attestation or a guarantee that the supplied commit was used to compile the runtime. A changed/mismatched bundle or legacy trace without the new manifest is not silently replayed.
+* Ordered, paired native action/results, stable oracle IDs, receipt counts, native tick, observations, and final goals are validated. Exact replay requires the same outcome, action sequence, assertion IDs, receipt and tick; energy/inventory are compared with absolute tolerances of 1e-6 J and 1e-9 kg. A mismatch is not a replay success. Engine errors, timeouts, missing and corrupt traces remain inconclusive rather than automatically becoming gameplay defect fingerprints.
+* A stable failure fingerprint combines the oracle ID with the triggering action, not its step index. The reducer starts only after the complete baseline reproduces and removes chunks of actions, retaining a shorter candidate only when a fresh native execution identifies the same first step-level oracle and triggering action. Final normal-player objectives (such as missing a specimen after shortening the route) are deliberately not reducible. The final candidate is independently rerun; unconfirmed or exhausted searches are explicitly reported. “ONE_MINIMAL” means no single action can be removed from the nonempty candidate with observed evidence, not a proof of globally shortest sequence.
+* Reduction is bounded to 32 trial candidates, 300 seconds per process, 600 seconds of shared native trial budget, and a fresh confirmation if time remains. Stop on inconclusive evidence. Outputs are exclusive new directories; engine logs and per-trial reports plus `replay-summary.json` preserve attempts, matching fingerprints and the best candidate. A reproduced defect still exits nonzero. A disposable Godot smoke uses the unchanged driver with a tiny stub scene to verify a healthy replay, rejection of five invalid admissions, and deterministic reduction/confirmation of an injected failure; it never changes the real gameplay scene.
+* CI keeps the two existing seeded rebel runs and adds one explicit native replay against the same built test project, with synthetic evidence only retained seven days. No autonomous issue creation, real campaign save, paid call, schedule, or visual acceptance. Adversarial cases are separate grouped scenario checks, not yet granular input sequences; guided and adversarial replay/reduction remain future extensions. Broader conservation/recovery/softlock oracles are the following milestone.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
@@ -62,8 +79,8 @@ The driver records an attempt before each grouped action and a result afterwards
 | 01 (P0) | Real opening normal and rebel modes; repeated rebel seed produces identical action records; isolated saves; bounded process; regression coverage for missing or corrupt evidence. |
 | 02 (P0) | Guided progression from fresh/resumed opening through mining, research, manufacturing and orbit; link existing guided-start harness rather than duplicate. |
 | 03 (P0) | Adversarial interrupted jobs, conflicting control input, blocked storage, depleted power and transition scenarios; reject invalid actions without unintended state changes. |
-| 04 (P0) | Native material/energy conservation, prerequisites, critical inventory and recovery/softlock oracles, with legitimate refusals distinguished from defects. |
-| 05 (P0) | Exact-build replay, smallest failing action sequence, stable failure fingerprint; preserve original evidence. |
+| 04 (P0) | Explicit opening replay, bounded failure reduction and stable failure fingerprint; preserve original evidence. |
+| 05 (P0) | Native material/energy conservation, prerequisites, critical inventory and recovery/softlock oracles, plus extend replay to deeper scenario actions. |
 | 06 (P0) | Save/load during permitted and blocked states, corrupted saves and repeat restoration in disposable homes. |
 | 07 (P1) | Novice bot driven by visible NEXT guidance, detects stalled or ambiguous actionable steps. |
 | 08 (P1) | Deduplicated GitHub defect proposals containing reproducibility and regression evidence; no automatic merges. |
