@@ -168,6 +168,8 @@ jobs:
           diff <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-a/engine.log") <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-b/engine.log")
           # Play the exact recorded decisions, not another interpretation of the seed.
           python tools/godot/playtest/replay_chaos.py replay --godot "$godot" --project "$test_project" --source "$RUNNER_TEMP/chaos-rebel-a" --out "$RUNNER_TEMP/chaos-replay" --build-id "$GITHUB_SHA" --total-timeout 180
+          # Three fresh test homes, adaptive explicit plans; stay inside the current job budget.
+          python tools/godot/playtest/run_chaos_exploration.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-exploration" --build-id "$GITHUB_SHA" --trials 3 --minimum-trials 3 --steps 32 --total-steps 48 --total-timeout 180 --process-timeout 60
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
@@ -189,6 +191,9 @@ jobs:
           path: |
             ${{ runner.temp }}/chaos-novice-ui.log
             ${{ runner.temp }}/chaos-rendered-guard.log
+            ${{ runner.temp }}/chaos-exploration/campaign.json
+            ${{ runner.temp }}/chaos-exploration/trial-*/trial.json
+            ${{ runner.temp }}/chaos-exploration/trial-*/engine.log
             ${{ runner.temp }}/chaos-*/engine.log
             ${{ runner.temp }}/chaos-*/report.json
             ${{ runner.temp }}/chaos-rebel-a/replay-source.json

@@ -327,6 +327,74 @@ until an admitted idle GPU worker executes the prepared runtime.
 Next CHAOS-10: coverage-guided exploration and evolving action strategies
 within existing budgets.
 
+## CHAOS-10: bounded coverage-guided opening exploration
+
+An opt-in headless campaign evolves legal action sequences from **observed**
+opening replay receipts. It is independent of production AI and mining,
+resource identity, inventory, drill ownership, remote controls or saves.
+Use a prepared, imported test project with the matching native extension,
+not a live player project. No external corpus/model or GPU is required.
+
+```sh
+python tools/godot/playtest/run_chaos_exploration.py --godot GODOT --project PREPARED_PROJECT \
+  --build-id FULL_COMMIT_SHA --out NEW_DISJOINT_DIR --seed 42 --trials 8 \
+  --steps 32 --total-steps 128 --total-timeout 180 --process-timeout 45
+```
+
+The initial legal route attempts specimen recovery and a checkpoint,
+truncating the sequence if the action budget requires. Subsequent trials choose a previously witnessed prefix and an
+unobserved outgoing action/wait class, favoring less-explored states then
+longer prefixes; ties use a deterministic seed-derived SHA-256 ordering.
+Only complete strict native replay receipts in unchanged prepared runtime
+can contribute coverage. The finite abstraction uses last result, tick
+and energy direction, storage empty/nonempty and observed checkpoint
+availability. The initial state is a distinct sentinel. Waits are grouped
+as short (1–3), medium (4–15), or long (16–60); generated representatives
+are 1, 12 and 60 ticks. Exact planned actions and observations are retained
+even when two transitions share an abstract edge. This is a scoped
+**behavioral exploration proxy**, not source-line coverage, a guarantee
+of every reachable state, a general language agent, or full progression.
+
+Each attempt uses a fresh isolated data home and the existing guarded
+explicit replay driver, rebel goals (no forced normal-route end objective)
+and bounded launcher. Output is a new disjoint directory. The CLI caps at
+16 trials, 32 actions/trial, 256 total planned actions, 600 seconds total
+deadline, 120 seconds per child. Planned actions are reserved before
+execution, even if a fault happens early. Runtime fingerprints are checked
+before and after every trial. The deadline limits new process admission
+and execution; hashing/cleanup can complete after it. Stdout is capped
+at 8 MiB per trial and the duplicate Godot log monitored (short overshoot
+possible). Sandbox save count depends on attempted actions; not a hard
+filesystem quota. The existing driver never loads a campaign save.
+Coverage is not credited on incomplete, invalid or changed-runtime receipts.
+A mutated plan must re-observe the selected abstract state before its
+appended action; witness drift stops the campaign as inconclusive.
+
+`campaign.json` retains exact decisions (parent witness, chosen state and
+action class), per-trial exit/validated trace, runtime identity, log
+SHA-256, observed transition set, total reserved steps and stop reason.
+Each `trial-XX/trial.json` and `engine.log` preserves its own evidence.
+The first objective failure stops exploration; only if another full plan
+fits the remaining trial/action/time budget, attempt an exact confirmation
+using the same seed and plan in a new home. Compare the existing strict
+ordered observations/oracle fingerprint with the original. A confirmed or
+unconfirmed original defect remains nonzero; invalid/incomplete execution
+is inconclusive and nonzero, not a defect. A PASS means only the executed
+trials passed their scoped oracles, not that the frontier is exhausted.
+Use `--minimum-trials N` to make early budget/frontier exhaustion nonzero
+when fewer than N trials passed; CI requires all three planned trials.
+No automatic issue creation, merge or owner admission changes.
+
+Existing parity runs a three-trial bounded headless real opening campaign
+and retains only synthetic test evidence (not live save contents), with
+the existing job timeout and artifact retention. Python regressions include
+deterministic selection, finite coverage, malformed/changed-runtime
+refusal, budgets, fresh homes and failure confirmation. No new paid work,
+worker schedule, engine pin, CI permission or release acceptance.
+
+Next CHAOS-11: long-duration fleet and industrial-network scenarios with
+explicit memory, runtime and size ceilings.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
