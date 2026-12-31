@@ -6,7 +6,10 @@ extends SceneTree
 const Scene = preload("res://earned_eye/awakening.tscn")
 const SaveLibrary = preload("res://earned_eye/save_library.gd")
 const PlaytestEvidence = preload("res://earned_eye/playtest_evidence.gd")
-var playtest: RefCounted = PlaytestEvidence.open("savetest")
+var playtest: RefCounted
+var chaos_mode := false
+var chaos_checks := 0
+var chaos_failures := 0
 var checks := 0
 var failures := 0
 var dir := "user://save-games-test-%d" % Time.get_ticks_usec()
@@ -52,7 +55,127 @@ func press_f5() -> void:
 	event.pressed = true
 	root.push_input(event)
 
+func admit_chaos(args: PackedStringArray) -> bool:
+	var sandbox := ""
+	var mode := false
+	for arg in args:
+		if arg == "--chaos-persistence" and not mode:
+			mode = true
+		elif arg.begins_with("--sandbox=") and sandbox.is_empty():
+			sandbox = arg.substr(10).replace("\\", "/").simplify_path()
+		else:
+			return false
+	if not mode or sandbox.is_empty() or not sandbox.is_absolute_path():
+		return false
+	var actual := OS.get_user_data_dir().replace("\\", "/").simplify_path()
+	if OS.get_name() == "Windows":
+		actual = actual.to_lower()
+		sandbox = sandbox.to_lower()
+	var marker := sandbox.path_join(".everward-chaos-persistence")
+	if not actual.begins_with(sandbox + "/") or not FileAccess.file_exists(marker):
+		return false
+	if FileAccess.get_file_as_string(marker) != "everward.chaos-persistence/1\n":
+		return false
+	if FileAccess.file_exists("user://genesis-opening-v1.json") or DirAccess.dir_exists_absolute("user://saves"):
+		return false
+	return true
+
+func chaos_emit(kind: String, values: Dictionary) -> void:
+	var record := values.duplicate()
+	record["event"] = kind
+	print("CHAOS_PERSISTENCE_UI ", JSON.stringify(record))
+
+func chaos_attempt(id: String) -> void:
+	chaos_emit("attempt", {"id": id, "index": chaos_checks})
+
+func chaos_result(id: String, ok: bool) -> void:
+	chaos_emit("result", {"id": id, "index": chaos_checks, "ok": ok})
+	chaos_checks += 1
+	if not ok:
+		chaos_failures += 1
+	check(ok, "CHAOS-06: " + id)
+
+func write_damaged(path: String, payload: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(payload)
+	file.close()
+	return FileAccess.get_file_as_string(path) == payload
+
+# This supplements, not replaces, the named save/UI/legacy/busy checks above.
+# Both valid and damaged files are synthetic and inside the guarded test home.
+func chaos_file_roundtrips(eye: Node, first: String) -> void:
+	var library = eye.terminal.saves.library
+	chaos_attempt("late_named_checkpoint")
+	var later: String = library.save("CHAOS-06 later")
+	var later_state: String = eye.sim.save_json()
+	var later_bytes := FileAccess.get_file_as_string(later) if not later.is_empty() else ""
+	var good := not later.is_empty() and not later_state.is_empty() and not later_bytes.is_empty()
+	chaos_result("late_named_checkpoint", good)
+	if not good:
+		return
+
+	chaos_attempt("repeat_named_load")
+	var repeated := true
+	for i in range(3):
+		eye.step(0.25)
+		repeated = (eye.sim.save_json() != later_state and library.load_save(later)
+			and eye.sim.save_json() == later_state) and repeated
+	chaos_result("repeat_named_load", repeated)
+
+	chaos_attempt("fresh_session_restore")
+	var fresh = spawn_eye()
+	var fresh_ok: bool = fresh.ready_for_boot and fresh.terminal.saves.library.load_save(first)
+	fresh_ok = fresh_ok and fresh.terminal.saves.library.load_save(later) and fresh.sim.save_json() == later_state
+	chaos_result("fresh_session_restore", fresh_ok)
+	fresh.queue_free()
+
+	chaos_attempt("truncated_outer_refused")
+	var damaged := dir.path_join("chaos06-truncated-outer.json")
+	var before: String = eye.sim.save_json()
+	var written := write_damaged(damaged, later_bytes.left(later_bytes.length() >> 1))
+	chaos_result("truncated_outer_refused", written and not library.load_save(damaged) and eye.sim.save_json() == before)
+
+	chaos_attempt("truncated_native_refused")
+	var wrapper: Variant = JSON.parse_string(later_bytes)
+	var wrapper_ok: bool = wrapper is Dictionary and wrapper.get("native") is String
+	var native_bad := dir.path_join("chaos06-truncated-native.json")
+	if wrapper_ok:
+		var payload: String = wrapper["native"]
+		wrapper["native"] = payload.left(payload.length() >> 1)
+		wrapper_ok = write_damaged(native_bad, JSON.stringify(wrapper))
+	chaos_result("truncated_native_refused", wrapper_ok and not library.load_save(native_bad) and eye.sim.save_json() == before)
+
+	chaos_attempt("future_version_refused")
+	wrapper = JSON.parse_string(later_bytes)
+	var future_ok: bool = wrapper is Dictionary and wrapper.get("native") is String
+	var future_bad := dir.path_join("chaos06-future-native.json")
+	if future_ok:
+		var native: Variant = JSON.parse_string(wrapper["native"])
+		future_ok = native is Dictionary and native.has("save_version")
+		if future_ok:
+			native["save_version"] = 999
+			wrapper["native"] = JSON.stringify(native)
+			future_ok = write_damaged(future_bad, JSON.stringify(wrapper))
+	chaos_result("future_version_refused", future_ok and not library.load_save(future_bad) and eye.sim.save_json() == before)
+
+	chaos_attempt("valid_files_survive")
+	var restored: bool = library.load_save(first) and library.load_save(later) and eye.sim.save_json() == later_state
+	chaos_result("valid_files_survive", restored and FileAccess.get_file_as_string(later) == later_bytes
+		and FileAccess.file_exists(first) and FileAccess.file_exists(damaged)
+		and FileAccess.file_exists(native_bad) and FileAccess.file_exists(future_bad))
+
 func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		if not admit_chaos(args):
+			printerr("CHAOS_PERSISTENCE_UI_REFUSED invalid isolated home or arguments")
+			quit(2)
+			return
+		chaos_mode = true
+		chaos_emit("start", {"schema": "everward.chaos-persistence/1"})
+	playtest = PlaytestEvidence.open("savetest")
 	var eye = spawn_eye()
 	if not eye.ready_for_boot:
 		printerr("SAVE_GAMES_FAIL native binding unavailable")
@@ -236,6 +359,9 @@ func run() -> void:
 	check(eye.restore_opening_checkpoint(dec25) and eye.terminal.goal_closed.is_empty(), "a loaded save does not bring along the last game's finished goal")
 	check(eye.as_written_now("a\nb", "a\nc").is_empty(), "a save that differs anywhere else is refused")
 
+	if chaos_mode:
+		chaos_file_roundtrips(eye, first)
+		chaos_emit("end", {"checks": chaos_checks, "failures": chaos_failures, "suite_checks": checks, "suite_failures": failures})
 	eye.queue_free()
 	cleanup(dir)
 	print("SAVE_GAMES_", "PASS" if failures == 0 else "FAIL", " checks=", checks)

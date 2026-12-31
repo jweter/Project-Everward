@@ -82,6 +82,76 @@ CASES = {
     },
 }
 
+# Keep the original six-case default; CHAOS-06 is an explicit opt-in suite.
+CONSERVATION_CASES = tuple(CASES)
+def booleans(*names):
+    return tuple((name, 0) for name in names)
+
+CAPTURE = booleans("captured", "capture_unchanged")
+RESTORE = booleans("loaded", "restored_tick", "canonical_state", "fresh_state")
+WORKER_IDENTITY = booleans("workers_retained", "probe_bit_retained", "worker_bit_retained",
+                          "source_proven", "upgrades_retained", "source_exists")
+CUT = (("completed", 0), ("one_extraction", 1e-9), ("one_loose_chip", 0), ("mass_balance", 1e-9))
+SETTLE = (("duplicate_ack", 0), ("no_duplicate_import", 1e-9), ("room_and_return", 0),
+          ("duplicate_return_refused", 0), ("escrow_empty", 1e-9), ("ledger", 1e-9))
+BURN = (("advanced", 0), ("burn_mass", 1e-9), ("in_orbit", 0), ("gas_mirror", 1e-9))
+REJECT = booleans("mutation_distinct", "rejected", "live_unchanged", "tick_unchanged", "fresh_rejected")
+PERSISTENCE_CASES = {
+    "persistence-opening": {
+        "checkpoint": booleans("prepared")+CAPTURE,
+        "advance": booleans("advanced", "source_exists", "later_checkpoint"),
+        "restore": RESTORE,
+        "repeat": booleans("three_roundtrips", "restored_tick")+(("source_mass", 1e-9),),
+        "legacy_v1": booleans("migration_chain", "loaded", "canonical_state"),
+        "legacy_v2": booleans("migration_chain", "loaded", "canonical_state"),
+    },
+    "persistence-busy": {
+        "checkpoint": booleans("prepared")+CAPTURE,
+        "start": (("accepted", 0), ("prepaid", 1e-6)),
+        "busy_refusal": booleans("save_refused", "load_refused", "job_retained")+
+            (("energy_unchanged", 1e-6), ("inventory_unchanged", 1e-9),
+             ("deposit_unchanged", 1e-9), ("tick_unchanged", 0)),
+        "cancel": (("cancelled", 0), ("no_refund", 1e-6), ("no_extraction", 1e-9), ("save_allowed", 0)),
+        "restore_before_cut": RESTORE,
+        "cut_collect": CUT+(("delivered", 0), ("one_lot", 1e-9), ("source_identity", 0), ("saved_after", 0)),
+        "restore_again": RESTORE,
+        "collect_again": CUT+(("delivered", 0), ("one_lot", 1e-9), ("exact_reproduced_state", 0)),
+    },
+    "persistence-workers": {
+        "checkpoint": CAPTURE+WORKER_IDENTITY,
+        "mutate_orders": booleans("orders_changed", "state_changed"),
+        "restore": RESTORE+WORKER_IDENTITY,
+        "repeat": booleans("three_roundtrips")+WORKER_IDENTITY,
+    },
+    "persistence-parcels": {
+        "checkpoint": booleans("filled", "sent", "refilled", "return_blocked")+(("escrow", 1e-9),)+CAPTURE,
+        "settle": SETTLE+booleans("saved_after"),
+        "restore": RESTORE+booleans("blocked_return_retained")+(("escrow", 1e-9),),
+        "settle_again": SETTLE+booleans("exact_reproduced_state"),
+    },
+    "persistence-orbit": {
+        "checkpoint": booleans("in_orbit")+CAPTURE,
+        "burn": BURN+booleans("saved_after"),
+        "restore": RESTORE+booleans("in_orbit"),
+        "burn_again": BURN+booleans("exact_reproduced_state"),
+    },
+    "persistence-corrupt": {
+        "checkpoint": CAPTURE+booleans("rich_fixture"),
+        **{name: REJECT for name in ("truncated", "missing_envelope", "missing_regions", "future_version", "duplicate_probe",
+            "negative_energy", "negative_inventory", "duplicate_deposit", "future_worker", "future_proof",
+            "duplicate_worker")},
+        "restore_valid": RESTORE,
+        "recover": booleans("still_playable"),
+    },
+}
+CASES.update(PERSISTENCE_CASES)
+# Only these actions may roll native simulation time backwards. Their explicit
+# restored_tick audit must also match the actual result and the first captured
+# checkpoint tick, including during a failed replay. All other actions retain
+# CHAOS-05's monotonic tick contract.
+RESTORE_ACTIONS = {(case, action) for case, actions in PERSISTENCE_CASES.items()
+                   for action, checks in actions.items() if ("restored_tick", 0) in checks}
+
 
 def require(ok, reason):
     if not ok:
@@ -124,6 +194,7 @@ def inspect_conservation(code, log, case, plan):
         started = ended = False
         pending = None
         last_tick = None
+        checkpoint_tick = None
         for line in log.splitlines():
             if not line.startswith(PREFIX):
                 continue
@@ -146,7 +217,8 @@ def inspect_conservation(code, log, case, plan):
             elif kind == "result":
                 require(pending is not None and row["action"] == pending["action"]
                         and integer(row["index"]) and row["index"] == pending["index"]
-                        and integer(row["tick"]) and row["tick"] >= pending["tick"]
+                        and integer(row["tick"]) and (row["tick"] >= pending["tick"]
+                             or (case, row["action"]) in RESTORE_ACTIONS)
                         and type(row["ok"]) is bool and isinstance(row["job"], str)
                         and isinstance(row["detail"], str), "invalid or unpaired result")
                 action = row["action"]
@@ -178,6 +250,16 @@ def inspect_conservation(code, log, case, plan):
                     bounds = value is not None and capacity is not None and 0 <= capacity and 0 <= value <= capacity+tol
                     require(check["expected"] == 1 and check["actual"] == int(bounds)
                             and check["ok"] == bounds, "state bounds disagree")
+                if case in PERSISTENCE_CASES and action == "checkpoint":
+                    checkpoint_tick = row["tick"]
+                if (case, action) in RESTORE_ACTIONS:
+                    restored = next(c for c in checks if c["id"] == "restored_tick")
+                    require(checkpoint_tick is not None and restored["actual"] == row["tick"]
+                            and restored["expected"] == checkpoint_tick,
+                            "restore tick audit inconsistent with checkpoint/result")
+                for tick_audit in (c for c in checks if c["id"] == "tick_unchanged"):
+                    require(tick_audit["actual"] == row["tick"] and tick_audit["expected"] == pending["tick"],
+                            "unchanged tick audit inconsistent with attempted/result tick")
                 require(row["ok"] == (not failed), "result does not agree with audits")
                 summary["failures"].extend(failed)
                 summary["executed_plan"].append(action)

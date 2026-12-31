@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from chaos_conservation import (CASES, COMMON, PREFIX, canonical_plan, exact_match,
+from chaos_conservation import (CASES, CONSERVATION_CASES, RESTORE_ACTIONS, COMMON, PREFIX, canonical_plan, exact_match,
                                 fingerprint, inspect_conservation)
 from run_conservation import FIXTURES, execute, replay_cases, run_cases
 
@@ -16,15 +16,26 @@ SHA = "a" * 40
 def events(case, plan=None, failure=None):
     plan = canonical_plan(case) if plan is None else plan
     rows = [{"event": "start", "case": case, "plan": plan}]
+    tick=0
+    checkpoint_tick=1
     for i, action in enumerate(plan):
-        rows.append({"event": "attempt", "case": case, "action": action, "index": i, "tick": i})
+        rows.append({"event": "attempt", "case": case, "action": action, "index": i, "tick": tick})
         checks = [{"id": name, "actual": 1, "expected": 1, "tolerance": tol, "ok": True}
                   for name, tol in CASES[case][action] + COMMON]
+        tick += 1
+        if (case, action) in RESTORE_ACTIONS:
+            tick = checkpoint_tick
+            check = next(c for c in checks if c["id"] == "restored_tick")
+            check.update(actual=tick, expected=checkpoint_tick)
+        unchanged = next((c for c in checks if c["id"] == "tick_unchanged"), None)
+        if unchanged:
+            tick = rows[-1]["tick"]
+            unchanged.update(actual=tick, expected=tick)
         failed = action == failure
         if failed:
             checks[0].update(actual=0, ok=False)
         rows.append({"event": "result", "case": case, "action": action, "index": i,
-                     "tick": i+1, "ok": not failed, "checks": checks, "job": "", "detail": "",
+                     "tick": tick, "ok": not failed, "checks": checks, "job": "", "detail": "",
                      "energy_j": 10, "energy_capacity_j": 20, "storage_kg": 1, "storage_capacity_kg": 2})
         if failed:
             break
@@ -127,7 +138,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(self.record()["classification"], "PASS")
             manifest = (self.source/"manifest.json").read_bytes()
             self.assertTrue(self.replay()["all_pass"])
-            self.assertEqual(self.calls[:len(CASES)], self.calls[len(CASES):])
+            self.assertEqual(self.calls[:len(CONSERVATION_CASES)], self.calls[len(CONSERVATION_CASES):])
             self.assertEqual((self.source/"manifest.json").read_bytes(), manifest)
             with self.assertRaises(FileExistsError):
                 self.replay()

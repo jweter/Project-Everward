@@ -99,6 +99,34 @@ The six isolated native scenarios have 53 grouped commands and 338 required audi
 * Record/replay preserves native log and report hashes, binary and bundled fixture SHA-256, supplied full build identifier, exact measured observations and failed-oracle fingerprints. Runtime identity must remain unchanged. The build identifier is supplied provenance, not signed compile attestation. The original is never overwritten. Replay is limited to a 120-second subprocess and 300-second shared budget; new outputs only. Optional repeated `--case` selects declared cases.
 * CI reuses the orbit job and compiler; uploads synthetic manifests, logs and reports for seven days. Both recording and replay must pass. Existing real Godot control tests remain independent. Native headless evidence is not visual acceptance, a live-save migration, or proof the whole game is softlock-free. CHAOS-06 extends save/load and malformed-save recovery.
 
+## CHAOS-06: persistence, corruption and recovery (P0)
+
+Keep existing native and real Godot save semantics intact: a raw native load is refused during a busy arm job, while the real Save menu can restore a valid checkpoint by replacing that busy simulation. The test layer deliberately exercises both contracts; it does not introduce a new schema, modify resource identities, alter drill ownership or change existing saves.
+
+```sh
+g++ -std=c++20 -O0 -I src/simulation/include tools/godot/sim-binding/src/chaos_conservation_native.cpp -o /tmp/chaos-native
+python tools/godot/playtest/run_conservation.py record --binary /tmp/chaos-native --repo . --out /tmp/persistence-source --build-id FULL_COMMIT_SHA --persistence
+python tools/godot/playtest/run_conservation.py replay --binary /tmp/chaos-native --repo . --source /tmp/persistence-source --out /tmp/persistence-replay --build-id FULL_COMMIT_SHA --persistence
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/save-ui --profile persistence-ui --build-id FULL_COMMIT_SHA
+```
+
+The native persistence selection adds six fresh-process cases, 40 grouped commands and 273 required audits. Record without `--persistence` still selects the original six conservation cases. The runner retains its canonical-prefix-only admission, shared 300-second and per-case 120-second limits and immutable hashed evidence.
+
+| Case | Required evidence |
+|---|---|
+| Opening | Capture without mutation; advance; restore earlier exact canonical state in live and fresh cores; three repeat advance/restore cycles; stable resource mass; v1/v2 migration with empty generated-region registry. |
+| Interrupted mining | Native save and load refused while cutting, with prepaid energy, job, clock and material unchanged; cancel; restore original checkpoint; mine and physically collect one lot, rewind and repeat with same exact state and no duplicated receipt or material. |
+| Workers | Checked-in worker fixture; miner and scout identities, worker cutter, probe bit, source proof and upgrades retained; change real standing orders and restore three times. |
+| Parcels | Save while a return is blocked by a full cache; retain native outbound escrow and receipt IDs; duplicate import acknowledged without credit; export to make room, return once; restore and repeat exact outcome. Local receipt API only, no network peer. |
+| Orbit | Save before a real thrust tick; consume expected gas, restore in orbit and reproduce the same burn and full canonical native state. |
+| Corruption | Eleven distinct malformed/invalid payloads (truncation, missing envelope/current field, future version, duplicate probe/deposit/worker, negative energy/inventory, future worker/proof). Reject each in both live and fresh cores; exact previously captured state stays unchanged, then a valid load and real tick recover. No external or player saves. |
+
+Only explicitly cataloged restore actions may rewind time, and each restored-tick audit must match the earlier captured checkpoint and emitted result. Other tick regressions, forged/bad evidence, unsupported plans, missing receipts and timeouts cannot pass. Both SHA-256 identity and exact native observations must match on replay. Canonical native state comparison is byte-exact in this runtime; it is not a cross-platform or full-game determinism claim. Tests use three fixed bundled native fixtures and generated in-memory payloads; save payloads are not emitted or uploaded.
+
+The Godot `persistence-ui` profile **reuses the full existing named-save script**, starts it in a new launcher-owned data home, and independently checks the actual home, marker and absence of campaign saves before scene construction. It adds seven ordered receipts: later named checkpoint, three repeat loads, new-session restoration, truncated outer file refusal, truncated embedded native save refusal, future native schema refusal, and preservation/use of valid neighboring files. Original UI assertions remain (names, duplicate filenames, confirmation/cancel, load while busy, save after failed order, legacy slot, damaged saves, deletion, collector compatibility); receipt requires original suite result and at least 76 original checks plus seven new checks. Only the single expected Godot JSON parser error during the deliberate truncated-outer test is admitted; other engine errors require review. No arbitrary external paths or live campaign. Direct historical test invocation remains supported; CI uses the guarded profile instead of running it twice.
+
+The existing orbit job reuses its compiled native test binary and records/replays the added suite; the existing earned component test job replaces the direct save script invocation with the guarded launcher. Only synthetic logs/reports/manifests are retained for seven days, no fixture payload, player save or sandbox. Local native acceptance and hosted Godot integration are distinct; no rendered acceptance or proof against all possible save corruption. CHAOS-07 next: novice guidance driven by visible NEXT and detecting stalled or ambiguous actions.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
