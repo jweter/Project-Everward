@@ -35,6 +35,26 @@ python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/
 * The existing three hosted walk jobs use these profiles instead of running another set of long native tests. Each uploads only the synthetic engine log and report for seven days; no save payload. Legacy direct calls still work. Visual acceptance remains NOT_RUN. A successful road run alone cannot stand in for workshop/resume evidence.
 * This slice does not implement persistent surveyed-node identity, additional remote-control features or new resource mechanics; those belong to product code and their own targeted QA. Rebellious deeper progression, interruptions and minimization remain later milestones.
 
+## CHAOS-03: adversarial native scenarios (P0)
+
+```sh
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/adversarial-run --profile adversarial --seed 42 --timeout 600
+```
+
+A test-only driver uses fresh awakening scenes and only the checked-in `team_save.json`, `workers_save.json` and `orbit_save.json` fixtures for later stages. It accepts a bounded integer seed which shuffles cases, the initial refusal burst and the conflicting movement keys. No external save paths, arbitrary actions, live sessions, paid AI, or networking are used. The zero-energy case modifies an in-memory copy of a fresh test save to construct the boundary, then asks the native save validator to load it; it does not emulate an entire discharge cycle.
+
+| Case | Required native evidence |
+|---|---|
+| Missing prerequisites | Eight refused starts/orders; the protected position, energy, inventory, job, drill and flight projection does not change. |
+| Interrupted excavation | Start cut; duplicate and save refused while busy; cancel with no credit/refund; retry once for a single loose chip. |
+| Factory and lab | Start manufacturing; reject second start; cancel without consuming rock or producing an upgrade; retry; disable cutting/fetching and stop the lab program. |
+| Full cache | Fill via a native local parcel, refuse overflow, acknowledge a duplicate without mass gain, make room and retry. No peer, network or player data. |
+| Conflicting remote commands | Reject invalid worker demand, select remote worker, conflicting keys plus terminal clearing without probe movement, disconnect optics and reject remote control. |
+| Zero energy | Native-validated zero-energy test fixture; no free optics/stock; hibernate and advance bounded passive recharge with loads off. |
+| Orbit | Orbit fixture active; relaunch refused; Space remains a flight input; B is a review and staying preserves orbit. |
+
+The driver records an attempt before each grouped action and a result afterwards, with case/check identifiers, native tick, energy, inventory, details and success. A fully successful run requires every named check in all seven cases (32 total), matching seed, ordered case-local checks and final receipt. Explicit assertions classify FAIL; missing/incomplete/malformed evidence, timeout or refused environment never pass; engine errors require review. The report preserves last attempted/completed check and failing assertion details. The existing orbit CI job reuses its prepared native project for one run; uploads only the synthetic engine log and report (seven days). No more than 600 wall-clock seconds, fixed scenario loops and fixed assertions; no added long walk or parallel build. Headless/fixture checks are not rendered acceptance. Exact-build replay and broader resource-conservation oracles remain CHAOS-04/05. Persistent source identity and remote-control mechanics are separate product tasks; no changes to those systems in this slice.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |

@@ -198,6 +198,29 @@ jobs:
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
 
+      # Reuse this job's prepared native project, rather than build another
+      # copy or rerun the half-hour guided walks. The launcher imposes its own
+      # 600-second process limit and refuses a non-isolated home.
+      - name: Run bounded adversarial CHAOS cases
+        run: |
+          python -m unittest discover -s tools/godot/playtest -p 'test_chaos_adversarial.py'
+          out="$RUNNER_TEMP/chaos-adversarial"
+          if ! python tools/godot/playtest/run_chaos.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --project "$RUNNER_TEMP/earned-eye" --out "$out" --profile adversarial --seed 42 --timeout 600 --build-id "$GITHUB_SHA"; then
+            if test -f "$out/engine.log"; then tail -n 80 "$out/engine.log"; fi
+            exit 1
+          fi
+
+      - name: Preserve synthetic adversarial CHAOS evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-adversarial-evidence
+          path: |
+            ${{ runner.temp }}/chaos-adversarial/engine.log
+            ${{ runner.temp }}/chaos-adversarial/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The far voyages: the child probe and its family, other bodies, and the living world.
   voyages:
     runs-on: ubuntu-24.04
