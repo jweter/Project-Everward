@@ -174,6 +174,54 @@ class ReplayTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     replay(godot, project, root/"source", root/"changed", BUILD)
 
+    def test_nonfinite_oracle_failure_records_replays_and_reduces(self):
+        import subprocess
+        for field, oracle, value in (("energy_j", "energy_bounds", None),
+                                     ("storage_kg", "storage_bounds", "inf")):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                godot = root/"godot"; godot.write_bytes(b"engine")
+                project = root/"project"; project.mkdir(); (project/"project.godot").touch()
+                plan = [WAIT]*16 + [BAD]
+
+                def failed_trace(candidate, profile, goals="rebel", steps=None):
+                    raw = trace(candidate, profile=profile, goals=goals,
+                                fail=(candidate.index(BAD), oracle), steps=steps)
+                    rows = raw.splitlines()
+                    for i, line in enumerate(rows):
+                        if line.startswith("CHAOS_RESULT "):
+                            row = json.loads(line.split(" ", 1)[1])
+                            if row["failures"]:
+                                row[field] = value
+                                rows[i] = "CHAOS_RESULT " + json.dumps(row)
+                    return "\n".join(rows)
+
+                def fake(cmd, **kwargs):
+                    profile = "replay" if "--profile=replay" in cmd else "rebel"
+                    replay_arg = next((a for a in cmd if a.startswith("--replay=")), None)
+                    candidate = ([{"action": action, "wait_ticks": int(ticks)}
+                                  for action, ticks in (part.split(":") for part in replay_arg[9:].split(","))]
+                                 if replay_arg else plan)
+                    if BAD in candidate:
+                        kwargs["stdout"].write(failed_trace(candidate, profile))
+                        return subprocess.CompletedProcess(cmd, 1)
+                    kwargs["stdout"].write(trace(candidate, profile=profile))
+                    return subprocess.CompletedProcess(cmd, 0)
+
+                with patch("run_chaos.subprocess.run", side_effect=fake):
+                    source = record(godot, project, root/"source", BUILD, "rebel", 42, 17, 30)
+                    self.assertEqual(source["trace"]["classification"], "FAIL")
+                    self.assertEqual(json.loads((root/"source"/"report.json").read_text())["classification"], "FAIL")
+                    result = replay(godot, project, root/"source", root/"replay", BUILD, reduce=True)
+                self.assertEqual(result["status"], "REPRODUCED")
+                self.assertEqual(result["source_classification"], "FAIL")
+                self.assertEqual(result["candidate"], [BAD])
+                self.assertTrue(result["confirmed"])
+                raw = failed_trace(plan, "rebel")
+                wrong = raw.replace('"id": "' + oracle + '"', '"id": "' +
+                                    ("storage_bounds" if oracle == "energy_bounds" else "energy_bounds") + '"')
+                self.assertEqual(inspect_trace(1, wrong, "rebel", 42, 17, "rebel")["classification"], "INCONCLUSIVE")
+
     def test_reducer_confirmation_and_preserved_original(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); godot = root/"godot"; godot.write_bytes(b"engine")
