@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 
 from chaos_guided import PROFILES, inspect_guided
+from chaos_novice import inspect_novice
 from chaos_adversarial import PROFILE, MAX_SECONDS, MAX_SEED, inspect_adversarial
 from chaos_replay import encode_plan, inspect_trace
 from chaos_persistence_ui import PROFILE as PERSISTENCE_UI, MAX_SECONDS as SAVE_MAX_SECONDS, inspect_persistence_ui
@@ -36,17 +37,19 @@ def run(godot: Path, project: Path, out: Path, profile: str, seed: int, steps: i
 
 
 def run_guided(godot: Path, project: Path, out: Path, profile: str, timeout: int,
-               build_id: str = "unverified") -> dict:
+               build_id: str = "unverified", novice: bool = False) -> dict:
     if profile not in PROFILES or not 1 <= timeout <= 3600:
         raise ValueError("guided profile or execution budget invalid")
     flags = ["--chaos-guided"]
+    if novice:
+        flags.append("--chaos-novice")
     if profile == "guided-resume":
         flags.append("--resume")
     elif profile == "guided-workshop":
         flags.append("--workshop")
     return _run_isolated(godot, project, out, timeout, "test_guided_start.gd", flags,
-                         {"profile": profile}, build_id,
-                         lambda code, log: inspect_guided(code, log, profile))
+                         {"profile": profile, **({"novice_mode": True} if novice else {})}, build_id,
+                         lambda code, log: (inspect_novice if novice else inspect_guided)(code, log, profile))
 
 
 def run_adversarial(godot: Path, project: Path, out: Path, seed: int, timeout: int,
@@ -126,13 +129,18 @@ def main() -> int:
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES, PROFILE, PERSISTENCE_UI), required=True)
+    parser.add_argument('--novice', action='store_true', help='observe and follow the presented NEXT card on a guided route')
     parser.add_argument('--seed', type=int)
     parser.add_argument('--steps', type=int)
     parser.add_argument('--timeout', type=int)
     parser.add_argument('--build-id', default='unverified', help='reported source/build identity')
     args = parser.parse_args()
     try:
-        config = vars(args)
+        config = vars(args).copy()
+        if args.novice and args.profile not in PROFILES:
+            parser.error("--novice requires a guided profile")
+        if args.profile not in PROFILES:
+            config.pop("novice")
         if args.profile in PROFILES:
             if args.seed is not None or args.steps is not None:
                 parser.error("guided profiles use the existing route and step limit, not seed/steps")

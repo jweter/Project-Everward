@@ -127,6 +127,58 @@ The Godot `persistence-ui` profile **reuses the full existing named-save script*
 
 The existing orbit job reuses its compiled native test binary and records/replays the added suite; the existing earned component test job replaces the direct save script invocation with the guarded launcher. Only synthetic logs/reports/manifests are retained for seven days, no fixture payload, player save or sandbox. Local native acceptance and hosted Godot integration are distinct; no rendered acceptance or proof against all possible save corruption. CHAOS-07 next: novice guidance driven by visible NEXT and detecting stalled or ambiguous actions.
 
+## CHAOS-07: novice-player visible guidance and friction evidence (P1)
+
+Use the existing guarded guided player with opt-in novice presentation mode. The
+workshop CI walk uses it; the road and resume CI walks retain their existing
+baseline behavior. There is no second long native test, new build or paid model.
+
+```sh
+python tools/godot/playtest/run_chaos.py --godot /path/to/godot --project /path/to/prepared/project --out /path/to/new/novice-workshop --profile guided-workshop --novice
+```
+
+The player reads the actual visible NEXT route from the guidance card's
+HFlowContainer/Label tree, not the hidden source label. It presses the real
+guide control and follows the rendered action text through the existing
+deterministic keyboard/focused-control route adapter. Internal route module
+identity is retained for dispatch and diagnostics, not as a substitute for
+missing visible direction. This is a bounded scripted novice, not a
+general-purpose language model, mouse/vision agent or human comprehension
+study. Earlier chosen-goal, detour, resume and post-orbit subroutines retain
+their original CHAOS-02 assertions; novice presentation receipts cover the
+main guided decision loop, not every nested interaction.
+
+| Finding | Evidence and meaning |
+|---|---|
+| NEXT missing, ambiguous, stale or disabled | Actual visible path list, separately captured authored path (display oracle only), card and button visibility/label/disabled state. Missing or multiple paths, inconsistent presentation or unusable guide button fail closed. |
+| Focus/navigation problem | Opened screen and actual focused button, disabled state, hint, panel visibility. Missing/offscreen required focus is an objective failure. A disabled target or no recognized action is a review candidate; an unimplemented adapter is not necessarily a game bug. |
+| Unexplained blocker or missing acquisition guidance | Button/card tooltip and visible NEED, WHERE, FIRST, BLOCKED icon topics/text. A disabled guide with no reason/setup/need is an objective failure. Missing part/material language without a visible location or acquisition action is a conservative candidate, not proof that no alternative path exists. |
+| Stall and action oscillation | Four consecutive identical action/path pairs or eight alternating pairs without a scoped progress witness. Tick advance and energy drain alone are not progress. Meaningful changes in storage, gas, position/heading, fixture state/load, research receipts, phase work/temperature progress, eye or achieved milestones are recognized, plus energy gain during named recharge. These bounded witnesses can miss other progress; friction candidates remain reviewable even on a successful route. |
+
+Every step records a card before the guide action, target after navigation
+and result after acting, correlated by step, tick, action and milestone
+counts with the existing guided receipts. The independent Python validator
+rejects forged/missing/extra/incomplete receipts, wrong source routes and
+mismatched outcomes. A complete legacy PASS cannot mask an objective novice
+failure, and engine errors/timeouts remain non-passes. The report contains
+underlying guided classification, novice classification, counters, last
+observation, deduplicated SHA-256 finding identifiers, first/last step and
+concrete before/result evidence. Finding summaries cap at 100 unique keys;
+all occurrences are counted, including overflow. Candidate findings are
+not automatically asserted failures or filed as issues, nor proof of a
+non-recoverable softlock. CHAOS-08 will consume verified defect evidence.
+
+Limits remain the existing 1,600 decisions and 3,600-second wall clock with
+the same launcher-owned fresh-home marker and external-save refusal. The
+script refuses novice mode without guarded guided mode. CI retains synthetic
+engine/report evidence for seven days, and runs a small independent real
+GuidanceCard node test with nine synthetic assertions (no native scene or
+save). Headless node visibility is not pixel-level legibility or graphical
+acceptance; no resource identity, inventory, drill ownership, remote-control
+or production gameplay mechanics are changed. No automatic issue creation,
+merge, release, schedule or resource admission change. Next CHAOS-08:
+deduplicated, evidence-backed defect proposals and regression links.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |

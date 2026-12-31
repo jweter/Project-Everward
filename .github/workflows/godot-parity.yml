@@ -132,6 +132,9 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
+          # Exercise the actual card renderer with synthetic text before native walks.
+          timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/test_chaos_novice_ui.gd --log-file "$RUNNER_TEMP/chaos-novice-ui.log"
+          grep '^CHAOS_NOVICE_UI_PASS checks=9' "$RUNNER_TEMP/chaos-novice-ui.log"
           python -m unittest discover -s tools/godot/playtest -p 'test*chaos*.py'
           python tools/godot/playtest/smoke_chaos_replay.py --godot "$godot" --build-id "$GITHUB_SHA"
           python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-normal" --profile normal --seed 1 --steps 24 --build-id "$GITHUB_SHA"
@@ -155,6 +158,7 @@ jobs:
         with:
           name: chaos-opening-evidence
           path: |
+            ${{ runner.temp }}/chaos-novice-ui.log
             ${{ runner.temp }}/chaos-*/engine.log
             ${{ runner.temp }}/chaos-*/report.json
             ${{ runner.temp }}/chaos-rebel-a/replay-source.json
@@ -330,8 +334,11 @@ jobs:
           CHAOS_PROFILE: ${{ matrix.profile }}
         run: |
           python -m unittest discover -s tools/godot/playtest -p 'test_chaos_guided.py'
+          python -m unittest discover -s tools/godot/playtest -p 'test_chaos_novice.py'
           out="$RUNNER_TEMP/chaos-guided"
-          if python tools/godot/playtest/run_chaos.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --project "$RUNNER_TEMP/earned-eye" --out "$out" --profile "$CHAOS_PROFILE" --build-id "$GITHUB_SHA"; then
+          novice=()
+          if [[ "$CHAOS_PROFILE" == "guided-workshop" ]]; then novice+=(--novice); fi
+          if python tools/godot/playtest/run_chaos.py --godot "./Godot_v${GODOT_VERSION}_linux.x86_64" --project "$RUNNER_TEMP/earned-eye" --out "$out" --profile "$CHAOS_PROFILE" "${novice[@]}" --build-id "$GITHUB_SHA"; then
             grep '^GUIDED_START_PASS ' "$out/engine.log"
           else
             if test -f "$out/engine.log"; then tail -n 60 "$out/engine.log"; fi
