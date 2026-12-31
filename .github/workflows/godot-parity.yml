@@ -289,6 +289,32 @@ jobs:
           python tools/godot/playtest/run_conservation.py replay --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --source "$source" --out "$replay" --build-id "$GITHUB_SHA" --persistence || replay_status=$?
           test "$record_status" -eq 0 && test "$replay_status" -eq 0
 
+      - name: Verify bounded native fleet and industrial peers, then repeat
+        run: |
+          g++ -std=c++20 -O1 -I src/simulation/include tools/godot/sim-binding/src/chaos_fleet_soak.cpp -o "$RUNNER_TEMP/chaos-fleet-soak"
+          first="$RUNNER_TEMP/chaos-fleet-first"
+          second="$RUNNER_TEMP/chaos-fleet-second"
+          record_status=0
+          repeat_status=0
+          python tools/godot/playtest/run_fleet_soak.py --binary "$RUNNER_TEMP/chaos-fleet-soak" --repo . --out "$first" --build-id "$GITHUB_SHA" --epochs 20 --timeout 90 --memory-mib 512 || record_status=$?
+          python tools/godot/playtest/run_fleet_soak.py --binary "$RUNNER_TEMP/chaos-fleet-soak" --repo . --out "$second" --build-id "$GITHUB_SHA" --epochs 20 --timeout 90 --memory-mib 512 || repeat_status=$?
+          test "$record_status" -eq 0
+          test "$repeat_status" -eq 0
+          cmp "$first/native.log" "$second/native.log"
+
+      - name: Preserve bounded native fleet soak evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-fleet-soak-evidence
+          path: |
+            ${{ runner.temp }}/chaos-fleet-first/native.log
+            ${{ runner.temp }}/chaos-fleet-first/report.json
+            ${{ runner.temp }}/chaos-fleet-second/native.log
+            ${{ runner.temp }}/chaos-fleet-second/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Prepare offline CHAOS persistence defect proposals
         if: always()
         run: |

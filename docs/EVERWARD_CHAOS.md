@@ -395,6 +395,72 @@ worker schedule, engine pin, CI permission or release acceptance.
 Next CHAOS-11: long-duration fleet and industrial-network scenarios with
 explicit memory, runtime and size ceilings.
 
+## CHAOS-11: bounded native fleet and industrial-network soak
+
+Run actual native SimCore (same class as the Godot extension), using only
+the checked-in `team_save.json` fixture. The existing two-miner team and
+surveyor are exercised through native commands; surveyed sites may
+legitimately refuse additional work. Two separate in-memory SimCore peers
+exchange cached rock with the native parcel APIs. The fixture has legacy
+worker bits: verify they stay owned by their respective worker; do not
+rewrite them or grant a drill. The normal gameplay rules and saves are
+unchanged. This is not a real network/socket, rendered, or large empire
+stress test.
+
+```sh
+g++ -std=c++20 -O1 -I src/simulation/include tools/godot/sim-binding/src/chaos_fleet_soak.cpp -o /tmp/chaos-fleet
+python tools/godot/playtest/run_fleet_soak.py --binary /tmp/chaos-fleet --repo . \
+  --out NEW_DISJOINT_DIRECTORY --build-id FULL_COMMIT_SHA --epochs 120 --timeout 180 --memory-mib 512
+```
+
+Each epoch advances the fleet by 1,800 native fixed steps (30.0006
+simulated seconds). The 120-epoch maximum covers about an hour of simulated
+game time, not an hour of physical runtime. Team pause/restart happens
+periodically; audits check native tick, actual observed changes in worker
+state/cargo/position, exact team membership, physical worker bodies,
+worker identities and drill bits, finite source capacity, extraction monotonicity and retained proof, energy/cargo/storage/cache bounds. Weather
+renewal is allowed. Idle periods and extraction gain are recorded, not
+automatically labeled softlocks; no claim of uninterrupted throughput or
+that the surveyor finds a fresh site. A passing run needs at least one
+observed worker-state/cargo/position change and all requested epochs.
+
+Peers fill one cache using legitimate native transfers, refuse an additional
+parcel, settle the refusal to its origin, then restore the transferred
+stock. Subsequent 0.5 kg transfers alternate **successful** deliveries,
+not raw epoch parity (every fourth epoch cancels an untold parcel). Each
+accepted exchange verifies native sender debit, receipt ledger, duplicate
+idempotency, told parcel cannot be unilaterally taken back, ack settlement,
+and exact scoped settled cache-mass reconciliation. The outbox of an
+already delivered parcel is a claim, not second physical mass; reconcile
+settled boundaries only. Both peers serialize and re-load their bounded
+state each epoch; fleet serializes without disrupting its continuous
+simulation. No input save paths, persisted checkpoints, networking,
+paid work or new schedules.
+
+The Linux-only launcher enforces hard child RLIMIT_AS 128–1024 MiB
+(default 512), RLIMIT_FSIZE 2 MiB raw log, disables core dumps, and a
+1–300s process wall timeout. It refuses other platforms for execution
+rather than silently omitting hard limits; offline parsing/tests are
+portable. A fixed 4 MiB fixture-read and serialized-checkpoint acceptance ceiling
+and 120-epoch cap bound evidence and workload; the three native contexts are fixed.
+No allocation grants or external transport. The fingerprint of actual
+binary, fixture and reported build identifier is checked before/after;
+not signed build attestation. Hashing/cleanup overhead is outside the
+child timeout. Native stdout and `report.json` are retained in a new
+disjoint directory. Strict ordered receipt/required-audit validation, duplicate-key rejection
+and fixed fixture capacity checks prevent incomplete or malformed evidence becoming green; objective
+failure, resource exhaustion, invalid evidence or runtime change
+all return nonzero with distinct trace classifications where possible.
+
+Hosted Godot parity's existing orbit job executes and repeats 20 epochs
+(10 simulated minutes) with 90s per process and 512 MiB address-space
+ceilings; compares actual raw deterministic logs byte-for-byte and retains
+both reports and logs for seven days. No new job or permission. This scoped
+native evidence does not certify actual rendered gameplay, unrestricted
+industrial scaling, a globally conserved economy, or G3/G4 release gates.
+
+Next CHAOS-12: development-only replay and defect-triage dashboard.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
