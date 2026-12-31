@@ -315,6 +315,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Build offline CHAOS replay and triage dashboard
+        if: always()
+        run: |
+          python tools/godot/playtest/dashboard_chaos.py --build-id "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/chaos-dashboard" \
+            --native "$RUNNER_TEMP/chaos-conservation-source" "$RUNNER_TEMP/chaos-conservation-replay" \
+            --native "$RUNNER_TEMP/chaos-persistence-source" "$RUNNER_TEMP/chaos-persistence-replay" \
+            --fleet "$RUNNER_TEMP/chaos-fleet-first" --fleet "$RUNNER_TEMP/chaos-fleet-second"
+
+      - name: Preserve offline CHAOS dashboard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-development-dashboard
+          path: |
+            ${{ runner.temp }}/chaos-dashboard/index.html
+            ${{ runner.temp }}/chaos-dashboard/dashboard.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Prepare offline CHAOS persistence defect proposals
         if: always()
         run: |

@@ -461,6 +461,64 @@ industrial scaling, a globally conserved economy, or G3/G4 release gates.
 
 Next CHAOS-12: development-only replay and defect-triage dashboard.
 
+## CHAOS-12: development-only offline replay and triage dashboard
+
+Create one portable report for a single exact reported build from explicit
+existing artifacts. Download/extract the relevant CI artifacts or use
+local disposable test-run outputs. No server, dependencies beyond Python,
+runtime launches, player saves, issue publication or credential access.
+
+```sh
+python tools/godot/playtest/dashboard_chaos.py --build-id FULL_COMMIT_SHA \
+  --out NEW_DISJOINT_DIRECTORY \
+  --opening OPENING_SOURCE OPENING_REPLAY \
+  --native NATIVE_SOURCE NATIVE_REPLAY \
+  --fleet FLEET_RUN --campaign EXPLORATION_CAMPAIGN \
+  --rendered RENDERED_RUN
+```
+
+All input flags are optional/repeatable; supply at least one group.
+`--run` accepts single normal/rebel, guided/novice, adversarial or UI
+persistence launcher outputs. Optional `--issues-json` is the same
+read-only issue inventory as CHAOS-08. Use only artifacts with the same
+reported Git commit; a build mismatch is invalid evidence. For native
+and opening pairs, the source and replay are independently parsed,
+and exact reproduction is only credited by the CHAOS-08 receipt
+checks. A raw PASS whose record manifest is missing or disagrees is
+review-required when supplied as an opening pair; standalone raw runs
+remain scoped receipts. Nonmatching replay/confirmation timelines are
+review-required, not green confirmation. Open `index.html` locally; expand source/replay timelines,
+review action/results/ticks/energy/storage, native audits, fleet
+epochs/activity and validated rendered capture summaries. The page
+links sections internally and has no scripts, remote dependencies
+or execution controls. Original receipts stay untouched; hashes rather
+than filesystem paths identify them. `dashboard.json` is the machine
+readable index. Existing defect fingerprints and issue-snapshot
+deduplication are preserved; copy inert reproduction text for manual
+review, not a command executed by the dashboard. Newer fleet,
+exploration and rendered audit failures are displayed as review
+evidence, not automatically issued bug proposals. Exploration edges
+are recomputed from validated receipts, not planned actions. Invalid
+campaign aggregates invalidate the whole group; use explicit intact
+artifacts rather than treating partial receipt coverage as a pass.
+Rendered PNGs are checked in bounded temporary copies, not included
+in the report. GPU admission, provenance and subjective acceptance
+are not attested.
+
+Bounded explicit input only: max 40 groups, 128 MiB total read,
+16 MiB per file (owning parsers may be stricter), 4,000 projected
+timeline rows with visible omission counts, and 8 MiB per output.
+Invalid/missing input is recorded separately; report generation
+exit zero does not mean that game tests passed. No original data,
+release gates, engine pins or gameplay changed. The existing orbit
+job generates its native conservation/persistence/fleet dashboard
+even when earlier steps fail and retains both files for seven days.
+No new job or schedule. This report complements the other existing
+CHAOS artifacts and does not replace their checks.
+
+Next CHAOS-13: existing Iron God/DevLink coordination integration.
+No automatic admission, new schedules, changed budgets or paid AI.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
