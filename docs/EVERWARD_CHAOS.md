@@ -179,6 +179,77 @@ or production gameplay mechanics are changed. No automatic issue creation,
 merge, release, schedule or resource admission change. Next CHAOS-08:
 deduplicated, evidence-backed defect proposals and regression links.
 
+## CHAOS-08: evidence-backed defect proposals
+
+`tools/godot/playtest/triage_chaos.py` is an offline, proposal-only consumer
+of original CHAOS evidence. It never launches the game or reads saves, talks
+to GitHub, creates issues, merges, or changes release gates. Supply an exact
+full reported commit ID, explicit original run directories and (where
+available) original/replay pairs. Example (replace uppercase placeholders):
+
+```sh
+python tools/godot/playtest/triage_chaos.py --build-id FULL_COMMIT_SHA --out NEW_TRIAGE_DIR \
+  --opening OPENING_SOURCE OPENING_REPLAY \
+  --native NATIVE_SOURCE NATIVE_REPLAY \
+  --run ADVERSARIAL_RUN --run GUIDED_RUN --run PERSISTENCE_UI_RUN
+```
+
+It writes only a **new**, disjoint directory containing `triage.json` and
+`proposals.md`. Each proposal has a stable versioned SHA-256 key based on
+the validated oracle and scope, grouping repeated source evidence by its
+log digest (not by a timestamp, random seed or sandbox path). Original
+logs and reports are reparsed using the owning CHAOS contracts; source
+manifests, runtime identities and exact baseline replay are cross-checked.
+Missing, corrupt or engine-error evidence remains diagnostic rather than a
+gameplay defect. An objective failure with no exact replay is
+`REPRODUCTION_REQUIRED`, never a reproduced defect. Complete exact replay
+is `REVIEW_REPRODUCED_DEFECT`, not a declaration of root cause. Legacy
+unkeyed assertion failures are diagnostics; novice heuristic friction
+(e.g. unclear acquisition hints or repeated attempts without progress)
+stays `FRICTION_REVIEW_ONLY`, not a defect issue. No pixel/rendered evidence
+is claimed. Receipts are not cryptographic attestation of a running process.
+
+GitHub deduplication is opt-in and read-only. An authorized reviewer can
+export open **and closed** issues (include all pages) and supply the snapshot:
+
+```sh
+gh api --paginate --slurp 'repos/jweter/Project-Everward/issues?state=all&per_page=100' > issue-snapshot.json
+python tools/godot/playtest/triage_chaos.py --build-id FULL_COMMIT_SHA --out NEW_TRIAGE_DIR \
+  --opening OPENING_SOURCE OPENING_REPLAY --issues-json issue-snapshot.json
+```
+
+The snapshot is hashed; pull requests are ignored, issue URLs must match
+this repository, and published reviewer-approved proposals can retain their
+`<!-- everward-chaos-fingerprint: ... -->` marker for later lookup. Exact
+open matches are link/update candidates, exact closed matches require review
+for regression, multiple markers or exact title matches require human
+deduplication. An absent marker is **not** proof no issue exists; without
+a snapshot the result is `LOOKUP_REQUIRED`. Manually verify a fresh complete
+issue list before any publication. No automatic GitHub writes exist.
+
+Each objective proposal contains a scoped summary, safe placeholder
+reproduction command, expected/observed assertion, reported build and hashes,
+and regression acceptance criteria. The existing oracle is linked by its
+name and, where available, original fingerprint; this is not evidence that
+a fix or a new regression already exists. Private raw text, arguments, file
+paths, screenshots, campaign saves and raw issue contents are excluded from
+proposals. Follow [the established bug-report process](BUG_REPORTS.md) and
+review/redact any attachments before manually promoting a proposal.
+
+CI emits these two small reports alongside existing seven-day synthetic
+opening, native conservation, native persistence, adversarial and guided
+artifacts, including on earlier failures. Opening normal/rebel records retain
+source hashes; an initial failed record attempts at most one bounded exact
+replay (180-second shared budget) before propagating its original nonzero
+exit. Existing healthy rebel deterministic comparison and replay remain.
+A green triage report cannot turn a failed test gate green. Workflow
+permissions stay contents-read, with no issue-write token, schedules, paid
+work or production game changes.
+
+Next CHAOS-09: rendered controls, UI readability and collision/graphics
+evidence on an admitted idle machine; keep GPU acceptance distinct from
+headless evidence.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
