@@ -177,7 +177,15 @@ static func project(snapshot: Dictionary) -> Dictionary:
 			location = {"out":"En route to ", "dig":"Gathering at ", "back":"Returning from "}[leg] + _place(bodies, body)
 			detail += "\nHome in: " + _remaining(worker, "home_in_s")
 		detail += "\nCargo amount not reported."
-		rows.append(_asset("freighter:%d" % i, "Freighter %d" % (i + 1), "Worker", state, location, detail, "works"))
+		var asset := _asset("freighter:%d" % i, "Freighter %d" % (i + 1), "Worker", state, location, detail, "works")
+		asset["bound"] = bound
+		asset["command_blocker"] = "Pause the factory before changing freight orders." if factory.get("working", false) else ""
+		var destinations: Array[Dictionary] = []
+		for j in range(bodies.size()):
+			if bodies[j].get("seen", false):
+				destinations.append({"id":j, "label":_place(bodies, j)})
+		asset["destinations"] = destinations
+		rows.append(asset)
 	if not legacy.is_empty():
 		rows.append(_asset("other-body", "Unoccupied body", "Ship", "Working" if legacy.get("digs", false) else "Idle", "Dock region", "Gas aboard: " + _quantity(legacy, "gas_kg", "kg") + "\n" + ("Gathers for the dock" if legacy.get("digs", false) else "Resting"), "legacy"))
 	var overview := "No completed dock reported."
