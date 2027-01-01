@@ -1,4 +1,5 @@
 extends SceneTree
+const OpsLink = preload("res://earned_eye/operations_link.gd")
 ## OPS-01 integration: actual awakened game, native save fixtures and Fleet screen.
 ## The overview itself must not change native state.
 var checks := 0
@@ -65,6 +66,15 @@ func run() -> void:
 		ops.controls.pressed.emit()
 		workers.refresh()
 		check(not before.is_empty() and sim.save_json() == before, "filter, jump to controls and refresh do not mutate saved state")
+		var original_priority: String = sim.get_works()["order"]
+		var next_priority := "ice" if original_priority != "ice" else "iron"
+		var receipt := OpsLink.execute_local_mining(sim, next_priority)
+		check(receipt.get("state") == "accepted", "local command receives native acceptance")
+		check(sim.get_works()["order"] == next_priority, "local command updates native priority")
+		var after_order: String = sim.save_json()
+		check(OpsLink.execute_local_mining(sim, "invalid").get("state") == "refused", "unsupported local order refused")
+		check(sim.save_json() == after_order, "refused order preserves native state")
+		OpsLink.execute_local_mining(sim, original_priority)
 	if load_fixture("freight_save.json"):
 		ops.filter.select(0)
 		ops.filter.item_selected.emit(0)
