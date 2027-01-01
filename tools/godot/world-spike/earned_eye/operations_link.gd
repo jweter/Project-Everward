@@ -193,3 +193,25 @@ static func reconcile(entry: Dictionary, native_receipt: Dictionary) -> bool:
 	entry["state"] = "accepted" if native_receipt["accepted"] else "refused"
 	entry["reason"] = String(native_receipt.get("reason", "Native receipt reconciled"))
 	return true
+
+## Advance only using observations keyed to the exact target.
+## No shared/global link is assumed for distinct remote assets.
+static func advance_pending(queue: Dictionary, links_by_target: Dictionary, now: int, stale_after: int) -> Array[Dictionary]:
+	var delivered: Array[Dictionary] = []
+	for id in queue:
+		var entry: Dictionary = queue[id]
+		if entry.get("state") not in ["awaiting_delivery", "in_transit"]:
+			continue
+		var target := String(entry["target"])
+		var link: Dictionary = links_by_target.get(target, {})
+		var result := advance(entry, link, now, stale_after)
+		if result["state"] == "delivered":
+			delivered.append(result)
+	return delivered
+
+static func ledger_summary(queue: Dictionary) -> Dictionary:
+	var counts := {}
+	for entry in queue.values():
+		var state := String(entry.get("state", "unknown"))
+		counts[state] = int(counts.get(state, 0)) + 1
+	return {"capacity":MAX_PENDING,"used":queue.size(),"states":counts}
