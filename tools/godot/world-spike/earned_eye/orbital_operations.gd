@@ -2,6 +2,7 @@ extends PanelContainer
 ## Local orbital status and bounded native-backed command requests.
 signal controls_requested(card: String)
 signal rest_requested(asset_id: String)
+signal route_requested(asset_id: String, destination: int)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -13,6 +14,10 @@ var detail: Label
 var empty: Label
 var controls: Button
 var rest: Button
+var destination_picker: OptionButton
+var assign_route: Button
+var command_hint: Label
+var command_asset := ""
 var model: Dictionary = {}
 var selected_id := ""
 var displayed_ids: Array[String] = []
@@ -57,6 +62,16 @@ func _init() -> void:
 	rest.text = "Rest after current trip"
 	rest.pressed.connect(func(): rest_requested.emit(selected_id))
 	column.add_child(rest)
+	destination_picker = OptionButton.new()
+	column.add_child(destination_picker)
+	assign_route = Button.new()
+	assign_route.text = "Assign freight route"
+	assign_route.pressed.connect(func():
+		if destination_picker.selected >= 0:
+			route_requested.emit(selected_id, destination_picker.get_selected_id()))
+	column.add_child(assign_route)
+	command_hint = _line(column)
+	destination_picker.item_selected.connect(func(_i): _update_command_buttons(_selected()))
 	hide()
 
 func _line(parent: Node) -> Label:
@@ -70,6 +85,7 @@ func present(next: Dictionary) -> void:
 	visible = not model.is_empty()
 	if not visible:
 		selected_id = ""
+		command_asset = ""
 		filter.select(0)
 		displayed_ids.clear()
 		picker.clear()
@@ -130,7 +146,7 @@ func _show_detail() -> void:
 	detail_title.visible = not row.is_empty()
 	detail.visible = not row.is_empty()
 	controls.visible = not String(row.get("controls", "")).is_empty()
-	rest.visible = String(row.get("id", "")).begins_with("freighter:")
+	_show_commands(row)
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
@@ -138,3 +154,39 @@ func _show_detail() -> void:
 	detail_title.text = "%s — %s" % [row["title"], row["state"]]
 	detail_title.add_theme_color_override("font_color", Look.AMBER if row["state"] == "Attention" else Look.INK)
 	detail.text = "Location: %s\n%s" % [row["location"], row["detail"]]
+
+func _show_commands(row: Dictionary) -> void:
+	var freight := String(row.get("id", "")).begins_with("freighter:")
+	rest.visible = freight
+	destination_picker.visible = freight
+	assign_route.visible = freight
+	command_hint.visible = freight
+	if not freight:
+		command_asset = ""
+		return
+	var previous := destination_picker.get_selected_id() if command_asset == selected_id and destination_picker.selected >= 0 else int(row.get("bound", -1))
+	var destinations: Array = row.get("destinations", [])
+	var changed := command_asset != selected_id or destination_picker.item_count != destinations.size()
+	if not changed:
+		for i in range(destinations.size()):
+			if destination_picker.get_item_id(i) != int(destinations[i]["id"]) or destination_picker.get_item_text(i) != String(destinations[i]["label"]):
+				changed = true
+				break
+	if changed:
+		destination_picker.clear()
+		for destination in destinations:
+			destination_picker.add_item(String(destination["label"]), int(destination["id"]))
+		var index := destination_picker.get_item_index(previous)
+		destination_picker.select(index if index >= 0 else (0 if not destinations.is_empty() else -1))
+	command_asset = selected_id
+	_update_command_buttons(row)
+
+func _update_command_buttons(row: Dictionary) -> void:
+	var blocker := String(row.get("command_blocker", ""))
+	var bound := int(row.get("bound", -2))
+	var has_destination := destination_picker.selected >= 0
+	var duplicate := has_destination and destination_picker.get_selected_id() == bound
+	rest.disabled = not blocker.is_empty() or bound == -1
+	destination_picker.disabled = not blocker.is_empty() or not has_destination
+	assign_route.disabled = not blocker.is_empty() or not has_destination or duplicate
+	command_hint.text = blocker if not blocker.is_empty() else "Survey a destination to unlock freight routes." if not has_destination else "Already assigned to this destination." if duplicate else "Assign a surveyed destination, or finish the current trip and rest."
