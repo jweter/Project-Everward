@@ -3,6 +3,7 @@ extends PanelContainer
 signal controls_requested(card: String)
 signal rest_requested(asset_id: String)
 signal route_requested(asset_id: String, destination: int)
+signal survey_requested(enabled: bool)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -17,6 +18,9 @@ var rest: Button
 var destination_picker: OptionButton
 var assign_route: Button
 var command_hint: Label
+var survey_start: Button
+var survey_pause: Button
+var survey_hint: Label
 var command_asset := ""
 var model: Dictionary = {}
 var selected_id := ""
@@ -71,6 +75,15 @@ func _init() -> void:
 			route_requested.emit(selected_id, destination_picker.get_selected_id()))
 	column.add_child(assign_route)
 	command_hint = _line(column)
+	survey_hint = _line(column)
+	survey_start = Button.new()
+	survey_start.text = "Start survey fleet"
+	survey_start.pressed.connect(func(): survey_requested.emit(true))
+	column.add_child(survey_start)
+	survey_pause = Button.new()
+	survey_pause.text = "Pause survey fleet"
+	survey_pause.pressed.connect(func(): survey_requested.emit(false))
+	column.add_child(survey_pause)
 	destination_picker.item_selected.connect(func(_i): _update_command_buttons(_selected()))
 	hide()
 
@@ -147,6 +160,7 @@ func _show_detail() -> void:
 	detail.visible = not row.is_empty()
 	controls.visible = not String(row.get("controls", "")).is_empty()
 	_show_commands(row)
+	_show_survey_commands(row)
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
@@ -190,3 +204,19 @@ func _update_command_buttons(row: Dictionary) -> void:
 	destination_picker.disabled = not blocker.is_empty() or not has_destination
 	assign_route.disabled = not blocker.is_empty() or not has_destination or duplicate
 	command_hint.text = blocker if not blocker.is_empty() else "Survey a destination to unlock freight routes." if not has_destination else "Already assigned to this destination." if duplicate else "Assign a surveyed destination, or finish the current trip and rest."
+
+func _show_survey_commands(row: Dictionary) -> void:
+	var show_survey := String(row.get("id", "")).begins_with("survey:")
+	survey_start.visible = show_survey
+	survey_pause.visible = show_survey
+	survey_hint.visible = show_survey
+	var available := bool(model.get("survey_available", false))
+	var active := bool(model.get("surveying", false))
+	var complete := bool(model.get("survey_complete", false))
+	survey_start.disabled = not available or active or complete
+	survey_pause.disabled = not available or not active
+	survey_hint.text = "These orders apply to the entire local survey fleet, not just this probe."
+	if complete:
+		survey_hint.text += " All local targets have been surveyed."
+	if not available:
+		survey_hint.text += " Survey command status unavailable."
