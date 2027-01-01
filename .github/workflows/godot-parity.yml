@@ -132,6 +132,7 @@ jobs:
           python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-persistence-ui" --profile persistence-ui --build-id "$GITHUB_SHA"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_play_together.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_inventory_guidance.gd
+          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/guidance_card_order_test.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --controltest
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_playtest_controls.gd -- --exploretest --seed=1 --steps=40
