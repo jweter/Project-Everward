@@ -8,6 +8,7 @@ const Portrait = preload("res://earned_eye/worker_portrait.gd")
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
+const OperationsLink := preload("res://earned_eye/operations_link.gd")
 const Operations := preload("res://earned_eye/orbital_operations.gd")
 const OperationsModel := preload("res://earned_eye/orbital_operations_model.gd")
 const DIG_FOR := ["both", "ice", "iron"]
@@ -390,7 +391,8 @@ func where_to() -> void:
 	host.where_to()
 
 func dig_for(what: String) -> void:
-	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
+	var receipt := OperationsLink.execute_local_mining(host.sim, what)
+	message = "%s: %s" % [String(receipt.get("state", "unknown")).capitalize(), String(receipt.get("reason", "No native receipt"))]
 	refresh()
 
 ## One order for all of them: see what is left, or stay where they are.
