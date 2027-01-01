@@ -1,0 +1,247 @@
+{
+  "date": "2027-01-01",
+  "status": "concept-only",
+  "provenance": "Original generated illustrations from owner-directed Everward conversation; JPEG previews; private uploaded and third-party source art excluded.",
+  "assets": [
+    {
+      "file": "prime-lineages.jpg",
+      "source_generated_file": "exec-f43b0f15-2457-4771-8213-0904deedaf72.png",
+      "source_sha256": "d017f235c96333476aed74d04e869b6230fb0c4f7e7322766101bc392b858500",
+      "preview_sha256": "83493eefee3d48169c55fe7e83e3425cbfcf0943e42660c6b6dfe5dcdd8ec7a5",
+      "git_blob_sha": "03ac3398ac4c0c1a03f6603369c19bcb3f4ec83d",
+      "bytes": 190751,
+      "dimensions": "1400x933",
+      "status": "concept"
+    },
+    {
+      "file": "specialist-lineages.jpg",
+      "source_generated_file": "exec-32e99875-62bd-4467-9525-ad299dff272d.png",
+      "source_sha256": "c67b055617a268d186b7e8db1d752ae48a16b3b6e562da2e7e5e682b48448bd4",
+      "preview_sha256": "ff13783aea3076f9d6f6af5c3ec46c5474481b5d96f4cfba098ea0b1fe265e8a",
+      "git_blob_sha": "cd12f605e4b42cd6a44d8cf0efc52be5b69a3b26",
+      "bytes": 230593,
+      "dimensions": "1400x933",
+      "status": "concept"
+    },
+    {
+      "file": "sentry.jpg",
+      "source_generated_file": "exec-6b4b56b3-4566-4fa2-8c3b-5413a39be756.png",
+      "source_sha256": "ac4fce96e4f36df885435f53031f6a75997d70b3ac8788d9847eb138bc2196fb",
+      "preview_sha256": "cb6710d3911349891f26e9c9416de357197812c6bc85158ff11acc0cba15fe1f",
+      "git_blob_sha": "cc72645b3e489bb65c8afeec9bd258647d672a74",
+      "bytes": 172687,
+      "dimensions": "1400x700",
+      "status": "concept"
+    },
+    {
+      "file": "sentinel.jpg",
+      "source_generated_file": "exec-ef12cd26-992e-4350-9d36-878d69a531a7.png",
+      "source_sha256": "cc8723193076f6216d6f3f46f6a575c2a183faa5debafb9a7e16a5ee584c0bb7",
+      "preview_sha256": "06f8117a26a7170ee76426c409a4bb87c2945f4c70f11923920160c8e631943e",
+      "git_blob_sha": "c1eeee5ce5088e73bbe1fd1488c848b3f565de4b",
+      "bytes": 198603,
+      "dimensions": "1400x700",
+      "status": "concept"
+    },
+    {
+      "file": "verdant.jpg",
+      "source_generated_file": "exec-39bdfbde-0b2d-43f2-b8d9-7a47916a6577.png",
+      "source_sha256": "f8f6ca50a506250f23197eb8a5e50aa68f838f2219183882d012ee52c5d54f0f",
+      "preview_sha256": "e5369b77de698f976b94f3d082c341ddfa911afcf7773d13b73ba7ab819b43d7",
+      "git_blob_sha": "461dcac4feae9fc56e8c45d1dba1ad42a6cb1d7d",
+      "bytes": 284539,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "pelagic.jpg",
+      "source_generated_file": "exec-f1a7d1e9-978b-479c-b897-09d4bb8a8c3f.png",
+      "source_sha256": "a9a787e00610d81c49164b52c19c70b14e9883106ca47de832454d99eb29e45e",
+      "preview_sha256": "77f8b288be9203dfd87249fda36ccb82158593f0b79ce5dd915274fbb68cc671",
+      "git_blob_sha": "0312c00340021d59627cd475402903456eae98eb",
+      "bytes": 207896,
+      "dimensions": "1400x700",
+      "status": "concept"
+    },
+    {
+      "file": "genesis.jpg",
+      "source_generated_file": "exec-95ead0b2-6518-4cab-a690-fef573737c0a.png",
+      "source_sha256": "b1a15745c8e6226ffc0bb0f91e9115a067dc70a945f1d4d06fc7260e1a93da15",
+      "preview_sha256": "a5a09f705432ca0ae819abffc648285b6b34243e7efd90ac8575a6ea05ff9501",
+      "git_blob_sha": "f7d9374a8bb349dd23433cba894e3862458dedd9",
+      "bytes": 256432,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "sentry-exploded.jpg",
+      "source_generated_file": "exec-1a719084-1d32-449a-a720-dfa0000bdbeb.png",
+      "source_sha256": "96511c8db95745f5717e875b24f4f2a210d48434e5762e912237f6991a9c5f88",
+      "preview_sha256": "b1aa188edc846903280c69ec6e98a257a8843b2e6339202eb39077b5902832cc",
+      "git_blob_sha": "950e4207a91362753e1bf61c52588eea6b487164",
+      "bytes": 263025,
+      "dimensions": "1774x887",
+      "status": "concept"
+    },
+    {
+      "file": "sentinel-exploded.jpg",
+      "source_generated_file": "exec-771921aa-6f1c-4ef3-bcc2-3fa54c12fddb.png",
+      "source_sha256": "014a7bba8492a8d45abc6aa8987a5a6cddfdfd7b640578003d6b1ec7f301cab0",
+      "preview_sha256": "7796b5fcab971018cd78712a42c9735f013f211679f9a27f22f137e77cb98b46",
+      "git_blob_sha": "6f473bc94b72c914c637a042ef2054292d2ca024",
+      "bytes": 254141,
+      "dimensions": "1774x887",
+      "status": "concept"
+    },
+    {
+      "file": "verdant-exploded.jpg",
+      "source_generated_file": "exec-a37d7d46-481f-488b-b32e-34a1cde6d6fb.png",
+      "source_sha256": "e6c4a3f935e020b3befe3d3c7388295696df209a09beafe7c4771879cacdec66",
+      "preview_sha256": "91ce09873efaa702604abe01d6fb0b9a71a8d2bc44eddb13bb13127714c3bdb9",
+      "git_blob_sha": "9a6df164f57bf44f499ef16ae328905801b7945d",
+      "bytes": 280235,
+      "dimensions": "1672x941",
+      "status": "concept"
+    },
+    {
+      "file": "pelagic-exploded.jpg",
+      "source_generated_file": "exec-9df56934-ac8f-41c0-83b9-2180d2244eeb.png",
+      "source_sha256": "85cbe14b4c9bfbdc076eba73bd60ec76e9a857b4361990f47109c929bdb65f0c",
+      "preview_sha256": "ca2e8d3fc899c1fe4b7745393ea4db70be3a57020c0d3b3b5fbd51b7fd596e30",
+      "git_blob_sha": "b7874bb3a1f13c82014268fd884424f30bfd547f",
+      "bytes": 272428,
+      "dimensions": "1774x887",
+      "status": "concept"
+    },
+    {
+      "file": "genesis-exploded.jpg",
+      "source_generated_file": "exec-d370d9d6-d86c-4697-82d8-58cf581467be.png",
+      "source_sha256": "edc647e8c12415f7c47e60bef7aa6a1874964ca8321d721f8408c1a948812d9a",
+      "preview_sha256": "0f31afba65f7cc70edb3e2173e4f4d9d8326928b028ad5aeae77b92dd8efabf8",
+      "git_blob_sha": "7eb07486a7c414e7df854b714a334626888383fe",
+      "bytes": 297124,
+      "dimensions": "1671x941",
+      "status": "concept"
+    },
+    {
+      "file": "titan-early-superseded.jpg",
+      "source_generated_file": "exec-c2a8c010-e517-4591-877f-02b6cbd4439b.png",
+      "source_sha256": "fb8dc4ba634290da43ea0d84561cc5a61ab745871fc235411f5977dfb3993fb9",
+      "preview_sha256": "38a31ef015287c5117ce85ce98ebee624d198d32a2697495ee7d9d2bf92b5b78",
+      "git_blob_sha": "d8dc1e84442cd9e1f34f477694656523bf0a571d",
+      "bytes": 221108,
+      "dimensions": "1400x788",
+      "status": "superseded"
+    },
+    {
+      "file": "titan-classes-early-superseded.jpg",
+      "source_generated_file": "exec-ac3c8e4a-1b30-4642-b048-be6b6e970e49.png",
+      "source_sha256": "f1cf7e89508c5c078b01e6ee3ed8c215fe627211816ab1bda1b4ae8ed740e138",
+      "preview_sha256": "79d85e5a62c955ae0a001c1e9fc0904f5c9342c2b06bd1d783c4b1731334d643",
+      "git_blob_sha": "6786fea20be3528fd74b4ea2ea4df714d0da047a",
+      "bytes": 309440,
+      "dimensions": "1400x933",
+      "status": "superseded"
+    },
+    {
+      "file": "titan-redesign.jpg",
+      "source_generated_file": "exec-5a0ec38b-c0e1-4b62-9a9d-c45e9e299265.png",
+      "source_sha256": "7c059a8052275eaddd764c915deaf160ac1c1a334f5f45e736dad11ec460115d",
+      "preview_sha256": "a44158e5f06fe0820d114270a186ddf0340a4b17c5e791946cf41e375de0e073",
+      "git_blob_sha": "352702d737ce61e6062f05b52caecafcd1829a73",
+      "bytes": 311357,
+      "dimensions": "1400x933",
+      "status": "concept"
+    },
+    {
+      "file": "solaris-swarm.jpg",
+      "source_generated_file": "exec-1ccb396a-1641-4d08-b577-8861b5e925d6.png",
+      "source_sha256": "0e691256df3d44269955f269d08fa927d671a0fbe8a9b36a3e496fe7aed8b9e1",
+      "preview_sha256": "452e44915b91404428ee7e6ea94b52de845a9a040e3d5bb935914838f1d53a23",
+      "git_blob_sha": "8ee277adf425b4dbfa05319d9737c7e0b3ffe82a",
+      "bytes": 148435,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "chimera-ancestral.jpg",
+      "source_generated_file": "exec-5dc83291-e246-4ba4-9a28-d8b204582a62.png",
+      "source_sha256": "3b06d1b3063f09b99966f9a12e190679922160841e7aab447d103b4c156a24c7",
+      "preview_sha256": "b7b7a593fe7ad32a913f659cf6432bf8c201fc86a7fff2b9376360f04796b51e",
+      "git_blob_sha": "36ec160c3328739d23a4f8aab8de5d0b8a5b01ed",
+      "bytes": 131944,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "veyrith-ship.jpg",
+      "source_generated_file": "exec-262da741-e3d8-45fc-82c9-7657fd02deb7.png",
+      "source_sha256": "81ea70d1cfc90b1ae98f960916b3d6ba5452fbdee77a85132beb3db0582408bd",
+      "preview_sha256": "bd9f891eefd5623012e4cef2295f8191e7339397656335540df7de2a5fb2120d",
+      "git_blob_sha": "839d18e11375c3726c76fa8c7f2d8eea671a3eab",
+      "bytes": 164653,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "veyrith-envoy.jpg",
+      "source_generated_file": "exec-27efd480-3d8a-4d6b-b6bb-8f7f57a0f999.png",
+      "source_sha256": "78139bdb38b8f24fa3c81e7d3b754449e73a172a2aa494ecd434ab8528b1be4d",
+      "preview_sha256": "4188154c0a47b03a0f06d14a59cd1b7d943d46d23545a61719c3c5c7cc448def",
+      "git_blob_sha": "5e113abffe57e6f39cfe1a5899a5fdb0734cc4c8",
+      "bytes": 211558,
+      "dimensions": "933x1400",
+      "status": "concept"
+    },
+    {
+      "file": "veyrith-ravager.jpg",
+      "source_generated_file": "exec-7b16551c-98e9-40ef-a948-18b692aab8e0.png",
+      "source_sha256": "3d619ec4d2c9be532f69a6589ab27d3da6ebe79e8478a54fb9fd85a38083da5c",
+      "preview_sha256": "647688da913d8cf8a2aba6dc6614aba8f93fb5bd6031e9b1746afdcf0568dd58",
+      "git_blob_sha": "a5c9633b48e6722528fa1ea0e4769950db55ea20",
+      "bytes": 243059,
+      "dimensions": "933x1400",
+      "status": "concept"
+    },
+    {
+      "file": "aethren.jpg",
+      "source_generated_file": "exec-1d72dd8b-5a61-47b1-99f7-810a1125f0b3.png",
+      "source_sha256": "02853e2e2fc9e453976bf89f6cc366fb289f251e8ce7b233a19a5df60372c738",
+      "preview_sha256": "49e02518f50db727302f07ba7105a35e5b366f38d2929d1917e9931e9bd48ac5",
+      "git_blob_sha": "28b96ebb210916a3cd6356979517d374ed2b70bc",
+      "bytes": 248347,
+      "dimensions": "933x1400",
+      "status": "concept"
+    },
+    {
+      "file": "aethren-ship.jpg",
+      "source_generated_file": "exec-3af93bd7-430b-4fcb-aa57-32de54a25daf.png",
+      "source_sha256": "9e5b9cef6a2c26e779f23ac9dfdd4f67bdf539d88fae854d44de208d79f391cb",
+      "preview_sha256": "da9d9dae0c4a9f38174993c17e412d79bb3943d6e7b0ad4a95f2642e0fb6845b",
+      "git_blob_sha": "2bd01fc8a1d16edc2f744e07c057d5f0ad1bc204",
+      "bytes": 209113,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "aethren-homeworld.jpg",
+      "source_generated_file": "exec-ff7a9cc2-9e3e-4b76-b36b-fa4165b09bad.png",
+      "source_sha256": "f73200fc3a71f39db0809d28d30d45d8635b054c0cd73873f311355c8cd9b233",
+      "preview_sha256": "9d3a7ec9e4d5806194ebda7e235164f2d375a56d1b1e1a98c4bef8dd369a1673",
+      "git_blob_sha": "ef7c73d3122bcdf6a9832e4c844920df78102333",
+      "bytes": 263736,
+      "dimensions": "1400x788",
+      "status": "concept"
+    },
+    {
+      "file": "veyrith-homeworld.jpg",
+      "source_generated_file": "exec-c54f6ca1-205e-4e62-b690-1235f0c5e62b.png",
+      "source_sha256": "f74c123d3f4a48cac1636266d00c976bb2a22cbc125a60ed7b9489e26211d561",
+      "preview_sha256": "699e5532c3886cd767d85af9fa0ea43659e5df4729b9b797b77137a2b8bf2f43",
+      "git_blob_sha": "5c30b304b7342bf9481b2c18e9f433a3e32e4562",
+      "bytes": 216963,
+      "dimensions": "1400x788",
+      "status": "concept"
+    }
+  ]
+}
