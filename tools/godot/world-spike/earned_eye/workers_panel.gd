@@ -320,12 +320,22 @@ func _factory_part(inside: Node) -> Dictionary:
 	var part := {"note":_line(inside), "routes":[]}
 	part["build"] = _button(inside, make.bind("factory"))
 	part["work"] = _button(inside, run_factory)
+	part["yard"] = _button(inside, open_yard)
 	part["digger"] = _choice(inside, "Diggers to keep", range(4).map(str), func(n): keep_at_dock("digger", -1, n))
 	part["survey"] = _choice(inside, "Survey probes to keep", range(3).map(str), func(n): keep_at_dock("survey", -1, n))
 	part["silo"] = _choice(inside, "Store rooms to keep", range(5).map(str), func(n): keep_at_dock("silo", -1, n))
 	for i in range(DockWorks.NAMES.size()):
 		part["routes"].append(_choice(inside, "", range(9).map(str), func(n): keep_at_dock("freighter", i, n)))
 	return part
+
+## The yard stands on its own screen, beside the ship itself (docs/SHIPYARD_MK1.md).
+func open_yard() -> void:
+	if host.free_flight == null or host.free_flight.away() or host.free_flight.yard.is_empty():
+		message = "The yard is at your dock: open it when you are back there."
+		refresh()
+		return
+	host.terminal.menu.hide()
+	host.open_yard()
 
 func run_factory() -> void:
 	var on: bool = not host.sim.get_works()["factory"]["working"]
@@ -349,6 +359,8 @@ func _show_factory(info: Dictionary) -> void:
 	hall["build"].disabled = not String(info["factory_blocker"]).is_empty()
 	hall["build"].tooltip_text = String(info["factory_blocker"])
 	hall["work"].visible = f["built"]
+	hall["yard"].visible = f["built"]
+	hall["yard"].text = "Open the shipyard [U]"
 	hall["work"].text = "Let the factory rest" if f["working"] else "Start the factory"
 	if not f["built"]:
 		hall["note"].text = "FACTORY\nA hall on the ring makes things in half the time and has berths for %d freighters. You write down how many of each to keep, and it does the rest. It takes %.0f kg of iron and %.0f kg of heavy metal.%s" % [int(f["fleet_most"]), float(f["iron_kg"]), float(f["heavy_kg"]), "" if String(info["factory_blocker"]).is_empty() else "\n%s." % info["factory_blocker"]]

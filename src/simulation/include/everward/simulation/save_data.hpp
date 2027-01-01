@@ -1522,6 +1522,20 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("routes", std::move(routes));
                 c.set("factory", std::move(q));
             }
+            if (const auto& y = w.yard; !y.plain()) {
+                // Each slot says which design fills it, so that other designs, and ships of other
+                // families, can come later without a change to what is written here.
+                JsonValue q = JsonValue::make_object(), ship = JsonValue::make_object(), parts = JsonValue::make_array();
+                for (std::size_t i = 0; i < yard_modules; ++i) if (y.on[i]) {
+                    JsonValue p = JsonValue::make_object();
+                    p.set("slot", JsonValue(std::string(yard_plan[i].id))); p.set("design", JsonValue(static_cast<double>(yard_design)));
+                    parts.push_back(std::move(p));
+                }
+                ship.set("family", JsonValue(std::string(yard_family))); ship.set("name", JsonValue(y.name)); ship.set("parts", std::move(parts));
+                q.set("bot", JsonValue(y.bot)); q.set("ship", std::move(ship)); q.set("next", JsonValue(std::string(yard_id(y.next))));
+                q.set("making", JsonValue(std::string(yard_id(y.making)))); q.set("make_s", JsonValue(y.make_s));
+                c.set("yard", std::move(q));
+            }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
             if (std::any_of(w.spots.begin(), w.spots.end(), [](const auto& s) { return way_set(s.at) || way_set(s.spot); })) {
                 JsonValue spots = JsonValue::make_array();
@@ -2321,6 +2335,26 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 w.factory.silos = small(q->require("silos_to_keep")); w.silos = o.dock.silos = small(q->require("silos"));
                 for (std::size_t i = 0; i < routes.size(); ++i) w.factory.routes[i] = small(routes[i]);
             }
+            if (const JsonValue* q = c->find("yard")) {
+                auto& y = w.yard;
+                const auto part = [](const std::string& id) {
+                    const int n = yard_part(id);
+                    if (n == yard_none && !id.empty()) throw std::runtime_error("invalid shipyard");
+                    return n;
+                };
+                y.bot = q->require("bot").as_bool();
+                const JsonValue& ship = q->require("ship");
+                if (ship.require("family").as_string() != yard_family) throw std::runtime_error("invalid shipyard");
+                for (const auto& p : ship.require("parts").as_array()) {
+                    const int n = part(p.require("slot").as_string());
+                    if (n < 0 || p.require("design").as_double() != yard_design || y.on[static_cast<std::size_t>(n)]) throw std::runtime_error("invalid shipyard");
+                    y.on[static_cast<std::size_t>(n)] = true;
+                }
+                y.next = part(q->require("next").as_string()); y.making = part(q->require("making").as_string());
+                y.make_s = q->require("make_s").as_double(); y.name = ship.require("name").as_string();
+                if (y.plain()) throw std::runtime_error("invalid shipyard");
+                o.dock.holds = y.holds();
+            }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
             if (const JsonValue* q = c->find("spots")) {
                 const auto& x = q->as_array();
@@ -2380,7 +2414,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             }
         }
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
-        if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
+        if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3) || (o.voyage.at < 0 && o.works.yard.paid(yard_bot) && yard_touch(*o.ship).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
     }
     if (const JsonValue* e = value.find("flyer_v1")) {
@@ -4023,10 +4057,11 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
+            if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
             const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg;
-            if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>dig_iron_most*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share)*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
+            if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>(dig_iron_most+w.yard.refined())*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share+w.yard.refined())*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)

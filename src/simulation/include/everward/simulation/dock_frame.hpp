@@ -33,24 +33,54 @@ template <class F> inline void dock_points(int standing, F&& f) {
     }
     if (standing >= dock_pieces) for (int i = 1; i <= 3; ++i) f(at(0.0, dock_ring_up_m + dock_ring_m + 0.8 * i));
 }
-inline RockTouch dock_touch(const FlightState& s, int standing) {
+// How near the hull is to balls of this size. each(f) calls f(point) for every one.
+template <class Each> inline RockTouch balls_touch(const FlightState& s, double ball_m, Each&& each) {
     RockTouch t;
     const auto a = whole_point_m(s, whole_pivot_m + 1.0), b = whole_point_m(s, whole_pivot_m - (dock_centres_m + stern_half_length_m - stern_radius_m));
     const std::array<double, 3> ab{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
     const double long2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
-    dock_points(standing, [&](const std::array<double, 3>& p) {
+    each([&](const std::array<double, 3>& p) {
         const double u = std::clamp(((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / long2, 0.0, 1.0);
         const std::array<double, 3> v{a[0] + ab[0] * u - p[0], a[1] + ab[1] * u - p[1], a[2] + ab[2] * u - p[2]};
-        const double far = std::hypot(v[0], v[1], v[2]), gap = far - flight_hull_radius_m - dock_beam_m;
+        const double far = std::hypot(v[0], v[1], v[2]), gap = far - flight_hull_radius_m - ball_m;
         if (gap < t.gap_m) t = {gap, far > 1e-9 ? std::array<double, 3>{v[0] / far, v[1] / far, v[2] / far} : std::array<double, 3>{0.0, 1.0, 0.0}};
     });
     return t;
 }
-// Keeps the probe out of the beams. Returns how fast it struck, or 0.
-inline double dock_contact_v1(FlightState& s, int standing) {
+inline RockTouch dock_touch(const FlightState& s, int standing) {
+    return balls_touch(s, dock_beam_m, [&](auto&& f) { dock_points(standing, f); });
+}
+
+// Shipyard Mk I (docs/SHIPYARD_MK1.md): behind the dock, out of every road that leads to it. The
+// ship lies level with the ground there, its nose to the side, and its drill arms reach down.
+inline constexpr double yard_back_deg = 54.0, yard_up_m = 11.0, yard_ball_m = 4.2;
+struct YardFrame { std::array<double, 3> base, up, ahead, side; };     // side: to starboard, away from the dock
+inline YardFrame yard_frame() {
+    const auto o = dock_frame();
+    const double a = yard_back_deg * std::numbers::pi / 180.0;
+    std::array<double, 3> up{}, side{};
+    for (std::size_t i = 0; i < 3; ++i) { up[i] = o.up[i] * std::cos(a) - o.out[i] * std::sin(a); side[i] = -o.out[i] * std::cos(a) - o.up[i] * std::sin(a); }
+    const std::array<double, 3> ahead{up[1] * side[2] - up[2] * side[1], up[2] * side[0] - up[0] * side[2], up[0] * side[1] - up[1] * side[0]};
+    const double r = rock_radius_m(up);
+    return {{rock_centre_m[0] + up[0] * r, rock_centre_m[1] + up[1] * r, rock_centre_m[2] + up[2] * r}, up, ahead, side};
+}
+// Solid from the day the yard is laid out, so that nobody is inside when something is finished.
+inline RockTouch yard_touch(const FlightState& s) {
+    const auto o = yard_frame();
+    return balls_touch(s, yard_ball_m, [&](auto&& f) {
+        for (int i = -5; i <= 6; ++i) {
+            std::array<double, 3> p{};
+            for (std::size_t k = 0; k < 3; ++k) p[k] = o.base[k] + o.up[k] * (yard_up_m + 0.6) - o.ahead[k] * (2.4 * i);
+            f(p);
+        }
+    });
+}
+
+// Keeps the probe out of it. touch(s) says how near it is. Returns how fast it struck, or 0.
+template <class Touch> inline double frame_contact_v1(FlightState& s, Touch&& touch) {
     double hardest = 0.0;
     for (int n = 0; n < 12; ++n) {
-        const auto t = dock_touch(s, standing);
+        const auto t = touch(s);
         if (t.gap_m >= 0.0) break;
         double into = 0.0;
         for (std::size_t i = 0; i < 3; ++i) { s.position_m[i] += t.out[i] * (1e-6 - t.gap_m); into -= s.velocity_mps[i] * t.out[i]; }
@@ -60,4 +90,6 @@ inline double dock_contact_v1(FlightState& s, int standing) {
     }
     return hardest;
 }
+inline double dock_contact_v1(FlightState& s, int standing) { return frame_contact_v1(s, [&](const FlightState& at) { return dock_touch(at, standing); }); }
+inline double yard_contact_v1(FlightState& s) { return frame_contact_v1(s, [](const FlightState& at) { return yard_touch(at); }); }
 }  // namespace everward::simulation

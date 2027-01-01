@@ -9,6 +9,7 @@ const DiggerWheel := preload("res://earned_eye/digger_wheel.gd")
 const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Successor := preload("res://earned_eye/successor.gd")
+const Shipyard := preload("res://earned_eye/shipyard.gd")
 const MainEngine := preload("res://earned_eye/main_engine.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
 
@@ -62,6 +63,10 @@ var fire: MainEngine                # the main engine, once it is mended
 var lit_s := 0.0                  # seconds it has burned since the game was loaded
 var watch_fire := 0.0             # the first burn is seen from the rock; seconds that is left
 var trying := ""                  # what the player is doing to get ready for it
+var yard: Dictionary = {}         # get_yard: empty until the factory hall stands
+var shipyard: Shipyard            # the heavy ship behind the dock (docs/SHIPYARD_MK1.md)
+var from_yard := false            # through the yard's eye
+var yard_aside := 0.0             # the picture moves over for the desk
 var from_foot := false            # through the eye low on the dock, among the diggers
 var wheel := DiggerWheel.new()    # the player drives one of them
 var dug := -1                     # how many diggers there were a moment ago
@@ -151,7 +156,7 @@ func steer(sim: Object) -> void:
 
 ## The player looks along the nose, with the controls in hand.
 func can_aim() -> bool:
-	return not info.is_empty() and not moored() and not held_still() and not docking() and not stern_view() and not rock_view() and not far_view() and not foot_view()
+	return not info.is_empty() and not moored() and not held_still() and not docking() and not stern_view() and not rock_view() and not far_view() and not foot_view() and not yard_view()
 
 ## A mouse event while flying. True if it was for the controls.
 func mouse(event: InputEvent, area: Rect2) -> bool:
@@ -190,6 +195,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			since = 0.0
 			from_stern = false
 			from_rock = false
+			from_yard = false
 			admired = 0.0
 			said = ""
 			doing = ""
@@ -237,6 +243,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	hauler.follow(hauling, delta)
 	_show_dock(delta)
 	_show_works(delta)
+	_show_yard(delta)
 	_show_fire(delta)
 	_show_child(delta)
 	_show_weld()
@@ -339,6 +346,7 @@ func _go_into(new_one: bool) -> void:
 	digging = false
 	closer = false
 	from_rock = false
+	from_yard = false
 	from_foot = false
 	from_stern = false
 	if workers != null:
@@ -461,6 +469,7 @@ func _show_dock(delta: float) -> void:
 	if watch_dock and building["builder"]:
 		watch_dock = false
 		from_rock = true
+		from_yard = false
 		from_stern = false
 	dock.global_transform = place
 	dock.follow(building, place.affine_inverse()*(aft.global_transform*WORKSHOP), delta)
@@ -487,6 +496,7 @@ func _show_works(delta: float) -> void:
 	var seen := DockWorks.seen(works)
 	if known.size() == seen.size() and known != seen and not wheel.driving():     # news from a survey probe: look
 		from_rock = false
+		from_yard = false
 		from_stern = false
 		from_foot = false
 		workers.look_newest(known)
@@ -495,10 +505,69 @@ func _show_works(delta: float) -> void:
 	if dug >= 0 and int(works["diggers"]) > dug and not wheel.driving():          # a new one: go and see it
 		look_at_dock()
 		from_rock = false
+		from_yard = false
 		from_stern = false
 		from_foot = true
 		workers.newest = int(works["diggers"]) - 1
 	dug = int(works["diggers"])
+
+func read_yard(sim: Object) -> void:
+	yard = sim.get_yard() if not works.is_empty() and sim.has_method("get_yard") else {}
+
+func _show_yard(delta: float) -> void:
+	if away() or yard.is_empty() or dock == null or rock == null:
+		from_yard = false
+		if shipyard != null:
+			shipyard.hide()
+		return
+	if shipyard == null:
+		shipyard = Shipyard.new()
+		add_child(shipyard)
+	shipyard.global_transform = Transform3D(axes*Basis(yard["side"], yard["up"], -(yard["ahead"] as Vector3)), origin + axes*((yard["base_m"] as Vector3) + (yard["up"] as Vector3)*float(yard["up_m"])))
+	var was := shipyard.burn
+	shipyard.follow(yard, marks.host.sim, place(), rock, axes, delta)
+	if shipyard.burn > was and not wheel.driving():     # it is whole: see its first burn
+		look_at_yard()
+		shipyard.look = 0
+	yard_aside = move_toward(yard_aside, 1.0 if marks.host.yard_desk != null and marks.host.yard_desk.visible else 0.0, delta*1.6)
+
+func yard_line() -> String:
+	if yard.is_empty() or shipyard == null:
+		return ""
+	var line := Shipyard.line(yard)
+	return line + (": the bot " + shipyard.doing if shipyard.bot != null and String(yard["making"]) != "" and shipyard.doing != "" else "")
+
+func yard_title() -> String:
+	if shipyard.look == 2:
+		return "SEEN FROM THE BRIDGE OF %s" % Shipyard.ship_name(yard).to_upper()
+	return "THE SHIPYARD" if String(yard["name"]) == "" else "%s IN THE YARD" % String(yard["name"]).to_upper()
+
+func yard_busy() -> bool:
+	return not yard.is_empty() and not away() and (String(yard["making"]) != "" or String(yard["next"]) != "")
+
+func yard_view() -> bool:
+	return from_yard and not away() and shipyard != null and not yard.is_empty() and not far_view() and not foot_view()
+
+func yard_eye() -> Transform3D:
+	return shipyard.eye(0.30*smoothstep(0.0, 1.0, yard_aside))
+
+func look_at_yard() -> void:
+	from_rock = false
+	from_stern = false
+	from_foot = false
+	from_yard = true
+	if workers != null:
+		workers.looking = -1
+
+func yard_pick(id: String) -> void:
+	if shipyard != null:
+		shipyard.pick = id
+
+func next_yard_look() -> void:
+	shipyard.look = shipyard.next_look()
+
+func next_yard_look_name() -> String:
+	return Shipyard.LOOKS[shipyard.next_look()] if shipyard != null else ""
 
 ## The first child: get_successor, empty until the main engine is mended.
 func heir() -> Dictionary:
@@ -551,6 +620,7 @@ func _show_fire(delta: float) -> void:
 		watch_fire = maxf(0.0, watch_fire - delta)
 		if watch_fire <= 0.0:
 			from_rock = false
+			from_yard = false
 
 ## The first burn is still to come. Loaded with the engine mended, nobody asks again.
 func burn_waits() -> bool:
@@ -578,6 +648,8 @@ func try_engine() -> String:
 func eye_fov(wide: float) -> float:
 	if closer and own_view():
 		return 20.0
+	if yard_view() and not child_view():
+		return shipyard.fov()
 	if arriving > 0.0:
 		var fit := rad_to_deg(2.0*atan(8.0/maxf((aft.global_transform*NEW_EYE).distance_to(old_middle()), 1.0)))
 		return lerpf(wide, clampf(fit, 14.0, wide), smoothstep(4.0, 7.0, ARRIVE_S - arriving)*smoothstep(0.0, TURN_BACK_S, arriving))
@@ -598,7 +670,7 @@ func sun() -> Vector3:
 
 ## Nothing else has the picture.
 func own_view() -> bool:
-	return arriving <= 0.0 and not (stern_view() or rock_view() or far_view() or foot_view() or child_view())
+	return arriving <= 0.0 and not (stern_view() or rock_view() or far_view() or foot_view() or child_view() or yard_view())
 
 func sharp() -> bool:
 	return moved() and String(legacy.get("better", "")) == "eye"
@@ -683,7 +755,7 @@ func works_wait() -> bool:
 		return under_way() and not in_sight() or float(voyage["relief_s"]) > 0.0
 	if heir().get("begun", false) and not heir()["whole"] and next_work() != "haul":
 		return true
-	return not works.is_empty() and (String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "" or news_coming())
+	return not works.is_empty() and (yard_busy() or String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "" or news_coming())
 
 ## Eight straps cut from the old hull, laid round the break.
 func _weld() -> void:
@@ -773,6 +845,7 @@ func has_rock_eye() -> bool:
 
 func look_at_dock() -> void:
 	from_rock = true
+	from_yard = false
 	from_foot = false
 	if workers != null:
 		workers.looking = -1
@@ -800,8 +873,12 @@ func next_eye() -> void:
 	if far_view():
 		var after := far.find(workers.looking) + 1
 		workers.looking = far[after] if after < far.size() else -1
-	elif from_rock:
+	elif from_rock and not yard.is_empty():
 		from_rock = false
+		from_yard = true
+	elif from_rock or from_yard:
+		from_rock = false
+		from_yard = false
 		from_foot = dug > 0
 		if not from_foot and not far.is_empty():
 			workers.looking = far[0]
@@ -817,11 +894,13 @@ func next_eye() -> void:
 
 func next_eye_name() -> String:
 	var far: Array = workers.eyes() if workers != null and not works.is_empty() else []
-	if from_rock and not far_view() and dug > 0:
+	if from_rock and not far_view() and not yard.is_empty():
+		return "the yard's eye"
+	if (from_rock or from_yard) and not far_view() and dug > 0:
 		return "the eye among the diggers"
-	if far_view() and workers.looking != far.back() or (from_rock or foot_view()) and not far_view() and not far.is_empty():
+	if far_view() and workers.looking != far.back() or (from_rock or from_yard or foot_view()) and not far_view() and not far.is_empty():
 		return "a survey probe's eye"
-	return "your own eye" if far_view() or foot_view() or from_rock or from_stern and not has_rock_eye() else "the eye on the rock" if from_stern else "your stern's eye"
+	return "your own eye" if far_view() or foot_view() or from_rock or from_yard or from_stern and not has_rock_eye() else "the eye on the rock" if from_stern else "your stern's eye"
 
 func stern_eye() -> Transform3D:
 	var at: Vector3 = aft.global_transform*STERN_EYE
@@ -886,6 +965,8 @@ func prompt() -> String:
 		return workers.line()
 	if wheel.driving():
 		return wheel.prompt()
+	if yard_view():
+		return yard_line()
 	if docked() and (not whole() or held_still() and not under_way()):
 		if welding():
 			return "Welding the break, %.0f%% done" % (100.0*float(hauling["weld_share"]))
@@ -973,8 +1054,14 @@ func flying_keys() -> Array:
 			keys.append(["X", "look wide" if closer else "look closer"])
 		if skin != null and String(legacy.get("switch_blocker", "-")).is_empty():
 			keys.append(["N", "into " + other_name()])
+		if not yard.is_empty() and home():
+			keys.append(["U", "the shipyard"])
 		if home():
 			keys.append(["L", next_eye_name()])
+		if yard_view():
+			keys = keys.filter(func(k): return k[0] in ["T", "U", "L"])
+			if yard["bot"]:
+				keys.insert(1, ["X", "look at " + next_yard_look_name()])
 		if foot_view():               # the ship is not in this picture, and F is not for it
 			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "L"])
 	return keys + [["B", "flight log"], ["Tab", "onboard computer"]]
@@ -1197,6 +1284,10 @@ class Marks extends Control:
 			return
 		if flight.far_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM A SURVEY PROBE", COOL, 13)
+			return
+		if flight.yard_view():
+			if flight.yard_aside < 0.5:
+				_words(Vector2(middle.x, seen.position.y + 44.0), flight.yard_title(), COOL, 13)
 			return
 		if flight.rock_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE ROCK", COOL, 13)

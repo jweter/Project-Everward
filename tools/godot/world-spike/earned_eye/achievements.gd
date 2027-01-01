@@ -33,7 +33,17 @@ const CAST := {
 	"launch-tank":["Launch tank", "Room for all the gas that leaving takes.", "drive"],
 	"launch-nozzle":["Launch nozzle", "Two engines, side by side. Enough to leave.", "drive"]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "child", "body"]
+## The heavy ship, part by part (docs/SHIPYARD_MK1.md).
+const YARD := {
+	"spine":["The ship's spine", "There is a keel in the sky, and it is yours."],
+	"hold":["Cargo containers", "The ship already earns its keep: the dock stores more."],
+	"port":["Port drill arm", "Ten metres of arm, and a drill as big as you are."],
+	"starboard":["Starboard drill arm", "Both arms reach down now, and the rock feels it."],
+	"cooler":["Radiators", "What burns hot can be built now."],
+	"refinery":["Refinery", "Iron comes out of what you used to throw away."],
+	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
+	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "child", "body"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -133,6 +143,11 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 		add(out, kind[0], kind[1], many(kind[2], kind[1]), kind[3])
 	add(out, "engine", 1 if works.get("engine", false) else 0, "Main engine", "Your own engine, cold since before you woke, can burn again.", "drive")
 	add(out, "factory", 1 if hall.get("built", false) else 0, "Factory", "From here on, fleets build themselves.")
+	var yard: Dictionary = sim.get_yard() if sim.has_method("get_yard") else {}
+	add(out, "yard-bot", 1 if yard.get("bot", false) else 0, "Builder bot", "Two strong arms and five tools. It is here to build you a ship.")
+	for p in yard.get("parts", []) if not yard.is_empty() else YARD.keys().map(func(id): return {"id":id, "on":false}):
+		if YARD.has(p["id"]):
+			add(out, "yard-" + String(p["id"]), 1 if p["on"] else 0, YARD[p["id"]][0], YARD[p["id"]][1], "", "Ship", "%d of 8 parts" % int(yard.get("count", 0)))
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}
 	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}

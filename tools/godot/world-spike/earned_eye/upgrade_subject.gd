@@ -38,6 +38,7 @@ static func find(host: Node, id: String) -> Dictionary:
 		"flyer": out = built(host.flyer, "Flyer")
 		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "ear", "child", "body": out = _orbit(host, id)
 		"mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5": return _mirrors(host, int(id.right(1)))
+		"yard-bot", "yard-spine", "yard-hold", "yard-port", "yard-starboard", "yard-cooler", "yard-refinery", "yard-bridge", "yard-engine": out = _orbit(host, id)
 		_:
 			var fresh := on_probe(host, id)
 			if not fresh.is_empty():
@@ -172,6 +173,14 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 		"builder": return built(fly.dock.builder, "Builder") if fly.dock != null else {}
 		"child": return built(fly.child.body, "A new probe") if fly.child != null else {}
 		"body": return built(fly.skin.body, "Your new body") if fly.skin != null else {}
+	if id.begins_with("yard-"):
+		var yard: Node3D = fly.shipyard
+		if yard == null or yard.ship == null:
+			return {}
+		if id == "yard-bot":
+			return built(yard.bot, "Builder bot").merged({"yaw":2.5, "pitch":0.12}, true)
+		var lumps: Array = yard.ship.lumps.get(id.trim_prefix("yard-"), [])
+		return added(yard.ship, lumps, "The heavy ship").merged({"yaw":2.45, "pitch":0.16}, true) if not lumps.is_empty() else {}
 	var works: Node3D = fly.workers
 	if works == null:
 		return {}
