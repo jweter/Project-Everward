@@ -27,5 +27,17 @@ func _initialize() -> void:
 	check(Link.submit(queue, {"id":"two","target":"dock","action":"start"}, {"state":"local","observed_tick":30,"delay_ticks":0}, 30, 5)["state"] == "delivered", "explicit local link immediate")
 	check(Link.receipt(queue["two"], true, "native accepted"), "acceptance explicit")
 	check(Link.finish(queue["two"], true, "native completed"), "completion explicit")
+	check(Link.submit(queue, {"id":"one","target":"other","action":"rest"}, connected, 30, 5)["state"] == "refused", "identity collision refused")
+	Link.submit(queue, {"id":"three","target":"dock","action":"start"}, {}, 30, 5)
+	check(Link.cancel(queue["three"]), "undelivered command cancellable")
+	check(Link.advance(queue["three"], Link.local_link(31), 31, 5)["state"] == "cancelled", "cancelled command cannot resume")
+	Link.submit(queue, {"id":"four","target":"dock","action":"start"}, Link.local_link(31), 31, 5)
+	var calls: Array[int] = [0]
+	var adapter := func(_target: String, _action: String) -> Dictionary:
+		calls[0] += 1
+		return {"accepted":true,"reason":"explicit receipt"}
+	check(Link.dispatch(queue["four"], adapter), "delivered command dispatched")
+	check(not Link.dispatch(queue["four"], adapter) and calls[0] == 1, "dispatch cannot repeat")
+	check(queue["four"]["state"] == "accepted", "dispatch does not imply completion")
 	print("OPS_LINK_", "PASS" if failures == 0 else "FAIL", " failures=", failures)
 	quit(0 if failures == 0 else 1)
