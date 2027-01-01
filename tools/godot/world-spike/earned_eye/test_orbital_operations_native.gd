@@ -65,6 +65,20 @@ func run() -> void:
 		ops.controls.pressed.emit()
 		workers.refresh()
 		check(not before.is_empty() and sim.save_json() == before, "filter, jump to controls and refresh do not mutate saved state")
+		var factory_state: Dictionary = sim.get_works().get("factory", {})
+		if not factory_state.get("built", false):
+			var no_factory: String = sim.save_json()
+			check(workers.command_factory(sim, true) == "Build the factory hall first.", "unbuilt factory refuses automation")
+			check(sim.save_json() == no_factory, "unbuilt factory order preserves state")
+		else:
+			var original_factory: bool = factory_state["working"]
+			workers.command_factory(sim, not original_factory)
+			check(bool(sim.get_works()["factory"]["working"]) != original_factory, "factory command reaches native state")
+			var factory_saved: String = sim.save_json()
+			workers.command_factory(sim, not original_factory)
+			check(sim.save_json() == factory_saved, "duplicate factory order preserves state")
+			workers.command_factory(sim, original_factory)
+			workers.refresh()
 		# OPS-02 mining commands use the completed dock's native standing order.
 		ops.filter.select(0)
 		ops.filter.item_selected.emit(0)
