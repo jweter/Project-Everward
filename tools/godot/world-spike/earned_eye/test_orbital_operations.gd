@@ -135,6 +135,53 @@ func run() -> void:
 	panel.present(projected)
 	check(panel.filter.selected == 0 and panel.selected_id == "probe", "return to orbit starts with fresh registry")
 	check(panel.get_combined_minimum_size().x <= 520.0, "overview fits bounded content width")
+	var requests: Array[String] = []
+	panel.rest_requested.connect(func(id): requests.append(id))
+	var freight_at := panel.displayed_ids.find("freighter:0")
+	panel.picker.select(freight_at)
+	panel.picker.item_selected.emit(freight_at)
+	check(panel.rest.visible and panel.rest.disabled, "active factory blocks manual freight")
+	panel.rest.pressed.emit()
+	check(requests.is_empty(), "disabled rest signal cannot issue command")
+	var manual := projected.duplicate(true)
+	for asset in manual["assets"]:
+		if asset["id"] == "freighter:0":
+			asset["command_blocker"] = ""
+	panel.present(manual)
+	check(not panel.rest.disabled, "manual freight available after authority released")
+	panel.rest.pressed.emit()
+	check(requests == ["freighter:0"], "rest signal targets selected slot")
+	panel.show_command_result("Native order accepted")
+	check(panel.command_result.text == "Native order accepted", "receipt displayed")
+	panel.present({})
+	check(panel.command_result.text.is_empty(), "leaving orbit clears receipt")
+	var production_model := projected.duplicate(true)
+	production_model["production"] = [{"kind":"digger","body":-1,"label":"Diggers","max":3,"count":1}]
+	panel.present(production_model)
+	var factory_at := panel.displayed_ids.find("factory")
+	panel.picker.select(factory_at)
+	panel.picker.item_selected.emit(factory_at)
+	check(panel.production_apply.visible and panel.production_apply.disabled, "current production target cannot duplicate")
+	var production_requests: Array = []
+	panel.production_requested.connect(func(kind, body, count): production_requests.append([kind,body,count]))
+	panel.production_count.value = 2
+	check(not panel.production_apply.disabled, "changed production target actionable")
+	panel.production_apply.pressed.emit()
+	check(production_requests == [["digger",-1,2]], "production signal carries exact target")
+	var logistics_model := projected.duplicate(true)
+	logistics_model["logistics"] = {"gas":{"label":"Send for gas","blocker":""},"rock":{"label":"Mine rock","blocker":"Need fuel"}}
+	panel.present(logistics_model)
+	var hauler_at := panel.displayed_ids.find("hauler")
+	panel.picker.select(hauler_at)
+	panel.picker.item_selected.emit(hauler_at)
+	var logistics_requests: Array = []
+	panel.logistics_requested.connect(func(action, repeat): logistics_requests.append([action,repeat]))
+	check(panel.logistics_buttons["gas"].visible and not panel.logistics_buttons["gas"].disabled, "hauler gas action available")
+	check(panel.logistics_buttons["rock"].disabled, "native blocker disables rock action")
+	panel.logistics_buttons["rock"].pressed.emit()
+	panel.logistics_repeat.button_pressed = true
+	panel.logistics_buttons["gas"].pressed.emit()
+	check(logistics_requests == [["gas",true]], "only eligible haul dispatches with repeat flag")
 	panel.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
