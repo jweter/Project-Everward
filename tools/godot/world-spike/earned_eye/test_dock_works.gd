@@ -2,6 +2,8 @@ extends SceneTree
 ## Dock Works Mk I in the game (docs/DOCK_WORKS_MK1.md): from a finished dock, by the words on the
 ## card, to a digger on the rock and a survey probe's eye beside everything that goes round the moon.
 const Scene = preload("res://earned_eye/awakening.tscn")
+const SurveyChecks := preload("res://earned_eye/orbit_chart_report_checks.gd")
+const Chart := preload("res://earned_eye/orbit_chart.gd")
 var checks := 0
 var failures := 0
 var eye: Node
@@ -31,6 +33,7 @@ func next() -> String:
 
 func run() -> void:
 	root.size = Vector2i(1280, 720)
+	await SurveyChecks.run(self, check)
 	eye = Scene.instantiate()
 	eye.running = false
 	root.add_child(eye)
@@ -41,6 +44,8 @@ func run() -> void:
 	eye.terminal.menu.hide()
 	wait(3.0)
 	var flight = eye.free_flight
+	var initial: Dictionary = sim.get_works()
+	check(not initial["bodies"][3]["seen"] and "Diameter, composition and freight route remain unknown" in Chart.survey_record(initial, 3), "real unsurveyed native chart does not reveal composition")
 	var key_words := RegEx.create_from_string("press (H|G|T)\\b")
 	var pressed := ""
 	# The dock makes a digger and a survey probe, and the probe looks at all there is (docs/DOCK_WORKS_MK1.md).
@@ -89,10 +94,20 @@ func run() -> void:
 	eye.terminal.workers.refresh()
 	var card: Dictionary = eye.terminal.workers.works
 	check(card["box"].visible and "1 of 3 diggers" in card["doing"].text and card["survey"].visible and not card["send"].visible, "the Workers screen has the dock: " + card["doing"].text)
+	var chart: Control = card["chart"]
+	var before_report: String = sim.save_json()
+	chart.target_picker.select(3)
+	chart.target_picker.item_selected.emit(3)
+	var report_text: String = chart.target_detail.text
+	check("Iron Splinter" in chart.target_picker.get_item_text(3) and "70 m" in report_text and "9%" in report_text, "real surveyed body gains earned name and composition")
+	check(chart.survey_summary.text.contains("4 of 4"), "native chart reports survey completion")
+	check(sim.save_json() == before_report, "opening real survey record does not mutate save")
 	eye.terminal.workers.dig_for("iron")
 	check(sim.get_works()["order"] == "iron" and card["dig"].selected == 2, "what to dig for is an order")
 	var works_saved: String = sim.save_json()
 	check(not works_saved.is_empty() and sim.load_json(works_saved) and bool(sim.get_works()["all_seen"]) and sim.save_json() == works_saved, "the works save and load")
+	eye.terminal.workers.refresh()
+	check(chart.selected_slot == 3 and chart.target_detail.text == report_text, "survey result and selection remain stable across native save reload")
 	eye.queue_free()
 	await process_frame
 	print("DOCK_WORKS_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
