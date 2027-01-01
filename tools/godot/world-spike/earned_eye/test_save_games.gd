@@ -168,7 +168,7 @@ func chaos_file_roundtrips(eye: Node, first: String) -> void:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if not args.is_empty():
+	if "--chaos-persistence" in args:
 		if not admit_chaos(args):
 			printerr("CHAOS_PERSISTENCE_UI_REFUSED invalid isolated home or arguments")
 			quit(2)

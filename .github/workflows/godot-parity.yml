@@ -125,6 +125,9 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
+          # Preserve the ordinary desktop savetest argument contract and evidence output.
+          XDG_DATA_HOME="$RUNNER_TEMP/ordinary-savetest-home" timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd -- --playtest=savetest "--out=$RUNNER_TEMP/ordinary-savetest" --seed=1
+          python -c 'import json, sys; r = json.load(open(sys.argv[1], encoding="utf-8")); assert r["mode"] == "savetest" and r["checks"] and all(c["ok"] and not c["name"].startswith("CHAOS-06:") for c in r["checks"])' "$RUNNER_TEMP/ordinary-savetest/report.json"
           # Run the existing full named-save suite once in a guarded disposable home.
           python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-persistence-ui" --profile persistence-ui --build-id "$GITHUB_SHA"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_play_together.gd
