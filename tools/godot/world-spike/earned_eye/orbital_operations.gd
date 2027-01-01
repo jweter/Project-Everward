@@ -4,6 +4,7 @@ signal controls_requested(card: String)
 signal rest_requested(asset_id: String)
 signal route_requested(asset_id: String, destination: int)
 signal survey_requested(enabled: bool)
+signal mining_requested(priority: String)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -21,6 +22,8 @@ var command_hint: Label
 var survey_start: Button
 var survey_pause: Button
 var survey_hint: Label
+var mining_hint: Label
+var mining_buttons: Dictionary = {}
 var command_asset := ""
 var model: Dictionary = {}
 var selected_id := ""
@@ -84,6 +87,13 @@ func _init() -> void:
 	survey_pause.text = "Pause survey fleet"
 	survey_pause.pressed.connect(func(): survey_requested.emit(false))
 	column.add_child(survey_pause)
+	mining_hint = _line(column)
+	for priority in ["both", "ice", "iron"]:
+		var button := Button.new()
+		button.text = {"both":"Mine ice and iron", "ice":"Prioritize ice", "iron":"Prioritize iron"}[priority]
+		button.pressed.connect(_request_mining.bind(priority))
+		column.add_child(button)
+		mining_buttons[priority] = button
 	destination_picker.item_selected.connect(func(_i): _update_command_buttons(_selected()))
 	hide()
 
@@ -161,6 +171,7 @@ func _show_detail() -> void:
 	controls.visible = not String(row.get("controls", "")).is_empty()
 	_show_commands(row)
 	_show_survey_commands(row)
+	_show_mining_commands(row)
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
@@ -220,3 +231,22 @@ func _show_survey_commands(row: Dictionary) -> void:
 		survey_hint.text += " All local targets have been surveyed."
 	if not available:
 		survey_hint.text += " Survey command status unavailable."
+
+func _request_mining(priority: String) -> void:
+	mining_requested.emit(priority)
+
+func _show_mining_commands(row: Dictionary) -> void:
+	var id := String(row.get("id", ""))
+	var show_mining := id == "dock" or id.begins_with("digger:")
+	var available := bool(model.get("mining_available", false))
+	var current := String(model.get("mining_priority", ""))
+	mining_hint.visible = show_mining
+	mining_hint.text = "Mining priorities apply to the dock and all its diggers."
+	if not available:
+		mining_hint.text += " Complete the dock or wait for native order status."
+	else:
+		mining_hint.text += " Current priority: " + String({"both":"ice and iron", "ice":"ice first", "iron":"iron first"}.get(current, "Not reported"))
+	for priority in mining_buttons:
+		var button: Button = mining_buttons[priority]
+		button.visible = show_mining
+		button.disabled = not available or current == priority
