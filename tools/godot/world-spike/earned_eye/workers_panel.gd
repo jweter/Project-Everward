@@ -51,6 +51,7 @@ func mount(eye: Node) -> void:
 	operations.controls_requested.connect(_show_operation_controls)
 	operations.rest_requested.connect(_rest_operation)
 	operations.route_requested.connect(_route_operation)
+	operations.survey_requested.connect(_survey_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -918,6 +919,27 @@ func take_controls(id: String) -> void:
 	refresh()
 
 ## OPS-02: explicit idempotent rest order for a single native freight slot.
+func _survey_operation(enabled: bool) -> void:
+	message = command_survey(host.sim, enabled)
+	refresh()
+
+static func command_survey(sim: Object, enabled: bool) -> String:
+	if not sim.get_departure().get("in_orbit", false):
+		return "Survey orders require orbit."
+	var info: Dictionary = sim.get_works()
+	if info.get("probes", []).is_empty():
+		return "Build a survey probe first."
+	if not info.has("surveying"):
+		return "Survey status unavailable."
+	if bool(info["surveying"]) == enabled:
+		return "Survey fleet already follows this order."
+	if enabled and info.get("all_seen", false):
+		return "All local targets have been surveyed."
+	sim.order_survey(enabled)
+	if bool(sim.get_works().get("surveying", not enabled)) != enabled:
+		return "Native survey order refused."
+	return "Survey fleet enabled." if enabled else "Survey fleet paused. Probes finish their current journeys."
+
 func _rest_operation(asset_id: String) -> void:
 	message = rest_freighter(host.sim, asset_id)
 	refresh()
