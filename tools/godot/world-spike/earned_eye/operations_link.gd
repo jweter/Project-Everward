@@ -29,7 +29,12 @@ static func submit(queue: Dictionary, request: Dictionary, link: Dictionary, now
 		return previous.duplicate(true)
 	if queue.size() >= MAX_PENDING:
 		return {"state":"refused", "reason":"Command ledger full"}
+	var expiry: Variant = request.get("expires_tick")
+	if expiry != null and (not expiry is int or expiry <= now):
+		return {"state":"refused", "reason":"Invalid or expired deadline"}
 	var entry := {"id":id, "target":target, "action":String(request["action"]), "state":"awaiting_delivery", "submitted_tick":now}
+	if expiry != null:
+		entry["expires_tick"] = expiry
 	queue[id] = entry
 	return advance(entry, link, now, stale_after)
 
@@ -37,6 +42,11 @@ static func advance(entry: Dictionary, link: Dictionary, now: int, stale_after: 
 	if entry.get("state") not in ["awaiting_delivery", "in_transit"]:
 		return entry.duplicate(true)
 	if now < int(entry.get("submitted_tick", now)):
+		return entry.duplicate(true)
+	if entry.has("expires_tick") and now >= int(entry["expires_tick"]):
+		entry["state"] = "cancelled"
+		entry["reason"] = "Expired before delivery"
+		entry.erase("due_tick")
 		return entry.duplicate(true)
 	var status := assess(link, now, stale_after)
 	if not status["eligible"]:
@@ -135,3 +145,33 @@ static func family_summary(status: Dictionary) -> String:
 		var value: Variant = status.get(key)
 		result += " · %s: %s" % [key.capitalize(), str(value) if value != null else "Not reported"]
 	return result + "\nRemote command path and last contact: not reported."
+
+## Versioned checkpoint contract; caller owns durable storage.
+static func checkpoint(queue: Dictionary) -> Dictionary:
+	return {"version":1,"entries":queue.duplicate(true)}
+
+static func restore(data: Dictionary) -> Dictionary:
+	if data.get("version") != 1 or not data.get("entries") is Dictionary:
+		return {"ok":false,"reason":"Unsupported ledger checkpoint"}
+	var entries: Dictionary = data["entries"]
+	if entries.size() > MAX_PENDING:
+		return {"ok":false,"reason":"Ledger exceeds capacity"}
+	var restored := {}
+	for id in entries:
+		var raw: Variant = entries[id]
+		if not raw is Dictionary or raw.get("id") != id or String(raw.get("target", "")).is_empty() or String(raw.get("action", "")).is_empty() or not raw.get("submitted_tick") is int:
+			return {"ok":false,"reason":"Invalid ledger entry"}
+		var state := String(raw.get("state", ""))
+		if state not in ["awaiting_delivery","in_transit","delivered","dispatching","accepted","refused","succeeded","failed","cancelled","uncertain"]:
+			return {"ok":false,"reason":"Unknown command state"}
+		if raw.has("expires_tick") and not raw["expires_tick"] is int:
+			return {"ok":false,"reason":"Invalid deadline"}
+		var entry: Dictionary = raw.duplicate(true)
+		if state == "in_transit":
+			entry["state"] = "awaiting_delivery"
+			entry.erase("due_tick")
+		elif state in ["dispatching","delivered"]:
+			entry["state"] = "uncertain"
+			entry["reason"] = "Reconcile native receipt before any retry"
+		restored[id] = entry
+	return {"ok":true,"entries":restored}
