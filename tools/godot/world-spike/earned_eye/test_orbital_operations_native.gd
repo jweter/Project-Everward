@@ -70,6 +70,8 @@ func run() -> void:
 			var no_factory: String = sim.save_json()
 			check(workers.command_factory(sim, true) == "Build the factory hall first.", "unbuilt factory refuses automation")
 			check(sim.save_json() == no_factory, "unbuilt factory order preserves state")
+			workers.command_production(sim, "digger", -1, 1)
+			check(sim.save_json() == no_factory, "unbuilt factory production target preserves state")
 		else:
 			var original_factory: bool = factory_state["working"]
 			workers.command_factory(sim, not original_factory)
@@ -78,6 +80,16 @@ func run() -> void:
 			workers.command_factory(sim, not original_factory)
 			check(sim.save_json() == factory_saved, "duplicate factory order preserves state")
 			workers.command_factory(sim, original_factory)
+			var original_count: int = int(sim.get_works()["factory"]["diggers"])
+			var desired := 1 if original_count == 0 else 0
+			workers.command_production(sim, "digger", -1, desired)
+			check(int(sim.get_works()["factory"]["diggers"]) == desired, "native desired digger count updated")
+			var production_saved: String = sim.save_json()
+			workers.command_production(sim, "digger", -1, desired)
+			workers.command_production(sim, "digger", -1, 99)
+			check(sim.save_json() == production_saved, "duplicate and invalid production targets preserve state")
+			check(sim.load_json(production_saved) and int(sim.get_works()["factory"]["diggers"]) == desired, "production target survives native reload")
+			workers.command_production(sim, "digger", -1, original_count)
 			workers.refresh()
 		# OPS-02 mining commands use the completed dock's native standing order.
 		ops.filter.select(0)
@@ -188,6 +200,7 @@ func run() -> void:
 					workers.command_freighter(sim, "freighter:0", 999)
 					workers.command_freighter(sim, "freighter:0", -2)
 					check(sim.save_json() == routed, "duplicate and invalid destinations preserve native state")
+					check(sim.load_json(routed) and int(sim.get_works()["freighters"][0]["bound"]) == 3, "dashboard route survives native reload")
 	eye.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_NATIVE_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
