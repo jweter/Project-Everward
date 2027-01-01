@@ -137,6 +137,19 @@ points". The types above are then ready-made drawings to begin from, never the o
 - Name it, keep the drawing as a blueprint, and let the builder bot build it in the yard.
 - Then fly it, with exactly those numbers.
 
+**A first list of parts.** The owner's concept pictures of January 1, 2027 (Sentry, Sentinel, Verdant,
+Pelagic, Genesis; made with ChatGPT, preliminary, not in this repository) share most of their parts
+and differ in the middle and in what hangs on it:
+
+| Where | Parts |
+|---|---|
+| Nose | one round head with one large eye |
+| Frame | ring frames with a lattice between them, short or long |
+| Middle | growing tubes of glass, a water tank with a laboratory, a drone bay, cargo |
+| Outside | dish, arms, solar panels flat or folded out, mounts for weapons, side thrusters for water |
+| Below | nothing, or four legs to land on |
+| Stern | one engine bell or two |
+
 **Size is part of the design (owner, 2027-01-01):** from "very small probes to swarm a planet for
 scanning and then return to the ship" up to "titan class ships literally the size of moons". Size is
 not free, and physics says why. Make the same shape twice as long and it has four times the surface
