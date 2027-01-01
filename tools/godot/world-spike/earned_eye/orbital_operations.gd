@@ -1,7 +1,7 @@
 extends PanelContainer
-## Selectable read-only local orbital status. Order buttons remain in their
-## established native-backed cards; this view never issues an order.
+## Local orbital status and bounded native-backed command requests.
 signal controls_requested(card: String)
+signal rest_requested(asset_id: String)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -12,6 +12,7 @@ var detail_title: Label
 var detail: Label
 var empty: Label
 var controls: Button
+var rest: Button
 var model: Dictionary = {}
 var selected_id := ""
 var displayed_ids: Array[String] = []
@@ -52,6 +53,10 @@ func _init() -> void:
 		if not card.is_empty():
 			controls_requested.emit(card))
 	column.add_child(controls)
+	rest = Button.new()
+	rest.text = "Rest after current trip"
+	rest.pressed.connect(func(): rest_requested.emit(selected_id))
+	column.add_child(rest)
 	hide()
 
 func _line(parent: Node) -> Label:
@@ -125,6 +130,7 @@ func _show_detail() -> void:
 	detail_title.visible = not row.is_empty()
 	detail.visible = not row.is_empty()
 	controls.visible = not String(row.get("controls", "")).is_empty()
+	rest.visible = String(row.get("id", "")).begins_with("freighter:")
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
