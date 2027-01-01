@@ -150,8 +150,9 @@ static func resolve(root: String, graph: Dictionary) -> Dictionary:
 				next = row["action"]
 	return {"valid":true,"rows":rows,"recorded":recorded,"total":rows.size(),"next":next}
 
-static func for_project(id: String, s: Dictionary) -> Dictionary:
+## `graph` is catalog(s), for a caller that asks about many projects at once.
+static func for_project(id: String, s: Dictionary, graph: Dictionary = {}) -> Dictionary:
 	var roots := {"battery":"battery_design","solar":"solar_design","acoustics":"acoustic_design","propulsion":"propulsion_design"}
 	if not roots.has(id):
 		return {}
-	return resolve(roots[id],catalog(s))
+	return resolve(roots[id],catalog(s) if graph.is_empty() else graph)

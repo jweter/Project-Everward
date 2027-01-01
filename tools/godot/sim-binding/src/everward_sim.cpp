@@ -218,7 +218,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_last_outcrop_result"), &EverwardSim::get_last_outcrop_result);
     ClassDB::bind_method(D_METHOD("grow_opening_outcrop", "id", "total_kg"), &EverwardSim::grow_opening_outcrop);
     ClassDB::bind_method(D_METHOD("return_specimen", "id", "x", "y", "z", "radius", "lot", "mass"), &EverwardSim::return_specimen);
+    ClassDB::bind_method(D_METHOD("get_piece_stamp"), &EverwardSim::get_piece_stamp);
     ClassDB::bind_method(D_METHOD("get_specimen_pieces", "id"), &EverwardSim::get_specimen_pieces);
+    ClassDB::bind_method(D_METHOD("reclaim_drill_bit"), &EverwardSim::reclaim_drill_bit);
     ClassDB::bind_method(D_METHOD("get_fitted_drill_bit"), &EverwardSim::get_fitted_drill_bit);
     ClassDB::bind_method(D_METHOD("get_drill_bit_blocker", "lot"), &EverwardSim::get_drill_bit_blocker);
     ClassDB::bind_method(D_METHOD("start_drill_bit", "lot"), &EverwardSim::start_drill_bit);
@@ -757,6 +759,7 @@ Dictionary EverwardSim::get_tender(int arm) const {
     d["range_m"]=furnace_tender_range_m;
     d["jar_kg"]=core_.tender_jar_kg();
     d["jar_max_kg"]=core_.tender_jar_max_kg();
+    d["jar_collect_kg"]=core_.jar_collect_kg();
     if (!t) {
         d["build_blocker"]=String::utf8(core_.tender_build_blocker(arm).c_str());
         return d;
@@ -1722,10 +1725,12 @@ String EverwardSim::get_last_outcrop_result() const { return String::utf8(core_.
 bool EverwardSim::return_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass) {
     return core_.return_specimen(to_std(id), x, y, z, radius, to_std(lot), mass);
 }
+int64_t EverwardSim::get_piece_stamp() const { return static_cast<int64_t>(core_.piece_stamp()); }
 int EverwardSim::get_specimen_pieces(const String& id) const { return core_.specimen_pieces(to_std(id)); }
 bool EverwardSim::grow_opening_outcrop(const String& id, double total_kg) {
     return core_.grow_opening_outcrop(to_std(id), total_kg);
 }
+bool EverwardSim::reclaim_drill_bit() { return core_.reclaim_drill_bit(); }
 String EverwardSim::get_fitted_drill_bit() const { return String::utf8(core_.fitted_drill_bit().c_str()); }
 String EverwardSim::get_drill_bit_blocker(const String& lot) const {
     return String::utf8(core_.drill_bit_blocker(to_std(lot)).c_str());

@@ -26,6 +26,8 @@ var picker: OptionButton
 var next_source: Button
 var plot: Control
 const RecoveryPlot = preload("res://earned_eye/recovery_plot.gd")
+const BesideRock = preload("res://earned_eye/beside_rock.gd")
+var beside: BesideRock
 const Jose = preload("res://earned_eye/jose_ground.gd")
 const Planner = preload("res://earned_eye/engineering_planner.gd")
 const FixIt = preload("res://earned_eye/fix_it_program.gd")
@@ -62,8 +64,20 @@ var navigation: VBoxContainer
 ## Authored specimens followed by every outcrop sample the native simulation
 ## has cut so far (loose or already banked). Cut samples are never invented
 ## here: each entry is read back from native deposit and receipt state.
+## The list grows with every piece that comes loose, and one picture asks for it about a
+## hundred times: it is built again only when something in it has changed.
+var source_key: Array=[]
+var source_list: Array=[]
 func sources() -> Array:
-	return sources_for(host.sim if ready_native() else null)
+	var probe: Object=host.sim if ready_native() else null
+	var key: Array=[0]
+	if probe!=null:
+		key=[probe.get_instance_id(),probe.get_piece_stamp()]
+	if key!=source_key or source_list.is_empty():
+		source_key=key
+		source_list=sources_for(probe)
+		source_list.make_read_only()
+	return source_list
 
 ## The same source list can be projected from a validated candidate save,
 ## without changing the current game or trusting a saved list index.
@@ -272,6 +286,9 @@ func mount(eye: Node) -> void:
 	plot=RecoveryPlot.new()
 	plot.source_clicked.connect(select_plot_source)
 	add_child(plot)
+	beside=BesideRock.new()
+	add_child(beside)
+	beside.mount(self)
 	status = Label.new()
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var commands:=section("Specimen recovery")
@@ -781,9 +798,11 @@ func select_source(i: int) -> void:
 func next_index() -> int:
 	if not optical_online() or state not in ["idle", "complete"]:
 		return -1
-	for step in range(1, sources().size()):
-		var i := (selected + step) % sources().size()
-		if at_source_station(i) and host.sim.get_body_center(sources()[i]["id"]).size() == 3:
+	var all:=sources()
+	for step in range(1, all.size()):
+		var i := (selected + step) % all.size()
+		# A piece already taken needs no search for the place to reach it from.
+		if host.sim.get_body_center(all[i]["id"]).size() == 3 and at_source_station(i):
 			return i
 	return -1
 
@@ -930,14 +949,27 @@ func launch_blocker() -> String:
 func launch_ready() -> bool:
 	return not departure_info().is_empty() and launch_blocker().is_empty()
 
+## What F does here and now, for when something bigger has the first word. Empty when it does nothing.
+func arm_prompt() -> String:
+	var wreckage:=hulk_in_reach()
+	var order: Dictionary=salvage_order(wreckage) if not wreckage.is_empty() else {}
+	var kiln:=furnace_info()
+	if order.is_empty() and not kiln.is_empty() and kiln["built"] and furnace_in_reach(kiln):
+		order=furnace_order(kiln)
+	if order.is_empty() or not String(order["blocker"]).is_empty():
+		order=rock_order()
+	return "F: "+String(order["text"]).left(1).to_lower()+String(order["text"]).substr(1) if not order.is_empty() and String(order["blocker"]).is_empty() else ""
+
 func basin_prompt() -> String:
 	var away:=departure_info()
 	if away.get("flying",false):
 		return host.free_flight.prompt() if not host.flying_free.is_empty() and host.free_flight.since>4.0 else host.departure_view.prompt(away)
 	if launch_ready():
-		return "Space: launch. %.0f kg of gas, %.0f s of burn, one way" % [float(away["load_kg"]),float(away["burn_s"])]
+		var job:=arm_prompt()
+		return "Space: launch. %.0f kg of gas, %.0f s of burn, one way" % [float(away["load_kg"]),float(away["burn_s"])]+("" if job.is_empty() else "   "+job)
 	if away.get("valid",false) and String(away["blocker"]) in ["","Stow both arms"] and off_spine():
-		return launch_blocker()+". T: speed up time"
+		var job:=arm_prompt()
+		return launch_blocker()+". T: speed up time"+("" if job.is_empty() else "   "+job)
 	var rift:=rift_prompt()
 	if not rift.is_empty():
 		return rift
@@ -1089,19 +1121,22 @@ func refresh() -> void:
 	picker.clear()
 	var plot_points: Array[Dictionary]=[]
 	if online:
-		for i in range(sources().size()):
-			var source: Dictionary=sources()[i]
+		var all:=sources()
+		for i in range(all.size()):
+			var source: Dictionary=all[i]
 			var center: PackedFloat64Array=host.sim.get_body_center(source["id"])
 			var present: bool=center.size()==3
-			var nearby:=at_source_station(i)
-			if present:
-				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby,"lot":String(source["id"]),"name":source_name(i)})
+			var nearby:=present and at_source_station(i)
 			var name: String=source_name(i)
+			if present:
+				plot_points.append({"point":Vector2(center[0],center[2]),"selected":i==selected,"index":i,"nearby":nearby,"lot":String(source["id"]),"name":name})
 			picker.add_item("%s — %s" % [name,"recovered; another comes loose within a day" if not present and not source.has("outcrop_cut") and not source.has("portion") and source["id"]==newest_piece(source) else "recovered" if not present else "available" if nearby else "outside current survey station"])
 		picker.select(selected)
 	else:
 		picker.add_item("Optical feed offline")
 	plot.set_readout(online,host.sim.get_position() if online else PackedFloat64Array(),plot_points,state in ["idle", "complete"])
+	beside.refresh()
+	plot.visible=not beside.visible
 	picker.disabled=not online or state not in ["idle","complete"]
 	next_source.disabled = next_index() < 0
 	next_source.tooltip_text = "Select another uncollected specimen at this station. No arm motion." if not next_source.disabled else "No other local target available while stationary, with optics on and the arm idle."
@@ -1843,7 +1878,8 @@ func furnace_order(info: Dictionary) -> Dictionary:
 		var next:=String(info["next_rock"])
 		order["text"]="Load the furnace" if load.is_empty() else "Collect the gas and reload" if not next.is_empty() else "Collect the gas"
 	var bot:=tender_info() if info["built"] else {}
-	var jar:=float(bot.get("jar_kg",0.0))
+	# What one visit can take: a jar that fits nowhere on board must not keep the arm off the hearth.
+	var jar:=float(bot.get("jar_collect_kg",bot.get("jar_kg",0.0)))
 	var baking: bool=not load.is_empty() and not load["done"]
 	if jar>0.0:
 		order["text"]="Collect %.1f kg of gas" % jar if jar>=0.95 else "Collect %.0f g of gas" % (1000.0*jar)
@@ -1872,6 +1908,8 @@ func furnace_order(info: Dictionary) -> Dictionary:
 		order["blocker"]="Still melting: %.0f%% done." % floorf(100.0*float(melt["melted"]))
 	elif info["built"] and baking and jar<=0.0 and order["job"] not in ["furnace_tender","cast_part"]:
 		order["blocker"]="Still baking: %.0f%% done." % floorf(100.0*float(load["baked"]))
+	elif order["job"]=="furnace_service" and load.is_empty() and jar<=0.0 and String(info["next_rock"]).is_empty() and float(bot.get("jar_kg",0.0))>0.0:
+		order["blocker"]="No room on board for more gas. It keeps in the jar."
 	elif order["job"]=="furnace_service" and load.is_empty() and jar<=0.0 and String(info["next_rock"]).is_empty():
 		order["blocker"]="Bring at least 0.5 kg of drilled rock that is not known to be dry."
 	elif not furnace_in_reach(info):

@@ -2,6 +2,7 @@ extends RefCounted
 ## Deterministic checks for the synthesized machine sounds (audio plan A1).
 const Machine = preload("res://earned_eye/machine_sounds.gd")
 const Files = preload("res://earned_eye/sound_files.gd")
+const Music = preload("res://earned_eye/music.gd")
 
 static func verify() -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
@@ -68,13 +69,13 @@ static func verify() -> Array[Dictionary]:
 				every[Files.LOOPS[cue][tail]] = false
 	for alert in Files.ALERTS.values():
 		every[alert] = false
-	for piece in ["music_liftoff", "music_piano", "music_voices"]:
+	for piece in ["music_liftoff"] + Music.ORBIT:
 		every[piece] = false
 	var there := true
 	for cue in every:
 		var made := Files.stream(cue, every[cue])
 		there = there and made.loop == every[cue] and made.get_length() > (4.0 if every[cue] else 0.4)
-	results.append({"name":"every sound file is there, and only the running machines repeat","ok":there and every.size() == 16})
+	results.append({"name":"every sound file is there, and only the running machines repeat","ok":there and every.size() == 22})
 	var known := true
 	for loop in m["loops"]:
 		known = known and (Machine.SPEC.has(loop) or Files.LOOPS.has(loop))

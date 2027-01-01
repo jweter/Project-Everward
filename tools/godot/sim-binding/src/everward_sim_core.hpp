@@ -25,6 +25,7 @@
 #include "everward/simulation/save_data.hpp"
 #include "everward/simulation/first_successor.hpp"
 
+#include <bit>
 #include <algorithm>
 #include <array>
 #include <set>
@@ -1165,6 +1166,18 @@ public:
         for (const auto& b : runtime_.static_bodies()) if (b.sample_mass_kg > 0.0) count(b.body_id);
         return n;
     }
+    // Changes whenever a piece of rock comes loose, is taken in or changes its mass, and
+    // when a station stands. Lets a screen keep its list of pieces until there is a new one.
+    [[nodiscard]] std::uint64_t piece_stamp() const {
+        std::uint64_t h = 1469598103934665603ull;
+        const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 29; };
+        for (const auto& b : runtime_.static_bodies())
+            if (b.sample_mass_kg > 0.0) { mix(std::hash<std::string>{}(b.body_id)); mix(std::bit_cast<std::uint64_t>(b.sample_mass_kg)); }
+        mix(specimen_receipts_.size());
+        for (const auto& [lot, r] : specimen_receipts_) mix(std::hash<std::string>{}(r.source_body_id));
+        mix(deposits_.size()); mix(stations_.size());
+        return h;
+    }
     // A day after a specimen was taken in, the next piece of the same rock lies
     // in the same place. Never under the probe, and never while the arm carries.
     bool return_specimen(const std::string& id, double x, double y, double z, double radius, const std::string& lot, double mass) {
@@ -1324,6 +1337,22 @@ public:
         for (const auto& [key, kg] : runtime_.snapshot().material_inventory_kg)
             if (key.starts_with("drill-bit:") && kg > 1e-9) return key.substr(10);
         return {};
+    }
+
+    // Miners built before they had drills of their own took the probe's bit with them, and a probe without one
+    // can drill nothing, however near the rock. Such a miner gets its own bit, and the probe its old one back.
+    bool reclaim_drill_bit() {
+        if (!awakening_energy_active() || research_bench_ || specimen_research_preview_ || outcrop_cut_ || !fitted_drill_bit().empty()) return false;
+        WorkerBotSaveData* from = nullptr;
+        for (auto& [id, b] : bots_)
+            if (b.kind == "miner" && !b.drill_bit_lot.empty() && !b.drill_bit_lot.starts_with("bot-bit:") &&
+                (!from || (hard_faced(from->drill_bit_lot) && !hard_faced(b.drill_bit_lot)))) from = &b;
+        if (!from) return false;
+        try { runtime_.add_stored_material_kg(from->drill_bit_kg, "drill-bit:" + from->drill_bit_lot); }
+        catch (const std::exception&) { return false; }
+        from->drill_bit_lot = worker_integral_bit_id(from->body_id);
+        from->drill_bit_kg = kWorkerIntegralBitKg;
+        return true;
     }
 
     // Rock that stood 750 N makes a proper bit. Rock that only stood 250 N makes
@@ -6244,16 +6273,42 @@ public:
         }
         return best;
     }
+    // What one visit can bring on board from the jar: everything when it fits, else whole loads, oldest first.
+    // Gas past what the launch takes leaves room on board for other work; the rest keeps in the jar.
+    static constexpr double kGasRoomLeftKg=25.0;
+    [[nodiscard]] double storage_room_kg() const {const auto& s=runtime_.snapshot(); return std::max(0.0,s.storage_capacity_kg-s.storage_used_kg);}
+    [[nodiscard]] double jar_collect_kg(std::size_t* loads=nullptr) const {
+        const double jar=tender_jar_kg(),room=storage_room_kg();
+        if (loads) *loads=furnace_loads_.size();
+        if (jar<=room+1e-9) return jar;
+        const double need=departure_load_kg(),missing=need-inventory_kg(propellant_lot);
+        const double take=need<=0.0 ? room : std::max(missing>0.0 ? std::min(room,missing+sun_furnace_max_load_kg) : 0.0,room-kGasRoomLeftKg);
+        double kg=0.0;
+        std::size_t n=0;
+        for (std::size_t i=0;i<furnace_loads_.size();++i) {
+            const auto& l=furnace_loads_[i];
+            if (l.by_tender && l.collected_tick<0) {
+                const double g=sun_furnace_gas_kg(l);
+                if (kg+g>take+1e-9 || kg+g>jar+1e-9) break;   // part of the jar's gas was burned by the flyer
+                kg+=g;
+            }
+            n=i+1;
+        }
+        if (loads) *loads=n;
+        return kg;
+    }
     // One visit takes out what has baked and puts in the next rock, whichever of the two there is.
     [[nodiscard]] std::string furnace_service_blocker(int arm) const {
         if (!furnace_built_) return "Build the furnace first";
         if (tender_ && tender_->state=="serving") return "The tender is at the hearth";
-        if (salvage_.melt() && tender_jar_kg()<=0.0) return "Metal is in the hearth: take it out first";
-        if (furnace_load() && !furnace_done() && tender_jar_kg()<=0.0) {
+        const double jar=jar_collect_kg();
+        if (salvage_.melt() && jar<=0.0) return "Metal is in the hearth: take it out first";
+        if (furnace_load() && !furnace_done() && jar<=0.0) {
             char b[120]; std::snprintf(b,sizeof b,"Still baking: %.0f%% done",std::floor(100*sun_furnace_baked(*furnace_load(),runtime_.tick(),salvage_.mirrors())));
             return b;
         }
-        if (!furnace_load() && furnace_next_rock().empty() && tender_jar_kg()<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
+        if (!furnace_load() && furnace_next_rock().empty() && jar<=0.0 && tender_jar_kg()>0.0) return "No room on board for more gas. It keeps in the jar";
+        if (!furnace_load() && furnace_next_rock().empty() && jar<=0.0) return "Bring at least 0.5 kg of drilled rock that is not known to be dry";
         const auto body=find_body(kSunFurnaceId);
         return body ? tool_job_blocker(arm,body->center_m,body->radius_m,kFurnaceServiceJ,"furnace") : "Build the furnace first";
     }
@@ -6296,13 +6351,14 @@ public:
         std::string said;
         const auto rock=furnace_next_rock();
         // What the tender has put by comes on board first.
-        if (const double jar=tender_jar_kg(); jar>0.0) {
-            const auto& s=runtime_.snapshot();
-            if (s.storage_used_kg+jar>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
+        std::size_t loads=0;
+        if (const double jar=jar_collect_kg(&loads); jar>0.0) {
+            const bool all=loads==furnace_loads_.size();
             runtime_.add_stored_material_kg(jar,propellant_lot);
-            for (auto& l:furnace_loads_) if (l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
-            if (flyer_) flyer_->jar_drawn_kg=0.0;
+            for (std::size_t i=0;i<loads;++i) if (auto& l=furnace_loads_[i]; l.by_tender && l.collected_tick<0) l.collected_tick=runtime_.tick();
+            if (all && flyer_) flyer_->jar_drawn_kg=0.0;
             std::snprintf(text,sizeof text,"Collected %.2f kg of gas from the tender's jar (tank %.2f kg).",jar,inventory_kg(propellant_lot));
+            if (!all) std::snprintf(text,sizeof text,"Collected %.1f kg of gas, as much as there is room for (tank %.1f kg). %.1f kg keeps in the jar.",jar,inventory_kg(propellant_lot),tender_jar_kg());
             said=text;
             if (salvage_.melt() || (furnace_load() && !furnace_done())) {last_outcrop_result_=said; return;}
         }
@@ -6310,11 +6366,16 @@ public:
             auto& l=furnace_loads_.back();
             const double gas=sun_furnace_gas_kg(l);
             const bool assay=!outcrop_measured_gas_fraction(l.outcrop_id);
-            const auto& s=runtime_.snapshot();
-            if (s.storage_used_kg+gas>s.storage_capacity_kg+1e-9) {last_outcrop_result_="Furnace work stopped: probe storage has no room for the gas."; return;}
-            runtime_.add_stored_material_kg(gas,propellant_lot);
+            const double room=storage_room_kg();
+            // The hearth always comes free: with no room on board the gas goes to the jar, and what fits nowhere blows off.
+            const bool to_jar=gas>room+1e-9 && tender_ && tender_jar_kg()+gas<=tender_jar_max_kg()+1e-9;
+            const double kept=to_jar ? gas : std::min(gas,room);
             l.taken_tick=runtime_.tick();
-            std::snprintf(text,sizeof text,"%sTook %.0f g of gas from %.1f kg of baked rock (tank %.2f kg).",said.empty()?"":" ",1000*gas,l.rock_kg,inventory_kg(propellant_lot));
+            if (to_jar) l.by_tender=true;
+            else if (kept>0.0) runtime_.add_stored_material_kg(kept,propellant_lot);
+            if (to_jar) std::snprintf(text,sizeof text,"%sEmptied the hearth: %.1f kg of gas went into the jar.",said.empty()?"":" ",gas);
+            else if (kept+1e-9<gas) std::snprintf(text,sizeof text,"%sEmptied the hearth. The jar and the probe are full, so %.1f kg of gas blew off.",said.empty()?"":" ",gas-kept);
+            else std::snprintf(text,sizeof text,"%sTook %.0f g of gas from %.1f kg of baked rock (tank %.2f kg).",said.empty()?"":" ",1000*gas,l.rock_kg,inventory_kg(propellant_lot));
             said+=text;
             if (assay) {
                 const double f=outgas_measured_fraction_v1(l.outcrop_id);

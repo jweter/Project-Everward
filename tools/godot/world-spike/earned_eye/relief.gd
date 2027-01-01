@@ -71,7 +71,13 @@ uniform vec4 paper : source_color;
 uniform vec3 seen[48];
 uniform int seen_count = 0;
 
-float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+// Whole numbers only. A sine blown up forty thousand times comes out differently on either
+// side of a cell on some graphics chips, and then the cells show as squares on the map.
+float hash(vec2 p) {
+	uvec2 q=uvec2(ivec2(floor(p*16.0+0.5)))*uvec2(1597334673u,3812015801u);
+	uint n=q.x^q.y; n=(n^(n>>15u))*2246822519u; n=(n^(n>>13u))*3266489917u; n^=n>>16u;
+	return float(n>>8u)/16777216.0;
+}
 float noise(vec2 p) {
 	vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
 	return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);

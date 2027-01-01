@@ -479,11 +479,12 @@ static func recommend(s: Dictionary) -> Array[Dictionary]:
 			result.append(next)
 		result.append_array(fraction_projects(record))
 	result.append_array(instrument_projects(s))
+	var graph := Dependencies.catalog(s)
 	for entry in result:
 		var prototype := prototype_goal(entry["id"],s)
 		if not prototype.is_empty():
 			entry["prototype"]=prototype
-		var dependency := Dependencies.for_project(entry["id"],s)
+		var dependency := Dependencies.for_project(entry["id"],s,graph)
 		if not dependency.is_empty():
 			# A test this specimen can never do is not a next step.
 			if lot_spent(String(dependency["next"].get("reason",""))) and dependency["next"].get("state")=="blocked":

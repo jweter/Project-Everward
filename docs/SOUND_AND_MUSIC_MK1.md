@@ -36,8 +36,10 @@ An arm that moves for less than 0.3 s ends without its brake, so small correctio
 - **The launch: Lift-off.** The piece breaks off after 42 seconds and leaves four bells. It is started
   so that this moment falls exactly on the engine's cutoff, whatever the burn takes. On a launch of
   the usual length, the first half minute belongs to the engine alone.
-- **In orbit:** after 40 s of quiet, *Piano and glass* and *Strings and voices* take turns, with 100 s of
-  silence between them. Finding the stern, or setting out on a voyage, brings the voices early.
+- **In orbit:** after 40 s of quiet, eight pieces in a new order each round: *Piano and glass*, *Strings and
+  voices*, and since December 27 *Far*, *Orrery*, *Tide*, *Workshop*, *Cello* and *Lanterns*. Each is heard once
+  before any comes again, with 45 to 110 s of silence between them. Finding the stern, or setting out on a
+  voyage, brings the voices early.
 - Going back to the basin fades it out. A game loaded in orbit starts quietly.
 
 All pieces use or vary the *Return Signal* theme (A, E, B, G), as the chime does.
