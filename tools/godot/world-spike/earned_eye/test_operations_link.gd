@@ -62,5 +62,13 @@ func _initialize() -> void:
 	check(not Link.dispatch(queue["missing-receipt"], adapter), "uncertain adapter result cannot replay")
 	check(not Link.assess({"state":"connected","observed_tick":50,"delay_ticks":9223372036854775807}, 50, 5)["eligible"], "overflowing transit delay rejected")
 	check(Link.submit(queue, {"id":"deadline","target":"dock","action":"start","expires_tick":60}, {}, 50, 5)["state"] == "refused", "changed deadline is identity collision")
+	var separate := {}
+	Link.submit(separate, {"id":"a","target":"site-a","action":"start"}, {}, 60, 5)
+	Link.submit(separate, {"id":"b","target":"site-b","action":"start"}, {}, 60, 5)
+	var delivered := Link.advance_pending(separate, {"site-a":Link.local_link(60)}, 60, 5)
+	check(delivered.size() == 1 and separate["a"]["state"] == "delivered", "target-specific link delivers matching command")
+	check(separate["b"]["state"] == "awaiting_delivery", "other target remains disconnected")
+	check(Link.advance_pending(separate, {"site-a":Link.local_link(61)}, 61, 5).is_empty(), "delivered command not emitted twice")
+	check(Link.ledger_summary(separate)["states"]["awaiting_delivery"] == 1, "ledger summary reflects actual state")
 	print("OPS_LINK_", "PASS" if failures == 0 else "FAIL", " failures=", failures)
 	quit(0 if failures == 0 else 1)
