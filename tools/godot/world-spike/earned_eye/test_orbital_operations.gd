@@ -135,6 +135,26 @@ func run() -> void:
 	panel.present(projected)
 	check(panel.filter.selected == 0 and panel.selected_id == "probe", "return to orbit starts with fresh registry")
 	check(panel.get_combined_minimum_size().x <= 520.0, "overview fits bounded content width")
+	var requests: Array[String] = []
+	panel.rest_requested.connect(func(id): requests.append(id))
+	var freight_at := panel.displayed_ids.find("freighter:0")
+	panel.picker.select(freight_at)
+	panel.picker.item_selected.emit(freight_at)
+	check(panel.rest.visible and panel.rest.disabled, "active factory blocks manual freight")
+	panel.rest.pressed.emit()
+	check(requests.is_empty(), "disabled rest signal cannot issue command")
+	var manual := projected.duplicate(true)
+	for asset in manual["assets"]:
+		if asset["id"] == "freighter:0":
+			asset["command_blocker"] = ""
+	panel.present(manual)
+	check(not panel.rest.disabled, "manual freight available after authority released")
+	panel.rest.pressed.emit()
+	check(requests == ["freighter:0"], "rest signal targets selected slot")
+	panel.show_command_result("Native order accepted")
+	check(panel.command_result.text == "Native order accepted", "receipt displayed")
+	panel.present({})
+	check(panel.command_result.text.is_empty(), "leaving orbit clears receipt")
 	panel.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
