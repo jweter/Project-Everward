@@ -5,6 +5,7 @@
 // builder out of iron from the rock. The builder carries one piece at a time over to the rock and
 // welds it on: a foot, a ring of six arcs, and a head with lamps, tanks and a digging arm.
 // Finished, the dock digs by itself, and hands over what it has when the probe comes beside it.
+#include "everward/simulation/control_center.hpp"
 #include "everward/simulation/hauler.hpp"
 
 namespace everward::simulation {
@@ -25,8 +26,9 @@ struct SpaceDock {
     double gas_kg{}, iron_kg{};      // in the dock's own stores
     double given_gas_kg{}, given_iron_kg{};   // handed to the probe, ever
     int silos{};                     // store rooms the factory added; the count itself is in the works
-    [[nodiscard]] double gas_room_kg() const { return dock_gas_room_kg * (1 + silos); }
-    [[nodiscard]] double iron_room_kg() const { return dock_iron_room_kg * (1 + silos); }
+    int stores{};                    // steps of the control center's program for them; counted there
+    [[nodiscard]] double gas_room_kg() const { return dock_gas_room_kg * (1 + silos) + program_store_gas_kg * stores; }
+    [[nodiscard]] double iron_room_kg() const { return dock_iron_room_kg * (1 + silos) + program_store_iron_kg * stores; }
     [[nodiscard]] bool builder() const { return print_s >= builder_print_s; }
     [[nodiscard]] bool done() const { return pieces >= dock_pieces; }
     [[nodiscard]] double iron_used_kg() const { return (print_s > 0.0 ? builder_iron_kg : 0.0) + dock_piece_kg * (pieces + (piece_s > 0.0 ? 1 : 0)); }
@@ -39,7 +41,7 @@ inline bool dock_valid(const SpaceDock& d) {
     if ((d.pieces > 0 || d.piece_s > 0.0) && !d.builder()) return false;
     if (d.done() && (d.piece_s > 0.0 || d.working)) return false;
     if (!d.done() && d.gas_kg + d.iron_kg + d.given_gas_kg + d.given_iron_kg > 0.0) return false;
-    return d.silos >= 0 && d.gas_kg <= d.gas_room_kg() + 1e-9 && d.iron_kg <= d.iron_room_kg() + 1e-9;
+    return d.silos >= 0 && d.stores >= 0 && d.gas_kg <= d.gas_room_kg() + 1e-9 && d.iron_kg <= d.iron_room_kg() + 1e-9;
 }
 // Why building cannot go on now, "" when it can.
 inline std::string dock_wait(const SpaceDock& d, double iron_kg, bool near) {

@@ -5,10 +5,11 @@ extends Node3D
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const Freighters := preload("res://earned_eye/freighters.gd")
+const ControlRoom := preload("res://earned_eye/control_room.gd")
 const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
-const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room", "ear":"a dish to listen with"}
+const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room", "ear":"a dish to listen with", "center":"the control center"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
@@ -36,6 +37,7 @@ var dish: Node3D
 var hall: Node3D              # the factory
 var hall_glow: OmniLight3D
 var silos: Array[Node3D] = []   # the store rooms under it
+var room: ControlRoom           # the control center on top
 const HALL_MID := Vector3(-3.0, -3.8, 1.4)   # from the ring's left side
 var held_on: Variant = null                # where one holds on, in the axes of the body
 var _machines: Dictionary = {}
@@ -462,6 +464,12 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 			silos[i].visible = i < stand
 		hall.visible = bool(works.get("factory", {}).get("built", false))
 		hall_glow.light_energy = 3.2 + 1.6*absf(sin(clock*7.0)*sin(clock*2.3)) if works["making"] != "" else 2.0
+	if room == null and int(works.get("center", {}).get("level", 0)) > 0:
+		room = ControlRoom.new()
+		dock.add_child(room)
+	if room != null:
+		room.position = Vector3(0, float(building["ring_up_m"]), 0)
+		room.follow(works["center"], works, float(building["ring_m"]), delta)
 	if freighters == null:
 		freighters = Freighters.new()
 		add_child(freighters)

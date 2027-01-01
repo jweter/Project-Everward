@@ -15,6 +15,7 @@ const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
+const CenterDesk = preload("res://earned_eye/center_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
 const PauseMenu = preload("res://earned_eye/pause_menu.gd")
@@ -58,6 +59,7 @@ var living_view: Node
 var family_desk: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
+var center_desk: CanvasLayer
 var achievement_show: CanvasLayer
 var ground_bounce: DirectionalLight3D
 var night_sky_light: DirectionalLight3D
@@ -271,7 +273,10 @@ func sync_hull() -> void:
 		for key in ["docking","docked","stern_fan_w"]:
 			departing[key]=flying_free.get(key,false)
 		offset=free_flight.sync(flying_free,offset,turn*Vector3.FORWARD,frame_delta)
-		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving)
+		var down:=looking_down()
+		departure_view.visible=leaving and not down
+		free_flight.visible=not flying_free.is_empty() and not down
+		leave_ground(DepartureView.space(offset.y-departure_view.home.y) if leaving else 0.0,leaving and not down)
 	if hop_jet!=null and sim.has_method("get_hop"):
 		hop_jet.sync(departure_view.burning(departing) if leaving else sim.get_hop(),frame_delta,offset,turn)
 		frame_delta=0.0
@@ -322,6 +327,8 @@ func sync_hull() -> void:
 				free_flight.admired=0.0
 			if free_flight.stern_view():
 				camera.global_transform=free_flight.stern_eye()
+			if free_flight.center_view():
+				camera.global_transform=free_flight.center_eye()
 			if free_flight.rock_view():
 				camera.global_transform=free_flight.rock_eye()
 			if free_flight.foot_view():
@@ -350,6 +357,25 @@ func sync_hull() -> void:
 		drive_delta=0.0
 		if worker_view.driving() and crash_ground!=null and crash_ground.grit!=null:
 			crash_ground.grit.follow(camera.global_position)
+
+## The probe is in orbit, and the picture comes from a worker at the crash site
+## (docs/CONTROL_CENTER_MK1.md).
+func looking_down() -> bool:
+	return not flying_free.is_empty() and worker_view!=null and worker_view.driving()
+
+## What the picture shows is off the ground.
+func aloft() -> bool:
+	return departing.get("flying",false) and not looking_down()
+
+## The control center's desk. Before there is one, it says what it takes.
+func open_center() -> bool:
+	if free_flight.works.is_empty():
+		last_command="A control center stands on a dock: finish that first."
+		return false
+	free_flight.let_go()
+	last_command=""
+	center_desk.open()
+	return true
 
 ## Above the basin there is no dust to look through, and much farther to see.
 var ground_fog: Dictionary = {}
@@ -739,6 +765,9 @@ func _mount_terminal() -> void:
 		waking_desk = WakingDesk.new()
 		add_child(waking_desk)
 		waking_desk.mount(self)
+		center_desk = CenterDesk.new()
+		add_child(center_desk)
+		center_desk.mount(self)
 		achievement_show = AchievementShow.new()
 		add_child(achievement_show)
 		achievement_show.mount(self)
@@ -1843,6 +1872,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
+				elif event.keycode==KEY_K:
+					open_center()
 				elif event.keycode==KEY_I:
 					read_letters()
 				elif event.keycode==KEY_N and free_flight.skin!=null:
@@ -2015,7 +2046,7 @@ func _refresh() -> void:
 			sync_hull()
 		var light_fraction := clampf(float(power["irradiance_w_m2"])/1000.0,0.0,1.0)
 		var sky_seconds := float(sim.get_tick())/1_000_000.0
-		if departing.get("flying",false):
+		if aloft():
 			sky_seconds = DepartureView.sun_time(sky_seconds-float(departing["seconds"]),float(departing["seconds"]))
 			light_fraction = VisualQuality.daylight(sky_seconds)
 		if world_sun != null:
@@ -2025,7 +2056,7 @@ func _refresh() -> void:
 				world_sun.light_color = VisualQuality.sun_colour(light_fraction)
 		if ground_bounce != null:
 			# From orbit the lit ground fills half the sky, and metal mirrors it.
-			var high := DepartureView.space(float(departing.get("height_m",0.0))) if departing.get("flying",false) else 0.0
+			var high := DepartureView.space(float(departing.get("height_m",0.0))) if aloft() else 0.0
 			ground_bounce.light_energy = lerpf(VisualQuality.BOUNCE_ENERGY,1.6,high)*light_fraction
 			ground_bounce.light_specular = 0.9*high
 			# Low down it comes back off the far slopes; up here it comes from right below.
@@ -2039,7 +2070,7 @@ func _refresh() -> void:
 			image.material.set_shader_parameter("night", VisualQuality.nightfall(sun_at.y) if integrated_awakening and not research_demo else 0.0)
 			if camera != null and integrated_awakening and not research_demo:
 				# Light only shows in dust, and there is none up high.
-				var air := 1.0-DepartureView.space(float(departing.get("height_m",0.0))) if departing.get("flying",false) else 1.0
+				var air := 1.0-DepartureView.space(float(departing.get("height_m",0.0))) if aloft() else 1.0
 				OpticalFeed.aim_shafts(image.material, camera, Vector2(feed.size), sun_at, light_fraction*air, int(VisualQuality.PRESETS.get(graphics_preset, VisualQuality.PRESETS[VisualQuality.DEFAULT])["shafts"]))
 		if world_environment != null:
 			world_environment.ambient_light_energy = VisualQuality.ambient(light_fraction)
@@ -2121,14 +2152,14 @@ func _refresh() -> void:
 		phase += " // UI TONES ON" if interface_cues.enabled else " // UI TONES OFF"
 	if markers!=null:
 		markers.refresh()
-		markers.visible=not departing.get("flying",false) and not at_world
+		markers.visible=not aloft() and not at_world
 		site_guide.refresh(flying_free.is_empty() and markers.visible and not at_worker)
 		if not flying_free.is_empty():
-			free_flight.marks.visible=not at_world and eye_online and not terminal.menu.visible and not departure_view.asking()
+			free_flight.marks.visible=not at_world and not at_worker and not center_desk.visible and eye_online and not terminal.menu.visible and not departure_view.asking()
 			free_flight.marks.queue_redraw()
 	if hud!=null:
 		if not flying_free.is_empty():
-			status_panel.visible=not terminal.menu.visible and not free_flight.child_view() and not (at_world and living_view.bare)   # nothing of yours in its picture
+			status_panel.visible=not terminal.menu.visible and not center_desk.visible and not free_flight.child_view() and not (at_world and living_view.bare)   # nothing of yours in its picture
 		# What can be done here and now, first; the computer and camera last. Out on the
 		# basin the switches stay in Power (their keys still work): the row is for driving.
 		var key_list: Array=[]
@@ -2171,7 +2202,7 @@ func _refresh() -> void:
 		# Nothing else works while time runs fast or the probe is in the air.
 		if time_lapse.active:
 			key_list=[["Any key","stop"]]
-		elif departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false):
+		elif not at_worker and (departing.get("flying",false) or sim!=null and sim.has_method("get_hop") and sim.get_hop().get("in_flight",false)):
 			key_list=[["Tab","onboard computer"]]
 			if interface_cues!=null:
 				key_list.append(["M","turn sound off" if interface_cues.enabled else "turn sound on"])
