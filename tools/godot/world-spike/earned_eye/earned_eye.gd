@@ -1938,7 +1938,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_X and free_flight.yard_view():
 					free_flight.next_yard_look()
-				elif event.keycode==KEY_U and not free_flight.works.is_empty():
+				elif event.keycode==KEY_Y and not free_flight.works.is_empty():
 					open_yard()
 				elif event.keycode==KEY_J:
 					where_to()

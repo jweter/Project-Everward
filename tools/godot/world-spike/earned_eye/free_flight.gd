@@ -1157,13 +1157,13 @@ func flying_keys() -> Array:
 		if skin != null and String(legacy.get("switch_blocker", "-")).is_empty():
 			keys.append(["N", "into " + other_name()])
 		if not yard.is_empty() and home():
-			keys.append(["U", "the shipyard"])
+			keys.append(["Y", "the shipyard"])
 		if not works.is_empty():
 			keys.append(["K", "control center"])
 		if home():
 			keys.append(["L", next_eye_name()])
 		if yard_view():
-			keys = keys.filter(func(k): return k[0] in ["T", "U", "L"])
+			keys = keys.filter(func(k): return k[0] in ["T", "Y", "L"])
 			if yard["bot"]:
 				keys.insert(1, ["X", "look at " + next_yard_look_name()])
 		if foot_view():               # the ship is not in this picture, and F is not for it

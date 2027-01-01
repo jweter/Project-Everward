@@ -304,7 +304,7 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed:
 		return
-	if event.keycode == KEY_ESCAPE or event.keycode == KEY_U and not name_edit.has_focus():
+	if event.keycode == KEY_ESCAPE or event.keycode == KEY_Y and not name_edit.has_focus():
 		close()
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_X and not name_edit.has_focus():

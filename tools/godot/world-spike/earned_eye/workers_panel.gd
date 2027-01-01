@@ -361,7 +361,7 @@ func _show_factory(info: Dictionary) -> void:
 	hall["build"].tooltip_text = String(info["factory_blocker"])
 	hall["work"].visible = f["built"]
 	hall["yard"].visible = f["built"]
-	hall["yard"].text = "Open the shipyard [U]"
+	hall["yard"].text = "Open the shipyard [Y]"
 	hall["work"].text = "Let the factory rest" if f["working"] else "Start the factory"
 	if not f["built"]:
 		hall["note"].text = "FACTORY\nA hall on the ring makes things in half the time and has berths for %d freighters. You write down how many of each to keep, and it does the rest. It takes %.0f kg of iron and %.0f kg of heavy metal.%s" % [int(f["fleet_most"]), float(f["iron_kg"]), float(f["heavy_kg"]), "" if String(info["factory_blocker"]).is_empty() else "\n%s." % info["factory_blocker"]]

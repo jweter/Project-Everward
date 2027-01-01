@@ -5,7 +5,7 @@ The first of the large ships the owner asked for on January 1, 2027, built from 
 Not yet tried by a person. All numbers are a versioned gameplay balance proposal (v1). The owner's pictures are not in this repository.
 
 ## Player view
-- Once the factory hall stands, **U** opens the shipyard behind the dock. The Workers screen has a button for it, and the card mentions it.
+- Once the factory hall stands, **Y** opens the shipyard behind the dock. The Workers screen has a button for it, and the card mentions it.
 - First comes the builder bot: four wheels on a rail, two arms, five tools. Then the ship, in eight parts, one order at a time. The chosen part hangs in the yard as a drawing in light until the bot has set it in.
 - Each part works for the dock from the day it is on. Nothing waits for the whole ship.
 - With the engine the ship is whole, and its first burn is shown at once.

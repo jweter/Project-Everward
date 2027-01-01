@@ -51,13 +51,25 @@ func run() -> void:
 	eye.sync_hull()
 	eye.step(0.05)
 	var desk = eye.yard_desk
-	check("U opens it" in eye.terminal.workers_hint() or "ship far larger" in eye.terminal.workers_hint(), "the card mentions the yard: " + eye.terminal.workers_hint())
+	check("Y opens" in eye.terminal.workers_hint(), "the card advertises the yard shortcut: " + eye.terminal.workers_hint())
 	eye.terminal.show_module("Workers")
 	var panel = eye.terminal.workers
 	panel.refresh()
 	check(panel.works["hall"]["yard"].visible, "the Workers screen has a button for it")
 	panel.works["hall"]["yard"].pressed.emit()
 	check(desk.visible and not eye.terminal.menu.visible, "which opens the yard")
+	await process_frame
+	press(KEY_Y)
+	check(not desk.visible, "Y closes the shipyard")
+	await process_frame
+	check(eye.free_flight.jose.blocker(eye.free_flight) == "", "the yard fixture permits autopilot")
+	press(KEY_U)
+	check(eye.free_flight.jose.on and not desk.visible, "U still engages autopilot after the factory hall is built")
+	press(KEY_U)
+	check(not eye.free_flight.jose.on and not desk.visible, "U takes control back without opening the yard")
+	press(KEY_Y)
+	check(desk.visible, "Y opens the shipyard")
+
 	await process_frame
 	await process_frame
 	var inside: Rect2 = desk.box.get_global_rect()
