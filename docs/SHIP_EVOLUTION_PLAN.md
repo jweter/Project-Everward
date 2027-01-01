@@ -84,6 +84,69 @@ nobody has reached are not shown.
 Forge does not have to come before Horizon. A science ship, a hauler and a warden are equally good
 answers, and older designs stay useful.
 
+## Ship types are built, not earned (added 2027-01-01)
+
+The owner passed on a second proposal from ChatGPT, and added two types of their own. The first
+probe becomes the ancestor of many kinds of spacecraft, put together from separate parts. Names and
+designs in it are preliminary.
+
+This does not replace the table above, because it answers another question. The table says what the
+ship **has become**, and the game recognises it. A type says what a ship **is built for**, and the
+player decides it by choosing parts. A type never locks anything: what one learns, another can use.
+
+Three names are in both lists and mean different things. Until the owner picks, this document writes
+"type" for the second list.
+
+| Name | As a family (above) | As a type |
+|---|---|---|
+| Prime | lives on its own and flies | the original 15.8 m probe, for everything |
+| Forge | makes machines by itself | a ship that builds: fabrication bays, arms, worker drones |
+| Horizon | reaches another star | a ship for the long way between stars |
+
+| Type (provisional) | Built for | Today |
+|---|---|---|
+| Prime | everything, a little | the probe itself |
+| Extractor | mining and salvage | first one in the yard ([Shipyard Mk I](SHIPYARD_MK1.md)); matching it to the heavy ship is the agent's reading |
+| Forge | building and making | nothing yet; the builder bot is a first step |
+| Explorer | finding and seeing far | nothing yet |
+| Horizon | the way to other stars | nothing yet; the owner's long ship fits it, the agent's reading |
+| Warden | places that break other ships | nothing yet |
+| Relay, Laboratory, Nexus | messages; experiments; shaping spacetime | nothing yet |
+| **Sentry, Sentinel** | carrying weapons (owner, 2027-01-01) | nothing yet |
+
+**Sentry and Sentinel.** The owner wants armed versions in every generation: "people love having
+weapons when they don't need them". So the weapons are worth having for their own sake, and the game
+need not become a war to justify them. The earlier choice stands: creatures are a relationship, and
+fighting comes later, against hostile machines or a rare hostile species. ChatGPT's suggestion for telling them apart,
+**still open**: a Sentry guards home, patrols around a station or outpost and leads guard drones; a
+Sentinel goes far, escorts fleets and watches over long distances by itself. A Warden then endures
+what breaks other ships, and need not be armed. Things to do with weapons before there is an enemy:
+break up a rock on its way to the dock, clear wreckage, shoot at targets.
+
+Three more suggested types belong to the branch that grows life: Verdant (plants), Pelagic (oceans)
+and Genesis (whole planets). They wait for the plan of that branch.
+
+**A ship design tool (owner, 2027-01-01).** The owner asked for a tool inside the game to design
+ships, so that players "can fly what they actually have made" and our designs "are just starting
+points". The types above are then ready-made drawings to begin from, never the only ships there are.
+
+- Pick parts and join them where they fit, and see the ship take shape.
+- The numbers follow from the parts and are worked out by the simulation: mass, thrust, power, heat,
+  storage. A ship that runs too hot or cannot lift its own mass says so on the drawing, before any
+  metal is spent.
+- Name it, keep the drawing as a blueprint, and let the builder bot build it in the yard.
+- Then fly it, with exactly those numbers.
+
+What exists: the [yard](SHIPYARD_MK1.md) builds a ship slot by slot, and saves a type, a name and for
+each slot which design is in it. What is missing: more than one design for a slot; for each design its
+mass, power and heat; where a part is joined to another, which today is fixed for each slot and is
+only an added field in the save; and touching and docking for ships of another shape. Free flight already
+takes mass, thrust and exhaust speed as numbers (`FlightCraft`), so it can fly what the tool makes.
+Every part follows the rules for systems below.
+
+**Generations** in the proposal (1, 2 to 3, 4 to 6, 7 to 10, 11 and up) are examples and not limits.
+The game keeps `body.refit` for version numbers, and nothing has a last level.
+
 ## The systems
 
 Each row moves on its own. "In the game" is what the code has now. The middle columns are real.

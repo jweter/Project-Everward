@@ -298,6 +298,8 @@ See `docs/ASSET_ACQUISITION_PIPELINE.md`, `docs/IP_AND_LICENSES.md`, and `assets
 
 **Consequences:** [Ship evolution plan](SHIP_EVOLUTION_PLAN.md) holds the build order. No phase gate moves. A crossing leads to new realities and never beats light at home (owner's choice, 2026-12-26), so distance and slow news keep their meaning.
 
+**Note (2027-01-01):** The owner passed on a proposal for ship types (Prime, Explorer, Extractor and others) and added Sentry and Sentinel. Types say what a ship is built for and are chosen by choosing parts; families still say what it has become and are recognised. Names are provisional. See "Ship types are built, not earned" in the [Ship evolution plan](SHIP_EVOLUTION_PLAN.md).
+
 **Supersedes / superseded by:** —
 
 ## ADR template
