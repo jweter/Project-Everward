@@ -114,3 +114,24 @@ static func execute_local_mining(sim: Object, priority: String) -> Dictionary:
 	var entry: Dictionary = queue["local-mining"]
 	dispatch(entry, func(target: String, action: String): return native_local(sim, target, action))
 	return entry.duplicate(true)
+
+## Only project player-visible communications fields already exposed by the family UI.
+## Hardware and incoming messages are evidence, not proof of a bidirectional command path.
+static func family_status(family: Dictionary) -> Dictionary:
+	var dish := "unknown"
+	if family.get("ear") is bool:
+		dish = "installed" if family["ear"] else "not installed"
+	var heard: Variant = family.get("heard")
+	var coming: Variant = family.get("coming")
+	var unread: Variant = family.get("unread")
+	return {"dish":dish,"heard":heard if heard is int and heard >= 0 else null,
+		"coming":coming if coming is int and coming >= 0 else null,
+		"unread":unread if unread is int and unread >= 0 else null,
+		"state":"unknown","observed_tick":null,"delay_ticks":null}
+
+static func family_summary(status: Dictionary) -> String:
+	var result := "Listening dish: " + String(status.get("dish", "unknown"))
+	for key in ["heard", "coming", "unread"]:
+		var value: Variant = status.get(key)
+		result += " · %s: %s" % [key.capitalize(), str(value) if value != null else "Not reported"]
+	return result + "\nRemote command path and last contact: not reported."
