@@ -242,6 +242,10 @@ Small pull requests, each playable. The first two leave the balance alone.
 Slices 1 to 6 fit the game as it stands. Slices 7 to 9 wait for their roadmap phases. This plan does
 not move them forward, and fixes from the owner's play reports still come first.
 
+## Beyond Prime visual lineages (2027-01-01)
+
+The [expanded design](BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md) adds Sentry, Sentinel, Verdant, Pelagic, Genesis, moon-scale Titan architectures and Solaris stellar infrastructure, alongside two original civilizations. [Concept references](concept_art/2027-01-01/README.md) preserve the design iteration history without making art production-ready or overriding the existing earned-evolution rules.
+
 ## Open
 
 - **Family names.** Provisional until the owner picks.

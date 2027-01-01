@@ -93,10 +93,14 @@ func run() -> void:
 	eye.step(0.05)
 	check(eye.free_flight.shipyard != null and eye.free_flight.shipyard.bot.visible, "the bot stands in the yard")
 	check(eye.sim.load_json(half) and eye.sim.save_json() == half, "a save in the middle of the work loads as it was")
+	eye.sync_hull()
+	eye.step(0.05)
+	check(not yard()["bot"] and eye.free_flight.shipyard.bot == null, "restoring the unfinished bot removes its presentation")
 	check(pass_time(func(): return yard()["bot"], 1.0), "and the work goes on")
 	eye.sync_hull()
 	eye.step(0.05)
 
+	check(eye.free_flight.shipyard.bot != null and eye.free_flight.shipyard.bot.visible, "the rebuilt bot is visible again")
 	check(eye.open_yard() and desk.visible and desk.chosen == "spine", "the desk then shows the spine first: " + desk.chosen)
 	desk.name_edit.text = "Anvil"
 	desk.give_name()

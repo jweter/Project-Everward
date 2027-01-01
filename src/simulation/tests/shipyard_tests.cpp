@@ -44,6 +44,18 @@ int main() {
     for (const auto& o : dig_orders) assert(o.ice + o.iron + yard_refined <= 1.0);
     assert(std::abs(heavy - w.heavy_kg() - w.yard.cost_heavy_kg()) < 1e-9);
 
+    // Both expansions can coexist: storage and mining effects must compose.
+    const double combined_cost = w.cost_iron_kg();
+    w.center.level = 1;
+    w.center.done[0] = 1;
+    w.center.done[3] = 1;
+    center_work_v1(w, d, 0.0, 1.0);
+    assert(d.holds == 1 && d.stores == 1);
+    assert(d.iron_room_kg() == dock_iron_room_kg + yard_hold_iron_kg + program_store_iron_kg);
+    assert(d.gas_room_kg() == dock_gas_room_kg + yard_hold_gas_kg + program_store_gas_kg);
+    assert(std::abs(dig_rate(w, arms).kgps - 1.15 * after.kgps) < 1e-12);
+    assert(w.cost_iron_kg() > combined_cost);
+
     // The child in the ring goes first.
     DockWorks c; c.factory.built = true; c.trips[3] = 1000; c.yard.next = yard_bot; c.child.better = "eye"; c.child.task = "look"; c.child.name = "Ada";
     if (c.child.begun()) {d.iron_kg = 500.0; yard_step_v1(c, d, 0.0, 1.0); assert(c.yard.making == yard_none && yard_keeps_iron_kg(c, 0.0) == 0.0 && yard_waits_for(c, d, 0.0).find("Ada") != std::string::npos);}

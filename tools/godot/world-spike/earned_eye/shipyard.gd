@@ -66,6 +66,15 @@ static func line(yard: Dictionary) -> String:
 
 func follow(yard: Dictionary, sim: Object, place_: int, rock: Node3D, axes: Basis, delta: float) -> void:
 	info = yard
+	if not on("bot") and bot != null:
+		bot.hide()
+		bot.queue_free()
+		bot = null
+		doing = ""
+		look = 0
+		arc.hide()
+		beam.hide()
+		hoist.hide()
 	visible = laid_out()
 	if not visible:
 		return

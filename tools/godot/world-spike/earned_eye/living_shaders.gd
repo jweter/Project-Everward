@@ -340,7 +340,13 @@ void fragment() {
 """
 
 const STARS := """
-float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))*43758.5453); }
+// Whole numbers only. A sine blown up forty thousand times comes out differently on either
+// side of a cell on some graphics chips, and then the cells show as squares in the sky.
+float hash(vec3 p) {
+	uvec3 q=uvec3(ivec3(floor(p*16.0+0.5)))*uvec3(1597334673u,3812015801u,2798796415u);
+	uint n=q.x^q.y^q.z; n=(n^(n>>15u))*2246822519u; n=(n^(n>>13u))*3266489917u; n^=n>>16u;
+	return float(n>>8u)/16777216.0;
+}
 vec3 stars(vec3 d, float cells, float size, float share, float rarity) {
 	vec3 a = abs(d); vec2 p; float side;
 	if (a.x >= a.y && a.x >= a.z) { p = d.yz/a.x; side = d.x > 0.0 ? 1.0 : 2.0; }

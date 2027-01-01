@@ -47,7 +47,7 @@ G3 slices include saved world deposits and surveys (G08); sensor power drop and 
 
 - **Look.** Godot lacks Unreal's Nanite/Lumen pipeline; cinematic quality must be built through purposeful lighting, PBR materials, shaders, art, VFX and measured graphics tiers. G4 is still open; laptop evidence is not a substitute for a future desktop GPU assessment.
 - **GDExtension build.** godot-cpp plus the existing MSVC toolchain must build C++20 headers cleanly; G1 exists to find out early.
-- **Voxel Tools.** The spike uses a third-party prebuilt Godot with the voxel module compiled in. A shipping path likely wants the GDExtension build or a build from source; building Godot from source is memory-heavy on this laptop.
+- **Voxel Tools.** The spike previously used a third-party prebuilt Godot with the voxel module compiled in. Owner-approved 2027-01-01 target: official Godot 4.8 stable plus pinned Voxel Tools v1.7x GDExtension. Keep module runtime as rollback until exact-head CI and Windows Product Reality pass; the standard earned-eye shipping package does not include the voxel demo. See the world-spike README for installation.
 - **Destruction.** The spike's crumble is scripted ceiling removal; physically correct collapse (disconnected rock falls) needs a connectivity pass.
 - **Art pipeline.** The GLB exporter makes a low-detail engineering mesh; production models are still to be made from the canonical references.
 

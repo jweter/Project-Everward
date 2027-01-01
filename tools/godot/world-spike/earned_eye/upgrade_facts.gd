@@ -71,12 +71,13 @@ const WORDS := {
 	"yard-refinery":{"was":"Most of the rock was thrown away.", "now":"More of it ends up as iron.", "go":"See the iron come in.", "show":"work", "label":"Who makes the iron"},
 	"yard-bridge":{"was":"The ship had no eyes.", "now":"You can look out of its cabin.", "go":"Press X in the yard.", "show":"reach", "label":"What you can see"},
 	"yard-engine":{"was":"Parts under a gantry.", "now":"A whole ship, far larger than you.", "go":"Watch its first burn.", "show":"reach", "label":"What you have made"},
+	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
 	"ear":{"was":"News came in drop by drop.", "now":"Whole letters come in many times faster.", "go":"Wait for a letter.", "show":"race", "from":1000.0, "to":1.0, "unit":"", "label":"The same letter"},
 	"child":{"was":"There was one of you.", "now":"There is someone new.", "go":"Wake it.", "show":"make", "label":"What you have made"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
-const SMALL := ["silo", "digger", "freighter", "probe"]
+const SMALL := ["silo", "digger", "freighter", "probe", "program-dig", "program-build", "program-freight", "program-stores", "program-study"]
 
 static func of(id: String) -> Dictionary:
 	return PLAIN.merged(WORDS.get(id, {}), true)

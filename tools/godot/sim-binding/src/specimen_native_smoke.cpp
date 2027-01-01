@@ -2713,6 +2713,20 @@ int main() {
                     for (int i=0;i<600 && s.tender()->state!="docked";++i) s.advance_ticks(1000000);
                     assert(s.tender()->state=="docked");
                     {const auto why=s.furnace_service_blocker(0); if (!why.empty()) {std::fprintf(stderr,"JAR %s\n",why.c_str()); std::abort();}}
+                    // With room for only part of it, one visit takes the loads that fit and the rest keeps in the jar.
+                    {
+                        auto f=deserialize_save_game(s.save_json());
+                        f.probes[0].probe.storage_capacity_kg=f.probes[0].probe.storage_used_kg+0.6*jar;
+                        SimCore tight; assert(tight.load_json(serialize_save_game(f)));
+                        tight.allocate_power(0,50.0); tight.allocate_power(2,25.0); tight.advance_ticks(100000);
+                        const double fits=tight.jar_collect_kg();
+                        assert(fits>0.0 && fits<=0.6*jar+1e-9 && tight.furnace_service_blocker(0).empty() && tight.start_furnace_service(0));
+                        assert(tight.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
+                        assert(std::abs(tight.tender_jar_kg()-(jar-fits))<1e-9 || tight.tender_jar_kg()>jar-fits);   // a finished bake may have joined it
+                        assert(!tight.furnace_done());
+                        const auto j=tight.save_json(); assert(copy.load_json(j) && copy.save_json()==j);
+                        std::printf("JAR_PART_PASS %s\n",tight.last_outcrop_result().c_str());
+                    }
                     assert(s.start_furnace_service(0) && s.advance_ticks(SimCore::kFurnaceServiceTicks+SimCore::kFixedStepTicks));
                     assert(s.tender_jar_kg()==0.0 && s.inventory_kg("propellant:gas")>=before_tank+jar-1e-9);
                     std::printf("TENDER_COLLECT %s\n",s.last_outcrop_result().c_str());
@@ -3221,6 +3235,20 @@ int main() {
         forged_bot.probes[0].worker_bots[0].drill_bit_lot=probe_bit;
         forged_bot.probes[0].worker_bots[0].drill_bit_kg=bit_kg;
         assert(!eighth.load_json(serialize_save_game(forged_bot)));
+        // A miner from before they had drills of their own holds the probe's bit: the probe gets it back, once.
+        forged_bot=deserialize_save_game(mid_save);
+        forged_bot.probes[0].worker_bots[0].drill_bit_lot=probe_bit;
+        forged_bot.probes[0].worker_bots[0].drill_bit_kg=bit_kg;
+        forged_bot.probes[0].probe.material_inventory_kg.erase("drill-bit:"+probe_bit);
+        forged_bot.probes[0].probe.storage_used_kg-=bit_kg;
+        {
+            SimCore old;
+            assert(old.load_json(serialize_save_game(forged_bot)) && old.fitted_drill_bit().empty());
+            assert(old.reclaim_drill_bit() && !old.reclaim_drill_bit());
+            assert(old.fitted_drill_bit()==probe_bit && old.bot_info("crash-bot-01").bot.drill_bit_lot==bit);
+            const auto j=old.save_json(); assert(eighth.load_json(j) && eighth.save_json()==j);
+            std::printf("BIT_RECLAIM_PASS\n");
+        }
         // Stop: it goes home and parks.
         assert(site.set_bot_working("crash-bot-01",false));
         for (int guard=0; site.bot_info("crash-bot-01").bot.state!="docked"; ++guard) {

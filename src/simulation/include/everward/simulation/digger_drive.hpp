@@ -82,6 +82,7 @@ struct DigRate { double kgps{}, ice{}, iron{}; };
 inline DigRate dig_rate(const DockWorks& w, double arms_kgps, int driven = -1) {
     const auto& o = dig_orders[w.order];
     const double waste = w.yard.refined();      // the refinery takes iron out of what was thrown away
+    const double gain = w.center.dig_gain();
     double kgps = arms_kgps + w.yard.drill_kgps(), ice = 0.0, iron = 0.0, rich = 0.0;
     int plain = 0;
     for (int i = 0; i < w.diggers; ++i) {
@@ -92,15 +93,15 @@ inline DigRate dig_rate(const DockWorks& w, double arms_kgps, int driven = -1) {
         rich += seam_rich * digger_dig_kgps; ice += seam_rich * digger_dig_kgps * kind.ice; iron += seam_rich * digger_dig_kgps * kind.iron;
     }
     kgps += digger_dig_kgps * plain;
-    if (rich <= 0.0) return {kgps, o.ice, o.iron + waste};
+    if (rich <= 0.0) return {gain * kgps, o.ice, o.iron + waste};
     const double all = kgps + rich;
-    return {all, (kgps * o.ice + ice) / all, (kgps * o.iron + iron) / all + waste};
+    return {gain * all, (kgps * o.ice + ice) / all, (kgps * o.iron + iron) / all + waste};
 }
 // The most that can ever have come up each second: what a save is held to.
 inline double dig_most_kgps(const DockWorks& w, double arms_kgps) {
     bool shown = false;
     for (const auto& s : w.spots) shown = shown || way_set(s.spot);
-    return arms_kgps + w.yard.drill_kgps() + (shown ? seam_rich : 1.0) * digger_dig_kgps * w.diggers;
+    return w.center.dig_gain() * (arms_kgps + w.yard.drill_kgps() + (shown ? seam_rich : 1.0) * digger_dig_kgps * w.diggers);
 }
 inline bool digger_spots_valid(const DockWorks& w) {
     for (int i = 0; i < digger_most; ++i) {

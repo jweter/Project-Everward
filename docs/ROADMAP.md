@@ -204,6 +204,10 @@ Proposed dependency-ordered implementation, using existing roadmap phases and na
 
 Each stage must create a playable cycle: notice a need or intriguing discovery → choose an operation → allocate resources or delegate → observe the physical result → learn/unlock a capability → choose another frontier. Test autonomy and meaningful choice, not nonstop notifications or a prescribed launch duration. No arbitrary endpoint to station, technology, ship or exploration growth; neither infinite active simulation nor instantaneous remote control is implied. All stages retain existing gate order, native truth, Godot 4.3 CI, owner controls and actual playtest evidence. Only present capabilities as implemented when independently verified.
 
+### Ships of your own design, every size, and growing life — owner direction, 2027-01-01
+
+The player designs ships in the game and flies what they made, from tiny probes that swarm a planet to titans the size of a moon; our own designs are starting points. Armed Sentry and Sentinel versions exist because they are fun to have. Generated worlds and galaxies have creatures and plants, and the player learns to grow as well as to mine: plant forests, bring life back to oceans. The order proposed is design tool, swarms, then titans; and generated worlds, soil to forest, seas, then other stars. The [plan of January 1, 2027](expansion/OWNER_PLAN_2027-01-01.md) records it all, with the owner's wishes, ChatGPT's proposals and Claude's answers kept apart. Phase gates are unchanged, and none of this is built because it is written here.
+
 
 ## Phase 4 — Industrial Bootstrap
 
@@ -455,6 +459,8 @@ Observation precedes understanding.
 ## Phase 18 — Conflict
 
 Develop combat from existing physics, sensor, propulsion, manufacturing, communication, automation, damage, repair, replacement, salvage, and recycling systems so it feels native to Everward rather than bolted on.
+
+The owner wants armed Sentry and Sentinel ships for their own sake, even without an enemy; whether the first weapons come before this phase is still open ([plan of January 1, 2027](expansion/OWNER_PLAN_2027-01-01.md)). Creatures stay a relationship, never targets.
 
 ## Phase 19 — Infinite Progression Framework
 

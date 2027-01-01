@@ -2980,6 +2980,23 @@ func idle_miner_hint() -> String:
 
 ## What the workers could do meanwhile. The next step stands on its own; this is only an offer.
 func workers_hint() -> String:
+	var center:=center_hint()
+	var other:=other_hint()
+	return other if center.is_empty() else center if other.is_empty() else center+"\n"+other
+
+## What the control center could do next (docs/CONTROL_CENTER_MK1.md).
+func center_hint() -> String:
+	var up: Dictionary=host.sim.get_works() if host.sim!=null and host.sim.has_method("get_works") else {}
+	if up.is_empty() or String(up["making"])=="center":
+		return ""
+	var c: Dictionary=up["center"]
+	if int(c["level"])==0:
+		return "Your dock can carry a control center: a room from which you steer the workers you left at the crash site, and make everything here better. K shows it."
+	if String(c["study"])=="" and c["programs"].any(func(p): return String(p["blocker"]).is_empty()):
+		return "The control center has nothing to work out. K opens it."
+	return ""
+
+func other_hint() -> String:
 	var up: Dictionary=host.sim.get_works() if host.sim!=null and host.sim.has_method("get_works") else {}
 	if not up.is_empty() and up["engine"] and String(up["making"])!="factory":
 		if not up["factory"]["built"]:

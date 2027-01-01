@@ -10,6 +10,7 @@ const HullMaterials := preload("res://earned_eye/hull_materials.gd")
 const FLOOR_Y := -3.75
 
 var hulks := {}            # section id -> {"root", "bites", "at"}
+var falling := {}          # sections still on their way down from the hull
 var sparks: GPUParticles3D
 var arc: OmniLight3D
 var skin: StandardMaterial3D
@@ -430,7 +431,7 @@ func sync(info: Dictionary, job: Dictionary, tool_tip: Vector3, tick: int) -> vo
 		for i in range(bites.size()):
 			bites[i].visible = i < stay
 	for id in hulks:
-		hulks[id]["root"].visible = here.has(id)
+		hulks[id]["root"].visible = here.has(id) and not falling.has(id)
 	sparks.emitting = cutting
 	if cutting:
 		sparks.global_position = tool_tip

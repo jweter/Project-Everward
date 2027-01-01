@@ -115,6 +115,8 @@ public:
     bool switch_body();
     Dictionary get_legacy() const;
     bool order_survey(bool on);
+    bool study_program(String id);
+    bool keep_studying(bool on);
     bool order_factory(const godot::String& what, int body, int n);
     bool set_factory_working(bool on);
     Dictionary get_yard() const;
@@ -268,8 +270,10 @@ public:
     // Mine slice 2: drill bit and bulk drilling.
     bool grow_opening_outcrop(const String& id, double total_kg);
     bool return_specimen(const String& id, double x, double y, double z, double radius, const String& lot, double mass);
+    int64_t get_piece_stamp() const;
     int get_specimen_pieces(const String& id) const;
     String get_fitted_drill_bit() const;
+    bool reclaim_drill_bit();
     String get_drill_bit_blocker(const String& lot) const;
     bool start_drill_bit(const String& lot);
     String get_drill_blocker(int64_t arm, const String& id) const;
