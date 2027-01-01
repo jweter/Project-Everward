@@ -199,6 +199,33 @@ jobs:
           g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
           ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
 
+      - name: Verify CHAOS native conservation and recovery, then replay
+        run: |
+          python -m unittest discover -s tools/godot/playtest -p 'test_chaos_conservation.py'
+          g++ -std=c++20 -O0 -I src/simulation/include tools/godot/sim-binding/src/chaos_conservation_native.cpp -o "$RUNNER_TEMP/chaos-conservation-native"
+          source="$RUNNER_TEMP/chaos-conservation-source"
+          replay="$RUNNER_TEMP/chaos-conservation-replay"
+          record_status=0
+          replay_status=0
+          python tools/godot/playtest/run_conservation.py record --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --out "$source" --build-id "$GITHUB_SHA" || record_status=$?
+          python tools/godot/playtest/run_conservation.py replay --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --source "$source" --out "$replay" --build-id "$GITHUB_SHA" || replay_status=$?
+          test "$record_status" -eq 0 && test "$replay_status" -eq 0
+
+      - name: Preserve synthetic native conservation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-conservation-evidence
+          path: |
+            ${{ runner.temp }}/chaos-conservation-source/manifest.json
+            ${{ runner.temp }}/chaos-conservation-source/*/native.log
+            ${{ runner.temp }}/chaos-conservation-source/*/report.json
+            ${{ runner.temp }}/chaos-conservation-replay/replay-summary.json
+            ${{ runner.temp }}/chaos-conservation-replay/*/native.log
+            ${{ runner.temp }}/chaos-conservation-replay/*/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Verify the flight, the dock and what it makes in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
