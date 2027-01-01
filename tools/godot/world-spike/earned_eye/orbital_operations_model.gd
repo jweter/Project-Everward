@@ -195,4 +195,4 @@ static func project(snapshot: Dictionary) -> Dictionary:
 		overview = "Dock construction: " + pieces
 		if not building and not blocker.is_empty():
 			overview += "\nNext blocker: " + blocker
-	return {"assets":rows, "overview":overview, "tick":snapshot.get("tick"), "survey_available":not works.get("probes", []).is_empty() and works.has("surveying"), "surveying":bool(works.get("surveying", false)), "survey_complete":bool(works.get("all_seen", false)), "mining_available":done and String(works.get("order", "")) in DIG, "mining_priority":String(works.get("order", ""))}
+	return {"assets":rows, "overview":overview, "tick":snapshot.get("tick"), "survey_available":not works.get("probes", []).is_empty() and works.has("surveying"), "surveying":bool(works.get("surveying", false)), "survey_complete":bool(works.get("all_seen", false)), "mining_available":done and String(works.get("order", "")) in DIG, "mining_priority":String(works.get("order", "")), "factory_available":bool(factory.get("built", false)) and factory.has("working"), "factory_working":bool(factory.get("working", false))}
