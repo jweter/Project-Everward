@@ -49,6 +49,7 @@ func mount(eye: Node) -> void:
 	status = _line(self)
 	operations = Operations.new()
 	operations.controls_requested.connect(_show_operation_controls)
+	operations.rest_requested.connect(_rest_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -914,6 +915,32 @@ func take_controls(id: String) -> void:
 	else:
 		message = ""
 	refresh()
+
+## OPS-02: explicit idempotent rest order for a single native freight slot.
+func _rest_operation(asset_id: String) -> void:
+	message = rest_freighter(host.sim, asset_id)
+	refresh()
+
+static func rest_freighter(sim: Object, asset_id: String) -> String:
+	if not asset_id.begins_with("freighter:"):
+		return "Select a freighter."
+	var slot := asset_id.trim_prefix("freighter:")
+	if not slot.is_valid_int() or str(int(slot)) != slot:
+		return "Invalid freighter slot."
+	var index := int(slot)
+	if not sim.get_departure().get("in_orbit", false):
+		return "Freight orders require orbit."
+	var info: Dictionary = sim.get_works()
+	var fleet: Array = info.get("freighters", [])
+	if index < 0 or index >= fleet.size():
+		return "Freighter no longer available."
+	if info.get("factory", {}).get("working", false):
+		return "Pause the factory before changing its freight orders."
+	if int(fleet[index].get("bound", -2)) == -1:
+		return "Already ordered to rest."
+	if not sim.order_freight(index, -1):
+		return "Native freight order refused."
+	return "Rest order accepted. The freighter finishes its current trip, then rests."
 
 ## Jump to the existing order card without issuing a command.
 func _show_operation_controls(card: String) -> void:
