@@ -1,4 +1,6 @@
-# Two hours to orbit
+# Two hours to orbit (historical pacing investigation)
+
+**Owner decision, 2027-01-01:** The two-hour target is retired as a gameplay requirement. Keep the efficient path optional, and use this document as historical evidence of avoidable friction; do not shorten meaningful research, exploration, engineering or optional workshop play simply to hit a timer. See [Vision](VISION.md) and [Roadmap](ROADMAP.md) for the growing orbital operations center and station direction.
 
 The owner planned about two hours from a new game to the launch. On December 26 he had played about eight, and was
 "not even close". Earlier estimates came from automatic playthroughs, which never read, get lost or test the wrong rock.
