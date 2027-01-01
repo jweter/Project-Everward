@@ -50,6 +50,7 @@ func mount(eye: Node) -> void:
 	operations = Operations.new()
 	operations.controls_requested.connect(_show_operation_controls)
 	operations.rest_requested.connect(_rest_operation)
+	operations.route_requested.connect(_route_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -921,7 +922,14 @@ func _rest_operation(asset_id: String) -> void:
 	message = rest_freighter(host.sim, asset_id)
 	refresh()
 
+func _route_operation(asset_id: String, destination: int) -> void:
+	message = command_freighter(host.sim, asset_id, destination)
+	refresh()
+
 static func rest_freighter(sim: Object, asset_id: String) -> String:
+	return command_freighter(sim, asset_id, -1)
+
+static func command_freighter(sim: Object, asset_id: String, destination: int) -> String:
 	if not asset_id.begins_with("freighter:"):
 		return "Select a freighter."
 	var slot := asset_id.trim_prefix("freighter:")
@@ -936,11 +944,16 @@ static func rest_freighter(sim: Object, asset_id: String) -> String:
 		return "Freighter no longer available."
 	if info.get("factory", {}).get("working", false):
 		return "Pause the factory before changing its freight orders."
-	if int(fleet[index].get("bound", -2)) == -1:
-		return "Already ordered to rest."
-	if not sim.order_freight(index, -1):
+	var bodies: Array = info.get("bodies", [])
+	if destination < -1 or destination >= bodies.size():
+		return "Destination no longer available."
+	if destination >= 0 and not bodies[destination].get("seen", false):
+		return "Survey this destination before assigning freight."
+	if int(fleet[index].get("bound", -2)) == destination:
+		return "Already assigned to this destination."
+	if not sim.order_freight(index, destination):
 		return "Native freight order refused."
-	return "Rest order accepted. The freighter finishes its current trip, then rests."
+	return "Rest order accepted. The freighter finishes its current trip, then rests." if destination == -1 else "Freight route accepted."
 
 ## Jump to the existing order card without issuing a command.
 func _show_operation_controls(card: String) -> void:
