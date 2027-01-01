@@ -1,4 +1,5 @@
 extends SceneTree
+const OpsLink = preload("res://earned_eye/operations_link.gd")
 ## OPS-01 integration: actual awakened game, native save fixtures and Fleet screen.
 ## The overview itself must not change native state.
 var checks := 0
@@ -54,6 +55,8 @@ func run() -> void:
 	check(not ops.visible, "no orbital registry on the surface")
 	if load_fixture("dock_save.json"):
 		check(ops.is_visible_in_tree(), "Fleet page mounts real orbital operations panel")
+		check(ops.model.has("communications") and ops.model.has("logistics"), "integrated fleet projection retains link and logistics evidence")
+		check(ops.communications.text.contains("Local controls remain available"), "communications uncertainty preserves local controls")
 		var dock: Dictionary = sim.get_dock()
 		var dock_row := row(ops.model,"dock")
 		check(dock.get("done",false) and not dock_row.is_empty(), "completed real dock is in registry")
@@ -65,6 +68,15 @@ func run() -> void:
 		ops.controls.pressed.emit()
 		workers.refresh()
 		check(not before.is_empty() and sim.save_json() == before, "filter, jump to controls and refresh do not mutate saved state")
+		var link_original_priority: String = sim.get_works()["order"]
+		var next_priority := "ice" if link_original_priority != "ice" else "iron"
+		var receipt := OpsLink.execute_local_mining(sim, next_priority)
+		check(receipt.get("state") == "accepted", "local command receives native acceptance")
+		check(sim.get_works()["order"] == next_priority, "local command updates native priority")
+		var after_order: String = sim.save_json()
+		check(OpsLink.execute_local_mining(sim, "invalid").get("state") == "refused", "unsupported local order refused")
+		check(sim.save_json() == after_order, "refused order preserves native state")
+		OpsLink.execute_local_mining(sim, link_original_priority)
 		var factory_state: Dictionary = sim.get_works().get("factory", {})
 		if not factory_state.get("built", false):
 			var no_factory: String = sim.save_json()

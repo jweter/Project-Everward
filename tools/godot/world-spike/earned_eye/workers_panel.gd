@@ -8,6 +8,7 @@ const Portrait = preload("res://earned_eye/worker_portrait.gd")
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
+const OperationsLink := preload("res://earned_eye/operations_link.gd")
 const Operations := preload("res://earned_eye/orbital_operations.gd")
 const OperationsModel := preload("res://earned_eye/orbital_operations_model.gd")
 const DIG_FOR := ["both", "ice", "iron"]
@@ -409,7 +410,8 @@ func where_to() -> void:
 	host.where_to()
 
 func dig_for(what: String) -> void:
-	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if host.sim.order_digging(what) else "That order was refused."
+	var receipt := OperationsLink.execute_local_mining(host.sim, what)
+	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if receipt.get("state") == "accepted" else "That order was refused: %s." % String(receipt.get("reason", "no answer from the dock"))
 	refresh()
 
 ## One order for all of them: see what is left, or stay where they are.
@@ -970,10 +972,9 @@ static func command_mining(sim: Object, priority: String) -> String:
 		return "Mining order status unavailable."
 	if String(info["order"]) == priority:
 		return "Mining fleet already follows this priority."
-	if not sim.order_digging(priority):
-		return "Native mining order refused."
-	if String(sim.get_works().get("order", "")) != priority:
-		return "Mining order not confirmed by native state."
+	var receipt := OperationsLink.execute_local_mining(sim, priority)
+	if receipt.get("state") != "accepted":
+		return "Mining order %s: %s" % [String(receipt.get("state", "unknown")), String(receipt.get("reason", "No native receipt"))]
 	return "Mining priority accepted: %s." % {"both":"ice and iron", "ice":"ice first", "iron":"iron first"}[priority]
 
 func _survey_operation(enabled: bool) -> void:
@@ -1059,6 +1060,7 @@ func refresh() -> void:
 	var snapshot := OperationsModel.capture(host.sim) if orbital else {}
 	if not snapshot.is_empty():
 		snapshot["logistics"] = logistics_options(host.sim.get_dock(), host.sim.get_hauler(), host.free_flight.whole())
+		snapshot["communications"] = OperationsLink.family_status(host.free_flight.family)
 	operations.present(snapshot)
 	if orbital:
 		intro.text = "Inspect your assets and choose what to mine, survey or carry using the existing order controls below."

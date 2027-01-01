@@ -103,6 +103,7 @@ func run() -> void:
 	check(chart.survey_summary.text.contains("4 of 4"), "native chart reports survey completion")
 	check(sim.save_json() == before_report, "opening real survey record does not mutate save")
 	eye.terminal.workers.dig_for("iron")
+	check("go for iron first" in eye.terminal.workers.message, "the answer to an order is in plain words")
 	check(sim.get_works()["order"] == "iron" and card["dig"].selected == 2, "what to dig for is an order")
 	var works_saved: String = sim.save_json()
 	check(not works_saved.is_empty() and sim.load_json(works_saved) and bool(sim.get_works()["all_seen"]) and sim.save_json() == works_saved, "the works save and load")
