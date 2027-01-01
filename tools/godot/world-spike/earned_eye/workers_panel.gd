@@ -936,7 +936,10 @@ func refresh() -> void:
 	intro.text = "Give workers standing orders or select Remote control from wherever the probe is parked. W/A/S/D drive, F assigns a rock, Q switches workers, and E returns to the probe. The probe eye must be online; there is no need to approach each worker." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	var orbital: bool = host.terminal.recovery.departure_info().get("in_orbit", false)
 	heading.text = "Fleet / operations" if orbital else "Workers / remote control"
-	operations.present(OperationsModel.capture(host.sim) if orbital else {})
+	var ops_snapshot := OperationsModel.capture(host.sim) if orbital else {}
+	if not ops_snapshot.is_empty():
+		ops_snapshot["communications"] = OperationsLink.family_status(host.free_flight.family)
+	operations.present(ops_snapshot)
 	if orbital:
 		intro.text = "Inspect your assets and choose what to mine, survey or carry using the existing order controls below."
 	status.text = message
