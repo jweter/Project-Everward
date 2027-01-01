@@ -519,6 +519,24 @@ CHAOS artifacts and does not replace their checks.
 Next CHAOS-13: existing Iron God/DevLink coordination integration.
 No automatic admission, new schedules, changed budgets or paid AI.
 
+### CHAOS-13 operational handoff (offline)
+
+After the existing admitted worker has produced isolated evidence, the operator
+can prepare a compact, path-free report for the existing SQLite/MCP mailbox:
+
+```text
+python tools/godot/playtest/operational_chaos.py --build-id FULL_COMMIT_SHA --normal NORMAL_DIR --novice NOVICE_DIR --rebel REBEL_RECORD_DIR --replay REBEL_REPLAY_DIR
+```
+
+The report reuses strict dashboard verification of raw logs. It refuses to
+credit a different build, missing or wrong profile, plain guided mode as novice,
+or an unconfirmed rebel replay. A friction candidate is review-only, not a
+reproduced defect. Non-clear dispositions return exit 1; the JSON stays available
+for the operator to review and transmit manually through the existing channel.
+No new scheduler, mailbox, admission, game execution or release permission is
+created. Exact-main gameplay and owner admission remain separate obligations.
+
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
