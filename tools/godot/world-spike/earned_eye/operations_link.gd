@@ -87,3 +87,30 @@ static func dispatch(entry: Dictionary, adapter: Callable) -> bool:
 	if not result is Dictionary or not result.get("accepted") is bool:
 		return receipt(entry, false, "Adapter did not provide an explicit receipt")
 	return receipt(entry, result["accepted"], String(result.get("reason", "")))
+
+## Local native bridge only. No antenna or remote path is inferred.
+static func native_local(sim: Object, target: String, action: String) -> Dictionary:
+	if not is_instance_valid(sim) or not sim.get_departure().get("in_orbit", false):
+		return {"accepted":false,"reason":"Local orbital controls unavailable"}
+	if target != "dock" or action not in ["both", "ice", "iron"]:
+		return {"accepted":false,"reason":"Unsupported local command"}
+	if not sim.get_dock().get("done", false):
+		return {"accepted":false,"reason":"Complete the orbital dock first"}
+	var info: Dictionary = sim.get_works()
+	if not info.has("order"):
+		return {"accepted":false,"reason":"Native order status unavailable"}
+	if String(info["order"]) == action:
+		return {"accepted":true,"reason":"Priority already assigned"}
+	if not sim.order_digging(action):
+		return {"accepted":false,"reason":"Native mining order refused"}
+	return {"accepted":String(sim.get_works().get("order", "")) == action,"reason":"Native mining priority readback"}
+
+static func execute_local_mining(sim: Object, priority: String) -> Dictionary:
+	if not is_instance_valid(sim):
+		return {"state":"refused","reason":"Native simulation unavailable"}
+	var tick: int = sim.get_tick()
+	var queue := {}
+	submit(queue, {"id":"local-mining","target":"dock","action":priority}, local_link(tick), tick, 0)
+	var entry: Dictionary = queue["local-mining"]
+	dispatch(entry, func(target: String, action: String): return native_local(sim, target, action))
+	return entry.duplicate(true)
