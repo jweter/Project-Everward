@@ -179,6 +179,346 @@ or production gameplay mechanics are changed. No automatic issue creation,
 merge, release, schedule or resource admission change. Next CHAOS-08:
 deduplicated, evidence-backed defect proposals and regression links.
 
+## CHAOS-08: evidence-backed defect proposals
+
+`tools/godot/playtest/triage_chaos.py` is an offline, proposal-only consumer
+of original CHAOS evidence. It never launches the game or reads saves, talks
+to GitHub, creates issues, merges, or changes release gates. Supply an exact
+full reported commit ID, explicit original run directories and (where
+available) original/replay pairs. Example (replace uppercase placeholders):
+
+```sh
+python tools/godot/playtest/triage_chaos.py --build-id FULL_COMMIT_SHA --out NEW_TRIAGE_DIR \
+  --opening OPENING_SOURCE OPENING_REPLAY \
+  --native NATIVE_SOURCE NATIVE_REPLAY \
+  --run ADVERSARIAL_RUN --run GUIDED_RUN --run PERSISTENCE_UI_RUN
+```
+
+It writes only a **new**, disjoint directory containing `triage.json` and
+`proposals.md`. Each proposal has a stable versioned SHA-256 key based on
+the validated oracle and scope, grouping repeated source evidence by its
+log digest (not by a timestamp, random seed or sandbox path). Original
+logs and reports are reparsed using the owning CHAOS contracts; source
+manifests, runtime identities and exact baseline replay are cross-checked.
+Missing, corrupt or engine-error evidence remains diagnostic rather than a
+gameplay defect. An objective failure with no exact replay is
+`REPRODUCTION_REQUIRED`, never a reproduced defect. Complete exact replay
+is `REVIEW_REPRODUCED_DEFECT`, not a declaration of root cause. Legacy
+unkeyed assertion failures are diagnostics; novice heuristic friction
+(e.g. unclear acquisition hints or repeated attempts without progress)
+stays `FRICTION_REVIEW_ONLY`, not a defect issue. No pixel/rendered evidence
+is claimed. Receipts are not cryptographic attestation of a running process.
+
+GitHub deduplication is opt-in and read-only. An authorized reviewer can
+export open **and closed** issues (include all pages) and supply the snapshot:
+
+```sh
+gh api --paginate --slurp 'repos/jweter/Project-Everward/issues?state=all&per_page=100' > issue-snapshot.json
+python tools/godot/playtest/triage_chaos.py --build-id FULL_COMMIT_SHA --out NEW_TRIAGE_DIR \
+  --opening OPENING_SOURCE OPENING_REPLAY --issues-json issue-snapshot.json
+```
+
+The snapshot is hashed; pull requests are ignored, issue URLs must match
+this repository, and published reviewer-approved proposals can retain their
+`<!-- everward-chaos-fingerprint: ... -->` marker for later lookup. Exact
+open matches are link/update candidates, exact closed matches require review
+for regression, multiple markers or exact title matches require human
+deduplication. An absent marker is **not** proof no issue exists; without
+a snapshot the result is `LOOKUP_REQUIRED`. Manually verify a fresh complete
+issue list before any publication. No automatic GitHub writes exist.
+
+Each objective proposal contains a scoped summary, safe placeholder
+reproduction command, expected/observed assertion, reported build and hashes,
+and regression acceptance criteria. The existing oracle is linked by its
+name and, where available, original fingerprint; this is not evidence that
+a fix or a new regression already exists. Private raw text, arguments, file
+paths, screenshots, campaign saves and raw issue contents are excluded from
+proposals. Follow [the established bug-report process](BUG_REPORTS.md) and
+review/redact any attachments before manually promoting a proposal.
+
+CI emits these two small reports alongside existing seven-day synthetic
+opening, native conservation, native persistence, adversarial and guided
+artifacts, including on earlier failures. Opening normal/rebel records retain
+source hashes; an initial failed record attempts at most one bounded exact
+replay (180-second shared budget) before propagating its original nonzero
+exit. Existing healthy rebel deterministic comparison and replay remain.
+A green triage report cannot turn a failed test gate green. Workflow
+permissions stay contents-read, with no issue-write token, schedules, paid
+work or production game changes.
+
+Next CHAOS-09: rendered controls, UI readability and collision/graphics
+evidence on an admitted idle machine; keep GPU acceptance distinct from
+headless evidence.
+
+## CHAOS-09: rendered opening evidence (admitted worker only)
+
+The existing earned-eye opening scene is the test subject, not a staging
+scene or mock UI. The opt-in `run_rendered_chaos.py` launcher creates a new
+disposable home and invokes `chaos_rendered_probe.gd` with a bounded,
+real-window scenario. It refuses regular headless execution before loading
+the native scene. Run **only after the existing owner-authorized worker has
+admitted the idle machine**; the explicit admission reference identifies an
+external decision but does not grant, verify, or replace it. No schedule,
+worker policy or automatic GPU session is added. Example (replace paths and
+the existing admission reference; do not use a live player project or save):
+
+```sh
+python tools/godot/playtest/run_rendered_chaos.py --godot GODOT --project PREPARED_PROJECT \
+  --build-id FULL_COMMIT_SHA --out NEW_DISJOINT_DIR --preset low --resolution 960x540 \
+  --execute-rendered --admission-ref EXISTING_ADMISSION_REFERENCE
+```
+
+The prepared project must be imported with the matching native extension.
+Choose low/medium/high and 960x540 or 1280x720; do not change the installed
+engine pin. A fresh run has a 180-second maximum engine-process budget,
+a strictly capped stdout transcript and a polled duplicate engine-log cap
+(overshoot between polls is possible). The launcher does not start the
+process without explicit execution and external-admission reference.
+It fingerprints the executable and actual prepared source/assets before
+and after. Derived import cache and runtime hashes are not signed
+attestation. Headless, timeout, crash/device-loss, invalid/incomplete
+receipts, or changed runtime fail closed as infrastructure evidence.
+
+Five fixed captures show the blind terminal, powered view, Power page
+with refused drive control, work view during specimen acquisition, and
+post-acquisition. Real keyboard events exercise O, Tab, W, V and G, and
+the actual Power module and native arm are observed. The bounded route
+checks visible NEXT versus hidden source, named control, actual clipped
+rectangles/font-size floor, disabled drive buttons, explained drive refusal
+and unchanged native position, camera toggle without tick/energy spend,
+and recovery with real storage credit. Shared existing mesh-triangle
+occlusion math measures visible/held/clear pose counts using the original
+absolute and fractional thresholds; verify a nonempty mesh set and joint
+alignment to the native points within 0.01 m. This scopes evidence to camera
+visibility and opening no-drive behavior, **not** exhaustive terrain or
+physical collision detection.
+
+The parser independently validates RGB/RGBA8 PNG structure, chunk CRCs,
+bounded decompression, dimensions, capture-receipt SHA-256, sample diversity
+and distinct frame samples. Ordered assertion and geometry counts must
+agree with the original exit. Missing, corrupt, swapped, or forged metadata
+is not a successful render. Uniform or duplicate frames are scoped objective
+capture failures, not automatically an identified root cause. Reported
+software or unknown adapters require review even with otherwise green
+evidence. Adapter identity is engine-reported, not hardware attestation.
+Capture-wait observations include event-loop/draw settling, not dedicated
+GPU or steady-state frame-time benchmarks.
+
+Output is `report.json`, `engine.log`, and five original PNGs in
+`sandbox/frames`; do not publish raw screenshots without privacy review.
+`PASS` on complete objective receipts is only scoped rendered evidence.
+No OCR, text contrast, artistic quality, real-world collision certification,
+frame-rate guarantee, device-loss fix, or G3/G4/R5/release acceptance is
+inferred. Review the actual images for subjective readability and gameplay
+feel; headless receipts never qualify as rendered evidence. No automatic
+issue creation or merge.
+
+The existing Godot parity component stage runs a small real Godot mesh
+fixture (shared ray math) and explicitly requires the rendered runner to
+refuse headless. The Python CHAOS regression suite validates synthetic
+image/receipt contracts, PNG hashes/corruption, software/unknown renderer,
+geometry, admission and process guards. It launches **no GPU sessions**
+in hosted CI. The existing authoritative occlusion probe is retained with
+unchanged thresholds and now uses the same extracted math. No production
+gameplay, resource identity, drill ownership, saved-state format, or
+remote-control behavior changes. Actual rendered evidence remains pending
+until an admitted idle GPU worker executes the prepared runtime.
+
+Next CHAOS-10: coverage-guided exploration and evolving action strategies
+within existing budgets.
+
+## CHAOS-10: bounded coverage-guided opening exploration
+
+An opt-in headless campaign evolves legal action sequences from **observed**
+opening replay receipts. It is independent of production AI and mining,
+resource identity, inventory, drill ownership, remote controls or saves.
+Use a prepared, imported test project with the matching native extension,
+not a live player project. No external corpus/model or GPU is required.
+
+```sh
+python tools/godot/playtest/run_chaos_exploration.py --godot GODOT --project PREPARED_PROJECT \
+  --build-id FULL_COMMIT_SHA --out NEW_DISJOINT_DIR --seed 42 --trials 8 \
+  --steps 32 --total-steps 128 --total-timeout 180 --process-timeout 45
+```
+
+The initial legal route attempts specimen recovery and a checkpoint,
+truncating the sequence if the action budget requires. Subsequent trials choose a previously witnessed prefix and an
+unobserved outgoing action/wait class, favoring less-explored states then
+longer prefixes; ties use a deterministic seed-derived SHA-256 ordering.
+Only complete strict native replay receipts in unchanged prepared runtime
+can contribute coverage. The finite abstraction uses last result, tick
+and energy direction, storage empty/nonempty and observed checkpoint
+availability. The initial state is a distinct sentinel. Waits are grouped
+as short (1–3), medium (4–15), or long (16–60); generated representatives
+are 1, 12 and 60 ticks. Exact planned actions and observations are retained
+even when two transitions share an abstract edge. This is a scoped
+**behavioral exploration proxy**, not source-line coverage, a guarantee
+of every reachable state, a general language agent, or full progression.
+
+Each attempt uses a fresh isolated data home and the existing guarded
+explicit replay driver, rebel goals (no forced normal-route end objective)
+and bounded launcher. Output is a new disjoint directory. The CLI caps at
+16 trials, 32 actions/trial, 256 total planned actions, 600 seconds total
+deadline, 120 seconds per child. Planned actions are reserved before
+execution, even if a fault happens early. Runtime fingerprints are checked
+before and after every trial. The deadline limits new process admission
+and execution; hashing/cleanup can complete after it. Stdout is capped
+at 8 MiB per trial and the duplicate Godot log monitored (short overshoot
+possible). Sandbox save count depends on attempted actions; not a hard
+filesystem quota. The existing driver never loads a campaign save.
+Coverage is not credited on incomplete, invalid or changed-runtime receipts.
+A mutated plan must re-observe the selected abstract state before its
+appended action; witness drift stops the campaign as inconclusive.
+
+`campaign.json` retains exact decisions (parent witness, chosen state and
+action class), per-trial exit/validated trace, runtime identity, log
+SHA-256, observed transition set, total reserved steps and stop reason.
+Each `trial-XX/trial.json` and `engine.log` preserves its own evidence.
+The first objective failure stops exploration; only if another full plan
+fits the remaining trial/action/time budget, attempt an exact confirmation
+using the same seed and plan in a new home. Compare the existing strict
+ordered observations/oracle fingerprint with the original. A confirmed or
+unconfirmed original defect remains nonzero; invalid/incomplete execution
+is inconclusive and nonzero, not a defect. A PASS means only the executed
+trials passed their scoped oracles, not that the frontier is exhausted.
+Use `--minimum-trials N` to make early budget/frontier exhaustion nonzero
+when fewer than N trials passed; CI requires all three planned trials.
+No automatic issue creation, merge or owner admission changes.
+
+Existing parity runs a three-trial bounded headless real opening campaign
+and retains only synthetic test evidence (not live save contents), with
+the existing job timeout and artifact retention. Python regressions include
+deterministic selection, finite coverage, malformed/changed-runtime
+refusal, budgets, fresh homes and failure confirmation. No new paid work,
+worker schedule, engine pin, CI permission or release acceptance.
+
+Next CHAOS-11: long-duration fleet and industrial-network scenarios with
+explicit memory, runtime and size ceilings.
+
+## CHAOS-11: bounded native fleet and industrial-network soak
+
+Run actual native SimCore (same class as the Godot extension), using only
+the checked-in `team_save.json` fixture. The existing two-miner team and
+surveyor are exercised through native commands; surveyed sites may
+legitimately refuse additional work. Two separate in-memory SimCore peers
+exchange cached rock with the native parcel APIs. The fixture has legacy
+worker bits: verify they stay owned by their respective worker; do not
+rewrite them or grant a drill. The normal gameplay rules and saves are
+unchanged. This is not a real network/socket, rendered, or large empire
+stress test.
+
+```sh
+g++ -std=c++20 -O1 -I src/simulation/include tools/godot/sim-binding/src/chaos_fleet_soak.cpp -o /tmp/chaos-fleet
+python tools/godot/playtest/run_fleet_soak.py --binary /tmp/chaos-fleet --repo . \
+  --out NEW_DISJOINT_DIRECTORY --build-id FULL_COMMIT_SHA --epochs 120 --timeout 180 --memory-mib 512
+```
+
+Each epoch advances the fleet by 1,800 native fixed steps (30.0006
+simulated seconds). The 120-epoch maximum covers about an hour of simulated
+game time, not an hour of physical runtime. Team pause/restart happens
+periodically; audits check native tick, actual observed changes in worker
+state/cargo/position, exact team membership, physical worker bodies,
+worker identities and drill bits, finite source capacity, extraction monotonicity and retained proof, energy/cargo/storage/cache bounds. Weather
+renewal is allowed. Idle periods and extraction gain are recorded, not
+automatically labeled softlocks; no claim of uninterrupted throughput or
+that the surveyor finds a fresh site. A passing run needs at least one
+observed worker-state/cargo/position change and all requested epochs.
+
+Peers fill one cache using legitimate native transfers, refuse an additional
+parcel, settle the refusal to its origin, then restore the transferred
+stock. Subsequent 0.5 kg transfers alternate **successful** deliveries,
+not raw epoch parity (every fourth epoch cancels an untold parcel). Each
+accepted exchange verifies native sender debit, receipt ledger, duplicate
+idempotency, told parcel cannot be unilaterally taken back, ack settlement,
+and exact scoped settled cache-mass reconciliation. The outbox of an
+already delivered parcel is a claim, not second physical mass; reconcile
+settled boundaries only. Both peers serialize and re-load their bounded
+state each epoch; fleet serializes without disrupting its continuous
+simulation. No input save paths, persisted checkpoints, networking,
+paid work or new schedules.
+
+The Linux-only launcher enforces hard child RLIMIT_AS 128–1024 MiB
+(default 512), RLIMIT_FSIZE 2 MiB raw log, disables core dumps, and a
+1–300s process wall timeout. It refuses other platforms for execution
+rather than silently omitting hard limits; offline parsing/tests are
+portable. A fixed 4 MiB fixture-read and serialized-checkpoint acceptance ceiling
+and 120-epoch cap bound evidence and workload; the three native contexts are fixed.
+No allocation grants or external transport. The fingerprint of actual
+binary, fixture and reported build identifier is checked before/after;
+not signed build attestation. Hashing/cleanup overhead is outside the
+child timeout. Native stdout and `report.json` are retained in a new
+disjoint directory. Strict ordered receipt/required-audit validation, duplicate-key rejection
+and fixed fixture capacity checks prevent incomplete or malformed evidence becoming green; objective
+failure, resource exhaustion, invalid evidence or runtime change
+all return nonzero with distinct trace classifications where possible.
+
+Hosted Godot parity's existing orbit job executes and repeats 20 epochs
+(10 simulated minutes) with 90s per process and 512 MiB address-space
+ceilings; compares actual raw deterministic logs byte-for-byte and retains
+both reports and logs for seven days. No new job or permission. This scoped
+native evidence does not certify actual rendered gameplay, unrestricted
+industrial scaling, a globally conserved economy, or G3/G4 release gates.
+
+Next CHAOS-12: development-only replay and defect-triage dashboard.
+
+## CHAOS-12: development-only offline replay and triage dashboard
+
+Create one portable report for a single exact reported build from explicit
+existing artifacts. Download/extract the relevant CI artifacts or use
+local disposable test-run outputs. No server, dependencies beyond Python,
+runtime launches, player saves, issue publication or credential access.
+
+```sh
+python tools/godot/playtest/dashboard_chaos.py --build-id FULL_COMMIT_SHA \
+  --out NEW_DISJOINT_DIRECTORY \
+  --opening OPENING_SOURCE OPENING_REPLAY \
+  --native NATIVE_SOURCE NATIVE_REPLAY \
+  --fleet FLEET_RUN --campaign EXPLORATION_CAMPAIGN \
+  --rendered RENDERED_RUN
+```
+
+All input flags are optional/repeatable; supply at least one group.
+`--run` accepts single normal/rebel, guided/novice, adversarial or UI
+persistence launcher outputs. Optional `--issues-json` is the same
+read-only issue inventory as CHAOS-08. Use only artifacts with the same
+reported Git commit; a build mismatch is invalid evidence. For native
+and opening pairs, the source and replay are independently parsed,
+and exact reproduction is only credited by the CHAOS-08 receipt
+checks. A raw PASS whose record manifest is missing or disagrees is
+review-required when supplied as an opening pair; standalone raw runs
+remain scoped receipts. Nonmatching replay/confirmation timelines are
+review-required, not green confirmation. Open `index.html` locally; expand source/replay timelines,
+review action/results/ticks/energy/storage, native audits, fleet
+epochs/activity and validated rendered capture summaries. The page
+links sections internally and has no scripts, remote dependencies
+or execution controls. Original receipts stay untouched; hashes rather
+than filesystem paths identify them. `dashboard.json` is the machine
+readable index. Existing defect fingerprints and issue-snapshot
+deduplication are preserved; copy inert reproduction text for manual
+review, not a command executed by the dashboard. Newer fleet,
+exploration and rendered audit failures are displayed as review
+evidence, not automatically issued bug proposals. Exploration edges
+are recomputed from validated receipts, not planned actions. Invalid
+campaign aggregates invalidate the whole group; use explicit intact
+artifacts rather than treating partial receipt coverage as a pass.
+Rendered PNGs are checked in bounded temporary copies, not included
+in the report. GPU admission, provenance and subjective acceptance
+are not attested.
+
+Bounded explicit input only: max 40 groups, 128 MiB total read,
+16 MiB per file (owning parsers may be stricter), 4,000 projected
+timeline rows with visible omission counts, and 8 MiB per output.
+Invalid/missing input is recorded separately; report generation
+exit zero does not mean that game tests passed. No original data,
+release gates, engine pins or gameplay changed. The existing orbit
+job generates its native conservation/persistence/fleet dashboard
+even when earlier steps fail and retains both files for seven days.
+No new job or schedule. This report complements the other existing
+CHAOS artifacts and does not replace their checks.
+
+Next CHAOS-13: existing Iron God/DevLink coordination integration.
+No automatic admission, new schedules, changed budgets or paid AI.
+
 ## Milestone roadmap
 
 | Milestone | Acceptance evidence |
