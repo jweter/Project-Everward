@@ -139,6 +139,14 @@ jobs:
           timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/test_chaos_novice_ui.gd --log-file "$RUNNER_TEMP/chaos-novice-ui.log"
           grep '^CHAOS_NOVICE_UI_PASS checks=9' "$RUNNER_TEMP/chaos-novice-ui.log"
           python -m unittest discover -s tools/godot/playtest -p 'test*chaos*.py'
+          # Rendered probe contract: exercise shared mesh geometry and verify the
+          # rendered-only script refuses headless *before* loading the native scene.
+          timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/test_chaos_rendered_geometry.gd
+          rendered_guard_status=0
+          timeout 120 "$godot" --headless --path "$test_project" --script res://earned_eye/chaos_rendered_probe.gd > "$RUNNER_TEMP/chaos-rendered-guard.log" 2>&1 || rendered_guard_status=$?
+          test "$rendered_guard_status" -eq 2
+          grep '^CHAOS_RENDERED_REFUSED$' "$RUNNER_TEMP/chaos-rendered-guard.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:' "$RUNNER_TEMP/chaos-rendered-guard.log"; then exit 1; fi
           python tools/godot/playtest/smoke_chaos_replay.py --godot "$godot" --build-id "$GITHUB_SHA"
           # Retain source identity for both profiles. Try one bounded exact replay on
           # failure, but always propagate the original nonzero gameplay result.
@@ -163,6 +171,8 @@ jobs:
           diff <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-a/engine.log") <(grep '^CHAOS_ACTION ' "$RUNNER_TEMP/chaos-rebel-b/engine.log")
           # Play the exact recorded decisions, not another interpretation of the seed.
           python tools/godot/playtest/replay_chaos.py replay --godot "$godot" --project "$test_project" --source "$RUNNER_TEMP/chaos-rebel-a" --out "$RUNNER_TEMP/chaos-replay" --build-id "$GITHUB_SHA" --total-timeout 180
+          # Three fresh test homes, adaptive explicit plans; stay inside the current job budget.
+          python tools/godot/playtest/run_chaos_exploration.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-exploration" --build-id "$GITHUB_SHA" --trials 3 --minimum-trials 3 --steps 32 --total-steps 48 --total-timeout 180 --process-timeout 60
           audio_kit="$RUNNER_TEMP/everward-audio-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           python tools/godot/audio/export_opening.py --godot "$godot" --out "$audio_kit"
           python tools/godot/audio/verify_kit.py "$audio_kit"
@@ -183,6 +193,10 @@ jobs:
           name: chaos-opening-evidence
           path: |
             ${{ runner.temp }}/chaos-novice-ui.log
+            ${{ runner.temp }}/chaos-rendered-guard.log
+            ${{ runner.temp }}/chaos-exploration/campaign.json
+            ${{ runner.temp }}/chaos-exploration/trial-*/trial.json
+            ${{ runner.temp }}/chaos-exploration/trial-*/engine.log
             ${{ runner.temp }}/chaos-*/engine.log
             ${{ runner.temp }}/chaos-*/report.json
             ${{ runner.temp }}/chaos-rebel-a/replay-source.json
@@ -277,6 +291,52 @@ jobs:
           python tools/godot/playtest/run_conservation.py record --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --out "$source" --build-id "$GITHUB_SHA" --persistence || record_status=$?
           python tools/godot/playtest/run_conservation.py replay --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --source "$source" --out "$replay" --build-id "$GITHUB_SHA" --persistence || replay_status=$?
           test "$record_status" -eq 0 && test "$replay_status" -eq 0
+
+      - name: Verify bounded native fleet and industrial peers, then repeat
+        run: |
+          g++ -std=c++20 -O1 -I src/simulation/include tools/godot/sim-binding/src/chaos_fleet_soak.cpp -o "$RUNNER_TEMP/chaos-fleet-soak"
+          first="$RUNNER_TEMP/chaos-fleet-first"
+          second="$RUNNER_TEMP/chaos-fleet-second"
+          record_status=0
+          repeat_status=0
+          python tools/godot/playtest/run_fleet_soak.py --binary "$RUNNER_TEMP/chaos-fleet-soak" --repo . --out "$first" --build-id "$GITHUB_SHA" --epochs 20 --timeout 90 --memory-mib 512 || record_status=$?
+          python tools/godot/playtest/run_fleet_soak.py --binary "$RUNNER_TEMP/chaos-fleet-soak" --repo . --out "$second" --build-id "$GITHUB_SHA" --epochs 20 --timeout 90 --memory-mib 512 || repeat_status=$?
+          test "$record_status" -eq 0
+          test "$repeat_status" -eq 0
+          cmp "$first/native.log" "$second/native.log"
+
+      - name: Preserve bounded native fleet soak evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-fleet-soak-evidence
+          path: |
+            ${{ runner.temp }}/chaos-fleet-first/native.log
+            ${{ runner.temp }}/chaos-fleet-first/report.json
+            ${{ runner.temp }}/chaos-fleet-second/native.log
+            ${{ runner.temp }}/chaos-fleet-second/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Build offline CHAOS replay and triage dashboard
+        if: always()
+        run: |
+          python tools/godot/playtest/dashboard_chaos.py --build-id "$GITHUB_SHA" \
+            --out "$RUNNER_TEMP/chaos-dashboard" \
+            --native "$RUNNER_TEMP/chaos-conservation-source" "$RUNNER_TEMP/chaos-conservation-replay" \
+            --native "$RUNNER_TEMP/chaos-persistence-source" "$RUNNER_TEMP/chaos-persistence-replay" \
+            --fleet "$RUNNER_TEMP/chaos-fleet-first" --fleet "$RUNNER_TEMP/chaos-fleet-second"
+
+      - name: Preserve offline CHAOS dashboard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-development-dashboard
+          path: |
+            ${{ runner.temp }}/chaos-dashboard/index.html
+            ${{ runner.temp }}/chaos-dashboard/dashboard.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Prepare offline CHAOS persistence defect proposals
         if: always()
