@@ -137,6 +137,21 @@ points". The types above are then ready-made drawings to begin from, never the o
 - Name it, keep the drawing as a blueprint, and let the builder bot build it in the yard.
 - Then fly it, with exactly those numbers.
 
+**Size is part of the design (owner, 2027-01-01):** from "very small probes to swarm a planet for
+scanning and then return to the ship" up to "titan class ships literally the size of moons". Size is
+not free, and physics says why. Make the same shape twice as long and it has four times the surface
+and eight times the mass, so:
+
+- a small craft turns and speeds up easily, and holds little gas and little battery;
+- a large ship holds far more, turns slowly, and has less surface for each kilogram to give its heat
+  away, so it needs radiators that stand out;
+- a titan cannot be one large part. It is a frame built section by section, by many builder bots, and
+  mostly hollow. At the size of a moon its own gravity pulls on its frame.
+
+Swarms come first and titans later. In the save, size is an added number for a part or a blueprint,
+and a save without one means the size of today. Drawing something the size of a moon needs care: far
+from the middle of a scene, positions lose precision.
+
 What exists: the [yard](SHIPYARD_MK1.md) builds a ship slot by slot, and saves a type, a name and for
 each slot which design is in it. What is missing: more than one design for a slot; for each design its
 mass, power and heat; where a part is joined to another, which today is fixed for each slot and is
