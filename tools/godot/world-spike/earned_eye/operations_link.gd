@@ -13,18 +13,18 @@ static func assess(link: Dictionary, now: int, stale_after: int) -> Dictionary:
 		state = "unknown"
 	var fresh: bool = age != null and age <= maxi(0, stale_after)
 	var delay: Variant = link.get("delay_ticks")
-	var valid_delay: bool = delay is int and delay >= 0
+	var valid_delay: bool = delay is int and delay >= 0 and now >= 0 and delay <= 9223372036854775807 - now
 	var eligible: bool = fresh and state in ["local", "connected"] and valid_delay
 	return {"state":state, "age_ticks":age, "fresh":fresh, "eligible":eligible, "delay_ticks":delay if valid_delay else null}
 
 static func submit(queue: Dictionary, request: Dictionary, link: Dictionary, now: int, stale_after: int) -> Dictionary:
 	var id := String(request.get("id", ""))
 	var target := String(request.get("target", ""))
-	if id.is_empty() or target.is_empty() or String(request.get("action", "")).is_empty():
+	if now < 0 or id.is_empty() or target.is_empty() or String(request.get("action", "")).is_empty():
 		return {"state":"refused", "reason":"Invalid request identity"}
 	if queue.has(id):
 		var previous: Dictionary = queue[id]
-		if previous["target"] != target or previous["action"] != String(request["action"]):
+		if previous["target"] != target or previous["action"] != String(request["action"]) or previous.get("expires_tick") != request.get("expires_tick"):
 			return {"state":"refused", "reason":"Request identity collision"}
 		return previous.duplicate(true)
 	if queue.size() >= MAX_PENDING:
@@ -95,7 +95,9 @@ static func dispatch(entry: Dictionary, adapter: Callable) -> bool:
 	var result: Variant = adapter.call(String(entry["target"]), String(entry["action"]))
 	entry["state"] = "delivered"
 	if not result is Dictionary or not result.get("accepted") is bool:
-		return receipt(entry, false, "Adapter did not provide an explicit receipt")
+		entry["state"] = "uncertain"
+		entry["reason"] = "Adapter did not provide an explicit receipt"
+		return false
 	return receipt(entry, result["accepted"], String(result.get("reason", "")))
 
 ## Local native bridge only. No antenna or remote path is inferred.
@@ -166,7 +168,9 @@ static func restore(data: Dictionary) -> Dictionary:
 		var state := String(raw.get("state", ""))
 		if state not in ["awaiting_delivery","in_transit","delivered","dispatching","accepted","refused","succeeded","failed","cancelled","uncertain"]:
 			return {"ok":false,"reason":"Unknown command state"}
-		if raw.has("expires_tick") and not raw["expires_tick"] is int:
+		if int(raw["submitted_tick"]) < 0:
+			return {"ok":false,"reason":"Invalid submission tick"}
+		if raw.has("expires_tick") and (not raw["expires_tick"] is int or raw["expires_tick"] <= raw["submitted_tick"]):
 			return {"ok":false,"reason":"Invalid deadline"}
 		var entry: Dictionary = raw.duplicate(true)
 		if state == "in_transit":
