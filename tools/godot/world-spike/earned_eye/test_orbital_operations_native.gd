@@ -107,6 +107,16 @@ func run() -> void:
 				check(not saved.is_empty() and sim.load_json(saved) and sim.save_json() == saved, "native state round-trips after actual order")
 				workers.refresh()
 				check(ops.selected_id == "freighter:0" and row(ops.model,"freighter:0") == freighter, "registry reprojects same slot and data from restored save")
+				# OPS-02: actual dashboard command, duplicate and invalid slot guards.
+				check(ops.rest.visible, "selected freighter exposes rest command")
+				ops.rest.pressed.emit()
+				check(int(sim.get_works()["freighters"][0]["bound"]) == -1, "dashboard rest reaches native slot")
+				var rested: String = sim.save_json()
+				ops.rest.pressed.emit()
+				check(sim.save_json() == rested, "duplicate rest leaves native save unchanged")
+				workers.rest_freighter(sim, "freighter:999")
+				workers.rest_freighter(sim, "survey:0")
+				check(sim.save_json() == rested, "invalid asset commands leave native save unchanged")
 	eye.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_NATIVE_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
