@@ -72,6 +72,24 @@ func run() -> void:
 		check(w["probes"].size() > 0, "freight fixture contains real survey probes")
 		check(row(ops.model,"survey:0").get("title","") == "Survey probe 1", "native survey slots appear in registry")
 		check(ops.model.get("tick") == sim.get_tick(), "registry tick matches simulator")
+		var survey_index: int = ops.displayed_ids.find("survey:0")
+		check(survey_index >= 0, "survey fleet command accessible")
+		if survey_index >= 0:
+			ops.picker.select(survey_index)
+			ops.picker.item_selected.emit(survey_index)
+			check(ops.survey_start.visible and ops.survey_pause.visible, "survey commands are visible")
+			var initial: bool = sim.get_works()["surveying"]
+			if initial:
+				ops.survey_pause.pressed.emit()
+				check(not sim.get_works()["surveying"], "pause reaches native survey fleet")
+				var paused: String = sim.save_json()
+				workers.command_survey(sim, false)
+				check(sim.save_json() == paused, "duplicate pause preserves native state")
+			if not sim.get_works()["all_seen"]:
+				ops.survey_start.pressed.emit()
+				check(sim.get_works()["surveying"], "start reaches native survey fleet")
+			workers.command_survey(sim, initial)
+			workers.refresh()
 		# Existing native path from test_voyage.gd; bounded ticks, no invented stock.
 		sim.keep_station(true)
 		var begun := false
