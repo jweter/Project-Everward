@@ -399,7 +399,7 @@ func where_to() -> void:
 
 func dig_for(what: String) -> void:
 	var receipt := OperationsLink.execute_local_mining(host.sim, what)
-	message = "%s: %s" % [String(receipt.get("state", "unknown")).capitalize(), String(receipt.get("reason", "No native receipt"))]
+	message = "The dock and its diggers go for %s." % {"both":"ice and iron alike", "ice":"ice first", "iron":"iron first"}[what] if receipt.get("state") == "accepted" else "That order was refused: %s." % String(receipt.get("reason", "no answer from the dock"))
 	refresh()
 
 ## One order for all of them: see what is left, or stay where they are.
