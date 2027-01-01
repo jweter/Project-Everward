@@ -6,6 +6,7 @@ signal route_requested(asset_id: String, destination: int)
 signal survey_requested(enabled: bool)
 signal mining_requested(priority: String)
 signal factory_requested(enabled: bool)
+signal logistics_requested(action: String, repeat: bool)
 signal production_requested(kind: String, body: int, count: int)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
@@ -33,6 +34,8 @@ var production_picker: OptionButton
 var production_count: SpinBox
 var production_apply: Button
 var production_targets: Array = []
+var logistics_buttons: Dictionary = {}
+var logistics_repeat: CheckButton
 var mining_buttons: Dictionary = {}
 var command_asset := ""
 var model: Dictionary = {}
@@ -136,6 +139,14 @@ func _init() -> void:
 	production_picker.item_selected.connect(func(_i): _sync_production(true))
 	production_count.value_changed.connect(func(_v): _sync_production(false))
 	production_apply.pressed.connect(_apply_production)
+	logistics_repeat = CheckButton.new()
+	logistics_repeat.text = "Repeat haul trips"
+	column.add_child(logistics_repeat)
+	for action in ["build","gas","rock","plates","recall"]:
+		var button := Button.new()
+		button.pressed.connect(_request_logistics.bind(action))
+		column.add_child(button)
+		logistics_buttons[action] = button
 	hide()
 
 func _line(parent: Node) -> Label:
@@ -215,6 +226,7 @@ func _show_detail() -> void:
 	_show_survey_commands(row)
 	_show_mining_commands(row)
 	_show_factory_commands(row)
+	_show_logistics(row)
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
@@ -343,3 +355,20 @@ func _apply_production() -> void:
 		return
 	var target: Dictionary = production_targets[i]
 	production_requested.emit(String(target["kind"]), int(target["body"]), int(production_count.value))
+
+func _show_logistics(row: Dictionary) -> void:
+	var actions: Dictionary = model.get("logistics", {})
+	var id := String(row.get("id", ""))
+	logistics_repeat.visible = id == "hauler" and actions.has("gas")
+	for action in logistics_buttons:
+		var button: Button = logistics_buttons[action]
+		var spec: Dictionary = actions.get(action, {})
+		button.visible = not spec.is_empty() and (id == "hauler" if action != "build" else id in ["builder","dock"])
+		button.text = String(spec.get("label", ""))
+		button.tooltip_text = String(spec.get("blocker", ""))
+		button.disabled = not button.tooltip_text.is_empty()
+
+func _request_logistics(action: String) -> void:
+	var button: Button = logistics_buttons[action]
+	if button.visible and not button.disabled:
+		logistics_requested.emit(action, logistics_repeat.button_pressed)
