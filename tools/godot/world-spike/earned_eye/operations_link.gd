@@ -120,7 +120,9 @@ static func execute_local_mining(sim: Object, priority: String) -> Dictionary:
 		return {"state":"refused","reason":"Native simulation unavailable"}
 	var tick: int = sim.get_tick()
 	var queue := {}
-	submit(queue, {"id":"local-mining","target":"dock","action":priority}, local_link(tick), tick, 0)
+	var submitted := submit(queue, {"id":"local-mining","target":"dock","action":priority}, local_link(tick), tick, 0)
+	if not queue.has("local-mining"):
+		return submitted
 	var entry: Dictionary = queue["local-mining"]
 	dispatch(entry, func(target: String, action: String): return native_local(sim, target, action))
 	return entry.duplicate(true)
@@ -175,3 +177,15 @@ static func restore(data: Dictionary) -> Dictionary:
 			entry["reason"] = "Reconcile native receipt before any retry"
 		restored[id] = entry
 	return {"ok":true,"entries":restored}
+
+## Reconcile uncertain delivery only with a trusted native receipt.
+static func reconcile(entry: Dictionary, native_receipt: Dictionary) -> bool:
+	if entry.get("state") != "uncertain":
+		return false
+	if native_receipt.get("id") != entry.get("id") or native_receipt.get("target") != entry.get("target") or native_receipt.get("action") != entry.get("action"):
+		return false
+	if not native_receipt.get("accepted") is bool:
+		return false
+	entry["state"] = "accepted" if native_receipt["accepted"] else "refused"
+	entry["reason"] = String(native_receipt.get("reason", "Native receipt reconciled"))
+	return true
