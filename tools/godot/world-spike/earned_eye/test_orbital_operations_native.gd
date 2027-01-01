@@ -65,6 +65,28 @@ func run() -> void:
 		ops.controls.pressed.emit()
 		workers.refresh()
 		check(not before.is_empty() and sim.save_json() == before, "filter, jump to controls and refresh do not mutate saved state")
+		# OPS-02 mining commands use the completed dock's native standing order.
+		ops.filter.select(0)
+		ops.filter.item_selected.emit(0)
+		var dock_index: int = ops.displayed_ids.find("dock")
+		check(dock_index >= 0, "dock mining controls accessible")
+		if dock_index >= 0:
+			ops.picker.select(dock_index)
+			ops.picker.item_selected.emit(dock_index)
+			var original_priority: String = sim.get_works()["order"]
+			for priority in ["ice", "iron", "both"]:
+				var button: Button = ops.mining_buttons[priority]
+				check(button.visible, "mining priority visible: " + priority)
+				if not button.disabled:
+					button.pressed.emit()
+				check(String(sim.get_works()["order"]) == priority, "native mining priority: " + priority)
+				check(button.disabled, "current mining priority disabled")
+				var mining_saved: String = sim.save_json()
+				workers.command_mining(sim, priority)
+				workers.command_mining(sim, "unsupported")
+				check(sim.save_json() == mining_saved, "duplicate and unsupported mining orders preserve state")
+			workers.command_mining(sim, original_priority)
+			workers.refresh()
 	if load_fixture("freight_save.json"):
 		ops.filter.select(0)
 		ops.filter.item_selected.emit(0)
