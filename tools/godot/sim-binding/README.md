@@ -32,7 +32,7 @@ Native reference: compile `src/native_parity_main.cpp` with `-I../../../src/simu
 
 ## Check
 
-    python check_parity.py --godot PATH\Godot_v4.7.2-stable_win64_console.exe --native PATH\native_parity.exe
+    python check_parity.py --godot PATH\Godot_v4.8-stable_win64_console.exe --native PATH\native_parity.exe
 
 ## Known issue
 

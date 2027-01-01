@@ -3,7 +3,7 @@
 Runs the native reference executable and the headless Godot script (tests/parity.gd) through the
 GDExtension, then compares their output line by line. Exit 0 only if every line matches.
 
-    python check_parity.py --godot PATH\\Godot_v4.7.2-stable_win64_console.exe --native PATH\\native_parity.exe
+    python check_parity.py --godot PATH\\Godot_v4.8-stable_win64_console.exe --native PATH\\native_parity.exe
 
 Known issue (documented in README): on Godot 4.7.2 with this toolchain, the very first headless
 `--import` of a project that registers any extension class exits with a crash after the import has

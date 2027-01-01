@@ -9,7 +9,7 @@ Owner direction: realistic cinematic 3D only. This small tool proves one existin
 
 ## Run on an authorized Windows machine
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot/prime-rig-proof/run_import_proof.ps1 -GodotExe "C:\path\to\Godot_v4.7.2-stable_win64_console.exe"
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/godot/prime-rig-proof/run_import_proof.ps1 -GodotExe "C:\path\to\Godot_v4.8-stable_win64_console.exe"
 
 Requires: Godot 4.7.2, Node 22+, CMake and C++20 compiler. On Azathoth/Windows the runner explicitly selects the installed Visual Studio 2026 (MSVC) generator. Other platforms use the default CMake generator. No npm install, cloud generation, paid models or Blender required. Default output is a unique folder under %TEMP%. Override with -WorkDir "C:\safe\external\path". The runner rejects paths inside the repository and does not touch Unreal, owner worktrees, or agent processes. Generated GLBs, imported engine cache and test receipt remain external; no binary assets are silently added to the repository.
 

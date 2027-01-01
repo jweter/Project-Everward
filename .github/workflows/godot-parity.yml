@@ -2,7 +2,7 @@ name: Godot parity
 
 # #378 G03 for the Godot path: on every change to the simulation core or the EverwardSim binding, build the
 # GDExtension and the native reference on a clean runner, run the parity scenario in the official headless Godot
-# 4.7.2 and require every line to match (tools/godot/sim-binding/check_parity.py). The world-spike acceptance modes
+# 4.8 and require every line to match (tools/godot/sim-binding/check_parity.py). The world-spike acceptance modes
 # need the custom godot-voxel engine build and still run locally (their report.json records the exact build).
 
 on:
@@ -16,6 +16,7 @@ on:
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
       - ".github/actions/earned-eye/**"
+      - "tools/godot/world-spike/*voxel_extension.py"
   push:
     branches:
       - main
@@ -28,6 +29,7 @@ on:
       - "tools/godot/world-spike/wreck_preview/awakening_wreck_power.glb"
       - ".github/workflows/godot-parity.yml"
       - ".github/actions/earned-eye/**"
+      - "tools/godot/world-spike/*voxel_extension.py"
   workflow_dispatch:
 
 permissions:
@@ -38,8 +40,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GODOT_VERSION: "4.7.2-stable"
-  # the godot-cpp commit the binding is built and verified with locally (4.5 API, forward-compatible with 4.7)
+  GODOT_VERSION: "4.8-stable"
+  # the godot-cpp commit the binding is built and verified with locally (4.5 API, forward-compatible with 4.8)
   GODOT_CPP_COMMIT: "27d9dd23c83871e0619fca5dc2cddfbfd69e926a"
 
 jobs:
@@ -52,6 +54,9 @@ jobs:
 
       - name: Build the extension and the test project
         uses: ./.github/actions/earned-eye
+
+      - name: Test pinned voxel installer
+        run: python -m unittest discover -s tools/godot/world-spike -p test_install_voxel_extension.py
 
       - name: Build the native parity reference
         run: g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/native_parity_main.cpp -o native_parity

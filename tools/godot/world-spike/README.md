@@ -9,7 +9,12 @@ Owner question (2026-11-27): can Godot deliver the Everward world feel if Unreal
 
 ## Run it
 
-Needs a Godot 4.7.x **with the Voxel Tools module compiled in**, for example `godot.windows.editor.x86_64.exe` from https://github.com/Zylann/godot_voxel/releases (v1.7 is Godot 4.7.2). Nothing is downloaded or installed by this project.
+Target runtime: official Godot 4.8 stable plus the pinned Voxel Tools v1.7x GDExtension. Install the official editor and matching export templates from https://godotengine.org/download/archive/. In a clean checkout run:
+
+    python tools/godot/world-spike/install_voxel_extension.py
+    Godot_v4.8-stable_win64_console.exe --headless --path tools/godot/world-spike --import
+
+The installer verifies the upstream archive SHA256, stages only the addon, and refuses to overwrite an existing installation. An offline archive can be supplied with --archive. Do not commit the extracted addon. Build the native EverwardSim binding as before. The older 4.7.2 module build is a rollback/legacy diagnostic only; never load the voxel GDExtension into that module build. On a first-import shutdown crash, require a successful second import and passing real runtime tests; do not treat a crash as success. The earned-eye CI and shipping package remain isolated from the voxel demo.
 
     # scripted flight: writes screenshots and metrics.txt, then quits (~30 s)
     godot.windows.editor.x86_64.exe --path tools/godot/world-spike --resolution 960x540 -- --autotest --out=D:\some\folder
