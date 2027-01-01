@@ -65,6 +65,8 @@ either. See the [ship evolution plan](SHIP_EVOLUTION_PLAN.md).
 
 There is no required two-hour launch deadline. Enjoyable progress matters more than speed. Launch begins a new expansion and discovery era: establish a remote operations center and grow an orbital station into a persistent hub for ship automation, gathering, building, surveying, manufacturing, repair and research. Keep developing the original assets and new hubs while exploring; do not make the player abandon hard-won infrastructure. Grow through scientifically motivated, versioned improvement of every technology family, with no arbitrary final tier. Remote control respects communication range/delay, native material and energy accounting and local autonomy. See the [roadmap's orbital operations direction](ROADMAP.md#orbital-operations-and-remote-exploration--owner-direction-2027-01-01) for staged implementation and acceptance; this is a future capability, not a claim it is already built.
 
+The player becomes a designer and a gardener as well as an engineer: they fly ships they drew themselves, from hand-sized swarm probes to titans like moons, and learn to grow forests and refill oceans on worlds that had none. See the [plan of January 1, 2027](expansion/OWNER_PLAN_2027-01-01.md).
+
 ## The experience we are building
 
 Everward should support both analytical play and awe. A player may spend one session optimizing mining throughput and another hiding the HUD to watch an orbital sunrise over a ringed planet.

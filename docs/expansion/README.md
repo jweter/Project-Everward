@@ -14,6 +14,9 @@ This is an implementation-facing decomposition of [Roadmap](../ROADMAP.md), [Vis
 | RND | [Technology research and industry](TECHNOLOGY_RESEARCH.md) | 4–5, 12, 19 | Turn earned evidence into a qualified, useful improvement | real science/industry, inventory |
 | SHP | [Ship evolution and lineage](SHIP_EVOLUTION.md) | 5–7, 12, 19 | Visibly install a qualified, named component revision and compare capability | RND qualification and native mounting |
 | GAL | [Distributed galactic expansion](GALACTIC_EXPANSION.md) | 7–8, 10–20 | Delayed remote order/receipt across two bounded regions | OPS, FLT, SCI, travel and latency gates |
+| LIF | [Growing life](OWNER_PLAN_2027-01-01.md#4-order-of-work) (owner wish, 2027-01-01) | 7, 11, 15 | Grow one hardy organism on a world checked to be lifeless, persist it | generated worlds (SCI, GAL); what the living world taught |
+
+**The owner's plan of 2027-01-01** (ship types, design tool, sizes from swarm to titan, generated worlds, growing life) is recorded in [one page](OWNER_PLAN_2027-01-01.md) that keeps the owner's wishes, ChatGPT's proposals and Claude's answers apart. Read it before picking a slice.
 
 **Integration graph:** GEN → OPS → STA and FLT; SCI may progress on its existing local survey path independently; SCI + existing fabrication → RND → SHP; OPS + FLT + SCI + SHP capability and phase gates → GAL. Station and fleet reinforce each other rather than require circular unlocks: existing dock and current workers are the bootstrap. Each branch repeats the loop notice → choose → act/delegate → observe → learn → improve. Start with clarity and reliability; no forced launch speed or obligatory grind. The two-hour goal is historical, not a campaign requirement; the short demo is a separate scope question.
 
