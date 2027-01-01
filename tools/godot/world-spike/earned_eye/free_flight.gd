@@ -119,7 +119,10 @@ func key(code: int, pressed: bool) -> bool:
 	if code != KEY_SPACE and code not in KEYS:
 		return false
 	if pressed:
-		jose.on = false
+		# What José held has no key under a finger, so nothing would ever let it go.
+		if jose.on:
+			jose.on = false
+			held.clear()
 		held[code] = true
 	else:
 		held.erase(code)
@@ -202,7 +205,9 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			from_stern = false
 			from_rock = false
 			from_hauler = false
-			jose.on = false
+			if jose.on:
+				jose.on = false
+				let_go()
 			admired = 0.0
 			said = ""
 			doing = ""

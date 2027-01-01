@@ -152,5 +152,18 @@ func in_orbit() -> void:
 	check(eye.sim.get_tick() > saved and not flight.info.is_empty(), "Space and B never go back to an older save")
 	if eye.departure_view.asking():
 		eye.departure_view.stay.pressed.emit()
+	# The keys José holds are not the player's: they go when the player takes over.
+	flight.jose.on = true
+	flight.held = {KEY_W:true}
+	flight.key(KEY_A, true)
+	check(not flight.jose.on and flight.held.keys() == [KEY_A], "a flying key takes over from José, and his own keys are let go")
+	flight.key(KEY_A, false)
+	check(flight.held.is_empty(), "and nothing goes on pushing afterwards")
+	flight.jose.on = true
+	flight.held = {KEY_W:true}
+	flight.aim = Vector2(0.2, 0.0)
+	flight.steer(eye.sim)
+	check(not flight.jose.on and flight.held.is_empty(), "the mouse takes over the same way")
+	flight.let_go()
 	# The fixture is still in two halves, so José says why he waits.
 	check(not flight.whole() and flight.jose.toggle(flight).contains("one hull") and not flight.jose.on, "José waits until the hull is whole")
