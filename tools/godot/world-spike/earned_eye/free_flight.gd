@@ -82,6 +82,7 @@ var since := 0.0                 # seconds the player has had the controls
 var digging := false             # the hauler has a place to dig, and keeps it for the trip
 var dig_way := Vector3.UP
 var watch_dock := false           # the picture goes over there once there is something to see
+var from_center := false          # out of the control center's windows
 var from_rock := false            # through the eye the builder sets up beside the dock
 var from_stern := false          # joined: the player looks through the other half's eye
 var passed := 0.0                # seconds since the last picture
@@ -165,7 +166,7 @@ func steer(sim: Object) -> void:
 
 ## The player looks along the nose, with the controls in hand.
 func can_aim() -> bool:
-	return not info.is_empty() and not moored() and not held_still() and not docking() and not stern_view() and not hauler_view() and not rock_view() and not far_view() and not foot_view()
+	return not info.is_empty() and not moored() and not held_still() and not docking() and not stern_view() and not hauler_view() and not rock_view() and not far_view() and not foot_view() and not center_view()
 
 ## A mouse event while flying. True if it was for the controls.
 func mouse(event: InputEvent, area: Rect2) -> bool:
@@ -208,6 +209,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			if jose.on:
 				jose.on = false
 				let_go()
+			from_center = false
 			admired = 0.0
 			said = ""
 			doing = ""
@@ -363,6 +365,8 @@ func _go_into(new_one: bool) -> void:
 	closer = false
 	from_rock = false
 	from_foot = false
+	from_center = false
+	from_hauler = false
 	from_stern = false
 	if workers != null:
 		workers.looking = -1
@@ -623,7 +627,7 @@ func sun() -> Vector3:
 
 ## Nothing else has the picture.
 func own_view() -> bool:
-	return arriving <= 0.0 and not (stern_view() or hauler_view() or rock_view() or far_view() or foot_view() or child_view())
+	return arriving <= 0.0 and not (center_view() or stern_view() or hauler_view() or rock_view() or far_view() or foot_view() or child_view())
 
 func sharp() -> bool:
 	return moved() and String(legacy.get("better", "")) == "eye"
@@ -708,7 +712,7 @@ func works_wait() -> bool:
 		return under_way() and not in_sight() or float(voyage["relief_s"]) > 0.0
 	if heir().get("begun", false) and not heir()["whole"] and next_work() != "haul":
 		return true
-	return not works.is_empty() and (String(works["making"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "" or news_coming())
+	return not works.is_empty() and (String(works["making"]) != "" or String(works["center"]["study"]) != "" or not work_blocker().is_empty() or DockWorks.doing(works) != "" or news_coming())
 
 ## Eight straps cut from the old hull, laid round the break.
 func _weld() -> void:
@@ -798,9 +802,31 @@ func has_rock_eye() -> bool:
 
 func look_at_dock() -> void:
 	from_rock = true
+	from_center = false
+	from_hauler = false
 	from_foot = false
 	if workers != null:
 		workers.looking = -1
+
+## There is a room on the dock to look out of (docs/CONTROL_CENTER_MK1.md).
+func has_center() -> bool:
+	return int(works.get("center", {}).get("level", 0)) > 0
+
+func look_from_center() -> void:
+	if not has_center() or away() or wheel.driving():
+		return
+	from_center = true
+	from_hauler = false
+	from_rock = false
+	from_foot = false
+	from_stern = false
+	workers.looking = -1
+
+func center_view() -> bool:
+	return from_center and has_center() and home() and not far_view() and workers != null and workers.room != null
+
+func center_eye() -> Transform3D:
+	return workers.room.eye()
 
 func rock_view() -> bool:
 	return from_rock and has_rock_eye() and not far_view()
@@ -809,8 +835,10 @@ func rock_view() -> bool:
 func rock_eye() -> Transform3D:
 	var up := float(building["ring_up_m"])
 	var sway := Vector3(sin(since*0.05)*0.5, sin(since*0.037)*0.25, 0.0)
-	var at: Vector3 = dock.global_transform*(ROCK_EYE + Vector3(0, up, 0) + sway)
-	var to: Vector3 = dock.global_transform*(ROCK_EYE_TO + Vector3(0, up, 0))
+	# With a control center on top there is more to see, so it stands farther off.
+	var tall := 1.0 if has_center() else 0.0
+	var at: Vector3 = dock.global_transform*(ROCK_EYE*(1.0 + 0.42*tall) + Vector3(0, up + 1.0*tall, 0) + sway)
+	var to: Vector3 = dock.global_transform*(ROCK_EYE_TO + Vector3(0, up + 3.0*tall, 0))
 	if child != null and child.visible and child.leaving():     # it watches it go
 		to = to.lerp(child.body.global_position, smoothstep(2.0, 14.0, float(heir()["gone_s"])))
 	if watch_fire > 0.0:        # it turns after the probe
@@ -827,6 +855,7 @@ func hauler_view() -> bool:
 
 func look_at_hauler() -> void:
 	from_hauler = true
+	from_center = false
 	from_stern = false
 	from_rock = false
 	from_foot = false
@@ -853,15 +882,23 @@ func next_eye() -> void:
 	if far_view():
 		var after := far.find(workers.looking) + 1
 		workers.looking = far[after] if after < far.size() else -1
+		if workers.looking < 0:
+			look_from_center()
+	elif from_center:
+		from_center = false
 	elif from_rock:
 		from_rock = false
 		from_foot = dug > 0
 		if not from_foot and not far.is_empty():
 			workers.looking = far[0]
+		elif not from_foot:
+			look_from_center()
 	elif foot_view():
 		from_foot = false
 		if not far.is_empty():
 			workers.looking = far[0]
+		else:
+			look_from_center()
 	elif from_stern:
 		from_stern = false
 		from_rock = has_rock_eye()
@@ -878,7 +915,9 @@ func next_eye_name() -> String:
 		return "the eye among the diggers"
 	if far_view() and workers.looking != far.back() or (from_rock or foot_view()) and not far_view() and not far.is_empty():
 		return "a survey probe's eye"
-	return "your own eye" if far_view() or foot_view() or from_rock or from_stern and not has_rock_eye() else "the eye on the rock" if from_stern else "your stern's eye"
+	if has_center() and not from_center and (far_view() or foot_view() or from_rock):
+		return "the control center"
+	return "your own eye" if from_center or far_view() or foot_view() or from_rock or from_stern and not has_rock_eye() else "the eye on the rock" if from_stern else "your stern's eye"
 
 func stern_eye() -> Transform3D:
 	var at: Vector3 = aft.global_transform*STERN_EYE
@@ -1032,10 +1071,12 @@ func flying_keys() -> Array:
 			keys.append(["X", "look wide" if closer else "look closer"])
 		if skin != null and String(legacy.get("switch_blocker", "-")).is_empty():
 			keys.append(["N", "into " + other_name()])
+		if not works.is_empty():
+			keys.append(["K", "control center"])
 		if home():
 			keys.append(["L", next_eye_name()])
 		if foot_view():               # the ship is not in this picture, and F is not for it
-			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "L"])
+			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "K", "L"])
 	return keys + [["B", "flight log"], ["Tab", "onboard computer"]]
 
 ## One line on where the hauler is, and when it is back.
@@ -1261,6 +1302,9 @@ class Marks extends Control:
 			return
 		if flight.hauler_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "THE HAULER AT WORK", COOL, 13)
+			return
+		if flight.center_view():
+			_words(Vector2(middle.x, seen.position.y + 44.0), "THE CONTROL CENTER", COOL, 13)
 			return
 		if flight.rock_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE ROCK", COOL, 13)

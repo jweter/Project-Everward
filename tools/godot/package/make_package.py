@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts together a copy of Everward that runs without Godot, git or an installer.
 
-  python make_package.py --godot <godot 4.7.2> --library <release EverwardSim library> --out <new folder>
+  python make_package.py --godot <godot 4.8> --library <release EverwardSim library> --out <new folder>
                          [--platform windows|linux] [--revision <commit>]
 
 Writes <out>/Everward (the folder a player unpacks) and <out>/Everward-<platform>.zip. Godot's export templates for
@@ -30,7 +30,7 @@ PROJECT = """config_version=5
 config/name="Everward"
 config/version="{version}"
 run/main_scene="res://earned_eye/awakening.tscn"
-config/features=PackedStringArray("4.7", "Forward Plus")
+config/features=PackedStringArray("4.8", "Forward Plus")
 [debug]
 file_logging/enable_file_logging=true
 [display]

@@ -5212,15 +5212,35 @@ public:
         if (what=="engine" && !works_.engine && works_.heavy_kg()+1e-9>=engine_heavy_kg && !near) return "Bring the probe up beside the rock first";
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
+        // A level can cost more than the stores hold: then waiting never helps, so it says what does.
+        if (what=="center" && !why.empty() && !near && center_level_iron_kg(works_.center.level+1)>dock_.iron_room_kg())
+            return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
     bool make_at_dock(std::string_view what) {
         if (!make_blocker(what).empty()) return false;
-        const auto bill=works_begin(works_,dock_,what);
-        if (bill.gas_kg>0.0) {
-            runtime_.consume_stored_material_kg(propellant_lot,std::min(bill.gas_kg,inventory_kg(propellant_lot)));
-            free_flight_->gas_kg=inventory_kg(propellant_lot);
-        }
+        pay_from_probe(works_begin(works_,dock_,what));
+        return true;
+    }
+    void pay_from_probe(const WorksBill& bill) {
+        if (bill.gas_kg<=0.0) return;
+        runtime_.consume_stored_material_kg(propellant_lot,std::min(bill.gas_kg,inventory_kg(propellant_lot)));
+        free_flight_->gas_kg=inventory_kg(propellant_lot);
+    }
+    // Control Center Mk I (docs/CONTROL_CENTER_MK1.md): what it works out, and whether it goes on by itself.
+    [[nodiscard]] std::string program_blocker(int which) const {
+        const double iron=dock_.iron_kg+own_iron_kg(),gas=dock_.gas_kg+own_gas_kg();
+        return everward::simulation::program_blocker(works_.center,which,iron,gas);
+    }
+    bool study_program(std::string_view id) {
+        const int which=program_index(id);
+        if (!dock_.done() || !program_blocker(which).empty()) return false;
+        pay_from_probe(program_begin(works_,dock_,which));
+        return true;
+    }
+    bool keep_studying(bool on) {
+        if (works_.center.level<center_keeps_level) return false;
+        works_.center.keeps=on;
         return true;
     }
     bool order_digging(std::string_view id) {
@@ -6664,7 +6684,7 @@ public:
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); center_work_v1(works_,dock_,own_iron_kg(),dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);

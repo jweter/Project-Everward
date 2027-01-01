@@ -8,12 +8,14 @@ signal mining_requested(priority: String)
 signal factory_requested(enabled: bool)
 signal logistics_requested(action: String, repeat: bool)
 signal production_requested(kind: String, body: int, count: int)
+const Link = preload("res://earned_eye/operations_link.gd")
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
 var picker: OptionButton
 var overview: Label
 var observed: Label
+var communications: Label
 var detail_title: Label
 var detail: Label
 var empty: Label
@@ -51,6 +53,7 @@ func _init() -> void:
 	column.add_child(Look.text("Orbital operations center", Look.HEADING, Look.ICE))
 	overview = _line(column)
 	observed = _line(column)
+	communications = _line(column)
 	observed.add_theme_color_override("font_color", Look.MUTED)
 	observed.add_theme_font_size_override("font_size", Look.SMALL)
 	var toolbar := HFlowContainer.new()
@@ -170,6 +173,7 @@ func present(next: Dictionary) -> void:
 	overview.text = String(model.get("overview", "Status not reported"))
 	var tick: Variant = model.get("tick")
 	observed.text = ("Local simulation snapshot · tick %s" % str(tick) if tick != null else "Local simulation snapshot · tick not reported") + "\nRemote signal age, link availability and per-asset power are not reported here."
+	communications.text = Link.family_summary(model.get("communications", {})) + "\nLocal controls remain available."
 	_refresh_choices()
 
 func _matches(row: Dictionary) -> bool:

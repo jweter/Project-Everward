@@ -58,3 +58,6 @@ private/product-reality-inbox/
 
 # Locally staged experimental Aura binaries, never commit or ship
 /unreal/Plugins/Autopilot/
+
+# Pinned local Voxel Tools release (installed, never committed)
+/tools/godot/world-spike/addons/zylann.voxel/
