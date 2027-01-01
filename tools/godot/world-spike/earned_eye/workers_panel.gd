@@ -52,6 +52,7 @@ func mount(eye: Node) -> void:
 	operations.rest_requested.connect(_rest_operation)
 	operations.route_requested.connect(_route_operation)
 	operations.survey_requested.connect(_survey_operation)
+	operations.mining_requested.connect(_mining_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -919,6 +920,28 @@ func take_controls(id: String) -> void:
 	refresh()
 
 ## OPS-02: explicit idempotent rest order for a single native freight slot.
+func _mining_operation(priority: String) -> void:
+	message = command_mining(host.sim, priority)
+	refresh()
+
+static func command_mining(sim: Object, priority: String) -> String:
+	if priority not in DIG_FOR:
+		return "Unsupported mining priority."
+	if not sim.get_departure().get("in_orbit", false):
+		return "Mining orders require orbit."
+	if not sim.get_dock().get("done", false):
+		return "Complete the orbital dock first."
+	var info: Dictionary = sim.get_works()
+	if not info.has("order"):
+		return "Mining order status unavailable."
+	if String(info["order"]) == priority:
+		return "Mining fleet already follows this priority."
+	if not sim.order_digging(priority):
+		return "Native mining order refused."
+	if String(sim.get_works().get("order", "")) != priority:
+		return "Mining order not confirmed by native state."
+	return "Mining priority accepted: %s." % {"both":"ice and iron", "ice":"ice first", "iron":"iron first"}[priority]
+
 func _survey_operation(enabled: bool) -> void:
 	message = command_survey(host.sim, enabled)
 	refresh()
