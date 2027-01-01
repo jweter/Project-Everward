@@ -36,7 +36,7 @@ static func find(host: Node, id: String) -> Dictionary:
 			out["whole"].append(host.launch_gear.sled)
 		"launch-tank": out = built(host.launch_gear.tank, "Launch tank")
 		"flyer": out = built(host.flyer, "Flyer")
-		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "ear", "child", "body": out = _orbit(host, id)
+		"weld", "builder", "dock", "digger", "probe", "freighter", "silo", "engine", "factory", "center", "ear", "child", "body": out = _orbit(host, id)
 		"mirror-row-1", "mirror-row-2", "mirror-row-3", "mirror-row-4", "mirror-row-5": return _mirrors(host, int(id.right(1)))
 		_:
 			var fresh := on_probe(host, id)
@@ -180,6 +180,7 @@ static func _orbit(host: Node, id: String) -> Dictionary:
 		"probe": return built(works.leaving if works.leaving != null else works.at_work, "Survey probe")
 		"factory": return built(works.hall, "Factory")
 		"silo": return added(works.hall, [works.silos[-1]], "Factory") if works.hall != null and not works.silos.is_empty() else {}
+		"center": return added(works.room, [works.room.parts[-1]], "Control center") if works.room != null and not works.room.parts.is_empty() else {}
 		"ear": return built(works.dish, "Listening dish")
 	return {}
 

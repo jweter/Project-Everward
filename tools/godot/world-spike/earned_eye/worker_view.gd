@@ -47,13 +47,19 @@ func built() -> Array:
 func blocker(id: String) -> String:
 	if not able() or not host.eye_online:
 		return "Bring the eye and its circuits online first"
-	if host.departing.get("flying", false) or host.sim.get_hop().get("in_flight", false):
+	if host.departing.get("flying", false) and not linked():
+		return "The probe is in the air" if host.free_flight == null or host.free_flight.works.is_empty() else "Too far for a bare wire. A control center on your dock reaches the crash site"
+	if host.sim.get_hop().get("in_flight", false):
 		return "The probe is in the air"
 	if host.survival_energy().get("ground_trial_active", false):
 		return "Stop the probe first"
 	if host.terminal.recovery.state not in ["idle", "complete"]:
 		return "Finish or recover the acquisition first"
 	return "" if driving() and info["id"] != id else String(host.sim.get_take_wheel_blocker(id))
+
+## From orbit it takes the control center's aerial, and its relays round the moon.
+func linked() -> bool:
+	return host.free_flight != null and not host.flying_free.is_empty() and host.free_flight.has_center()
 
 func take(id: String) -> bool:
 	if not blocker(id).is_empty():
@@ -121,7 +127,7 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_E, KEY_BACKSPACE:
 			var up := flying()
 			let_go()
-			host.last_command = "Back at the probe. "+("The flyer comes home by itself." if up else "The worker drives home and carries on.")
+			host.last_command = ("Back in orbit. " if linked() else "Back at the probe. ")+("The flyer comes home by itself." if up else "The worker drives home and carries on.")
 		KEY_Q:
 			if not next():
 				said = "There is no other worker to take over."
@@ -214,5 +220,5 @@ func key_list() -> Array:
 		keys.push_front(["F", "work this rock"])
 	if built().size() > 1:
 		keys.append(["Q", "next worker"])
-	keys.append_array([["E", "back to the probe"], ["P", "photo mode"], ["Tab", "onboard computer"], ["F6", "report a problem"]])
+	keys.append_array([["E", "back to orbit" if linked() else "back to the probe"], ["P", "photo mode"], ["Tab", "onboard computer"], ["F6", "report a problem"]])
 	return keys

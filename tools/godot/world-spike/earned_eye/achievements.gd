@@ -32,8 +32,11 @@ const CAST := {
 	"mirror-row-5":["Last mirror row", "The mirror field is complete.", ""],
 	"launch-tank":["Launch tank", "Room for all the gas that leaving takes.", "drive"],
 	"launch-nozzle":["Launch nozzle", "Two engines, side by side. Enough to leave.", "drive"]}
+## What the control center works out.
+const PROGRAMS := {"dig":["Better digging", "More ice and iron come up, every hour from now on."], "build":["Better building", "The dock makes everything sooner."],
+	"freight":["Better flying", "Every trip is shorter now."], "stores":["Deeper stores", "The dock has room for more."], "study":["Better thinking", "The next ideas come faster."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "child", "body"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "center", "child", "body"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -134,6 +137,11 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	add(out, "engine", 1 if works.get("engine", false) else 0, "Main engine", "Your own engine, cold since before you woke, can burn again.", "drive")
 	add(out, "factory", 1 if hall.get("built", false) else 0, "Factory", "From here on, fleets build themselves.")
 	add(out, "ear", 1 if works.get("ear", false) else 0, "Listening dish", "News from far away comes in many times faster.")
+	var center: Dictionary = works.get("center", {})
+	var level := int(center.get("level", 0))
+	add(out, "center", level, many("Control center", level), "One room, and the whole moon answers to it." if level < 2 else "It reaches further, and there is more of it.")
+	for p in center.get("programs", []):
+		add(out, "program-" + String(p["id"]), int(p["done"]), many(PROGRAMS[p["id"]][0], int(p["done"])), PROGRAMS[p["id"]][1])
 	var child: Dictionary = sim.get_successor() if sim.has_method("get_successor") else {}
 	var old: Dictionary = sim.get_legacy() if sim.has_method("get_legacy") else {}
 	var gone: int = sim.get_family().get("children", []).size() if sim.has_method("get_family") else 0

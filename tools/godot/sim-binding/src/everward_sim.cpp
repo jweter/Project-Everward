@@ -93,6 +93,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_digger_drive"),&EverwardSim::get_digger_drive);
     ClassDB::bind_method(D_METHOD("get_dock_field"),&EverwardSim::get_dock_field);
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
+    ClassDB::bind_method(D_METHOD("study_program","id"),&EverwardSim::study_program);
+    ClassDB::bind_method(D_METHOD("keep_studying","on"),&EverwardSim::keep_studying);
     ClassDB::bind_method(D_METHOD("order_factory", "what", "body", "n"), &EverwardSim::order_factory);
     ClassDB::bind_method(D_METHOD("set_factory_working", "on"), &EverwardSim::set_factory_working);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
@@ -2617,6 +2619,8 @@ Dictionary EverwardSim::get_successor_form(const String& better) const {
 }
 bool EverwardSim::order_factory(const String& what, int body, int n) { return core_.order_factory(what.utf8().get_data(), body, n); }
 bool EverwardSim::set_factory_working(bool on) { return core_.set_factory_working(on); }
+bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
+bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }
 void EverwardSim::keep_station(bool on) { core_.keep_station(on); }
 // Empty until the dock stands. What has not been visited is known only by its road.
@@ -2625,7 +2629,7 @@ Dictionary EverwardSim::get_works() const {
     Dictionary d;
     if (!core_.dock().done()) return d;
     const auto& w = core_.works();
-    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w.making);
+    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w);
     d["diggers"] = w.diggers; d["diggers_most"] = digger_most; d["order"] = String(std::string(dig_orders[w.order].id).c_str());
     const auto dig = core_.dig_now();
     d["dig_kgps"] = dig.kgps; d["ice"] = dig.ice; d["iron"] = dig.iron;
@@ -2655,25 +2659,43 @@ Dictionary EverwardSim::get_works() const {
         q["iron_kg"] = factory_iron_kg; q["heavy_kg"] = factory_heavy_kg;
         d["factory"] = q; d["factory_blocker"] = String::utf8(core_.make_blocker("factory").c_str());
     }
+    {
+        const auto& c = w.center;
+        static constexpr double gains[] = {program_dig_gain, program_build_gain, program_freight_gain, 0.0, program_study_gain};
+        Dictionary q; Array programs;
+        for (int i = 0; i < static_cast<int>(center_programs.size()); ++i) {
+            Dictionary p;
+            p["id"] = String(std::string(center_programs[static_cast<std::size_t>(i)]).c_str()); p["done"] = c.done[static_cast<std::size_t>(i)]; p["gain"] = gains[i];
+            p["iron_kg"] = program_step_iron_kg(c, i); p["gas_kg"] = program_step_gas_kg(c, i); p["study_s"] = program_step_s(c, i) / c.study_gain();
+            p["share"] = c.study == i ? c.study_s / program_step_s(c, i) : 0.0; p["blocker"] = String::utf8(core_.program_blocker(i).c_str());
+            programs.push_back(p);
+        }
+        q["level"] = c.level; q["steps_most"] = c.steps_most(); q["programs"] = programs; q["keeps"] = c.keeps; q["keeps_level"] = center_keeps_level;
+        q["study"] = c.study < 0 ? String() : String(std::string(center_programs[static_cast<std::size_t>(c.study)]).c_str());
+        q["iron_kg"] = center_level_iron_kg(c.level + 1); q["heavy_kg"] = center_level_heavy_kg(c.level + 1); q["make_s"] = center_level_s(c.level + 1) / works_pace(w);
+        q["store_iron_kg"] = program_store_iron_kg; q["store_gas_kg"] = program_store_gas_kg;
+        d["center"] = q; d["center_blocker"] = String::utf8(core_.make_blocker("center").c_str());
+    }
+    const double quick = w.center.freight_gain();   // so that what is shown is real time
     Array freighters;
     for (const auto& f : w.freighters) {
         static constexpr const char* legs[] = {"home", "out", "dig", "back"};
-        Dictionary q; q["bound"] = f.bound; q["leg"] = legs[static_cast<int>(f.leg)]; q["body"] = f.body; q["left_s"] = f.left_s; q["leg_s"] = freight_leg_s(f.leg, f.body);
+        Dictionary q; q["bound"] = f.bound; q["leg"] = legs[static_cast<int>(f.leg)]; q["body"] = f.body; q["left_s"] = f.left_s / quick; q["leg_s"] = freight_leg_s(f.leg, f.body) / quick;
         const double way = f.body < 0 ? 0.0 : survey_way_s(-1, f.body);
-        q["home_in_s"] = f.left_s + (f.leg == FreightLeg::out ? freight_dig_s + way : f.leg == FreightLeg::dig ? way : 0.0);
+        q["home_in_s"] = (f.left_s + (f.leg == FreightLeg::out ? freight_dig_s + way : f.leg == FreightLeg::dig ? way : 0.0)) / quick;
         freighters.push_back(q);
     }
     d["freighters"] = freighters;
     Array probes, bodies;
     for (const auto& p : w.probes) {
-        Dictionary q; q["at"] = p.at; q["to"] = p.to; q["left_s"] = p.left_s;
-        q["way_s"] = p.to < 0 ? 0.0 : survey_way_s(p.at, p.to);
+        Dictionary q; q["at"] = p.at; q["to"] = p.to; q["left_s"] = p.to < 0 ? p.left_s : p.left_s / quick;
+        q["way_s"] = p.to < 0 ? 0.0 : survey_way_s(p.at, p.to) / quick;
         probes.push_back(q);
     }
     int seen = 0;
     for (std::size_t i = 0; i < orbit_bodies.size(); ++i) {
         const auto& b = orbit_bodies[i];
-        Dictionary q; q["id"] = String(std::string(b.id).c_str()); q["up_km"] = b.up_km; q["round_deg"] = b.round_deg; q["tilt_deg"] = b.tilt_deg; q["seen"] = w.seen[i]; q["loads"] = static_cast<int64_t>(w.trips[i]); q["trip_s"] = freight_trip_s(static_cast<int>(i));
+        Dictionary q; q["id"] = String(std::string(b.id).c_str()); q["up_km"] = b.up_km; q["round_deg"] = b.round_deg; q["tilt_deg"] = b.tilt_deg; q["seen"] = w.seen[i]; q["loads"] = static_cast<int64_t>(w.trips[i]); q["trip_s"] = freight_trip_s(static_cast<int>(i)) / quick;
         if (w.seen[i]) {++seen; q["across_m"] = b.across_m; q["ice"] = b.ice; q["iron"] = b.iron; q["heavy"] = b.heavy;}
         bodies.push_back(q);
     }
