@@ -6,6 +6,7 @@ signal route_requested(asset_id: String, destination: int)
 signal survey_requested(enabled: bool)
 signal mining_requested(priority: String)
 signal factory_requested(enabled: bool)
+signal production_requested(kind: String, body: int, count: int)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -28,6 +29,10 @@ var mining_hint: Label
 var factory_start: Button
 var factory_pause: Button
 var factory_hint: Label
+var production_picker: OptionButton
+var production_count: SpinBox
+var production_apply: Button
+var production_targets: Array = []
 var mining_buttons: Dictionary = {}
 var command_asset := ""
 var model: Dictionary = {}
@@ -120,6 +125,17 @@ func _init() -> void:
 		if factory_pause.visible and not factory_pause.disabled:
 			factory_requested.emit(false))
 	column.add_child(factory_pause)
+	production_picker = OptionButton.new()
+	column.add_child(production_picker)
+	production_count = SpinBox.new()
+	production_count.step = 1
+	column.add_child(production_count)
+	production_apply = Button.new()
+	production_apply.text = "Set desired production count"
+	column.add_child(production_apply)
+	production_picker.item_selected.connect(func(_i): _sync_production(true))
+	production_count.value_changed.connect(func(_v): _sync_production(false))
+	production_apply.pressed.connect(_apply_production)
 	hide()
 
 func _line(parent: Node) -> Label:
@@ -289,7 +305,41 @@ func _show_factory_commands(row: Dictionary) -> void:
 	factory_hint.visible = show_factory
 	factory_start.disabled = not available or active
 	factory_pause.disabled = not available or not active
-	factory_hint.text = "Factory controls freight routes while active. Pausing retains existing routes. Edit production targets using existing controls."
+	factory_hint.text = "Factory controls freight routes while active. Pausing retains existing routes. Set desired production counts below."
+	_show_production(show_factory and available)
 
 func show_command_result(result: String) -> void:
 	command_result.text = result
+
+func _show_production(show_targets: bool) -> void:
+	var next: Array = model.get("production", []) if show_targets else []
+	var changed := next != production_targets
+	production_picker.visible = not next.is_empty()
+	production_count.visible = production_picker.visible
+	production_apply.visible = production_picker.visible
+	if changed:
+		var old := production_picker.selected
+		production_targets = next.duplicate(true)
+		production_picker.clear()
+		for target in production_targets:
+			production_picker.add_item("%s (desired %d)" % [target["label"], target["count"]])
+		production_picker.select(clampi(old, 0, next.size()-1) if not next.is_empty() else -1)
+	_sync_production(changed)
+
+func _sync_production(reset: bool) -> void:
+	var i := production_picker.selected
+	if i < 0 or i >= production_targets.size():
+		production_apply.disabled = true
+		return
+	var target: Dictionary = production_targets[i]
+	production_count.max_value = int(target["max"])
+	if reset:
+		production_count.set_value_no_signal(int(target["count"]))
+	production_apply.disabled = int(production_count.value) == int(target["count"])
+
+func _apply_production() -> void:
+	var i := production_picker.selected
+	if not production_apply.visible or production_apply.disabled or i < 0 or i >= production_targets.size():
+		return
+	var target: Dictionary = production_targets[i]
+	production_requested.emit(String(target["kind"]), int(target["body"]), int(production_count.value))
