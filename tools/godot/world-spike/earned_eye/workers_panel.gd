@@ -55,6 +55,7 @@ func mount(eye: Node) -> void:
 	operations.mining_requested.connect(_mining_operation)
 	operations.factory_requested.connect(_factory_operation)
 	operations.production_requested.connect(_production_operation)
+	operations.logistics_requested.connect(_logistics_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -1043,7 +1044,10 @@ func refresh() -> void:
 	intro.text = "Give workers standing orders or select Remote control from wherever the probe is parked. W/A/S/D drive, F assigns a rock, Q switches workers, and E returns to the probe. The probe eye must be online; there is no need to approach each worker." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
 	var orbital: bool = host.terminal.recovery.departure_info().get("in_orbit", false)
 	heading.text = "Fleet / operations" if orbital else "Workers / remote control"
-	operations.present(OperationsModel.capture(host.sim) if orbital else {})
+	var snapshot := OperationsModel.capture(host.sim) if orbital else {}
+	if not snapshot.is_empty():
+		snapshot["logistics"] = logistics_options(host.sim.get_dock(), host.sim.get_hauler(), host.free_flight.whole())
+	operations.present(snapshot)
 	if orbital:
 		intro.text = "Inspect your assets and choose what to mine, survey or carry using the existing order controls below."
 	status.text = message
@@ -1189,3 +1193,36 @@ static func command_production(sim: Object, kind: String, body: int, count: int)
 	var updated: Dictionary = sim.get_works()["factory"]
 	var actual: int = int(updated["routes"][body]) if kind == "freighter" else int(updated[keys[kind]])
 	return "Production target accepted." if actual == count else "Production target not confirmed."
+
+static func logistics_options(dock: Dictionary, haul_info: Dictionary, whole: bool) -> Dictionary:
+	var result := {}
+	if not dock.is_empty() and not dock.get("done", false):
+		result["build"] = {"label":"Stop after this piece" if dock.get("working", false) else "Build the dock" if dock.get("builder", false) else "Make a builder","blocker":"" if dock.get("working", false) else String(dock.get("blocker", "Status unavailable"))}
+	if not haul_info.is_empty():
+		if haul_info.get("ordered", false):
+			result["recall"] = {"label":"Finish hauling and rest","blocker":""}
+		else:
+			result["gas"] = {"label":"Send for gas","blocker":String(haul_info.get("gas_blocker", "Status unavailable"))}
+			if whole:
+				result["rock"] = {"label":"Mine the rock","blocker":String(haul_info.get("rock_blocker", "Status unavailable"))}
+			if float(haul_info.get("weld_share", 1.0)) <= 0.0:
+				result["plates"] = {"label":"Send for hull plates","blocker":String(haul_info.get("blocker", "Status unavailable"))}
+	return result
+
+func _logistics_operation(action: String, repeat: bool) -> void:
+	if not host.sim.get_departure().get("in_orbit", false):
+		return
+	var options := logistics_options(host.sim.get_dock(), host.sim.get_hauler(), host.free_flight.whole())
+	if not options.has(action) or not String(options[action]["blocker"]).is_empty():
+		message = "Logistics order unavailable."
+	elif action == "build":
+		host.order_dock()
+		message = host.last_command
+	elif action == "recall":
+		host.sim.recall_hauler()
+		message = "Hauler recall requested; current trip may finish."
+	else:
+		host.send_hauler(action, repeat)
+		message = host.last_command
+	refresh()
+	operations.show_command_result(message)
