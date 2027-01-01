@@ -9,6 +9,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -566,6 +567,7 @@ void orbit(Case& c) {
         a.yes("in_orbit",s.departure_state().in_orbit);
     });
 }
+#include "chaos_persistence_cases.hpp"
 } // namespace
 
 int main(int argc,char** argv) {
@@ -578,6 +580,12 @@ int main(int argc,char** argv) {
         if (id=="mining") mining(c); else if (id=="parcels") parcels(c);
         else if (id=="manufacture") manufacture(c); else if (id=="bots") bots(c);
         else if (id=="power") power(c); else if (id=="orbit") orbit(c);
+        else if (id=="persistence-opening") persistence_opening(c);
+        else if (id=="persistence-busy") persistence_busy(c);
+        else if (id=="persistence-workers") persistence_workers(c);
+        else if (id=="persistence-parcels") persistence_parcels(c);
+        else if (id=="persistence-orbit") persistence_orbit(c);
+        else if (id=="persistence-corrupt") persistence_corrupt(c);
         else throw std::runtime_error("unknown case");
         std::vector<std::string> plan;
         for (std::size_t at=0; at<=raw.size();) {

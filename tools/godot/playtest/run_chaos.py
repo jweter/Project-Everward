@@ -11,6 +11,7 @@ import subprocess
 from chaos_guided import PROFILES, inspect_guided
 from chaos_adversarial import PROFILE, MAX_SECONDS, MAX_SEED, inspect_adversarial
 from chaos_replay import encode_plan, inspect_trace
+from chaos_persistence_ui import PROFILE as PERSISTENCE_UI, MAX_SECONDS as SAVE_MAX_SECONDS, inspect_persistence_ui
 
 
 def classify(code, log: str, steps: int, profile: str, seed: int) -> str:
@@ -57,6 +58,15 @@ def run_adversarial(godot: Path, project: Path, out: Path, seed: int, timeout: i
                          build_id, lambda code, log: inspect_adversarial(code, log, seed))
 
 
+def run_persistence_ui(godot: Path, project: Path, out: Path, timeout: int,
+                       build_id: str = "unverified") -> dict:
+    if type(timeout) is not int or not 1 <= timeout <= SAVE_MAX_SECONDS:
+        raise ValueError("save suite execution budget invalid")
+    return _run_isolated(godot, project, out, timeout, "test_save_games.gd",
+                         ["--chaos-persistence"], {"profile": PERSISTENCE_UI}, build_id,
+                         inspect_persistence_ui)
+
+
 def run_replay(godot: Path, project: Path, out: Path, plan: list, seed: int,
                goals: str, timeout: int, build_id: str) -> dict:
     encoded = encode_plan(plan)
@@ -78,6 +88,8 @@ def _run_isolated(godot, project, out, timeout, script, flags, identity, build_i
     sandbox.mkdir()
     if script == "test_guided_start.gd":
         (sandbox / ".everward-chaos-guided").write_bytes(b"everward.chaos-guided/1\n")
+    if script == "test_save_games.gd":
+        (sandbox / ".everward-chaos-persistence").write_bytes(b"everward.chaos-persistence/1\n")
     if script == "chaos_adversarial.gd":
         (sandbox / ".everward-chaos-adversarial").write_bytes(b"everward.chaos-adversarial/1\n")
     if "--profile=replay" in flags:
@@ -113,7 +125,7 @@ def main() -> int:
     parser.add_argument('--godot', type=Path, required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES, PROFILE), required=True)
+    parser.add_argument('--profile', choices=('normal', 'rebel', *PROFILES, PROFILE, PERSISTENCE_UI), required=True)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--steps', type=int)
     parser.add_argument('--timeout', type=int)
@@ -127,6 +139,12 @@ def main() -> int:
             config = {key: value for key, value in config.items() if key not in ("seed", "steps")}
             config["timeout"] = args.timeout if args.timeout is not None else 3600
             report = run_guided(**config)
+        elif args.profile == PERSISTENCE_UI:
+            if args.seed is not None or args.steps is not None:
+                parser.error("persistence UI uses fixed save suite, not seed/steps")
+            report = run_persistence_ui(args.godot, args.project, args.out,
+                                        args.timeout if args.timeout is not None else SAVE_MAX_SECONDS,
+                                        args.build_id)
         elif args.profile == PROFILE:
             if args.steps is not None:
                 parser.error("adversarial profile has a fixed bounded case set")

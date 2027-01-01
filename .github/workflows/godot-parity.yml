@@ -125,7 +125,8 @@ jobs:
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_rift_hop.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_salvage.gd -- "--rift-save=$RUNNER_TEMP/hardware-fixtures/rift.json"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_true_colour.gd -- "--colour-save=$RUNNER_TEMP/hardware-fixtures/colour.json"
-          timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_save_games.gd
+          # Run the existing full named-save suite once in a guarded disposable home.
+          python tools/godot/playtest/run_chaos.py --godot "$godot" --project "$test_project" --out "$RUNNER_TEMP/chaos-persistence-ui" --profile persistence-ui --build-id "$GITHUB_SHA"
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_play_together.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_inventory_guidance.gd
           timeout 900 "$godot" --headless --path "$test_project" --script res://earned_eye/test_bug_report.gd
@@ -223,6 +224,31 @@ jobs:
             ${{ runner.temp }}/chaos-conservation-replay/replay-summary.json
             ${{ runner.temp }}/chaos-conservation-replay/*/native.log
             ${{ runner.temp }}/chaos-conservation-replay/*/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Verify CHAOS persistence, corruption refusal and exact native replay
+        run: |
+          source="$RUNNER_TEMP/chaos-persistence-source"
+          replay="$RUNNER_TEMP/chaos-persistence-replay"
+          record_status=0
+          replay_status=0
+          python tools/godot/playtest/run_conservation.py record --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --out "$source" --build-id "$GITHUB_SHA" --persistence || record_status=$?
+          python tools/godot/playtest/run_conservation.py replay --binary "$RUNNER_TEMP/chaos-conservation-native" --repo . --source "$source" --out "$replay" --build-id "$GITHUB_SHA" --persistence || replay_status=$?
+          test "$record_status" -eq 0 && test "$replay_status" -eq 0
+
+      - name: Preserve synthetic native persistence evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chaos-persistence-evidence
+          path: |
+            ${{ runner.temp }}/chaos-persistence-source/manifest.json
+            ${{ runner.temp }}/chaos-persistence-source/*/native.log
+            ${{ runner.temp }}/chaos-persistence-source/*/report.json
+            ${{ runner.temp }}/chaos-persistence-replay/replay-summary.json
+            ${{ runner.temp }}/chaos-persistence-replay/*/native.log
+            ${{ runner.temp }}/chaos-persistence-replay/*/report.json
           if-no-files-found: ignore
           retention-days: 7
 

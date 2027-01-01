@@ -10,7 +10,7 @@ import re
 import subprocess
 import time
 
-from chaos_conservation import (CASES, MAX_LOG, MAX_TIMEOUT, MAX_TRIAL_SECONDS, SCHEMA,
+from chaos_conservation import (CASES, CONSERVATION_CASES, PERSISTENCE_CASES, MAX_LOG, MAX_TIMEOUT, MAX_TRIAL_SECONDS, SCHEMA,
                                 canonical_plan, exact_match, inspect_conservation, require, validate_plan)
 
 FIXTURES = tuple(f"tools/godot/world-spike/earned_eye/{name}_save.json"
@@ -81,7 +81,7 @@ def budgets(timeout, trial_timeout):
 
 def run_cases(binary, repo, out, build_id, cases=None, timeout=MAX_TIMEOUT, trial_timeout=MAX_TRIAL_SECONDS):
     budgets(timeout, trial_timeout)
-    chosen = list(CASES) if cases is None else cases
+    chosen = list(CONSERVATION_CASES) if cases is None else cases
     require(isinstance(chosen, list) and chosen and len(set(chosen)) == len(chosen)
             and all(case in CASES for case in chosen), "invalid case selection")
     runtime = identity(binary, repo, build_id)
@@ -160,12 +160,16 @@ def main():
         sub.add_argument("--repo", type=Path, required=True)
         sub.add_argument("--out", type=Path, required=True)
         sub.add_argument("--build-id", required=True)
-        sub.add_argument("--case", choices=CASES, action="append", dest="cases")
+        selection = sub.add_mutually_exclusive_group()
+        selection.add_argument("--case", choices=CASES, action="append", dest="cases")
+        selection.add_argument("--persistence", action="store_true", help="select all CHAOS-06 save/recovery cases")
         sub.add_argument("--timeout",type=int,default=MAX_TIMEOUT)
         sub.add_argument("--trial-timeout",type=int,default=MAX_TRIAL_SECONDS)
         if mode=="replay":
             sub.add_argument("--source",type=Path,required=True)
     config=vars(parser.parse_args()); mode=config.pop("mode")
+    if config.pop("persistence"):
+        config["cases"]=list(PERSISTENCE_CASES)
     try:
         result=run_cases(**config) if mode=="record" else replay_cases(**config)
     except (ValueError, OSError, TypeError, KeyError, OverflowError) as exc:
