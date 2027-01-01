@@ -1529,6 +1529,14 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("study_s", JsonValue(n.study_s)); q.set("keeps", JsonValue(n.keeps));
                 c.set("center", std::move(q));
             }
+            if (const auto& t = w.station; t.out() > 0) {
+                JsonValue q = JsonValue::make_object(), all = JsonValue::make_array();
+                for (const int k : t.modules) all.push_back(JsonValue(std::string(station_kinds[static_cast<std::size_t>(k)])));
+                q.set("modules", std::move(all));
+                if (t.adrift >= 0) { q.set("adrift", JsonValue(std::string(station_kinds[static_cast<std::size_t>(t.adrift)]))); q.set("tow_s", JsonValue(t.tow_s)); }
+                if (t.foundry_kg > 0.0) q.set("foundry_kg", JsonValue(t.foundry_kg));
+                c.set("station", std::move(q));
+            }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
             if (std::any_of(w.spots.begin(), w.spots.end(), [](const auto& s) { return way_set(s.at) || way_set(s.spot); })) {
                 JsonValue spots = JsonValue::make_array();
@@ -2336,6 +2344,15 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 for (std::size_t i = 0; i < done.size(); ++i) n.done[i] = small(done[i]);
                 if (n.level < 1 || !center_valid(n)) throw std::runtime_error("invalid control center");
                 o.dock.stores = n.stores();
+            }
+            if (const JsonValue* q = c->find("station")) {
+                auto& t = w.station;
+                const auto& all = q->require("modules").as_array();
+                if (all.size() > static_cast<std::size_t>(station_places_most)) throw std::runtime_error("invalid station");
+                for (const auto& k : all) t.modules.push_back(station_kind(k.as_string()));
+                if (const JsonValue* k = q->find("adrift")) { t.adrift = station_kind(k->as_string()); t.tow_s = q->require("tow_s").as_double(); if (t.adrift < 0) throw std::runtime_error("invalid station"); }
+                if (const JsonValue* k = q->find("foundry_kg")) t.foundry_kg = k->as_double();
+                if (t.out() < 1 || !station_valid(t)) throw std::runtime_error("invalid station");
             }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
             if (const JsonValue* q = c->find("spots")) {
@@ -4037,7 +4054,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const double there=static_cast<double>(save.simulation_tick-probe.orbit->launch_tick)/SimulationClock::TicksPerSecond;
             const double most=dig_most_kgps(w,dock_dig_kgps+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there*w.center.freight_gain()+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
-            if (center_least_s(w.center,works_pace(w))>there+1e-3) throw std::runtime_error("the control center is older than its dock");
+            if (w.station.foundry_kg>foundry_share*w.station.count(0)*most+1e-6) throw std::runtime_error("the foundry found more than was dug");
+            if (w.station.out()*module_make_s/works_pace(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
+            if (center_least_s(w.center,works_pace(w),w.study_pace())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             const auto fetched=freight_got(w);

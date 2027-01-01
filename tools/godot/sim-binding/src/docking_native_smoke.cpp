@@ -11,7 +11,7 @@
 #include "voyage_check.hpp"
 #include "change_of_body_check.hpp"
 #include "digger_drive_check.hpp"
-#include "control_center_check.hpp"
+#include "station_check.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -33,4 +33,5 @@ int main(int count, char** words) {
     check_change_of_body(mended, "engine");
     check_digger_drive(mended);
     check_control_center(mended);
+    check_station(mended);
 }
