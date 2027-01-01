@@ -924,6 +924,7 @@ func take_controls(id: String) -> void:
 func _factory_operation(enabled: bool) -> void:
 	message = command_factory(host.sim, enabled)
 	refresh()
+	operations.show_command_result(message)
 
 static func command_factory(sim: Object, enabled: bool) -> String:
 	if not sim.get_departure().get("in_orbit", false):
@@ -941,6 +942,7 @@ static func command_factory(sim: Object, enabled: bool) -> String:
 func _mining_operation(priority: String) -> void:
 	message = command_mining(host.sim, priority)
 	refresh()
+	operations.show_command_result(message)
 
 static func command_mining(sim: Object, priority: String) -> String:
 	if priority not in DIG_FOR:
@@ -963,6 +965,7 @@ static func command_mining(sim: Object, priority: String) -> String:
 func _survey_operation(enabled: bool) -> void:
 	message = command_survey(host.sim, enabled)
 	refresh()
+	operations.show_command_result(message)
 
 static func command_survey(sim: Object, enabled: bool) -> String:
 	if not sim.get_departure().get("in_orbit", false):
@@ -984,10 +987,12 @@ static func command_survey(sim: Object, enabled: bool) -> String:
 func _rest_operation(asset_id: String) -> void:
 	message = rest_freighter(host.sim, asset_id)
 	refresh()
+	operations.show_command_result(message)
 
 func _route_operation(asset_id: String, destination: int) -> void:
 	message = command_freighter(host.sim, asset_id, destination)
 	refresh()
+	operations.show_command_result(message)
 
 static func rest_freighter(sim: Object, asset_id: String) -> String:
 	return command_freighter(sim, asset_id, -1)
