@@ -5,6 +5,7 @@ signal rest_requested(asset_id: String)
 signal route_requested(asset_id: String, destination: int)
 signal survey_requested(enabled: bool)
 signal mining_requested(priority: String)
+signal factory_requested(enabled: bool)
 const Look = preload("res://earned_eye/interface_theme.gd")
 const FILTERS := ["All assets", "Needs attention", "Station", "Workers", "Ships"]
 var filter: OptionButton
@@ -23,6 +24,9 @@ var survey_start: Button
 var survey_pause: Button
 var survey_hint: Label
 var mining_hint: Label
+var factory_start: Button
+var factory_pause: Button
+var factory_hint: Label
 var mining_buttons: Dictionary = {}
 var command_asset := ""
 var model: Dictionary = {}
@@ -95,6 +99,15 @@ func _init() -> void:
 		column.add_child(button)
 		mining_buttons[priority] = button
 	destination_picker.item_selected.connect(func(_i): _update_command_buttons(_selected()))
+	factory_hint = _line(column)
+	factory_start = Button.new()
+	factory_start.text = "Start factory automation"
+	factory_start.pressed.connect(func(): factory_requested.emit(true))
+	column.add_child(factory_start)
+	factory_pause = Button.new()
+	factory_pause.text = "Pause factory automation"
+	factory_pause.pressed.connect(func(): factory_requested.emit(false))
+	column.add_child(factory_pause)
 	hide()
 
 func _line(parent: Node) -> Label:
@@ -172,6 +185,7 @@ func _show_detail() -> void:
 	_show_commands(row)
 	_show_survey_commands(row)
 	_show_mining_commands(row)
+	_show_factory_commands(row)
 	if row.is_empty():
 		detail_title.text = ""
 		detail.text = ""
@@ -250,3 +264,14 @@ func _show_mining_commands(row: Dictionary) -> void:
 		var button: Button = mining_buttons[priority]
 		button.visible = show_mining
 		button.disabled = not available or current == priority
+
+func _show_factory_commands(row: Dictionary) -> void:
+	var show_factory := String(row.get("id", "")) == "factory"
+	var available := bool(model.get("factory_available", false))
+	var active := bool(model.get("factory_working", false))
+	factory_start.visible = show_factory
+	factory_pause.visible = show_factory
+	factory_hint.visible = show_factory
+	factory_start.disabled = not available or active
+	factory_pause.disabled = not available or not active
+	factory_hint.text = "Factory controls freight routes while active. Pausing retains existing routes. Edit production targets using existing controls."
