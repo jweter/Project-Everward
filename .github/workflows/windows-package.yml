@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GODOT_VERSION: "4.7.2-stable"
+  GODOT_VERSION: "4.8-stable"
   # the same godot-cpp commit as godot-parity.yml
   GODOT_CPP_COMMIT: "27d9dd23c83871e0619fca5dc2cddfbfd69e926a"
 
