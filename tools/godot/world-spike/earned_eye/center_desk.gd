@@ -29,6 +29,7 @@ var keeps: CheckBox
 var camp_box: VBoxContainer
 var camp := {}                   # worker id -> {doing, go}
 var answer: Label
+var fleet: Button
 var leave: Button
 var focus_before: Control
 var since := 0.0
@@ -76,6 +77,8 @@ func mount(eye: Node) -> void:
 	next.add_child(pair)
 	build = _button(pair, "", raise_level)
 	wait_level = _button(pair, "Let time pass until there is enough", wait_for.bind("center"))
+	fleet = _button(inside, "See everything in orbit and give orders", open_fleet)
+	fleet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	programs_box = VBoxContainer.new()
 	programs_box.add_theme_constant_override("separation", 8)
 	inside.add_child(programs_box)
@@ -183,6 +186,13 @@ func keep(on: bool) -> void:
 	host.sim.keep_studying(on)
 	refresh()
 
+## The list of all that flies and works up here is the onboard computer's Fleet page.
+func open_fleet() -> void:
+	close()
+	host.terminal.menu.show()
+	host.terminal.show_module("Workers")
+	host.terminal.refresh()
+
 func wait_for(what: String) -> void:
 	close()
 	host.time_lapse.start_for(what)
@@ -213,7 +223,7 @@ static func gain(p: Dictionary, c: Dictionary) -> String:
 	return PROGRAMS[p["id"]][2] % (n*float(c["store_iron_kg"]) if p["id"] == "stores" else 100.0*n*float(p["gain"]))
 
 static func minutes(seconds: float) -> String:
-	return "%.0f min" % ceilf(seconds/60.0)
+	return "%.0f min" % ceilf(seconds/60.0) if seconds < 3540.0 else ("%.1f h" % (ceilf(seconds/360.0)/10.0)).replace(".0 h", " h")
 
 func refresh() -> void:
 	var w := works()
@@ -240,6 +250,7 @@ func refresh() -> void:
 	if not making and not why.is_empty():
 		level_note.text += "\n" + why + "."
 	programs_box.visible = level > 0
+	fleet.visible = level > 0
 	camp_box.visible = level > 0
 	for p in c["programs"]:
 		_show_program(p, c)

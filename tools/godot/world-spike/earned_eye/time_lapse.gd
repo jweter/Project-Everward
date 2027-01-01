@@ -250,7 +250,7 @@ func _sight_in_s() -> float:
 func top_rate() -> float:
 	if voyaging or relief:
 		return HAUL_RATE
-	if listing or short:
+	if listing or short or making == "center":
 		return HAUL_RATE
 	if listening and asked == "" and not (digging or building or growing or making != "" or wanting != ""):
 		return minf(ceiling, minf(HAUL_RATE + shown_s*VERY_LONG_GAIN, LONGEST_RATE))

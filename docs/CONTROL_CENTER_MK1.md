@@ -12,7 +12,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 ## Player view
 
 - Once the dock stands, **K** opens the control center's panel. Its first level takes 160 kg of iron
-  and 10 minutes.
+  and 2 hours.
 - The center is a room with windows, over the dock and the moon. In the middle stands the moon made
   of light, with everything that goes round it. **L** goes through the eyes, and this room is one.
 - Every level can be seen from outside: a crown of aerials (2), a lit deck (3), two side rooms (4)
@@ -27,6 +27,8 @@ All numbers are a versioned gameplay balance proposal (v1).
 | Stores | room for 300 kg more iron and 200 kg more gas |
 | Study | programs are worked out 25% faster |
 
+- A button opens the Fleet page (docs/expansion/OPS_02_COMMAND_IMPLEMENTATION.md), which lists everything
+  in orbit and takes its orders. The center adds no second list.
 - From level 2 the center can take up the next program by itself. It uses the iron of a probe beside
   the dock too, but leaves what the next level takes.
 - The workers left at the crash site are listed there. "Take its controls" shows the basin from that
@@ -35,8 +37,11 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 ## Rules (`control_center.hpp`)
 
-- Level L takes 160·L kg of iron, and from level 3 also 12·(L − 2) kg of heavy metal from a freighter.
-- Step n of a program takes 40·n kg of iron, 20·n kg of gas and 5·n minutes, before the gain of Study.
+- Level L takes 160·L² kg of iron and 2·L hours, and from level 3 also 36·(L − 2) kg of heavy metal:
+  one more full freighter load every level.
+- Step n of a program takes 60·n kg of iron, 20·n kg of gas and n hours, before the gain of Study.
+- The pace is meant: the owner wants goals in orbit to take real time. The work goes on while the
+  player flies, digs or explores, and time-lapse passes an hour in about half a minute.
 - Each level allows two more steps of every program. One program is worked out at a time.
 - Costs are paid when the work starts. While the probe lies beside the dock it pays what the stores
   cannot.
@@ -54,6 +59,7 @@ saving, forged saves) and `test_control_center.gd` (the room, its panel, driving
 
 ## Next slices (proposed)
 
-1. An observatory on the station, to search the sky for new places and worlds.
+1. An observatory on the station, to search the sky for new places and worlds. The seeded catalog in
+   `astronomical_catalog.hpp` is the likely source of what it finds.
 2. Station modules with their own jobs, and standing orders for the whole fleet.
 3. Rock lifted from the crash site for programs of its own, and improvements to the ship itself.

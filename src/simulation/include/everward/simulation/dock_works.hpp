@@ -187,8 +187,9 @@ inline bool designs_valid(const DockWorks& w) {
     const auto fits = [&](const auto& c) { const auto* d = design_of(w.designs, c.version); return d && d->better == c.better; };
     return (!w.child.begun() || fits(w.child)) && (!w.body.begun() || fits(w.body)) && std::all_of(w.family.children.begin(), w.family.children.end(), fits);
 }
-inline double works_make_s(std::string_view what) {
-    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : what == "ear" ? ear_make_s : what == "center" ? center_make_s : 0.0;
+inline double works_make_s(const DockWorks& w) {
+    const std::string_view what = w.making;
+    return what == "digger" ? digger_make_s : what == "survey" ? survey_make_s : what == "freighter" ? freighter_make_s : what == "engine" ? engine_make_s : what == "factory" ? factory_make_s : what == "silo" ? silo_make_s : what == "ear" ? ear_make_s : what == "center" ? center_level_s(w.center.level + 1) : 0.0;
 }
 // There, a load dug, and home again.
 inline double freight_trip_s(int body) { return 2.0 * survey_way_s(-1, body) + freight_dig_s; }
@@ -216,7 +217,7 @@ inline bool factory_valid(const DockWorks& w) {
     return f.freighters() <= static_cast<int>(fleet_most);
 }
 inline bool works_valid(const DockWorks& w) {
-    if (!w.making.empty() && works_make_s(w.making) <= 0.0) return false;
+    if (!w.making.empty() && works_make_s(w) <= 0.0) return false;
     if (!center_valid(w.center) || (w.making == "center" && w.center.level >= center_level_most)) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
     if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
@@ -229,7 +230,7 @@ inline bool works_valid(const DockWorks& w) {
     if (!designs_valid(w)) return false;
     if (!successor_valid(w.child) || (w.child.begun() && !w.engine)) return false;
     if (!successor_valid(w.body) || (w.body.begun() && (!w.engine || !w.body.awake || w.body.gone_s != -1.0))) return false;
-    if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w.making) || !freight_valid(w) || !factory_valid(w)) return false;
+    if (!std::isfinite(w.make_s) || w.make_s < 0.0 || w.make_s > works_make_s(w) || !freight_valid(w) || !factory_valid(w)) return false;
     if (w.diggers < 0 || w.diggers + (w.making == "digger") > digger_most || w.probes.size() + (w.making == "survey") > survey_most || w.order >= dig_orders.size()) return false;
     if (!std::isfinite(w.paid_iron_kg) || w.paid_iron_kg < 0.0 || w.paid_iron_kg > w.cost_iron_kg() + 1e-9) return false;
     if (!std::isfinite(w.paid_gas_kg) || w.paid_gas_kg < 0.0 || w.paid_gas_kg > w.cost_gas_kg() + 1e-9) return false;
@@ -327,7 +328,7 @@ inline double works_pace(const DockWorks& w) { return (w.factory.built ? factory
 inline void works_step_v1(DockWorks& w, double dt) {
     if (!w.making.empty()) {
         w.make_s += dt * works_pace(w);
-        if (w.make_s + 1e-9 >= works_make_s(w.making)) {
+        if (w.make_s + 1e-9 >= works_make_s(w)) {
             if (w.making == "digger") ++w.diggers;
             else if (w.making == "survey") w.probes.push_back({});
             else if (w.making == "freighter") w.freighters.push_back({});

@@ -12,8 +12,8 @@
 
 namespace everward::simulation {
 inline constexpr int center_level_most = 50;               // a bound for saves, not a goal
-inline constexpr double center_iron_kg = 160.0, center_heavy_kg = 12.0, center_make_s = 600.0;
-inline constexpr double program_iron_kg = 40.0, program_gas_kg = 20.0, program_study_s = 300.0;
+inline constexpr double center_iron_kg = 160.0, center_heavy_kg = 36.0, center_make_s = 7200.0;   // a level is a project: hours, and loads of metal
+inline constexpr double program_iron_kg = 60.0, program_gas_kg = 20.0, program_study_s = 3600.0;
 inline constexpr int program_steps_per_level = 2;
 inline constexpr int center_keeps_level = 2;               // from here on it can go on studying by itself
 inline constexpr double program_dig_gain = 0.15, program_build_gain = 0.25, program_freight_gain = 0.20, program_study_gain = 0.25;
@@ -39,10 +39,11 @@ struct ControlCenter {
         return n;
     }
 };
-inline double center_level_iron_kg(int level) { return center_iron_kg * level; }
+inline double center_level_iron_kg(int level) { return center_iron_kg * level * level; }
+inline double center_level_s(int level) { return center_make_s * level; }
 inline double center_level_heavy_kg(int level) { return level < 3 ? 0.0 : center_heavy_kg * (level - 2); }
 // Everything that so many levels took.
-inline double center_iron_total_kg(int levels) { return center_iron_kg * levels * (levels + 1) / 2.0; }
+inline double center_iron_total_kg(int levels) { return center_iron_kg * levels * (levels + 1) * (2 * levels + 1) / 6.0; }
 inline double center_heavy_total_kg(int levels) { return levels < 3 ? 0.0 : center_heavy_kg * (levels - 2) * (levels - 1) / 2.0; }
 inline int program_index(std::string_view id) {
     for (std::size_t i = 0; i < center_programs.size(); ++i) if (center_programs[i] == id) return static_cast<int>(i);
@@ -88,6 +89,6 @@ inline int center_next(const ControlCenter& c) {
 inline double center_least_s(const ControlCenter& c, double make_pace) {
     double study = c.study_s;
     for (const int n : c.done) study += program_study_s * n * (n + 1) / 2.0;
-    return std::max(study / c.study_gain(), c.level * center_make_s / make_pace);
+    return std::max(study / c.study_gain(), center_make_s * c.level * (c.level + 1) / 2.0 / make_pace);
 }
 }  // namespace everward::simulation

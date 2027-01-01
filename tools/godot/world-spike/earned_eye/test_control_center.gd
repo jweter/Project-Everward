@@ -88,7 +88,7 @@ func run() -> void:
 	check(String(works()["making"]) == "center" and not desk.build.visible and "being built" in desk.level_line.text, "a press builds it: " + desk.level_line.text)
 	press(KEY_K)
 	check(not desk.visible, "K closes the desk again")
-	check(pass_time(func(): return int(center()["level"]) == 1, 1.0), "it stands")
+	check(pass_time(func(): return int(center()["level"]) == 1, 3.0), "it stands")
 	eye.step(0.05)
 	check(fly.workers.room != null and fly.workers.room.visible and fly.workers.room.parts.size() == 1, "on the dock")
 
@@ -96,6 +96,11 @@ func run() -> void:
 	eye.step(0.05)
 	check(desk.visible and fly.center_view() and eye.camera.global_position.distance_to(fly.workers.room.global_position) < 3.0, "the picture is from inside")
 	check(desk.programs_box.visible and desk.rows.size() == 5 and not desk.keeps.visible, "five programs")
+	desk.fleet.pressed.emit()
+	check(not desk.visible and eye.terminal.menu.visible and eye.terminal.active_module == "Workers" and eye.terminal.workers.operations.is_visible_in_tree(), "its button opens the list of everything in orbit")
+	eye.terminal.toggle()
+	press(KEY_K)
+	eye.step(0.05)
 	check(pass_time(func(): return String(program("dig")["blocker"]) == "", 20.0), "enough for a step")
 	desk.refresh()
 	var dug := float(works()["dig_kgps"])
@@ -150,13 +155,13 @@ func run() -> void:
 			check(center()["keeps"], "one tick is enough")
 			desk.close()
 			var began := int(program("build")["done"])
-			check(pass_time(func(): return int(program("build")["done"]) > began, 1.0), "and it takes up the next one and works it out")
+			check(pass_time(func(): return int(program("build")["done"]) > began, 2.0), "and it takes up the next one and works it out")
 			check(String(center()["study"]) != "" , "and the one after that")
 			break
-		check(eye.sim.make_at_dock("center") and pass_time(func(): return int(center()["level"]) == level, 1.0), "level %d stands" % level)
+		check(eye.sim.make_at_dock("center") and pass_time(func(): return int(center()["level"]) == level, 5.0), "level %d stands" % level)
 	eye.step(0.05)
 	check(fly.workers.room.parts.size() == 2, "and can be seen")
-	check(is_equal_approx(float(eye.sim.get_dock()["store_iron_max_kg"]), 900.0), "the stores are wider")
+	check(is_equal_approx(float(eye.sim.get_dock()["store_iron_max_kg"]), 600.0 + 300.0*int(program("stores")["done"])), "the stores have the room their steps gave")
 	var names := []
 	for i in range(8):
 		fly.next_eye()

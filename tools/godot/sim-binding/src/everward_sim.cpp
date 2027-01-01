@@ -2629,7 +2629,7 @@ Dictionary EverwardSim::get_works() const {
     Dictionary d;
     if (!core_.dock().done()) return d;
     const auto& w = core_.works();
-    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w.making);
+    d["making"] = String(w.making.c_str()); d["make_share"] = w.making.empty() ? 0.0 : w.make_s / works_make_s(w);
     d["diggers"] = w.diggers; d["diggers_most"] = digger_most; d["order"] = String(std::string(dig_orders[w.order].id).c_str());
     const auto dig = core_.dig_now();
     d["dig_kgps"] = dig.kgps; d["ice"] = dig.ice; d["iron"] = dig.iron;
@@ -2672,7 +2672,7 @@ Dictionary EverwardSim::get_works() const {
         }
         q["level"] = c.level; q["steps_most"] = c.steps_most(); q["programs"] = programs; q["keeps"] = c.keeps; q["keeps_level"] = center_keeps_level;
         q["study"] = c.study < 0 ? String() : String(std::string(center_programs[static_cast<std::size_t>(c.study)]).c_str());
-        q["iron_kg"] = center_level_iron_kg(c.level + 1); q["heavy_kg"] = center_level_heavy_kg(c.level + 1); q["make_s"] = center_make_s / works_pace(w);
+        q["iron_kg"] = center_level_iron_kg(c.level + 1); q["heavy_kg"] = center_level_heavy_kg(c.level + 1); q["make_s"] = center_level_s(c.level + 1) / works_pace(w);
         q["store_iron_kg"] = program_store_iron_kg; q["store_gas_kg"] = program_store_gas_kg;
         d["center"] = q; d["center_blocker"] = String::utf8(core_.make_blocker("center").c_str());
     }
