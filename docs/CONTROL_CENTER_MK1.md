@@ -12,7 +12,7 @@ All numbers are a versioned gameplay balance proposal (v1).
 ## Player view
 
 - Once the dock stands, **K** opens the control center's panel. Its first level takes 160 kg of iron
-  and 2 hours.
+  and half an hour.
 - The center is a room with windows, over the dock and the moon. In the middle stands the moon made
   of light, with everything that goes round it. **L** goes through the eyes, and this room is one.
 - Every level can be seen from outside: a crown of aerials (2), a lit deck (3), two side rooms (4)
@@ -37,11 +37,12 @@ All numbers are a versioned gameplay balance proposal (v1).
 
 ## Rules (`control_center.hpp`)
 
-- Level L takes 160·L² kg of iron and 2·L hours, and from level 3 also 36·(L − 2) kg of heavy metal:
+- Level L takes 160·L² kg of iron and 30·L minutes, and from level 3 also 36·(L − 2) kg of heavy metal:
   one more full freighter load every level.
-- Step n of a program takes 60·n kg of iron, 20·n kg of gas and n hours, before the gain of Study.
-- The pace is meant: the owner wants goals in orbit to take real time. The work goes on while the
-  player flies, digs or explores, and time-lapse passes an hour in about half a minute.
+- Step n of a program takes 60·n kg of iron, 20·n kg of gas and 15·n minutes, before the gain of Study.
+- The pace is meant: the owner wants goals in orbit to take real time. We read that as more to earn,
+  not longer waits (not confirmed yet), so the metal is the goal and the clock stays shorter than
+  earning it. More diggers, driving one to richer ground and sending freighters all bring it sooner.
 - Each level allows two more steps of every program. One program is worked out at a time.
 - Costs are paid when the work starts. While the probe lies beside the dock it pays what the stores
   cannot.

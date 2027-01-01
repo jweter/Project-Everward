@@ -12,8 +12,8 @@
 
 namespace everward::simulation {
 inline constexpr int center_level_most = 50;               // a bound for saves, not a goal
-inline constexpr double center_iron_kg = 160.0, center_heavy_kg = 36.0, center_make_s = 7200.0;   // a level is a project: hours, and loads of metal
-inline constexpr double program_iron_kg = 60.0, program_gas_kg = 20.0, program_study_s = 3600.0;
+inline constexpr double center_iron_kg = 160.0, center_heavy_kg = 36.0, center_make_s = 1800.0;   // earning the metal is the goal, not the wait
+inline constexpr double program_iron_kg = 60.0, program_gas_kg = 20.0, program_study_s = 900.0;
 inline constexpr int program_steps_per_level = 2;
 inline constexpr int center_keeps_level = 2;               // from here on it can go on studying by itself
 inline constexpr double program_dig_gain = 0.15, program_build_gain = 0.25, program_freight_gain = 0.20, program_study_gain = 0.25;

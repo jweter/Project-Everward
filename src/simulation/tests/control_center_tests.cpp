@@ -14,7 +14,7 @@ int main() {
     d.iron_kg = 220.0;
     const auto bill = works_begin(w, d, "center");
     assert(bill.iron_kg == 0.0 && std::abs(d.iron_kg - 60.0) < 1e-9 && w.cost_iron_kg() == 160.0 && works_valid(w));
-    for (int i = 0; i < 7201; ++i) works_step_v1(w, 1.0);
+    for (int i = 0; i < 1801; ++i) works_step_v1(w, 1.0);
     assert(w.center.level == 1 && w.making.empty() && w.cost_iron_kg() == 160.0 && works_valid(w));
     // One step of one program; the dock pays first and the probe the rest.
     d.gas_kg = 5.0;
@@ -23,7 +23,7 @@ int main() {
     assert(std::abs(paid.gas_kg - 15.0) < 1e-9 && paid.iron_kg < 1e-9 && w.cost_iron_kg() == 220.0 && w.cost_gas_kg() == 20.0 && works_valid(w));
     assert(!program_blocker(w.center, 1, 1e6, 1e6).empty() && !program_blocker(w.center, 0, 1e6, 1e6).empty());
     const double plain = dig_rate(w, dock_dig_kgps).kgps, most = dig_most_kgps(w, dock_dig_kgps);
-    for (int i = 0; i < 3601; ++i) center_work_v1(w, d, 0.0, 1.0);
+    for (int i = 0; i < 901; ++i) center_work_v1(w, d, 0.0, 1.0);
     assert(w.center.done[0] == 1 && w.center.study == -1 && w.cost_iron_kg() == 220.0 && works_valid(w));
     assert(std::abs(dig_rate(w, dock_dig_kgps).kgps - 1.15 * plain) < 1e-12 && std::abs(dig_most_kgps(w, dock_dig_kgps) - 1.15 * most) < 1e-12);
     // The next step costs more, and a level lets a program go two steps further.
@@ -69,11 +69,11 @@ int main() {
         if (i == 0) f.center.level = -1;
         if (i == 1) f.center.study = 5;
         if (i == 2) f.center.study_s = 1.0;
-        if (i == 3) {f.center.study = 0; f.center.study_s = 3600.0;}
+        if (i == 3) {f.center.study = 0; f.center.study_s = 900.0;}
         if (i == 4) f.center.done[4] = -1;
         if (i == 5) f.center.level = center_level_most + 1;
         assert(!works_valid(f));
     }
-    assert(center_least_s(w.center, 1.0) >= 7200.0);
+    assert(center_least_s(w.center, 1.0) >= 1800.0);
     std::puts("CONTROL_CENTER_PASS");
 }
