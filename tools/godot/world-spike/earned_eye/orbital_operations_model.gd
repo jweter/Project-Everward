@@ -177,7 +177,15 @@ static func project(snapshot: Dictionary) -> Dictionary:
 			location = {"out":"En route to ", "dig":"Gathering at ", "back":"Returning from "}[leg] + _place(bodies, body)
 			detail += "\nHome in: " + _remaining(worker, "home_in_s")
 		detail += "\nCargo amount not reported."
-		rows.append(_asset("freighter:%d" % i, "Freighter %d" % (i + 1), "Worker", state, location, detail, "works"))
+		var asset := _asset("freighter:%d" % i, "Freighter %d" % (i + 1), "Worker", state, location, detail, "works")
+		asset["bound"] = bound
+		asset["command_blocker"] = "Pause the factory before changing freight orders." if factory.get("working", false) else ""
+		var destinations: Array[Dictionary] = []
+		for j in range(bodies.size()):
+			if bodies[j].get("seen", false):
+				destinations.append({"id":j, "label":_place(bodies, j)})
+		asset["destinations"] = destinations
+		rows.append(asset)
 	if not legacy.is_empty():
 		rows.append(_asset("other-body", "Unoccupied body", "Ship", "Working" if legacy.get("digs", false) else "Idle", "Dock region", "Gas aboard: " + _quantity(legacy, "gas_kg", "kg") + "\n" + ("Gathers for the dock" if legacy.get("digs", false) else "Resting"), "legacy"))
 	var overview := "No completed dock reported."
@@ -187,4 +195,13 @@ static func project(snapshot: Dictionary) -> Dictionary:
 		overview = "Dock construction: " + pieces
 		if not building and not blocker.is_empty():
 			overview += "\nNext blocker: " + blocker
-	return {"assets":rows, "overview":overview, "tick":snapshot.get("tick")}
+	var production: Array[Dictionary] = []
+	if factory.get("built", false):
+		for spec in [["digger","diggers","Diggers",3],["survey","probes","Survey probes",2],["silo","silos","Storage rooms",4]]:
+			if factory.has(spec[1]):
+				production.append({"kind":spec[0],"body":-1,"label":spec[2],"max":spec[3],"count":int(factory[spec[1]])})
+		var routes: Array = factory.get("routes", [])
+		for i in range(mini(routes.size(), bodies.size())):
+			if bodies[i].get("seen", false):
+				production.append({"kind":"freighter","body":i,"label":"Freighters to " + _place(bodies,i),"max":8,"count":int(routes[i])})
+	return {"production":production,"assets":rows, "overview":overview, "tick":snapshot.get("tick"), "survey_available":not works.get("probes", []).is_empty() and works.has("surveying"), "surveying":bool(works.get("surveying", false)), "survey_complete":bool(works.get("all_seen", false)), "mining_available":done and String(works.get("order", "")) in DIG, "mining_priority":String(works.get("order", "")), "factory_available":bool(factory.get("built", false)) and factory.has("working"), "factory_working":bool(factory.get("working", false))}
