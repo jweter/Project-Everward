@@ -20,6 +20,7 @@ var rest: Button
 var destination_picker: OptionButton
 var assign_route: Button
 var command_hint: Label
+var command_result: Label
 var survey_start: Button
 var survey_pause: Button
 var survey_hint: Label
@@ -71,25 +72,32 @@ func _init() -> void:
 	column.add_child(controls)
 	rest = Button.new()
 	rest.text = "Rest after current trip"
-	rest.pressed.connect(func(): rest_requested.emit(selected_id))
+	rest.pressed.connect(func():
+		if rest.visible and not rest.disabled:
+			rest_requested.emit(selected_id))
 	column.add_child(rest)
 	destination_picker = OptionButton.new()
 	column.add_child(destination_picker)
 	assign_route = Button.new()
 	assign_route.text = "Assign freight route"
 	assign_route.pressed.connect(func():
-		if destination_picker.selected >= 0:
+		if assign_route.visible and not assign_route.disabled and destination_picker.selected >= 0:
 			route_requested.emit(selected_id, destination_picker.get_selected_id()))
 	column.add_child(assign_route)
 	command_hint = _line(column)
+	command_result = _line(column)
 	survey_hint = _line(column)
 	survey_start = Button.new()
 	survey_start.text = "Start survey fleet"
-	survey_start.pressed.connect(func(): survey_requested.emit(true))
+	survey_start.pressed.connect(func():
+		if survey_start.visible and not survey_start.disabled:
+			survey_requested.emit(true))
 	column.add_child(survey_start)
 	survey_pause = Button.new()
 	survey_pause.text = "Pause survey fleet"
-	survey_pause.pressed.connect(func(): survey_requested.emit(false))
+	survey_pause.pressed.connect(func():
+		if survey_pause.visible and not survey_pause.disabled:
+			survey_requested.emit(false))
 	column.add_child(survey_pause)
 	mining_hint = _line(column)
 	for priority in ["both", "ice", "iron"]:
@@ -102,11 +110,15 @@ func _init() -> void:
 	factory_hint = _line(column)
 	factory_start = Button.new()
 	factory_start.text = "Start factory automation"
-	factory_start.pressed.connect(func(): factory_requested.emit(true))
+	factory_start.pressed.connect(func():
+		if factory_start.visible and not factory_start.disabled:
+			factory_requested.emit(true))
 	column.add_child(factory_start)
 	factory_pause = Button.new()
 	factory_pause.text = "Pause factory automation"
-	factory_pause.pressed.connect(func(): factory_requested.emit(false))
+	factory_pause.pressed.connect(func():
+		if factory_pause.visible and not factory_pause.disabled:
+			factory_requested.emit(false))
 	column.add_child(factory_pause)
 	hide()
 
@@ -122,6 +134,7 @@ func present(next: Dictionary) -> void:
 	if not visible:
 		selected_id = ""
 		command_asset = ""
+		command_result.text = ""
 		filter.select(0)
 		displayed_ids.clear()
 		picker.clear()
@@ -247,7 +260,9 @@ func _show_survey_commands(row: Dictionary) -> void:
 		survey_hint.text += " Survey command status unavailable."
 
 func _request_mining(priority: String) -> void:
-	mining_requested.emit(priority)
+	var button: Button = mining_buttons.get(priority)
+	if is_instance_valid(button) and button.visible and not button.disabled:
+		mining_requested.emit(priority)
 
 func _show_mining_commands(row: Dictionary) -> void:
 	var id := String(row.get("id", ""))
@@ -275,3 +290,6 @@ func _show_factory_commands(row: Dictionary) -> void:
 	factory_start.disabled = not available or active
 	factory_pause.disabled = not available or not active
 	factory_hint.text = "Factory controls freight routes while active. Pausing retains existing routes. Edit production targets using existing controls."
+
+func show_command_result(result: String) -> void:
+	command_result.text = result
