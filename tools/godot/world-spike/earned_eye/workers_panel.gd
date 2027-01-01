@@ -53,6 +53,7 @@ func mount(eye: Node) -> void:
 	operations.route_requested.connect(_route_operation)
 	operations.survey_requested.connect(_survey_operation)
 	operations.mining_requested.connect(_mining_operation)
+	operations.factory_requested.connect(_factory_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -920,6 +921,23 @@ func take_controls(id: String) -> void:
 	refresh()
 
 ## OPS-02: explicit idempotent rest order for a single native freight slot.
+func _factory_operation(enabled: bool) -> void:
+	message = command_factory(host.sim, enabled)
+	refresh()
+
+static func command_factory(sim: Object, enabled: bool) -> String:
+	if not sim.get_departure().get("in_orbit", false):
+		return "Factory orders require orbit."
+	var factory: Dictionary = sim.get_works().get("factory", {})
+	if not factory.get("built", false) or not factory.has("working"):
+		return "Build the factory hall first."
+	if bool(factory["working"]) == enabled:
+		return "Factory already follows this order."
+	sim.set_factory_working(enabled)
+	if bool(sim.get_works().get("factory", {}).get("working", not enabled)) != enabled:
+		return "Native factory order not confirmed."
+	return "Factory automation enabled." if enabled else "Factory paused. Freighters retain their last orders."
+
 func _mining_operation(priority: String) -> void:
 	message = command_mining(host.sim, priority)
 	refresh()
