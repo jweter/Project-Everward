@@ -52,5 +52,9 @@ func _initialize() -> void:
 	check(restored["entries"]["four"]["state"] == "accepted", "accepted receipt survives checkpoint")
 	check(not Link.dispatch(restored["entries"]["uncertain"], adapter), "uncertain command cannot replay")
 	check(not Link.restore({"version":99,"entries":{}})["ok"], "unsupported checkpoint rejected")
+	var uncertain: Dictionary = restored["entries"]["uncertain"]
+	check(not Link.reconcile(uncertain, {"id":"uncertain","target":"wrong","action":"start","accepted":true}), "wrong asset receipt rejected")
+	check(Link.reconcile(uncertain, {"id":"uncertain","target":"dock","action":"start","accepted":true}), "matching native receipt reconciles")
+	check(not Link.dispatch(uncertain, adapter), "reconciled command cannot replay")
 	print("OPS_LINK_", "PASS" if failures == 0 else "FAIL", " failures=", failures)
 	quit(0 if failures == 0 else 1)
