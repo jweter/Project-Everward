@@ -13,7 +13,7 @@ env.Append(CPPPATH=["src/", sim_include])
 if env.get("is_msvc", False) and not env.get("MSVS_VERSION"):
     env["MSVS_VERSION"] = "14.5"  # set by detection normally; needed by the linker emitter with a vcvars shell
 if env.get("is_msvc", False):
-    env.Append(CXXFLAGS=["/std:c++20", "/EHsc"])
+    env.Append(CXXFLAGS=["/std:c++20", "/EHsc", "/bigobj"])
 else:
     env.Append(CXXFLAGS=["-std=c++20"])
 
