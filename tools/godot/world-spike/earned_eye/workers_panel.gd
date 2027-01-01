@@ -8,6 +8,8 @@ const Portrait = preload("res://earned_eye/worker_portrait.gd")
 const CrashSite := preload("res://earned_eye/crash_site.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
+const Operations := preload("res://earned_eye/orbital_operations.gd")
+const OperationsModel := preload("res://earned_eye/orbital_operations_model.gd")
 const DIG_FOR := ["both", "ice", "iron"]
 const TENDER := "basin-tender"
 const FLYER := "basin-flyer"
@@ -18,6 +20,8 @@ const KEEP_GAS := [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
 const LEAVE := [20000.0, 40000.0, 60000.0, 80000.0]
 
 var host: Node
+var heading: Label
+var operations: Operations
 var intro: Label
 var cards: Dictionary = {}     # worker id -> its controls
 var team: Dictionary = {}      # the mining team's controls
@@ -36,13 +40,16 @@ var status: Label
 func mount(eye: Node) -> void:
 	host = eye
 	add_theme_constant_override("separation", 10)
-	var heading := Label.new()
+	heading = Label.new()
 	heading.theme_type_variation = "HeadingLabel"
 	heading.text = "Workers / remote control"
 	add_child(heading)
 	intro = _line(self)
 	intro.theme_type_variation = "MutedLabel"
 	status = _line(self)
+	operations = Operations.new()
+	operations.controls_requested.connect(_show_operation_controls)
+	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
 	hauler = _hauler_card()
@@ -908,14 +915,28 @@ func take_controls(id: String) -> void:
 		message = ""
 	refresh()
 
+## Jump to the existing order card without issuing a command.
+func _show_operation_controls(card: String) -> void:
+	var target: Control = null
+	match card:
+		"works": target = works.get("box")
+		"builder": target = builder.get("box")
+		"hauler": target = hauler.get("box")
+		"legacy": target = old_body.get("box")
+	if is_instance_valid(target) and target.is_visible_in_tree() and host.terminal.module_scroll != null:
+		host.terminal.module_scroll.ensure_control_visible(target)
+
 func refresh() -> void:
 	if status == null or host.worker_view == null:
 		return
 	var there: Array = host.worker_view.built()
 	var any := not there.is_empty()
 	intro.text = "Give workers standing orders or select Remote control from wherever the probe is parked. W/A/S/D drive, F assigns a rock, Q switches workers, and E returns to the probe. The probe eye must be online; there is no need to approach each worker." if any else "Nobody works for you yet. The first one is a mining bot: build the cache and the research station in Recovery, and it can be built there."
-	if host.terminal.recovery.departure_info().get("in_orbit", false):
-		intro.text = "Orbital fleet orders. Choose what to mine, survey nearby bodies and assign freight routes as they unlock."
+	var orbital: bool = host.terminal.recovery.departure_info().get("in_orbit", false)
+	heading.text = "Fleet / operations" if orbital else "Workers / remote control"
+	operations.present(OperationsModel.capture(host.sim) if orbital else {})
+	if orbital:
+		intro.text = "Inspect your assets and choose what to mine, survey or carry using the existing order controls below."
 	status.text = message
 	status.visible = not message.is_empty()
 	_show_old_body()
