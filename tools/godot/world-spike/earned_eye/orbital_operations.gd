@@ -76,8 +76,7 @@ func present(next: Dictionary) -> void:
 	overview.text = String(model.get("overview", "Status not reported"))
 	var tick: Variant = model.get("tick")
 	observed.text = ("Local simulation snapshot · tick %s" % str(tick) if tick != null else "Local simulation snapshot · tick not reported") + "\nRemote signal age, link availability and per-asset power are not reported here."
-	var status := Link.assess({}, int(tick) if tick is int else 0, 0)
-	communications.text = "Remote link: %s · last contact not reported. Local controls remain available." % String(status["state"])
+	communications.text = Link.family_summary(model.get("communications", {})) + "\nLocal controls remain available."
 	_refresh_choices()
 
 func _matches(row: Dictionary) -> bool:
