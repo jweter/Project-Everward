@@ -266,10 +266,18 @@ func worker_conflict() -> void:
 	finish_check("conflicting_keys_menu", eye.worker_view.held.is_empty() and eye.sim.get_position() == probe, "terminal clears worker keys; the probe has not moved")
 	begin("blind_control_refused")
 	eye.terminal.menu.hide()
-	press(KEY_E)
-	eye.route_optical_power(false)
-	finish_check("blind_control_refused", not eye.worker_view.next() and not eye.worker_view.driving() and eye.sim.get_position() == probe,
-		"losing optics cannot leave a worker under stale control")
+	# Exercise loss of optics while both native control and a held input are live.
+	press(KEY_W)
+	var captured: bool = eye.worker_view.driving() and eye.worker_view.info.get("id", "") == BOT \
+		and eye.sim.get_driven_worker().get("id", "") == BOT and eye.worker_view.held.has(KEY_W)
+	var disconnected: bool = eye.route_optical_power(false)
+	eye.step(0.05)
+	var released: bool = not eye.eye_online and not eye.worker_view.driving() \
+		and eye.worker_view.held.is_empty() and eye.sim.get_driven_worker().is_empty()
+	var refused: bool = not eye.worker_view.next()
+	finish_check("blind_control_refused", captured and disconnected and released and refused \
+		and not eye.worker_view.driving() and eye.sim.get_position() == probe,
+		"disconnecting optics during active held input releases native and UI control; blind recapture is refused")
 
 func power_loss() -> void:
 	begin("depleted_fixture")
