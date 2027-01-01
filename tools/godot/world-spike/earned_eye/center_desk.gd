@@ -11,6 +11,11 @@ const PROGRAMS := {
 	"freight":["Flying", "Freighters and survey probes make their trips 20% faster", "Flies %.0f%% faster"],
 	"stores":["Stores", "Room for 300 kg more iron and 200 kg more gas", "Room for %.0f kg more iron"],
 	"study":["Thinking", "The center works programs out 25% faster", "Thinks %.0f%% faster"]}
+## What can hang on the station's boom (docs/STATION_MODULES_MK1.md): name, what it does, its colour.
+const MODULES := {
+	"foundry":["Foundry", "Melts the plain rock your diggers bring, and finds about 2 kg of heavy metal in every ton", Color(1.0, 0.52, 0.22)],
+	"laboratory":["Laboratory", "The control center works its programs out 50% faster", Color(0.45, 0.78, 1.0)],
+	"hangar":["Hangar", "Berths for 2 more freighters", Color(0.96, 0.80, 0.48)]}
 const NEW_ROOM := {1:"A room with windows over your dock. From it you can steer the workers you left at the crash site, and work out programs that make everything here better.",
 	2:"A crown of aerials. Programs can go two steps further, and the center can go on studying by itself.",
 	3:"A second deck. Programs can go two steps further.", 4:"Two workrooms on arms. Programs can go two steps further.", 5:"A tall mast with a scanner. Programs can go two steps further."}
@@ -23,6 +28,14 @@ var level_line: Label
 var level_note: Label
 var build: Button
 var wait_level: Button
+var station_box: VBoxContainer
+var station_line: Label
+var plan: Plan
+var adrift_box: Control
+var adrift_line: Label
+var fly: Button
+var tow: Button
+var modules := {}                # kind -> {count, go, wait, why}
 var programs_box: VBoxContainer
 var rows := {}                   # id -> {name, pips, now, go, wait, why, bar}
 var keeps: CheckBox
@@ -79,6 +92,7 @@ func mount(eye: Node) -> void:
 	wait_level = _button(pair, "Let time pass until there is enough", wait_for.bind("center"))
 	fleet = _button(inside, "See everything in orbit and give orders", open_fleet)
 	fleet.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_station(inside)
 	programs_box = VBoxContainer.new()
 	programs_box.add_theme_constant_override("separation", 8)
 	inside.add_child(programs_box)
@@ -152,6 +166,89 @@ func _program(id: String) -> Dictionary:
 	inside.add_child(pair)
 	pair.alignment = BoxContainer.ALIGNMENT_BEGIN
 	return {"box":inside.get_parent(), "pips":pips, "now":now, "go":_button(pair, "", study.bind(id)), "wait":_button(pair, "Wait for it", wait_for.bind(id)), "why":_label(pair, "", "")}
+
+func _station(under: Node) -> void:
+	station_box = VBoxContainer.new()
+	station_box.add_theme_constant_override("separation", 8)
+	under.add_child(station_box)
+	_label(station_box, "Your station", "HeadingLabel")
+	plan = Plan.new()
+	plan.custom_minimum_size = Vector2(0, 62)
+	station_box.add_child(plan)
+	station_line = _label(station_box, "", "MutedLabel")
+	var loose := _card(station_box)
+	adrift_box = loose.get_parent()
+	adrift_line = _label(loose, "", "")
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 8)
+	loose.add_child(pair)
+	fly = _button(pair, "Fly it in yourself", fly_tug)
+	tow = _button(pair, "", send_tug)
+	for kind in MODULES:
+		var inside := _card(station_box)
+		var top := HBoxContainer.new()
+		inside.add_child(top)
+		var name_line := Look.text(MODULES[kind][0], 17, MODULES[kind][2], true)
+		name_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(name_line)
+		var count := Look.text("", Look.BODY, Look.GREEN)
+		top.add_child(count)
+		_label(inside, MODULES[kind][1] + ".", "MutedLabel")
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		inside.add_child(line)
+		modules[kind] = {"count":count, "go":_button(line, "", make_module.bind(kind)), "wait":_button(line, "Wait for it", wait_for.bind(kind)), "why":_label(line, "", "")}
+
+func make_module(kind: String) -> void:
+	if host.sim.make_at_dock(kind):
+		answer.text = "The dock begins on %s." % host.free_flight.DockWorks.MADE[kind]
+	refresh()
+
+func fly_tug() -> void:
+	var why: String = host.free_flight.fly_tug()
+	if why != "":
+		answer.text = why
+		return
+	was_looking = false
+	close()
+	host.last_command = ""
+	host._refresh()
+
+func send_tug() -> void:
+	if host.sim.send_tug():
+		answer.text = "The tug takes it there, slowly."
+	refresh()
+
+func _show_station(w: Dictionary, level: int) -> void:
+	var s: Dictionary = w["station"]
+	station_box.visible = int(s["places"]) > 0
+	if not station_box.visible:
+		return
+	var taken: Array = s["modules"]
+	var kind := String(s["adrift"])
+	plan.read(taken, int(s["places"]), int(s["places_most"]), MODULES, kind)
+	station_line.text = "%d of %d places taken." % [taken.size(), int(s["places"])] + (" Level %d of the control center opens the next one." % (level + 1) if int(s["places"]) < int(s["places_most"]) else "")
+	adrift_box.visible = kind != ""
+	if kind != "":
+		var towed := float(s["tow_share"])
+		adrift_line.text = "%s is out of the dock. %s" % [MODULES[kind][0], "The tug takes it there, %.0f%%." % (100.0*towed) if towed >= 0.0 else "It has to be brought to its place."]
+		fly.text = "Take over yourself" if towed >= 0.0 else "Fly it in yourself"
+		tow.text = "Let the tug do it, %s" % minutes(float(s["tow_s"]))
+		tow.visible = towed < 0.0
+	for id in modules:
+		var row: Dictionary = modules[id]
+		var n := taken.count(id)
+		var busy: bool = String(w["making"]) == id
+		var why := String(s["blockers"][id])
+		row["count"].text = "" if n == 0 else "%d in place" % n
+		row["go"].visible = not busy
+		row["go"].text = "Make one: %.0f kg iron, %.0f kg heavy, %s" % [float(s["iron_kg"]), float(s["heavy_kg"]), minutes(float(s["make_s"]))]
+		row["go"].disabled = not why.is_empty()
+		row["wait"].visible = not busy and only_waiting(why)
+		row["why"].text = "Being made: %.0f%%." % (100.0*float(w["make_share"])) if busy else "" if why.is_empty() else why + "."
+		row["why"].visible = not row["why"].text.is_empty()
+		row["why"].size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row["why"].add_theme_color_override("font_color", Look.ICE if busy else Look.AMBER)
 
 func works() -> Dictionary:
 	return host.sim.get_works() if host.sim.has_method("get_works") else {}
@@ -252,6 +349,7 @@ func refresh() -> void:
 	programs_box.visible = level > 0
 	fleet.visible = level > 0
 	camp_box.visible = level > 0
+	_show_station(w, level)
 	for p in c["programs"]:
 		_show_program(p, c)
 	keeps.visible = level >= int(c["keeps_level"])
@@ -298,6 +396,49 @@ func _input(event: InputEvent) -> void:
 		close()
 		host._refresh()
 		get_viewport().set_input_as_handled()
+
+## The boom from above, with a hexagon for every place on it.
+class Plan extends Control:
+	var taken: Array = []
+	var places := 0
+	var most := 0
+	var kinds: Dictionary = {}
+	var coming := ""
+	func read(now: Array, room: int, all: int, colours: Dictionary, loose: String) -> void:
+		if now != taken or room != places or all != most or loose != coming:
+			taken = now.duplicate()
+			places = room
+			most = all
+			kinds = colours
+			coming = loose
+			queue_redraw()
+	static func hexagon(at: Vector2, r: float) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for k in range(7):
+			out.append(at + Vector2.from_angle(TAU*k/6.0)*r)
+		return out
+	func _draw() -> void:
+		if most <= 0:
+			return
+		var y := size.y*0.5
+		var step := minf((size.x - 70.0)/most, 74.0)
+		draw_arc(Vector2(24, y), 17.0, 0.0, TAU, 40, Look.ICE, 3.0, true)
+		draw_circle(Vector2(24, y), 4.0, Look.ICE)
+		for i in range(most):
+			var at := Vector2(41.0 + step*(i + 0.62), y)
+			var open := i < places
+			draw_line(at - Vector2(step - 20.0 if i > 0 else step*0.62, 0), at - Vector2(20, 0), Look.ICE if open else Color(Look.LINE, 0.6), 3.0)
+			var shape := hexagon(at, 20.0)
+			var kind: String = taken[i] if i < taken.size() else coming if i == taken.size() else ""
+			if kind != "":
+				var tint: Color = kinds[kind][2]
+				draw_colored_polygon(shape.slice(0, 6), Color(tint, 0.85 if i < taken.size() else 0.22))
+				draw_polyline(shape, tint, 2.0, true)
+				draw_string(Look.bold(), at + Vector2(-20, 6), String(kinds[kind][0]).left(1), HORIZONTAL_ALIGNMENT_CENTER, 40, 17, Look.BASALT if i < taken.size() else tint)
+			else:
+				draw_polyline(shape, Look.ICE if open else Color(Look.LINE, 0.6), 2.0 if open else 1.0, true)
+				if open:
+					draw_string(Look.bold(), at + Vector2(-20, 6), "+", HORIZONTAL_ALIGNMENT_CENTER, 40, 18, Look.ICE)
 
 ## Steps behind it, steps this level allows, and the one that fills up now.
 class Pips extends Control:

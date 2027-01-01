@@ -163,6 +163,7 @@ class Kit:
 	## A pipe or cable along a soft curve through the points.
 	func pipe(points: Array, radius: float, tone := 0.5, around := 10) -> void:
 		var curve := Curve3D.new()
+		curve.up_vector_enabled = false
 		for i in range(points.size()):
 			var ease: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)])*0.18
 			curve.add_point(points[i], -ease, ease)

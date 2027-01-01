@@ -3,7 +3,8 @@ extends RefCounted
 ## Slot keys identify existing bounded native arrays, not new global saved IDs.
 ## Do not read get_family(): it includes knowledge not yet delivered to the player.
 const NAMES := {"ahead":"Snow heap", "low":"Bare stone", "high":"Great rock", "steep":"Iron splinter"}
-const BUILDS := {"digger":"digger", "survey":"survey probe", "freighter":"freighter", "engine":"main engine", "factory":"factory hall", "silo":"store room", "ear":"listening dish"}
+const BUILDS := {"digger":"digger", "survey":"survey probe", "freighter":"freighter", "engine":"main engine", "factory":"factory hall", "silo":"store room", "ear":"listening dish",
+	"center":"control center", "foundry":"foundry", "laboratory":"laboratory", "hangar":"hangar"}
 const DIG := {"both":"Ice and iron", "ice":"Ice first", "iron":"Iron first"}
 
 static func _read(sim: Object, method: String) -> Dictionary:
