@@ -23,7 +23,10 @@ static func submit(queue: Dictionary, request: Dictionary, link: Dictionary, now
 	if id.is_empty() or target.is_empty() or String(request.get("action", "")).is_empty():
 		return {"state":"refused", "reason":"Invalid request identity"}
 	if queue.has(id):
-		return queue[id].duplicate(true)
+		var previous: Dictionary = queue[id]
+		if previous["target"] != target or previous["action"] != String(request["action"]):
+			return {"state":"refused", "reason":"Request identity collision"}
+		return previous.duplicate(true)
 	if queue.size() >= MAX_PENDING:
 		return {"state":"refused", "reason":"Command ledger full"}
 	var entry := {"id":id, "target":target, "action":String(request["action"]), "state":"awaiting_delivery", "submitted_tick":now}
@@ -32,6 +35,8 @@ static func submit(queue: Dictionary, request: Dictionary, link: Dictionary, now
 
 static func advance(entry: Dictionary, link: Dictionary, now: int, stale_after: int) -> Dictionary:
 	if entry.get("state") not in ["awaiting_delivery", "in_transit"]:
+		return entry.duplicate(true)
+	if now < int(entry.get("submitted_tick", now)):
 		return entry.duplicate(true)
 	var status := assess(link, now, stale_after)
 	if not status["eligible"]:
@@ -59,3 +64,26 @@ static func finish(entry: Dictionary, succeeded: bool, reason: String) -> bool:
 	entry["state"] = "succeeded" if succeeded else "failed"
 	entry["reason"] = reason
 	return true
+
+static func cancel(entry: Dictionary) -> bool:
+	if entry.get("state") not in ["awaiting_delivery", "in_transit"]:
+		return false
+	entry["state"] = "cancelled"
+	entry.erase("due_tick")
+	entry["reason"] = "Cancelled before delivery"
+	return true
+
+static func local_link(tick: int) -> Dictionary:
+	return {"state":"local", "observed_tick":tick, "delay_ticks":0}
+
+## Dispatch only a delivered command. The adapter must return an explicit receipt.
+static func dispatch(entry: Dictionary, adapter: Callable) -> bool:
+	if entry.get("state") != "delivered" or not adapter.is_valid():
+		return false
+	# Mark before calling to prevent reentrant dispatch.
+	entry["state"] = "dispatching"
+	var result: Variant = adapter.call(String(entry["target"]), String(entry["action"]))
+	entry["state"] = "delivered"
+	if not result is Dictionary or not result.get("accepted") is bool:
+		return receipt(entry, false, "Adapter did not provide an explicit receipt")
+	return receipt(entry, result["accepted"], String(result.get("reason", "")))
