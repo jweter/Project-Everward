@@ -54,10 +54,29 @@ func run() -> void:
 	music.follow(up, {}, 1.0, 1.1)
 	check(music.piece == "music_piano", "the piano comes first")
 	music.player.stop()
-	music.follow(up, {}, 1.0, Music.REST_S - 1.0)
-	check(music.piece.is_empty(), "a long silence between two pieces")
-	music.follow(up, {}, 1.0, 1.1)
-	check(music.piece == "music_voices", "then the voices")
+	music.follow(up, {}, 1.0, Music.REST_S[0] - 1.0)
+	check(music.piece.is_empty(), "a silence between two pieces")
+	# Hours in orbit: two whole rounds, heard one after the other.
+	var order: Array = ["music_piano"]
+	var rests := {}
+	while order.size() < 2*Music.ORBIT.size():
+		music.player.stop()
+		music.follow(up, {}, 1.0, 0.1)
+		var waited := 0.0
+		while music.piece.is_empty() and waited < 200.0:
+			music.follow(up, {}, 1.0, 1.0)
+			waited += 1.0
+		rests[snappedf(waited, 1.0)] = true
+		order.append(music.piece)
+	var first := order.slice(0, Music.ORBIT.size())
+	var second := order.slice(Music.ORBIT.size())
+	for part in [first, second]:
+		part.sort()
+	var all: Array = Music.ORBIT.duplicate()
+	all.sort()
+	check(first == all and second == all, "every piece is heard once before any comes again: %s" % [order])
+	check(range(3, order.size()).all(func(i): return order[i] not in order.slice(i - 3, i)), "none comes back within three pieces")
+	check(rests.size() > 3, "the silences differ")
 	music.player.stop()
 	music.follow(up, {}, 1.0, 1.0)
 	# What is found brings the voices early, once.

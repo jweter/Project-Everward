@@ -4,6 +4,7 @@ extends Control
 const Look = preload("res://earned_eye/interface_theme.gd")
 const Navigation = preload("res://earned_eye/survey_navigation.gd")
 const CrashSite = preload("res://earned_eye/crash_site.gd")
+const BuildingOutline = preload("res://earned_eye/building_outline.gd")
 const EDGE := 26.0
 const GOAL_REACHED_M := 0.3
 const PARKING_Y := -1.0
@@ -16,6 +17,9 @@ var goal_mark: Dictionary = {}
 ## The buildings at the crash site, and the frame of the one that comes next.
 var places: Array[Dictionary] = []
 const PLACE_RANGE_M := 12.0
+var outline: BuildingOutline
+var outline_key: Array = []
+var outline_lines := PackedVector2Array()
 
 func mount(eye: Node) -> void:
 	host = eye
@@ -96,25 +100,23 @@ func mark_places() -> void:
 		var mark := place({"id": site["id"], "native": site["native"], "radius": site["radius"]}, Vector2(site["native"][0] - from[0], site["native"][1] - from[1]).length())
 		mark["name"] = name if stands else "BUILDING: " + name if job == site["kind"] else name + " GOES HERE"
 		mark["planned"] = not stands
-		mark["frame"] = frame_of(at, float(site["radius"])) if not stands and mark["side"] == 0 else PackedVector2Array()
+		mark["frame"] = frame_of(site["id"]) if not stands and mark["side"] == 0 else PackedVector2Array()
 		places.append(mark)
 
-## The twelve edges of a box round the place, as pairs of points in the picture.
-func frame_of(at: Vector3, r: float) -> PackedVector2Array:
+## The building itself as lines in the picture, as pairs of points.
+func frame_of(id: String) -> PackedVector2Array:
+	if host.crash_site == null:
+		return PackedVector2Array()
+	if outline == null:
+		outline = BuildingOutline.new(host.crash_site)
 	var camera: Camera3D = host.camera
-	var area := feed_rect()
-	var seen: Array[Vector2] = []
-	for i in 8:
-		var corner := at + Vector3(r if i & 1 else -r, r if i & 2 else -r*0.6, r if i & 4 else -r)
-		if camera.is_position_behind(corner):
-			return PackedVector2Array()
-		seen.append(area.position + camera.unproject_position(corner)/Vector2(host.feed.size)*area.size)
-	var lines := PackedVector2Array()
-	for i in 8:
-		for bit in [1, 2, 4]:
-			if not i & bit:
-				lines.append_array([seen[i], seen[i | bit]])
-	return lines
+	var key: Array = [id, camera.global_transform, camera.fov, feed_rect()]
+	if key != outline_key:
+		outline_key = key
+		var area := feed_rect()
+		var shape := Vector2(host.feed.size)
+		outline_lines = outline.lines(id, camera, func(at: Vector3) -> Vector2: return area.position + camera.unproject_position(at)/shape*area.size)
+	return outline_lines
 
 ## José's own goal while he drives, else the one NEXT asks for.
 func goal_spot(panel) -> Vector2:

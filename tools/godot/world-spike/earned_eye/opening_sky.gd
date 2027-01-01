@@ -19,7 +19,13 @@ uniform float drop = 0.0;   // how far the edge of the world has sunk below eye 
 // Light the dust still scatters round sunset, and where the sun went.
 uniform vec3 afterglow = vec3(0.0);
 uniform vec3 sun = vec3(0.0,1.0,0.0);
-float hash(vec3 p) { return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
+// Whole numbers only. A sine blown up forty thousand times comes out differently on either
+// side of a cell on some graphics chips, and then the cells show as squares in the sky.
+float hash(vec3 p) {
+	uvec3 q=uvec3(ivec3(floor(p*16.0+0.5)))*uvec3(1597334673u,3812015801u,2798796415u);
+	uint n=q.x^q.y^q.z; n=(n^(n>>15u))*2246822519u; n=(n^(n>>13u))*3266489917u; n^=n>>16u;
+	return float(n>>8u)/16777216.0;
+}
 float noise(vec3 p) {
 	vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f);
 	float a=mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y);

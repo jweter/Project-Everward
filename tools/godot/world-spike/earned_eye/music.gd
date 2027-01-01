@@ -1,15 +1,19 @@
 extends Node
 ## The music (docs/SOUND_AND_MUSIC_MK1.md). None on the ground. "Lift-off" is laid
-## over the launch so that it breaks off with the engine; in orbit two pieces take
-## turns with long silences between. It listens to the flight and changes nothing.
+## over the launch so that it breaks off with the engine; in orbit the pieces below come
+## in a new order each round, with silences between. It listens to the flight and changes nothing.
 const Files := preload("res://earned_eye/sound_files.gd")
 const View := preload("res://earned_eye/departure_view.gd")
 const BREAK_S := 42.0          # where Lift-off breaks off
 const FADE_S := 2.5
 const FIRST_REST_S := 40.0     # after the launch, or a save loaded up here
-const REST_S := 100.0
+const REST_S := [45.0, 110.0]  # the silence between two pieces, never the same length twice
 const MOMENT_REST_S := 3.0     # something worth the voices has just happened
+const ORBIT := ["music_piano", "music_voices", "music_far", "music_orrery", "music_tide", "music_workshop", "music_cello", "music_lanterns"]
 var player: AudioStreamPlayer
+var bag: Array = []            # what has not been heard in this round
+var heard: Array = []          # the last few, which do not open the next round
+var dice := RandomNumberGenerator.new()
 var piece := ""
 var rest := FIRST_REST_S
 var next := "music_piano"
@@ -20,8 +24,25 @@ var moments := {}              # what had already happened when last looked
 var up := false
 
 func _ready() -> void:
+	dice.randomize()
 	player = AudioStreamPlayer.new()
 	add_child(player)
+
+## The next piece out of the bag. Every piece is heard once before any comes again, and the
+## last three of one round are never the first of the next.
+func draw() -> String:
+	if bag.is_empty():
+		bag = ORBIT.duplicate()
+	var open := bag.filter(func(name): return name not in heard)
+	var pick: String = open[dice.randi_range(0, open.size() - 1)] if not open.is_empty() else bag[0]
+	return pick
+
+## Counts whatever is played, also what a moment in the game called for.
+func count(name: String) -> void:
+	bag.erase(name)
+	heard.append(name)
+	if heard.size() > 3:
+		heard.pop_front()
 
 ## Seconds the player still has to watch before the engine stops.
 static func watched_left(at: float, burn: float) -> float:
@@ -58,6 +79,8 @@ func follow(departure: Dictionary, voyage: Dictionary, gain: float, delta: float
 	if orbit and not up:
 		rest = FIRST_REST_S
 		next = "music_piano"
+		bag = ORBIT.duplicate()
+		heard = []
 		moments = now
 	climbing = flying and not orbit
 	up = orbit
@@ -87,5 +110,6 @@ func follow(departure: Dictionary, voyage: Dictionary, gain: float, delta: float
 			rest -= delta
 			if rest <= 0.0:
 				start(next)
-				next = "music_voices" if next == "music_piano" else "music_piano"
-				rest = REST_S
+				count(next)
+				next = draw()
+				rest = dice.randf_range(REST_S[0], REST_S[1])

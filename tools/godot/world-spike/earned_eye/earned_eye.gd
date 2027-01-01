@@ -94,6 +94,9 @@ var flyer: Flyer               # the worker on gas jets
 const WorkerView = preload("res://earned_eye/worker_view.gd")
 var worker_view: WorkerView     # the player at a worker's controls
 const WreckSalvage = preload("res://earned_eye/wreck_salvage.gd")
+const ShedView = preload("res://earned_eye/shed_view.gd")
+const HullBurden = preload("res://earned_eye/hull_burden.gd")
+var hull_burden: HullBurden
 const CrashGround=preload("res://earned_eye/crash_ground.gd")
 const HullMaterials=preload("res://earned_eye/hull_materials.gd")
 const HullDetail=preload("res://earned_eye/hull_detail.gd")
@@ -322,6 +325,8 @@ func sync_hull() -> void:
 				free_flight.admired=0.0
 			if free_flight.stern_view():
 				camera.global_transform=free_flight.stern_eye()
+			if free_flight.hauler_view():
+				camera.global_transform=free_flight.hauler_sight()
 			if free_flight.rock_view():
 				camera.global_transform=free_flight.rock_eye()
 			if free_flight.foot_view():
@@ -511,6 +516,8 @@ func where_to() -> bool:
 
 func send_hauler(cargo: String, keep_going: bool = false) -> bool:
 	if sim.send_hauler(cargo,keep_going):
+		if cargo=="rock":
+			free_flight.look_at_hauler()
 		last_command="The hauler goes for %s."%{"plates":"hull plates","gas":"gas","rock":"ice and iron, and goes on until you call it home"}[cargo]
 		return true
 	last_command=String(sim.get_hauler().get({"gas":"gas_blocker","rock":"rock_blocker"}.get(cargo,"blocker"),"Join the probe to its stern first"))+"."
@@ -969,6 +976,12 @@ func _build_world() -> bool:
 		add_child(furnace_tender)
 		wreck_salvage=WreckSalvage.new()
 		add_child(wreck_salvage)
+		if hull_detail!=null:
+			hull_burden=HullBurden.new()
+			hull_burden.mount(hull_detail,wreck_salvage)
+			var shed_view:=ShedView.new()
+			add_child(shed_view)
+			shed_view.mount(self,hull_burden)
 		crash_ground=CrashGround.new()
 		hull_detail.marks.press=crash_ground.press
 		hull_detail.marks.release=crash_ground.release
@@ -1060,6 +1073,33 @@ func _process(delta: float) -> void:
 			send_off.sync(delta)
 		if time_lapse.active:
 			time_lapse.pace_to_machine((Time.get_ticks_usec()-began)/1e6,delta)
+	pace_feed(delta)
+
+## The onboard computer covers the whole picture and shows it only as a dark blur. Drawing the
+## world sixty times a second behind it took most of a laptop's graphics chip, so there it is
+## drawn now and then: a little oftener while the rail shows the work going on.
+const BEHIND_MENU_S := 0.5
+const BEHIND_WORK_S := 0.1
+var feed_wait := 0.0
+var feed_paced := false
+func pace_feed(delta: float) -> void:
+	if terminal==null or terminal.menu==null or not eye_online:
+		feed_paced=false
+		return
+	# While the game stands still (photo mode, an upgrade shown) others say when the eye draws.
+	if not running or not terminal.menu.visible:
+		if feed_paced:
+			feed.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+		feed_paced=false
+		return
+	if feed.render_target_update_mode==SubViewport.UPDATE_DISABLED:
+		return   # the far world has put the eye to rest
+	feed_wait-=delta
+	var due:=feed_wait<=0.0 or not feed_paced
+	feed_paced=true
+	if due:
+		feed_wait=BEHIND_WORK_S if terminal.work_panel!=null and terminal.work_panel.visible and terminal.work_panel.screen.visible else BEHIND_MENU_S
+	feed.render_target_update_mode=SubViewport.UPDATE_ONCE if due else SubViewport.UPDATE_DISABLED
 
 ## Work that needs nothing from the player goes faster the longer it runs: a cut
 ## of eight minutes takes well under one to watch. The simulation still takes every
@@ -1647,6 +1687,8 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	terminal.recovery.empty_surveys.clear()
 	terminal.recovery.lookout=Vector2.INF
 	fan_known=-1
+	if hull_burden!=null:
+		hull_burden.forget()
 	loads_before_sleep=PackedFloat64Array()
 	if not sim.load_json(native):
 		# The live simulation refuses while a job is running. The candidate has
@@ -1657,6 +1699,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	# Checkpoints saved before mine slice 1 gain the untouched outcrop.
 	if not CrashSite.seed_outcrop(sim) or not CrashSite.seed_destination(sim):
 		return false
+	# A miner from before they had their own drills gives the probe its bit back.
+	if sim.has_method("reclaim_drill_bit"):
+		sim.reclaim_drill_bit()
 	# If it no longer fits (an edited save), it simply stays in storage.
 	if not String(seated).is_empty():
 		sim.seat_campaign_crusher(seated)
@@ -1843,6 +1888,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					free_flight.closer=not free_flight.closer
 				elif event.keycode==KEY_J:
 					where_to()
+				elif event.keycode==KEY_U and not free_flight.moored():
+					last_command=free_flight.jose.toggle(free_flight)
 				elif event.keycode==KEY_I:
 					read_letters()
 				elif event.keycode==KEY_N and free_flight.skin!=null:
@@ -1876,6 +1923,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if event.keycode == KEY_G and route.state == "idle" and route.acquisition_allowed():
 				route.start_or_retry()
 				set_work_view(true)
+				return
+			# Collecting means the rock beside the probe when no loose specimen is meant.
+			if event.keycode == KEY_G and not route.rock_order().is_empty():
+				if route.take_rock_order(route.rock_order()):
+					set_work_view(true)
+				_refresh()
 				return
 			if drive_key(event.keycode):
 				route.survey_result=""
@@ -1964,6 +2017,8 @@ func _refresh() -> void:
 			var metal_now: Dictionary=sim.get_salvage(0) if sim.has_method("get_salvage") else {}
 			kiln_now["melt"]=metal_now.get("melt",{})
 			wreck_salvage.sync(metal_now,sim.get_outcrop_job(),native_arm.tool_tip,sim.get_tick())
+			if hull_burden!=null and sim.has_method("get_flight_core"):
+				hull_burden.sync(sim.get_flight_core(),running)
 			if hull_detail!=null:
 				var cast_now: Array=metal_now.get("parts",[]).filter(func(p): return p["cast"]).map(func(p): return p["id"])
 				hull_detail.fit_wheels("road-wheels" in cast_now)

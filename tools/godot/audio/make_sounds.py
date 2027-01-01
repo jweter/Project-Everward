@@ -229,6 +229,85 @@ def voices():
         if i >= 2: put(x, sub(lo[0] - 12, d - 1.5, 3, 3) * .32 * g, s)
     for k, (o, m) in enumerate(((0, 69), (3, 76), (6, 83), (11, 79))): put(x, bow(m, 3.2 if k < 3 else 5, 60, 1.1, 2, .7, 3) * .42, 28 + o)
     return room(x, 6.5, .6, 5000, .04)
+# ---------- more for the long hours in orbit ----------
+# Each has its own key, pulse and lead instrument, so that one is not mistaken for the other.
+def low_line(m, d, g=1.0, seed=0): return bow(m, d, 90 + seed, .5, 1.1, .55, 2) * g
+def sweep(x, lo, hi, period, seed=0):
+    """A filter that opens and closes: a cross between a dark and a bright copy."""
+    t = np.arange(len(x)) / SR; k = (.5 - .5 * np.cos(TAU * t / period + seed))[:, None]
+    return lp(x, lo) * (1 - k) + lp(x, hi) * k
+def far():
+    """Sparse piano in F lydian, every phrase answered an octave up by nobody."""
+    L = 138; x = np.zeros((L * SR, 2)); r = rng(21)
+    roots = [41, 48, 43, 45, 41, 50, 43, 48, 41]; tunes = [(72, 76, 79), (76, 74, 71), (74, 79, 83), (72, 76, 71), (77, 76, 72), (74, 69, 76), (79, 74, 71), (76, 72, 67), (72, 76, 77)]
+    for i, (root, tune) in enumerate(zip(roots, tunes)):
+        s = .6 + i * 14.2
+        put(x, pan(piano(root, 9, .42), -.25), s); put(x, pan(piano(root + 7, 8, .3), -.15), s + 1.9); put(x, pan(piano(root + 16, 7, .26), -.05), s + 3.1)
+        for k, m in enumerate(tune): put(x, pan(piano(m, 5.5, .5 - .05 * k), .2), s + 4.4 + k * (1.7 + r.uniform(-.1, .12)))
+        if i % 2: put(x, pan(piano(tune[0] + 12, 5, .24), .5), s + 10.9)
+        if i >= 2: put(x, bow(root + 12, 10, i, 4, 4, .05, 3) * .22, s + 1)
+    return room(x, 7, .62, 4800, .05)
+def orrery():
+    """Three rings of notes, 3, 4 and 5 to the turn, that meet again and again."""
+    turn = 6.4; turns = 22; L = int(turn * turns + 10); x = np.zeros((L * SR, 2)); r = rng(22)
+    chords = [(50, 57, 62, 66, 69), (47, 54, 62, 66, 71), (43, 55, 62, 67, 71), (45, 57, 61, 64, 69)]
+    for i in range(turns):
+        c = chords[(i // 2) % 4]; s = .5 + i * turn; k = np.sin(np.pi * (i + .5) / turns) ** .6
+        for j in range(3): put(x, pan(piano(c[2 + j % 3], 3, .34 + .14 * k), -.35), s + j * turn / 3 + r.uniform(0, .015))
+        if i >= 2:
+            for j in range(4): put(x, pan(piano(c[1 + (j * 2) % 4] + 12, 2.2, .24 + .16 * k), .35), s + j * turn / 4 + r.uniform(0, .015))
+        if i >= 5:
+            for j in range(5): put(x, pan(glass(c[j] + 24, 1.6), -.7 + .35 * j) * .13 * k, s + j * turn / 5)
+        if i % 2 == 0: put(x, pan(piano(c[0] - 12, 7, .45), 0), s); put(x, bow(c[0], 11, i, 3.5, 3.5, .15, 3) * .22 * k, s)
+        if i in (8, 12, 16): put(x, bow(c[4] + 12, 9, 61 + i, 2.5, 3, .5, 3) * .28, s)
+    return room(x, 4.5, .42, 6000, .03)
+def tide():
+    """Strings that come in and go out in E minor, one long breath after another."""
+    L = 150; x = np.zeros((L * SR, 2)); d = 15.5
+    ch = [((40, 47), (59, 64)), ((36, 48), (60, 64, 67)), ((45, 52), (60, 64, 69)), ((47, 54), (59, 62, 66)), ((40, 52), (59, 67, 71)), ((43, 50), (59, 62, 74)), ((36, 48), (64, 67, 71)), ((45, 52), (57, 64, 72)), ((40, 47), (59, 64, 71))]
+    for i, (lo, hi) in enumerate(ch):
+        s = .4 + i * d; g = (.45, .6, .7, .65, .9, 1, .9, .7, .5)[i]
+        for m in lo: put(x, bow(m, d - 4, 20 + i, 5, 6, .2 + .25 * g, 4) * g * .85, s)
+        for j, m in enumerate(hi): put(x, bow(m, d - 5.5, 30 + i, 5, 6, .3 + .4 * g, 4) * g * .6, s + .9 * j)
+        if 3 <= i <= 7: put(x, sub(lo[0] - 12 if lo[0] > 40 else lo[0], d - 5, 5, 5) * .3 * g, s)
+    for o, m, n in ((62, 71, 5), (68, 74, 4), (73, 76, 7), (82, 79, 5), (88, 78, 4), (93, 76, 8)): put(x, bow(m, n, 70, 1.6, 2.6, .8, 3) * .5, o)
+    return room(x, 6.5, .55, 5200, .04)
+def workshop():
+    """A quiet motor in G: plucked pulses whose filter opens and closes. For watching machines work."""
+    b = .3; bars = 40; L = int(bars * 8 * b + 9); dry = np.zeros((L * SR, 2)); wet = np.zeros((L * SR, 2)); r = rng(24)
+    chords = [(43, 55, 59, 62, 69), (41, 53, 60, 64, 67), (48, 55, 60, 64, 74), (50, 57, 62, 65, 69)]; order = (0, 2, 3, 1, 4, 2, 3, 1)
+    for i in range(bars):
+        c = chords[(i // 2) % 4]; k = np.sin(np.pi * (i + .5) / bars) ** .7
+        for j in range(8):
+            if i < 4 and j % 2: continue
+            m = c[order[j]] + (12 if j == 4 and i % 4 == 3 else 0); t = T(1.1); f = hz(m)
+            tone = sum(np.sin(TAU * f * h * t) * np.exp(-t * (3 + 1.9 * h)) / h for h in range(1, 9)) * np.minimum(1, t / .004)
+            put(wet, pan(tone, .5 * np.sin(j * 1.9 + i)) * (.17 if j % 4 else .24) * (.5 + .5 * k), (i * 8 + j) * b + r.uniform(0, .008))
+        if i >= 6 and i < bars - 3: put(dry, pulse(c[0] - 12 if c[0] > 45 else c[0], .34 * k, i), i * 8 * b); put(dry, pulse(c[0], .16 * k, i + 99), (i * 8 + 5) * b)
+        if i % 2 == 0 and i >= 4:
+            for m in c[1:4]: put(wet, bow(m, 15 * b, i, 2, 2, .15, 3) * .24 * k, i * 8 * b)
+    for o, m, n in ((12, 74, 9), (16, 71, 6), (18, 72, 9), (22, 69, 8), (26, 79, 10), (30, 76, 6), (32, 74, 12)): put(wet, bow(m, n * b * 1.6, 80, .8, 1.8, .7, 3) * .42, o * 8 * b)
+    return dry + sweep(room(wet, 3.6, .38, 6000, .03), 900, 5200, 52)
+def cello():
+    """One low voice over a held fifth in C minor. It takes its time."""
+    L = 146; x = np.zeros((L * SR, 2))
+    for i, (a, c) in enumerate(((36, 43), (36, 43), (44, 51), (43, 50), (41, 48), (36, 43))):
+        for m in (a, c): put(x, bow(m, 20, 40 + i, 6, 7, .1, 4) * (.38 if i else .28), .3 + i * 23)
+    tune = [(9, 48, 5), (14, 51, 2.5), (16.5, 50, 2.5), (19, 43, 7), (30, 48, 4), (34, 55, 5), (39, 53, 2.5), (41.5, 51, 6), (52, 56, 5), (57, 55, 2.5), (59.5, 51, 2.5), (62, 48, 7), (73, 50, 4), (77, 55, 3), (80, 58, 3), (83, 62, 8), (95, 60, 5), (100, 56, 3), (103, 53, 3), (106, 55, 8), (118, 51, 4), (122, 50, 3), (125, 48, 11)]
+    for k, (s, m, d) in enumerate(tune): put(x, low_line(m, d, .62 + .18 * np.sin(np.pi * k / len(tune)), k % 3), s)
+    for s, m in ((28, 75), (50, 79), (71, 74), (92, 84), (115, 79), (134, 72)): put(x, pan(glass(m, 4), .4) * .16, s); put(x, pan(glass(m + 7, 4), -.4) * .1, s + .9)
+    return room(x, 5.5, .48, 4600, .035)
+def lanterns():
+    """Bells far apart in A major pentatonic, with a choir that only breathes."""
+    L = 132; x = np.zeros((L * SR, 2)); r = rng(26); scale = [69, 71, 73, 76, 78, 81, 83, 85, 88]; at = 1.0; i = 4
+    while at < L - 14:
+        i = int(np.clip(i + r.integers(-2, 3), 0, 8)); p = r.uniform(-.8, .8); g = r.uniform(.16, .34)
+        put(x, pan(glass(scale[i], 4, 3), p) * g, at)
+        if r.random() < .45: put(x, pan(glass(scale[max(0, i - 2)], 4, 5), -p) * g * .7, at + .42)
+        at += r.choice([1.4, 2.1, 2.1, 2.8, 4.2])
+    for k, c in enumerate(((57, 64), (54, 61), (50, 57, 66), (52, 59, 64), (57, 64, 73), (50, 62, 66), (57, 64))):
+        for m in c: put(x, choir(m, 11, 50 + k, 5, 6, 'oo', 5) * (.34 if k else .25), 3 + k * 17.5)
+    return room(x, 6.5, .6, 6500, .05)
 # ---------- fanfares: an upgrade is finished ----------
 def brass(m, d, loud=1.0, seed=0, players=3, kind="trumpet", fall=.16):
     """Horns: the tone brightens as it is blown harder, each player lands and drifts a little apart."""
@@ -347,6 +426,8 @@ SOUNDS = {
     "arm_heavy": [lambda: arm(True), -22, "loop"], "arm_heavy_stop": [lambda: arm_stop(True), None, "once"],
     "chime": [chime, -21, "once"], "buzzer": [buzzer, -21, "once"],
     "music_liftoff": [liftoff, -17, "music"], "music_piano": [glasswing, -19, "music"], "music_voices": [voices, -19, "music"],
+    "music_far": [far, -20, "music"], "music_orrery": [orrery, -19, "music"], "music_tide": [tide, -19, "music"],
+    "music_workshop": [workshop, -19, "music"], "music_cello": [cello, -19, "music"], "music_lanterns": [lanterns, -20, "music"],
     "fanfare_1": [fanfare_1, -16, "once"], "fanfare_2": [fanfare_2, -16, "once"], "fanfare_3": [fanfare_3, -16, "once"], "fanfare_grand": [fanfare_grand, -15, "once"],
 }
 def loud(x):
@@ -362,9 +443,11 @@ def finish(name):
     if kind != "loop":
         f = int((1.5 if kind == "music" else .6 if name.startswith("fanfare") else .12) * SR); x[-f:] *= np.cos(np.linspace(0, np.pi / 2, f))[:, None] ** 2; x[:96] *= np.linspace(0, 1, 96)[:, None]
     return x
+PICKED = ("music_liftoff", "music_piano", "music_voices")      # kept byte for byte as they were chosen
+def kind_of(name): return SOUNDS[name][2]
 def main():
     for name in sys.argv[1:] or SOUNDS:
-        x = finish(name); quality = "5" if name.startswith("music") else "4"
+        x = finish(name); quality = ("3" if kind_of(name) == "music" and name not in PICKED else "5" if name.startswith("music") else "4")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact",
                         "-c:a", "libvorbis", "-q:a", quality, "-f", "ogg", str(OUT / (name + ".snd"))], input=x.astype("<f4").tobytes(), check=True)
         print(f"{name}: {len(x) / SR:.2f} s, loudness {loud(x):.1f}, peak {np.abs(x).max():.2f}", flush=True)
