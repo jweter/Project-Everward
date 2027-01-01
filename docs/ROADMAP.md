@@ -14,6 +14,10 @@ The R0–R6 cross-disciplinary production quality layer remains in force: gamepl
 
 **Historical context:** the October/early-November Unreal-first priorities and benchmark exit artifacts remain useful as historical implementation evidence; they do not authorize new Unreal gameplay work.
 
+## Whole-game design evaluation (cross-phase experience review)
+
+Owner direction, 2027-01-01: evaluate every existing and planned gameplay system through the [whole-game design evaluation](WHOLE_GAME_DESIGN_EVALUATION.md). This reviews all numbered phases, current gameplay families and cross-phase/future plans against player experience, agency, learning, consequential actions, challenge, feedback, curiosity and accessibility/scale. Re-evaluate each feature with actual evidence as it matures, through the existing studio/production quality process; distinguish implementation from verified gameplay and human acceptance. This does not reorder phases, create a parallel backlog, authorize additional work, or replace any existing gates.
+
 ## CHAOS — autonomous gameplay testing (cross-phase QA)
 
 Owner-approved local normal and rebellious players extend existing guided-start and seeded controls tests. See [Everward CHAOS roadmap](EVERWARD_CHAOS.md) for bounded sandbox, action evidence, acceptance checks and follow-on milestones. This is additive machine-owned QA, not a replacement for G3/G4, R5, visual or owner acceptance gates.
