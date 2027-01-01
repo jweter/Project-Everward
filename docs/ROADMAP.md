@@ -188,6 +188,23 @@ Scanning must become operationally useful: it should tell the player what a targ
 
 **Gate:** scanning is enjoyable and creates understanding rather than functioning as a progress bar.
 
+### Orbital operations and remote exploration — owner direction, 2027-01-01
+
+Launch is a beginning, not a race or an ending. The former two-hour orbit target is retired as a gameplay requirement; retain the optional efficient launch route and measure real pacing only to find frustration, unclear decisions and unnecessary repetition. A player who chooses a longer, enjoyable and progressive workshop route is succeeding. The Phase 9 short demonstration remains a separate scope hypothesis, not a timer on the campaign.
+
+After leaving the original crash site, establish an extensible remote control center. Grow an orbital station into a persistent, physically constructed hub for automated spacecraft, gathering, surveying, manufacturing, research, maintenance and continued expansion. The player may direct it while exploring elsewhere, and may return to it; this does not replace embodied probe play. Existing surface infrastructure and knowledge remain useful rather than being discarded on launch.
+
+Proposed dependency-ordered implementation, using existing roadmap phases and native authority:
+
+1. **Operations center Mk I (Phases 3–4):** extend the current asteroid dock/works rather than duplicate it. Distinguish the occupied spacecraft, dock and crash-site assets on an orbital view; show location, communication availability, power, inventory, active orders, progress, blockers, and last confirmed status. Establish explicit local versus remote selection and acknowledged commands. Verify a remote worker order, a blocked order with recovery, and save/load; no free materials or invented connectivity.
+2. **Buildable orbital station (Phases 4–5):** upgrade the dock/industrial foothold into modular station infrastructure or construct an independently orbiting station when orbital mechanics support it. Build power, storage, antenna, refining/fabrication, repair and docking modules from real delivered stock; display completed geometry and capabilities. Verify physical construction, energy and material conservation, interruption/resume and persistent topology.
+3. **Automation and logistics (Phases 4–6):** assign reusable survey, gathering, hauling, construction, maintenance and manufacturing orders; home ports, queues, material targets, priority and safe return. Detect idle/full/depleted/communication-limited states with actionable explanations. Verify manual versus delegated throughput and avoid rote clicks; autonomous workers remain constrained by native capabilities.
+4. **Research and open-ended ship development (Phases 5–7):** discovered materials, phenomena and instrument readings open meaningful engineering questions. Design, fabricate, qualify and install versioned improvements to sensors, propulsion, power, computing, communications, storage, tools, materials, thermal control, autonomy and station modules; see the ship evolution and technology doctrines. Show real benefit, cost and tradeoff for each version; distinguish established science, extrapolation and speculative in-game physics.
+5. **Distributed galaxy (Phases 7–13+):** surveys, deep-space probes, remote industrial hubs and successors extend the network through new systems. Communication delay, local autonomy, reliable last-known state and deterministic scalable simulation keep distance meaningful. A discovery can lead to investigation, exploitation, protection or simply observation. Later extreme engineering follows the existing phase gates.
+
+Each stage must create a playable cycle: notice a need or intriguing discovery → choose an operation → allocate resources or delegate → observe the physical result → learn/unlock a capability → choose another frontier. Test autonomy and meaningful choice, not nonstop notifications or a prescribed launch duration. No arbitrary endpoint to station, technology, ship or exploration growth; neither infinite active simulation nor instantaneous remote control is implied. All stages retain existing gate order, native truth, Godot 4.3 CI, owner controls and actual playtest evidence. Only present capabilities as implemented when independently verified.
+
+
 ## Phase 4 — Industrial Bootstrap
 
 Add mining, power production, refining, storage, fabrication, construction, physically grounded self-repair, component replacement, salvage, and recycling.
@@ -314,7 +331,7 @@ Messages become physical delayed information. Children operate from local knowle
 
 ## Phase 9 — Vertical Slice
 
-Target: 30–60 minutes.
+Target: 30–60 minutes for a bounded demonstration only (scope hypothesis); no mandatory orbit deadline for a full campaign. Owner direction 2027-01-01: prioritize enjoyable, meaningful progressive play and the optional efficient launch route.
 
 The canonical opening is now the **damaged awakening and self-repair loop**, with `Fix_It` as the hidden historical reason the machine has survived long enough for the player to awaken:
 
