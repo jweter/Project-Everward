@@ -12,6 +12,7 @@ extends SceneTree
 const Machine := preload("res://earned_eye/machine_sounds.gd")
 const Scene = preload("res://earned_eye/awakening.tscn")
 const Stages := preload("res://earned_eye/plan_stages.gd")
+const Novice := preload("res://earned_eye/chaos_novice_observer.gd")
 const STEP_LIMIT := 1600
 const REPEATS := 6
 ## Two steps that undo each other come up 15 times each in 30 steps. The most
@@ -37,6 +38,29 @@ var milestones: Array[String] = ROAD
 var workshop := false
 # Optional CHAOS evidence. The legacy test remains callable without this flag.
 var chaos_guided := false
+var chaos_novice := false
+
+func novice_emit(kind: String, fields: Dictionary) -> void:
+	if not chaos_novice:
+		return
+	var event := fields.duplicate()
+	event["event"] = kind
+	print("CHAOS_NOVICE ", JSON.stringify(event))
+
+# Read-only progress witnesses. Clock advance or energy drain alone is not work.
+# A rising reserve is only considered progress for an explicitly named recharge.
+func novice_progress() -> Dictionary:
+	var phase: Dictionary=eye.sim.get_phase_cycle()
+	var position: PackedFloat64Array=eye.sim.get_position()
+	return {"milestones":reached.size(),"storage_kg":eye.sim.get_storage_used_kg(),
+		"energy_j":eye.sim.get_stored_energy_j(),"gas_kg":eye.sim.get_flight_readiness().get("propellant_kg",0.0),
+		"position":[position[0],position[1],position[2]],"heading":power("heading_degrees"),
+		"observations":eye.sim.get_research_observations().size(),"known_lots":eye.sim.get_research_knowledge().size(),
+		"fixture":eye.sim.get_campaign_crusher_lot(),"fixture_load_n":eye.sim.get_campaign_crusher_load_n(),
+		"phase":"" if phase.is_empty() else "%s | %s | %s"%[phase.get("operation",""),phase.get("state",""),phase.get("lot","")],
+		"phase_progress":float(phase.get("work_fraction",phase.get("separation_fraction",phase.get("liquid_fraction",0.0)))),
+		"phase_input_j":float(phase.get("input_j",0.0)),"phase_temperature_k":float(phase.get("temperature_k",0.0)),
+		"eye":eye.eye_online}
 
 func chaos_emit(kind: String, fields: Dictionary) -> void:
 	if not chaos_guided:
@@ -54,7 +78,7 @@ func chaos_admit(args: PackedStringArray) -> bool:
 		if arg.begins_with("--sandbox=") and not found:
 			found = true
 			sandbox = arg.substr(10).replace("\\", "/").simplify_path()
-		elif arg not in ["--chaos-guided", "--workshop", "--resume"]:
+		elif arg not in ["--chaos-guided", "--chaos-novice", "--workshop", "--resume"]:
 			return false
 	if sandbox.is_empty() or not sandbox.is_absolute_path() or ("--workshop" in args and "--resume" in args):
 		return false
@@ -736,12 +760,14 @@ func fail(what: String) -> void:
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	chaos_guided = "--chaos-guided" in args
-	if chaos_guided and not chaos_admit(args):
+	chaos_novice = "--chaos-novice" in args
+	if (chaos_novice and not chaos_guided) or (chaos_guided and not chaos_admit(args)):
 		printerr("CHAOS_GUIDED_REFUSED invalid flags or isolated data home")
 		quit(2)
 		return
 	var route := "guided-workshop" if "--workshop" in args else ("guided-resume" if "--resume" in args else "guided-road")
 	chaos_emit("start", {"profile": route, "step_limit": STEP_LIMIT})
+	novice_emit("start", {"profile":route,"step_limit":STEP_LIMIT,"schema":"everward.chaos-novice/1"})
 	root.size=Vector2i(1280,720)
 	eye=Scene.instantiate()
 	eye.running=false
@@ -757,6 +783,8 @@ func run() -> void:
 	milestones=WORKSHOP if workshop else ROAD
 	t.workshop_first=workshop
 	r=t.recovery
+	if chaos_novice:
+		lowest_j=float(eye.sim.get_stored_energy_j())
 	var last:=""
 	var repeats:=0
 	var recent: Array[String]=[]
@@ -780,13 +808,29 @@ func run() -> void:
 		if not t.menu.visible:
 			t.menu.show()
 		t.refresh()
-		var said: String=t.guidance.text
+		var source: String=t.guidance.text
 		t.refresh()
 		var module: String=t.guidance_state()["module"]
+		var said := source
+		var card: Dictionary={}
+		if chaos_novice:
+			# Give the presented controls a layout frame; running=false, no sim tick.
+			await process_frame
+			card=Novice.capture(t.guidance_card,source)
+			var paths: Array=card["routes"]
+			said="NEXT: "+String(paths[0]) if paths.size()==1 else ""
 		if chaos_guided:
 			chaos_emit("decision", {"step": steps, "guidance": said, "module": module, "tick": eye.sim.get_tick()})
-		if t.guidance.text!=said:
-			fail("step %d gives old news: %s | then: %s"%[steps,said,t.guidance.text])
+		if chaos_novice:
+			novice_emit("card", {"step":steps,"tick":eye.sim.get_tick(),"card":card,"before":novice_progress()})
+			if not card["visible"] or card["routes"].size()!=1 or said.strip_edges()=="NEXT:" or card["routes"]!=card["source_routes"]:
+				fail("step %d visible NEXT card is absent, ambiguous or disagrees with its source"%steps)
+				break
+			if not card["button"]["visible"] or card["button"]["disabled"] or String(card["button"]["text"]).strip_edges().is_empty():
+				fail("step %d has no enabled, named visible NEXT button: %s"%[steps,said])
+				break
+		if t.guidance.text!=source:
+			fail("step %d gives old news: %s | then: %s"%[steps,source,t.guidance.text])
 			break
 		var unclear: Array[String]=Stages.audit(t.entries,t.latest_snapshot) if steps%10==0 else ([] as Array[String])
 		if not unclear.is_empty():
@@ -803,6 +847,12 @@ func run() -> void:
 			# The screens refresh once a second, so sooner or later just now.
 			t.refresh()
 			await process_frame
+		if chaos_novice:
+			var control: Control=root.gui_get_focus_owner()
+			novice_emit("target", {"step":steps,"tick":eye.sim.get_tick(),
+				"focus":Novice.button(control),"on_screen":on_screen(module),
+				"focus_required":not module in ["eye","view","look","Observe"],
+				"screen":t.active_module})
 		# A page that grew while it opened must still scroll to its end.
 		var page: Control=t.module_scroll.get_child(0)
 		if page.is_visible_in_tree() and t.module_scroll.get_v_scroll_bar().max_value<page.get_combined_minimum_size().y-1.0:
@@ -818,8 +868,10 @@ func run() -> void:
 			chaos_emit("result", {"step": steps, "action": did, "tick": eye.sim.get_tick(),
 				"energy_j": eye.sim.get_stored_energy_j(), "storage_kg": eye.sim.get_storage_used_kg(),
 				"failures": failures})
-		repeats=repeats+1 if said+did==last else 0
-		last=said+did
+		if chaos_novice:
+			novice_emit("result", {"step":steps,"tick":eye.sim.get_tick(),"action":did,"after":novice_progress()})
+		repeats=repeats+1 if source+did==last else 0
+		last=source+did
 		recent.append(last)
 		if recent.size()>30:
 			recent.pop_front()
@@ -871,6 +923,7 @@ func run() -> void:
 	print("GUIDED_START_","PASS" if failures==0 else "FAIL"," steps=",steps," loads=",loads," lowest_kj=%.1f"%(lowest_j/1000.0))
 	chaos_emit("end", {"steps": steps, "loads": loads, "lowest_j": lowest_j,
 		"reached": reached, "failures": failures})
+	novice_emit("end", {"steps":steps,"failures":failures})
 	eye.queue_free()
 	await process_frame
 	quit(0 if failures==0 else 1)
