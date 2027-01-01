@@ -68,6 +68,20 @@ func grouped(b: Browser) -> void:
 	check(shown(b) == ["Specimen 2", "Specimen 1", "Specimen 3"], "most pieces left first, used up last: %s" % [shown(b)])
 	b.sort_by(0)
 
+## Earned names must find all pieces of the rock, even when only one was tested.
+func earned_search(b: Browser) -> void:
+	b.set_filter("all")
+	b.search.text = "IRON ORE"
+	b.present([
+		lot("awakening-lot-01", {"intact_mass_kg": 0.0, "xrf_channels": scan([15, 11, 969, 5, 32, 15])}),
+		lot("awakening-lot-01-fresh-02", {"intact_mass_kg": 0.42}),
+		lot("awakening-lot-02", {"intact_mass_kg": 0.42})], [], "")
+	check(b.visible_records().size() == 2, "earned rock name finds tested and untested pieces only")
+	b.set_filter("stock")
+	check(b.visible_records().size() == 1 and b.visible_records()[0]["lot"] == "awakening-lot-01-fresh-02", "earned name uses historical evidence while respecting stock filter")
+	b.search.text = ""
+	b.set_filter("all")
+
 func run() -> void:
 	var records: Array = [
 		lot("lot-01", {"intact_mass_kg": 0.0, "fracture_at_n": 750.0, "resistance_ohm": 755168.0, "optical_observation": "dull grey", "catalog_lineage": [{"label": "Fragments", "lot": "f", "available_kg": 0.42}]}),
@@ -124,5 +138,6 @@ func run() -> void:
 	check(Reports.text(heat[1], records[2]).contains("3.0 µA") and Reports.text(heat[1]).contains("not impedance spectroscopy"), "tests that only mark the record get a report too")
 	identity()
 	grouped(b)
+	earned_search(b)
 	print("MATERIALS_%s checks=%d failures=%d" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(0 if failures == 0 else 1)

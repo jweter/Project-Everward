@@ -74,7 +74,7 @@ func _init() -> void:
 	toolbar = HFlowContainer.new()
 	add_child(toolbar)
 	search = LineEdit.new()
-	search.placeholder_text = "Search specimens and places"
+	search.placeholder_text = "Search names, specimens and places"
 	search.clear_button_enabled = true
 	search.custom_minimum_size.x = 240
 	search.text_changed.connect(func(_text): rebuild())
@@ -290,7 +290,18 @@ static func sort_value(r: Dictionary, column: int) -> Variant:
 
 func visible_records() -> Array:
 	var wanted := search.text.strip_edges().to_lower()
-	var out := records.filter(func(r): return Catalog.matches_filter(r, filter_key) and (wanted.is_empty() or (String(r["lot"]) + " " + Plain.lot(String(r["lot"])) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r))).to_lower().contains(wanted)))
+	# A result on one piece names its rock, even if that piece has been used up
+	# or excluded by the current stock filter. Use only earned identity.
+	var names := Identity.names(records) if not wanted.is_empty() else {}
+	var out := records.filter(func(r):
+		if not Catalog.matches_filter(r, filter_key):
+			return false
+		if wanted.is_empty():
+			return true
+		var lot := String(r["lot"])
+		var called := String(names.get(Identity.rock_of(lot), ""))
+		var terms := lot + " " + Plain.lot(lot) + " " + String(r.get("source_body_id", "")) + " " + Catalog.condition(r) + " " + " ".join(Catalog.categories(r)) + " " + called
+		return terms.to_lower().contains(wanted))
 	out.sort_custom(comes_before)
 	return out
 
