@@ -155,6 +155,19 @@ func run() -> void:
 	check(panel.command_result.text == "Native order accepted", "receipt displayed")
 	panel.present({})
 	check(panel.command_result.text.is_empty(), "leaving orbit clears receipt")
+	var production_model := projected.duplicate(true)
+	production_model["production"] = [{"kind":"digger","body":-1,"label":"Diggers","max":3,"count":1}]
+	panel.present(production_model)
+	var factory_at := panel.displayed_ids.find("factory")
+	panel.picker.select(factory_at)
+	panel.picker.item_selected.emit(factory_at)
+	check(panel.production_apply.visible and panel.production_apply.disabled, "current production target cannot duplicate")
+	var production_requests: Array = []
+	panel.production_requested.connect(func(kind, body, count): production_requests.append([kind,body,count]))
+	panel.production_count.value = 2
+	check(not panel.production_apply.disabled, "changed production target actionable")
+	panel.production_apply.pressed.emit()
+	check(production_requests == [["digger",-1,2]], "production signal carries exact target")
 	panel.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
