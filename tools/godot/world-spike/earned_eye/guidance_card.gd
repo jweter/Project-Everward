@@ -10,6 +10,7 @@ var shown := "-"
 var also := ""                 # something the workers could do meanwhile; never the next step
 var shown_also := ""
 var also_urgent := false
+var shown_also_urgent := false
 const WAY_PX := 190.0
 const Icons = preload("res://earned_eye/icons.gd")
 var sign_box: Control
@@ -57,11 +58,14 @@ var brief := false
 var was_brief := false
 
 func present() -> void:
-	if source.text == shown and also == shown_also and brief == was_brief:
+	if source.text == shown and also == shown_also and brief == was_brief and also_urgent == shown_also_urgent:
 		return
 	was_brief = brief
 	shown = source.text
 	shown_also = also
+	shown_also_urgent = also_urgent
+	share = -1.0
+	sign_name = "target"
 	for child in stack.get_children():
 		stack.remove_child(child)
 		child.queue_free()
@@ -88,7 +92,7 @@ func present() -> void:
 	button.tooltip_text = "\n".join(context)
 	# A hint waits on the first screen; a worker that stands idle is news on all of them.
 	if also != "" and (not brief or also_urgent):
-		_note("ALSO: " + also, Look.ICE).name = "Also"
+		_note("ALSO: " + also, Look.ICE, also_urgent).name = "Also"
 	sign_box.queue_redraw()
 
 ## "NEXT (3/9): Research → Iron ore → Does it melt?" as a way to follow: the screens
@@ -129,7 +133,7 @@ func _step(line: String) -> void:
 		stop.add_child(words)
 		way.add_child(stop)
 
-func _note(line: String, ink: Color) -> Control:
+func _note(line: String, ink: Color, force_wrap := false) -> Control:
 	var head := line.get_slice(":", 0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 7)
@@ -143,7 +147,7 @@ func _note(line: String, ink: Color) -> Control:
 			words = line.trim_prefix(head + ":").strip_edges()
 			break
 	var label := Look.text(words, Look.SMALL, ink)
-	if brief and ink != Look.RED:
+	if brief and ink != Look.RED and not force_wrap:
 		# One line on the other screens; the whole of it is in the tooltip and on Ship.
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.tooltip_text = words
