@@ -168,6 +168,20 @@ func run() -> void:
 	check(not panel.production_apply.disabled, "changed production target actionable")
 	panel.production_apply.pressed.emit()
 	check(production_requests == [["digger",-1,2]], "production signal carries exact target")
+	var logistics_model := projected.duplicate(true)
+	logistics_model["logistics"] = {"gas":{"label":"Send for gas","blocker":""},"rock":{"label":"Mine rock","blocker":"Need fuel"}}
+	panel.present(logistics_model)
+	var hauler_at := panel.displayed_ids.find("hauler")
+	panel.picker.select(hauler_at)
+	panel.picker.item_selected.emit(hauler_at)
+	var logistics_requests: Array = []
+	panel.logistics_requested.connect(func(action, repeat): logistics_requests.append([action,repeat]))
+	check(panel.logistics_buttons["gas"].visible and not panel.logistics_buttons["gas"].disabled, "hauler gas action available")
+	check(panel.logistics_buttons["rock"].disabled, "native blocker disables rock action")
+	panel.logistics_buttons["rock"].pressed.emit()
+	panel.logistics_repeat.button_pressed = true
+	panel.logistics_buttons["gas"].pressed.emit()
+	check(logistics_requests == [["gas",true]], "only eligible haul dispatches with repeat flag")
 	panel.queue_free()
 	await process_frame
 	print("ORBITAL_OPS_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
