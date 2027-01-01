@@ -54,6 +54,7 @@ func mount(eye: Node) -> void:
 	operations.survey_requested.connect(_survey_operation)
 	operations.mining_requested.connect(_mining_operation)
 	operations.factory_requested.connect(_factory_operation)
+	operations.production_requested.connect(_production_operation)
 	add_child(operations)
 	works = _works_card()
 	old_body = _old_body_card()
@@ -1153,3 +1154,38 @@ static func summary(id: String, orders: Dictionary, rock: String) -> String:
 		return "Orders: bake rock from %s %s. Now in the jar: %.2f kg." % [where, gas, float(orders["stock_kg"])]
 	var rocks := "until the cache is full" if keep <= 0.0 else "until the cache holds %.0f kg of it, then %s" % [keep, "stop" if orders["stop_when_met"] else "rest and top it up"]
 	return "Orders: mine %s %s. In the cache now: %.1f kg of it." % [where, rocks, float(orders["stock_kg"])]
+
+func _production_operation(kind: String, body: int, count: int) -> void:
+	message = command_production(host.sim, kind, body, count)
+	refresh()
+	operations.show_command_result(message)
+
+static func command_production(sim: Object, kind: String, body: int, count: int) -> String:
+	if not sim.get_departure().get("in_orbit", false):
+		return "Production orders require orbit."
+	var info: Dictionary = sim.get_works()
+	var factory: Dictionary = info.get("factory", {})
+	if not factory.get("built", false):
+		return "Build the factory hall first."
+	var keys := {"digger":"diggers", "survey":"probes", "silo":"silos"}
+	var limits := {"digger":3, "survey":2, "silo":4, "freighter":8}
+	if not limits.has(kind) or count < 0 or count > int(limits[kind]):
+		return "Unsupported production target."
+	var current: int
+	if kind == "freighter":
+		var bodies: Array = info.get("bodies", [])
+		var routes: Array = factory.get("routes", [])
+		if body < 0 or body >= bodies.size() or body >= routes.size() or not bodies[body].get("seen", false):
+			return "Select a surveyed freight destination."
+		current = int(routes[body])
+	else:
+		if body != -1 or not factory.has(keys[kind]):
+			return "Production target unavailable."
+		current = int(factory[keys[kind]])
+	if current == count:
+		return "Production target already assigned."
+	if not sim.order_factory(kind, body, count):
+		return "Native production order refused; check factory capacity."
+	var updated: Dictionary = sim.get_works()["factory"]
+	var actual: int = int(updated["routes"][body]) if kind == "freighter" else int(updated[keys[kind]])
+	return "Production target accepted." if actual == count else "Production target not confirmed."
