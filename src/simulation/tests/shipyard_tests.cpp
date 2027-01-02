@@ -56,6 +56,18 @@ int main() {
     assert(std::abs(dig_rate(w, arms).kgps - 1.15 * after.kgps) < 1e-12);
     assert(w.cost_iron_kg() > combined_cost);
 
+    // What the center studies by itself leaves the iron for a part that waits for it.
+    {
+        DockWorks x; SpaceDock y; y.pieces = dock_pieces; x.factory.built = true; x.center.level = 1; x.center.keeps = true;
+        y.gas_kg = 400.0; y.iron_kg = yard_iron_kg(yard_bot) - 1.0;
+        DockWorks free = x; SpaceDock same = y;
+        center_work_v1(free, same, 0.0, 1.0);
+        x.yard.next = yard_bot;
+        center_work_v1(x, y, 0.0, 1.0);
+        assert(free.center.study >= 0 && same.iron_kg < y.iron_kg);
+        assert(x.center.study < 0 && y.iron_kg == yard_iron_kg(yard_bot) - 1.0);
+    }
+
     // The child in the ring goes first.
     DockWorks c; c.factory.built = true; c.trips[3] = 1000; c.yard.next = yard_bot; c.child.better = "eye"; c.child.task = "look"; c.child.name = "Ada";
     if (c.child.begun()) {d.iron_kg = 500.0; yard_step_v1(c, d, 0.0, 1.0); assert(c.yard.making == yard_none && yard_keeps_iron_kg(c, 0.0) == 0.0 && yard_waits_for(c, d, 0.0).find("Ada") != std::string::npos);}

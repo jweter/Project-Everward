@@ -107,19 +107,8 @@ var room := Vector2.ONE        # the share of the picture that is free for it
 var pull := 1.0                # the player's own zoom
 var all_new := false           # nothing in the hall stood there before
 
-func _init() -> void:
-	name = "UpgradeStudio"
-
-func _ready() -> void:
-	view = SubViewport.new()
-	view.own_world_3d = true
-	view.size = Vector2i(1280, 720)
-	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	view.msaa_3d = Viewport.MSAA_4X
-	view.use_debanding = true
-	add_child(view)
-	camera = Camera3D.new()
-	camera.fov = FOV
+## What lights metal in a hall like this. The drawing board uses it as well.
+static func hall_light() -> Environment:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0a0e13")
@@ -138,7 +127,22 @@ func _ready() -> void:
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.05
-	camera.environment = env
+	return env
+
+func _init() -> void:
+	name = "UpgradeStudio"
+
+func _ready() -> void:
+	view = SubViewport.new()
+	view.own_world_3d = true
+	view.size = Vector2i(1280, 720)
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	view.msaa_3d = Viewport.MSAA_4X
+	view.use_debanding = true
+	add_child(view)
+	camera = Camera3D.new()
+	camera.fov = FOV
+	camera.environment = hall_light()
 	view.add_child(camera)
 	camera.current = true
 	rig = Node3D.new()
