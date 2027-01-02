@@ -242,7 +242,18 @@ func _yard_order() -> String:
 func _short_of_world() -> bool:
 	var it: Dictionary = host.sim.get_living_world() if host.sim.has_method("get_living_world") else {}
 	var why := String(it.get("blocker", ""))
-	return why.begins_with("It takes") or why.begins_with("The lander takes")
+	if why.begins_with("It takes") or why.begins_with("The lander takes"):
+		return true
+	# The same for one of those found in the sky, if there is none that it is enough for.
+	var others: Dictionary = host.sim.get_new_worlds() if host.sim.has_method("get_new_worlds") else {}
+	var lacks := false
+	for i in range(int(others.get("found", 0))):
+		var w: Dictionary = host.sim.get_new_world(i)
+		if int(w["visits"]) == 0:
+			if String(w["blocker"]).is_empty():
+				return false
+			lacks = lacks or String(w["blocker"]).begins_with("It takes") or String(w["blocker"]).begins_with("The lander takes")
+	return lacks
 
 func _no_longer_wanting() -> bool:
 	return String((host.sim.get_successor() if wanting == "wake" else host.sim.get_works())[wanting + "_blocker"]).is_empty()
@@ -311,7 +322,7 @@ func step(delta: float) -> bool:
 	elif rock_kg > 0.0 and cached_kg() >= rock_kg:
 		stop("The mining bot has brought enough rock.")
 	elif short and not _short_of_world():
-		stop("There is enough on board to go to the living world.")
+		stop("There is enough on board to go.")
 	elif welding and bool(host.sim.get_hauler().get("welded", false)):
 		stop("The break is welded.")
 	elif yarding != "" and _yard_order() != yarding:

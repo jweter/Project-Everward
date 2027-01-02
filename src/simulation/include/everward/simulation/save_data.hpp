@@ -1597,6 +1597,31 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             }
             e.set("world", std::move(c));
         }
+        if (const auto& n = o.worlds; n.any()) {
+            JsonValue c = JsonValue::make_object(), all = JsonValue::make_array();
+            c.set("version", detail::int64_to_json(new_worlds_version)); c.set("seed", detail::int64_to_json(n.seed)); c.set("found", detail::int64_to_json(n.found));
+            c.set("stage", JsonValue(n.stage)); c.set("at", detail::int64_to_json(n.at)); c.set("left_s", JsonValue(n.left_s)); c.set("aboard", detail::int64_to_json(n.aboard));
+            c.set("site", detail::int64_to_json(n.site)); c.set("lander", JsonValue(n.lander)); c.set("fall_s", JsonValue(n.fall_s));
+            c.set("paid_own_kg", JsonValue(n.paid_own_kg)); c.set("paid_dock_kg", JsonValue(n.paid_dock_kg));
+            for (std::size_t i = 0; i < n.worlds.size(); ++i) {   // only those somebody has been to
+                const auto& w = n.worlds[i];
+                if (w.visits == 0) continue;
+                JsonValue x = JsonValue::make_object(), sites = JsonValue::make_array();
+                x.set("world", detail::int64_to_json(static_cast<std::int64_t>(i))); x.set("name", JsonValue(w.name)); x.set("visits", detail::int64_to_json(w.visits));
+                for (std::size_t k = 0; k < w.sites.size(); ++k) {
+                    const auto& q = w.sites[k];
+                    if (!q.down) continue;
+                    JsonValue y = JsonValue::make_object();
+                    y.set("site", detail::int64_to_json(static_cast<std::int64_t>(k)));
+                    y.set("rover", list(std::array<double, 3>{q.rover.x, q.rover.z, q.rover.yaw})); y.set("lamp", JsonValue(q.rover.lamp));
+                    y.set("readings", list(q.readings)); y.set("sights", list(q.sights));
+                    sites.push_back(std::move(y));
+                }
+                x.set("sites", std::move(sites)); all.push_back(std::move(x));
+            }
+            c.set("worlds", std::move(all));
+            e.set("new_worlds", std::move(c));
+        }
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -2426,6 +2451,32 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     from(*b, "made", w.body_s); from(*b, "kin", w.kin);
                     const auto in = detail::int64_from_json(b->require("in")); if (in < -1 || in >= static_cast<std::int64_t>(world_kinds) || !w.bodied()) throw std::runtime_error("invalid living world");
                     if (in >= 0) { std::array<double, 5> at{}; from(*b, "at", at); w.body = {static_cast<int>(in), at[0], at[1], at[2], at[3], 0.0, 0.0, at[4]}; }
+                }
+            }
+        }
+        if (const JsonValue* c = e->find("new_worlds")) {
+            auto& n = o.worlds;
+            const auto whole = [](const JsonValue& v, std::int64_t least, std::int64_t most) {
+                const auto x = detail::int64_from_json(v);
+                if (x < least || x > most) throw std::runtime_error("invalid new worlds");
+                return x;
+            };
+            whole(c->require("version"), new_worlds_version, new_worlds_version);
+            n.seed = whole(c->require("seed"), 1, INT64_MAX); n.found = static_cast<int>(whole(c->require("found"), 0, static_cast<std::int64_t>(new_world_count)));
+            n.stage = c->require("stage").as_string(); n.at = static_cast<int>(whole(c->require("at"), -1, static_cast<std::int64_t>(new_world_count) - 1)); n.left_s = c->require("left_s").as_double();
+            n.aboard = static_cast<int>(whole(c->require("aboard"), 0, 1)); n.site = static_cast<int>(whole(c->require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
+            n.lander = c->require("lander").as_string(); n.fall_s = c->require("fall_s").as_double();
+            n.paid_own_kg = c->require("paid_own_kg").as_double(); n.paid_dock_kg = c->require("paid_dock_kg").as_double();
+            for (const auto& x : c->require("worlds").as_array()) {
+                auto& w = n.worlds[static_cast<std::size_t>(whole(x.require("world"), 0, static_cast<std::int64_t>(new_world_count) - 1))];
+                if (w.visits != 0) throw std::runtime_error("invalid new worlds");
+                w.name = x.require("name").as_string(); w.visits = static_cast<int>(whole(x.require("visits"), 1, 100000));
+                for (const auto& y : x.require("sites").as_array()) {
+                    auto& q = w.sites[static_cast<std::size_t>(whole(y.require("site"), 0, static_cast<std::int64_t>(new_site_count) - 1))];
+                    if (q.down) throw std::runtime_error("invalid new worlds");
+                    q.down = true;
+                    std::array<double, 3> at{}; from(y, "rover", at); q.rover.x = at[0]; q.rover.z = at[1]; q.rover.yaw = at[2]; q.rover.lamp = y.require("lamp").as_bool();
+                    from(y, "readings", q.readings); from(y, "sights", q.sights);
                 }
             }
         }
@@ -4077,7 +4128,7 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg;
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg;
             if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>(dig_iron_most+w.yard.refined())*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share+w.yard.refined())*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");

@@ -109,6 +109,8 @@ void fragment() {
 
 const WATER := "shader_type spatial;\nrender_mode cull_disabled, specular_schlick_ggx, depth_draw_always;\n" + SEASON + """
 uniform float glow = 0.0;        // what lives in it, at night
+uniform vec3 shallow = vec3(0.055, 0.260, 0.250);
+uniform vec3 abyss = vec3(0.006, 0.050, 0.075);
 uniform vec3 rover = vec3(0.0);
 uniform bool brook = false;
 varying vec3 at;
@@ -146,7 +148,6 @@ void fragment() {
 	float fade = 1.0 - smoothstep(60.0, 900.0, far);
 	vec3 n = normalize(vec3(0.0, 1.0, 0.0) + slope + (1.0 - ice)*vec3(a.x*0.35 + b.x*0.30 + c.x*0.22*fade, 0.0, a.y*0.35 + b.y*0.30 + c.y*0.22*fade)*mix(0.35, 1.0, fade));
 	float d = max(deep, 0.0);
-	vec3 shallow = vec3(0.055, 0.260, 0.250), abyss = vec3(0.006, 0.050, 0.075);
 	vec3 col = mix(shallow, abyss, 1.0 - exp(-d*0.30));
 	float solid = 1.0 - exp(-d*(brook ? 2.2 : 0.75));
 	// Foam where it breaks: a line that comes in, and lace behind it.
@@ -603,11 +604,12 @@ const SPARK := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled;
 uniform float amount = 1.0;
+uniform vec3 tint = vec3(0.20, 0.56, 1.0);
 void vertex() { MODELVIEW_MATRIX = VIEW_MATRIX*mat4(INV_VIEW_MATRIX[0]*length(MODEL_MATRIX[0].xyz), INV_VIEW_MATRIX[1]*length(MODEL_MATRIX[1].xyz), INV_VIEW_MATRIX[2]*length(MODEL_MATRIX[2].xyz), MODEL_MATRIX[3]); }
 void fragment() {
 	vec2 q = (UV - 0.5)*2.0; float r = length(q);
 	float ray = exp(-abs(q.x)*38.0)*exp(-abs(q.y)*5.0) + exp(-abs(q.y)*38.0)*exp(-abs(q.x)*5.0);
-	ALBEDO = (vec3(0.75, 0.92, 1.0)*exp(-r*r*380.0)*2.4 + vec3(0.16, 0.44, 0.78)*(exp(-r*9.0)*0.55 + ray*0.5))*amount*smoothstep(1.0, 0.6, r);
+	ALBEDO = (vec3(0.75, 0.92, 1.0)*exp(-r*r*380.0)*2.4 + tint*0.78*(exp(-r*9.0)*0.55 + ray*0.5))*amount*smoothstep(1.0, 0.6, r);
 }
 """
 

@@ -391,7 +391,7 @@ func _input(event: InputEvent) -> void:
 func buttons_shown() -> bool:
 	if host.terminal.menu.visible:
 		return true
-	return [host.successor_design, host.voyage_desk, host.yard_desk, host.family_desk, host.waking_desk, host.center_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
+	return [host.successor_design, host.voyage_desk, host.yard_desk, host.family_desk, host.waking_desk, host.center_desk, host.new_world_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
 
 func burst() -> void:
 	var room := get_viewport().get_visible_rect().size

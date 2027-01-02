@@ -26,7 +26,7 @@ The [Roadmap](../ROADMAP.md) keeps its phases and gates. The [lanes](README.md) 
 | Armed probes, Sentry and Sentinel, in every generation | "people love having weapons when they don't need them" | [Ship evolution plan](../SHIP_EVOLUTION_PLAN.md), extended in PR [#812](https://github.com/jweter/Project-Everward/pull/812) |
 | A ship design tool inside the game | "Then they can fly what they actually have made. Then our designs are just starting points" | the same |
 | Size as part of the design | "titan class ships literally the size of moons or very small probes to swarm a planet for scanning and then return to the ship" | the same |
-| Generated worlds and galaxies, with creatures and plants | "procedural generated worlds and galaxies to explore" | [GAL](GALACTIC_EXPANSION.md), [SCI](EXPLORATION_DISCOVERY.md); first slice in progress, its document will be `docs/NEW_WORLDS_MK1.md` |
+| Generated worlds and galaxies, with creatures and plants | "procedural generated worlds and galaxies to explore" | [GAL](GALACTIC_EXPANSION.md), [SCI](EXPLORATION_DISCOVERY.md); first slice: [New Worlds Mk I](../NEW_WORLDS_MK1.md) |
 | Growing life, not only mining | "we will learn to mine but also to grow. Plant forests and repopulate oceans if we can learn it" | LIF, section 4 below |
 
 ## 2. What ChatGPT proposed

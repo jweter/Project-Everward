@@ -1,0 +1,274 @@
+extends "res://earned_eye/living_view.gd"
+## A world made by rules as the player meets it (docs/NEW_WORLDS_MK1.md): the way there, the orbit
+## with its three places, the lander's fall, and the rover on ground nobody has seen. It works like
+## the view of the living world and shares its eye, its keys and its pace of time.
+const NewGlobe := preload("res://earned_eye/new_world_globe.gd")
+const NewLand := preload("res://earned_eye/new_world_land.gd")
+const NewNotes := preload("res://earned_eye/new_world_notes.gd")
+const NewGuide := preload("res://earned_eye/new_world_guide.gd")
+const NewOver := preload("res://earned_eye/new_world_over.gd")
+const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2}
+
+var world: Dictionary = {}             # get_new_world of the one it is about
+var sights := PackedFloat32Array()     # get_new_sights, seven numbers each
+var where := ""                        # the world and place the ground was made for
+var page := 0                          # notes at this place when last looked
+var page_of := ""
+
+func mount(eye: Node) -> void:
+	name = "NewWorldView"
+	guide = NewGuide.new(self)
+	_screen(eye, "NewWorldFeed", NewOver.new())
+	notes = NewNotes.new()
+	host.add_child(notes)
+	notes.mount(host)
+
+func able() -> bool:
+	return host.sim != null and host.sim.has_method("get_new_worlds") and host.ready_for_boot
+
+func reset() -> void:
+	super()
+	where = ""
+	page_of = ""
+	world = {}
+
+func read_native() -> void:
+	info = host.sim.get_new_worlds() if able() else {}
+	if busy():
+		world = host.sim.get_new_world(int(info["at"]))
+
+func busy() -> bool:
+	return info.has("home") and not info["home"]
+
+func reading() -> bool:
+	return false
+
+func on_ground() -> bool:
+	return busy() and info["down"]
+
+## In orbit, with no lander under way and nobody below.
+func choosing() -> bool:
+	return busy() and info["there"] and int(info["site"]) < 0
+
+func called() -> String:
+	return NewNotes.called(world)
+
+func _tell_native() -> void:
+	var go := Vector2.ZERO
+	var ground := on_ground()
+	if ground and not fast and not host.terminal.menu.visible and not notes.visible and host.eye_online:
+		for code in held:
+			go += DRIVE.get(code, Vector2.ZERO)
+	host.sim.set_new_eye({"on_ground":ground, "watching":ground and not fast and host.eye_online, "creep":held.has(KEY_SHIFT), "forward":clampf(go.x, -1.0, 1.0), "turn":clampf(go.y, -1.0, 1.0),
+		"yaw":float(info.get("rover_yaw", 0.0)) + gaze.x, "tip":gaze.y, "zoom":3.0 if zoomed else 1.0})
+
+func key(code: int, pressed: bool) -> bool:
+	if notes.visible:
+		return true
+	if code in DRIVE or code in LOOK or code in [KEY_SHIFT, KEY_M, KEY_O, KEY_F11, KEY_ESCAPE, KEY_T, KEY_P] or bare or fast or not pressed:
+		return super(code, pressed)
+	said = ""
+	if code in PICK:
+		choose(PICK[code])
+		return true
+	match code:
+		KEY_N:
+			if int(world["visits"]) > 0:
+				let_go()
+				notes.open()
+		KEY_G:
+			if host.sim.hold_new_lander():
+				read_native()
+				said = "The lander stays on board."
+		KEY_H:
+			_home_key()
+		KEY_V:
+			if host.sim.leave_new_site():
+				_turn_away()
+		KEY_Z:
+			zoomed = not zoomed and over_land()
+		KEY_L:
+			if on_ground():
+				host.sim.light_new_lamp(not info["lamp"])
+		KEY_C:
+			gaze = Vector2.ZERO
+	return true
+
+func _turn_away() -> void:
+	let_go()
+	gaze = Vector2.ZERO
+	zoomed = false
+	blink = 0.5
+	read_native()
+
+## Down to one of the three places, or back into the rover that stands there.
+func choose(k: int) -> void:
+	if not choosing():
+		return
+	if host.sim.go_to_new_site(k):
+		_turn_away()
+	else:
+		said = String(world["sites"][k]["blocker"]) + "."
+
+func mouse(event: InputEvent, began_here: bool) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and began_here and choosing() and not bare:
+		var k: int = over.place_hit(event.position)
+		if k >= 0:
+			choose(k)
+			return
+	super(event, began_here)
+
+func _home_key() -> void:
+	if not info["there"] or falling():
+		return
+	if asked_home <= 0.0:
+		asked_home = 6.0
+		said = "The gas for the way home is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
+		return
+	asked_home = 0.0
+	if host.sim.cross_to_new_world(int(info["at"])):
+		_turn_away()
+
+func save_picture() -> void:
+	DirAccess.make_dir_recursive_absolute(host.PhotoMode.FOLDER)
+	var path: String = "%s/new-world-%d.png" % [host.PhotoMode.FOLDER, int(Time.get_unix_time_from_system())]
+	var picture := view.get_texture().get_image()
+	over.toast("Saved: " + ProjectSettings.globalize_path(path) if picture != null and picture.save_png(path) == OK else "The picture could not be saved.")
+
+# --- the picture ---
+
+func _sounds(_mine: bool) -> void:
+	pass
+
+func _read_sky() -> void:
+	sky = host.sim.get_new_sky()
+	if sky.is_empty():
+		sky = {"t_s":host.sim.get_time_s() if host.sim.has_method("get_time_s") else 0.0}
+	sky["site"] = maxi(0, int(info["site"]))
+
+func _scene(delta: float) -> void:
+	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
+	if here != where:
+		_drop(land)
+		land = null
+		where = here
+		sights = host.sim.get_new_sights()
+	if land == null and info["there"] and int(info["site"]) >= 0:
+		land = NewLand.new()
+		land.begin(host.sim, host.graphics_preset, world)
+	if land != null:
+		land.sim = host.sim
+		land.world = world
+		land.build_some(26.0 if over_land() else 6.0)
+	var ground: bool = over_land() and land != null and land.jobs.is_empty()
+	if globe == null and not ground:
+		globe = NewGlobe.new()
+		globe.begin(host.graphics_preset)
+	if ground:
+		_put(globe, false)
+		_put(land, true)
+		_ground(delta)
+	else:
+		_put(land, false)
+		_put(globe, true)
+		_space()
+
+func _space() -> void:
+	globe.dress(world)
+	var left := 0.0
+	if under_way():
+		var share := float(info["left_s"])/float(world["way_s"])
+		left = share if String(info["stage"]) == "out" else 1.0 - share
+	var fall := maxf(0.001, clampf(1.0 - (float(info["fall_s"]) - CHUTE_S)/(float(info["fall_all_s"]) - CHUTE_S), 0.0, 1.0)) if falling() else 0.0
+	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
+	camera.fov = 40.0
+	lamp.light_energy = 0.0
+
+func _ground(delta: float) -> void:
+	camera.near = 0.08
+	camera.far = 30000.0
+	var toward: Vector3 = sky["sun"]
+	land.lander.position.y = _floor(Vector2.ZERO) - 0.03
+	if falling():
+		var high := float(info["fall_m"])
+		var t := float(info["fall_s"])
+		land.lander.position.y += high
+		# Under a chute it swings; on jets alone it stands still in the sky.
+		var swing := clampf(high/300.0, 0.0, 1.0)*(0.10 if world["has_air"] else 0.015)
+		camera.basis = Basis.from_euler(Vector3(lerpf(-0.42, -0.10, smoothstep(24.0, 3.0, t)) + gaze.y + swing*sin(t*1.1), lerpf(PI*0.52, PI, smoothstep(26.0, 5.0, t)) + gaze.x + swing*0.6*sin(t*0.7), swing*sin(t*0.83)))
+		var out := -camera.basis.z*Vector3(1, 0, 1)
+		camera.position = Vector3(0.0, land.lander.position.y + 1.75, 0.0) + out.normalized()*1.35
+		fov = 68.0
+	else:
+		var at: Vector3 = info["rover"]
+		var yaw := float(info["rover_yaw"])
+		var ahead := Vector2(cos(yaw), -sin(yaw))
+		var side := Vector2(-ahead.y, ahead.x)
+		var here := Vector2(at.x, at.z)
+		var h: PackedFloat32Array = host.sim.get_new_ground(PackedVector2Array([here + ahead*0.8, here - ahead*0.8, here + side*0.6, here - side*0.6]))
+		bob += float(info["rover_mps"])*delta
+		camera.position = Vector3(at.x, maxf(at.y, -0.35) + EYE_M + 0.012*sin(bob*5.0), at.z)
+		var lean := Basis(Vector3(ahead.x, 0, ahead.y), atan2(h[2] - h[3], 1.2))*Basis(Vector3(side.x, 0, side.y), atan2(h[0] - h[1], 1.6))
+		camera.basis = lean*Basis.from_euler(Vector3(gaze.y, yaw - PI*0.5 + gaze.x, 0.0))
+		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
+	camera.fov = fov
+	land.show_sky(sky, camera.position)
+	lamp.light_energy = lerpf(4.0, 9.0, 1.0 - smoothstep(-0.10, 0.10, toward.y)) if on_ground() and info["lamp"] else 0.0
+
+const EYE_M := 1.35          # world_eye_m
+
+func _floor(at: Vector2) -> float:
+	return host.sim.get_new_ground(PackedVector2Array([at]))[0]
+
+## What was learned since the last look goes on a card, once.
+func _news() -> void:
+	if not on_ground():
+		page_of = ""
+		return
+	if sights.is_empty():
+		sights = host.sim.get_new_sights()
+	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
+	var all: Array = NewNotes.entries(info, world, sights)
+	if here == page_of and all.size() > known.size():
+		for one in all:
+			if not one in known:
+				over.card(one[0], one[1], one[2])
+	known = all
+	page_of = here
+
+# --- words ---
+
+func phase() -> String:
+	var parts := []
+	if under_way():
+		parts = ["ON THE WAY " + ("TO " + called().to_upper() if String(info["stage"]) == "out" else "HOME"), "%s LEFT" % DockWorks.span(float(info["left_s"])).to_upper()]
+	elif falling():
+		parts = ["LANDER", "%.1f KM UP" % (float(info["fall_m"])/1000.0) if float(info["fall_m"]) > 1000.0 else "%.0f M UP" % float(info["fall_m"])]
+	elif on_ground():
+		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
+	else:
+		parts = ["HIGH ORBIT", called().to_upper()]
+	if rate > 1.7:
+		parts.append("TIME × %.0f" % rate)
+	return " // ".join(parts)
+
+func key_list() -> Array:
+	if fast:
+		return [["Any key", "stop"]]
+	var keys := []
+	if on_ground():
+		keys = [["W S", "drive"], ["A D", "turn"], ["Shift", "creep"], ["Arrows", "look"], ["Z", "closer"], ["T", "let time pass"], ["L", "lamp off" if info["lamp"] else "lamp"], ["V", "ship's eye"]]
+	elif falling():
+		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
+	else:
+		if choosing():
+			keys.append(["1 2 3", "choose a place"])
+		elif String(info["lander"]) == "waiting":
+			keys.append(["G", "hold the lander back"])
+		keys.append_array([["Arrows", "look"], ["T", "let time pass"]])
+	if int(world["visits"]) > 0:
+		keys.append(["N", "notes"])
+	if info["there"]:
+		keys.append(["H", "fly home"])
+	keys.append_array([["P", "photo mode"], ["Tab", "onboard computer"], ["F6", "report a problem"], ["Esc", "menu"]])
+	return keys

@@ -145,7 +145,7 @@ public:
         flyer_.reset();
         departure_.reset();
         free_flight_.reset();
-        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+        docking_=latched_=false; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
         runtime_.set_above_night(false);
         runtime_.set_stern_fan_w(0.0);
         readings_.clear();
@@ -5136,7 +5136,7 @@ public:
         return kg;
     }
     [[nodiscard]] std::string hauler_blocker(std::string_view cargo) const {
-        if (!world_.home()) return "The ship is not at the dock";
+        if (!ship_home()) return "The ship is not at the dock";
         if (cargo=="rock") {
             if (!beside_ground()) return voyage_.under_way() ? "The ship is on its way" : "Bring the probe up beside the rock first";
             return everward::simulation::hauler_blocker(hauler_,inventory_kg(propellant_lot),docked(),true);
@@ -5186,17 +5186,17 @@ public:
     [[nodiscard]] const std::optional<FlightState>& ship() const {return ship_;}
     [[nodiscard]] bool rock_found() const {return rock_found_;}
     // While the hauler is out on an order the computer keeps the ship level and still for it.
-    [[nodiscard]] bool ship_held() const {return ship_ && (station_ || !world_.home() || voyage_.under_way() || hauler_.ordered || hauler_.state!="docked" || dock_busy());}
+    [[nodiscard]] bool ship_held() const {return ship_ && (station_ || !ship_home() || voyage_.under_way() || hauler_.ordered || hauler_.state!="docked" || dock_busy());}
     // The builder is handed its iron, so the ship stays while there is something to hand over.
     [[nodiscard]] bool dock_busy() const {return dock_.working && beside_rock();}
     // Ready for the hauler: level for a trip to the basin, and just still for one to the rock.
     [[nodiscard]] bool ship_ready() const {return !ship_ || (hauler_.cargo=="rock" ? flight_still(*ship_) : whole_level(*ship_));}
-    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg+voyage_got(voyage_).iron+dock_.given_iron_kg-dock_.iron_used_kg()-works_.paid_iron_kg-world_.paid_own_kg-world_.idea_own_kg;}
+    [[nodiscard]] double iron_kg() const {return rock_iron_share*hauler_.rock_kg+voyage_got(voyage_).iron+dock_.given_iron_kg-dock_.iron_used_kg()-works_.paid_iron_kg-world_.paid_own_kg-world_.idea_own_kg-worlds_.paid_own_kg;}
     // Space Dock Mk I (docs/SPACE_DOCK_MK1.md): the builder, and what it builds on the rock.
     [[nodiscard]] const SpaceDock& dock() const {return dock_;}
     [[nodiscard]] bool beside_rock() const {return voyage_.home() && beside_ground();}
     // Beside whatever place the ship is at.
-    [[nodiscard]] bool beside_ground() const {return ship_ && world_.home() && !voyage_.under_way() && place_found() && place_gap_m(*ship_,voyage_.at)<=rock_haul_m;}
+    [[nodiscard]] bool beside_ground() const {return ship_ && ship_home() && !voyage_.under_way() && place_found() && place_gap_m(*ship_,voyage_.at)<=rock_haul_m;}
     [[nodiscard]] bool place_found() const {return voyage_.any() ? voyage_.reached : rock_found_;}
     [[nodiscard]] std::string dock_build_blocker() const {return dock_wait(dock_,iron_kg(),beside_rock());}
     bool order_dock(bool on) {
@@ -5348,7 +5348,7 @@ public:
     [[nodiscard]] bool in_new_body() const {return legacy_ && !legacy_->first;}
     [[nodiscard]] std::string switch_blocker() const {
         if (!legacy_) return "You have only the one body";
-        if (!ship_ || !voyage_.home() || !world_.home()) return "Fly home first";
+        if (!ship_ || !voyage_.home() || !ship_home()) return "Fly home first";
         if (voyage_.plotted()) return "Forget the road first";
         if (!slow_enough_to_leave(*ship_)) return "Hold still first";
         if (in_ring(*ship_)) return "Fly out of the ring first";
@@ -5380,7 +5380,7 @@ public:
     [[nodiscard]] double voyage_orbit_mps() const {return departure_ ? departure_->plan.orbit_mps : 0.0;}
     [[nodiscard]] std::string voyage_blocker(int to) const {
         if (!ship_) return "Only the whole probe goes that far";
-        if (!world_.home()) return "The ship is not at the dock";
+        if (!ship_home()) return "The ship is not at the dock";
         const bool idle=!hauler_.ordered && hauler_.state=="docked" && hauler_.hold_kg<=0.0;
         return everward::simulation::voyage_blocker(voyage_,works_,to,inventory_kg(propellant_lot),whole_dry_kg(),voyage_orbit_mps(),idle,ship_craft().exhaust_mps);
     }
@@ -5423,14 +5423,14 @@ public:
     [[nodiscard]] double world_gas_kg() const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),ship_craft().exhaust_mps,world_.burn_mps());}
     [[nodiscard]] double world_iron_kg() const {return std::max(0.0,iron_kg())+dock_.iron_kg;}
     bool read_world_light(bool on) {
-        if (on && (!world_in_sight() || !world_.home() || world_.read())) return false;
+        if (on && (!world_in_sight() || !ship_home() || world_.read())) return false;
         world_looking_=on;
         return true;
     }
     [[nodiscard]] bool reading_world_light() const {return world_looking_;}
     [[nodiscard]] std::string world_blocker() const {
         if (!world_in_sight()) return "Nobody has seen that place yet";
-        if (world_.stage=="out" || world_.stage=="back") return "The ship is on its way";
+        if (world_.stage=="out" || world_.stage=="back" || !worlds_.home()) return "The ship is on its way";
         if (world_.there()) return world_.lander=="falling" ? "The lander is on its way down" : std::string{};
         if (!world_.read()) return "Read its light first";
         if (voyage_.home() && voyage_.plotted()) return "Forget the road first";
@@ -5482,10 +5482,110 @@ public:
     // What the ship makes for itself of what it learned there: with its own iron, and the dock's when it lies beside it.
     void make_world_ideas() {
         const bool could=world_.made(4);
-        dock_.iron_kg-=world_ship_ideas_v1(world_,std::max(0.0,iron_kg()),world_.home() && beside_rock() ? dock_.iron_kg : 0.0,flight_step_s);
+        dock_.iron_kg-=world_ship_ideas_v1(world_,std::max(0.0,iron_kg()),ship_home() && beside_rock() ? dock_.iron_kg : 0.0,flight_step_s);
         if (!could && world_.made(4) && docked()) runtime_.set_stern_fan_w(stern_fan_now_w());
     }
     bool light_world_lamp(bool on) {if (!world_.landed()) return false; world_.rover.lamp=on; return true;}
+    // New Worlds Mk I (docs/NEW_WORLDS_MK1.md): made by rules from one seed, found in the sky, gone to.
+    [[nodiscard]] bool ship_home() const {return world_.home() && worlds_.home();}
+    [[nodiscard]] const NewWorlds& new_worlds() const {return worlds_;}
+    [[nodiscard]] const NewNow& new_now() const {return new_now_;}
+    [[nodiscard]] NewWorlds new_worlds_saved() const {auto w=worlds_; for (auto& x:w.worlds) for (auto& s:x.sites) s.rover.mps=0.0; return w;}
+    [[nodiscard]] bool sky_open() const {return ship_ && works_.engine && dock_.done();}
+    [[nodiscard]] std::string sky_blocker() const {
+        if (!sky_open()) return "The eye needs the quiet beside a finished dock, and the ship its main engine";
+        if (!ship_home() || !voyage_.home()) return "Fly home first";
+        if (worlds_.found>=static_cast<int>(new_world_count)) return "Nothing else moves that this eye can see";
+        return {};
+    }
+    // The first look settles what is out there, for this game and for good.
+    bool open_sky() {
+        if (!sky_blocker().empty()) return false;
+        if (!worlds_.any()) {
+            std::uint64_t s=static_cast<std::uint64_t>(universe_seed_); astronomy::catalog_detail::absorb(s,static_cast<std::uint64_t>(runtime_.tick()));
+            worlds_.seed=static_cast<std::int64_t>(s>>12)+1;
+        }
+        return true;
+    }
+    bool mark_sky(double x,double y) {
+        if (!worlds_.any() || !sky_blocker().empty() || !std::isfinite(x) || !std::isfinite(y) || !new_sky_hit(new_sky_plate(worlds_.seed,worlds_.found),x,y)) return false;
+        ++worlds_.found;
+        return true;
+    }
+    [[nodiscard]] NewWorldFacts new_facts(int i) const {return new_world_facts(worlds_.seed,static_cast<std::size_t>(i));}
+    [[nodiscard]] double new_gas_kg(int i) const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),ship_craft().exhaust_mps,new_burn_mps(new_facts(i),world_.made(5)));}
+    [[nodiscard]] std::string new_blocker(int i) const {
+        if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
+        if (!ship_home() && !worlds_.there()) return "The ship is on its way";
+        if (worlds_.there()) return worlds_.at!=i ? "Fly home first" : worlds_.lander=="falling" ? "The lander is on its way down" : std::string{};
+        if (voyage_.home() && voyage_.plotted()) return "Forget the road first";
+        if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
+        if (!beside_rock() || !slow_enough_to_leave(*ship_)) return "Be beside the dock, and still";
+        if (inventory_kg(propellant_lot)+1e-9<new_gas_kg(i)) return "It takes "+std::to_string(static_cast<int>(std::ceil(new_gas_kg(i))))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
+        if (worlds_.aboard==0 && world_iron_kg()+1e-9<new_lander_iron_kg) return "The lander takes "+std::to_string(static_cast<int>(new_lander_iron_kg))+" kg of iron, and there are "+std::to_string(static_cast<int>(world_iron_kg()))+" kg";
+        return {};
+    }
+    // Out to it, or home again when the ship is there.
+    bool cross_to_new(int i) {
+        if (!new_blocker(i).empty()) return false;
+        const double tank=inventory_kg(propellant_lot); const auto facts=new_facts(i);
+        const double burn=std::min(tank,world_burn_kg(new_burn_mps(facts,world_.made(5)),whole_dry_kg()+tank,ship_craft().exhaust_mps));
+        if (worlds_.home() && worlds_.aboard==0) {
+            const double from_dock=std::min(new_lander_iron_kg,dock_.iron_kg);
+            dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; worlds_.aboard=1;
+        }
+        if (worlds_.lander=="waiting") {worlds_.lander="none"; worlds_.aboard=1;}
+        for (auto& w:worlds_.worlds) for (auto& s:w.sites) s.rover.mps=0.0;
+        worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
+        runtime_.consume_stored_material_kg(propellant_lot,burn);
+        ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
+        ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset();
+        return true;
+    }
+    // Down to one of its places: with a lander, or back into the rover that stands there.
+    [[nodiscard]] std::string new_site_blocker(int site) const {
+        if (!worlds_.there()) return "The ship is not there";
+        if (site<0 || site>=static_cast<int>(new_site_count)) return "There is no such place";
+        if (worlds_.lander!="none") return worlds_.lander=="falling" ? "The lander is on its way down" : "A lander waits for the light already";
+        if (worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(site)].down || worlds_.aboard>0) return {};
+        if (std::max(0.0,iron_kg())+1e-9<new_lander_iron_kg) return "Another lander takes "+std::to_string(static_cast<int>(new_lander_iron_kg))+" kg of iron, and the ship carries "+std::to_string(static_cast<int>(std::max(0.0,iron_kg())))+" kg";
+        return {};
+    }
+    bool go_to_new_site(int site) {
+        if (!new_site_blocker(site).empty()) return false;
+        auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)];
+        if (worlds_.site>=0) w.sites[static_cast<std::size_t>(worlds_.site)].rover.mps=0.0;
+        worlds_.site=site; new_now_={}; new_eye_={};
+        if (w.sites[static_cast<std::size_t>(site)].down) return true;
+        if (worlds_.aboard>0) --worlds_.aboard; else worlds_.paid_own_kg+=new_lander_iron_kg;
+        worlds_.lander="waiting";
+        return true;
+    }
+    bool hold_new_lander() {
+        if (worlds_.lander!="waiting") return false;
+        // One made here goes into the hold where the other was.
+        if (worlds_.aboard>0) return false;
+        worlds_.lander="none"; worlds_.aboard=1; worlds_.site=-1;
+        return true;
+    }
+    // Up to the ship again; the rover stays where it stands.
+    bool leave_new_site() {
+        if (!worlds_.down()) return false;
+        worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].rover.mps=0.0;
+        worlds_.site=-1; new_now_={}; new_eye_={};
+        return true;
+    }
+    bool name_new_world(int i,const std::string& name) {
+        if (i<0 || i>=worlds_.found || worlds_.worlds[static_cast<std::size_t>(i)].visits<1 || (!name.empty() && !world_name_ok(name))) return false;
+        worlds_.worlds[static_cast<std::size_t>(i)].name=name;
+        return true;
+    }
+    void set_new_eye(const WorldEye& eye) {
+        new_eye_=eye;
+        for (double* x:{&new_eye_.forward,&new_eye_.turn,&new_eye_.yaw,&new_eye_.tip}) if (!std::isfinite(*x)) *x=0.0;
+        new_eye_.zoom=std::isfinite(eye.zoom) ? std::clamp(eye.zoom,1.0,8.0) : 1.0;
+    }
+    bool light_new_lamp(bool on) {if (!worlds_.down()) return false; worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)].rover.lamp=on; return true;}
     [[nodiscard]] FlightCraft ship_craft() const {return in_new_body() ? body_craft(works_.body.better) : works_.engine ? whole_craft_mended : whole_craft;}
     // Welded and empty.
     [[nodiscard]] double whole_dry_kg() const {return in_new_body() ? successor_dry_kg : runtime_.snapshot().mass_kg+stern_dry_kg+weld_plate_kg+hauler_.bay_plate_kg;}
@@ -6745,7 +6845,7 @@ public:
             runtime_.set_above_night(true);
             free_flight_->gas_kg=inventory_kg(propellant_lot);
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
         }
         if (latched_) {
             free_flight_=latch_step_v1(*free_flight_);
@@ -6784,7 +6884,8 @@ public:
         if (world_.read()) world_looking_=false;
         make_world_ideas();
         // What is kept of its flight is where it lay beside the rock, and there it comes back to.
-        if (!world_.home()) {flight_gas_kgps_=0.0; return;}
+        if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
+        if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();
         const double dry=whole_dry_kg();
         if (voyage_.under_way()) {
@@ -6833,6 +6934,9 @@ public:
     WorldNow world_now_{};           // the animals just now, never saved
     WorldEye world_eye_{};
     bool world_looking_{};           // the eye held on its light; never saved
+    NewWorlds worlds_{};             // those found in the sky (new_worlds.hpp)
+    NewNow new_now_{};
+    WorldEye new_eye_{};
     bool station_{};                 // held in place while time is let go; never saved
     bool rock_found_{};
     double stern_gas_kg_{stern_gas_full_kg};
@@ -8211,7 +8315,7 @@ private:
         if (wheel_ && wheel_->id == kFlyerId) data.flyer->state = "returning";
         if (departure_ && free_flight_)
             data.orbit = OrbitStay{departure_->start_tick,departure_->plan.gas_kg,departure_->plan.burn_s,departure_->plan.orbit_mps,
-                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,living_world_saved(),legacy_};
+                                   *free_flight_,flight_scheme_,stern_found_,latched_,stern_gas_kg_,hauler_,weld_s_,ship_,rock_found_,dock_,works_,voyage_,living_world_saved(),legacy_,new_worlds_saved()};
         data.salvage = salvage_;
         data.opening_upgrades.assign(upgrades_.begin(), upgrades_.end());
         data.recycler = recycler_;
@@ -8366,12 +8470,12 @@ private:
             departure_.reset();
             free_flight_.reset();
             flight_command_={}; flight_gas_kgps_=stern_bump_mps_=0.0;
-            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; legacy_.reset(); digger_.reset(); station_=false;
+            stern_found_=docking_=latched_=false; stern_gas_kg_=stern_gas_full_kg; hauler_={}; weld_s_=0.0; ship_.reset(); rock_found_=false; dock_={}; works_={}; voyage_={}; world_={}; world_now_={}; world_eye_={}; world_looking_=false; worlds_={}; new_now_={}; new_eye_={}; legacy_.reset(); digger_.reset(); station_=false;
             if (data.orbit) {
                 const auto& o=*data.orbit;
                 departure_=DepartureFlight{{true,o.burn_gas_kg,o.burn_s,o.orbit_mps},o.launch_tick};
                 free_flight_=o.flight; flight_scheme_=o.scheme;
-                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; world_=o.world; legacy_=o.legacy; station_=false; dock_=o.dock;
+                stern_found_=o.stern_found; latched_=o.latched; stern_gas_kg_=o.stern_gas_kg; hauler_=o.hauler; weld_s_=o.weld_s; ship_=o.ship; rock_found_=o.rock_found; works_=o.works; voyage_=o.voyage; world_=o.world; worlds_=o.worlds; legacy_=o.legacy; station_=false; dock_=o.dock;
             }
             runtime_.set_above_night(free_flight_.has_value());
             runtime_.set_stern_fan_w(docked() ? stern_fan_now_w() : 0.0);
