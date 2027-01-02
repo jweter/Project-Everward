@@ -6,13 +6,14 @@ const Parts := preload("res://earned_eye/yard_parts.gd")
 const HeavyShip := preload("res://earned_eye/heavy_ship.gd")
 const BuilderBot := preload("res://earned_eye/builder_bot.gd")
 const DrawnShip := preload("res://earned_eye/drawn_ship.gd")
+const SwarmRack := preload("res://earned_eye/swarm_rack.gd")
 const MODULES := HeavyShip.ORDER
 const WORDS := {"bot":"Builder bot", "spine":"Spine", "hold":"Cargo containers", "port":"Port drill arm", "starboard":"Starboard drill arm", "cooler":"Radiators", "refinery":"Refinery", "bridge":"Bridge", "engine":"Engine"}
 const SHORT := {"bot":"the builder bot", "spine":"the spine", "hold":"the cargo containers", "port":"the port drill arm", "starboard":"the starboard drill arm", "cooler":"the radiators", "refinery":"the refinery", "bridge":"the bridge", "engine":"the engine"}
 const DECK := 3.45                        # the top of the rails
 const DECK_Z := Vector2(-6.6, 11.4)
 const RACK_Z := 9.6                       # where its tools hang
-const LOOKS := ["the whole yard", "the builder bot", "what its bridge sees", "the ship you designed"]
+const LOOKS := ["the whole yard", "the builder bot", "what its bridge sees", "the ship you designed", "your swarm"]
 const FIRE_S := 14.0                      # the first burn
 
 var info: Dictionary = {}                 # get_yard
@@ -24,6 +25,7 @@ var spark: MeshInstance3D
 var beam: MeshInstance3D                  # the inspection light
 var hoist: MeshInstance3D
 var lamps: Array[OmniLight3D] = []
+var rack: SwarmRack                      # many very small ones of one drawing (docs/SWARM_MK1.md)
 var own: DrawnShip                        # the player's own design, in the berth beside the yard
 var helpers: Array[Node3D] = []           # what the bot sends over there
 var pick := ""                            # the module that the desk shows as a drawing in light
@@ -63,8 +65,17 @@ static func berth_line(yard: Dictionary) -> String:
 		return ""
 	var name_ := String(b["drawing"]["name"])
 	if b["ready"]:
-		return "%s is ready in its berth" % name_
-	return "%s, your own design: %.0f%%%s" % [name_, 100.0*float(b["share"]), ".  " + String(b["waits_for"]) if String(b["waits_for"]) != "" else ""]
+		return "%s %s is ready in its berth" % [name_, b["version"]] if b["refit"] else "%s is ready in its berth" % name_
+	return "%s%s: %.0f%%%s" % [name_, " becomes %s" % b["version"] if b["refit"] else ", your own design", 100.0*float(b["share"]), ".  " + String(b["waits_for"]) if String(b["waits_for"]) != "" else ""]
+
+static func swarm_line(yard: Dictionary) -> String:
+	var s: Dictionary = yard.get("swarm", {})
+	if s.is_empty():
+		return ""
+	var name_ := "Swarm of %d × %s" % [int(s["count"]), String(s["drawing"]["name"])]
+	if s["ready"]:
+		return name_ + (", tanks %.0f%% full" % floorf(100.0*float(s["gas"])) if float(s["gas"]) < 0.995 else ", ready to go along")
+	return "%s: %.0f%%%s" % [name_, 100.0*float(s["share"]), ".  " + String(s["waits_for"]) if String(s["waits_for"]) != "" else ""]
 
 ## What goes on there, in a sentence; "" when nothing does.
 static func line(yard: Dictionary) -> String:
@@ -127,6 +138,25 @@ func follow(yard: Dictionary, sim: Object, place_: int, rock: Node3D, axes: Basi
 	if bot != null:
 		_work(making, delta)
 	_berth(sim, delta)
+	_rack(sim)
+
+## The rack hangs between the yard and the berth, above both.
+func _rack(sim: Object) -> void:
+	var s: Dictionary = info.get("swarm", {})
+	if s.is_empty() or s["stage"] != "dock":
+		if rack != null:
+			rack.queue_free()
+			rack = null
+			if look == 4:
+				look = 0
+		return
+	if rack == null:
+		rack = SwarmRack.new()
+		add_child(rack)
+	if rack.drawing != s["drawing"] or rack.count != int(s["count"]):
+		rack.show_swarm(sim, s["drawing"], int(s["count"]), float(s["long_m"]))
+		rack.position = Vector3(7.4, 8.2 + 0.5*rack.size.y, 0.0)
+	rack.grow(floori(float(s["share"])*rack.count + 1.0e-6))
 
 ## The berth lies on the far side of the yard from the dock, higher and farther out for a large ship.
 func _berth(sim: Object, delta: float) -> void:
@@ -147,11 +177,11 @@ func _berth(sim: Object, delta: float) -> void:
 		own.learn(sim)
 		for i in range(2):
 			helpers.append(_helper())
-	if own.drawing != b["drawing"]:
+	if own.drawing != b["drawing"] or own.get_meta("fresh", []) != b["fresh"]:
+		own.set_meta("fresh", b["fresh"])
 		own.show_drawing(b["drawing"])
-		var big := float(b["drawing"]["size"])
-		own.position = Vector3(9.5 + 3.6*big, 2.0 + 3.4*big, 0.0)
-	own.grow(float(b["share"]))
+		own.position = Vector3(float(b["side_m"]), float(b["up_m"]), 0.0)
+	own.grow(float(b["share"]), b["fresh"], not b["new_form"])
 	var part := own.in_hand()
 	var busy := part != null and String(b["waits_for"]) == ""
 	for i in range(helpers.size()):
@@ -161,7 +191,7 @@ func _berth(sim: Object, delta: float) -> void:
 			continue
 		var big := own.scale.x
 		var turn := clock*0.35 + PI*i
-		var middle := own.transform*(part.position + Vector3(0, 0, 0.9))
+		var middle := own.transform*(part.transform*Vector3(0, 0, 0.9))
 		var want := middle + Vector3(cos(turn)*(2.3*big + 0.9), sin(turn)*(2.3*big + 0.9), 0.7*sin(clock*0.5 + i*2.0))
 		h.position = h.position.lerp(want, 1.0 - exp(-1.6*delta)) if delta < 0.5 and h.position != Vector3.ZERO else want
 		h.transform.basis = Basis.looking_at((middle - h.position).normalized(), Vector3.BACK).scaled(Vector3.ONE*1.7)
@@ -414,9 +444,14 @@ func eye(aside := 0.0) -> Transform3D:
 	var to := Vector3(0.6, -2.7, -0.6)
 	if look == 3 and own != null:
 		var far := maxf(own.long*own.scale.x, 7.0*own.scale.x + 2.0)
+		if own.beams != null:          # round, and not long
+			far = (own.long + 2.2*maxf(own.wide, own.tall))*own.scale.x + 1.0
 		var way := Vector3(0.80 + 0.05*sin(clock*0.05), 0.34, -0.72)
 		at = own.position + way*far*0.95
 		to = own.position
+	elif look == 4 and rack != null:
+		at = rack.position + Vector3(0.86 + 0.05*sin(clock*0.05), 0.22, -0.62)*(maxf(1.5*rack.size.y, rack.size.z)*0.98 + 0.5)
+		to = rack.position
 	elif look == 2:
 		at = Vector3(0.0, -1.75, -7.7)
 		to = Vector3(0.0, -8.0, -12.5)
@@ -436,4 +471,8 @@ func fov() -> float:
 	return 80.0 if look == 2 else 46.0 if look == 1 and bot != null else 50.0
 
 func next_look() -> int:
-	return 1 if look == 0 and bot != null else 2 if look == 1 and on("bridge") else 3 if look in [1, 2] and own != null else 0
+	var there := [true, bot != null, bot != null and on("bridge"), own != null, rack != null]
+	for k in range(1, 5):
+		if there[(look + k) % 5]:
+			return (look + k) % 5
+	return 0

@@ -15,6 +15,7 @@ const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const WreckNotes = preload("res://earned_eye/old_wreck_notes.gd")
 const YardDesk = preload("res://earned_eye/yard_desk.gd")
 const DesignDesk = preload("res://earned_eye/design_desk.gd")
+const ShipHistory = preload("res://earned_eye/ship_history.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const NewWorldView = preload("res://earned_eye/new_world_view.gd")
@@ -64,6 +65,7 @@ var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
 var yard_desk: CanvasLayer
 var design_desk: CanvasLayer
+var ship_history: CanvasLayer
 var living_view: Node
 var new_view: Node                # of the worlds made by rules (docs/NEW_WORLDS_MK1.md)
 var new_world_desk: CanvasLayer
@@ -815,6 +817,9 @@ func _mount_terminal() -> void:
 		design_desk = DesignDesk.new()
 		add_child(design_desk)
 		design_desk.mount(self)
+		ship_history = ShipHistory.new()
+		add_child(ship_history)
+		ship_history.mount(self)
 		living_view = LivingView.new()
 		add_child(living_view)
 		living_view.mount(self)

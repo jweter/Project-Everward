@@ -20,7 +20,11 @@ static double gap(const FlightState& at, const OwnShape& shape) {
 static FlightCommand pilot(const OwnShip& s, const OwnWheel& w, double mps) {
     const auto g = trial_gate_m(w.gate), way = trial_way(w.gate);
     Way to{}, miss{};
-    for (std::size_t i = 0; i < 3; ++i) to[i] = g[i] + way[i] * 4.0 - s.at.position_m[i];
+    double along = 0.0, off = own_apart_m(g, s.at.position_m);
+    for (std::size_t i = 0; i < 3; ++i) along += way[i] * (s.at.position_m[i] - g[i]);
+    off = std::sqrt(std::max(0.0, off * off - along * along));
+    const double by = along > -2.0 && off > 0.95 * trial_gate_r_m(s) ? -14.0 : 4.0;      // beside the hoop: back before it first
+    for (std::size_t i = 0; i < 3; ++i) to[i] = g[i] + way[i] * by - s.at.position_m[i];
     to = unit3(to);
     for (std::size_t i = 0; i < 3; ++i) miss[i] = to[i] * mps - s.at.velocity_mps[i];
     const double much = std::hypot(miss[0], miss[1], miss[2]);
@@ -62,6 +66,7 @@ int main() {
         for (int g = 0; g < trial_gates; ++g) { s.at.position_m = trial_gate_m(g); s.at.attitude = attitude_from(trial_way(g), yard_frame().side, cross3(trial_way(g), yard_frame().side)); if (gap(s.at, s.shape) < 1.0) {std::fprintf(stderr, "%s: hoop %d has %.1f m free\n", d.name.c_str(), g, gap(s.at, s.shape)); ++bad;} } }
     // Every ready-made ship gets round the hoops on its own gas, out of its berth, and stops again.
     for (const auto& d : starts) {
+        if (d.size < 0.15) continue;                           // one of a swarm: its little gas does not last for a round
         const auto n = drawing_numbers(d);
         auto s = own_ship(d, own_in_berth(d, n, std::min(n.gas_kg, 1000.0)));
         OwnWheel w; w.gate = 0;

@@ -5373,6 +5373,7 @@ public:
         const auto at=std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;});
         if (at==y.drawings.end()) return "Keep the drawing first";
         if (y.berth) return y.berth->drawing.name+" is in the berth";
+        if (!y.knows(*at)) return "The yard has not worked out all of its parts yet";
         if (const auto wrong=drawing_faults(*at); !wrong.empty()) return wrong.front().words;
         return {};
     }
@@ -5382,8 +5383,97 @@ public:
         y.berth=berth_for(*std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;}));
         return true;
     }
+    // ---- Swarms (docs/SWARM_MK1.md): made together from one kept drawing.
+    [[nodiscard]] std::string swarm_blocker(std::string_view name) const {
+        const auto& y=works_.yard;
+        if (!y.bot) return "The builder bot has to stand first";
+        const auto at=std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;});
+        if (at==y.drawings.end()) return "Keep the drawing first";
+        if (y.swarm) return "You have a swarm of "+y.swarm->drawing.name+". Melt it down first";
+        if (!y.knows(*at)) return "The yard has not worked out all of its parts yet";
+        return swarm_refused(*at);
+    }
+    bool begin_swarm(std::string_view name,int count) {
+        if (!swarm_blocker(name).empty()) return false;
+        auto& y=works_.yard;
+        const auto& d=*std::find_if(y.drawings.begin(),y.drawings.end(),[&](const auto& x) {return x.name==name;});
+        if (count<1 || count>swarm_fits(drawing_numbers(d))) return false;
+        y.swarm=swarm_for(d,count);
+        return true;
+    }
+    // Their metal goes back to the dock. What is left of their gas blows away.
+    bool melt_swarm() {
+        auto& y=works_.yard;
+        if (!y.swarm || y.swarm->stage!="dock") return false;
+        const double iron=y.swarm->iron_kg*y.swarm->share();
+        y.swarm.reset();
+        iron_back(iron);
+        return true;
+    }
+    // Iron that is no longer in anything goes back to the dock, no more than fits.
+    void iron_back(double iron) {
+        const double too_much=std::max(0.0,works_.paid_iron_kg-works_.cost_iron_kg());
+        works_.paid_iron_kg-=too_much; dock_.iron_kg=std::max(dock_.iron_kg,std::min(dock_.iron_room_kg(),dock_.iron_kg+std::max(0.0,iron-too_much)));
+    }
+    // ---- Makes and refits (docs/SHIP_MAKES_MK1.md). Why this ship cannot be rebuilt as this drawing, "" when it can.
+    [[nodiscard]] std::string refit_blocker(int which,ShipDrawing d) const {
+        const auto& y=works_.yard;
+        if (which<0 || which>=static_cast<int>(y.ships.size())) return "There is no such ship";
+        const auto& s=y.ships[static_cast<std::size_t>(which)]; d.name=s.drawing.name;
+        if (y.berth) return y.berth->drawing.name+" is in the berth";
+        if (s.towed()) return "The tug is bringing it back";
+        if (own_wheel_ || !s.still() || !own_moored(static_cast<std::size_t>(which),own_moored_m)) return "Bring it home first";
+        if (const auto why=drawing_refused(d); !why.empty()) return why;
+        if (const auto wrong=drawing_faults(d); !wrong.empty()) return wrong.front().words;
+        if (!y.knows(d)) return "The yard has not worked out all of its parts yet";
+        return d==s.drawing ? "Nothing about it is new" : std::string{};
+    }
+    [[nodiscard]] bool own_moored(std::size_t i,double within) const {const auto& all=works_.yard.ships; return !all[i].towed() && own_apart_m(all[i].at.position_m,own_mooring(all,i).position_m)<=within;}
+    bool refit_ship(int which,ShipDrawing d) {
+        if (!refit_blocker(which,d).empty()) return false;
+        auto& y=works_.yard; const auto at=y.ships.begin()+which; d.name=at->drawing.name;
+        std::vector<std::size_t> row;                  // those that lie behind it move up, and the tug takes them there
+        for (auto i=static_cast<std::size_t>(which)+1;i<y.ships.size();++i) if (y.ships[i].still() && own_moored(i,own_moored_m)) row.push_back(i-1);
+        auto was=*at; y.ships.erase(at);
+        y.berth=berth_for(d,0.0,std::move(was));
+        for (const auto i : row) if (!own_moored(i,0.01)) y.ships[i].tow_s=0.0;
+        return true;
+    }
+    [[nodiscard]] std::string swarm_waits_for() const {return everward::simulation::swarm_waits_for(works_,dock_,own_iron_kg());}
+    // Why they cannot fly this ring now, "" when they can.
+    [[nodiscard]] std::string swarm_ring_blocker(double tilt_deg) const {
+        const auto& s=works_.yard.swarm;
+        if (!s || !worlds_.there() || s->stage=="dock") return "There is no swarm on board";
+        if (s->stage=="back") return "They are on their way back";
+        if (!std::isfinite(tilt_deg) || tilt_deg<0.0 || tilt_deg>90.0) return "There is no such ring";
+        const auto facts=new_facts(worlds_.at);
+        if (s->out()) return swarm_lean_mps(facts,tilt_deg-s->tilt_deg)+swarm_keep_mps(facts)>s->speed_mps() ? "They need what is left in their tanks to come back" : std::string{};
+        const double most=swarm_reach_deg(*s,facts);
+        if (most<0.0) return s->gas_kg<0.5*s->each.gas_kg ? "Their tanks are too empty" : "Their tanks are too small for this world";
+        return std::abs(tilt_deg-swarm_ship_tilt_deg)>most-swarm_ship_tilt_deg+1e-9 ? "Their tanks are too small for so steep a ring" : std::string{};
+    }
+    // Lets them go into a ring, or leans the ring they are in.
+    bool send_swarm(double tilt_deg) {
+        if (!swarm_ring_blocker(tilt_deg).empty()) return false;
+        auto& s=*works_.yard.swarm; const auto facts=new_facts(worlds_.at);
+        swarm_burn(s,s.out() ? swarm_lean_mps(facts,tilt_deg-s.tilt_deg) : swarm_drop_mps(facts,tilt_deg));
+        if (!s.out()) s.age_s=0.0;
+        s.stage="out"; s.tilt_deg=tilt_deg;
+        return true;
+    }
+    bool call_swarm() {
+        auto& s=works_.yard.swarm;
+        if (!s || !s->out()) return false;
+        swarm_burn(*s,swarm_keep_mps(new_facts(worlds_.at)));
+        s->stage="back"; s->left_s=swarm_up_s;
+        return true;
+    }
     bool call_off_ship() {
         if (!works_.yard.berth || works_.yard.berth->done_s>0.0) return false;
+        if (auto& was=works_.yard.berth->was) {
+            auto& all=works_.yard.ships; all.push_back(std::move(*was));
+            if (!own_moored(all.size()-1,0.01)) all.back().tow_s=0.0;
+        }
         works_.yard.berth.reset();
         return true;
     }
@@ -5400,7 +5490,7 @@ public:
         }
         if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
         const double room=which<0 ? drawing_numbers(y.berth->drawing).gas_kg : y.ships[static_cast<std::size_t>(which)].numbers.gas_kg;
-        const double has=which<0 ? 0.0 : y.ships[static_cast<std::size_t>(which)].at.gas_kg;
+        const double has=which<0 ? (y.berth->was ? std::min(y.berth->was->at.gas_kg,room) : 0.0) : y.ships[static_cast<std::size_t>(which)].at.gas_kg;
         if (which>=0 && y.ships[static_cast<std::size_t>(which)].towed()) return "The tug is bringing it back";
         const double near=which<0 || own_near_hoses(static_cast<std::size_t>(which)) ? own_gas_spare_kg() : 0.0;
         if (has+near<own_fill_least*room) return near>0.0 || which<0 || own_near_hoses(static_cast<std::size_t>(which)) ? "The dock has no gas for it yet" : "Its tanks are empty: have it brought home";
@@ -5411,8 +5501,13 @@ public:
         auto& y=works_.yard;
         if (which<0) {
             const auto n=drawing_numbers(y.berth->drawing);
-            y.ships.push_back(own_ship(y.berth->drawing,own_in_berth(y.berth->drawing,n,0.0)));
+            const auto& was=y.berth->was; const double before=y.cost_iron_kg();
+            auto s=own_ship(y.berth->drawing,own_in_berth(y.berth->drawing,n,was ? std::min(was->at.gas_kg,n.gas_kg) : 0.0));
+            if (was) { const auto v=ship_next_version(*was,s.drawing); s.major=v[0]; s.minor=v[1]; s.past=ship_history_after(*was); }
+            s.since_s=orbit_seconds();
+            y.ships.push_back(std::move(s));
             y.berth.reset();
+            iron_back(before-y.cost_iron_kg());
             which=static_cast<int>(y.ships.size())-1;
         }
         digger_.reset(); tug_.reset(); flight_command_={};
@@ -5690,6 +5785,7 @@ public:
     [[nodiscard]] std::string new_blocker(int i) const {
         if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
         if (!ship_home() && !worlds_.there()) return "The ship is on its way";
+        if (worlds_.there() && worlds_.at==i && works_.yard.swarm && works_.yard.swarm->away()) return "Call the swarm back first";
         if (worlds_.there()) return worlds_.at!=i ? "Fly home first" : worlds_.lander=="falling" ? "The lander is on its way down" : std::string{};
         if (voyage_.home() && voyage_.plotted()) return "Forget the road first";
         if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
@@ -5709,6 +5805,7 @@ public:
         }
         if (worlds_.lander=="waiting") {worlds_.lander="none"; worlds_.aboard=1;}
         for (auto& w:worlds_.worlds) for (auto& s:w.sites) {s.rover.mps=s.sea.diver.mps=0.0; s.sea.diver.in=false;}
+        if (worlds_.home() && works_.yard.swarm && works_.yard.swarm->ready()) works_.yard.swarm->stage="aboard";
         worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
         runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
@@ -7045,7 +7142,7 @@ public:
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_,dock_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); build_list_step_v1(works_,dock_,own_iron_kg()); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); build_list_step_v1(works_,dock_,own_iron_kg()); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); swarm_fill_v1(works_,dock_,own_gas_spare_kg()); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
@@ -7155,6 +7252,25 @@ public:
             }
         }
     }
+    // The swarm goes where the ship goes, and round a world by itself.
+    void advance_swarm() {
+        auto& s=works_.yard.swarm;
+        if (!s) return;
+        if (worlds_.home()) {if (s->stage=="aboard") s->stage="dock"; return;}
+        if (!s->away() || !worlds_.there()) return;
+        auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)];
+        const auto& facts=new_place(worlds_.seed,static_cast<std::size_t>(worlds_.at),0).facts;
+        if (swarm_step_v1(*s,facts,w.chart,world_time_s(),flight_step_s))
+            for (std::size_t k=0;k<new_site_count;++k) w.sites[k].scanned=std::max(w.sites[k].scanned,chart_site_share(w.chart,facts.sites[k]));
+        if (s->stage!="aboard") return;
+        // What the ship can spare after the way home goes into their tanks.
+        const double kg=std::min(s->count*(s->each.gas_kg-s->gas_kg),ship_gas_spare_kg());
+        if (kg>0.0) {runtime_.consume_stored_material_kg(propellant_lot,kg); works_.yard.lent_kg+=kg; s->gas_kg=std::min(s->each.gas_kg,s->gas_kg+kg/s->count); ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);}
+    }
+    [[nodiscard]] double ship_gas_spare_kg() const {
+        const double tank=inventory_kg(propellant_lot);
+        return std::max(0.0,tank-world_burn_kg(new_burn_mps(new_facts(worlds_.at),world_.made(5)),whole_dry_kg()+tank,ship_craft().exhaust_mps)-world_spare_kg);
+    }
     void advance_ship() {
         const double tank=inventory_kg(propellant_lot);
         if (!ship_) {ship_=whole_home(tank); flight_command_={};}
@@ -7172,6 +7288,7 @@ public:
         // What is kept of its flight is where it lay beside the rock, and there it comes back to.
         new_worlds_grow_v1(worlds_,world_time_s());
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
+        advance_swarm();
         if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();
         const double dry=whole_dry_kg();

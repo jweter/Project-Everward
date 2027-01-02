@@ -1,10 +1,12 @@
 extends Node3D
-## A ship as it is drawn (docs/SHIP_DESIGN_MK1.md): a line of body parts on large bronze collars,
-## nose at -z, and what hangs on the small ones. Every part is modelled once, at size 1; the part's
-## length and its place in the line come from the simulation.
+## A ship as it is drawn (docs/SHIP_DESIGN_MK1.md, docs/SHIP_FORMS_MK1.md): body parts on large
+## bronze collars, nose at -z, the beams that hold them in any form but a line, and what hangs on the
+## small collars. Every part is modelled once, at size 1; where it goes comes from the simulation.
 const Parts := preload("res://earned_eye/yard_parts.gd")
 const R := 1.5                            # of the large collars
 const BACK := Vector3(0, 0, 1)
+## Newer makes wear other metal (docs/SHIP_MAKES_MK1.md): white shells and steel, then black glass and light.
+const WEAR := {2:{"plate":"white", "gold":"bare"}, 3:{"plate":"onyx", "dark":"onyx", "gold":"bare"}}
 const OUT := [Vector3.UP, Vector3.RIGHT, Vector3.DOWN, Vector3.LEFT]     # top, starboard, bottom, port
 
 static var made: Dictionary = {}          # id -> Node3D, to copy from
@@ -12,22 +14,27 @@ var kinds: Dictionary = {}                # id -> what the simulation says of it
 var drawing: Dictionary = {}
 var body: Array[Node3D] = []
 var outside: Array[Node3D] = []
-var starts: Array[float] = []             # of each body part, behind the nose, at size 1
+var seats: Array[Transform3D] = []        # of each body part, from its fore end, at size 1
+var beams: Node3D                         # null in a line
+var beams_kg := 0.0
 var long := 0.0                           # of all of it, at size 1
+var wide := 3.8                           # how far it reaches from its axis to the side, at size 1
+var tall := 3.8                           # and up or down
+var sim_: Object
 
 func _init() -> void:
 	name = "DrawnShip"
 
 func learn(sim: Object) -> void:
+	sim_ = sim
 	for p in sim.get_drawing_parts():
 		kinds[p["id"]] = p
 
 ## Where a small collar is and which way is out, in this node's axes.
 func collar(on: int, row: int, side: int) -> Transform3D:
 	var kind: Dictionary = kinds[drawing["body"][on]]
-	var z: float = starts[on] + float(kind["long_m"])*(row + 0.5)/int(kind["collars"]) - long*0.5
 	var out: Vector3 = OUT[side]
-	return Transform3D(Basis(out.cross(BACK), out, BACK), out*R + BACK*z)
+	return seats[on]*Transform3D(Basis(out.cross(BACK), out, BACK), out*R + BACK*float(kind["long_m"])*(row + 0.5)/int(kind["collars"]))
 
 func show_drawing(d: Dictionary) -> void:
 	drawing = d
@@ -35,17 +42,26 @@ func show_drawing(d: Dictionary) -> void:
 		n.queue_free()
 	body.clear()
 	outside.clear()
-	starts.clear()
+	if beams != null:
+		beams.queue_free()
+		beams = null
 	order.clear()
 	_on = -1
-	long = 0.0
-	for id in d["body"]:
-		starts.append(long)
-		long += float(kinds[id]["long_m"])
+	var frame: Dictionary = sim_.get_drawing_frame(d)
+	seats.assign(frame["seats"])
+	long = float(frame["long_m"])
+	wide = 3.8
+	tall = 3.8
 	for i in range(d["body"].size()):
 		var n := _copy(d["body"][i])
-		n.position = BACK*(starts[i] - long*0.5)
+		n.transform = seats[i]
 		body.append(n)
+		for z in [0.0, float(kinds[d["body"][i]]["long_m"])]:
+			var end: Vector3 = seats[i]*(BACK*z)
+			wide = maxf(wide, absf(end.x) + R)
+			tall = maxf(tall, absf(end.y) + R)
+	if not frame["beams"].is_empty():
+		_beams(frame)
 	for f in d["outside"]:
 		var n := _copy(f["part"])
 		n.transform = collar(int(f["on"]), int(f["row"]), int(f["side"]))
@@ -56,16 +72,31 @@ func show_drawing(d: Dictionary) -> void:
 ## is on: [{node, until}]. What is not on yet stands there as a drawing in light.
 var order: Array = []
 var _on := -1
-func grow(share: float) -> void:
+## fresh: which parts are new, along the body and then outside; the others were on the ship before, and
+## stand from the beginning. beams_old: so do the beams.
+func grow(share: float, fresh: Array = [], beams_old := false) -> void:
 	if order.is_empty():
 		var sum := 0.0
+		var old := func(i: int) -> bool: return i < fresh.size() and not fresh[i]
 		for i in range(body.size()):
-			sum += _mass(drawing["body"][i])
-			order.append({"node":body[i], "until":sum})
+			if old.call(i):
+				order.append({"node":body[i], "until":0.0})
+		for k in range(outside.size()):
+			if old.call(body.size() + k):
+				order.append({"node":outside[k], "until":0.0})
+		if beams != null and beams_old:
+			order.append({"node":beams, "until":0.0})
+		for i in range(body.size()):
+			if not old.call(i):
+				sum += _mass(drawing["body"][i])
+				order.append({"node":body[i], "until":sum})
 			for k in range(outside.size()):
-				if int(drawing["outside"][k]["on"]) == i:
+				if int(drawing["outside"][k]["on"]) == i and not old.call(body.size() + k):
 					sum += _mass(drawing["outside"][k]["part"])
 					order.append({"node":outside[k], "until":sum})
+			if beams != null and not beams_old and i == heart():     # first what holds the rest
+				sum += beams_kg
+				order.append({"node":beams, "until":sum})
 		for o in order:
 			o["until"] /= maxf(sum, 1e-6)
 	var on := order.filter(func(o): return share >= float(o["until"]) - 1e-9).size()
@@ -78,6 +109,59 @@ func grow(share: float) -> void:
 ## The part that is being made, null when the ship is whole.
 func in_hand() -> Node3D:
 	return order[_on]["node"] if _on >= 0 and _on < order.size() else null
+
+## The part that the others are built round.
+func heart() -> int:
+	return 1 if kinds[drawing["body"][0]]["place"] == "nose" and drawing["body"].size() > 1 else 0
+
+## Girders between the parts, and a lid on every end that nothing is joined to.
+func _beams(frame: Dictionary) -> void:
+	beams = Node3D.new()
+	add_child(beams)
+	beams_kg = 0.0
+	var l := Parts.Lump.new()
+	for b in frame["beams"]:
+		var a: Vector3 = b["a"]
+		var to: Vector3 = b["b"]
+		var r := float(b["r"])
+		var far := a.distance_to(to)
+		if far < 0.01:
+			continue
+		var way := (to - a)/far
+		beams_kg += float(frame["beam_kg_m"])*far*pow(r/0.5, 2.0)
+		if r >= 0.7:                      # an arm of a star
+			Parts.lattice(l, a, to, 1.25, 1.25, maxi(1, roundi(far/0.9)), "plate", 0.09)
+			l.bar("dark", a, to, 0.34, 18)
+		elif r >= 0.48 and far < 1.3:     # a joint in a ring
+			l.drum("dark", (a + to)*0.5, way, 0.96, far + 0.1, 32)
+			for t in [0.25, 0.75]:
+				l.drum("gold", a.lerp(to, t), way, 1.03, minf(0.10, far*0.2), 32)
+		elif r >= 0.4:
+			Parts.lattice(l, a, to, 0.78, 0.78, maxi(1, roundi(far/0.8)), "plate", 0.07)
+			l.bar("dark", a, to, 0.20, 14)
+		else:
+			l.bar("plate", a, to, r*0.62, 14)
+			for t in [minf(0.18/far, 0.5), 1.0 - minf(0.18/far, 0.5)]:
+				l.drum("gold", a.lerp(to, t), way, r*0.95, 0.16, 20)
+	var ends: Array[Vector3] = []
+	for i in range(seats.size()):
+		ends.append(seats[i].origin)
+		ends.append(seats[i]*(BACK*float(kinds[drawing["body"][i]]["long_m"])))
+	for i in range(ends.size()):
+		var place: String = kinds[drawing["body"][i/2]]["place"]
+		if (place == "nose" and i % 2 == 0) or (place == "stern" and i % 2 == 1):
+			continue
+		var joined := false
+		for j in range(ends.size()):
+			joined = joined or j/2 != i/2 and ends[i].distance_to(ends[j]) < 0.05
+		if not joined:
+			_lid(l, ends[i], seats[i/2].basis.z*(1.0 if i % 2 else -1.0))
+	l.done(beams)
+
+static func _lid(l: Parts.Lump, at: Vector3, out: Vector3) -> void:
+	l.turned("plate", at, out, [Vector3(1.22, -0.02, 0), Vector3(1.14, 0.10, 1), Vector3(0.80, 0.20, 1), Vector3(0.52, 0.24, 1), Vector3(0.50, 0.20, 0), Vector3(0.001, 0.20, 0)], 40)
+	l.turned("gold", at, out, [Vector3(0.40, 0.19, 0), Vector3(0.44, 0.26, 1), Vector3(0.52, 0.26, 1), Vector3(0.56, 0.20, 0)], 32)
+	l.drum("window", at + out*0.205, out, 0.40, 0.02, 24)
 
 func _mass(id: String) -> float:
 	return float(kinds[id]["iron_kg"]) + float(kinds[id]["heavy_kg"])
@@ -103,15 +187,24 @@ static func forget() -> void:
 			n.free()
 	made.clear()
 
+static func make_of(id: String) -> int:
+	return int(id.right(1)) if id.right(1) in ["2", "3"] else 1
+
+static func base(id: String) -> String:
+	return id.left(-1) if make_of(id) > 1 else id
+
 static func _rng(seed_: int) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
 	r.seed = seed_
 	return r
 
-static func model(id: String, l_m: float, place: String) -> Node3D:
+static func model(called: String, l_m: float, place: String) -> Node3D:
+	var id := base(called)
+	var make := make_of(called)
 	var n := Node3D.new()
-	n.name = id.capitalize().replace(" ", "")
+	n.name = called.capitalize().replace(" ", "")
 	var l := Parts.Lump.new()
+	l.swap = WEAR.get(make, {})
 	var rng := _rng(hash(id) % 100000)
 	if place == "outside":
 		_foot(l)
@@ -148,8 +241,36 @@ static func model(id: String, l_m: float, place: String) -> Node3D:
 		"leg": _leg(l)
 		"jets": _jets(l)
 		"pod": _pod(l)
+	if make > 1:
+		_newer(l, make, l_m, place)
 	l.done(n)
 	return n
+
+## What tells a newer make apart: lines of light, and from the third on smooth shoulders and ribs.
+static func _newer(l: Parts.Lump, make: int, l_m: float, place: String) -> void:
+	if place == "outside":
+		for k in range(make - 1):
+			l.turned("seam", Vector3.UP*(0.10 + 0.07*k), Vector3.UP, [Vector3(0.26, -0.012, 0), Vector3(0.292, -0.012, 0), Vector3(0.292, 0.012, 0), Vector3(0.26, 0.012, 0)], 32)
+		return
+	var ends: Array = []
+	if place != "nose":
+		ends.append([0.0, 1.0])
+	if place != "stern":
+		ends.append([l_m, -1.0])
+	for e in ends:
+		var inward: Vector3 = BACK*float(e[1])
+		for k in range(make - 1):
+			l.turned("seam", BACK*float(e[0]) + inward*(0.105 + 0.06*k), inward, [Vector3(1.40, -0.010, 0), Vector3(1.512, -0.010, 0), Vector3(1.512, 0.010, 0), Vector3(1.40, 0.010, 0)], 56)
+		if make > 2:
+			l.turned("onyx", BACK*float(e[0]), inward, [Vector3(1.20, 0.20, 0), Vector3(1.49, 0.20, 1), Vector3(1.47, 0.28, 1), Vector3(1.36, 0.50, 1), Vector3(1.30, 0.56, 0)], 56)
+	if make > 2:
+		var from := 0.6 if place != "nose" else l_m*0.6
+		var to := l_m - 0.6 if place != "stern" else l_m*0.4
+		for i in range(4):
+			var out := Vector3(cos(PI*0.25 + PI*0.5*i), sin(PI*0.25 + PI*0.5*i), 0)
+			if to > from + 0.2:
+				l.bar("onyx", out*1.34 + BACK*from, out*1.34 + BACK*to, 0.085, 12)
+				l.bar("seam", out*1.415 + BACK*from, out*1.415 + BACK*to, 0.018, 6)
 
 # ------------------------------------------------------------------ what joins them
 

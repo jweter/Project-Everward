@@ -161,7 +161,7 @@ and eight times the mass, so:
 - a titan cannot be one large part. It is a frame built section by section, by many builder bots, and
   mostly hollow. At the size of a moon its own gravity pulls on its frame.
 
-Swarms come first and titans later. In the save, size is an added number for a part or a blueprint,
+Swarms come first and titans later. The first swarms exist: [Swarm Mk I](SWARM_MK1.md). In the save, size is an added number for a part or a blueprint,
 and a save without one means the size of today. Drawing something the size of a moon needs care: far
 from the middle of a scene, positions lose precision.
 
@@ -172,11 +172,13 @@ bot builds what it draws. It is flown round the rock from afar, and measured on 
 should look nothing like a simple probe." Today's parts make a line from nose to stern, which is the
 probe's own form. That is the first form, not the only one. What has to follow:
 
-- newer makes of a part, each with its own look and numbers, so that an upgrade can be seen;
+- newer makes of a part, each with its own look and numbers, so that an upgrade can be seen
+  (built: [Ship Makes Mk I](SHIP_MAKES_MK1.md));
 - other forms than a line: rings, open lattices, spheres joined by spines, wedges, knots of tube
   (the shapes of the owner's "Titan Evolution" sheet, see
-  [Beyond Prime](BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md)), each with its own rules for where parts join;
-- a history for every ship: which make of which part it carried, and when.
+  [Beyond Prime](BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md)), each with its own rules for where parts join
+  (the first four are built: [Ship Forms Mk I](SHIP_FORMS_MK1.md));
+- a history for every ship: which make of which part it carried, and when (built, with the makes).
 
 In the save, form and make are added fields. A drawing without them is a line of first makes.
 

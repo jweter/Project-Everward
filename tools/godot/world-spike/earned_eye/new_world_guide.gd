@@ -6,10 +6,34 @@ const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "ven
 ## Time was let go on the ground: it stops when the sun comes up.
 func open_now() -> Array:
 	if not v.on_ground():
-		return []
+		return above()
 	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now())
 
+## From the orbit: a place wholly seen, the whole map, or a ring that has nothing more to show.
+func above() -> Array:
+	var out := []
+	if v.swarm.is_empty():
+		return out
+	for k in range(3):
+		if float(v.world["sites"][k]["scanned"]) >= 1.0:
+			out.append("seen-%d" % k)
+	if float(v.swarm["charted"]) >= float(v.info["charted_at"]):
+		out.append("charted")
+	if v.worn():
+		out.append("worn")
+	if v.swarm["stage"] == "aboard":
+		out.append("aboard")
+	return out
+
 func event(one: String) -> String:
+	if one.begins_with("seen-"):
+		return "Place %d is wholly seen from above." % (int(one.trim_prefix("seen-")) + 1)
+	if one == "charted":
+		return "You have a map of this world now."
+	if one == "worn":
+		return "A whole day brought nothing new. This ring has shown all it can."
+	if one == "aboard":
+		return "All of them are back on board."
 	return "The sun is up." if one == "sun" else v.tide.event(one) if "sea" in one else v.grow.event(one)
 
 func side(at: Vector2) -> String:
@@ -56,6 +80,40 @@ func line() -> String:
 		return "Keep it in the picture: %.0f more seconds." % ceilf((1.0 - share)*6.0) if share < 1.0 else String(what[0]) + "."
 	return ""
 
+## What the swarm wants next, seen from the ship. Empty when it has nothing to do here.
+func swarm() -> Array:
+	var s: Dictionary = v.swarm
+	if s.is_empty():
+		return []
+	var left := range(3).filter(func(k): return float(v.world["sites"][k]["scanned"]) < 1.0)
+	var done: bool = left.is_empty() and float(s["charted"]) >= float(v.info["charted_at"])
+	match String(s["stage"]):
+		"back":
+			return ["The swarm is on its way back to you.", "look, or press T to let time pass faster"]
+		"out":
+			if done:
+				return ["You know this world from above now, better than any world but your own.", "press R to call the swarm back"]
+			if v.worn():
+				return ["They have passed over all that this ring can show them.", "lean it with A or D and press F, or press R to call them back"]
+			return ["The world turns below them, and every round draws new strips on the map.", "press T to let time pass faster"]
+	if done or note() != "":
+		return []
+	if left.is_empty():
+		return []
+	var far: Array = left.map(func(k): return absf(float(v.world["sites"][k]["lat_deg"])))
+	return ["Your swarm can look at this world from close by before anyone lands. The farthest place lies %.0f° from the middle, and a ring sees about as far as it leans." % far.max(), "lean the ring with A and D, then press F to let them go"]
+
+## Why the swarm can do nothing here, "" when it can.
+func note() -> String:
+	var s: Dictionary = v.swarm
+	if s.is_empty() or s["stage"] != "aboard":
+		return ""
+	if s["hazy"] and not s["radar"]:
+		return "Its haze hides the ground. Craft with a dish see through it by radar."
+	if float(s["reach_deg"]) < 0.0:
+		return "Their tanks hold too little for this world. Draw them with more tanks."
+	return ""
+
 func next() -> Array:
 	var info: Dictionary = v.info
 	var world: Dictionary = v.world
@@ -64,6 +122,9 @@ func next() -> Array:
 	if v.falling():
 		return ["The lander is on its way down, and nothing can help it now.", "look"]
 	if int(info["site"]) < 0:
+		var flying := swarm()
+		if not flying.is_empty():
+			return flying
 		var down: Array = world["sites"].filter(func(s): return s["down"])
 		var what := String(New.KINDS[world["kind"]][1])
 		if int(info["aboard"]) > 0:

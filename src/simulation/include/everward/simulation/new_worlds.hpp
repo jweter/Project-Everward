@@ -10,6 +10,7 @@
 #include "everward/simulation/new_ground.hpp"
 #include "everward/simulation/new_growth.hpp"
 #include "everward/simulation/new_sea.hpp"
+#include "everward/simulation/swarm.hpp"
 
 namespace everward::simulation {
 inline constexpr double new_lander_iron_kg = 180.0;
@@ -63,7 +64,7 @@ struct NewSiteState {
     NewSea sea{};                        // docs/SEAS_MK1.md
     [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
 };
-struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; };
+struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; SwarmChart chart{}; };   // chart: drawn by swarms
 struct NewWorlds {
     std::int64_t seed{};                 // 0: nobody has looked yet
     int found{};                         // in their order
@@ -108,6 +109,7 @@ inline bool new_worlds_valid(const NewWorlds& n) {
         const auto& w = n.worlds[i];
         if (w.visits < 0 || w.visits > 100000 || (w.visits > 0 && static_cast<int>(i) >= n.found) || (!w.name.empty() && (!world_name_ok(w.name) || w.visits < 1))) return false;
         if (static_cast<int>(i) == n.at && (n.there() || n.stage == "back") && w.visits < 1) return false;
+        if (w.chart.any() && w.visits < 1) return false;
         for (std::size_t k = 0; k < w.sites.size(); ++k) {
             const auto& s = w.sites[k]; const auto& r = s.rover;
             for (const double v : s.readings) if (!within(v, new_read_s) || (v > 0.0 && !s.down)) return false;

@@ -51,7 +51,7 @@ time and six minutes on screen.
 
 ### Scanning a place from orbit
 
-For swarms of small craft: `sim.scan_new_site(world, site, share)` with a share from 0 to 1. The ship has
+[Swarms](SWARM_MK1.md) raise it by themselves, square by square. For swarms of small craft: `sim.scan_new_site(world, site, share)` with a share from 0 to 1. The ship has
 to be at that world. The largest share is kept. `sim.get_growth(world, site)` gives it back as `scanned`,
 and at 1 also `finds` (the five things worth finding) and `good_ground`.
 

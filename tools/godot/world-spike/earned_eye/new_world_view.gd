@@ -20,6 +20,11 @@ var grow := NewGrow.new(self)          # words for what the player sows (docs/GR
 var tide := NewTide.new(self)          # and for what goes into the water (docs/SEAS_MK1.md)
 var _sea := PackedByteArray()
 var _sea_of := ""
+var swarm: Dictionary = {}             # get_swarm (docs/SWARM_MK1.md)
+var ring := 45.0                       # how far the ring leans that the player has in mind
+var ring_fresh := true                 # nobody has leaned it since the save was loaded, or since the ship came
+var seen: Dictionary = {}              # world -> which of its places were wholly seen from above
+var grew := Vector2(0.0, 0.0)          # of the map: its share, and the swarm's age when it last grew
 var _field := PackedByteArray()        # get_growth_map, for the minute and place in _field_of
 var _field_of := ""
 
@@ -39,6 +44,10 @@ func reset() -> void:
 	where = ""
 	page_of = ""
 	world = {}
+	swarm = {}
+	seen.clear()
+	ring_fresh = true
+	grew = Vector2.ZERO
 	# Another save can hold another field at the very same minute.
 	_field_of = ""
 	_field = PackedByteArray()
@@ -55,6 +64,7 @@ func read_native() -> void:
 		if info["down"]:
 			info["growth"] = host.sim.get_growth_here()
 			info["seas"] = host.sim.get_sea_here()
+	_read_swarm()
 
 ## Is the player's eye in the diver, under water?
 func diving() -> bool:
@@ -99,6 +109,42 @@ func dive() -> void:
 	blink = 0.5
 	read_native()
 
+func _read_swarm() -> void:
+	swarm = host.sim.get_swarm() if busy() and info["there"] and host.sim.has_method("get_swarm") else {}
+	if swarm.is_empty() or swarm["stage"] == "dock":
+		swarm = {}
+		ring_fresh = true
+		return
+	if ring_fresh:
+		ring = float(swarm["tilt_deg"]) if swarm["stage"] != "aboard" else clampf(45.0, 0.0, maxf(0.0, floorf(float(swarm["reach_deg"]))))
+		ring_fresh = false
+	swarm["ring_blocker"] = host.sim.get_swarm_ring_blocker(ring)
+	if float(swarm["charted"]) != grew.x or float(swarm["age_s"]) < grew.y:
+		grew = Vector2(float(swarm["charted"]), float(swarm["age_s"]))
+
+## They have passed over all that this ring has to show: a whole day brought nothing new.
+func worn() -> bool:
+	return not swarm.is_empty() and swarm["stage"] == "out" and float(swarm["age_s"]) - grew.y > 1.05*float(world["day_s"])
+
+## Lets the swarm go into the ring the player has in mind, or leans the one it is in.
+func send_swarm() -> void:
+	if swarm.is_empty():
+		said = ""
+		return
+	var out: bool = swarm["stage"] == "out"
+	if out and absf(ring - float(swarm["tilt_deg"])) < 0.5:
+		said = "They fly this ring already. Lean it with A and D first."
+	elif host.sim.send_swarm(ring):
+		said = "The ring leans over to %.0f°." % ring if out else "There they go: %d of them, one after another." % int(swarm["count"])
+		read_native()
+	else:
+		said = String(swarm["ring_blocker"]) + "."
+
+func call_swarm() -> void:
+	if host.sim.has_method("call_swarm") and host.sim.call_swarm():
+		said = "They let go of the ring and climb back to you."
+		read_native()
+
 ## The field of squares as it is this minute.
 func field() -> PackedByteArray:
 	var g: Dictionary = info.get("growth", {})
@@ -128,6 +174,17 @@ func busy() -> bool:
 
 func reading() -> bool:
 	return false
+
+func step(delta: float) -> bool:
+	if choosing() and not swarm.is_empty() and not bare and not fast and not notes.visible and swarm["stage"] != "back":
+		var was := ring
+		ring = clampf(ring + delta*24.0*(int(held.has(KEY_D)) - int(held.has(KEY_A))), 0.0, 90.0)
+		if ring != was:
+			said = ""
+	return super(delta)
+
+func watching() -> bool:
+	return on_ground() or choosing()
 
 func on_ground() -> bool:
 	return busy() and info["down"]
@@ -190,6 +247,12 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_X:
 			if on_ground():
 				dive()
+		KEY_F:
+			if choosing():
+				send_swarm()
+		KEY_R:
+			if choosing():
+				call_swarm()
 		KEY_Z:
 			zoomed = not zoomed and over_land()
 		KEY_L:
@@ -290,8 +353,12 @@ func _space() -> void:
 		var share := float(info["left_s"])/float(world["way_s"])
 		left = share if String(info["stage"]) == "out" else 1.0 - share
 	var fall := maxf(0.001, clampf(1.0 - (float(info["fall_s"]) - CHUTE_S)/(float(info["fall_all_s"]) - CHUTE_S), 0.0, 1.0)) if falling() else 0.0
+	if host.sim.has_method("get_chart"):
+		var charted := float(world.get("charted", 0.0))
+		globe.lay_chart("%s/%.5f" % [world["address"], charted], host.sim.get_chart(int(info["at"])) if charted > 0.0 and globe.chart != "%s/%.5f" % [world["address"], charted] else PackedByteArray())
 	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
 	camera.fov = 40.0
+	globe.ring.show_swarm(swarm, ring, choosing() and not bare, camera)
 	lamp.light_energy = 0.0
 
 func _ground(delta: float) -> void:
@@ -345,6 +412,7 @@ func _floor(at: Vector2) -> float:
 
 ## What was learned since the last look goes on a card, once.
 func _news() -> void:
+	_scans()
 	if not on_ground():
 		page_of = ""
 		return
@@ -358,6 +426,39 @@ func _news() -> void:
 				over.card(one[0], one[1], one[2])
 	known = all
 	page_of = here
+
+## A place that was wholly seen from above goes on a card: what stands out there, and whether
+## anything would grow. What was seen before a save was loaded is not news.
+func _scans() -> void:
+	if not info.get("there", false) or not host.sim.has_method("get_swarm"):
+		return
+	var at := int(info["at"])
+	var now: Array = world["sites"].map(func(q): return float(q["scanned"]) >= 1.0)
+	if seen.has(at):
+		for k in range(now.size()):
+			if now[k] and not seen[at][k]:
+				over.card("Place %d, seen from above" % (k + 1), finds(k), good(k))
+	seen[at] = now
+
+func finds(k: int) -> String:
+	var g: Dictionary = host.sim.get_growth(int(info["at"]), k)
+	var all := []
+	for f in g.get("finds", []):
+		var what := String(NewNotes.sight(String(f["kind"]), world["kind"])[0])
+		if not what in all:
+			all.append(what)
+	return "Worth a visit: %s." % ", ".join(all).to_lower() if not all.is_empty() else "Nothing stands out there."
+
+## The same in few words, for the list: the first two, and how many more.
+func finds_short(k: int) -> String:
+	var all := finds(k).trim_prefix("Worth a visit: ").trim_suffix(".").split(", ")
+	return ", ".join(all.slice(0, 2)) + (" and %d more" % (all.size() - 2) if all.size() > 2 else "")
+
+func good(k: int) -> String:
+	var g: Dictionary = host.sim.get_growth(int(info["at"]), k)
+	if not g.get("can", false):
+		return "Nothing of yours would grow there."
+	return "Grass could hold on to %.0f%% of the ground." % (100.0*float(g.get("good_ground", 0.0)))
 
 # --- words ---
 
@@ -396,6 +497,10 @@ func key_list() -> Array:
 	else:
 		if choosing():
 			keys.append(["1 2 3", "choose a place"])
+			if not swarm.is_empty() and swarm["stage"] != "back":
+				keys.append_array([["A D", "lean the ring"], ["F", "let the swarm go" if swarm["stage"] == "aboard" else "fly that ring"]])
+			if not swarm.is_empty() and swarm["stage"] == "out":
+				keys.append(["R", "call the swarm back"])
 		elif String(info["lander"]) == "waiting":
 			keys.append(["G", "hold the lander back"])
 		keys.append_array([["Arrows", "look"], ["T", "let time pass"]])
