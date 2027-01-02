@@ -85,6 +85,7 @@ func run() -> void:
 	eye.step(0.05)
 	check(flight.tug.flying() and flight.tug_view() and not desk.visible, "the controls of the tug are taken")
 	check(not flight.own_view() and not flight.center_view() and eye.camera.global_position.distance_to(boom.loose.global_position) < 14.0, "the picture is from behind the tug")
+	check(not eye.achievement_show.stands_still(), "no screen of its own comes up while somebody flies")
 	check(flight.prompt().contains("m from its place") and flight.flying_keys()[0][0] == "W S", "the words under the picture lead there")
 	press(KEY_TAB)
 	press(KEY_TAB, false)
@@ -104,6 +105,9 @@ func run() -> void:
 	desk.close()
 	var won: Dictionary = eye.achievement_show.Achievements.read(eye)
 	check(int(won["module-foundry"]["n"]) == 1 and int(won["module-hangar"]["n"]) == 0, "the foundry counts as an achievement")
+
+	var shown: Dictionary = preload("res://earned_eye/upgrade_subject.gd").find(eye, "module-foundry")
+	check(not shown.is_empty() and eye.achievement_show.stands_still(), "and its picture can be shown")
 
 	# The tug alone, and the player who takes over half way.
 	raise()
