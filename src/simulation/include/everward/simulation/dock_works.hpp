@@ -224,6 +224,8 @@ inline bool works_valid(const DockWorks& w) {
     if (!w.making.empty() && works_make_s(w) <= 0.0) return false;
     if (!center_valid(w.center) || (w.making == "center" && w.center.level >= center_level_most)) return false;
     if (!std::isfinite(w.hauled_heavy_kg) || w.hauled_heavy_kg < 0.0) return false;
+    for (const auto& d : w.yard.drawings) if (!successor_name_ok(d.name)) return false;
+    if (w.yard.berth && !successor_name_ok(w.yard.berth->drawing.name)) return false;
     if (!yard_valid(w.yard, w.factory.built) || (!w.yard.name.empty() && (!w.yard.bot || !successor_name_ok(w.yard.name)))) return false;
     if (!far_valid(w.family) || (w.child.gone_s >= 0.0 && w.family.own() < 1) || (!w.engine && !w.family.children.empty())) return false;
     for (const auto& c : w.family.children)
@@ -483,16 +485,43 @@ inline bool yard_gives_way(const DockWorks& w) { return w.child.begun() && !w.ch
 // What the dock holds back for it when the probe lies beside it. The probe's own iron counts as well.
 inline double yard_keeps_iron_kg(const DockWorks& w, double own_iron_kg) {
     const auto& y = w.yard;
+    if (y.berth_busy() && !yard_gives_way(w)) return std::max(0.0, std::min(berth_reserve_kg, y.berth->iron_kg * (1.0 - y.berth->share())) - std::max(0.0, own_iron_kg));
     return y.next == yard_none || y.making != yard_none || yard_gives_way(w) ? 0.0 : std::max(0.0, yard_iron_kg(y.next) - std::max(0.0, own_iron_kg));
 }
 inline std::string yard_waits_for(const DockWorks& w, const SpaceDock& d, double own_iron_kg) {
     if (w.yard.next != yard_none && w.yard.making == yard_none && yard_gives_way(w)) return "The metal goes to " + w.child.name + " first";
     return yard_wait(w.yard, d.iron_kg + std::max(0.0, own_iron_kg), w.heavy_kg());
 }
+// What the ship in the berth waits for, "" when it grows or is ready.
+inline std::string berth_waits_for(const DockWorks& w, const SpaceDock& d, double own_iron_kg) {
+    const auto& y = w.yard;
+    if (!y.berth || y.berth->ready()) return {};
+    if (y.making != yard_none || y.next != yard_none) return "The builder bot is busy with " + std::string(yard_words(y.making != yard_none ? y.making : y.next));
+    if (yard_gives_way(w)) return "The metal goes to " + w.child.name + " first";
+    if (w.heavy_kg() < 0.01) return "It waits for heavy metal";
+    if (d.iron_kg + std::max(0.0, own_iron_kg) < 0.01) return "It waits for iron";
+    return {};
+}
+// As much of it as the time and the metal allow.
+inline void berth_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, double dt) {
+    auto& y = w.yard;
+    if (!y.berth_busy() || yard_gives_way(w)) return;
+    auto& b = *y.berth;
+    const double iron = d.iron_kg + std::max(0.0, own_iron_kg), heavy = w.heavy_kg();
+    const double left = b.work_s - b.done_s;
+    double t = std::min(dt, left);
+    if (b.iron_kg > 0.0) t = std::min(t, std::max(0.0, iron - 1e-6) * b.work_s / b.iron_kg);
+    if (b.heavy_kg > 0.0) t = std::min(t, std::max(0.0, heavy - 1e-6) * b.work_s / b.heavy_kg);
+    if (t <= 0.0) return;
+    const double kg = b.iron_kg * t / b.work_s, from_dock = std::min(d.iron_kg, kg);
+    d.iron_kg -= from_dock; w.paid_iron_kg += kg - from_dock;
+    b.done_s = t >= left ? b.work_s : b.done_s + t;
+}
 inline void yard_step_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, double dt) {
     auto& y = w.yard;
     yard_build_v1(y, dt);
     d.holds = y.holds();
+    berth_step_v1(w, d, own_iron_kg, dt);
     if (y.next == yard_none || y.making != yard_none || !yard_waits_for(w, d, own_iron_kg).empty()) return;
     const double iron = yard_iron_kg(y.next), from_dock = std::min(d.iron_kg, iron);
     d.iron_kg -= from_dock; w.paid_iron_kg += iron - from_dock;
@@ -508,8 +537,10 @@ inline void center_work_v1(DockWorks& w, SpaceDock& d, double own_iron_kg, doubl
     if (!w.center.keeps || w.center.study >= 0 || (w.child.begun() && !w.child.whole())) return;
     const auto need = factory_keeps(w);
     const int next = center_next(w.center);
-    const double spare = std::max(0.0, d.iron_kg - need.iron_kg);
-    const double own = std::max(0.0, own_iron_kg - center_level_iron_kg(w.center.level + 1));
+    // What the player ordered for the yard comes first as well.
+    const double ship = w.yard.next != yard_none && w.yard.making == yard_none ? yard_iron_kg(w.yard.next) : w.yard.berth_busy() ? berth_reserve_kg : 0.0;
+    const double spare = std::max(0.0, d.iron_kg - need.iron_kg - std::max(0.0, ship - std::max(0.0, own_iron_kg)));
+    const double own = std::max(0.0, own_iron_kg - std::max(ship, center_level_iron_kg(w.center.level + 1)));
     if (next < 0 || !program_blocker(w.center, next, spare + own, d.gas_kg - need.gas_kg - freight_keep_gas_kg(w)).empty()) return;
     const double iron = program_step_iron_kg(w.center, next), gas = program_step_gas_kg(w.center, next);
     const double from_dock = std::min(spare, iron);

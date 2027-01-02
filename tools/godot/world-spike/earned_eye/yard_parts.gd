@@ -2,7 +2,7 @@ extends RefCounted
 ## What the heavy ship, its yard and the builder bot are made of (docs/SHIPYARD_MK1.md): armoured
 ## blocks with plates, vents and fittings on them, limbs with pistons, and the dress they wear.
 const Prime := preload("res://earned_eye/prime_hull.gd")
-const MATS := ["dark", "plate", "gold", "black", "bare", "white", "orange", "lamp", "blue", "window", "lens", "hot"]
+const MATS := ["dark", "plate", "gold", "black", "bare", "white", "orange", "lamp", "blue", "window", "lens", "hot", "glass", "leaf", "water", "panel", "soil"]
 
 static var _dress: Dictionary = {}
 static var _ghost: ShaderMaterial
@@ -10,13 +10,14 @@ static var _ghost: ShaderMaterial
 const GHOST := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
+uniform float strength = 1.0;
 varying vec3 at;
 void vertex() { at = VERTEX; }
 void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
 	float lines = smoothstep(0.80, 1.0, sin(at.z*9.0 - TIME*1.6)*0.5 + 0.5);
 	ALBEDO = vec3(0.30, 0.66, 0.86);
-	ALPHA = 0.035 + 0.42*rim + 0.10*lines;
+	ALPHA = (0.035 + 0.42*rim + 0.10*lines)*strength;
 }
 """
 
@@ -60,6 +61,11 @@ static func dress(what: String) -> Material:
 			"lens": _dress[what] = _lens()
 			"hot": _dress[what] = _hot()
 			"window": _dress[what] = _pane()
+			"glass": _dress[what] = _glass()
+			"leaf": _dress[what] = _plain(Color(0.09, 0.27, 0.06), 0.0, 0.75, Color(0.02, 0.07, 0.01))
+			"soil": _dress[what] = _plain(Color(0.085, 0.055, 0.035), 0.0, 0.95)
+			"water": _dress[what] = _plain(Color(0.03, 0.22, 0.34), 0.0, 0.12, Color(0.01, 0.16, 0.26))
+			"panel": _dress[what] = _plain(Color(0.030, 0.036, 0.050), 0.45, 0.30)
 	return _dress[what]
 
 ## Dark glass: the cabin's light shows through it, faint.
@@ -68,6 +74,25 @@ static func _pane() -> StandardMaterial3D:
 	m.albedo_color = Color(0.02, 0.028, 0.036)
 	m.metallic = 0.6
 	m.roughness = 0.08
+	return m
+
+static func _plain(tint: Color, metallic: float, rough: float, glow := Color.BLACK) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.metallic = metallic
+	m.roughness = rough
+	if glow != Color.BLACK:
+		m.emission_enabled = true
+		m.emission = glow
+	return m
+
+## Clear glass with a bright edge.
+static func _glass() -> StandardMaterial3D:
+	var m := _plain(Color(0.62, 0.80, 0.84, 0.13), 0.1, 0.06)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.rim_enabled = true
+	m.rim = 0.7
+	m.rim_tint = 0.1
 	return m
 
 ## Coated glass: nearly black, with a violet and green sheen where it turns away.
@@ -88,6 +113,14 @@ static func _hot() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = shader
 	return m
+
+## The same for a crowded ship: many layers of light add up.
+static var _faint: ShaderMaterial
+static func faint() -> ShaderMaterial:
+	if _faint == null:
+		_faint = ghost().duplicate()
+		_faint.set_shader_parameter("strength", 0.30)
+	return _faint
 
 static func ghost() -> ShaderMaterial:
 	if _ghost == null:
@@ -141,7 +174,7 @@ class Lump:
 			node.name = what
 			node.mesh = kits[what].done()
 			node.material_override = dress(what)
-			if what in ["lamp", "blue", "window"]:
+			if what in ["lamp", "blue", "window", "glass"]:
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			under.add_child(node)
 	static func dress(what: String) -> Material:

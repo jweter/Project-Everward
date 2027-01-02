@@ -20,6 +20,10 @@ var bars: Dictionary = {}                 # iron, heavy -> {bar, label}
 var order: Button
 var called_off: Button
 var look_button: Button
+var design_button: Button                 # to the drawing board (docs/SHIP_DESIGN_MK1.md)
+var berth_row: HBoxContainer              # the player's own ship, beside the yard
+var berth_line: Label
+var berth_off: Button
 var name_box: HBoxContainer
 var name_edit: LineEdit
 var note: Label
@@ -51,6 +55,17 @@ func mount(eye: Node) -> void:
 	work_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(work_line)
 	work_bar = _bar(column, Look.AMBER, 8)
+	berth_row = HBoxContainer.new()
+	column.add_child(berth_row)
+	berth_line = Look.text("", Look.SMALL, Look.ICE)
+	berth_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	berth_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	berth_row.add_child(berth_line)
+	berth_off = _button(berth_row, "Call it off", func() -> void:
+		host.sim.call_off_ship()
+		host.free_flight.read_yard(host.sim)
+		refresh())
+	berth_off.add_theme_font_size_override("font_size", 12)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 2)
 	column.add_child(list)
@@ -98,6 +113,7 @@ func mount(eye: Node) -> void:
 	column.add_child(last)
 	look_button = _button(last, "", look_on)
 	look_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	design_button = _button(last, "Design a ship", func() -> void: host.design_desk.open())
 	_button(last, "Close [Esc]", close)
 	hide()
 
@@ -248,6 +264,10 @@ func refresh() -> void:
 	work_line.text = host.free_flight.yard_line()
 	if work_line.text == "":
 		work_line.text = "%s is whole, and works for the dock." % (name_ if name_ != "" else "The ship") if yard["whole"] else "%d of %d parts of the ship are on. Pick what comes next." % [int(yard["count"]), IDS.size() - 1] if yard["bot"] else "A builder bot and a ship far larger than you. The bot comes first."
+	var berth: Dictionary = yard.get("berth", {})
+	berth_row.visible = not berth.is_empty()
+	berth_line.text = Shipyard.berth_line(yard)
+	berth_off.visible = not berth.is_empty() and float(berth["share"]) <= 0.0
 	work_bar.visible = String(yard["making"]) != ""
 	work_bar.value = float(yard["make_share"])
 	for id in IDS:
@@ -274,6 +294,7 @@ func refresh() -> void:
 	name_box.visible = yard["bot"]
 	look_button.text = "Look at %s [X]" % host.free_flight.next_yard_look_name()
 	look_button.disabled = not yard["bot"]
+	design_button.visible = yard["bot"]
 	host.free_flight.yard_pick(chosen)
 
 func _note(p: Dictionary, yard: Dictionary) -> String:
@@ -302,7 +323,7 @@ func _process(delta: float) -> void:
 		refresh()
 
 func _input(event: InputEvent) -> void:
-	if not visible or not event is InputEventKey or not event.pressed:
+	if not visible or host.design_desk.visible or not event is InputEventKey or not event.pressed:
 		return
 	if event.keycode == KEY_ESCAPE or event.keycode == KEY_Y and not name_edit.has_focus():
 		close()

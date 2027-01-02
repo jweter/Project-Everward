@@ -100,6 +100,16 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_yard"), &EverwardSim::get_yard);
     ClassDB::bind_method(D_METHOD("order_yard", "part"), &EverwardSim::order_yard);
     ClassDB::bind_method(D_METHOD("name_yard_ship", "name"), &EverwardSim::name_yard_ship);
+    ClassDB::bind_method(D_METHOD("get_drawing_parts"), &EverwardSim::get_drawing_parts);
+    ClassDB::bind_method(D_METHOD("get_drawing_starts"), &EverwardSim::get_drawing_starts);
+    ClassDB::bind_method(D_METHOD("get_drawings"), &EverwardSim::get_drawings);
+    ClassDB::bind_method(D_METHOD("check_drawing", "drawing", "was"), &EverwardSim::check_drawing);
+    ClassDB::bind_method(D_METHOD("keep_drawing", "drawing", "was"), &EverwardSim::keep_drawing);
+    ClassDB::bind_method(D_METHOD("drop_drawing", "name"), &EverwardSim::drop_drawing);
+    ClassDB::bind_method(D_METHOD("get_ship_blocker", "name"), &EverwardSim::get_ship_blocker);
+    ClassDB::bind_method(D_METHOD("begin_ship", "name"), &EverwardSim::begin_ship);
+    ClassDB::bind_method(D_METHOD("call_off_ship"), &EverwardSim::call_off_ship);
+    ClassDB::bind_method(D_METHOD("get_berth"), &EverwardSim::get_berth);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
     ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
@@ -2656,6 +2666,71 @@ Dictionary EverwardSim::get_yard() const {
 }
 bool EverwardSim::order_yard(const String& part) { return core_.order_yard(part.utf8().get_data()); }
 bool EverwardSim::name_yard_ship(const String& name) { return core_.name_yard_ship(name.utf8().get_data()); }
+namespace {
+// A drawing as the game holds it: {name, size, body: [id], outside: [{on, row, side, part}]}.
+Dictionary drawing_out(const everward::simulation::ShipDrawing& x) {
+    Dictionary d; d["name"] = String::utf8(x.name.c_str()); d["size"] = x.size;
+    Array body, outside;
+    for (const auto& id : x.body) body.push_back(String(id.c_str()));
+    for (const auto& f : x.outside) { Dictionary q; q["on"] = f.on; q["row"] = f.row; q["side"] = f.side; q["part"] = String(f.part.c_str()); outside.push_back(q); }
+    d["body"] = body; d["outside"] = outside;
+    return d;
+}
+everward::simulation::ShipDrawing drawing_in(const Dictionary& d) {
+    everward::simulation::ShipDrawing x; x.name = String(d.get("name", "")).utf8().get_data(); x.size = d.get("size", 1.0);
+    const Array body = d.get("body", Array()), outside = d.get("outside", Array());
+    for (int i = 0; i < body.size(); ++i) x.body.push_back(String(body[i]).utf8().get_data());
+    for (int i = 0; i < outside.size(); ++i) {
+        const Dictionary q = outside[i];
+        x.outside.push_back({static_cast<int>(static_cast<int64_t>(q.get("on", -1))), static_cast<int>(static_cast<int64_t>(q.get("row", -1))), static_cast<int>(static_cast<int64_t>(q.get("side", -1))), String(q.get("part", "")).utf8().get_data()});
+    }
+    return x;
+}
+Array drawings_out(const std::vector<everward::simulation::ShipDrawing>& all) { Array a; for (const auto& x : all) a.push_back(drawing_out(x)); return a; }
+}  // namespace
+Array EverwardSim::get_drawing_parts() const {
+    using namespace everward::simulation;
+    Array a;
+    for (const auto& p : drawing_parts) {
+        Dictionary d; d["id"] = String(std::string(p.id).c_str());
+        d["place"] = p.place == DrawingPlace::nose ? "nose" : p.place == DrawingPlace::stern ? "stern" : p.place == DrawingPlace::body ? "body" : "outside";
+        d["long_m"] = p.long_m; d["collars"] = p.collars; d["iron_kg"] = p.iron_kg; d["heavy_kg"] = p.heavy_kg; d["gas_kg"] = p.gas_kg; d["stores_kg"] = p.stores_kg;
+        d["power_w"] = p.power_w; d["heat_w"] = p.heat_w; d["shed_w"] = p.shed_w; d["sun_w"] = p.sun_w; d["thrust_n"] = p.thrust_n; d["jets_n"] = p.jets_n;
+        a.push_back(d);
+    }
+    return a;
+}
+Array EverwardSim::get_drawing_starts() const { return drawings_out(everward::simulation::drawing_starts()); }
+Array EverwardSim::get_drawings() const { return drawings_out(core_.works().yard.drawings); }
+// What a drawing makes of the ship. refused: it is no drawing, and there are no numbers. blocker: why it cannot be kept.
+Dictionary EverwardSim::check_drawing(const Dictionary& drawing, const String& was) const {
+    using namespace everward::simulation;
+    Dictionary d; const auto x = drawing_in(drawing); const auto refused = drawing_refused(x);
+    d["refused"] = String::utf8(refused.c_str()); d["blocker"] = String::utf8(core_.drawing_blocker(x, was.utf8().get_data()).c_str());
+    d["size_min"] = drawing_size_min; d["size_max"] = drawing_size_max; d["body_most"] = static_cast<int64_t>(drawing_body_most); d["radius_m"] = drawing_radius_m;
+    if (!refused.empty()) return d;
+    const auto n = drawing_numbers(x);
+    d["iron_kg"] = n.iron_kg; d["heavy_kg"] = n.heavy_kg; d["dry_kg"] = n.dry_kg; d["gas_kg"] = n.gas_kg; d["stores_kg"] = n.stores_kg; d["long_m"] = n.long_m; d["work_s"] = n.work_s;
+    d["power_made_w"] = n.power_made_w; d["sun_w"] = n.sun_w; d["power_used_w"] = n.power_used_w; d["heat_w"] = n.heat_w; d["shed_w"] = n.shed_w;
+    d["thrust_n"] = n.thrust_n; d["middle_m"] = n.middle_m; d["aside_m"] = n.aside_m; d["speed_mps"] = n.speed_mps; d["push_mps2"] = n.push_mps2; d["about_s"] = n.about_s; d["legs"] = n.legs;
+    Array faults;
+    for (const auto& f : drawing_faults(x)) { Dictionary q; q["id"] = String(f.id.c_str()); q["words"] = String::utf8(f.words.c_str()); q["part"] = f.part; faults.push_back(q); }
+    d["faults"] = faults;
+    return d;
+}
+bool EverwardSim::keep_drawing(const Dictionary& drawing, const String& was) { return core_.keep_drawing(drawing_in(drawing), was.utf8().get_data()); }
+String EverwardSim::get_ship_blocker(const String& name) const { return String::utf8(core_.ship_blocker(name.utf8().get_data()).c_str()); }
+bool EverwardSim::begin_ship(const String& name) { return core_.begin_ship(name.utf8().get_data()); }
+bool EverwardSim::call_off_ship() { return core_.call_off_ship(); }
+// The player's own ship beside the yard. Empty when nothing is there.
+Dictionary EverwardSim::get_berth() const {
+    Dictionary d; const auto& b = core_.works().yard.berth;
+    if (!b) return d;
+    d["drawing"] = drawing_out(b->drawing); d["share"] = b->share(); d["ready"] = b->ready(); d["left_s"] = b->work_s - b->done_s;
+    d["iron_kg"] = b->iron_kg; d["heavy_kg"] = b->heavy_kg; d["waits_for"] = String::utf8(core_.berth_waits_for().c_str());
+    return d;
+}
+bool EverwardSim::drop_drawing(const String& name) { return core_.drop_drawing(name.utf8().get_data()); }
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
 bool EverwardSim::order_survey(bool on) { return core_.order_survey(on); }

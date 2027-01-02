@@ -1,0 +1,168 @@
+extends SceneTree
+## Ship design Mk I (docs/SHIP_DESIGN_MK1.md): the drawing board opens once the yard has its bot,
+## takes parts, sizes and names, says what is wrong, and keeps drawings in the save.
+const Scene = preload("res://earned_eye/awakening.tscn")
+var checks := 0
+var failures := 0
+var eye: Node
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("DESIGN_FAIL ", label)
+
+func press(code: int, ctrl := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	event.ctrl_pressed = ctrl
+	root.push_input(event)
+
+func run() -> void:
+	root.size = Vector2i(1280, 720)
+	eye = Scene.instantiate()
+	eye.running = false
+	root.add_child(eye)
+	var desk = eye.design_desk
+	check(eye.sim.load_json(FileAccess.get_file_as_string("res://earned_eye/yard_save.json")), "a game with an empty yard loads")
+	eye.departure_view.resumed = true
+	eye.route_optical_power(true)
+	eye.sync_hull()
+	eye.step(0.05)
+	check(not desk.open() and not desk.visible, "without a builder bot there is no drawing board")
+	check(eye.sim.load_json(FileAccess.get_file_as_string("res://earned_eye/yard_late_save.json")), "a game with a bot loads")
+	eye.sync_hull()
+	eye.step(0.05)
+	check(eye.open_yard() and eye.yard_desk.design_button.visible, "the yard shows the way to it")
+	eye.yard_desk.design_button.pressed.emit()
+	check(desk.visible, "which opens the board")
+	await process_frame
+	await process_frame
+
+	# Every ready-made drawing is a ship that would fly, and has a model for each part.
+	check(desk.sources.size() == 9, "nine drawings to begin from: %d" % desk.sources.size())
+	for i in range(desk.sources.size()):
+		desk.begin_from(i)
+		await process_frame
+		check(desk.checked["faults"].is_empty(), "%s would fly" % desk.drawing["name"])
+		check(desk.ship.starts.size() == desk.drawing["body"].size(), "and is drawn whole")
+	for part in eye.sim.get_drawing_parts():
+		check(desk.WORDS.has(part["id"]) and desk.part_buttons.has(part["id"]), "%s is on the board" % part["id"])
+	desk.begin_from(0)
+	await process_frame
+	await process_frame
+
+	# Nothing lies over anything else, and all of it is on the screen.
+	var screen := Rect2(Vector2.ZERO, Vector2(root.size))
+	for box in desk.shade.get_children().filter(func(n): return n is PanelContainer):
+		check(screen.encloses(box.get_global_rect()), "a panel stays on the screen: %s" % box.get_global_rect())
+	check(desk.keep_button.get_global_rect().end.y <= 720.0, "the button to keep it can be reached")
+
+	# Parts.
+	var body: Array = desk.drawing["body"].duplicate()
+	var length: float = desk.checked["long_m"]
+	var gas: float = desk.checked["gas_kg"]
+	desk.pick_body(body.size() - 2)
+	desk.add_part("tank")
+	check(desk.drawing["body"].size() == body.size() + 1 and desk.checked["long_m"] > length and desk.checked["gas_kg"] > gas, "a tank makes it longer and holds more")
+	check(desk.drawing["body"][desk.on_body] == "tank", "and is picked")
+	var at: int = desk.on_body
+	desk.move_part(-1)
+	check(desk.on_body == at - 1 and desk.drawing["body"][at - 1] == "tank", "it moves forward")
+	desk.take_off()
+	check(desk.drawing["body"] == body, "it comes off again")
+	for i in range(3):
+		press(KEY_Z, true)
+	check(desk.drawing["body"] == body and desk.past.size() > 0, "and three steps back is where it began")
+	desk.add_part("twin")
+	check(desk.drawing["body"].back() == "twin" and desk.drawing["body"].size() == body.size(), "a second stern takes the place of the first")
+	desk.undo()
+
+	# Small collars, by pointing at them.
+	desk.begin_from(0)
+	await process_frame
+	desk.aim(0.0)
+	var free: Array = desk.collars().filter(func(c): return not c["taken"])
+	check(not free.is_empty(), "free collars can be seen")
+	if not free.is_empty():
+		desk.point_at(free[0]["at"])
+		check(not desk.on_collar.is_empty(), "pointing at one picks it")
+		var hung: int = desk.drawing["outside"].size()
+		desk.around = 0
+		desk.add_part("dish")
+		check(desk.drawing["outside"].size() == hung + 1, "a dish goes on it")
+		press(KEY_DELETE)
+		check(desk.drawing["outside"].size() == hung, "and off")
+	desk.on_collar = {}
+	desk.around = 2
+	var before: int = desk.drawing["outside"].size()
+	desk.on_body = -1
+	desk.add_part("tank")
+	before = desk.drawing["outside"].size()
+	desk.add_part("solar")
+	check(desk.drawing["outside"].size() == before + 4, "four go all the way round: %d" % (desk.drawing["outside"].size() - before))
+
+	# What is wrong is said in words.
+	desk.begin_from(0)
+	desk.pick_body(desk.drawing["body"].find("reactor"))
+	desk.take_off()
+	check(not desk.checked["faults"].is_empty(), "without a reactor something is wrong")
+	await process_frame
+	check(desk.faults.get_child_count() > 0, "and it says what")
+
+	# Size, name, keeping.
+	desk.begin_from(0)
+	desk.resize(0.3)
+	check(desk.checked["long_m"] < length*0.35, "a small one is small")
+	desk.name_edit.text = "Dart"
+	desk.name_edit.text_changed.emit("Dart")
+	check(not desk.keep_button.disabled, "a named drawing can be kept: " + String(desk.checked["blocker"]))
+	desk.keep()
+	check(eye.sim.get_drawings().size() == 1 and desk.keep_button.disabled and desk.drop_button.visible, "and is kept")
+	var json: String = eye.sim.save_json()
+	check(eye.sim.load_json(json) and eye.sim.save_json() == json and eye.sim.get_drawings()[0]["name"] == "Dart", "a save holds it")
+	desk.add_part("dish")
+	desk.keep()
+	check(eye.sim.get_drawings().size() == 1, "keeping it again changes it, and makes no second one")
+	desk.drop()
+	check(eye.sim.get_drawings().is_empty() and not desk.drop_button.visible, "and it can be thrown away")
+
+	# The builder bot makes it real.
+	desk.begin_from(desk.sources.size() - 1)
+	desk.name_edit.text = "Dart"
+	desk.name_edit.text_changed.emit("Dart")
+	check(desk.build_button.disabled, "only a kept drawing can be built")
+	desk.keep()
+	check(not desk.build_button.disabled, "a kept one can: " + desk.build_button.text)
+	desk.build_button.pressed.emit()
+	check(not desk.visible and eye.sim.get_berth()["drawing"]["name"] == "Dart", "it is laid down in the berth")
+	eye.sync_hull()
+	eye.step(0.05)
+	eye.step(0.05)
+	var yard = eye.free_flight.shipyard
+	check(yard.own != null and yard.look == 3 and yard.own.in_hand() != null, "and can be seen there, as a drawing in light")
+	check("heavy ship" in eye.free_flight.yard_title().to_lower() or "DART" in eye.free_flight.yard_title(), "with its name over it: " + eye.free_flight.yard_title())
+	check(eye.yard_desk.berth_row.visible and eye.yard_desk.box.get_global_rect().end.y <= 720.5, "the yard's desk tells of it and still fits: %.0f" % eye.yard_desk.box.get_global_rect().end.y)
+	eye.sim.keep_station(true)
+	check(eye.free_flight.berth_growing() and eye.time_lapse._yard_order() != "", "T passes the time until it is done")
+	var tries := 0
+	while not eye.sim.get_berth()["ready"] and tries < 3000:
+		eye.sim.advance_ticks(20_000_000)
+		tries += 1
+	check(eye.sim.get_berth()["ready"], "it becomes whole: %.0f%%, %s" % [100.0*float(eye.sim.get_berth()["share"]), eye.sim.get_berth()["waits_for"]])
+	eye.sync_hull()
+	eye.step(0.05)
+	check(yard.own.in_hand() == null, "and nothing of it is a drawing any more")
+	check(desk.open(), "the board opens again")
+	press(KEY_ESCAPE)
+	check(not desk.visible and eye.yard_desk.visible, "Esc goes back to the yard")
+	check(eye.open_center() and not eye.yard_desk.visible, "the control center does not lie over the yard's desk")
+	check(eye.open_yard() and not eye.center_desk.visible, "nor the other way round")
+	eye.queue_free()
+	await process_frame
+	print("DESIGN_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)
+	quit(0 if failures == 0 else 1)
