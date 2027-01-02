@@ -242,6 +242,20 @@ jobs:
           # A script error leaves Godot running, so the test has a limit.
           timeout 1800 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_outcrop_mining.gd
 
+  # Docking, hauling, the dock, the yard and every voyage in plain C++. It needs
+  # no Godot, and takes up to 20 minutes, so it does not share the orbit job's time.
+  orbit-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Verify docking and saving in orbit natively
+        run: |
+          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
+          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
+
   # Everything after the launch, from saved games: too much to share a job with what comes before it.
   orbit:
     runs-on: ubuntu-24.04
@@ -252,11 +266,6 @@ jobs:
 
       - name: Build the extension and the test project
         uses: ./.github/actions/earned-eye
-
-      - name: Verify docking and saving in orbit natively
-        run: |
-          g++ -std=c++20 -O2 -I src/simulation/include tools/godot/sim-binding/src/docking_native_smoke.cpp -o docking_native_smoke
-          ./docking_native_smoke tools/godot/world-spike/earned_eye/orbit_save.json
 
       - name: Verify CHAOS native conservation and recovery, then replay
         run: |
