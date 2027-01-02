@@ -116,7 +116,20 @@ func run() -> void:
 	if hold != null:
 		hold.button_pressed = true
 	check(eye.hold_while_reading, "and the setting works")
+	var cues = eye.interface_cues
+	var sounds: OptionButton
+	for b in menu.body.find_children("*", "OptionButton", true, false):
+		if b.text.begins_with("Upgrade sound"):
+			sounds = b
+	check(sounds != null and sounds.item_count >= 6, "there are at least five other upgrade sounds to choose from")
+	if sounds != null:
+		sounds.select(1)
+		sounds.item_selected.emit(1)
+	check(cues.wins_style == "warm" and cues.trial.playing and cues.trial.can_process() and not cues.wins.playing, "choosing one plays it, though the game stands still")
+	click("Hear a great")
+	check(cues.trial.stream == cues.Files.stream("fanfare_warm_grand"), "the long one can be heard too")
 	click("Back")
+	check(not cues.trial.playing, "and it ends with the page")
 	click("Load game")
 	var saved := find("Save 1")
 	check(saved != null, "the save is listed")

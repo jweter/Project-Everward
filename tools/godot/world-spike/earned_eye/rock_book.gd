@@ -29,6 +29,7 @@ var metals: HBoxContainer
 var pages: HFlowContainer
 var room: ScrollContainer
 var shown := ""
+var hunches := ""      # how often the player's hunches came true
 
 func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -108,12 +109,14 @@ static func _rank(page: Dictionary) -> int:
 
 func present(s: Dictionary, places: Array) -> void:
 	var all := read(s.get("campaign_research", []), places)
-	var key := var_to_str(all)
+	var key := var_to_str(all) + hunches
 	if key == shown:
 		return
 	shown = key
 	var named := all.filter(func(p): return p["tint"] != null).size()
 	count.text = "%d of %d named by your tests" % [named, all.size()] if not all.is_empty() else ""
+	if not hunches.is_empty():
+		count.text += ". " + hunches
 	var found := {}
 	for page in all:
 		for metal in page["metals"]:

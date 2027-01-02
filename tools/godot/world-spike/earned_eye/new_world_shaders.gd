@@ -165,6 +165,7 @@ uniform bool sea = false;
 uniform float ripples = 0.0;
 uniform vec2 ripple_way = vec2(1.0, 0.0);
 uniform float gloss = 0.0;
+uniform float thaw = 0.0;         // ice that melts: stains down the slopes, damp hollows (docs/WARMING_MK1.md)
 uniform sampler2D life : repeat_disable, filter_linear, hint_default_black;   // crust, moss, grass, wood (docs/GROWING_MK1.md)
 uniform float alive = 0.0;
 varying vec3 at;
@@ -212,6 +213,12 @@ void fragment() {
 		c = mix(c, vec3(0.055, 0.034, 0.026)*mix(0.7, 1.3, fine.g), 0.6*hold*smoothstep(0.3, 0.9, v.a));
 	}
 	float damp = sea ? smoothstep(0.75, 0.18, at.y + 0.25*(mid.b - 0.5)) : 0.0; damp = max(damp, wet*0.65);
+	if (thaw > 0.0) {
+		float across = abs(n.x) > abs(n.z) ? at.z : at.x;
+		float run = smoothstep(0.52, 0.60, texture(noise, vec2(across*0.019 + 0.02*mid.r, at.y*0.006)).r + 0.10*(fine.g - 0.5))*smoothstep(0.015, 0.06, steep)*(1.0 - smoothstep(160.0, 480.0, far));
+		float pool = smoothstep(0.53, 0.62, big.b*0.65 + mid.r*0.35)*smoothstep(0.05, 0.01, steep);
+		damp = max(damp, max(run, pool)*smoothstep(0.05, 0.50, thaw));
+	}
 	c *= mix(1.0, 0.50, damp);
 	float lies = frost*smoothstep(0.46, 0.20, steep + 0.16*(mid.g - 0.5))*smoothstep(0.22, 0.60, frost*0.8 + 0.5*(mid.r - 0.35) + 0.25*(big.g - 0.5) + 0.0022*max(0.0, at.y - 20.0));
 	c = mix(c, vec3(0.80, 0.84, 0.90)*mix(0.92, 1.04, fine.g), lies);

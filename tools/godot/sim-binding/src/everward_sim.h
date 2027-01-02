@@ -121,11 +121,16 @@ public:
     bool send_tug();
     bool spin_collectors(bool on);
     bool send_seed(const String& stone);
+    bool send_heart(const String& form);
+    bool ask_section(int64_t at, const String& kind);
+    bool drop_section(int64_t at);
+    bool great_sets_out(const String& name);
     bool list_build(const String& what);
     bool list_sooner(int64_t i);
     bool list_drop(int64_t i);
     bool list_work(bool on);
     bool order_yards(const String& stone, bool copying);
+    bool order_fins(const String& stone);
     bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
@@ -152,6 +157,7 @@ public:
     String get_own_ship_blocker(int64_t which) const;
     bool fly_own_ship(int64_t which);
     bool steer_own_ship(const Vector3& push, const Vector3& turn, bool brake);
+    bool hold_own_ship();
     bool let_go_own_ship();
     bool tow_own_ship(int64_t which);
     double fill_own_ship();
@@ -214,7 +220,7 @@ public:
     Vector3 get_sky_hint(double radius) const;
     bool open_sky();
     bool mark_sky(Vector2 at);
-    bool cross_to_new_world(int64_t i);
+    bool cross_to_new_world(int64_t i, int64_t great = -1);
     bool go_to_new_site(int64_t site);
     bool hold_new_lander();
     bool leave_new_site();
@@ -226,6 +232,8 @@ public:
     PackedFloat32Array get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const;
     PackedVector2Array get_growth_next(int64_t seed) const;
     bool sow_seed(int64_t seed);
+    Dictionary get_mills() const;
+    bool build_mill();
     Dictionary get_sea(int64_t world, int64_t site) const;
     Dictionary get_sea_here() const;
     PackedByteArray get_sea_map() const;
@@ -368,6 +376,7 @@ public:
     Dictionary get_outcrop_job() const;
     bool set_hand(bool held);
     Dictionary get_hand() const;
+    String get_streak(const String& lot) const;
     // Mine slice 3: storage cache.
     Dictionary get_cache(const String& id) const;
     String get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
@@ -406,6 +415,8 @@ public:
     bool receive_parcel(const String& id, const String& key, double kg);
     bool settle_parcel(const String& id, bool taken);
     bool tell_parcel(const String& id);
+    void set_company(bool near, double study_pace);
+    bool puff_hand();
     bool take_back_parcel(const String& id);
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);

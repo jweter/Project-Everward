@@ -11,6 +11,10 @@ const Colony := preload("res://earned_eye/lost_colony.gd")
 const Kin := preload("res://earned_eye/other_people.gd")
 const ROWS := 40             # of the picture of the land, at a time
 
+const Mill := preload("res://earned_eye/new_mill.gd")
+var mills: Array[Node3D] = []
+var mill_places := []
+var looked := -1.0           # how far the thaw was when the colours were last mixed
 var world: Dictionary
 var looks: Dictionary
 var form := ""
@@ -75,6 +79,41 @@ func _depths() -> void:
 	brine.begin(self)
 	brine.build_all()
 
+func show_mills(at: Array) -> void:
+	for k in range(at.size()):
+		if k < mill_places.size() and mill_places[k] == at[k]:
+			continue
+		if k < mills.size():
+			mills[k].queue_free()
+			mills.resize(k)
+			mill_places.resize(k)
+		var one: Node3D = Mill.build(self)
+		add_child(one)
+		one.position = Vector3(at[k].x, sim.get_new_ground(PackedVector2Array([at[k]]))[0], at[k].y)
+		one.rotation.y = fposmod(at[k].x*0.37 + at[k].y*0.11, TAU)
+		mills.append(one)
+		mill_places.append(at[k])
+	while mills.size() > at.size():
+		mills.pop_back().queue_free()
+		mill_places.pop_back()
+	for one in mills:
+		one.get_node("Wheel").rotation.y = fposmod(Time.get_ticks_msec()*0.0011 + one.position.x, TAU)
+
+## The colours follow the thaw, and so do the plants' first hour and the haze.
+func _thaw() -> void:
+	var now := float(world.get("thaw", 0.0)) + 0.2*float(world.get("air_bar", 0.0))
+	if absf(now - looked) < 0.01:
+		return
+	looked = now
+	looks = Looks.of(world)
+	for m in mine:
+		m.set_shader_parameter("thaw", float(world.get("thaw", 0.0)))
+		for key in ["dust_a", "dust_b"]:
+			if not m.has_meta("own_dust"):
+				m.set_shader_parameter(key, looks[key])
+	if growth == null and jobs.is_empty() and not sim.get_growth_map().is_empty():
+		_life()
+
 func _life() -> void:
 	growth = Growth.new()
 	add_child(growth)
@@ -85,6 +124,7 @@ func _tell(m: ShaderMaterial) -> ShaderMaterial:
 	super(m)
 	for key in ["dust_a", "dust_b", "rock_a", "rock_b", "crack_c", "seam_c"]:
 		m.set_shader_parameter(key, looks[key])
+	m.set_shader_parameter("thaw", float(world.get("thaw", 0.0)))
 	mine.append(m)
 	return m
 
@@ -161,6 +201,7 @@ func stone(kind: String) -> ShaderMaterial:
 				m.set_shader_parameter("rock_b", pale*Vector3(0.85, 0.62, 0.42))
 				m.set_shader_parameter("dust_a", pale)
 				m.set_shader_parameter("dust_b", pale*0.9)
+				m.set_meta("own_dust", true)
 		paints[kind] = m
 	return paints[kind]
 
@@ -286,6 +327,7 @@ func _sight(k: int) -> void:
 
 ## Brings all of it to the moment. sky: get_new_sky(). eye: where the camera is.
 func show_sky(sky: Dictionary, eye: Vector3) -> void:
+	_thaw()
 	var toward: Vector3 = sky["sun"]
 	var up := toward.y
 	environment_up = up
@@ -309,7 +351,7 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	var strong := clampf(pow(float(world["light"]), 0.10), 0.72, 1.22)
 	var tint := sunlight(up)
 	if world["kind"] == "rust":
-		tint = Color(0.80, 0.86, 1.0).lerp(Color(1.0, 0.90, 0.78), smoothstep(0.0, 0.25, up))
+		tint = Color(0.80, 0.86, 1.0).lerp(Color(1.0, 0.90, 0.78), smoothstep(0.0, 0.25, up)).lerp(tint, float(world.get("thaw", 0.0)))
 	var ink := Looks.sun_ink(world)
 	sun.light_color = (tint if aired else Color(1.0, 0.97, 0.93))*Color(ink.x, ink.y, ink.z)
 	low = low*Color(1, 1, 1).lerp(Color(ink.x, ink.y, ink.z), 0.55)

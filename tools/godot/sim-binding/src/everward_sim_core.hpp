@@ -28,6 +28,7 @@
 #include "everward/simulation/save_data.hpp"
 #include "everward/simulation/first_successor.hpp"
 #include "everward/simulation/own_flight.hpp"
+#include "everward/simulation/great_visit.hpp"
 
 #include <bit>
 #include <algorithm>
@@ -147,7 +148,7 @@ public:
         salvage_={};
         recycler_={}; recycler_status_.clear();
         lab_={}; lab_status_.clear();
-        neighbour_={};
+        neighbour_={}; company_near_=false; company_study_=1.0;
         tender_.reset();
         flyer_.reset();
         departure_.reset();
@@ -2133,7 +2134,8 @@ public:
     [[nodiscard]] bool starboard_arm_repaired() const { return upgrades_.contains("starboard-arm"); }
     // Job progress made in one fixed step; bots work on their own clock.
     [[nodiscard]] std::int64_t arm_job_step_ticks() const {
-        return starboard_arm_repaired() ? kBracedStepTicks : kFixedStepTicks;
+        const auto own = starboard_arm_repaired() ? kBracedStepTicks : kFixedStepTicks;
+        return company_near_ ? own * 3 / 2 : own;   // the other player's probe steadies it
     }
     // Simulated seconds an arm job of this much work takes now.
     [[nodiscard]] double arm_job_seconds(std::int64_t work_ticks) const {
@@ -2200,6 +2202,17 @@ public:
         return what == "hard-faced-bit" ? std::any_of(upgrades_.begin(), upgrades_.end(), [](const auto& u) { return u.starts_with("hard-faced-bit:"); })
                                         : upgrades_.contains(what);
     }
+    // ---- Better Together Mk I (docs/BETTER_TOGETHER_MK1.md). Never part of a save: it holds
+    // only while the other player is there, and the link says so every frame.
+    void set_company(bool near, double study_pace) {
+        company_near_ = near;
+        company_study_ = std::isfinite(study_pace) ? std::clamp(study_pace, 1.0, taught_study_pace) : 1.0;
+    }
+    [[nodiscard]] bool company_near() const { return company_near_; }
+    [[nodiscard]] double company_study() const { return company_study_; }
+    bool puff_hand() { return company_near_ && hand_fits() && hand_.puff(); }
+    [[nodiscard]] double charge_kj() const { return runtime_.snapshot().stored_energy_j / 1000.0; }
+    [[nodiscard]] bool dock_trades() const { return departure_ && dock_.done(); }
     [[nodiscard]] static std::set<std::string> recipe_proofs(const std::string& what) {
         const auto* r = recipe(what);
         if (!r) return {};
@@ -2243,12 +2256,20 @@ public:
     // What could go into a parcel: proven kinds of rock in the cache, and metal on board.
     [[nodiscard]] std::map<std::string, double> parcel_stock() const {
         std::map<std::string, double> out;
+        if (const double kj = charge_kj() - charge_keep_kj; company_near_ && kj >= parcel_min_kg) out[parcel_charge] = kj;
+        if (dock_trades()) {
+            if (dock_.iron_kg >= parcel_min_kg) out[parcel_dock_iron] = dock_.iron_kg;
+            if (dock_.gas_kg >= parcel_min_kg) out[parcel_dock_gas] = dock_.gas_kg;
+        }
+        if (departure_) return out;
         for (const auto& [id, c] : caches_) for (const auto& [key, kg] : c.stored) if (key != reclaimed_rock_key && kg >= parcel_min_kg) out[key] += kg;
         if (const double kg = inventory_kg(salvage_metal_lot); kg >= parcel_min_kg) out[salvage_metal_lot] = kg;
         return out;
     }
     // The room there is for more of this material.
     [[nodiscard]] double parcel_room_kg(const std::string& key) const {
+        if (key == parcel_charge) return std::max(0.0, runtime_.snapshot().energy_capacity_j / 1000.0 - charge_kj());
+        if (parcel_dock(key)) return !dock_trades() ? 0.0 : std::max(0.0, key == parcel_dock_iron ? dock_.iron_room_kg() - dock_.iron_kg : dock_.gas_room_kg() - dock_.gas_kg);
         if (key == salvage_metal_lot) {
             const auto& s = runtime_.snapshot();
             return std::max(0.0, s.storage_capacity_kg - s.storage_used_kg);
@@ -2262,10 +2283,12 @@ public:
         return room;
     }
     [[nodiscard]] std::string send_blocker(const std::string& key, double kg) const {
-        if (departure_) return "You have left the ground: the cache is down there";
-        if (outcrop_cut_) return "Wait until the arm has finished its job";
+        const bool anywhere = key == parcel_charge || parcel_dock(key);
+        if (departure_ && !anywhere) return "You have left the ground: the cache is down there";
+        if (key == parcel_charge && !company_near_) return "Charge goes over a lead: stand beside each other first";
+        if (outcrop_cut_ && !anywhere) return "Wait until the arm has finished its job";
         if (neighbour_.outbox.size() >= parcel_most_waiting) return "Too many parcels are still on their way";
-        if (!std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Send between 0.1 and 200 kg";
+        if (!std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return key == parcel_charge ? "Send between 0.1 and 200 kJ" : "Send between 0.1 and 200 kg";
         const auto stock = parcel_stock();
         const auto it = stock.find(key);
         return it == stock.end() || it->second + 1e-9 < kg ? "There is not that much of it here" : "";
@@ -2274,7 +2297,12 @@ public:
         if (!parcel_name_valid(id) || !parcel_name_valid(to) || !send_blocker(key, kg).empty() ||
             std::any_of(neighbour_.outbox.begin(), neighbour_.outbox.end(), [&](const auto& p) { return p.id == id; })) return false;
         kg = std::min(kg, parcel_stock().at(key));
-        if (key == salvage_metal_lot) {
+        if (key == parcel_charge) {
+            try { runtime_.consume_stored_energy_j(kg * 1000.0); } catch (const std::exception&) { return false; }
+        } else if (parcel_dock(key)) {
+            auto& store = key == parcel_dock_iron ? dock_.iron_kg : dock_.gas_kg;
+            store = std::max(0.0, store - kg);
+        } else if (key == salvage_metal_lot) {
             try { runtime_.consume_stored_material_kg(key, kg); } catch (const std::exception&) { return false; }
         } else {
             double left = kg;
@@ -2292,6 +2320,8 @@ public:
     }
     [[nodiscard]] std::string receive_blocker(const std::string& id, const std::string& key, double kg) const {
         if (!parcel_name_valid(id) || !std::isfinite(kg) || kg < parcel_min_kg - 1e-9 || kg > parcel_max_kg + 1e-9) return "Not a parcel this game knows";
+        if (key == parcel_charge) return parcel_room_kg(key) + 1e-9 < kg ? "Their battery has no room for that much" : "";
+        if (parcel_dock(key)) return !dock_trades() ? "They have no space dock yet" : parcel_room_kg(key) + 1e-9 < kg ? "Their dock has no room for it" : "";
         if (key != salvage_metal_lot) {
             const auto d = deposits_.find(key.starts_with("bulk:") ? key.substr(5) : "");
             if (d == deposits_.end() || !is_outcrop_material(d->second.deposit.material_id)) return "That rock is not known there yet";
@@ -2336,6 +2366,8 @@ public:
 private:
     bool unpack(const std::string& key, double kg) {
         if (parcel_room_kg(key) + 1e-9 < kg) return false;
+        if (key == parcel_charge) { runtime_.add_stored_energy_j(kg * 1000.0); return true; }
+        if (parcel_dock(key)) { (key == parcel_dock_iron ? dock_.iron_kg : dock_.gas_kg) += kg; return true; }
         if (key == salvage_metal_lot) {
             try { runtime_.add_stored_material_kg(kg, key); } catch (const std::exception&) { return false; }
             return true;
@@ -3222,6 +3254,8 @@ private:
     std::map<std::string, std::int64_t> fabricators_;  // mine slice 8: id -> built tick
     std::set<std::string> upgrades_;                    // mine slice 8: fabricated upgrades
     Recycler recycler_;                                 // Recycler Mk I
+    bool company_near_{false};                          // the other probe stands beside this one
+    double company_study_{1.0};
     Neighbour neighbour_;                               // Teach and Send Mk I
     std::string recycler_status_;
     LabProgram lab_;                                    // Laboratory Mk I
@@ -5295,7 +5329,7 @@ public:
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         // A level can cost more than the stores hold: then waiting never helps, so it says what does.
-        if ((what=="center" || what=="seed" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
+        if ((what=="center" || what=="seed" || what=="heart" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : what=="heart" ? heart_iron_at_kg(works_.station.great.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
             return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
@@ -5393,9 +5427,19 @@ public:
     bool send_seed(std::string_view stone) {return seed_send(works_.station.swarm,sun_stone(stone));}
     bool order_yards(std::string_view stone,bool copying) {
         for (auto& y:works_.station.swarm.yards)
-            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; return true;}
+            if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; y.finning=false; return true;}
         return false;
     }
+    // Star Heat Mk I (docs/STAR_HEAT_MK1.md)
+    bool order_fins(std::string_view stone) {
+        for (auto& y:works_.station.swarm.yards) if (y.at().id==stone && y.can_fin()) {y.finning=true; return true;}
+        return false;
+    }
+    // Great Ships Mk I (docs/GREAT_SHIPS_MK1.md): the form, the sections, and the way home.
+    bool send_heart(std::string_view form) {return heart_send(works_.station.great,great_form(form));}
+    bool ask_section(int at,std::string_view kind) {return great_ask(works_.station.great,at,great_kind(kind));}
+    bool drop_section(int at) {return great_drop(works_.station.great,at);}
+    bool great_sets_out(const std::string& name) {return successor_name_ok(name) && great_set_out(works_.station.great,name);}
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5613,6 +5657,20 @@ public:
         own_wheel_->gate=on ? 0 : -1; own_wheel_->passed=0; own_wheel_->trial_s=0.0;
         return true;
     }
+    // In a hall of a great ship its arms take hold, and its hoses fill the tanks. The player stays at the
+    // controls: a push or a turn, and the arms open.
+    bool hold_own_ship() {
+        if (!own_wheel_ || own_wheel_->held) return false;
+        auto& s=works_.yard.ships[own_wheel_->which];
+        const auto hall=great_aboard(works_.station.great,s.at.position_m);
+        if (hall.ship<0 || !slow_for_arms(s.at)) return false;
+        s.at.velocity_mps=s.at.rate_rps={};
+        own_wheel_->held=true; own_wheel_->command={};
+        fill_own_ship();
+        auto& big=works_.station.great.ships[static_cast<std::size_t>(hall.ship)];
+        big.visited=big.landed=true;
+        return true;
+    }
     bool let_go_own_ship() {const bool had=own_wheel_.has_value(); own_wheel_.reset(); return had;}
     bool tow_own_ship(int which) {
         auto& all=works_.yard.ships;
@@ -5623,7 +5681,7 @@ public:
         return true;
     }
     [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
-    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m);}
+    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m) || great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)>=0;}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
         if (!works_.yard.bot || !successor_name_ok(name)) return false;
@@ -5862,9 +5920,28 @@ public:
         ++worlds_.found;
         return true;
     }
-    [[nodiscard]] NewWorldFacts new_facts(int i) const {return new_world_facts(worlds_.seed,static_cast<std::size_t>(i));}
+    [[nodiscard]] NewWorldFacts new_facts(int i) const {return warm_facts(new_world_facts(worlds_.seed,static_cast<std::size_t>(i)),worlds_.worlds[static_cast<std::size_t>(i)].warm);}
     [[nodiscard]] double new_gas_kg(int i) const {return world_need_kg(whole_dry_kg()+inventory_kg(propellant_lot),crossing_exhaust_mps(),new_burn_mps(new_facts(i),world_.made(5)));}
-    [[nodiscard]] std::string new_blocker(int i) const {
+    // Who goes: -1 the probe by itself, or a great ship with the probe and your other ships in its halls.
+    [[nodiscard]] const GreatShip* carrier() const {const auto& y=works_.station.great; return y.away<0 ? nullptr : &y.ships[static_cast<std::size_t>(y.away)];}
+    [[nodiscard]] double new_trip_s(int i,int big) const {return new_way_s(new_facts(i))*(big<0 ? 1.0 : great_slower(works_.station.great.ships[static_cast<std::size_t>(big)]));}
+    [[nodiscard]] int ships_in_halls(int big) const {const auto& y=works_.station.great; return static_cast<int>(std::count_if(works_.yard.ships.begin(),works_.yard.ships.end(),[&](const auto& s) {return !s.towed() && great_aboard(y,s.at.position_m).ship==big;}));}
+    [[nodiscard]] std::string carry_blocker(int big) const {
+        const auto& y=works_.station.great;
+        if (big<0 || big>=static_cast<int>(y.ships.size()) || !y.ships[static_cast<std::size_t>(big)].home()) return "That ship is not here";
+        if (!stars_.home()) return "The great ships wait at home";
+        if (!y.ships[static_cast<std::size_t>(big)].landed) return "Set a ship of yours down in one of its halls first";
+        for (const auto& s : works_.yard.ships)
+            if (!s.towed() && great_aboard(y,s.at.position_m).ship<0 && own_apart_m(s.at.position_m,great_berth(static_cast<std::size_t>(big)).at)<great_tip_m+great_near_m) return "One of your ships floats close to it. Bring it into a hall, or home";
+        return {};
+    }
+    // One for the probe and one for each ship in the halls, as long as there is a place without a rover.
+    [[nodiscard]] int landers_wanted(int i,int big) const {
+        int open=0;
+        for (const auto& s : worlds_.worlds[static_cast<std::size_t>(i)].sites) open+=!s.down;
+        return big<0 ? 1 : std::max(1,std::min(open,1+ships_in_halls(big)));
+    }
+    [[nodiscard]] std::string new_blocker(int i,int big=-1) const {
         if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
         if (!near_sun() && !worlds_.there()) return "The ship is on its way";
         if (worlds_.there() && worlds_.at==i && works_.yard.swarm && works_.yard.swarm->away()) return "Call the swarm back first";
@@ -5874,24 +5951,28 @@ public:
             if (hauler_.ordered || hauler_.state!="docked" || hauler_.hold_kg>0.0) return "Call the hauler home first";
             if (!beside_rock() || !slow_enough_to_leave(*ship_)) return "Be beside the dock, and still";
         }
-        if (inventory_kg(propellant_lot)+1e-9<new_gas_kg(i)) return "It takes "+std::to_string(static_cast<int>(std::ceil(new_gas_kg(i))))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
+        if (big>=0) {if (auto why=carry_blocker(big); !why.empty()) return why;}
+        else if (inventory_kg(propellant_lot)+1e-9<new_gas_kg(i)) return "It takes "+std::to_string(static_cast<int>(std::ceil(new_gas_kg(i))))+" kg of gas there and back, and there are "+std::to_string(static_cast<int>(inventory_kg(propellant_lot)))+" kg on board";
         if (worlds_.aboard==0 && world_iron_kg()+1e-9<new_lander_iron_kg) return "The lander takes "+std::to_string(static_cast<int>(new_lander_iron_kg))+" kg of iron, and there are "+std::to_string(static_cast<int>(world_iron_kg()))+" kg";
         return {};
     }
     // Out to it, or home again when the ship is there.
-    bool cross_to_new(int i) {
-        if (!new_blocker(i).empty()) return false;
+    bool cross_to_new(int i,int big=-1) {
+        if (!new_blocker(i,big).empty()) return false;
+        auto& great=works_.station.great;
+        if (worlds_.home()) great.away=std::max(-1,big);
         const double tank=inventory_kg(propellant_lot); const auto facts=new_facts(i);
-        const double burn=std::min(tank,world_burn_kg(new_burn_mps(facts,world_.made(5)),whole_dry_kg()+tank,crossing_exhaust_mps()));
-        if (worlds_.home() && worlds_.aboard==0) {
+        const double burn=great.away>=0 ? 0.0 : std::min(tank,world_burn_kg(new_burn_mps(facts,world_.made(5)),whole_dry_kg()+tank,crossing_exhaust_mps()));
+        if (worlds_.home()) for (int want=landers_wanted(i,great.away); worlds_.aboard<want && world_iron_kg()+1e-9>=new_lander_iron_kg;) {
             const double from_dock=stars_.home() ? std::min(new_lander_iron_kg,dock_.iron_kg) : 0.0;
-            dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; worlds_.aboard=1;
+            dock_.iron_kg-=from_dock; worlds_.paid_dock_kg+=from_dock; worlds_.paid_own_kg+=new_lander_iron_kg-from_dock; ++worlds_.aboard;
         }
-        if (worlds_.lander=="waiting") {worlds_.lander="none"; worlds_.aboard=1;}
+        if (worlds_.lander=="waiting") {worlds_.lander="none"; ++worlds_.aboard;}
         for (auto& w:worlds_.worlds) for (auto& s:w.sites) {s.rover.mps=s.sea.diver.mps=0.0; s.sea.diver.in=false;}
         if (ship_home() && works_.yard.swarm && works_.yard.swarm->ready()) works_.yard.swarm->stage="aboard";
-        worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_way_s(facts);
-        runtime_.consume_stored_material_kg(propellant_lot,burn);
+        worlds_.stage=worlds_.home() ? "out" : "back"; worlds_.at=i; worlds_.site=-1; worlds_.left_s=new_trip_s(i,great.away);
+        if (great.away>=0) for (auto& s:works_.yard.ships) if (!s.towed() && great_aboard(great,s.at.position_m).ship==great.away) s.at.velocity_mps=s.at.rate_rps={};
+        if (burn>0.0) runtime_.consume_stored_material_kg(propellant_lot,burn);
         ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);
         ship_->velocity_mps=ship_->rate_rps={}; flight_command_={}; new_eye_={}; new_now_={}; world_looking_=false; digger_.reset(); tug_.reset(); own_wheel_.reset();
         return true;
@@ -6034,12 +6115,32 @@ public:
         const auto* s=new_here();
         if (!s) return "No rover stands on the ground";
         if (const auto why=seed_blocker(seed); !why.empty()) return why;
-        return grow_blocker(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s->grow,seed,s->rover.x,s->rover.z,world_time_s());
+        return grow_blocker(new_place_now(worlds_),static_cast<std::size_t>(worlds_.site),s->grow,seed,s->rover.x,s->rover.z,world_time_s());
     }
     bool sow(int seed) {
         if (!sow_blocker(seed).empty()) return false;
         auto& s=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(worlds_.site)];
-        return grow_sow(new_place_of(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
+        return grow_sow(new_place_now(worlds_),static_cast<std::size_t>(worlds_.site),s.grow,seed,s.rover.x,s.rover.z,world_time_s());
+    }
+    // Warming Mk I (docs/WARMING_MK1.md): mills that throw iron dust into the air of a cold world.
+    [[nodiscard]] std::string mill_blocker() const {
+        const auto* s=new_here();
+        if (!s) return "No rover stands on the ground";
+        const auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)];
+        if (!warm_world(new_place_of(worlds_).facts)) return "Mills are for cold worlds with iron in their dust";
+        for (const double r:s->readings) if (r<new_read_s) return "First find out what its air, its ground and the deep are made of";
+        const auto& p=new_place_of(worlds_); const auto [x,z]=warm_mill_spot(p,s->mills,w.mills(),s->rover.x,s->rover.z,s->rover.yaw,new_house(worlds_.seed,worlds_.at,worlds_.site));
+        if (const auto why=warm_blocker(p,s->mills,w.mills(),x,z,new_house(worlds_.seed,worlds_.at,worlds_.site)); !why.empty()) return why;
+        return s->mills.sets(grow_step_at(world_time_s()))>0 ? "" : "The rover is still making parts out of the red dust";
+    }
+    bool build_mill() {
+        const auto* here=new_here();
+        if (!here || !mill_blocker().empty()) return false;
+        auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)]; auto& s=w.sites[static_cast<std::size_t>(worlds_.site)]; const auto now=grow_step_at(world_time_s());
+        const auto [x,z]=warm_mill_spot(new_place_of(worlds_),s.mills,w.mills(),s.rover.x,s.rover.z,s.rover.yaw,new_house(worlds_.seed,worlds_.at,worlds_.site));
+        s.mills.at.push_back({x,z}); s.mills.take(now); s.rover.mps=0.0;
+        if (!w.warm.any()) w.warm.step=std::max<std::int64_t>(1,now);
+        return true;
     }
     // Seas Mk I (docs/SEAS_MK1.md): the lander's diver, and what the player puts into the water.
     [[nodiscard]] std::string sea_seed_blocker(int seed) const {   // empty: the player knows how to make it
@@ -7321,6 +7422,11 @@ public:
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
                 dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_,dock_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
+            if (dock_.done() && company_study_>1.0 && works_.center.study>=0) {
+                const double extra=(company_study_-1.0)*dt;
+                center_step_v1(works_.center,extra*works_.study_pace());
+                neighbour_.lent_s+=extra;
+            }
             if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); build_list_step_v1(works_,dock_,own_iron_kg()); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); swarm_fill_v1(works_,dock_,own_gas_spare_kg()); center_work_v1(works_,dock_,own_iron_kg(),dt); station_step_v1(works_.station,dig.kgps,dt); collectors_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
@@ -7420,6 +7526,7 @@ public:
             }
             OwnWheel* const w=own_wheel_ && own_wheel_->which==i ? &*own_wheel_ : nullptr;
             if (!w && s.still()) continue;
+            if (w && w->held) {if (!w->asked()) continue; w->held=false;}
             own_step_v1(s,w,flight_scheme(),[&](FlightState& at) {
                 double hit=frame_contact_v1(at,[&](const FlightState& x) {return own_rock_touch(x,s.shape);});
                 hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return own_touch(x,s.shape,dock_beam_m,[&](auto&& f) {dock_points(dock_standing(dock_),f);});}));
@@ -7429,6 +7536,10 @@ public:
                 const auto off=[&](const FlightState& body) {
                     return frame_contact_v1(at,[&](const FlightState& x) {auto t=probe_own_touch(body,x,s.shape); for (auto& o : t.out) o=-o; return t;});
                 };
+                for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home() && static_cast<int>(g)!=works_.station.great.away) {
+                    const auto berth=great_berth(g);
+                    hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big,x,s.shape);}));
+                }
                 if (voyage_.home() && ship_home()) hit=std::max(hit,off(*ship_));
                 if (legacy_) hit=std::max(hit,off(legacy_->at));
                 for (std::size_t k=0;k<all.size();++k) {
@@ -7438,7 +7549,8 @@ public:
                 }
                 return hit;
             });
-            if (own_apart_m(s.at.position_m,rock_centre_m)>own_lost_m) {
+            if (const int g=great_beside(works_.station.great,s.at.position_m,false); w && g>=0) works_.station.great.ships[static_cast<std::size_t>(g)].visited=true;
+            if (own_lost(works_.station.great,s.at.position_m,rock_centre_m)) {
                 if (w) own_wheel_.reset();
                 s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
             }
@@ -7461,6 +7573,7 @@ public:
     }
     [[nodiscard]] double ship_gas_spare_kg() const {
         const double tank=inventory_kg(propellant_lot);
+        if (carrier()) return std::max(0.0,tank-world_spare_kg);      // somebody else brings it home
         return std::max(0.0,tank-world_burn_kg(new_burn_mps(new_facts(worlds_.at),world_.made(5)),whole_dry_kg()+tank,ship_craft().exhaust_mps)-world_spare_kg);
     }
     // Nothing solid lets the ship in, under its own jets or in tow: a save from inside one is refused.
@@ -7495,6 +7608,8 @@ public:
         new_worlds_grow_v1(worlds_,world_time_s());
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
         if (worlds_.kin.answered && worlds_.kin.star==-1) kin_points(star_universe(stars_,worlds_),stars_,worlds_);
+        if (auto& great=works_.station.great; worlds_.home()) great.away=-1;
+        else if (great.away>=0 && worlds_.there()) great.ships[static_cast<std::size_t>(great.away)].sailed=true;
         advance_swarm();
         if (!ship_home()) {flight_gas_kgps_=0.0; return;}
         const auto& s=runtime_.snapshot();
@@ -8740,6 +8855,17 @@ public:
     [[nodiscard]] std::optional<SpecimenProvenance> specimen_provenance(const std::string& lot) const {
         const auto it = specimen_receipts_.find(lot);
         return it == specimen_receipts_.end() ? std::nullopt : std::optional<SpecimenProvenance>(it->second);
+    }
+
+    // The colour of the mark a sample leaves on a white tile (docs/HUNCHES_MK1.md).
+    // Metal ores mark it black, plain stone white. Brown can be either, and now and
+    // then a dark stone without metal marks it black too. Fixed for each rock.
+    [[nodiscard]] std::string streak(const std::string& lot) const {
+        const auto r=specimen_provenance(lot);
+        if (!r) return {};
+        const auto roll=link_hash("streak-v5:"+std::string(material_source_key(r->source_body_id)))/7%100;
+        if (campaign_resistance_v1(r->source_body_id)<1000.0) return roll<75 ? "black" : "brown";
+        return roll<60 ? "white" : roll<90 ? "brown" : "black";
     }
 
     [[nodiscard]] std::vector<ScientificKnowledge> research_knowledge() const {

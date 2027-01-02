@@ -9,7 +9,7 @@ const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "ven
 func open_now() -> Array:
 	if not v.on_ground():
 		return above()
-	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now())
+	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now() + v.heat.open_now())
 
 ## From the orbit: a place wholly seen, the whole map, or a ring that has nothing more to show.
 func above() -> Array:
@@ -36,6 +36,8 @@ func event(one: String) -> String:
 		return "A whole day brought nothing new. This ring has shown all it can."
 	if one == "aboard":
 		return "All of them are back on board."
+	if one == "water" or one.begins_with("mill-"):
+		return v.heat.event(one)
 	return "The sun is up." if one == "sun" else v.tide.event(one) if "sea" in one else v.grow.event(one)
 
 func side(at: Vector2) -> String:
@@ -59,6 +61,9 @@ func unseen() -> int:
 func line() -> String:
 	var info: Dictionary = v.info
 	if v.under_way():
+		if info.has("carrier"):
+			var left := float(info["left_s"])/float(v.world["way_s"])
+			return "%s gains speed. Half the way it pushes, half the way it brakes." % info["carrier"]["name"] if left > 0.54 else "The whole ship turns round, to brake." if left > 0.46 else "It brakes, with its engines ahead."
 		return "The engine is off. There is nothing to do but watch."
 	if v.falling():
 		var left := float(info["fall_s"])
@@ -137,7 +142,7 @@ func next() -> Array:
 		if world.has("kin_site") and not world["kin"] and String(world["sites"][int(world["kin_site"])]["blocker"]) == "":
 			return ["Near place %d something stands in straight lines. Neither wind nor water draws those." % (int(world["kin_site"]) + 1), "press %d to go there" % (int(world["kin_site"]) + 1)]
 		if int(info["aboard"]) > 0:
-			return [what + " Your lander can go down to one of three places.", "press 1, 2 or 3 to choose where"]
+			return [what + (" Your lander can go down to one of three places." if int(info["aboard"]) == 1 else " There are %d landers in the halls, one for each place." % int(info["aboard"])), "press 1, 2 or 3 to choose where"]
 		for k in range(3):
 			if world["sites"][k]["down"] and int(world["sites"][k]["known"]) < int(world["sites"][k]["most"]):
 				return ["Your rover stands at place %d and waits. You have %d of %d notes from there." % [k + 1, int(world["sites"][k]["known"]), int(world["sites"][k]["most"])], "press %d to look through its eye" % (k + 1)]
@@ -159,6 +164,11 @@ func next() -> Array:
 		return strange
 	if String(world["name"]) == "" and int(info["site_known"]) >= 3:
 		return ["On the chart it is called %s. You have been there, so you may call it what you like." % world["call"], "press N to open your notes and give it a name"]
+	if not v.heat.here().is_empty() and float(readings["deep"]) < 1.0:
+		return ["This world is cold, and it was not always so. What became of its water? Beside the lander its own hum is in the way.", "drive %.0f m away from the lander and hold still" % float(info["deep_m"])]
+	var warming: Array = v.heat.next()
+	if not warming.is_empty():
+		return warming
 	var sowing: Array = v.grow.next()
 	if not sowing.is_empty():
 		return sowing
@@ -173,6 +183,9 @@ func next() -> Array:
 	var sea: Array = v.tide.calls()
 	if not sea.is_empty():
 		return sea
+	var cold: Array = v.heat.waits()
+	if not cold.is_empty():
+		return cold
 	var waits: Array = v.grow.waits()
 	if not waits.is_empty():
 		return waits

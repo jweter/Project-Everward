@@ -4,6 +4,7 @@ extends CanvasLayer
 const Look = preload("res://earned_eye/interface_theme.gd")
 const SaveLibrary = preload("res://earned_eye/save_library.gd")
 const VisualQuality = preload("res://earned_eye/visual_quality.gd")
+const Upgrades = preload("res://earned_eye/upgrade_sounds.gd")
 const SETTINGS := "user://everward_settings.json"
 ## Leaving with less than this much play since the last save asks nothing.
 const UNSAVED_S := 5.0
@@ -104,6 +105,7 @@ func open(as_title := false) -> void:
 	show_page("main")
 
 func close() -> void:
+	hush()
 	shade.hide()
 	leaving = ""
 	title = false
@@ -140,7 +142,13 @@ func newest() -> Dictionary:
 			return entry
 	return {}
 
+## A sound being tried out ends with the page it was asked for on.
+func hush() -> void:
+	if host.interface_cues != null:
+		host.interface_cues.trial.stop()
+
 func show_page(which: String, message := "") -> void:
+	hush()
 	page = which
 	for child in body.get_children():
 		body.remove_child(child)
@@ -247,7 +255,35 @@ func _page_settings() -> void:
 		b.set_pressed_no_signal(entry[1])
 		b.toggled.connect(entry[2])
 		body.add_child(b)
+	if host.interface_cues != null:
+		upgrade_sounds(host.interface_cues)
 	button("Back [Esc]", show_page.bind("main"))
+
+## Which sound a finished upgrade makes. Choosing one plays it.
+func upgrade_sounds(cues: Node) -> void:
+	var style := OptionButton.new()
+	Upgrades.fill(style, "Upgrade sound: ")
+	style.select(Upgrades.index(cues.wins_style))
+	style.item_selected.connect(func(i: int): cues.set_wins_style(i); heard(cues))
+	body.add_child(style)
+	var level := OptionButton.new()
+	for words in ["muted", "25%", "50%", "75%", "100%"]:
+		level.add_item("Upgrade volume: " + words)
+	level.select(cues.wins_level)
+	level.item_selected.connect(func(i: int): cues.set_wins_level(i); heard(cues, i > 0))
+	body.add_child(level)
+	var row := HBoxContainer.new()
+	body.add_child(row)
+	for great in [false, true]:
+		var b := button("Hear a great achievement" if great else "Hear an upgrade", func(): heard(cues, true, great))
+		b.reparent(row)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func heard(cues: Node, play := false, great := false) -> void:
+	if play:
+		cues.try_out(great)
+	note.text = (Upgrades.STYLES[cues.wins_style]["says"] + " " + cues.wins_silenced()).strip_edges()
+	note.show()
 
 func _page_leave() -> void:
 	heading.text = "QUIT WITHOUT SAVING?"

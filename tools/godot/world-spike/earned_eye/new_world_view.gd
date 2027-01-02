@@ -11,6 +11,7 @@ const NewGrow := preload("res://earned_eye/new_growth_guide.gd")
 const NewTide := preload("res://earned_eye/new_sea_guide.gd")
 const Colony := preload("res://earned_eye/lost_colony_words.gd")
 const Kin := preload("res://earned_eye/other_people_words.gd")
+const NewWarm := preload("res://earned_eye/new_warm_guide.gd")
 const PICK := {KEY_1:0, KEY_2:1, KEY_3:2, KEY_KP_1:0, KEY_KP_2:1, KEY_KP_3:2, KEY_4:3, KEY_5:4, KEY_KP_4:3, KEY_KP_5:4}   # a place from above, a seed on the ground
 
 var world: Dictionary = {}             # get_new_world of the one it is about
@@ -20,6 +21,7 @@ var page := 0                          # notes at this place when last looked
 var page_of := ""
 var grow := NewGrow.new(self)          # words for what the player sows (docs/GROWING_MK1.md)
 var tide := NewTide.new(self)          # and for what goes into the water (docs/SEAS_MK1.md)
+var heat := NewWarm.new(self)          # and for mills on a cold world (docs/WARMING_MK1.md)
 var _sea := PackedByteArray()
 var _sea_of := ""
 var swarm: Dictionary = {}             # get_swarm (docs/SWARM_MK1.md)
@@ -67,6 +69,7 @@ func read_native() -> void:
 		if info["down"]:
 			info["growth"] = host.sim.get_growth_here()
 			info["seas"] = host.sim.get_sea_here()
+			info["mills_here"] = host.sim.get_mills() if host.sim.has_method("get_mills") else {}
 	_read_swarm()
 
 ## Is the player's eye in the diver, under water?
@@ -101,6 +104,17 @@ func sow_sea(k: int) -> void:
 	if land != null and land.brine != null:
 		land.brine.refresh()
 	said = ["A rusty cloud drifts away in all directions." if much <= 0.5 else "That is a lot of iron for one place. If everything grows at once, it will rot.", "A breath of green, and it is gone. Give it a few minutes.", "The kelp holds on to the floor.", "A small grey crust sits on the stone.", "They hang still for a moment. Then they are off."][k]
+
+func build_mill() -> void:
+	if heat.here().is_empty():
+		said = "Mills are for cold worlds with iron in their dust."
+		return
+	if not host.sim.build_mill():
+		said = String(heat.here()["why"]) + "."
+		return
+	let_go()
+	read_native()
+	said = "It unfolds, coughs, and a thin red thread climbs into the sky."
 
 func dive() -> void:
 	if not host.sim.dive(not diving()):
@@ -250,6 +264,9 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_X:
 			if on_ground():
 				dive()
+		KEY_B:
+			if on_ground() and not diving():
+				build_mill()
 		KEY_F:
 			if choosing():
 				send_swarm()
@@ -320,7 +337,7 @@ func _home_key() -> void:
 		return
 	if asked_home <= 0.0:
 		asked_home = 6.0
-		said = "The gas for the way back is on board. Press H again to go." + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
+		said = ("%s is ready to take you home. Press H again to go." % info["carrier"]["name"] if info.has("carrier") else "The gas for the way back is on board. Press H again to go.") + (" What stands on the ground stays, and waits for you." if world["sites"].any(func(s): return s["down"]) else "")
 		return
 	asked_home = 0.0
 	if host.sim.cross_to_new_world(int(info["at"])):
@@ -381,6 +398,7 @@ func _space() -> void:
 		var charted := float(world.get("charted", 0.0))
 		globe.lay_chart("%s/%.5f" % [world["address"], charted], host.sim.get_chart(int(info["at"])) if charted > 0.0 and globe.chart != "%s/%.5f" % [world["address"], charted] else PackedByteArray())
 	globe.show_world(sky, camera, left, fall, gaze if not falling() else gaze*0.4, maxi(0, int(info["site"])), float(sky.get("t_s", 0.0)))
+	globe.show_ship(info.get("carrier", {}), sky, float(info["left_s"])/float(world["way_s"]) if under_way() else -1.0, not falling(), float(sky.get("t_s", 0.0)))
 	camera.fov = 40.0
 	globe.ring.show_swarm(swarm, ring, choosing() and not bare, camera)
 	lamp.light_energy = 0.0
@@ -423,6 +441,7 @@ func _ground(delta: float) -> void:
 		fov = lerpf(fov, 22.0 if zoomed else 64.0, 1.0 - exp(-delta*9.0))
 	camera.fov = fov
 	land.show_sky(sky, camera.position)
+	land.show_mills(info.get("mills_here", {}).get("at", []))
 	land.below(info, diving(), camera.position, float(sky["t_s"]))
 	lamp.light_energy = lerpf(4.0, 9.0, 1.0 - smoothstep(-0.10, 0.10, toward.y))*(0.35 if diving() else 1.0) if on_ground() and info["lamp"] else 0.0
 	if land.house != null and info.has("colony"):
@@ -450,7 +469,7 @@ func _news() -> void:
 	if sights.is_empty():
 		sights = host.sim.get_new_sights()
 	var here := "%d/%d" % [int(info["at"]), int(info["site"])]
-	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + Kin.entries(info)
+	var all: Array = NewNotes.entries(info, world, sights) + NewGrow.entries(info.get("growth", {}), field()) + NewTide.entries(info.get("seas", {}), sea_field()) + Colony.entries(info) + NewWarm.entries(world) + Kin.entries(info)
 	if here == page_of and all.size() > known.size():
 		for one in all:
 			if not one in known:
@@ -505,6 +524,8 @@ func phase() -> String:
 		parts = ["ROVER", called().to_upper(), "%.0f °C" % float(sky.get("air_c", 0.0)), "LOOKING " + heading(), "%d OF %d NOTES" % [int(info["site_known"]), int(info["site_most"])]]
 	else:
 		parts = ["HIGH ORBIT", called().to_upper()]
+	if info.has("carrier") and not over_land():
+		parts.push_front("ABOARD " + String(info["carrier"]["name"]).to_upper())
 	if rate > 1.7:
 		parts.append("TIME × %.0f" % rate)
 	return " // ".join(parts)
@@ -531,6 +552,8 @@ func key_list() -> Array:
 			for one in [["hum", "U", "hum"], ["light", "L", "flash"], ["knock", "K", "knock"]]:
 				if int(kin["greeted"]) == 0 or one[0] == kin["way"]:
 					keys.push_front([one[1], one[2]])
+		if not heat.here().is_empty() and heat.deep() and int(heat.world()["mills"]) < int(heat.world()["most"]):
+			keys.append(["B", "build a mill"])
 	elif falling():
 		return [["Arrows", "look"], ["P", "photo mode"], ["Tab", "onboard computer"]]
 	else:

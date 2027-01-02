@@ -4,7 +4,8 @@ Since 27 December most upgrades open a screen of their own instead of the banner
 
 Status: **built.** The owner asked for it on 2026-12-26: "every time you build an upgrade it's not
 just a number improves, it should feel like an achievement! a big deal! bring out the horns and
-cymbals and cheer for your progress!" How it sounds has been measured, and not yet heard by a person.
+cymbals and cheer for your progress!" How it sounds has been measured; nobody has judged the new sounds of
+2 January 2027 by ear yet.
 
 ## What happens
 
@@ -22,7 +23,33 @@ probe; anything else gets a medal.
   *Return Signal* theme on trumpets.
 - Several finished together share one banner: the greatest leads and the others are named.
 
+## The player chooses the sound (2 January 2027)
+
+The owner: "some people don't want to hear all of that every time, something nicer to hear but
+still feels like a big deal." So there are seven sounds, and an eighth choice that takes turns:
+
+| Choice | What it is |
+| --- | --- |
+| Horns and cheer | The first one, and still what a new player hears. |
+| Warm horns | Soft horns in a large hall, over low strings. |
+| Strings and voices | Strings and a choir that swell up, with a drum and plucked strings where they arrive. |
+| Piano | Climbs, opens out, strings held under it. |
+| Harp and glass | A harp swept upwards, glass bells where it lands. |
+| Deep space | Breath, a low wave, wide slow light. |
+| One great bell | The quietest. |
+| A different calm one each time | All of them in turn, except the horns with the cheer. |
+
+- None of the new ones has a crowd or cymbals. Each has two short forms that take turns and a long
+  one for the great achievements. They are 2 to 4 dB quieter than the horns with the cheer.
+- **Esc, Settings** has the choice, the volume, and two buttons to hear it. Choosing one plays it,
+  even with sound off. **Power** has the same choice and volume.
+- The choice belongs to the player, not to a save. Making it on a fresh start does not count as
+  turning sound off, and neither does changing any volume: only M and the sound switch do.
+- All of them land at the same moments (`upgrade_sounds.gd`), so the picture is the same with each.
+  A new sound needs a line there, a maker in `make_sounds.py`, and its hits at those moments.
+
 ## Rules
+
 
 - **It only watches.** Twice a second `achievement_show.gd` reads the native state and compares. It
   changes no simulation and adds nothing to a save.
@@ -34,7 +61,7 @@ probe; anything else gets a medal.
 - It waits for story cards, photo mode and the problem report.
 - **A fresh start hears the fanfares.** Everything else stays silent until M is pressed, as before
   ([Sound and Music](SOUND_AND_MUSIC_MK1.md)). A player who has turned sound off hears none, and
-  Power has a volume of their own for them. Music and machines step back while one plays.
+  they have a volume of their own. Music and machines step back while one plays.
 
 ## Adding an upgrade
 

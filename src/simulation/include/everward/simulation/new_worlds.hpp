@@ -11,6 +11,7 @@
 #include "everward/simulation/new_ground.hpp"
 #include "everward/simulation/new_growth.hpp"
 #include "everward/simulation/new_sea.hpp"
+#include "everward/simulation/new_warmth.hpp"
 #include "everward/simulation/other_peoples.hpp"
 #include "everward/simulation/swarm.hpp"
 
@@ -64,18 +65,27 @@ struct NewSiteState {
     double scanned{};                    // 0 to 1, by small craft from above
     NewGrowth grow{};                    // docs/GROWING_MK1.md
     NewSea sea{};                        // docs/SEAS_MK1.md
+    WarmMills mills{};                   // docs/WARMING_MK1.md
     [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
 };
 // How many go round the sun that a seed belongs to.
 inline int new_worlds_most(std::int64_t seed) { return std::min(static_cast<int>(new_world_count), new_sun_of(seed).worlds); }
-struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; SwarmChart chart{}; };   // chart: drawn by swarms
+struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; SwarmChart chart{}; NewWarmth warm{};   // chart: drawn by swarms
+    [[nodiscard]] int mills() const { int n = 0; for (const auto& s : sites) n += static_cast<int>(s.mills.at.size()); return n; }
+};
+// The house that stands at a place, if any: round our own sun only.
+inline const ColonyPlace* new_house(std::int64_t seed, int world, int site) {
+    if (!new_sun_of(seed).ours) { const auto& k = kin_at(seed).at; return k.world == world && k.site == site ? &k : nullptr; }      // and round another sun those of its own people
+    const int who = colony_people(seed, world, site);
+    return who < 0 ? nullptr : &colony_place(seed, static_cast<std::size_t>(who));
+}
 struct NewWorlds {
     std::int64_t seed{};                 // 0: nobody has looked yet
     int found{};                         // in their order
     std::string stage{"home"};           // home, out, there, back
     int at{-1};                          // which, while away
     double left_s{};
-    int aboard{};                        // landers, 0 or 1
+    int aboard{};                        // landers: one, or one for each place in the halls of a great ship
     int site{-1};                        // the one the player is at, or the lander goes to
     std::string lander{"none"};          // none, waiting (for the light), falling
     double fall_s{};
@@ -95,37 +105,55 @@ struct NewWorlds {
     [[nodiscard]] int living_seas() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(sea_sum(s.sea).swimmers >= sea_alive); return n; }
     [[nodiscard]] int people() const { return new_sun_of(seed).ours && there() && site >= 0 ? colony_people(seed, at, site) : -1; }      // whose house stands where the player is
     [[nodiscard]] bool at_kin() const { if (!there() || site < 0 || new_sun_of(seed).ours) return false; const auto& k = kin_at(seed); return k.at.world == at && k.at.site == site; }      // are they somebody's own ruins that stand here?
+    [[nodiscard]] int mills() const { int n = 0; for (const auto& w : worlds) n += w.mills(); return n; }
+    [[nodiscard]] int thawed() const { int n = 0; for (const auto& w : worlds) n += int(w.warm.open); return n; }
     [[nodiscard]] int charted() const { int n = 0; for (const auto& w : worlds) n += int(w.chart.share() >= swarm_mapped); return n; }
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
 inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
 
-inline bool new_worlds_valid(const NewWorlds& n) {
+// A place as it is now: on a world that was warmed its air, its warmth and its water are others than they were.
+inline NewPlace new_place_now(const NewWorlds& n, std::size_t i, std::size_t k) {
+    NewPlace p = new_place(n.seed, i, k);
+    p.facts = warm_facts(std::move(p.facts), n.worlds[i].warm);
+    return p;
+}
+inline NewPlace new_place_now(const NewWorlds& n) { return new_place_now(n, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
+
+// slower: how much longer than the probe the ship takes that carries the player.
+inline bool new_worlds_valid(const NewWorlds& n, double slower = 1.0) {
     const auto within = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
     if (n.seed < 0 || n.found < 0 || n.found > new_worlds_most(n.seed) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
     const bool away = n.stage == "out" || n.stage == "back";
     if (!away && !n.home() && !n.there()) return false;
     if (n.home() != (n.at == -1) || n.at < -1 || n.at >= n.found) return false;
     if (away != (n.left_s > 0.0) || !std::isfinite(n.left_s)) return false;
-    if (away && n.left_s > new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at)))) return false;
+    if (away && n.left_s > slower * new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at))) + 1e-9) return false;
     if (n.site < -1 || n.site >= static_cast<int>(new_site_count) || (!n.there() && n.site != -1)) return false;
     if (n.lander != "none" && n.lander != "waiting" && n.lander != "falling") return false;
     if (n.lander != "none" && (!n.there() || n.site < 0 || n.down())) return false;
     if (n.lander == "none" && n.site >= 0 && !n.down()) return false;
-    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > 1) return false;
+    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > static_cast<int>(new_site_count)) return false;
     if (!within(n.paid_own_kg, 1e6) || !within(n.paid_dock_kg, 1e6) || std::abs(n.paid_own_kg + n.paid_dock_kg - new_lander_iron_kg * n.landers()) > 1e-6) return false;
     for (std::size_t i = 0; i < n.worlds.size(); ++i) {
         const auto& w = n.worlds[i];
         if (w.visits < 0 || w.visits > 100000 || (w.visits > 0 && static_cast<int>(i) >= n.found) || (!w.name.empty() && (!world_name_ok(w.name) || w.visits < 1))) return false;
         if (static_cast<int>(i) == n.at && (n.there() || n.stage == "back") && w.visits < 1) return false;
         if (w.chart.any() && w.visits < 1) return false;
+        if ((w.warm.any() || w.mills() > 0) && (w.visits < 1 || !warm_valid(new_place(n.seed, i, 0).facts, w.mills(), w.warm))) return false;
         for (std::size_t k = 0; k < w.sites.size(); ++k) {
             const auto& s = w.sites[k]; const auto& r = s.rover;
             for (const double v : s.readings) if (!within(v, new_read_s) || (v > 0.0 && !s.down)) return false;
             for (const double v : s.sights) if (!within(v, new_look_s) || (v > 0.0 && !s.down)) return false;
             if (s.down && w.visits < 1) return false;
             if (!within(s.scanned, 1.0) || (s.scanned > 0.0 && w.visits < 1) || (s.grow.any() && !s.down)) return false;
-            if (s.grow.any() ? !growth_valid(new_place(n.seed, i, k), k, s.grow) : s.grow.sown() || s.grow.packs != 0 || s.grow.step != 0) return false;
+            if (!s.mills.at.empty() && !s.down) return false;
+            if (s.mills.from < 0 || (s.mills.at.empty() && s.mills.from != 0)) return false;
+            for (std::size_t a = 0; a < s.mills.at.size(); ++a) {
+                WarmMills before; before.at.assign(s.mills.at.begin(), s.mills.at.begin() + static_cast<std::ptrdiff_t>(a));
+                if (!std::isfinite(s.mills.at[a].x) || !std::isfinite(s.mills.at[a].z) || !warm_blocker(new_place(n.seed, i, k), before, static_cast<int>(a), s.mills.at[a].x, s.mills.at[a].z, new_house(n.seed, static_cast<int>(i), static_cast<int>(k))).empty()) return false;
+            }
+            if (s.grow.any() ? !growth_valid(new_place_now(n, i, k), k, s.grow) : s.grow.sown() || s.grow.packs != 0 || s.grow.step != 0) return false;
             if (s.sea.any() ? !s.down || !sea_valid(new_place(n.seed, i, k), k, s.sea) : s.sea.diver.in || s.sea.sown() || !s.sea.samples.empty() || s.sea.packs != 0 || s.sea.step != 0) return false;
             if (!std::isfinite(r.x) || !std::isfinite(r.z) || !std::isfinite(r.yaw) || std::abs(r.yaw) > 7.0 || r.mps != 0.0) return false;
             if (s.down) { if (!new_can_be(new_place(n.seed, i, k).ground, r.x, r.z)) return false; }
@@ -197,6 +225,7 @@ inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const Wo
             for (int b = j - 1; b <= j + 1; ++b) for (int a = i - 1; a <= i + 1; ++a) grow_trees(p, s.grow, a, b, trees);
             for (const auto& t : trees) if (t.size > 0.30 && nearer(t.x, t.z, 0.5 * t.size + 0.6)) return "A tree of yours is in the way.";
         }
+        for (const auto& t : s.mills.at) if (nearer(t.x, t.z, warm_mill_wide_m + 0.7)) return "A mill of yours is in the way.";
         for (const auto& t : p.sights) if (const double wide = new_sight_stem_m(t); wide > 0.0 && nearer(t.x, t.z, wide + 0.6)) return "Close enough. Look at it from here.";
         if (built) for (const auto& t : *built) if (nearer(t.x, t.z, t.wide + 0.5)) return "Close enough. Look at it from here.";
         return nearer(0.0, 0.0, 2.3) ? "The lander is in the way." : nullptr;
@@ -261,7 +290,7 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     const int next = s.readings[0] < new_read_s ? 0 : s.readings[1] < new_read_s ? 1 : s.readings[2] < new_read_s && std::hypot(s.rover.x, s.rover.z) > new_deep_m ? 2 : -1;
     if (next >= 0) { n.reading = next; s.readings[static_cast<std::size_t>(next)] = std::min(new_read_s, s.readings[static_cast<std::size_t>(next)] + dt); return; }
     // Before anything is brought here: does something live in this ground already?
-    if (!new_sample_due(p, s)) { n.sample_s = 0.0; return; }
+    if (!new_sample_due(new_place_now(w), s)) { n.sample_s = 0.0; return; }
     n.sample_s += dt;
     if (n.sample_s < grow_sample_s) return;
     n.sample_s = 0.0;
@@ -269,18 +298,27 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     s.grow.samples.push_back({s.rover.x, s.rover.z});
     if (s.grow.lifeless()) s.grow.packs = grow_packs_most;
 }
-// What grows goes on growing wherever the player is.
+// What grows goes on growing wherever the player is, and mills go on milling.
 inline void new_worlds_grow_v1(NewWorlds& w, double t_s) {
     if (!w.any()) return;
     const auto now = grow_step_at(t_s);
-    for (std::size_t i = 0; i < w.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k) {
-        auto& s = w.worlds[i].sites[k];
-        // Minute by minute together, because the land feeds the sea.
-        while ((s.grow.any() && s.grow.step < now) || (s.sea.any() && s.sea.step < now)) {
-            if (s.grow.any() && s.grow.step < now && (!s.sea.any() || s.grow.step <= s.sea.step)) grow_minute_v1(new_place(w.seed, i, k), k, s.grow);
-            else if (s.sea.any() && s.sea.step < now) sea_minute_v1(new_place(w.seed, i, k), k, s.grow, s.sea);
-            else grow_minute_v1(new_place(w.seed, i, k), k, s.grow);
-        }
+    for (std::size_t i = 0; i < w.worlds.size(); ++i) {
+        auto& x = w.worlds[i];
+        // All of one place up to a minute. Minute by minute together, because the land feeds the sea.
+        const auto places = [&](std::int64_t to) {
+            for (std::size_t k = 0; k < new_site_count; ++k) {
+                auto& s = x.sites[k];
+                if (!(s.grow.any() && s.grow.step < to) && !(s.sea.any() && s.sea.step < to)) continue;
+                const auto p = new_place_now(w, i, k);
+                while ((s.grow.any() && s.grow.step < to) || (s.sea.any() && s.sea.step < to)) {
+                    if (s.grow.any() && s.grow.step < to && (!s.sea.any() || s.grow.step <= s.sea.step)) grow_minute_v1(p, k, s.grow);
+                    else if (s.sea.any() && s.sea.step < to) sea_minute_v1(p, k, s.grow, s.sea);
+                    else grow_minute_v1(p, k, s.grow);
+                }
+            }
+        };
+        if (x.warm.any()) for (const auto& facts = new_place(w.seed, i, 0).facts; x.warm.step < now;) { warm_minute_v1(facts, x.mills(), x.warm); places(x.warm.step); }
+        places(now);
     }
 }
 }  // namespace everward::simulation

@@ -25,6 +25,7 @@ const NewWorldDesk = preload("res://earned_eye/new_world_desk.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
 const CenterDesk = preload("res://earned_eye/center_desk.gd")
 const SwarmDesk = preload("res://earned_eye/swarm_desk.gd")
+const GreatDesk = preload("res://earned_eye/great_desk.gd")
 const PlanDesk = preload("res://earned_eye/plan_desk.gd")
 const BugReport = preload("res://earned_eye/bug_report.gd")
 const WindowFit = preload("res://earned_eye/window_fit.gd")
@@ -79,6 +80,7 @@ var letters_heard:=-1           # -1: not looked at yet
 var waking_desk: CanvasLayer
 var center_desk: CanvasLayer
 var swarm_desk: CanvasLayer
+var great_desk: CanvasLayer
 var plan_desk: CanvasLayer
 var achievement_show: CanvasLayer
 var ground_bounce: DirectionalLight3D
@@ -889,6 +891,9 @@ func _mount_terminal() -> void:
 		swarm_desk = SwarmDesk.new()
 		add_child(swarm_desk)
 		swarm_desk.mount(self)
+		great_desk = GreatDesk.new()
+		add_child(great_desk)
+		great_desk.mount(self)
 		plan_desk = PlanDesk.new()
 		add_child(plan_desk)
 		plan_desk.mount(self)
@@ -1480,6 +1485,8 @@ func capture_opening_checkpoint() -> String:
 		checkpoint["seated_specimen"]=seated
 	if not terminal.map_screen.notes.is_empty():
 		checkpoint["map_notes"]=terminal.map_screen.notes
+	if not terminal.hunches.calls.is_empty():
+		checkpoint["hunches"]=terminal.hunches.calls
 	return JSON.stringify(checkpoint)
 
 ## The station cuts two sizes: a test portion and a large sample.
@@ -1819,6 +1826,9 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	var map_notes: Variant=data.get("map_notes",[])
 	if not EngineeringTerminal.MapScreen.valid_notes(map_notes):
 		return false
+	var hunches: Variant=data.get("hunches",[])
+	if not EngineeringTerminal.Hunches.valid(hunches):
+		return false
 	if not waypoint is String or waypoint.length()>128 or not seated is String or seated.length()>128:
 		return false
 	if not active_project is String or active_project.length()>128:
@@ -1881,6 +1891,7 @@ func restore_opening_checkpoint(checkpoint: String) -> bool:
 	if interface_cues != null:
 		interface_cues.stop()
 	terminal.map_screen.load_notes(map_notes)
+	terminal.hunches.load_calls(hunches)
 	terminal.refit.asked=false
 	var panel=terminal.recovery
 	panel.selected=restored_source
@@ -2418,6 +2429,8 @@ func _refresh() -> void:
 				key_list.append(["R","read rock"])
 			if hand_drill!=null and not hand_drill.kind.is_empty():
 				key_list.push_front(["E","hold to lean on the "+HandDrill.WORDS[hand_drill.kind]])
+			elif hand_drill!=null and hand_drill.helping:
+				key_list.push_front(["E","blow the chips from %s's drill"%play_link.other_name()])
 			if terminal.recovery!=null and terminal.recovery.launch_ready():
 				key_list.push_front(["Space","launch"])
 			elif terminal.recovery!=null and terminal.recovery.rift_ready():

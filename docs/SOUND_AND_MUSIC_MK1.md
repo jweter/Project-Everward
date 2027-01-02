@@ -5,11 +5,11 @@ sit together in the game has not been heard by a person yet.
 
 `tools/godot/audio/make_sounds.py` computes every sound here from nothing: no recordings, no
 sample packs, no services. It writes `earned_eye/*.snd`, which are Ogg Vorbis files under a name
-Godot does not try to import (as with `*.surf`), 3.3 MB in all. `sound_files.gd` reads them.
+Godot does not try to import (as with `*.surf`). `sound_files.gd` reads them.
 
 A fresh start stays silent. **M**, or the button at the top of the onboard computer, switches all
 sound on and off, and the choice is remembered. Power has a level each for interface, alerts,
-machine, music and fanfares. Only the fanfares for something built are heard on a fresh start,
+machine, music and upgrades, and the choice of upgrade sound. Only those are heard on a fresh start,
 until the player turns sound off ([Achievements](ACHIEVEMENTS_MK1.md)).
 
 ## Machines

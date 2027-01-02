@@ -1,6 +1,6 @@
 # Teach and Send Mk I
 
-The first step of playing Everward together. The owner asked for it on December 26, 2026: each player has "our own probe", they share resources, and one can teach the other an upgrade "without her probe doing the work". On December 27 they chose this step first. Linking the two probes into one machine comes later.
+The first step of playing Everward together. The owner asked for it on December 26, 2026: each player has "our own probe", they share resources, and one can teach the other an upgrade "without her probe doing the work". On December 27 they chose this step first. Linking the two probes into one machine comes later. Meeting, helping and the other bonuses are in [Better Together](BETTER_TOGETHER_MK1.md).
 
 ## For the players
 Two computers on the same Wi-Fi. Each player opens their own game, then **Together** in the onboard computer, types a name and presses **Play together**. One picks the other from the list; the other presses **Let them in**.

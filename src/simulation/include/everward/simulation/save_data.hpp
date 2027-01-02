@@ -1363,7 +1363,17 @@ inline JsonValue new_worlds_to_json(const NewWorlds& n) {
                 if (g.sown()) { v.set("began", int64_to_json(g.began)); v.set("blooms", int64_to_json(g.blooms)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
                 y.set("sea", std::move(v));
             }
+            if (!q.mills.at.empty()) {
+                JsonValue v = JsonValue::make_object(), at = JsonValue::make_array();
+                for (const auto& m : q.mills.at) at.push_back(list(std::array<double, 2>{m.x, m.z}));
+                v.set("at", std::move(at)); v.set("from", int64_to_json(q.mills.from)); y.set("mills", std::move(v));
+            }
             sites.push_back(std::move(y));
+        }
+        if (const auto& h = w.warm; h.any()) {
+            JsonValue v = JsonValue::make_object();
+            v.set("step", int64_to_json(h.step)); v.set("air", list(std::array<double, 3>{h.rods, h.freed, h.thaw})); v.set("open", JsonValue(h.open));
+            x.set("warm", std::move(v));
         }
         x.set("sites", std::move(sites));
         if (std::any_of(w.sites.begin(), w.sites.end(), [](const auto& q) { return q.scanned > 0.0; })) x.set("scanned", list(std::array<double, new_site_count>{w.sites[0].scanned, w.sites[1].scanned, w.sites[2].scanned}));
@@ -1400,7 +1410,7 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
     whole(c.require("version"), new_worlds_version, new_worlds_version);
     n.seed = whole(c.require("seed"), 1, INT64_MAX); n.found = static_cast<int>(whole(c.require("found"), 0, static_cast<std::int64_t>(new_world_count)));
     n.stage = c.require("stage").as_string(); n.at = static_cast<int>(whole(c.require("at"), -1, static_cast<std::int64_t>(new_world_count) - 1)); n.left_s = c.require("left_s").as_double();
-    n.aboard = static_cast<int>(whole(c.require("aboard"), 0, 1)); n.site = static_cast<int>(whole(c.require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
+    n.aboard = static_cast<int>(whole(c.require("aboard"), 0, static_cast<std::int64_t>(new_site_count))); n.site = static_cast<int>(whole(c.require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
     n.lander = c.require("lander").as_string(); n.fall_s = c.require("fall_s").as_double();
     n.paid_own_kg = c.require("paid_own_kg").as_double(); n.paid_dock_kg = c.require("paid_dock_kg").as_double();
     for (const auto& x : c.require("worlds").as_array()) {
@@ -1413,6 +1423,11 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
             q.down = true;
             std::array<double, 3> at{}; from(y, "rover", at); q.rover.x = at[0]; q.rover.z = at[1]; q.rover.yaw = at[2]; q.rover.lamp = y.require("lamp").as_bool();
             from(y, "readings", q.readings); from(y, "sights", q.sights);
+            if (const JsonValue* v = y.find("mills")) {
+                for (const auto& a : v->require("at").as_array()) { const auto& two = a.as_array(); if (two.size() != 2 || q.mills.at.size() >= static_cast<std::size_t>(warm_mills_most)) throw std::runtime_error("invalid mills"); q.mills.at.push_back({two[0].as_double(), two[1].as_double()}); }
+                q.mills.from = whole(v->require("from"), 0, INT64_MAX / 1000);
+                if (q.mills.at.empty()) throw std::runtime_error("invalid mills");
+            }
             if (const JsonValue* v = y.find("grow")) {
                 auto& g = q.grow;
                 const auto& asked = v->require("samples").as_array();
@@ -1429,6 +1444,10 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
                 g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
                 if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); g.blooms = static_cast<int>(whole(v->require("blooms"), 0, 1000000)); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid sea"); }
             }
+        }
+        if (const JsonValue* v = x.find("warm")) {
+            std::array<double, 3> a{}; from(*v, "air", a);
+            w.warm.step = whole(v->require("step"), 1, INT64_MAX / 1000); w.warm.rods = a[0]; w.warm.freed = a[1]; w.warm.thaw = a[2]; w.warm.open = v->require("open").as_bool();
         }
         if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
         if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
@@ -1781,10 +1800,33 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                             JsonValue e = JsonValue::make_object();
                             e.set("stone", JsonValue(std::string(y.at().id))); e.set("way_s", JsonValue(y.way_s)); e.set("yards_kg", JsonValue(y.yards_kg));
                             e.set("mirrors_kg", JsonValue(y.mirrors_kg)); e.set("copying", JsonValue(y.copying));
+                            if (y.fins_kg > 0.0 || y.finning) { e.set("fins_kg", JsonValue(y.fins_kg)); e.set("finning", JsonValue(y.finning)); }
                             yards.push_back(std::move(e));
                         }
                         far.set("seed", JsonValue(flock.seed)); far.set("yards", std::move(yards));
                         sun.set("swarm", std::move(far));
+                    }
+                    if (const auto& y = t.great; y.out() > 0) {
+                        JsonValue great = JsonValue::make_object(), ships = JsonValue::make_array();
+                        for (const auto& s : y.ships) {
+                            JsonValue e = JsonValue::make_object(), built = JsonValue::make_array(), orders = JsonValue::make_array();
+                            for (const int k : s.built) built.push_back(JsonValue(k < 0 ? std::string() : std::string(great_kinds[static_cast<std::size_t>(k)].id)));
+                            for (const auto& o : s.orders) {
+                                JsonValue one = JsonValue::make_object();
+                                one.set("at", detail::int64_to_json(o.at)); one.set("kind", JsonValue(std::string(great_kinds[static_cast<std::size_t>(o.kind)].id)));
+                                orders.push_back(std::move(one));
+                            }
+                            e.set("form", JsonValue(std::string(great_forms[static_cast<std::size_t>(s.form)].id))); e.set("way_s", JsonValue(s.way_s));
+                            if (s.visited) e.set("visited", JsonValue(true));
+                            if (s.landed) e.set("landed", JsonValue(true));
+                            if (s.sailed) e.set("sailed", JsonValue(true));
+                            e.set("built", std::move(built)); e.set("orders", std::move(orders)); e.set("work", JsonValue(s.work));
+                            e.set("name", JsonValue(s.name)); e.set("home_s", JsonValue(s.home_s));
+                            ships.push_back(std::move(e));
+                        }
+                        great.set("heart", JsonValue(y.heart)); great.set("ships", std::move(ships));
+                        if (y.away >= 0) great.set("away", detail::int64_to_json(y.away));
+                        sun.set("great", std::move(great));
                     }
                     q.set("sun", std::move(sun));
                 }
@@ -1966,6 +2008,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
         e.set("received_kg", std::move(received));
         e.set("taken", std::move(taken));
         e.set("outbox", std::move(outbox));
+        if (n.lent_s > 0.0) e.set("lent_s", JsonValue(n.lent_s));
         object.set("neighbour_v1", std::move(e));
     }
     if (!data.opening_upgrades.empty()) {
@@ -2443,7 +2486,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
     }
     if (const JsonValue* e = value.find("neighbour_v1")) {
         auto& n = data.neighbour;
-        const auto cargo = [](const std::string& key) { return key == salvage_metal_lot || (key.starts_with("bulk:") && key.size() > 5 && key.size() < 72); };
+        const auto cargo = [](const std::string& key) { return key == salvage_metal_lot || key == parcel_charge || parcel_dock(key) || (key.starts_with("bulk:") && key.size() > 5 && key.size() < 72); };
         for (const auto& id : e->require("taught").as_array())
             if (!lesson_known(id.as_string()) || !n.taught.insert(id.as_string()).second) throw std::runtime_error("invalid lesson");
         for (const auto& [rock, known] : e->require("proofs").as_object())
@@ -2458,6 +2501,8 @@ inline StarWay star_way_from_json(const JsonValue& c) {
             n.taken.push_back(id.as_string());
             if (!parcel_name_valid(n.taken.back()) || n.taken.size() > parcel_ids_kept) throw std::runtime_error("invalid parcel record");
         }
+        if (const JsonValue* lent = e->find("lent_s")) n.lent_s = lent->as_double();
+        if (!std::isfinite(n.lent_s) || n.lent_s < 0.0) throw std::runtime_error("invalid study time");
         std::set<std::string> sent;
         for (const auto& o : e->require("outbox").as_array()) {
             Parcel p{o.require("id").as_string(), o.require("to").as_string(), o.require("key").as_string(), o.require("kg").as_double(), o.require("refused").as_bool(), true};
@@ -2728,8 +2773,33 @@ inline StarWay star_way_from_json(const JsonValue& c) {
                         if (yards.size() > sun_stones.size()) throw std::runtime_error("invalid star swarm");
                         t.swarm.seed = far->require("seed").as_bool();
                         for (const auto& e : yards)
-                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool()});
+                            t.swarm.yards.push_back({sun_stone(e.require("stone").as_string()), e.require("way_s").as_double(), e.require("yards_kg").as_double(), e.require("mirrors_kg").as_double(), e.require("copying").as_bool(),
+                                e.find("fins_kg") ? e.require("fins_kg").as_double() : 0.0, e.find("fins_kg") && e.require("finning").as_bool()});
                         if (t.swarm.out() < 1) throw std::runtime_error("invalid star swarm");
+                    }
+                    if (const JsonValue* great = sun->find("great")) {
+                        const auto& ships = great->require("ships").as_array();
+                        if (ships.size() > great_forms.size()) throw std::runtime_error("invalid great ship");
+                        t.great.heart = great->require("heart").as_bool();
+                        for (const auto& e : ships) {
+                            GreatShip s(great_form(e.require("form").as_string()));
+                            s.way_s = e.require("way_s").as_double(); s.work = e.require("work").as_double();
+                            s.name = e.require("name").as_string(); s.home_s = e.require("home_s").as_double();
+                            const auto& built = e.require("built").as_array(); const auto& orders = e.require("orders").as_array();
+                            if (s.form < 0 || built.size() != s.built.size() || orders.size() > s.built.size()) throw std::runtime_error("invalid great ship");
+                            for (std::size_t i = 0; i < built.size(); ++i) {
+                                const auto id = built[i].as_string();
+                                s.built[i] = great_kind(id);
+                                if (!id.empty() && s.built[i] < 0) throw std::runtime_error("invalid great ship");
+                            }
+                            for (const auto& o : orders) s.orders.push_back({small(o.require("at")), great_kind(o.require("kind").as_string())});
+                            if (const JsonValue* v = e.find("visited")) s.visited = v->as_bool();
+                            if (const JsonValue* v = e.find("landed")) s.landed = v->as_bool();
+                            if (const JsonValue* v = e.find("sailed")) s.sailed = v->as_bool();
+                            t.great.ships.push_back(std::move(s));
+                        }
+                        if (const JsonValue* v = great->find("away")) { t.great.away = small(*v); if (t.great.away < 0) throw std::runtime_error("invalid great ship"); }
+                        if (t.great.out() < 1) throw std::runtime_error("invalid great ship");
                     }
                 } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");
                 if (t.out() < 1 || !station_valid(t)) throw std::runtime_error("invalid station");
@@ -3779,7 +3849,7 @@ inline StarWay star_way_from_json(const JsonValue& c) {
         const auto key="bulk:"+d.body_id;
         return d.extracted_kg+data.neighbour.given_kg(key)-data.neighbour.away_kg(key);
     };
-    for (const auto& p:data.neighbour.outbox) if (p.key!=salvage_metal_lot &&
+    for (const auto& p:data.neighbour.outbox) if (p.key.starts_with("bulk:") &&
         std::none_of(data.world_deposits.begin(),data.world_deposits.end(),[&](const auto& d){
             return "bulk:"+d.body_id==p.key && d.material_id=="outcrop:"+d.body_id && had_kg(d)>=-1e-9;}))
         throw std::runtime_error("a parcel of rock nobody dug");
@@ -4453,15 +4523,18 @@ inline StarWay star_way_from_json(const JsonValue& c) {
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there*w.center.freight_gain()+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
             if (w.station.foundry_kg>foundry_share*w.station.count(0)*most+1e-6) throw std::runtime_error("the foundry found more than was dug");
             if (w.station.out()*module_make_s/works_pace_most(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
-            if (center_least_s(w.center,works_pace_most(w),w.study_pace_most())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
+            if (probe.neighbour.lent_s>(taught_study_pace-1.0)*there+1e-3 || center_least_s(w.center,works_pace_most(w),w.study_pace_most(),probe.neighbour.lent_s)>there+1e-3) throw std::runtime_error("the control center is older than its dock");
             if (w.station.collectors*collector_make_s+std::max(0.0,w.station.spin_s)>there*w.station.count(4)+1e-3) throw std::runtime_error("the sun collectors are older than their dock");
             if (w.station.swarm.out()*seed_make_s/works_pace_most(w)>there+1e-3 || swarm_least_s(w.station.swarm)>there+1.0) throw std::runtime_error("the star swarm is older than its dock");
+            if (w.station.great.out()*heart_make_s/works_pace_most(w)+great_least_s(w.station.great)>there+1.0) throw std::runtime_error("the great ships are older than their dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg+probe.orbit->wrecks.ring.dock_kg+probe.orbit->stars.dock_kg();
+            // What the other player sent was not dug here; what was sent to them was.
+            const auto& n=probe.neighbour;
+            const double gas=n.away_kg(parcel_dock_gas)-n.given_kg(parcel_dock_gas)+k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=n.away_kg(parcel_dock_iron)-n.given_kg(parcel_dock_iron)+k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg+probe.orbit->wrecks.ring.dock_kg+probe.orbit->stars.dock_kg();
             if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>(dig_iron_most+w.yard.refined())*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share+w.yard.refined())*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
         // What grows where the ship is keeps the time. Round other stars it waits for somebody to come back.

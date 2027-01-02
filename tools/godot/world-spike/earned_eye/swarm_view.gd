@@ -245,9 +245,26 @@ func _build(all: Array) -> void:
 		var quad := QuadMesh.new()
 		quad.size = Vector2(0.10, 1.0)
 		var beam := _mesh(quad, _paint(STREAM))
+		var fins := _fins() if s["heats"] else null
 		beam.visible = false
-		stones.append({"id":s["id"], "road":r, "rock":rock, "glints":glints, "sparks":sparks, "beam":beam, "start":i*2.39996, "pace":0.02*pow(float(s["au"]), -1.5),
+		stones.append({"id":s["id"], "road":r, "rock":rock, "glints":glints, "sparks":sparks, "beam":beam, "fins":fins, "start":i*2.39996, "pace":0.02*pow(float(s["au"]), -1.5),
 			"line":_road(r, Color(0.62, 0.55, 0.42, 0.16))})
+
+## Long thin plates that stand out of the stone all round, edge on to the sun.
+func _fins() -> Node3D:
+	var all := Node3D.new()
+	add_child(all)
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var plate := BoxMesh.new()
+	plate.size = Vector3(0.34, 0.16, 0.006)
+	for i in range(9):
+		var one := _mesh(plate, ink, all)
+		var a := TAU*i/9.0
+		one.transform = Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a), 0, sin(a))*0.30)
+	all.set_meta("ink", ink)
+	all.visible = false
+	return all
 
 func place(i: int) -> Vector3:
 	var s: Dictionary = stones[i]
@@ -274,6 +291,12 @@ func read(far: Dictionary) -> void:
 		flock.set_shader_parameter("wide", 0.03 + 0.07*band)
 		flock.set_shader_parameter("size", 0.050 + 0.02*band)
 		s["sparks"].multimesh.visible_instance_count = int(clampf(3.0 + 7.0*log(maxf(1.0, float(now.get("yards", 1.0))))/log(2.0), 1.0, SPARKS)) if there and not now["done"] else 0
+		if s["fins"] != null:
+			var grown_fins := float(now.get("fins_share", 0.0))
+			s["fins"].visible = grown_fins > 0.0
+			s["fins"].get_meta("ink").albedo_color = Color(0.20, 0.27, 0.32) if now.get("done", false) else Color(0.66, 0.24, 0.10)     # they glow while there is heat to lose
+			s["fins"].scale = Vector3.ONE*clampf(1.0 + 0.16*log(maxf(grown_fins, 1e-5)/1e-3)/log(10.0), 0.6, 1.5)
+			s["sparks"].material_override.set_shader_parameter("ink", Color(1.0, 0.16, 0.06) if now.get("hot", false) else Color(1.0, 0.48, 0.16))
 		s["beam"].visible = part > 0.0
 		s["beam"].material_override.set_shader_parameter("force", 0.10 + 0.30*grown)
 		s["line"].material_override.albedo_color = Color(0.56, 0.78, 0.84, 0.75) if i == chosen else Color(1.0, 0.78, 0.45, 0.34) if now["sent"] else Color(0.62, 0.55, 0.42, 0.16)
@@ -295,6 +318,9 @@ func follow(delta: float) -> void:
 		var s: Dictionary = stones[i]
 		s["rock"].position = at
 		s["rock"].rotation.y += delta*0.2
+		if s["fins"] != null:
+			s["fins"].position = at
+			s["fins"].rotation.y = s["rock"].rotation.y
 		var a: float = s["start"] + clock*s["pace"]
 		s["glints"].material_override.set_shader_parameter("turn", a)
 		s["sparks"].material_override.set_shader_parameter("turn", a)

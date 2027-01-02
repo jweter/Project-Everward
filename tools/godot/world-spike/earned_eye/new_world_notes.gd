@@ -82,7 +82,7 @@ static func entries(info: Dictionary, world: Dictionary, sights: PackedFloat32Ar
 	for i in range(3):
 		if float(info["readings"][ids[i]]) >= 1.0:
 			var two: Array = READINGS[world["kind"]][i]
-			out.append([HEADS[i], String(two[0]).replace("%AIR%", "%.2f" % float(world["air_bar"])), two[1]])
+			out.append([HEADS[i], String(two[0]).replace("%AIR%", "%.2f" % float(world.get("warm", {}).get("cold_bar", world["air_bar"]))), two[1]])
 	for i in range(info["sights"].size()):
 		if float(info["sights"][i]) >= 1.0:
 			var one := sight(["iron", "crystals", "pillars", "arch", "spring", "layers", "vent", "glass"][int(sights[i*7])], world["kind"])
@@ -177,7 +177,7 @@ func refresh(names := true) -> void:
 		list.remove_child(child)
 		child.queue_free()
 	_words(list, facts(world), Look.ICE)
-	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map()) + Sea.entries(host.sim.get_sea_here(), host.sim.get_sea_map()) + Colony.entries(info) + Kin.entries(info)
+	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map()) + Sea.entries(host.sim.get_sea_here(), host.sim.get_sea_map()) + Colony.entries(info) + preload("res://earned_eye/new_warm_guide.gd").entries(world) + Kin.entries(info)
 	for one in all:
 		_words(list, String(one[0]), Look.INK).theme_type_variation = "HeadingLabel"
 		_words(list, one[1], Color(0.90, 0.92, 0.90))

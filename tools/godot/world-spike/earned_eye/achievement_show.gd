@@ -7,11 +7,10 @@ const Look := preload("res://earned_eye/interface_theme.gd")
 const Achievements := preload("res://earned_eye/achievements.gd")
 const ProbePlan := preload("res://earned_eye/probe_plan.gd")
 const Reveal := preload("res://earned_eye/upgrade_reveal.gd")
+const Sounds := preload("res://earned_eye/upgrade_sounds.gd")
 const LOOK_EVERY_S := 0.5
 ## How long a new part waits for the probe to stand still before a banner has to do.
 const PATIENCE_S := 8.0
-## Where the horns land in each fanfare, in seconds: the first brings the banner in.
-const FANFARES := {"fanfare_1":[1.41], "fanfare_2":[1.41], "fanfare_3":[1.41], "fanfare_grand":[1.47, 3.39, 4.83]}
 const SHOWN_S := 5.5           # the banner, from the moment it lands
 const GREAT_SHOWN_S := 9.0
 const FADE_S := 0.5
@@ -56,7 +55,7 @@ var best := {}
 var last_tick := -1
 var since_look := 0.0
 var waiting: Array[Dictionary] = []
-var turn := 0                  # which of the short fanfares is next
+var turn := 0                  # the forms of a sound take turns
 var showing := false
 var closed := false            # the banner has been clicked away; the paper still falls
 var landed := 0                # how many of the hits have been
@@ -246,12 +245,10 @@ func replay(id: String) -> void:
 
 func horns(win: Dictionary) -> Array:
 	great = win["great"]
-	var name := "fanfare_grand" if great else "fanfare_%d" % (turn % 3 + 1)
-	if not great:
-		turn += 1
-	hits = FANFARES[name]
+	hits = Sounds.hits(great)      # the first brings the banner in
 	if host.interface_cues != null:
-		host.interface_cues.fanfare(name)
+		host.interface_cues.fanfare(great, turn)
+	turn += 1
 	return hits
 
 ## The next of several new parts: its own horns, and the paper starts again.
@@ -287,7 +284,7 @@ func begin(close_up := true) -> void:
 	also.text = "" if names.is_empty() else "Also new: " + ", ".join(names) + (" and %d more" % (others.size() - names.size()) if others.size() > names.size() else "")
 	also.visible = not names.is_empty()
 	var cues: Node = host.interface_cues
-	hint.text = "M turns on the rest of the game's sound. Fanfares have their own volume in Power." if cues != null and not cues.chosen and not cues.enabled else ""
+	hint.text = "M turns on the rest of the game's sound. Esc, Settings has other sounds for upgrades." if cues != null and not cues.chosen and not cues.enabled else ""
 	hint.visible = not hint.text.is_empty()
 	plan.visible = not part.is_empty()
 	medal.visible = part.is_empty()
@@ -357,7 +354,7 @@ func land() -> void:
 func place() -> float:
 	banner.reset_size()
 	var room := get_viewport().get_visible_rect().size
-	if host.swarm_desk != null and (host.swarm_desk.visible or host.plan_desk.visible):      # its buttons are all at the right
+	if host.swarm_desk != null and (host.swarm_desk.visible or host.great_desk.visible or host.plan_desk.visible):      # its buttons are all at the right
 		room.x = maxf(room.x - 460.0, 320.0)
 	var fit := minf(1.0, minf((room.x - 40.0)/banner.size.x, room.y*0.46/banner.size.y))
 	banner.pivot_offset = banner.size*0.5
@@ -393,7 +390,7 @@ func _input(event: InputEvent) -> void:
 func buttons_shown() -> bool:
 	if host.terminal.menu.visible:
 		return true
-	return [host.successor_design, host.voyage_desk, host.yard_desk, host.design_desk, host.ship_history, host.family_desk, host.waking_desk, host.center_desk, host.swarm_desk, host.plan_desk, host.new_world_desk, host.star_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
+	return [host.successor_design, host.voyage_desk, host.yard_desk, host.design_desk, host.ship_history, host.family_desk, host.waking_desk, host.center_desk, host.swarm_desk, host.great_desk, host.plan_desk, host.new_world_desk, host.star_desk].any(func(desk): return desk != null and desk.visible and desk.shade.visible)
 
 func burst() -> void:
 	var room := get_viewport().get_visible_rect().size
