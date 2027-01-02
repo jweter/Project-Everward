@@ -13,6 +13,7 @@ const PhotoMode = preload("res://earned_eye/photo_mode.gd")
 const SuccessorDesign = preload("res://earned_eye/successor_design.gd")
 const FamilyDesk = preload("res://earned_eye/family_desk.gd")
 const YardDesk = preload("res://earned_eye/yard_desk.gd")
+const DesignDesk = preload("res://earned_eye/design_desk.gd")
 const VoyageDesk = preload("res://earned_eye/voyage_desk.gd")
 const LivingView = preload("res://earned_eye/living_view.gd")
 const WakingDesk = preload("res://earned_eye/waking_desk.gd")
@@ -57,6 +58,7 @@ var saved_graphics := ""
 var successor_design: CanvasLayer
 var voyage_desk: CanvasLayer
 var yard_desk: CanvasLayer
+var design_desk: CanvasLayer
 var living_view: Node
 var family_desk: CanvasLayer
 var letters_heard:=-1           # -1: not looked at yet
@@ -386,6 +388,7 @@ func open_center() -> bool:
 		return false
 	free_flight.let_go()
 	last_command=""
+	yard_desk.close()
 	center_desk.open()
 	return true
 
@@ -557,6 +560,8 @@ func open_yard() -> bool:
 		return false
 	free_flight.let_go()
 	last_command=""
+	if center_desk.visible:
+		center_desk.close()
 	yard_desk.open()
 	return true
 
@@ -786,6 +791,9 @@ func _mount_terminal() -> void:
 		yard_desk = YardDesk.new()
 		add_child(yard_desk)
 		yard_desk.mount(self)
+		design_desk = DesignDesk.new()
+		add_child(design_desk)
+		design_desk.mount(self)
 		living_view = LivingView.new()
 		add_child(living_view)
 		living_view.mount(self)

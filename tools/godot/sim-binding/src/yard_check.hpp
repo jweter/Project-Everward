@@ -18,6 +18,46 @@ inline void check_yard(const std::string& hall) {
     assert(s.dock().holds == 1 && s.works().yard.name == "Anvil");
     const double begun = s.orbit_seconds();
     const std::string held = s.save_json(); twice(held);
+    // Drawings: kept, changed under a new name, refused, and saved with the rest.
+    auto own = drawing_starts()[0]; own.name = "Heron";
+    assert(s.keep_drawing(own, "") && !s.keep_drawing(own, "")); own.name = "Kite"; own.size = 0.7;
+    assert(s.keep_drawing(own, "Heron") && s.works().yard.drawings.size() == 1 && s.works().yard.drawings[0].name == "Kite");
+    {SimCore early; assert(early.load_json(hall) && !early.keep_drawing(own, ""));}
+    const std::string drawn = s.save_json(); twice(drawn);
+    for (int k = 0; k < 4; ++k) {
+        auto f = deserialize_save_game(drawn); auto& all = f.probes[0].orbit->works.yard.drawings;
+        if (k == 0) all.push_back(all[0]);
+        if (k == 1) all[0].size = 50.0;
+        if (k == 2) all[0].body[0] = "castle";
+        if (k == 3) all[0].name = "<b>";
+        SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "DRAWING forged %d was accepted\n", k); std::abort();}
+    }
+    assert(s.drop_drawing("Kite") && !s.drop_drawing("Kite") && s.works().yard.drawings.empty());
+    // A ship of the player's own: laid down, called off, grown while metal comes, and saved on the way.
+    {
+        SimCore t; assert(t.load_json(held)); t.keep_station(true);
+        auto dart = drawing_starts().back(); dart.name = "Dart";
+        auto hollow = dart; hollow.name = "Hollow"; hollow.body.erase(hollow.body.begin() + 1); hollow.outside.clear();
+        assert(!t.begin_ship("Dart") && t.keep_drawing(dart, "") && t.keep_drawing(hollow, "") && !t.begin_ship("Hollow") && !t.call_off_ship());
+        assert(t.begin_ship("Dart") && !t.begin_ship("Dart") && t.call_off_ship() && t.begin_ship("Dart"));
+        const double iron = t.works().yard.cost_iron_kg();
+        run(t, [&] {return t.works().yard.berth->share() > 0.3;}, 20000);
+        assert(!t.call_off_ship() && t.drop_drawing("Dart"));
+        const std::string grown = t.save_json(); twice(grown);
+        for (int k = 0; k < 4; ++k) {
+            auto f = deserialize_save_game(grown); auto& b = f.probes[0].orbit->works.yard.berth;
+            if (k == 0) b->done_s = b->work_s * 2.0;
+            if (k == 1) b = berth_for(drawing_starts()[6], berth_for(drawing_starts()[6]).work_s);   // a large ship out of nothing
+            if (k == 2) b->drawing.body.pop_back();
+            if (k == 3) b->drawing.name = "<b>";
+            SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "BERTH forged %d was accepted\n", k); std::abort();}
+        }
+        SimCore one, many; assert(one.load_json(grown) && many.load_json(grown));
+        assert(one.advance_ticks(200000000)); for (int i = 0; i < 200; ++i) assert(many.advance_ticks(1000000));
+        assert(one.save_json() == many.save_json());
+        run(t, [&] {return t.works().yard.berth->ready();}, 20000); twice(t.save_json());
+        assert(std::abs(t.works().yard.cost_iron_kg() - iron - berth_for(dart).iron_kg) < 1e-6);
+    }
     // The same way on from a save, in one step and in many.
     SimCore a, b; assert(a.load_json(half) && b.load_json(half));
     assert(a.advance_ticks(2400000000)); for (int i = 0; i < 2400; ++i) assert(b.advance_ticks(1000000));
