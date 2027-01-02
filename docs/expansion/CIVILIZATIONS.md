@@ -26,7 +26,7 @@ ahead of it is small and optional, and stands on finished systems. Present fixes
 | 1 | [Two old wrecks](../OLD_WRECKS_MK1.md), seven finds, two records that disagree | voyages, free flight | built |
 | 2 | Something learned becomes something made: [a ring that holds the engine's jet without touching it](../FLOATING_RING_MK1.md). Needs power, gets hot, lets go. A skin that heals, from the other ship, comes later | the main engine; later ship parts (SHP) | built |
 | 3 | [Lost colonies on generated worlds](../LOST_COLONIES_MK1.md): a house of each people, more accounts of the same events | generated worlds | built |
-| 4 | [Other peoples](../OTHER_PEOPLES_MK1.md), one made from the seed of every other star: their own body, speech, way of counting and ruins | step 3, [other stars](../OTHER_STARS_MK1.md) | in review |
+| 4 | [Other peoples](../OTHER_PEOPLES_MK1.md), one made from the seed of every other star: their own body, speech, way of counting and ruins | step 3, [other stars](../OTHER_STARS_MK1.md) | built |
 | 5 | A living ship: a first meeting by signals, then a small shared vocabulary | the signals of step 1, the talking step of [Living World Mk II](../LIVING_WORLD_MK2.md) | proposed |
 | 6 | Veyra and Aetheris, as worlds to visit, with more than one landscape each | generated worlds, steps 3 and 5 | proposed |
 | 7 | Factions, trust, trade, alliances, and optional fighting | step 5, phase 18 | proposed |

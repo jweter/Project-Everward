@@ -90,6 +90,10 @@ int main() {
       way_.at = 0; kin_points(3, way_, now); check(way_.stars.size() == 1, "nobody points anywhere unasked");
       now.kin.greeted = 1; now.kin.answered = true; kin_points(3, way_, now);
       check(way_.stars.size() == 2 && now.kin.star == 1 && way_.stars[1].dips == 1 && star_of(3, way_, 1)->worlds > 0, "it is a star with a world, and on the map now");
-      kin_points(3, way_, now); check(way_.stars.size() == 2, "and only one"); }
+      kin_points(3, way_, now); check(way_.stars.size() == 2, "and only one"); 
+      // Where every near star was watched already, it is one of those the ship has not been to, and nothing is added.
+      for (const auto& q : star_choices(3, way_)) if (q.worlds > 0 && star_index(way_, q.sector, q.slot) < 0) way_.stars.push_back({q.sector, q.slot, 1, 0, {}, {}, 0.0});
+      way_.stars[1].visits = 1; now.kin.star = -1; const auto many = way_.stars.size(); kin_points(3, way_, now);
+      check(way_.stars.size() == many && now.kin.star > 1 && way_.stars[static_cast<std::size_t>(now.kin.star)].visits == 0, "a star that is known can be pointed to as well"); }
     std::puts("other peoples: PASS");
 }

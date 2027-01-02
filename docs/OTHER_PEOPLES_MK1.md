@@ -22,7 +22,8 @@ played it by hand, and frame rate on a real graphics card is unmeasured.
 5. Awake, it counts in its own way and leaves one number out. The marks show how they counted. The
    same greeting, so many times, answers it.
 6. The house lights up, shows what its pictures tell last, and a beam points to another star. That
-   star is on the map from then on, with one dip already seen, so there is always a next one to go to.
+   star is on the map from then on, with one dip already seen. Where the player has watched every near
+   star already, it points to one of those the ship has not been to.
 
 None of it is needed to go on, and nothing there can be taken or broken.
 
