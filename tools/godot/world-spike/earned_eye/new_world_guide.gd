@@ -5,10 +5,12 @@ const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "ven
 
 ## Time was let go on the ground: it stops when the sun comes up.
 func open_now() -> Array:
-	return ["sun"] if v.on_ground() and v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []
+	if not v.on_ground():
+		return []
+	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + v.grow.open_now()
 
-func event(_one: String) -> String:
-	return "The sun is up."
+func event(one: String) -> String:
+	return "The sun is up." if one == "sun" else v.grow.event(one)
 
 func side(at: Vector2) -> String:
 	var here: Vector3 = v.info["rover"]
@@ -40,7 +42,7 @@ func line() -> String:
 	if not v.on_ground():
 		return "The lander waits for light over the place, in %s." % v.DockWorks.span(float(info["light_in_s"])) if String(info["lander"]) == "waiting" else ""
 	if v.fast:
-		return "Time goes by. It stops when the sun is up."
+		return "Time goes by. It stops when the sun is up%s." % (", or when something else can be sown" if v.info.get("growth", {}).get("sown", false) else "")
 	if String(info["stopped"]) != "":
 		return String(info["stopped"])
 	if String(info["reading"]) != "":
@@ -77,6 +79,9 @@ func next() -> Array:
 		return ["You are the first to stand here. Begin with what is all round you.", "hold still for a moment"]
 	if String(world["name"]) == "" and int(info["site_known"]) >= 3:
 		return ["On the chart it is called %s. You have been there, so you may call it what you like." % world["call"], "press N to open your notes and give it a name"]
+	var sowing: Array = v.grow.next()
+	if not sowing.is_empty():
+		return sowing
 	var i := unseen()
 	if i >= 0:
 		var at := Vector2(v.sights[i*7 + 1], v.sights[i*7 + 3])
@@ -85,4 +90,7 @@ func next() -> Array:
 		return ["%s: %s." % [New.sight(KINDS_[int(v.sights[i*7])], world["kind"])[1], side(at)], "drive there, and keep it in the picture"]
 	if float(readings["deep"]) < 1.0:
 		return ["You do not know yet what lies under the ground. Beside the lander its own hum is in the way.", "drive %.0f m away from the lander and hold still" % float(info["deep_m"])]
+	var waits: Array = v.grow.waits()
+	if not waits.is_empty():
+		return waits
 	return ["You have found everything that stands out at this place. The rover stays, and you can come back to it.", "stay as long as you like, press V for the ship, or press H to fly home"]

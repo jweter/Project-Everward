@@ -191,6 +191,13 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("leave_new_site"),&EverwardSim::leave_new_site);
     ClassDB::bind_method(D_METHOD("name_new_world","i","name"),&EverwardSim::name_new_world);
     ClassDB::bind_method(D_METHOD("light_new_lamp","on"),&EverwardSim::light_new_lamp);
+    ClassDB::bind_method(D_METHOD("get_growth","world","site"),&EverwardSim::get_growth);
+    ClassDB::bind_method(D_METHOD("get_growth_here"),&EverwardSim::get_growth_here);
+    ClassDB::bind_method(D_METHOD("get_growth_map"),&EverwardSim::get_growth_map);
+    ClassDB::bind_method(D_METHOD("get_growth_trees","from_i","from_j","wide"),&EverwardSim::get_growth_trees);
+    ClassDB::bind_method(D_METHOD("get_growth_next","seed"),&EverwardSim::get_growth_next);
+    ClassDB::bind_method(D_METHOD("sow_seed","seed"),&EverwardSim::sow_seed);
+    ClassDB::bind_method(D_METHOD("scan_new_site","world","site","share"),&EverwardSim::scan_new_site);
     ClassDB::bind_method(D_METHOD("set_new_eye","eye"),&EverwardSim::set_new_eye);
     ClassDB::bind_method(D_METHOD("call_relief"),&EverwardSim::call_relief);
     ClassDB::bind_method(D_METHOD("get_hop"),&EverwardSim::get_hop);
@@ -3249,7 +3256,7 @@ Dictionary EverwardSim::get_new_worlds() const {
     const auto& w=core_.new_worlds(); const auto& now=core_.new_now();
     const auto text=[](const std::string& s) {return String::utf8(s.c_str());};
     d["looked"]=w.any(); d["found"]=w.found; d["most"]=static_cast<int64_t>(new_world_count); d["blocker"]=text(core_.sky_blocker());
-    d["stage"]=text(w.stage); d["home"]=w.home(); d["there"]=w.there(); d["at"]=w.at; d["left_s"]=w.left_s; d["aboard"]=w.aboard; d["site"]=w.site; d["landed"]=w.landed(); d["known"]=w.known();
+    d["stage"]=text(w.stage); d["home"]=w.home(); d["there"]=w.there(); d["at"]=w.at; d["left_s"]=w.left_s; d["aboard"]=w.aboard; d["site"]=w.site; d["landed"]=w.landed(); d["known"]=w.known(); d["green"]=w.green(); d["forests"]=w.forests();
     d["lander"]=text(w.lander); d["fall_s"]=w.fall_s; d["fall_all_s"]=world_fall_s; d["fall_m"]=world_fall_m(w.fall_s); d["down"]=w.down();
     d["iron_kg"]=core_.world_iron_kg(); d["own_iron_kg"]=core_.iron_kg(); d["lander_iron_kg"]=new_lander_iron_kg; d["gas_kg"]=core_.inventory_kg(propellant_lot);
     if (!w.there() || w.site<0) return d;
@@ -3282,6 +3289,7 @@ Dictionary EverwardSim::get_new_world(int64_t i) const {
         Dictionary q; const auto& s=w.sites[k];
         q["form"]=String(new_form_ids[static_cast<std::size_t>(f.sites[k].form)]); q["lat_deg"]=f.sites[k].lat_deg; q["lon"]=f.sites[k].lon; q["mean_c"]=new_site_mean_c(f,k,core_.world_time_s());
         q["down"]=s.down; q["known"]=s.known(); q["most"]=new_notes_most; q["light"]=new_sun(f,k,core_.world_time_s()).up>0.0;
+        q["green"]=grow_sum(s.grow).green/double(grow_cells); q["scanned"]=s.scanned;
         q["light_in_s"]=s.down ? 0.0 : new_light_in_s(f,k,core_.world_time_s());
         q["blocker"]=n.there() && n.at==i ? text(core_.new_site_blocker(static_cast<int>(k))) : String();
         sites.push_back(q);
@@ -3383,6 +3391,85 @@ bool EverwardSim::hold_new_lander() {return core_.hold_new_lander();}
 bool EverwardSim::leave_new_site() {return core_.leave_new_site();}
 bool EverwardSim::name_new_world(int64_t i, String name) {return i>=0 && i<64 && core_.name_new_world(static_cast<int>(i),std::string(name.utf8().get_data()));}
 bool EverwardSim::light_new_lamp(bool on) {return core_.light_new_lamp(on);}
+// Growing Mk I (docs/GROWING_MK1.md): how one place stands, from anywhere.
+Dictionary EverwardSim::get_growth(int64_t world, int64_t site) const {
+    using namespace everward::simulation;
+    Dictionary d; const auto& n=core_.new_worlds();
+    if (world<0 || world>=n.found || site<0 || site>=static_cast<int64_t>(new_site_count)) return d;
+    const auto k=static_cast<std::size_t>(site); const auto& s=n.worlds[static_cast<std::size_t>(world)].sites[k]; const auto& g=s.grow; const auto sum=grow_sum(g);
+    d["can"]=grow_world(core_.new_facts(static_cast<int>(world))); d["samples"]=static_cast<int64_t>(g.samples.size()); d["samples_most"]=grow_samples; d["lifeless"]=g.lifeless(); d["sown"]=g.sown();
+    d["packs"]=g.packs; d["packs_most"]=grow_packs_most; d["step"]=g.step; d["minutes"]=g.sown() ? g.step-g.began : int64_t(0);
+    d["green"]=sum.green; d["grass"]=sum.grass; d["wood"]=sum.wood; d["mixed"]=sum.mixed; d["forest"]=sum.wood>=grow_forest; d["forest_at"]=grow_forest; d["cells"]=grow_cells;
+    d["sick_step"]=g.sick_step; d["sick"]=g.sick_kind<0 ? String() : String(grow_seed_ids[static_cast<std::size_t>(g.sick_kind)]); d["sick_lost"]=g.sick_lost; d["scanned"]=s.scanned;
+    if (s.scanned>=1.0) {   // what only somebody who has seen all of it can tell
+        const auto& p=new_place(n.seed,static_cast<std::size_t>(world),k); Array all;
+        for (const auto& t:p.sights) {Dictionary q; q["kind"]=String(new_sight_ids[static_cast<std::size_t>(t.kind)]); q["x"]=t.x; q["z"]=t.z; all.push_back(q);}
+        d["finds"]=all;
+        if (grow_world(p.facts)) {const auto& q=grow_place(p,k); int good=0; for (std::size_t c=0;c<q.can.size();++c) good+=int(q.can[c]==1 && q.wet[c]>=grow_needs[seed_grass].wet); d["good_ground"]=good/double(grow_cells);}
+    }
+    return d;
+}
+// The square under the rover, and which seed would take in it.
+Dictionary EverwardSim::get_growth_here() const {
+    using namespace everward::simulation;
+    Dictionary d; const auto* s=core_.new_here();
+    if (!s) return d;
+    const auto& n=core_.new_worlds(); const auto& p=new_place_of(n); const auto k=static_cast<std::size_t>(n.site);
+    d=get_growth(n.at,n.site); d["sample_share"]=core_.new_now().sample_s/grow_sample_s; d["sample_due"]=new_sample_due(p,*s); d["apart_m"]=grow_apart_m; d["cell_m"]=grow_cell_m; d["wide"]=grow_wide;
+    Array near; for (const auto& a:s->grow.samples) near.push_back(Vector2(a[0],a[1])); d["sampled"]=near;
+    Array knows, why;
+    const auto text=[](const std::string& t) {return String::utf8(t.c_str());};
+    for (int i=0;i<grow_seeds;++i) {knows.push_back(text(core_.seed_blocker(i))); why.push_back(text(core_.sow_blocker(i)));}
+    d["knows"]=knows; d["why"]=why;
+    const int at=grow_cell_of(s->rover.x,s->rover.z); d["cell"]=at;
+    if (at>=0 && grow_world(p.facts)) {
+        d["wet"]=grow_wet(grow_place(p,k),s->grow,at%grow_wide-grow_half,at/grow_wide-grow_half);
+        const GrowCell c=s->grow.sown() ? s->grow.cells[static_cast<std::size_t>(at)] : GrowCell{};
+        Array have; for (int i=0;i<grow_seeds;++i) have.push_back(c.at(i)); d["have"]=have; d["soil"]=c.soil();
+    }
+    return d;
+}
+// Eight bytes for each square: the five that grow, the soil, how damp it is, and whether anything could grow there.
+PackedByteArray EverwardSim::get_growth_map() const {
+    using namespace everward::simulation;
+    PackedByteArray out; const auto* s=core_.new_here(); const auto& n=core_.new_worlds();
+    if (!s || !grow_world(new_place_of(n).facts)) return out;
+    const auto& q=grow_place(new_place_of(n),static_cast<std::size_t>(n.site));
+    out.resize(grow_cells*8); auto* b=out.ptrw();
+    for (std::size_t c=0;c<static_cast<std::size_t>(grow_cells);++c) {
+        for (int i=0;i<6;++i) *b++=s->grow.sown() ? static_cast<uint8_t>(std::lround(s->grow.cells[c].at(i)*255.0)) : 0;
+        *b++=static_cast<uint8_t>(std::lround(q.wet[c]*255.0)); *b++=static_cast<uint8_t>(q.can[c]);
+    }
+    return out;
+}
+PackedFloat32Array EverwardSim::get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const {   // kind, x, y, z, size, turn
+    using namespace everward::simulation;
+    PackedFloat32Array out; const auto* s=core_.new_here();
+    if (!s || !s->grow.sown() || wide<1 || wide>grow_wide || std::abs(from_i)>grow_wide || std::abs(from_j)>grow_wide) return out;
+    const auto& p=new_place_of(core_.new_worlds()); std::vector<GrowTree> all;
+    for (int64_t j=from_j;j<from_j+wide;++j) for (int64_t i=from_i;i<from_i+wide;++i) grow_trees(p,s->grow,static_cast<int>(i),static_cast<int>(j),all);
+    for (const auto& t:all) for (const double v:{double(t.kind),t.x,new_height(p.ground,t.x,t.z),t.z,t.size,t.turn}) out.push_back(static_cast<float>(v));
+    return out;
+}
+// The nearest square this seed would take in, or none.
+PackedVector2Array EverwardSim::get_growth_next(int64_t seed) const {
+    using namespace everward::simulation;
+    PackedVector2Array out; const auto* s=core_.new_here();
+    if (!s || seed<0 || seed>=grow_seeds || !core_.seed_blocker(static_cast<int>(seed)).empty()) return out;
+    const auto& n=core_.new_worlds(); const auto& p=new_place_of(n); const auto k=static_cast<std::size_t>(n.site);
+    if (!grow_blocker(p,k,s->grow,static_cast<int>(seed),s->rover.x,s->rover.z,core_.world_time_s()).empty()) {
+        if (!grow_world(p.facts) || !s->grow.lifeless() || s->grow.packs<1 || new_site_mean_c(p.facts,k,core_.world_time_s())<grow_needs[static_cast<std::size_t>(seed)].c0) return out;
+    } else {out.push_back(Vector2(s->rover.x,s->rover.z)); return out;}
+    double least=1e18; Vector2 best;
+    for (int j=-grow_half;j<=grow_half;++j) for (int i=-grow_half;i<=grow_half;++i) {
+        const double x=grow_mid(i),z=grow_mid(j),d=std::hypot(x-s->rover.x,z-s->rover.z);
+        if (d<least && grow_blocker(p,k,s->grow,static_cast<int>(seed),x,z,core_.world_time_s()).empty()) {least=d; best=Vector2(x,z);}
+    }
+    if (least<1e17) out.push_back(best);
+    return out;
+}
+bool EverwardSim::sow_seed(int64_t seed) {return seed>=0 && seed<64 && core_.sow(static_cast<int>(seed));}
+bool EverwardSim::scan_new_site(int64_t world, int64_t site, double share) {return world>=0 && world<64 && site>=0 && site<64 && core_.scan_new_site(static_cast<int>(world),static_cast<int>(site),share);}
 void EverwardSim::set_new_eye(Dictionary eye) {
     everward::simulation::WorldEye e;
     e.on_ground=eye.get("on_ground",false); e.watching=eye.get("watching",false); e.creep=eye.get("creep",false);

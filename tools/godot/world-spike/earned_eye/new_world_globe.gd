@@ -58,6 +58,11 @@ func show_world(sky: Dictionary, eye: Camera3D, away: float, fall: float, sway: 
 	paint.set_shader_parameter("turned", float(sky.get("turn", 0.0))*TAU)
 	paint.set_shader_parameter("clock", fposmod(t, 72000.0))
 	air.set_shader_parameter("sun", sun)
+	# What the player grew can be seen from here: a stain round the place, drawn larger than it is.
+	for k in range(world.get("sites", []).size()):
+		var green := float(world["sites"][k].get("green", 0.0))
+		var p := place_of(sky, k).normalized()
+		paint.set_shader_parameter("grown_%d" % k, Vector4(p.x, p.y, p.z, 0.0 if green < 0.004 else 0.035 + 0.16*sqrt(green)))
 	space.set_shader_parameter("sun", sun)
 	space.set_shader_parameter("moon_at", Looks.moons(world, t))
 	var at := spot(0.34 + 0.45*sway.y, 0.62 + sway.x)*off(away)
