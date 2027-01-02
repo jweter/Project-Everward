@@ -35,6 +35,11 @@ func reset() -> void:
 	where = ""
 	page_of = ""
 	world = {}
+	# Another save can hold another field at the very same minute.
+	_field_of = ""
+	_field = PackedByteArray()
+	if grow != null:
+		grow.told = []
 
 func read_native() -> void:
 	info = host.sim.get_new_worlds() if able() else {}

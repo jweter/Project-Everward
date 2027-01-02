@@ -119,6 +119,24 @@ func run() -> void:
 	tend(func(): return here()["lifeless"], 400.0, "three samples say that nothing lives here")
 	check(view.known.any(func(n): return n[0] == "Nothing lives here"), "and it stands in the notes")
 	again("with the ground asked")
+	# Two saves of the same minute, with and without what was sown in it.
+	var bare: String = eye.capture_opening_checkpoint()
+	view.field()
+	var minute := [here()["step"], here()["packs"]]
+	check(eye.sim.sow_seed(0), "a seed is sown")
+	var sown: String = eye.capture_opening_checkpoint()
+	for quote in ["\"", "\\\""]:
+		for gap in ["", " "]:
+			sown = sown.replace("%spacks%s:%s%s%d%s" % [quote, quote, gap, quote, int(minute[1]) - 1, quote], "%spacks%s:%s%s%d%s" % [quote, quote, gap, quote, int(minute[1]), quote])
+	check(eye.restore_opening_checkpoint(bare), "the save without it loads")
+	settle()
+	view.read_native()
+	var without := patches(0)
+	check(eye.restore_opening_checkpoint(sown), "the save with it loads")
+	view.read_native()
+	check(without == 0 and patches(0) > 0 and [here()["step"], here()["packs"]] == minute, "a save shows its own field, not that of the last one: %d, %d" % [without, patches(0)])
+	check(eye.restore_opening_checkpoint(bare), "and back again")
+	settle()
 	tend(func(): return patches(0) >= 9, 400.0, "a first crust is sown where the card says")
 	press(KEY_3)
 	check("soil" in view.said or "already" in view.said, "grass does not take on bare stone: " + view.said)
