@@ -41,6 +41,9 @@ func _draw() -> void:
 	if v != null and v.busy() and v.choosing() and not v.bare and v.blink <= 0.0:
 		_places()
 		_swarm()
+		v.flight.draw_list(self)
+	if v != null and v.busy() and v.flight.on() and not v.bare and v.blink <= 0.0:
+		v.flight.draw(self)
 	if v != null and v.busy() and v.blink <= 0.0:
 		Colony.draw(self, v)
 

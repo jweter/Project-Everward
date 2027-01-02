@@ -5604,7 +5604,43 @@ public:
     // Own Flight Mk I (docs/SHIP_DESIGN_MK1.md): the player's own ships. which: in the order they left the
     // berth, -1 for the one that is whole and still in it.
     [[nodiscard]] const std::optional<OwnWheel>& own_wheel() const {return own_wheel_;}
+    // At another world the ships in the halls of the great ship can be flown, and nothing of home is near.
+    [[nodiscard]] bool out_there() const {return carrier() && worlds_.there();}
+    [[nodiscard]] bool out_now() const {return std::any_of(works_.yard.ships.begin(),works_.yard.ships.end(),[](const auto& s) {return s.from.has_value();});}
+    [[nodiscard]] bool came_along(std::size_t i) const {const auto& s=works_.yard.ships[i]; return out_there() && (s.from || (!s.towed() && great_aboard(works_.station.great,s.at.position_m).ship==works_.station.great.away));}
+    [[nodiscard]] std::string out_blocker(int which) const {
+        const auto& all=works_.yard.ships;
+        if (which<0 || which>=static_cast<int>(all.size())) return "There is no such ship";
+        const auto i=static_cast<std::size_t>(which);
+        if (!came_along(i)) return "It stayed at home";
+        if (worlds_.site>=0 || worlds_.lander!="none") return "Come back up to the great ship first";
+        if (out_now()) return "A tug is bringing a ship back into its hall";
+        if (all[i].at.gas_kg+out_gas_spare_kg()<own_fill_least*all[i].numbers.gas_kg) return "Its tanks are empty, and there is no gas to spare";
+        return {};
+    }
+    // Out there the gas comes from the probe's own tank.
+    [[nodiscard]] double out_gas_spare_kg() const {return ship_gas_spare_kg();}
+    // For as long as the nose points at a place on the world below, the ship looks at it.
+    // False when the great ship stands in the way. way: toward it, in flight axes.
+    bool look_from_own_ship(int site,const Way& way) {
+        if (!own_wheel_) return false;
+        own_wheel_->look=-1;
+        const double n=std::hypot(way[0],way[1],way[2]);
+        if (!out_there() || site<0 || site>=static_cast<int>(new_site_count) || !std::isfinite(n) || n<1e-9) return false;
+        if (great_hides(works_.station.great,works_.yard.ships[own_wheel_->which].at.position_m,{way[0]/n,way[1]/n,way[2]/n})) return false;
+        own_wheel_->look=site;
+        return true;
+    }
+    void advance_out(OwnShip& s) {
+        auto& great=works_.station.great;
+        if (own_wheel_ && own_wheel_->look>=0 && great_aboard(great,s.at.position_m).ship<0) {
+            auto& q=worlds_.worlds[static_cast<std::size_t>(worlds_.at)].sites[static_cast<std::size_t>(own_wheel_->look)];
+            q.scanned=std::min(1.0,q.scanned+flight_step_s/look_time_s(s.drawing));
+        }
+        if (out_far_m(great,s.at.position_m)>great_lost_m) own_wheel_.reset();
+    }
     [[nodiscard]] std::string own_ship_blocker(int which) const {
+        if (out_there()) return out_blocker(which);
         const auto& y=works_.yard;
         if (which<-1 || which>=static_cast<int>(y.ships.size())) return "There is no such ship";
         if (which<0) {
@@ -5635,6 +5671,7 @@ public:
             which=static_cast<int>(y.ships.size())-1;
         }
         digger_.reset(); tug_.reset(); flight_command_={};
+        if (out_there()) {auto& s=y.ships[static_cast<std::size_t>(which)]; s.from=s.at; s.from->velocity_mps=s.from->rate_rps={};}
         own_wheel_=OwnWheel{}; own_wheel_->which=static_cast<std::size_t>(which);
         fill_own_ship();
         return true;
@@ -5648,12 +5685,17 @@ public:
     double fill_own_ship() {
         if (!own_wheel_ || !own_near_hoses(own_wheel_->which)) return 0.0;
         auto& s=works_.yard.ships[own_wheel_->which];
+        if (out_there()) {
+            const double kg=std::clamp(s.numbers.gas_kg-s.at.gas_kg,0.0,out_gas_spare_kg());
+            if (kg>0.0) {runtime_.consume_stored_material_kg(propellant_lot,kg); works_.yard.lent_kg+=kg; s.at.gas_kg=std::min(s.numbers.gas_kg,s.at.gas_kg+kg); ship_->gas_kg=free_flight_->gas_kg=inventory_kg(propellant_lot);}
+            return kg;
+        }
         const double kg=std::clamp(s.numbers.gas_kg-s.at.gas_kg,0.0,own_gas_spare_kg());
         dock_.gas_kg-=kg; s.at.gas_kg=std::min(s.numbers.gas_kg,s.at.gas_kg+kg); works_.yard.tanked_kg+=kg;
         return kg;
     }
     bool start_trial(bool on) {
-        if (!own_wheel_) return false;
+        if (!own_wheel_ || out_there()) return false;
         own_wheel_->gate=on ? 0 : -1; own_wheel_->passed=0; own_wheel_->trial_s=0.0;
         return true;
     }
@@ -5663,7 +5705,7 @@ public:
         if (!own_wheel_ || own_wheel_->held) return false;
         auto& s=works_.yard.ships[own_wheel_->which];
         const auto hall=great_aboard(works_.station.great,s.at.position_m);
-        if (hall.ship<0 || !slow_for_arms(s.at)) return false;
+        if (hall.ship<0 || !slow_for_arms(s.at) || (out_there() && hall.ship!=works_.station.great.away)) return false;
         s.at.velocity_mps=s.at.rate_rps={};
         own_wheel_->held=true; own_wheel_->command={};
         fill_own_ship();
@@ -5675,13 +5717,14 @@ public:
     bool tow_own_ship(int which) {
         auto& all=works_.yard.ships;
         if (which<0 || which>=static_cast<int>(all.size()) || all[static_cast<std::size_t>(which)].towed()) return false;
+        if (!worlds_.home() && !all[static_cast<std::size_t>(which)].from) return false;      // no tug of home reaches that far
         if (own_wheel_ && own_wheel_->which==static_cast<std::size_t>(which)) own_wheel_.reset();
         auto& s=all[static_cast<std::size_t>(which)];
         s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
         return true;
     }
     [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
-    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m) || great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)>=0;}
+    [[nodiscard]] bool own_near_hoses(std::size_t which) const {if (out_there()) return came_along(which) && great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)==works_.station.great.away; return own_at_hoses(works_.yard.ships,which,rock_centre_m) || great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)>=0;}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
         if (!works_.yard.bot || !successor_name_ok(name)) return false;
@@ -5945,6 +5988,7 @@ public:
         if (!worlds_.any() || i<0 || i>=worlds_.found) return "Nobody has seen that place yet";
         if (!near_sun() && !worlds_.there()) return "The ship is on its way";
         if (worlds_.there() && worlds_.at==i && works_.yard.swarm && works_.yard.swarm->away()) return "Call the swarm back first";
+        if (worlds_.there() && out_now()) return "Bring your ship back into its hall first";
         if (worlds_.there()) return worlds_.at!=i ? "Fly home first" : worlds_.lander=="falling" ? "The lander is on its way down" : std::string{};
         if (stars_.home()) {   // beside another sun there is no dock, no hauler and no road
             if (voyage_.home() && voyage_.plotted()) return "Forget the road first";
@@ -5990,7 +6034,7 @@ public:
         if (!new_site_blocker(site).empty()) return false;
         auto& w=worlds_.worlds[static_cast<std::size_t>(worlds_.at)];
         if (worlds_.site>=0) w.sites[static_cast<std::size_t>(worlds_.site)].rover.mps=0.0;
-        worlds_.site=site; new_now_={}; new_eye_={};
+        worlds_.site=site; new_now_={}; new_eye_={}; own_wheel_.reset();
         if (w.sites[static_cast<std::size_t>(site)].down) return true;
         if (worlds_.aboard>0) --worlds_.aboard; else worlds_.paid_own_kg+=new_lander_iron_kg;
         worlds_.lander="waiting";
@@ -7514,17 +7558,37 @@ public:
     void advance_own_ships() {
         auto& all=works_.yard.ships;
         if (all.empty()) return;
-        if (own_wheel_ && (!beside_rock() || !flight_still(*ship_))) own_wheel_.reset();
+        const bool out=out_there();
+        if (own_wheel_ && !out && (!beside_rock() || !flight_still(*ship_))) own_wheel_.reset();
+        // Nobody flies it any more: it stays in the hall where it is, or the great ship's tug brings it in.
+        for (auto& s : all) if (s.from && !s.towed() && !own_wheel_) {
+            s.at.velocity_mps=s.at.rate_rps={};
+            if (great_aboard(works_.station.great,s.at.position_m).ship==works_.station.great.away) s.from.reset(); else s.tow_s=0.0;
+        }
         for (std::size_t i=0;i<all.size();++i) {
             auto& s=all[i];
             if (s.towed()) {
                 s.tow_s+=flight_step_s;
-                if (s.tow_s>=own_tow_time_s(all,i)) {s.at=own_mooring(all,i); s.tow_s=-1.0;}
+                if (s.tow_s>=own_tow_time_s(all,i)) {s.at=own_mooring(all,i); s.tow_s=-1.0; s.from.reset();}
                 continue;
             }
             OwnWheel* const w=own_wheel_ && own_wheel_->which==i ? &*own_wheel_ : nullptr;
             if (!w && s.still()) continue;
             if (w && w->held) {if (!w->asked()) continue; w->held=false;}
+            if (s.from) {
+                own_step_v1(s,w,flight_scheme(),[&](FlightState& at) {
+                    const auto g=static_cast<std::size_t>(works_.station.great.away); const auto berth=great_berth(g); const auto& big=works_.station.great.ships[g];
+                    double hit=frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big,x,s.shape);});
+                    for (std::size_t k=0;k<all.size();++k) {
+                        const auto& o=all[k];
+                        if (k==i || !came_along(k) || own_apart_m(o.at.position_m,at.position_m)>o.shape.reach_m+s.shape.reach_m) continue;
+                        for (const auto& b : o.shape.balls) hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return own_touch(x,s.shape,b.r,[&](auto&& f) {f(own_ball_m(o.at,b));});}));
+                    }
+                    return hit;
+                });
+                advance_out(s);
+                continue;
+            }
             own_step_v1(s,w,flight_scheme(),[&](FlightState& at) {
                 double hit=frame_contact_v1(at,[&](const FlightState& x) {return own_rock_touch(x,s.shape);});
                 hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return own_touch(x,s.shape,dock_beam_m,[&](auto&& f) {dock_points(dock_standing(dock_),f);});}));

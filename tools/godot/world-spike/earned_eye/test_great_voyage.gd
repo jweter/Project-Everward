@@ -28,6 +28,125 @@ func into_hall(json: String) -> String:
 	var open := json.find("[", from)
 	return json.substr(0, open) + JSON.stringify([at.x, at.y, at.z], "", true, true) + json.substr(json.find("]", open) + 1)
 
+func craft() -> Dictionary:
+	return eye.sim.get_own_ships()[0]
+
+## Steers the small ship toward a point, at no more than this speed, until it is near it.
+func go(to: Vector3, mps: float, near: float) -> bool:
+	for i in range(4000):
+		var d := craft()
+		var off := to - (d["position_m"] as Vector3)
+		if off.length() < near:
+			return true
+		var want := off.normalized()*minf(mps, 0.12*off.length() + 0.4)
+		var push := (Basis(d["attitude"] as Quaternion).inverse()*(want - (d["velocity_mps"] as Vector3))*2.0).limit_length(1.0)
+		if not eye.sim.steer_own_ship(push, Vector3.ZERO, false):
+			return false
+		eye.sim.advance_ticks(100_000)
+	return false
+
+## In steps round the great ship, clear of its hull, to the side where a place on the world is, or to this point.
+func round_to(k: int, to := Vector3.ZERO) -> bool:
+	var view = eye.new_view
+	var heart: Vector3 = (view.info["carrier"]["berth"] as Transform3D).origin
+	for i in range(14):
+		step(1)
+		var fleet: Node3D = view.flight.fleet
+		var goal := to - heart
+		if k >= 0:
+			goal = fleet.global_basis.orthonormalized().inverse()*(view.globe.place_of(view.sky, k) - fleet.ships[0].body.global_position)
+			if eye.sim.look_from_own_ship(k, goal):
+				eye.sim.look_from_own_ship(-1, goal)          # only asked: the nose is not on it yet
+				eye.sim.steer_own_ship(Vector3.ZERO, Vector3.ZERO, true)
+				eye.sim.advance_ticks(25_000_000)
+				step(1)
+				return float(view.world["sites"][k]["scanned"]) == 0.0
+		var now := (craft()["position_m"] as Vector3) - heart
+		var turn := now.normalized().angle_to(goal.normalized())
+		if k < 0 and turn < 0.05:
+			return go(to, 14.0, 8.0)
+		var axis := now.cross(goal).normalized()
+		if not go(heart + now.normalized().rotated(axis, minf(turn, 0.45))*1000.0, 22.0, 30.0):
+			return false
+	return false
+
+## Out of the hall with the world below, a look at a place, and back in again.
+func fly_out() -> void:
+	var sim = eye.sim
+	var view = eye.new_view
+	check(craft()["along"] and craft()["blocker"] == "", "it can be flown there: " + String(craft()["blocker"]))
+	check(view.key_list().any(func(k): return k[0] == "E") and view.guide.next()[1].contains("or E to fly"), "and that is offered: " + view.guide.next()[1])
+	var home: Vector3 = craft()["position_m"]
+	var stays: Vector3 = (sim.get_own_ships()[1]["position_m"] if sim.get_own_ships().size() > 1 else Vector3.ZERO)
+	press(KEY_E)
+	step(3)
+	check(view.flight.on() and view.flight.fleet.flying() and view.phase().begins_with("FLYING"), "the player flies it: " + view.phase())
+	var middle: Vector2 = Vector2(view.view.size)*0.5
+	check(view.camera.unproject_position(view.flight.fleet.ships[0].body.global_position).distance_to(middle) < 0.3*middle.y, "and sees it from behind")
+	var spoken := String(view.prompt())
+	check(not spoken.contains("dock") and not spoken.contains("rock"), "nothing of home is spoken of: " + spoken)
+	check(not sim.start_trial(true), "there are no hoops out there")
+	check(String(sim.get_new_world(int(info()["at"]))["blocker"]).contains("hall first"), "the great ship does not leave without it")
+	var d := craft()
+	var through: Vector3 = d["hall_through"]
+	check(go((d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*25.0 + through*400.0, 12.0, 8.0), "out between the lights: %s" % craft()["great_m"])
+	check(not craft().has("hall") and craft()["great"] == "Long Morning", "it is outside")
+	step(2)
+	check(view.flight.next()[1].contains("place"), view.flight.next()[1])
+	keep("flight")
+	# A save in the middle of it: nobody is at the controls, and the tug of the great ship goes after it.
+	var out: String = sim.save_json()
+	check(out.contains("\"from_m\"") and sim.load_json(out) and sim.save_json() == out, "a save keeps a ship that is out")
+	check(not sim.load_json(out.replace("\"away\":", "\"awry\":")), "without a great ship there it cannot be out")
+	check(read(out) and not view.flight.on(), "loaded, the player is at the window")
+	check(craft()["towed"] and not craft()["blocker"].is_empty(), "the tug has it: " + String(craft()["blocker"]))
+	for i in range(60):
+		sim.advance_ticks(1_000_000)
+	check((craft()["position_m"] as Vector3).distance_to(home) < 0.01 and not craft()["out"] and craft()["blocker"] == "", "and brings it into its hall")
+	# A look at a place: the nose is turned to it, as a player would.
+	step(1)
+	press(KEY_E)
+	step(2)
+	check(go((d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*25.0 + through*400.0, 12.0, 8.0), "out again")
+	sim.steer_own_ship(Vector3.ZERO, Vector3.ZERO, true)
+	sim.advance_ticks(20_000_000)
+	step(2)
+	check(not sim.look_from_own_ship(0, (view.info["carrier"]["berth"] as Transform3D).origin - (craft()["position_m"] as Vector3)), "nothing is seen through the heart of the great ship")
+	var near := range(3).filter(func(k): return view.flight._faces(k) and float(view.world["sites"][k]["scanned"]) < 1.0)
+	check(not near.is_empty(), "a place is on this side")
+	if not near.is_empty():
+		var k: int = near[0]
+		check(round_to(k), "round the great ship, to where place %d can be seen" % (k + 1))
+		var was := 0.0
+		for i in range(2400):
+			var body: Node3D = view.flight.fleet.ships[0].body
+			var to: Vector3 = body.global_basis.orthonormalized().inverse()*(view.globe.place_of(view.sky, k) - body.global_position).normalized()
+			# Ahead is -z, right is x, up is y: the pointer goes where the place is.
+			view.flight.aim = Vector2(to.x, -to.y).normalized()*minf(1.0, 0.12 + 1.2*Vector2(to.x, to.y).length()) if Vector2(to.x, to.y).length() > 0.02 or to.z > 0.0 else null
+			step(1)
+			if view.flight.place == k and was == 0.0:
+				was = float(view.world["sites"][k]["scanned"])
+				keep("look")
+			if float(view.world["sites"][k]["scanned"]) >= 1.0:
+				break
+		view.flight.aim = null
+		check(float(view.world["sites"][k]["scanned"]) >= 1.0, "place %d is seen from above: %s" % [k + 1, view.world["sites"][k]["scanned"]])
+		check(view.over.card_head.text.contains("SEEN FROM ABOVE") or not view.over.cards.is_empty(), "and a card says what is there: " + view.over.card_head.text)
+	# Back in by hand, and the arms.
+	check(round_to(-1, (d["hall_floor_m"] as Vector3) + through*700.0), "round it again")
+	check(go((d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*25.0 + through*120.0, 12.0, 6.0) and go((d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*25.0, 4.0, 2.0), "back into the hall")
+	sim.steer_own_ship(Vector3.ZERO, Vector3.ZERO, true)
+	sim.advance_ticks(8_000_000)
+	step(2)
+	press(KEY_L)
+	step(4)
+	check(view.flight.wheel["held"], "the arms take hold: " + view.flight.fleet.order())
+	press(KEY_L)
+	step(4)
+	check(not view.flight.on() and not craft()["out"] and view.choosing(), "back at the window")
+	if sim.get_own_ships().size() > 1:
+		check((sim.get_own_ships()[1]["position_m"] as Vector3) == stays, "those at home were left alone")
+
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	eye = Scene.instantiate()
@@ -63,7 +182,6 @@ func run() -> void:
 	var offer: Dictionary = aboard.call(0)
 	check(offer["blocker"] == "" and int(offer["ships"]) == 1 and int(offer["landers"]) == 2, "nothing stands in the way: %s" % offer)
 	check(absf(float(offer["way_s"]) - 1.5*float(sim.get_new_world(0)["way_s"])) < 1e-6, "with two engines it takes half as long again")
-	var craft: Vector3 = sim.get_own_ships()[0]["position_m"]
 	var helps := float(eye.great_desk.great()["study_gain"])
 	keep("before")
 	buttons[0].pressed.emit()
@@ -93,6 +211,8 @@ func run() -> void:
 	check(int(won["n"]) == 1 and won["title"] == "A voyage aboard Long Morning", "that is won")
 	check(view.guide.next()[0].contains("2 landers"), view.guide.next()[0])
 	keep("there")
+	fly_out()
+	var stood: Vector3 = craft()["position_m"]
 	# Two landers, two places.
 	for k in range(2):
 		check(sim.go_to_new_site(k), "a lander for place %d" % (k + 1))
@@ -101,6 +221,8 @@ func run() -> void:
 		check(sim.leave_new_site(), "back up")
 	check(int(info()["aboard"]) == 0, "both are down")
 	step(4)
+	check(float(info()["gas_kg"]) <= tank, "what the small ship took came out of the probe's tank")
+	tank = float(info()["gas_kg"])
 	view._home_key()
 	check(view.said.begins_with("Long Morning is ready"), view.said)
 	view._home_key()
@@ -109,7 +231,7 @@ func run() -> void:
 		sim.advance_ticks(10_000_000)
 	step(14)
 	check(not info().has("carrier") and float(eye.great_desk.great()["study_gain"]) == helps, "home, and it helps as before")
-	check((sim.get_own_ships()[0]["position_m"] as Vector3).distance_to(craft) < 0.01 and sim.get_own_ships()[0].has("hall"), "the small ship stands where it stood")
+	check((sim.get_own_ships()[0]["position_m"] as Vector3).distance_to(stood) < 0.01 and sim.get_own_ships()[0].has("hall"), "the small ship stands where it stood")
 	check(flight.take_craft(0) == "", "and can be flown")
 	check(String(sim.get_new_world(0)["great"][0]["blocker"]) == "" or String(sim.get_new_world(0)["great"][0]["blocker"]).contains("iron"), "another voyage: " + String(sim.get_new_world(0)["great"][0]["blocker"]))
 	var kept: String = sim.save_json()

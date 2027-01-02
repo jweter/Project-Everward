@@ -50,8 +50,11 @@ inline FlightState own_in_berth(const ShipDrawing& d, const DrawingNumbers& n, d
     const auto p = own_berth_place(d, n);
     return own_beside_yard(n, p.side_m, p.up_m, gas_kg);
 }
-// Where the tug puts them: in a row beyond the berth, in the order they were built.
+// Where the tug puts them: in a row beyond the berth, in the order they were built. At another world it
+// is the place in the hall that the ship left.
+inline constexpr double out_tow_least_s = 20.0, out_tow_mps = 40.0;
 inline FlightState own_mooring(const std::vector<OwnShip>& all, std::size_t which) {
+    if (const auto& from = all[which].from) { auto at = *from; at.gas_kg = all[which].at.gas_kg; return at; }
     double side = 36.0;
     for (std::size_t i = 0; i < which; ++i) side += 2.0 * all[i].shape.wide_m + 4.0;
     const auto& s = all[which];
@@ -59,7 +62,8 @@ inline FlightState own_mooring(const std::vector<OwnShip>& all, std::size_t whic
 }
 inline double own_tow_time_s(const std::vector<OwnShip>& all, std::size_t which) {
     const auto to = own_mooring(all, which); const auto& a = all[which].at.position_m;
-    return std::max(own_tow_least_s, std::hypot(to.position_m[0] - a[0], to.position_m[1] - a[1], to.position_m[2] - a[2]) / own_tow_mps);
+    const double far = std::hypot(to.position_m[0] - a[0], to.position_m[1] - a[1], to.position_m[2] - a[2]);
+    return all[which].from ? std::max(out_tow_least_s, far / out_tow_mps) : std::max(own_tow_least_s, far / own_tow_mps);
 }
 // Where it is now. On the tug it goes up, over and down again.
 inline FlightState own_now(const std::vector<OwnShip>& all, std::size_t which) {
@@ -73,7 +77,7 @@ inline FlightState own_now(const std::vector<OwnShip>& all, std::size_t which) {
     for (std::size_t i = 0; i < 4; ++i) dot += to.attitude[i] * s.at.attitude[i];
     for (std::size_t i = 0; i < 4; ++i) { p.attitude[i] = (1.0 - t) * s.at.attitude[i] * (dot < 0.0 ? -1.0 : 1.0) + t * to.attitude[i]; n += p.attitude[i] * p.attitude[i]; }
     for (auto& q : p.attitude) q /= std::sqrt(n);
-    for (std::size_t i = 0; i < 3; ++i) p.position_m[i] = (1.0 - t) * s.at.position_m[i] + t * to.position_m[i] + over[i] * own_tow_over_m * 4.0 * t * (1.0 - t);
+    for (std::size_t i = 0; i < 3; ++i) p.position_m[i] = (1.0 - t) * s.at.position_m[i] + t * to.position_m[i] + over[i] * (s.from ? 0.0 : own_tow_over_m * 4.0 * t * (1.0 - t));
     return p;
 }
 // ---- touching
@@ -169,6 +173,7 @@ struct OwnWheel {
     int gate{-1};                                      // the next hoop, -1 while nobody counts
     int passed{};
     double trial_s{}, last_s{}, bump_mps{}, gas_kgps{};
+    int look{-1};                                      // the place on the world below that the nose is held on
     bool held{};                                       // by the arms of a hall, until it is pushed or turned
     [[nodiscard]] bool asked() const { for (std::size_t i = 0; i < 3; ++i) if (command.push[i] != 0.0 || command.turn[i] != 0.0) return true; return false; }
 };

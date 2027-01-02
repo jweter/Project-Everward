@@ -59,6 +59,8 @@ func unseen() -> int:
 
 func line() -> String:
 	var info: Dictionary = v.info
+	if v.flight.on():
+		return v.flight.line()
 	if v.under_way():
 		if info.has("carrier"):
 			var left := float(info["left_s"])/float(v.world["way_s"])
@@ -130,6 +132,8 @@ func next() -> Array:
 		return ["Nobody has been there before you. What it is like, only going there will tell." if String(info["stage"]) == "out" and int(world["visits"]) == 0 else "It is the same way as before." if String(info["stage"]) == "out" else "Back, with what you saw.", "look, or press T to let time pass faster"]
 	if v.falling():
 		return ["The lander is on its way down, and nothing can help it now.", "look"]
+	if v.flight.on():
+		return v.flight.next()
 	if int(info["site"]) < 0:
 		var flying := swarm()
 		if not flying.is_empty():
@@ -139,7 +143,7 @@ func next() -> Array:
 		if world.has("people") and not world["people_woken"] and String(world["sites"][int(world["people_site"])]["blocker"]) == "":
 			return ["%s knows this world. What it means lies near place %d." % [Colony.WORDS[world["people"]]["told"], int(world["people_site"]) + 1], "press %d to go there" % (int(world["people_site"]) + 1)]
 		if int(info["aboard"]) > 0:
-			return [what + (" Your lander can go down to one of three places." if int(info["aboard"]) == 1 else " There are %d landers in the halls, one for each place." % int(info["aboard"])), "press 1, 2 or 3 to choose where"]
+			return [what + (" Your lander can go down to one of three places." if int(info["aboard"]) == 1 else " There are %d landers in the halls, one for each place." % int(info["aboard"])), "press 1, 2 or 3 to choose where" + v.flight.offer()]
 		for k in range(3):
 			if world["sites"][k]["down"] and int(world["sites"][k]["known"]) < int(world["sites"][k]["most"]):
 				return ["Your rover stands at place %d and waits. You have %d of %d notes from there." % [k + 1, int(world["sites"][k]["known"]), int(world["sites"][k]["most"])], "press %d to look through its eye" % (k + 1)]
