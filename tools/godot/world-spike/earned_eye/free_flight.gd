@@ -15,6 +15,8 @@ const Successor := preload("res://earned_eye/successor.gd")
 const Shipyard := preload("res://earned_eye/shipyard.gd")
 const MainEngine := preload("res://earned_eye/main_engine.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
+const OldWrecks := preload("res://earned_eye/old_wrecks.gd")
+const WreckNotes := preload("res://earned_eye/old_wreck_notes.gd")
 
 ## Which axis a key asks for: [push or turn, axis, sign]. Body axes: x forward, y left, z up.
 const KEYS := {
@@ -31,6 +33,7 @@ const HAND_OVER_S := 4.0
 const TURN_LEAD_S := 0.8
 const WHOLE_TURN_DPS2 := 1.5     # how hard the jets turn both halves together, a little under what they do
 const BODY_TURN_DPS2 := 3.6      # and the new body, which is lighter
+const OLD_PLACE := 2              # the two old wrecks hang above the great rock (wreck_place)
 const ROCK_TRIP_KG := 30.0       # to the rock, with some to spare
 
 var held: Dictionary = {}
@@ -51,6 +54,12 @@ var family: Dictionary = {}       # get_family, empty until the first child has 
 var voyage: Dictionary = {}       # get_voyage, empty until the main engine is mended
 var ground: Node3D               # the place the ship is at, when that is not the first rock
 var ground_at := -1
+var old: Dictionary = {}          # get_old_wrecks, empty away from them until something is known
+var old_ones: OldWrecks          # the two old ships above the great rock (docs/OLD_WRECKS_MK1.md)
+var to_old := false               # the player is on the way to them, or among them
+var known_old := {}               # how much was known of each a moment ago
+var found_last := ""
+var old_goal := ""                # the trace that is looked for now
 var child: Successor              # the one it makes that is not a tool
 var legacy: Dictionary = {}       # get_legacy: the body the player left, empty until then
 var skin: Successor               # the new body, once there is one. `aft` is the frame of the one the player is in
@@ -265,6 +274,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 			rock.build(marks.host.sim)
 		rock.global_transform = Transform3D(axes, origin + axes*(info["rock_m"] as Vector3))
 		_show_ground()
+		_show_old_ones(delta)
 		if String(hauling.get("cargo", "")) == "rock":
 			_dig_site()
 	hauler.follow(hauling, delta)
@@ -324,6 +334,144 @@ func _show_ground() -> void:
 		ground.global_transform = Transform3D(axes, origin + axes*(info["rock_m"] as Vector3))
 	if under_way() and there < 0:
 		rock.visible = in_sight()
+
+func at_old() -> bool:
+	return bool(old.get("here", false)) and whole() and not under_way()
+
+func _show_old_ones(delta: float) -> void:
+	if to_old and (not at_old() or plotted() or old["all"]):
+		to_old = false
+	if old_ones == null:
+		if not at_old():
+			return
+		old_ones = OldWrecks.new()
+		add_child(old_ones)
+		old_ones.build(marks.host)
+	if old.is_empty():
+		known_old.clear()
+	for q in old.get("traces", []):
+		# Loaded with some of them known, none of them is news.
+		var n := int(q["seen"]) + int(q["answered"])
+		if n > int(known_old.get(q["id"], n)):
+			found_last = WreckNotes.RECORDS[q["id"]][0] if q["answered"] else WreckNotes.NAMES[q["id"]]
+			marks.host.last_command = "%s. O opens your notes." % found_last
+		known_old[q["id"]] = n
+	if not at_old():
+		old_ones.follow({}, Transform3D.IDENTITY, 0.0, false, delta)
+		return
+	var on := origin + axes*(old["middle_m"] as Vector3)
+	old_ones.global_transform = Transform3D(axes, on)
+	var ship := _ship_eye()
+	old_ones.follow(old, ship, ship.origin.distance_to(on), marks.host.interface_cues != null and marks.host.interface_cues.enabled, delta)
+	if to_old:
+		_next_trace()
+
+## The front of the ship, where its lamp is, looking along the nose.
+func _ship_eye() -> Transform3D:
+	var turn := hull()
+	return Transform3D(turn, origin + axes*(info["pivot_m"] as Vector3) - turn.z*5.2 + turn.y*1.6)
+
+func trace(id: String) -> Dictionary:
+	for t in old.get("traces", []):
+		if t["id"] == id:
+			return t
+	return {}
+
+## The nearest thing not understood yet. It stays the goal until it is, so that the words do not jump.
+func _next_trace() -> void:
+	if old_goal != "" and not trace(old_goal).get("done", true):
+		return
+	var least := INF
+	old_goal = ""
+	for t in old["traces"]:
+		var far := ((t["at_m"] as Vector3) - (info["pivot_m"] as Vector3)).length()
+		if not t["done"] and far < least:
+			least = far
+			old_goal = t["id"]
+
+## What was understood last: [heading, seen, thought].
+func last_found() -> Array:
+	var all: Array = WreckNotes.entries(old)
+	for e in all:
+		if e[0] == found_last:
+			return e
+	return all.back()
+
+## On the side it can be seen from. From the other one it is a way round, not through.
+func beneath(t: Dictionary) -> bool:
+	var off := (info["pivot_m"] as Vector3) - (t["at_m"] as Vector3)
+	return off.normalized().dot(t["out"]) > 0.25
+
+func to_trace() -> Vector3:
+	var t := trace(old_goal)
+	if t.is_empty():
+		return (old["middle_m"] as Vector3) - (info["pivot_m"] as Vector3)
+	if beneath(t):
+		return (t["at_m"] as Vector3) - (info["pivot_m"] as Vector3)
+	var at: Vector3 = t["at_m"]
+	var side := 60.0 if (info["pivot_m"] as Vector3).y > at.y else -60.0
+	return at + Vector3(0, side, -55.0) - (info["pivot_m"] as Vector3)
+
+## Near enough to make it out, and it only has to be looked at.
+func before_trace() -> bool:
+	var t := trace(old_goal)
+	return not t.is_empty() and beneath(t) and to_trace().length() < float(old["reach_m"]) - 3.0
+
+## Y: up to the old ships, away from them again, or a flash of the lamp at a record that waits for one.
+func old_key() -> String:
+	if not at_old():
+		return ""
+	var now := trace(String(old["in_view"]))
+	if now.get("record", false) and now["seen"] and not now["answered"]:
+		if marks.host.sim.flash_at_wreck():
+			old_ones.lamp_flash()
+		return ""
+	if to_old:
+		to_old = false
+		return "You leave the old wrecks alone for now."
+	if plotted():
+		return "A road is drawn. Press J and forget it first."
+	if held_still():
+		return "The ship holds still for the hauler. Call it home first."
+	if old["all"]:
+		return "You have seen all there is to see from out here. O opens your notes."
+	jose.on = false
+	let_go()
+	to_old = true
+	return "You fly up to them."
+
+## What to do before a trace: stop, turn the nose to it, hold still, answer.
+func _look_closely() -> void:
+	var t := trace(old_goal)
+	var to := bearing(to_trace())
+	var rate: Vector3 = (info["rate_rps"] as Vector3)*rad_to_deg(1.0)
+	var ahead := Vector2(to.x - rate.z*TURN_LEAD_S, to.y + rate.y*TURN_LEAD_S)
+	var was := doing
+	doing = "look"
+	if speed() > (0.05 if was == "stop" else 0.25):
+		doing = "stop"
+	elif absf(to.x) > (3.0 if was == "turn" else 8.0) and (was != "turn" or ahead.x*to.x > 0.0):
+		doing = "turn"
+	elif absf(to.y) > (3.0 if was == "tip" else 8.0) and (was != "tip" or ahead.y*to.y > 0.0):
+		doing = "tip"
+	elif info["scheme"] != "flight-assist" and Vector2(rate.y, rate.z).length() > (0.5 if was == "still" else 2.0):
+		doing = "still"
+	match doing:
+		"stop":
+			said = "hold Space to stop in front of it"
+		"turn":
+			said = "hold %s to turn %s %.0f°" % ["A" if to.x > 0.0 else "D", "left" if to.x > 0.0 else "right", absf(to.x)]
+		"tip":
+			said = "hold the %s arrow to tip the nose %s %.0f°" % ["up" if to.y > 0.0 else "down", "up" if to.y > 0.0 else "down", absf(to.y)]
+		"still":
+			said = "hold %s to stop the turn" % (("D" if rate.z > 0.0 else "A") if absf(rate.z) > absf(rate.y) else "the up arrow" if rate.y > 0.0 else "the down arrow")
+		_:
+			if not t["seen"]:
+				said = "hold still and look: %.0f%%" % (100.0*float(t["share"]))
+			elif int(old["flashes"]) == 0:
+				said = ("that was not its number. " if int(old["wrong"]) > 0 else "") + "count, then press Y once for each %s" % ("knock" if old_goal == "heart" else "light")
+			else:
+				said = "%d so far. Once more with Y, or wait and it takes that for your answer" % int(old["flashes"])
 
 ## Where to stand off from a place: level with it, so that it hangs in the sky and not in front
 ## of the moon, and a good part of the way round from the sun, where ground shows its shape.
@@ -1076,16 +1224,22 @@ func stern_eye() -> Transform3D:
 func to_goal() -> Vector3:
 	if plotted():
 		return (voyage["road"] as Vector3)*1000.0
+	if to_old:
+		return to_trace()
 	return (info["rock_m"] as Vector3) - (info["pivot_m"] as Vector3) if whole() else to_break()
 
 ## Half the width of the place, for the bracket round it.
 func half_across() -> float:
+	if to_old:
+		return 4.0 if to_goal().length() < 130.0 else 80.0
 	return 30.0 if goal_place() < 0 or works.is_empty() else 0.5*float(works["bodies"][goal_place()]["across_m"])
 
 ## Clear space to it.
 func gap() -> float:
 	if under_way():
 		return maxf(to_goal().length() - 33.0, 0.0)
+	if to_old:
+		return maxf(to_goal().length() - (23.0 if beneath(trace(old_goal)) else 0.0), 0.0)
 	return float(info["rock_gap_m"]) if whole() else float(info["stern_gap_m"])
 
 ## Beside the rock and as good as still: near enough for the hauler to work it.
@@ -1093,6 +1247,8 @@ func at_rock() -> bool:
 	return arrived() and not plotted() and not under_way() and gap() < 36.0 and speed() < 0.5
 
 func arrived() -> bool:
+	if to_old:
+		return false
 	return bool(info.get("rock_found" if whole() else "stern_found", false))
 
 ## The torn end of the stern, from the probe, in flight axes.
@@ -1157,6 +1313,8 @@ func prompt() -> String:
 		return "The road to %s: %.1f of %.1f m/s   %.1f kg of gas" % [name_of(goal_place()), maxf(float(voyage["along_mps"]), 0.0), float(voyage["burn_mps"]), float(info["gas_kg"])]
 	var way := closing()
 	var going := "closing at %.1f m/s" % way if way > 0.05 else "falling behind at %.1f m/s" % -way if way < -0.05 else "holding still" if speed() < 0.05 else "passing at %.1f m/s" % speed()
+	if to_old:
+		return "%s %.0f m, %s   %.1f kg of gas" % ["Old wrecks", to_goal().length(), going, float(info["gas_kg"])]
 	if whole():
 		return "%s %.0f m, %s   %.1f kg of gas" % ["Rock" if home() else "Ground", maxf(gap(), 0.0), going, float(info["gas_kg"])]
 	var text := "Stern %.1f m, " if docking() else "Stern %.0f m, "
@@ -1217,6 +1375,11 @@ func flying_keys() -> Array:
 			keys.append(["T", "time-lapse"])
 		if can_voyage():
 			keys.append(["J", "where to"])
+		if at_old() and not held_still() and not plotted() and not old["all"]:
+			var now := trace(String(old["in_view"]))
+			keys.append(["Y", "flash your lamp" if now.get("record", false) and now["seen"] and not now["answered"] else "leave the wrecks" if to_old else "fly up to the wrecks"])
+		if not WreckNotes.entries(old).is_empty():
+			keys.append(["O", "what you found"])
 		if not family.is_empty():
 			keys.append(["I", "letters" if int(family["unread"]) == 0 else "a new letter" if int(family["unread"]) == 1 else "%d new letters" % int(family["unread"])])
 		if sharp() and own_view():
@@ -1379,6 +1542,9 @@ func _think() -> void:
 	if plotted():
 		_take_road()
 		return
+	if to_old and before_trace():
+		_look_closely()
+		return
 	var to := bearing(to_goal())
 	var way := closing()
 	# Speed that does not lead there, as the hull feels it: y to its left, z up.
@@ -1513,8 +1679,14 @@ class Marks extends Control:
 			return
 		var there: Node3D = flight.aft if not flight.whole() else flight.rock if flight.goal_place() < 0 else flight.ground
 		var at: Vector3 = there.global_position
+		if flight.to_old:
+			at = flight.origin + flight.axes*((flight.info["pivot_m"] as Vector3) + flight.to_goal())
 		var far := camera.global_position.distance_to(at)
 		var words := "%s  %.0f m" % ["YOUR STERN" if not flight.whole() else "ROCK" if flight.goal_place() < 0 else flight.name_of(flight.goal_place()).trim_prefix("the ").to_upper(), maxf(flight.gap(), 0.0)]
+		if flight.to_old:
+			words = "%s  %.0f m" % ["THE OLD WRECKS" if flight.to_goal().length() > 130.0 else "LOOK HERE", flight.to_goal().length()]
+		elif flight.at_old() and not flight.old["all"]:
+			_not_rock(camera, area, scale, seen)
 		var behind := camera.is_position_behind(at)
 		var spot := area.position + camera.unproject_position(at)*scale if not behind else Vector2(-1, -1)
 		if not behind and seen.grow(-30.0).has_point(spot):
@@ -1548,6 +1720,19 @@ class Marks extends Control:
 			draw_line(middle, tip, Color(COOL, 0.55), 1.5, true)
 			draw_circle(tip, 4.0, COOL)
 		_order(seen, middle)
+	## Something else hangs above this ground. A quiet mark: nobody has to go there.
+	func _not_rock(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
+		var at: Vector3 = flight.old_ones.global_position
+		if camera.global_position.distance_to(at) < 150.0:
+			return      # right beside them the picture says it
+		var words := "%s  %.0f m" % ["TWO OLD WRECKS" if int(flight.old["known"]) > 0 else "NOT ROCK", camera.global_position.distance_to(at)]
+		var spot := area.position + camera.unproject_position(at)*scale if not camera.is_position_behind(at) else Vector2(-1, -1)
+		if spot.x >= 0.0 and seen.grow(-30.0).has_point(spot):
+			draw_arc(spot, 46.0, 0.0, TAU, 48, Color(WARM, 0.55), 1.5, true)
+			_words(spot - Vector2(0, 58.0), words, WARM, 13)
+		else:
+			var local := camera.global_basis.inverse()*(at - camera.global_position)
+			_arrow(seen, Vector2(local.x, -local.y), words)
 	## Where to point: three rings that open toward the player, and how fast it already goes.
 	func _road(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2, middle: Vector2) -> void:
 		var way: Vector3 = (flight.axes*(flight.voyage["road"] as Vector3)).normalized()
