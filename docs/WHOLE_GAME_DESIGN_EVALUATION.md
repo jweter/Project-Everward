@@ -48,7 +48,7 @@ Scores: 1 broken, 2 a lot of friction, 3 works but can be better, 4 strong, 5 co
 
 | Finding | Now |
 | --- | --- |
-| Long NEXT cards widen the screen or lose text | Real, and small. With the game's own font, 1 of 192 cards on the road to orbit was too wide, in a 960 pixel window only. At 1280 pixels, 39 had a line cut short whose full text was not on the button. Fixed by that audit's change. |
+| Long NEXT cards widen the screen or lose text | Real, and small. With the game's own font, 1 of the 192 cards seen on parts of the plain and the workshop road was too wide, in a 960 pixel window only. At 1280 pixels, 39 had a line cut short whose full text was not on the button. Fixed by that audit's change. |
 | Progress lost by accident | Worst case fixed in #774, the rest in #827, which is open |
 | Graphics device loss | Still open, see 2 |
 | Waking up to orbit not verified | Automatic players finish it on every change. No person has since December 27 |
