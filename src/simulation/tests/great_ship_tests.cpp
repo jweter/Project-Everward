@@ -34,7 +34,7 @@ int main() {
     great_step_v1(one, rich, 7000.0); for (int i = 0; i < 7000; ++i) great_step_v1(many, rich, 1.0);
     assert(one.ships[0].done() == many.ships[0].done() && std::abs(one.ships[0].work - many.ships[0].work) < 1e-6);
     // Engines on one side turn it round; an opposite pair does not.
-    y = many; steps(y, rich, 0); y.ships[0].built[7] = great_engine; 
+    y = many; steps(y, rich, 0); y.ships[0].built[7] = great_engine;
     for (int i = 8; i < 12; ++i) assert(great_ask(y, i, i == 8 ? great_engine : 4));
     steps(y, rich, 0);
     const auto has = [&](std::string_view f) { const auto all = great_faults(y.ships[0]); return std::find(all.begin(), all.end(), f) != all.end(); };
