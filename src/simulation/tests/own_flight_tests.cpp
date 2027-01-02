@@ -47,6 +47,16 @@ int main() {
         CHECK(own_touch(all[1].at, s.shape, s.shape.balls[0].r, [&](auto&& f) { for (const auto& b : s.shape.balls) f(own_ball_m(all[0].at, b)); }).gap_m > 0.0);
         CHECK(std::abs(flight_to_world(s.at.attitude, {1, 0, 0})[0] - yard_frame().ahead[0]) < 1e-9 && std::abs(flight_to_world(s.at.attitude, {0, 0, 1})[2] - yard_frame().up[2]) < 1e-9);
     }
+    {   // However long the row of moorings grows, the ship at its end can be filled there, and only there.
+        ShipDrawing d; for (const auto& x : starts) if (x.name == "Prime") d = x;
+        d.size = drawing_size_max;
+        std::vector<OwnShip> all(own_ships_most, own_ship(d, own_in_berth(d, drawing_numbers(d), 0.0)));
+        for (std::size_t i = 0; i < all.size(); ++i) all[i].at = own_mooring(all, i);
+        const Way rock = {0.0, 0.0, 0.0};
+        CHECK(own_apart_m(all.back().at.position_m, rock) > own_fill_m);
+        for (std::size_t i = 0; i < all.size(); ++i) CHECK(own_at_hoses(all, i, rock));
+        all.back().at.position_m[0] += 400.0; CHECK(!own_at_hoses(all, all.size() - 1, rock));
+    }
     // Nothing stands in a hoop, not even for the widest ship.
     for (auto d : starts) { d.size = drawing_size_max; auto s = own_ship(d, {});
         for (int g = 0; g < trial_gates; ++g) { s.at.position_m = trial_gate_m(g); s.at.attitude = attitude_from(trial_way(g), yard_frame().side, cross3(trial_way(g), yard_frame().side)); if (gap(s.at, s.shape) < 1.0) {std::fprintf(stderr, "%s: hoop %d has %.1f m free\n", d.name.c_str(), g, gap(s.at, s.shape)); ++bad;} } }

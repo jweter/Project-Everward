@@ -124,6 +124,33 @@ func run() -> void:
 	eye.sync_hull()
 	step(2)
 	check(flight.fleet.ships.size() == 1 and not flight.craft_view(), "and nobody is at the controls in it")
+	# Two ships, and then a save where only the first of them is another one.
+	var from := json.find("[", json.find("\"ships\"")) + 1
+	var until := from
+	var deep := 0
+	while until < json.length():
+		deep += {"{":1, "}":-1}.get(json[until], 0)
+		until += 1
+		if deep == 0 and json[until - 1] == "}":
+			break
+	var one := json.substr(from, until - from)
+	var called: String = flight.fleet.all[0]["drawing"]["name"]
+	# The gas in both was given by the dock.
+	var given := RegEx.create_from_string("\"tanked_kg\":\\s*([0-9.e+]+)").search(json, until)
+	var rest := json.substr(until, given.get_start(1) - until) + str(ceilf(2.0*float(given.get_string(1))) + 1.0) + json.substr(given.get_end(1))
+	var two := json.substr(0, until) + "," + one + rest
+	check(sim.load_json(two), "a save with two ships loads")
+	if flight.fleet.all.is_empty() or failures > 0:
+		print("OWN_FLIGHT_FAIL")
+		quit(1)
+		return
+	eye.sync_hull()
+	step(2)
+	var second: Node = flight.fleet.ships[1].body
+	check(sim.load_json(json.substr(0, from) + one.replace("\"%s\"" % called, "\"Other\"") + "," + one + rest), "and one where the first is another")
+	eye.sync_hull()
+	step(2)
+	check(flight.fleet.ships.size() == 2 and flight.fleet.ships[1].body != second and flight.fleet.ships[0].body.drawing["name"] == "Other", "every ship in the row is drawn as the save has it")
 	eye.queue_free()
 	await process_frame
 	print("OWN_FLIGHT_", "PASS" if failures == 0 else "FAIL", " checks=", checks, " failures=", failures)

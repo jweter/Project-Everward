@@ -13,7 +13,7 @@ Not yet tried by a person. All numbers are a versioned gameplay balance proposal
 - "Have it built" lays a kept drawing without faults down in a berth beside the [yard](SHIPYARD_MK1.md). It stands there as a drawing in light and becomes real from the nose aft. X in the yard looks at it, T passes the time, and the upgrade screen shows it when it is whole.
 - A whole ship leaves its berth with F in the yard, or "Fly it" on the desk. The probe has to hold still beside the dock: the player flies the ship from afar, and sees it from behind. The keys are those of free flight.
 - T lights a course of eight hoops round the rock. The clock starts at the first hoop and stops when the ship comes through it again. Each ship keeps its best time, so two designs can be measured against each other.
-- G fills the tanks near the dock with what the dock can spare. L lets go: the ship comes to rest by itself and stays there. H sends the tug, which brings it to its mooring beside the yard.
+- G fills the tanks near the dock, or at the ship's own mooring, with what the dock can spare. L lets go: the ship comes to rest by itself and stays there. H sends the tug, which brings it to its mooring beside the yard.
 
 ## Rules (`ship_drawing.hpp`)
 - A drawing is a name, a size, up to 16 body parts from nose to stern, and parts on small collars. There are 21 kinds of parts.

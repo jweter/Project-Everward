@@ -138,7 +138,11 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 	said_s = maxf(0.0, said_s - delta)
 	flash = maxf(0.0, flash - delta)
 	knock_s = maxf(0.0, knock_s - delta)
-	while ships.size() > all.size() or not ships.is_empty() and ships[-1].body.drawing != all[ships.size() - 1]["drawing"]:
+	# Another save can hold another ship anywhere in the row: what stands from there on is made anew.
+	var same := 0
+	while same < mini(ships.size(), all.size()) and ships[same].body.drawing == all[same]["drawing"]:
+		same += 1
+	while ships.size() > same:
 		ships.pop_back().body.queue_free()
 	while ships.size() < all.size():
 		ships.append(_make(sim, all[ships.size()]))

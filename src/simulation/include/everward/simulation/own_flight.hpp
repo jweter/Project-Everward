@@ -11,6 +11,7 @@
 
 namespace everward::simulation {
 inline constexpr double own_fill_m = 150.0;            // from the rock's middle: the dock's hoses reach this far
+inline constexpr double own_moored_m = 5.0;            // and the hose of a mooring this far
 inline constexpr double own_fill_least = 0.05;         // of its tanks: with less it does not leave
 inline constexpr double own_signal_m = 1500.0, own_lost_m = 3000.0;   // the signal grows weak; the tug goes after it
 inline constexpr double own_tow_least_s = 60.0, own_tow_mps = 4.0, own_tow_over_m = 60.0;
@@ -74,6 +75,11 @@ inline Way own_ball_m(const FlightState& s, const OwnShape::Ball& b) {
     return p;
 }
 inline double own_apart_m(const Way& a, const Way& b) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+// The dock's hoses reach all round the rock, and every mooring has its own, however long the row grows.
+inline bool own_at_hoses(const std::vector<OwnShip>& all, std::size_t which, const Way& rock_m) {
+    const auto& at = all[which].at.position_m;
+    return own_apart_m(at, rock_m) <= own_fill_m || own_apart_m(at, own_mooring(all, which).position_m) <= own_moored_m;
+}
 // How near it is to balls of this size. each(f) calls f(point) for every one.
 template <class Each> inline RockTouch own_touch(const FlightState& s, const OwnShape& shape, double ball_m, Each&& each) {
     RockTouch t;
