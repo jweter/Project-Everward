@@ -11,6 +11,7 @@ const DiggerWheel := preload("res://earned_eye/digger_wheel.gd")
 const TugWheel := preload("res://earned_eye/tug_wheel.gd")
 const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const StarBelt := preload("res://earned_eye/star_belt.gd")
+const GreatHull := preload("res://earned_eye/great_hull.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Successor := preload("res://earned_eye/successor.gd")
 const Shipyard := preload("res://earned_eye/shipyard.gd")
@@ -77,6 +78,7 @@ var told := false                 # and has read what happened
 var in_ring := false              # not out of the dock yet
 var closer := false               # through the better eye, close up
 var belt: StarBelt
+var great_ships: Array[GreatHull] = []     # that have come home, far off in the sky
 var workers: Node3D              # what the finished dock makes
 var fire: MainEngine                # the main engine, once it is mended
 var lit_s := 0.0                  # seconds it has burned since the game was loaded
@@ -588,6 +590,29 @@ func _belt() -> void:
 	if belt != null:
 		belt.follow(share, sun(), marks.host.camera)
 
+## Your great ships, as large as they are (docs/GREAT_SHIPS_MK1.md): three kilometers off, each on its own side.
+const GREAT_AT := [Vector3(-0.62, 0.34, -0.71), Vector3(0.66, 0.42, -0.62), Vector3(0.10, 0.78, 0.62)]
+const GREAT_OFF_M := 3200.0
+func _great_ships() -> void:
+	var all: Array = works["station"]["sun"]["great"]["ships"].filter(func(s): return float(s["home_share"]) > 0.0)
+	while great_ships.size() > all.size():
+		great_ships.pop_back().queue_free()
+	for i in range(all.size()):
+		if i >= great_ships.size():
+			var hull := GreatHull.new()
+			hull.scale = Vector3.ONE*100.0
+			hull.rotation = Vector3(0.38, 1.25 + 2.1*i, 0.16)
+			great_ships.append(hull)
+			hull.set_meta("met", float(all[i]["home_share"]) >= 1.0)    # one that comes now is pointed out
+		if great_ships[i].get_parent() != dock:
+			if great_ships[i].get_parent() != null:
+				great_ships[i].get_parent().remove_child(great_ships[i])
+			dock.add_child(great_ships[i])
+		great_ships[i].follow(all[i])
+		great_ships[i].set_meta("called", String(all[i]["name"]))
+		var left := 1.0 - float(all[i]["home_share"])
+		great_ships[i].position = GREAT_AT[i].normalized()*(GREAT_OFF_M + 45000.0*left*left)
+
 ## The player looks out of the new body, or out of the old one.
 func _go_into(new_one: bool) -> void:
 	aft = skin.body if new_one else old_aft
@@ -757,6 +782,7 @@ func _show_works(delta: float) -> void:
 		workers.newest = wheel.which()
 	workers.follow(works, marks.host.sim, sun(), dock, rock, building, delta)
 	_belt()
+	_great_ships()
 	if marks.host.new_world_desk != null:      # an observatory shows where to look, however the search is opened
 		marks.host.new_world_desk.sees_better(float(works["station"]["sky_share"]))
 	var seen := DockWorks.seen(works)
@@ -1221,7 +1247,25 @@ func stern_view() -> bool:
 func has_rock_eye() -> bool:
 	return dock != null and dock.visible
 
+## From behind the dock, with a great ship over it.
+var to_great := -1
+func look_at_great(which: int) -> void:
+	look_at_dock()
+	to_great = which
+
+func great_view() -> bool:
+	return rock_view() and to_great >= 0 and to_great < great_ships.size()
+
+func _great_eye() -> Transform3D:
+	var off: Vector3 = GREAT_AT[to_great]
+	var flat := Vector3(off.x, 0, off.z).normalized()
+	var sway := Vector3(sin(since*0.05)*0.5, sin(since*0.037)*0.25, 0.0)
+	var aside := flat.rotated(Vector3.UP, 0.40)           # the dock to one side, the ship beside it
+	var at: Vector3 = dock.global_transform*(aside*-34.0 + Vector3(0, float(building["ring_up_m"]) + 1.0, 0) + sway)
+	return Transform3D(Basis.looking_at(dock.global_basis*(flat.rotated(Vector3.UP, 0.13) + Vector3(0, off.y*0.70/Vector2(off.x, off.z).length(), 0)), dock.global_basis.y), at)
+
 func look_at_dock() -> void:
+	to_great = -1
 	from_rock = true
 	from_yard = false
 	from_center = false
@@ -1256,6 +1300,8 @@ func rock_view() -> bool:
 
 ## Behind the ring, a little below its middle: the dock, and the probe beyond it.
 func rock_eye() -> Transform3D:
+	if to_great >= 0 and to_great < great_ships.size():
+		return _great_eye()
 	var up := float(building["ring_up_m"])
 	var sway := Vector3(sin(since*0.05)*0.5, sin(since*0.037)*0.25, 0.0)
 	# With a control center on top there is more to see, so it stands farther off.
@@ -1294,6 +1340,7 @@ func hauler_sight() -> Transform3D:
 
 ## Your own eye, the hauler's, the stern's, the one on the rock, and round again.
 func next_eye() -> void:
+	to_great = -1
 	watch_dock = false
 	if hauler_view():
 		from_hauler = false
@@ -1824,7 +1871,9 @@ class Marks extends Control:
 				_words(Vector2(middle.x, seen.position.y + 44.0), flight.yard_title(), COOL, 13)
 			return
 		if flight.rock_view():
-			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE ROCK", COOL, 13)
+			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM THE ROCK" if not flight.great_view() else "SEEN FROM BEHIND YOUR DOCK", COOL, 13)
+			if flight.great_view():
+				_great(camera, area, scale, seen)
 			return
 		if flight.stern_view():
 			_words(Vector2(middle.x, seen.position.y + 44.0), "SEEN FROM YOUR STERN", COOL, 13)
@@ -1849,6 +1898,7 @@ class Marks extends Control:
 			words = "%s  %.0f m" % ["THE OLD WRECKS" if flight.to_goal().length() > 130.0 else "LOOK HERE", flight.to_goal().length()]
 		elif flight.at_old() and not flight.old["all"]:
 			_not_rock(camera, area, scale, seen)
+		_great(camera, area, scale, seen)
 		var behind := camera.is_position_behind(at)
 		var spot := area.position + camera.unproject_position(at)*scale if not behind else Vector2(-1, -1)
 		if not behind and seen.grow(-30.0).has_point(spot):
@@ -1901,6 +1951,7 @@ class Marks extends Control:
 				for a in [0.0, PI, -PI*0.5]:
 					draw_line(ring + Vector2.from_angle(a)*9.0, ring + Vector2.from_angle(a)*16.0, WARM, 1.5, true)
 		_pointer(area, middle)
+		_great(camera, area, scale, seen)
 		var order: String = fleet.order()
 		if order != "":
 			_words(Vector2(middle.x, seen.position.y + seen.size.y*0.86), order, Color(0.93, 0.95, 0.96), 20)
@@ -1911,6 +1962,24 @@ class Marks extends Control:
 			draw_arc(middle, rim, 0.0, TAU, 72, Color(COOL, 0.22), 1.0, true)
 			draw_line(middle, tip, Color(COOL, 0.55), 1.5, true)
 			draw_circle(tip, 4.0, COOL)
+	## The name of a great ship, and the way to one that the player has not seen yet.
+	func _great(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
+		for hull in flight.great_ships:
+			if not hull.is_visible_in_tree():
+				continue
+			var at: Vector3 = hull.global_position
+			var far := camera.global_position.distance_to(at)
+			if far < 1600.0:
+				continue                 # right beside it the picture says it
+			var words := "%s  %.1f km" % [String(hull.get_meta("called")).to_upper(), far/1000.0]
+			var spot := area.position + camera.unproject_position(at)*scale if not camera.is_position_behind(at) else Vector2(-1, -1)
+			if spot.x >= 0.0 and seen.grow(-30.0).has_point(spot):
+				hull.set_meta("met", true)
+				var tall := 900.0/camera.global_position.distance_to(at)/tan(deg_to_rad(camera.fov*0.5))*area.size.y*0.5
+				_words(spot + Vector2(0, tall + 18.0), words, Color(COOL, 0.8), 13)
+			elif not hull.get_meta("met") or flight.craft_view():
+				var local := camera.global_basis.inverse()*(at - camera.global_position)
+				_arrow(seen, Vector2(local.x, -local.y), words)
 	## Something else hangs above this ground. A quiet mark: nobody has to go there.
 	func _not_rock(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
 		var at: Vector3 = flight.old_ones.global_position

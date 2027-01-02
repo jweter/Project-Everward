@@ -102,6 +102,10 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("list_drop","i"),&EverwardSim::list_drop);
     ClassDB::bind_method(D_METHOD("list_work","on"),&EverwardSim::list_work);
     ClassDB::bind_method(D_METHOD("send_seed","stone"),&EverwardSim::send_seed);
+    ClassDB::bind_method(D_METHOD("send_heart","form"),&EverwardSim::send_heart);
+    ClassDB::bind_method(D_METHOD("ask_section","at","kind"),&EverwardSim::ask_section);
+    ClassDB::bind_method(D_METHOD("drop_section","at"),&EverwardSim::drop_section);
+    ClassDB::bind_method(D_METHOD("great_sets_out","name"),&EverwardSim::great_sets_out);
     ClassDB::bind_method(D_METHOD("order_yards","stone","copying"),&EverwardSim::order_yards);
     ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
@@ -2909,7 +2913,13 @@ Array EverwardSim::get_own_ships() const {
         for (std::size_t k = 0; k < 3; ++k) c[k] += at.position_m[k];
         d["centre_m"] = three(c); d["position_m"] = three(at.position_m); d["velocity_mps"] = three(at.velocity_mps); d["rate_rps"] = three(at.rate_rps);
         d["gas_kg"] = at.gas_kg; d["tank_kg"] = s.numbers.gas_kg; d["long_m"] = s.numbers.long_m; d["wide_m"] = s.shape.wide_m; d["still"] = s.still() && !s.towed();
-        d["far_m"] = own_apart_m(at.position_m, rock_centre_m); d["tow_left_s"] = s.towed() ? std::max(0.0, own_tow_time_s(all, i) - s.tow_s) : 0.0; d["towed"] = s.towed();
+        d["far_m"] = own_apart_m(at.position_m, rock_centre_m);
+        const auto& great = core_.works().station.great;
+        if (const int g = great_signal(great, at.position_m, rock_centre_m); g >= 0) {
+            const auto berth = great_berth(static_cast<std::size_t>(g)); const auto& big = great.ships[static_cast<std::size_t>(g)];
+            d["great"] = String::utf8(big.name.c_str()); d["great_m"] = std::max(0.0, great_hull_gap(big.form, great_local(berth, at.position_m)).gap_m - s.shape.wide_m);
+            d["at_hangar"] = great_beside(great, at.position_m, true) >= 0;
+        } d["tow_left_s"] = s.towed() ? std::max(0.0, own_tow_time_s(all, i) - s.tow_s) : 0.0; d["towed"] = s.towed();
         const auto version = [](int a, int c) { return String((std::to_string(a) + "." + std::to_string(c)).c_str()); };
         Array past; for (const auto& c : s.past) { Dictionary q; q["drawing"] = drawing_out(c.drawing); q["version"] = version(c.major, c.minor); q["since_s"] = c.since_s; q["best_s"] = c.best_s; past.push_back(q); }
         d["version"] = version(s.major, s.minor); d["since_s"] = s.since_s; d["past"] = past; d["moored"] = s.still() && core_.own_moored(i, own_moored_m);
@@ -2926,7 +2936,7 @@ Dictionary EverwardSim::get_own_wheel() const {
     const auto& s = core_.works().yard.ships[w->which];
     const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
     d["which"] = static_cast<int64_t>(w->which); d["gate"] = w->gate; d["passed"] = w->passed; d["gates"] = trial_gates; d["trial_s"] = w->trial_s; d["last_s"] = w->last_s;
-    d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_apart_m(s.at.position_m, rock_centre_m) > own_signal_m; d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
+    d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
     PackedVector3Array at, way;
     for (int i = 0; i < trial_gates; ++i) { at.push_back(three(trial_gate_m(i))); way.push_back(three(trial_way(i))); }
     d["gate_m"] = at; d["gate_way"] = way; d["gate_r_m"] = trial_gate_r_m(s);
@@ -2947,6 +2957,10 @@ bool EverwardSim::list_build(const String& what) { return core_.list_build(to_st
 bool EverwardSim::list_sooner(int64_t i) { return i >= 0 && i < 64 && core_.list_sooner(static_cast<int>(i)); }
 bool EverwardSim::list_drop(int64_t i) { return i >= 0 && i < 64 && core_.list_drop(static_cast<int>(i)); }
 bool EverwardSim::list_work(bool on) { return core_.list_work(on); }
+bool EverwardSim::send_heart(const String& form) { return core_.send_heart(to_std(form)); }
+bool EverwardSim::ask_section(int64_t at, const String& kind) { return core_.ask_section(static_cast<int>(std::clamp<int64_t>(at, -1, 99)), to_std(kind)); }
+bool EverwardSim::drop_section(int64_t at) { return core_.drop_section(static_cast<int>(std::clamp<int64_t>(at, -1, 99))); }
+bool EverwardSim::great_sets_out(const String& name) { return core_.great_sets_out(to_std(name)); }
 bool EverwardSim::send_seed(const String& stone) { return core_.send_seed(to_std(stone)); }
 bool EverwardSim::order_yards(const String& stone, bool copying) { return core_.order_yards(to_std(stone), copying); }
 bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
@@ -3072,6 +3086,31 @@ Dictionary EverwardSim::get_works() const {
             far["stones"] = stones; far["marks"] = marks; far["reached"] = s.marks(); far["share"] = s.share(); far["gain"] = s.gain(); far["watts"] = s.share() * star_w; far["star_w"] = star_w;
             far["iron_kg"] = seed_iron_at_kg(s.out() + 1); far["heavy_kg"] = seed_heavy_kg; far["make_s"] = seed_make_s / works_pace(w); far["way_s"] = seed_way_s; far["blocker"] = String::utf8(core_.make_blocker("seed").c_str());
             sun["swarm"] = far;
+        }
+        {
+            const auto& y = t.great;
+            const double share = t.swarm.share();
+            const auto word = [](std::string_view x) { return String(std::string(x).c_str()); };
+            Dictionary g; Array ships, kinds, forms;
+            for (const auto& k : great_kinds) { Dictionary e; e["id"] = word(k.id); e["power"] = k.power; e["heat"] = k.heat; e["job"] = k.job; e["gain"] = k.job == 3 ? great_gain_each : k.job >= 0 ? great_gain : 0.0; kinds.push_back(e); }
+            for (std::size_t i = 0; i < great_forms.size(); ++i) { Dictionary e; e["id"] = word(great_forms[i].id); e["favours"] = great_forms[i].favours; e["blocker"] = String::utf8(heart_send_blocker(y, static_cast<int>(i)).c_str()); forms.push_back(e); }
+            for (const auto& s : y.ships) {
+                Dictionary e; Array built, orders, faults;
+                for (const int k : s.built) built.push_back(k);
+                for (const auto& o : s.orders) { Dictionary one; one["at"] = o.at; one["kind"] = o.kind; orders.push_back(one); }
+                const auto p = great_planned(s);           // what the player has drawn, built or not
+                for (const auto f : great_faults(p)) faults.push_back(word(f));
+                const auto off = p.push_off();
+                e["form"] = s.form; e["way_s"] = s.way_s; e["way_share"] = 1.0 - s.way_s / heart_way_s; e["built"] = built; e["orders"] = orders; e["work"] = s.work; e["done"] = s.done();
+                e["section_s"] = section_s(s, share); e["light_s"] = section_light_s(share); e["hands_s"] = section_hands_s(s);
+                e["power_made"] = p.power_made(); e["power_used"] = p.power_used(); e["heat_made"] = p.heat_made(); e["heat_shed"] = p.heat_shed(); e["engines"] = p.count(great_engine); e["planned"] = p.done(); e["off_x"] = off[0]; e["off_y"] = off[1];
+                e["faults"] = faults; e["ready"] = great_ready(s); e["name"] = String::utf8(s.name.c_str()); e["home_share"] = s.home_s < 0.0 ? -1.0 : s.home_s / great_home_s; e["home"] = s.home(); e["visited"] = s.visited;
+                ships.push_back(e);
+            }
+            g["open"] = t.swarm.marks() >= 1 || y.out() > 0; g["heart"] = y.heart; g["ships"] = ships; g["kinds"] = kinds; g["forms"] = forms; g["at_work"] = y.at_work();
+            g["iron_kg"] = heart_iron_at_kg(y.out() + 1); g["heavy_kg"] = heart_heavy_kg; g["make_s"] = heart_make_s / works_pace(w); g["way_s"] = heart_way_s; g["home_s"] = great_home_s; g["section_kg"] = section_kg;
+            g["across_m"] = 3.0 * great_half_m; g["dig_gain"] = y.gain(0); g["build_gain"] = y.gain(1); g["study_gain"] = y.gain(2); g["blocker"] = String::utf8(core_.make_blocker("heart").c_str());
+            sun["great"] = g;
         }
         d["station"] = q;
     }

@@ -244,7 +244,7 @@ func speed() -> float:
 
 func line() -> String:
 	var d := mine()
-	return "%.1f m/s   %.0f of %.0f kg of gas   %.0f m from the rock%s" % [speed(), float(d["gas_kg"]), float(d["tank_kg"]), maxf(0.0, float(d["far_m"]) - 20.0), "   knocked at %.1f m/s" % float(wheel["bump_mps"]) if knock_s > 0.0 else ""]
+	return "%.1f m/s   %.0f of %.0f kg of gas   %s%s" % [speed(), float(d["gas_kg"]), float(d["tank_kg"]), "%.0f m from the hull of %s" % [float(d["great_m"]), d["great"]] if d.has("great") else "%.0f m from the rock" % maxf(0.0, float(d["far_m"]) - 20.0), "   knocked at %.1f m/s" % float(wheel["bump_mps"]) if knock_s > 0.0 else ""]
 
 func order() -> String:
 	if said_s > 0.0:
@@ -254,8 +254,12 @@ func order() -> String:
 		return "The signal is growing weak: come back. At %.0f m the tug takes over" % float(wheel["lost_m"])
 	if float(d["gas_kg"]) <= 0.0:
 		return "Its tanks are empty: H, and the tug brings it home"
+	if d.has("great") and float(d["great_m"]) < 6.0*speed() and speed() > 3.0:
+		return "%s is close. Space stops you" % d["great"]
 	if float(d["gas_kg"]) < 0.1*float(d["tank_kg"]) and float(d["gas_kg"]) < 60.0:
-		return "Little gas left. G fills it up, near the dock"
+		return "Little gas left. G fills it up, near the dock" + (" or before a hangar" if d.has("great") else "")
+	if d.get("at_hangar", false) and float(d["gas_kg"]) < 0.9*float(d["tank_kg"]):
+		return "You are before a hangar of %s. G fills the tanks" % d["great"]
 	if int(wheel["gate"]) >= 0:
 		return "Through the first hoop, and the clock starts" if int(wheel["passed"]) == 0 else "Hoop %d of %d   %.1f s" % [int(wheel["passed"]) + 1, int(wheel["gates"]) + 1, float(wheel["trial_s"])]
 	return ""
@@ -272,7 +276,7 @@ func key(sim: Object, code: int) -> bool:
 				say("The hoops go out")
 		KEY_G:
 			var kg: float = sim.fill_own_ship()
-			say("%.0f kg of gas came aboard" % kg if kg >= 0.5 else "It is full" if float(mine()["gas_kg"]) > float(mine()["tank_kg"]) - 0.5 else "Too far from the dock's hoses" if not mine()["near_hoses"] else "The dock has no gas to spare")
+			say("%.0f kg of gas came aboard" % kg if kg >= 0.5 else "It is full" if float(mine()["gas_kg"]) > float(mine()["tank_kg"]) - 0.5 else ("Too far from its hangars" if mine().has("great") else "Too far from the dock's hoses") if not mine()["near_hoses"] else "The dock has no gas to spare")
 		KEY_H:
 			sim.tow_own_ship(which())
 			read(sim)

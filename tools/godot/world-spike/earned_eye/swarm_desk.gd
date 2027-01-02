@@ -39,6 +39,7 @@ var turn: Button
 var advice: Label
 var let_go: Button
 var leave: Button
+var ships: Button                # what so much light is for (docs/GREAT_SHIPS_MK1.md)
 var told: Label
 var far: Dictionary = {}
 var chosen := 0
@@ -145,6 +146,7 @@ func mount(eye: Node) -> void:
 	last.add_theme_constant_override("separation", 8)
 	column.add_child(last)
 	leave = _button(last, "Back [Esc]", close)
+	ships = _button(last, "Great ships", func(): host.great_desk.open())
 	hide()
 
 func _label(under: Node, text: String, kind: String) -> Label:
@@ -283,6 +285,7 @@ func refresh() -> void:
 	let_go.visible = work or watching()
 	let_go.text = "Stop: normal time" if watching() else "Let time pass"
 	told.visible = told.text != ""
+	ships.visible = host.great_desk != null and bool(host.great_desk.great().get("open", false))
 
 func _stone(s: Dictionary) -> void:
 	var id := String(s["id"])

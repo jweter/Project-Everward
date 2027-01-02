@@ -3,6 +3,47 @@
 // or by the tug alone, saved at every stage, and refused when forged.
 #include "control_center_check.hpp"
 
+// A great ship: its heart, twelve sections, the way home, and saves that cannot be (docs/GREAT_SHIPS_MK1.md).
+// The star's light has to be on.
+inline void check_great_ship(everward::binding::SimCore& s) {
+    using namespace everward::binding; using namespace everward::simulation;
+    const auto twice = [](const std::string& json) {SimCore again; assert(again.load_json(json)); assert(again.save_json() == json);};
+    const auto run = [](SimCore& c, auto done, int most) {int n = 0; while (!done() && n < most) {assert(c.advance_ticks(20000000)); ++n;} assert(done());};
+    run(s, [&] {return s.make_blocker("heart").empty();}, 20000);
+    assert(!s.send_heart("rings") && !s.ask_section(0, "engine") && s.make_at_dock("heart") && !s.make_at_dock("heart")); twice(s.save_json());
+    run(s, [&] {return s.works().station.great.heart;}, 800); twice(s.save_json());
+    assert(!s.make_blocker("heart").empty() && !s.send_heart("ball") && s.send_heart("rings") && !s.send_heart("rings") && s.make_blocker("heart").starts_with("Finish")); twice(s.save_json());
+    const std::array<const char*, 12> plan{{"engine", "garden", "reactor", "engine", "cooler", "reactor", "cooler", "cooler", "foundry", "foundry", "guard", "hangar"}};
+    for (int i = 0; i < 12; ++i) assert(s.ask_section(i, plan[static_cast<std::size_t>(i)]));
+    assert(!s.ask_section(-1, "engine") && !s.ask_section(12, "engine") && !s.ask_section(0, "sail") && s.drop_section(11) && s.ask_section(11, "hangar") && !s.great_sets_out("Atlas")); twice(s.save_json());
+    run(s, [&] {const auto& g = s.works().station.great.ships[0]; return g.done() == 2 && g.work > 0.3;}, 4000);
+    const std::string part = s.save_json(); twice(part);
+    {   // The rest is more of the same: put in place, all but the end of the last one.
+        auto g = deserialize_save_game(part); auto& it = g.probes[0].orbit->works.station.great.ships[0];
+        while (it.orders.size() > 1) {it.built[static_cast<std::size_t>(it.orders[0].at)] = it.orders[0].kind; it.orders.erase(it.orders.begin());}
+        it.work = 0.9; assert(s.load_json(serialize_save_game(g))); s.keep_station(true);
+    }
+    run(s, [&] {return s.works().station.great.ships[0].done() == 12;}, 4000);
+    assert(!s.great_sets_out("") && s.great_sets_out("Atlas") && !s.great_sets_out("Atlas")); twice(s.save_json());
+    run(s, [&] {return s.works().station.great.ships[0].home();}, 800); twice(s.save_json());
+    assert(s.works().station.light_gain(2) > 1.0 + s.works().station.swarm.gain() + 0.06);
+    for (int k = 0; k < 10; ++k) {
+        auto g = deserialize_save_game(part); auto& w = g.probes[0].orbit->works; auto& y = w.station.great; auto& it = y.ships[0];
+        if (k == 0) it.work = 1.5;
+        if (k == 1) it.orders.push_back(it.orders[0]);
+        if (k == 2) {it.name = "Atlas"; it.home_s = 1.0;}      // with open sections
+        if (k == 3) y.heart = true;                            // two at once
+        if (k == 4) y.ships.push_back(it);
+        if (k == 5) it.way_s = 5.0;                            // built before it was there
+        if (k == 6) w.station.swarm.yards[0].mirrors_kg = 0.0; // without the light
+        if (k == 7) it.name = "Atlas";
+        if (k == 8) {w.making = "heart"; w.make_s = 1.0;}
+        if (k == 9) it.visited = true;                         // by nobody: it is not home
+        SimCore bad;
+        if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "GREAT forged %d was accepted\n", k); std::abort();}
+    }
+}
+
 inline void check_station(const std::string& mended) {
     using namespace everward::binding; using namespace everward::simulation;
     const auto twice = [](const std::string& json) {SimCore again; assert(again.load_json(json)); assert(again.save_json() == json);};
@@ -93,5 +134,6 @@ inline void check_station(const std::string& mended) {
         SimCore bad;
         if (bad.load_json(serialize_save_game(g))) {std::fprintf(stderr, "STATION forged %d was accepted\n", k); std::abort();}
     }
+    check_great_ship(s);
     std::printf("STATION_NATIVE_PASS flown in by hand in %.0f s\n", flown);
 }

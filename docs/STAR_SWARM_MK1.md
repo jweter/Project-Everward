@@ -54,3 +54,5 @@ star itself, and ends near the first of those steps. All numbers are a versioned
 1. Heat and crowding as the next obstacles, each overcome by research: 1% of the star.
 2. What so much light is for: beams that push ships, and the yards of the first titans.
 3. Other stars, from the worlds found with the observatory.
+
+What its light can build: the great ships, docs/GREAT_SHIPS_MK1.md.

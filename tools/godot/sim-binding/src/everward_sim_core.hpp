@@ -27,6 +27,7 @@
 #include "everward/simulation/save_data.hpp"
 #include "everward/simulation/first_successor.hpp"
 #include "everward/simulation/own_flight.hpp"
+#include "everward/simulation/great_visit.hpp"
 
 #include <bit>
 #include <algorithm>
@@ -5236,7 +5237,7 @@ public:
         const auto why=works_blocker(works_,what,dock_.iron_kg+(near ? std::max(0.0,iron_kg()) : 0.0),
             dock_.gas_kg+(near ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0));
         // A level can cost more than the stores hold: then waiting never helps, so it says what does.
-        if ((what=="center" || what=="seed" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
+        if ((what=="center" || what=="seed" || what=="heart" || station_kind(what)>=0) && !why.empty() && !near && (what=="center" ? center_level_iron_kg(works_.center.level+1) : what=="seed" ? seed_iron_at_kg(works_.station.swarm.out()+1) : what=="heart" ? heart_iron_at_kg(works_.station.great.out()+1) : module_iron_at_kg(works_.station.out()+1))>dock_.iron_room_kg() && why.ends_with("of iron"))
             return why+", and the stores hold "+std::to_string(static_cast<int>(dock_.iron_room_kg()))+" kg. Make more room, or bring the probe beside the rock to add its own";
         return why;
     }
@@ -5337,6 +5338,11 @@ public:
             if (y.at().id==stone && !y.done() && (!copying || y.yards_kg<yards_most_share*stone_metal_kg(y.at()))) {y.copying=copying; return true;}
         return false;
     }
+    // Great Ships Mk I (docs/GREAT_SHIPS_MK1.md): the form, the sections, and the way home.
+    bool send_heart(std::string_view form) {return heart_send(works_.station.great,great_form(form));}
+    bool ask_section(int at,std::string_view kind) {return great_ask(works_.station.great,at,great_kind(kind));}
+    bool drop_section(int at) {return great_drop(works_.station.great,at);}
+    bool great_sets_out(const std::string& name) {return successor_name_ok(name) && great_set_out(works_.station.great,name);}
     bool order_survey(bool on) {
         if (works_.probes.empty()) return false;
         works_.surveying=on;
@@ -5564,7 +5570,7 @@ public:
         return true;
     }
     [[nodiscard]] double own_gas_spare_kg() const {return std::max(0.0,dock_.gas_kg-freight_keep_gas_kg(works_,dock_));}
-    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m);}
+    [[nodiscard]] bool own_near_hoses(std::size_t which) const {return own_at_hoses(works_.yard.ships,which,rock_centre_m) || great_beside(works_.station.great,works_.yard.ships[which].at.position_m,true)>=0;}
     [[nodiscard]] std::string berth_waits_for() const {return everward::simulation::berth_waits_for(works_,dock_,own_iron_kg());}
     bool name_yard_ship(std::string_view name) {
         if (!works_.yard.bot || !successor_name_ok(name)) return false;
@@ -7282,6 +7288,10 @@ public:
                 const auto off=[&](const FlightState& body) {
                     return frame_contact_v1(at,[&](const FlightState& x) {auto t=probe_own_touch(body,x,s.shape); for (auto& o : t.out) o=-o; return t;});
                 };
+                for (std::size_t g=0;g<works_.station.great.ships.size();++g) if (const auto& big=works_.station.great.ships[g]; big.home()) {
+                    const auto berth=great_berth(g);
+                    hit=std::max(hit,frame_contact_v1(at,[&](const FlightState& x) {return great_touch(berth,big.form,x,s.shape);}));
+                }
                 if (voyage_.home() && ship_home()) hit=std::max(hit,off(*ship_));
                 if (legacy_) hit=std::max(hit,off(legacy_->at));
                 for (std::size_t k=0;k<all.size();++k) {
@@ -7291,7 +7301,8 @@ public:
                 }
                 return hit;
             });
-            if (own_apart_m(s.at.position_m,rock_centre_m)>own_lost_m) {
+            if (const int g=great_beside(works_.station.great,s.at.position_m,false); w && g>=0) works_.station.great.ships[static_cast<std::size_t>(g)].visited=true;
+            if (own_lost(works_.station.great,s.at.position_m,rock_centre_m)) {
                 if (w) own_wheel_.reset();
                 s.at.velocity_mps=s.at.rate_rps={}; s.tow_s=0.0;
             }
