@@ -302,7 +302,9 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	var tint := sunlight(up)
 	if world["kind"] == "rust":
 		tint = Color(0.80, 0.86, 1.0).lerp(Color(1.0, 0.90, 0.78), smoothstep(0.0, 0.25, up))
-	sun.light_color = tint if aired else Color(1.0, 0.97, 0.93)
+	var ink := Looks.sun_ink(world)
+	sun.light_color = (tint if aired else Color(1.0, 0.97, 0.93))*Color(ink.x, ink.y, ink.z)
+	low = low*Color(1, 1, 1).lerp(Color(ink.x, ink.y, ink.z), 0.55)
 	sun.light_energy = (4.2*smoothstep(-0.01, 0.20, up) if aired else 4.6*smoothstep(-0.012, 0.012, up))*through*strong
 	sun.light_angular_distance = clampf(rad_to_deg(Looks.sun_r(world))*2.0, 0.2, 2.0) + 3.0*veil
 	sun.light_volumetric_fog_energy = 1.2
@@ -330,7 +332,7 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 	environment.adjustment_saturation = 1.16
 	environment.volumetric_fog_density = (lerpf(0.0008, 0.0035, thick) + 0.010*maxf(wet, stir))
 	environment.volumetric_fog_albedo = Color(haze.r, haze.g, haze.b).lerp(Color(0.9, 0.9, 0.9), 0.4)
-	var told_sky := {"sun":toward, "sun_r":Looks.sun_r(world), "thick":thick, "zenith":looks["zenith"], "low":looks["low"], "dusk_c":looks["dusk_c"], "veil":veil, "dust":stir, "cloud":cloud, "cloud_c":looks["cloud_c"], "wet":wet, "clock":clock, "wind":wind,
+	var told_sky := {"sun":toward, "sun_r":Looks.sun_r(world), "sun_ink":ink, "thick":thick, "zenith":looks["zenith"], "low":looks["low"], "dusk_c":looks["dusk_c"], "veil":veil, "dust":stir, "cloud":cloud, "cloud_c":looks["cloud_c"], "wet":wet, "clock":clock, "wind":wind,
 			"pole":Vector3(0, sin(sky["site_lat"]), -cos(sky["site_lat"])), "turned":TAU*fposmod(float(sky["turn"]) + float(sky["year"]), 1.0),
 			"great_at":Looks.great_way(world), "great_r":Looks.great_r(world), "ringed":int(world["parent"]) == 2, "great_a":looks["great_a"], "great_b":looks["great_b"], "moon_at":Looks.moons(world, t)}
 	for one in told_sky:

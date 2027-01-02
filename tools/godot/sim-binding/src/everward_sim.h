@@ -193,6 +193,13 @@ public:
     bool be_world_body(int64_t kind);
     bool say_as_body();
     void set_world_eye(Dictionary eye);
+    Dictionary get_stars() const;
+    Dictionary get_star_light(const Vector4i& star) const;
+    double get_star_sharp(const Vector4i& star,double times) const;
+    bool mark_star(const Vector4i& star,double times);
+    bool make_sail_part();
+    bool cross_to_star(int64_t to);
+    bool name_star(int64_t i,const String& name);
     Dictionary get_new_worlds() const;
     Dictionary get_new_world(int64_t i) const;
     Dictionary get_new_sky_at(double t, int64_t site) const;
