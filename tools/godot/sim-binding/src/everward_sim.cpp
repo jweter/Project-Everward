@@ -95,6 +95,8 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("order_survey","on"),&EverwardSim::order_survey);
     ClassDB::bind_method(D_METHOD("study_program","id"),&EverwardSim::study_program);
     ClassDB::bind_method(D_METHOD("keep_studying","on"),&EverwardSim::keep_studying);
+    ClassDB::bind_method(D_METHOD("spin_collectors","on"),&EverwardSim::spin_collectors);
+    ClassDB::bind_method(D_METHOD("send_light","job"),&EverwardSim::send_light);
     ClassDB::bind_method(D_METHOD("send_tug"),&EverwardSim::send_tug);
     ClassDB::bind_method(D_METHOD("fly_tug"),&EverwardSim::fly_tug);
     ClassDB::bind_method(D_METHOD("steer_tug","along","across","out"),&EverwardSim::steer_tug);
@@ -2762,6 +2764,8 @@ Dictionary EverwardSim::get_berth() const {
 bool EverwardSim::drop_drawing(const String& name) { return core_.drop_drawing(name.utf8().get_data()); }
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
+bool EverwardSim::spin_collectors(bool on) { return core_.spin_collectors(on); }
+bool EverwardSim::send_light(const String& job) { return core_.send_light(job.utf8().get_data()); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }
 bool EverwardSim::fly_tug() { return core_.fly_tug(); }
 bool EverwardSim::steer_tug(int along, int across, int out) { return core_.steer_tug(along, across, out); }
@@ -2839,7 +2843,13 @@ Dictionary EverwardSim::get_works() const {
         q["modules"] = modules; q["adrift"] = name(t.adrift); q["tow_share"] = t.tow_s < 0.0 ? -1.0 : t.tow_s / module_tow_s; q["tow_s"] = module_tow_s;
         q["places"] = station_places(w.center.level); q["places_most"] = station_places_most; q["blockers"] = blockers;
         q["iron_kg"] = module_iron_at_kg(t.out() + 1); q["heavy_kg"] = module_heavy_kg; q["make_s"] = module_make_s / works_pace(w);
-        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["berths"] = static_cast<int64_t>(hangar_berths);
+        q["foundry_kg"] = t.foundry_kg; q["foundry_kg_h"] = foundry_share * core_.dig_now().kgps * 3600.0; q["lab_gain"] = laboratory_gain; q["sky_share"] = t.sky_share(); q["berths"] = static_cast<int64_t>(hangar_berths);
+        Dictionary sun;
+        sun["receivers"] = t.count(4); sun["collectors"] = t.collectors; sun["most"] = t.collectors_most(); sun["each"] = collectors_each; sun["spinning"] = t.spinning;
+        sun["share"] = t.spin_s < 0.0 ? -1.0 : t.spin_s / collector_make_s; sun["make_s"] = collector_make_s / std::max(1, t.count(4)); sun["iron_kg"] = collector_iron_kg;
+        sun["job"] = String(std::string(light_jobs[static_cast<std::size_t>(t.light)]).c_str()); sun["gain"] = t.light_most() - 1.0; sun["each_gain"] = collector_gain;
+        sun["watts"] = collector_w * t.collectors; sun["star_share"] = collector_star_share * t.collectors; sun["blocker"] = String::utf8(core_.collectors_blocker().c_str());
+        q["sun"] = sun;
         d["station"] = q;
     }
     const double quick = w.center.freight_gain();   // so that what is shown is real time

@@ -683,6 +683,8 @@ func _show_works(delta: float) -> void:
 	if wheel.driving():
 		workers.newest = wheel.which()
 	workers.follow(works, marks.host.sim, sun(), dock, rock, building, delta)
+	if marks.host.new_world_desk != null:      # an observatory shows where to look, however the search is opened
+		marks.host.new_world_desk.sees_better(float(works["station"]["sky_share"]))
 	var seen := DockWorks.seen(works)
 	if known.size() == seen.size() and known != seen and not busy():     # news from a survey probe: look
 		from_rock = false

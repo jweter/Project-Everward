@@ -118,6 +118,8 @@ public:
     bool study_program(String id);
     bool keep_studying(bool on);
     bool send_tug();
+    bool spin_collectors(bool on);
+    bool send_light(const String& job);
     bool fly_tug();
     bool steer_tug(int along, int across, int out);
     bool let_go_tug();
