@@ -51,4 +51,6 @@ hand, saving) and `test_station.gd` (panel, keys, a refused and a good arrival, 
 
 1. An observatory as the fourth module, which makes the search for new worlds reach further.
 2. Standing orders for the whole fleet.
-3. Power and storage for the modules (STA-02).
+3. Power for the station (STA-02): sun collectors on the boom, then free-flying ones in orbit. This is
+   the near end of the road to Solaris, the owner's goal of harvesting a whole star's light
+   (docs/BEYOND_PRIME_AND_ALIEN_CIVILIZATIONS.md).
