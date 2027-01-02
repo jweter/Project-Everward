@@ -126,9 +126,8 @@ func _tell(m: ShaderMaterial) -> ShaderMaterial:
 	told.append(m)
 	return m
 
-func _pictures() -> void:
-	# Four kinds of lumps in one picture that repeats without a seam.
-	var size := 256 if preset == "low" else 512
+## Four kinds of lumps in one picture that repeats without a seam.
+static func lumps_picture(size: int) -> ImageTexture:
 	var parts: Array[Image] = []
 	for i in range(4):
 		var f := FastNoiseLite.new()
@@ -148,7 +147,10 @@ func _pictures() -> void:
 			bytes[i*4 + c] = from[i]
 	var image := Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, bytes)
 	image.generate_mipmaps()
-	noise = ImageTexture.create_from_image(image)
+	return ImageTexture.create_from_image(image)
+
+func _pictures() -> void:
+	noise = lumps_picture(256 if preset == "low" else 512)
 	var land: PackedFloat32Array = sim.get_world_map(MAP, MAP_CELL)
 	var chart := Image.create_from_data(MAP, MAP, false, Image.FORMAT_RGBAF, land.to_byte_array())
 	chart.convert(Image.FORMAT_RGBAH)

@@ -5,6 +5,7 @@ const Look := preload("res://earned_eye/interface_theme.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
 
+const SKY := -10                          # the row of all the others that go round the sun (docs/NEW_WORLDS_MK1.md)
 const WORLD := -9                         # the row of the living world, which is on no road round this moon
 
 var host: Node
@@ -18,6 +19,7 @@ var cancel: Button
 var rows: Array[Dictionary] = []          # one for each place, home first: {place, box, about, cost, go}
 var focus_before: Control
 var world_row: Dictionary
+var sky_row: Dictionary
 
 func mount(eye: Node) -> void:
 	name = "VoyageDesk"
@@ -57,6 +59,7 @@ func mount(eye: Node) -> void:
 	for place in range(-1, DockWorks.LOOKS.size()):
 		rows.append(_row(list, place))
 	world_row = _row(list, WORLD)
+	sky_row = _row(list, SKY)
 	note = _label("", "MutedLabel")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
@@ -102,7 +105,7 @@ func open() -> void:
 	focus_before = get_viewport().gui_get_focus_owner()
 	refresh()
 	show()
-	for row in rows + [world_row]:
+	for row in rows + [world_row, sky_row]:
 		if row["box"].visible and not row["go"].disabled:
 			row["go"].grab_focus()
 			return
@@ -116,6 +119,10 @@ func close() -> void:
 func choose(place: int) -> void:
 	if place == WORLD:
 		to_world()
+		return
+	if place == SKY:
+		close()
+		host.new_world_desk.open()
 		return
 	if not host.sim.plot_voyage(place, host.free_flight.stand_side(place)):
 		refresh()
@@ -144,6 +151,16 @@ func _show_world() -> void:
 	world_row["cost"].text = why + "." if why != "" else "%s on the way.   %.0f kg of gas, there and back%s" % [DockWorks.span(float(it["way_s"])), ceilf(float(it["need_gas_kg"])), ".   %.0f kg of iron for a lander" % float(it["need_iron_kg"]) if float(it["need_iron_kg"]) > 0.0 else ""] if it["read"] else "It is on no road round this moon. Hold still and take in its light."
 	world_row["cost"].add_theme_color_override("font_color", Look.AMBER if why != "" else Look.MUTED)
 	world_row["go"].disabled = why != ""
+
+func _show_sky() -> void:
+	var it: Dictionary = host.sim.get_new_worlds() if host.sim.has_method("get_new_worlds") else {}
+	sky_row["box"].visible = it.get("open", false)
+	if not it.get("open", false):
+		return
+	var many := int(it["found"])
+	sky_row["about"].text = "Other worlds round your sun" if many > 0 else "Is there anything else out there?"
+	sky_row["cost"].text = "You have found %d of them, and landed at %d places." % [many, int(it["landed"])] if many > 0 else "Worlds wander among the stars. Two pictures of the sky, and you may see one move."
+	sky_row["go"].text = "Choose" if many > 0 else "Search"
 
 func forget() -> void:
 	host.sim.forget_voyage()
@@ -181,6 +198,7 @@ func refresh() -> void:
 		row["cost"].add_theme_color_override("font_color", Look.AMBER if not why.is_empty() else Look.MUTED)
 		row["go"].disabled = not why.is_empty() or int(v["to"]) == int(q["place"])
 	_show_world()
+	_show_sky()
 	forget_button.visible = v["plotted"]
 	relief_button.visible = v["stranded"]
 	relief_button.text = "Ask the dock for %.0f kg of gas" % float(v["relief_kg"]) if float(v["relief_s"]) <= 0.0 else "Gas arrives in %s" % DockWorks.span(float(v["relief_s"]))

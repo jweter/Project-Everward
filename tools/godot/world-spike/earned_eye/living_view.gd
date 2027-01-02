@@ -31,7 +31,7 @@ var land: Node3D
 var beasts: Node3D
 var over: Control
 var notes: CanvasLayer
-var guide := Guide.new(self)
+var guide: RefCounted = Guide.new(self)
 var body := Body.new(self)       # the animal the player is in, if any
 var sounds: Node
 var warm := false               # the shutters of the rover's heat source are open
@@ -65,9 +65,18 @@ var passed := 0.0               # seconds since the last picture
 
 func mount(eye: Node) -> void:
 	name = "LivingView"
+	_screen(eye, "LivingWorldFeed", Over.new())
+	sounds = Sounds.new()
+	add_child(sounds)
+	notes = Notes.new()
+	host.add_child(notes)
+	notes.mount(host)
+
+## The picture, its eye and lamp, and what is laid over it.
+func _screen(eye: Node, title: String, cover: Control) -> void:
 	host = eye
 	view = SubViewport.new()
-	view.name = "LivingWorldFeed"
+	view.name = title
 	view.own_world_3d = true
 	view.size = Vector2i(640, 360)
 	view.use_debanding = true
@@ -84,16 +93,11 @@ func mount(eye: Node) -> void:
 	lamp.shadow_enabled = true
 	lamp.position = Vector3(0.25, -0.35, 0.0)
 	camera.add_child(lamp)
-	over = Over.new()
+	over = cover
 	var layer: Node = host.image.get_parent()
 	layer.add_child(over)
 	layer.move_child(over, host.image.get_index() + 1)
 	over.mount(self)
-	sounds = Sounds.new()
-	add_child(sounds)
-	notes = Notes.new()
-	host.add_child(notes)
-	notes.mount(host)
 
 func able() -> bool:
 	return host.sim != null and host.sim.has_method("get_living_world") and host.ready_for_boot
@@ -215,7 +219,7 @@ func step(delta: float) -> bool:
 	if fast and under_way() == false and was in ["out", "back"] or fast and was_waiting and falling():
 		stop_fast("")
 	elif fast and on_ground():
-		var new_ones := guide.open_now().filter(func(one): return not one in open_before)
+		var new_ones: Array = guide.open_now().filter(func(one): return not one in open_before)
 		if not new_ones.is_empty():
 			stop_fast(guide.event(new_ones[0]))
 	return ok
@@ -446,14 +450,14 @@ func sync() -> bool:
 			let_go()
 	host.image.material.set_shader_parameter("grade", 0.0 if mine else 1.0)
 	over.visible = mine
-	sounds.present(mine and on_ground() and loud() and not bare, info, held.has(KEY_U) and not in_body())
+	_sounds(mine)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if mine else SubViewport.UPDATE_DISABLED
 	if not busy():
-		if not info.is_empty() and info["home"] and (land != null or globe != null):
+		if info.get("home", false) and (land != null or globe != null):
 			reset()
 			read_native()
 		return false
-	sky = host.sim.get_world_sky()
+	_read_sky()
 	_news()
 	if not mine:
 		return true
@@ -468,6 +472,12 @@ func sync() -> bool:
 	_scene(delta)
 	over.present(delta)
 	return true
+
+func _read_sky() -> void:
+	sky = host.sim.get_world_sky()
+
+func _sounds(mine: bool) -> void:
+	sounds.present(mine and on_ground() and loud() and not bare, info, held.has(KEY_U) and not in_body())
 
 func _fit() -> void:
 	var want := Vector2i(host.image.size) if host.image.size.x >= 64.0 else Vector2i(1280, 720)

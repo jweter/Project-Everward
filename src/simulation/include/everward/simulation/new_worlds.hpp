@@ -1,0 +1,203 @@
+#pragma once
+// New Worlds Mk I (docs/NEW_WORLDS_MK1.md). Versioned gameplay balance (v1).
+//
+// The player finds a dot that moved between two pictures of the same stars, goes there with the
+// whole ship, chooses one of three places to land on it, and drives round to see what is there.
+// What the worlds are is in new_ground.hpp and follows from one seed. Kept is only what was done.
+// As on the living world, what stands on the ground stays there, and the ship's road home is paid
+// for before it leaves.
+#include "everward/simulation/living_world.hpp"
+#include "everward/simulation/new_ground.hpp"
+
+namespace everward::simulation {
+inline constexpr double new_lander_iron_kg = 180.0;
+inline constexpr double new_read_s = 4.0, new_look_s = 6.0;
+inline constexpr double new_deep_m = 60.0;               // so far from the lander its own hum no longer spoils the sounding
+inline constexpr double new_see_m = 30.0;
+inline constexpr int new_readings = 3;                   // air, ground, and what lies under it
+inline constexpr std::array<const char*, new_readings> new_reading_ids{{"air", "ground", "deep"}};
+inline constexpr int new_notes_most = new_readings + static_cast<int>(new_sight_count);
+
+// The burns and the way grow with how far off its road is from ours. Gameplay balance, no solved transfer.
+inline double new_burn_mps(const NewWorldFacts& w, bool sail) { return std::min(90.0, 50.0 + 18.0 * std::abs(std::log(w.orbit_au))) * (sail && w.air_bar > 0.05 ? 0.7 : 1.0); }
+inline double new_way_s(const NewWorldFacts& w) { return std::min(6000.0, 1800.0 + 1700.0 * std::abs(std::log(w.orbit_au))); }
+
+// ---- The search: two pictures of one piece of the sky.
+struct SkyStar { double x{}, y{}, bright{}, hue{}; int what{}; };   // x, y: 0 to 1. what: 0 the same in both, 1 moved, 2 only brighter in one, 3 only in the first, 4 only in the second
+struct SkyPlate { std::vector<SkyStar> stars; double to_x{}, to_y{}; };   // where the one that moved is in the second picture
+inline constexpr double sky_hit = 0.022;
+inline SkyPlate new_sky_plate(std::int64_t seed, int n) {
+    using namespace new_detail;
+    auto s = key(seed, static_cast<std::uint64_t>(n), 5);
+    SkyPlate p;
+    // Each is a little fainter than the one before, among more stars, and moves less.
+    const double faint = std::min(1.0, n / 7.0);
+    const double x = between(s, 0.12, 0.88), y = between(s, 0.14, 0.86), to = between(s, 0.0, 6.283), far = between(s, 0.055, 0.075) * (1.0 - 0.45 * faint);
+    p.stars.push_back({x, y, 0.85 - 0.45 * faint, part(s), 1});
+    p.to_x = std::clamp(x + far * std::cos(to), 0.04, 0.96); p.to_y = std::clamp(y + far * std::sin(to), 0.05, 0.95);
+    const auto clear = [&](double a, double b, double r) { return std::hypot(a - p.stars[0].x, b - p.stars[0].y) > r && std::hypot(a - p.to_x, b - p.to_y) > r; };
+    const int many = 110 + 22 * n, false_ones = n == 0 ? 0 : std::min(5, 1 + n / 2);
+    while (static_cast<int>(p.stars.size()) < many) {
+        const double a = part(s), b = part(s), v = part(s), c = part(s);
+        if (clear(a, b, 0.03)) p.stars.push_back({a, b, 0.10 + 0.9 * v * v * v, c, 0});
+    }
+    for (int k = 0; k < false_ones;) {
+        const double a = between(s, 0.08, 0.92), b = between(s, 0.08, 0.92);
+        if (!clear(a, b, 0.08)) continue;
+        p.stars.push_back({a, b, between(s, 0.4, 0.8), part(s), 2 + k % 3}); ++k;
+    }
+    return p;
+}
+inline bool new_sky_hit(const SkyPlate& p, double x, double y) { return std::hypot(x - p.stars[0].x, y - p.stars[0].y) < sky_hit || std::hypot(x - p.to_x, y - p.to_y) < sky_hit; }
+
+// ---- What was done.
+struct NewSiteState {
+    bool down{};
+    WorldRover rover{};
+    std::array<double, new_readings> readings{};
+    std::array<double, new_sight_count> sights{};
+    [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
+};
+struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; };
+struct NewWorlds {
+    std::int64_t seed{};                 // 0: nobody has looked yet
+    int found{};                         // in their order
+    std::string stage{"home"};           // home, out, there, back
+    int at{-1};                          // which, while away
+    double left_s{};
+    int aboard{};                        // landers, 0 or 1
+    int site{-1};                        // the one the player is at, or the lander goes to
+    std::string lander{"none"};          // none, waiting (for the light), falling
+    double fall_s{};
+    double paid_own_kg{}, paid_dock_kg{};
+    std::array<NewWorldState, new_world_count> worlds{};
+    [[nodiscard]] bool home() const { return stage == "home"; }
+    [[nodiscard]] bool there() const { return stage == "there"; }
+    [[nodiscard]] bool any() const { return seed != 0; }
+    [[nodiscard]] bool down() const { return there() && site >= 0 && worlds[static_cast<std::size_t>(at)].sites[static_cast<std::size_t>(site)].down; }
+    [[nodiscard]] int landed() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(s.down); return n; }
+    [[nodiscard]] int known() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += s.known(); return n; }
+    [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
+};
+inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
+
+inline bool new_worlds_valid(const NewWorlds& n) {
+    const auto within = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
+    if (n.seed < 0 || n.found < 0 || n.found > static_cast<int>(new_world_count) || (n.seed == 0 && (n.found > 0 || !n.home()))) return false;
+    const bool away = n.stage == "out" || n.stage == "back";
+    if (!away && !n.home() && !n.there()) return false;
+    if (n.home() != (n.at == -1) || n.at < -1 || n.at >= n.found) return false;
+    if (away != (n.left_s > 0.0) || !std::isfinite(n.left_s)) return false;
+    if (away && n.left_s > new_way_s(new_world_facts(n.seed, static_cast<std::size_t>(n.at)))) return false;
+    if (n.site < -1 || n.site >= static_cast<int>(new_site_count) || (!n.there() && n.site != -1)) return false;
+    if (n.lander != "none" && n.lander != "waiting" && n.lander != "falling") return false;
+    if (n.lander != "none" && (!n.there() || n.site < 0 || n.down())) return false;
+    if (n.lander == "none" && n.site >= 0 && !n.down()) return false;
+    if ((n.lander == "falling") != (n.fall_s > 0.0) || !within(n.fall_s, world_fall_s) || n.aboard < 0 || n.aboard > 1) return false;
+    if (!within(n.paid_own_kg, 1e6) || !within(n.paid_dock_kg, 1e6) || std::abs(n.paid_own_kg + n.paid_dock_kg - new_lander_iron_kg * n.landers()) > 1e-6) return false;
+    for (std::size_t i = 0; i < n.worlds.size(); ++i) {
+        const auto& w = n.worlds[i];
+        if (w.visits < 0 || w.visits > 100000 || (w.visits > 0 && static_cast<int>(i) >= n.found) || (!w.name.empty() && (!world_name_ok(w.name) || w.visits < 1))) return false;
+        if (static_cast<int>(i) == n.at && (n.there() || n.stage == "back") && w.visits < 1) return false;
+        for (std::size_t k = 0; k < w.sites.size(); ++k) {
+            const auto& s = w.sites[k]; const auto& r = s.rover;
+            for (const double v : s.readings) if (!within(v, new_read_s) || (v > 0.0 && !s.down)) return false;
+            for (const double v : s.sights) if (!within(v, new_look_s) || (v > 0.0 && !s.down)) return false;
+            if (s.down && w.visits < 1) return false;
+            if (!std::isfinite(r.x) || !std::isfinite(r.z) || !std::isfinite(r.yaw) || std::abs(r.yaw) > 7.0 || r.mps != 0.0) return false;
+            if (s.down) { if (!new_can_be(new_place(n.seed, i, k).ground, r.x, r.z)) return false; }
+            else { const WorldRover fresh; if (r.x != fresh.x || r.z != fresh.z || r.yaw != fresh.yaw || r.lamp) return false; }
+        }
+    }
+    return true;
+}
+
+// Where the player looks, as WorldEye has it. Not saved.
+struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; };
+
+inline bool new_light(const NewWorldFacts& w, std::size_t site, double t_s) { const double up = new_sun(w, site, t_s).up; return up > 0.12 && up < 0.75; }
+inline double new_light_in_s(const NewWorldFacts& w, std::size_t site, double t_s) { for (double s = 0.0; s <= 1.2 * w.day_s; s += 4.0) if (new_light(w, site, t_s + s + world_fall_s)) return s; return 0.0; }
+
+inline int new_target(const NewPlace& p, const NewSiteState& s, const WorldEye& eye) {
+    int best = -1; double least = 1e9;
+    const double ey = new_height(p.ground, s.rover.x, s.rover.z) + world_eye_m;
+    const double cx = std::cos(eye.tip) * std::cos(eye.yaw), cy = std::sin(eye.tip), cz = -std::cos(eye.tip) * std::sin(eye.yaw);
+    for (std::size_t i = 0; i < p.sights.size(); ++i) {
+        const auto& t = p.sights[i];
+        const double dx = t.x - s.rover.x, dy = t.y + 1.0 - ey, dz = t.z - s.rover.z, d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (d > new_see_m * std::sqrt(eye.zoom) || d < 0.5) continue;
+        const double off = std::acos(std::clamp((dx * cx + dy * cy + dz * cz) / d, -1.0, 1.0));
+        if (off < std::atan2(3.5, d) + 0.12 / eye.zoom && off < least) { least = off; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
+inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const WorldEye& eye, double dt) {
+    auto& r = s.rover; const auto& g = p.ground;
+    const double turn = std::clamp(eye.turn, -1.0, 1.0), go = std::clamp(eye.forward, -1.0, 1.0);
+    r.yaw = std::remainder(r.yaw + turn * world_turn_rps * dt * (eye.creep ? 0.5 : 1.0), 2.0 * world_detail::pi);
+    const double want = go * (eye.creep ? world_creep_mps : go < 0.0 ? 0.5 * world_drive_mps : world_drive_mps);
+    r.mps += std::clamp(want - r.mps, -4.0 * dt, 2.2 * dt);
+    if (std::abs(want) < 1e-9 && std::abs(r.mps) < 0.03) r.mps = 0.0;
+    if (go != 0.0) n.stopped.clear();
+    if (r.mps == 0.0) return;
+    const double was = new_height(g, r.x, r.z);
+    const auto ground = [&](double x, double z) -> const char* {
+        const double h = new_height(g, x, z);
+        if (g.sea && h <= -new_wade_m) return "Too deep for the wheels.";
+        if (h > was && new_slope(g, x, z) > new_steep) return "Too steep.";
+        return nullptr;
+    };
+    double x = r.x + r.mps * dt * std::cos(r.yaw), z = r.z - r.mps * dt * std::sin(r.yaw);
+    if (ground(x, z)) for (const double off : {0.35, -0.35, 0.7, -0.7, 1.05, -1.05}) {
+        const double step = r.mps * dt * std::cos(off), px = r.x + step * std::cos(r.yaw + off), pz = r.z - step * std::sin(r.yaw + off);
+        if (!ground(px, pz)) { x = px; z = pz; break; }
+    }
+    // What stands in the way, and only what one comes nearer to, so that the way out is always free.
+    double ox = 0.0, oz = 0.0;
+    const auto nearer = [&](double ax, double az, double wide) { const double d = std::hypot(ax - x, az - z); if (d >= wide || d >= std::hypot(ax - r.x, az - r.z) - 1e-9) return false; ox = ax; oz = az; return true; };
+    const auto meets = [&]() -> const char* {
+        for (const auto& t : new_stones(g, x - 3.0, z - 3.0, x + 3.0, z + 3.0)) if (t.size > 0.45 && nearer(t.x, t.z, 0.8 * t.size + 0.7)) return "A stone is in the way.";
+        for (const auto& t : p.sights) if (const double wide = new_sight_stem_m(t); wide > 0.0 && nearer(t.x, t.z, wide + 0.6)) return "Close enough. Look at it from here.";
+        return nearer(0.0, 0.0, 2.3) ? "The lander is in the way." : nullptr;
+    };
+    const double step = std::abs(r.mps) * dt;
+    const char* met = meets();
+    for (int again = 0; met && again < 3; ++again) {
+        const double ux = r.x - ox, uz = r.z - oz, u = std::max(0.01, std::hypot(ux, uz)), in = std::min(0.0, ((x - r.x) * ux + (z - r.z) * uz) / u);
+        x -= in * ux / u; z -= in * uz / u;
+        if (std::hypot(x - r.x, z - r.z) < 0.3 * step) break;
+        met = meets();
+    }
+    const char* const why = std::hypot(x, z) > new_roam_m ? "The ship can barely hear the rover out here." : ground(x, z) ? ground(x, z) : met;
+    if (!why) { r.x = x; r.z = z; }
+    else { r.mps = 0.0; n.stopped = why; }
+}
+
+inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, double t_s, double dt) {
+    if (w.stage == "out" || w.stage == "back") {
+        w.left_s = std::max(0.0, w.left_s - dt);
+        if (w.left_s <= 0.0) { if (w.stage == "out") { w.stage = "there"; ++w.worlds[static_cast<std::size_t>(w.at)].visits; } else { w.stage = "home"; w.at = -1; } }
+        return;
+    }
+    if (!w.there() || w.site < 0) return;
+    const auto& p = new_place_of(w);
+    auto& s = w.worlds[static_cast<std::size_t>(w.at)].sites[static_cast<std::size_t>(w.site)];
+    if (w.lander == "waiting") { if (new_light(p.facts, static_cast<std::size_t>(w.site), t_s + world_fall_s)) { w.lander = "falling"; w.fall_s = world_fall_s; } return; }
+    if (w.lander == "falling") { w.fall_s = std::max(0.0, w.fall_s - dt); if (w.fall_s <= 0.0) { w.lander = "none"; s.down = true; } return; }
+    n.reading = n.target = -1;
+    if (!eye.on_ground) { s.rover.mps = 0.0; n.still_s = 0.0; return; }
+    new_drive_v1(p, s, n, eye, dt);
+    n.still_s = s.rover.mps == 0.0 ? n.still_s + dt : 0.0;
+    if (!eye.watching) return;
+    n.target = new_target(p, s, eye);
+    if (n.target >= 0) {
+        auto& seen = s.sights[static_cast<std::size_t>(n.target)];
+        if (std::abs(s.rover.mps) < 1.0) seen = std::min(new_look_s, seen + dt);
+        if (seen < new_look_s) return;
+    }
+    if (n.still_s < 0.8) return;
+    const int next = s.readings[0] < new_read_s ? 0 : s.readings[1] < new_read_s ? 1 : s.readings[2] < new_read_s && std::hypot(s.rover.x, s.rover.z) > new_deep_m ? 2 : -1;
+    if (next >= 0) { n.reading = next; s.readings[static_cast<std::size_t>(next)] = std::min(new_read_s, s.readings[static_cast<std::size_t>(next)] + dt); }
+}
+}  // namespace everward::simulation
