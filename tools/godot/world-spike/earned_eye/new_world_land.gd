@@ -210,6 +210,7 @@ func _sea() -> void:
 	super()
 	water.set_shader_parameter("shallow", looks["shallow"])
 	water.set_shader_parameter("abyss", looks["abyss"])
+	water.set_shader_parameter("still", 1.0 if ground.get("lake", false) else 0.0)
 
 # ---- Stones
 

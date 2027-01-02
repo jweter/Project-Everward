@@ -13,7 +13,7 @@ func mount(view: Node) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func wanted() -> bool:
-	return v.on_ground() and not v.bare and not v.notes.visible and not v.heat.here().is_empty() and v.heat.deep() and not v.over.bar.visible
+	return v.on_ground() and not v.bare and not v.notes.visible and not v.heat.here().is_empty() and v.heat.deep() and not v.over.bar.visible and not v.over.sea_bar.visible
 
 func present(_delta: float) -> void:
 	visible = wanted()

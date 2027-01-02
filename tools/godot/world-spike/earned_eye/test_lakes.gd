@@ -87,6 +87,7 @@ func run() -> void:
 	press(KEY_X)
 	wait(1.0)
 	check(view.diving() and view.camera.position.y < -0.5, "X goes under water")
+	check(view.over.sea_bar.visible and not view.over.warm_bar.visible, "one list at a time under water, not the warming card over it")
 	tend(func(): return here()["lifeless"], 900.0, "three samples say that the lake is empty")
 	tend(func(): return patches(0) >= 14, 600.0, "iron")
 	tend(func(): return patches(1) >= 9, 600.0, "and plankton")
