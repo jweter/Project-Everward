@@ -19,8 +19,11 @@ int main() {
     NewSea g; assert(sea_valid(p, 0, g));
     g.diver = sea_diver(p); g.step = 100; assert(sea_valid(p, 0, g));
     // It swims, goes where it looks, and stops before the beach.
-    { auto d = g.diver; const double y = d.y; for (int i = 0; i < 600; ++i) sea_dive_v1(p, d, 1.0, 0.0, -0.5, 0.0, false, 0.05); assert(d.y < y - 3.0 && sea_can_be(p, d.x, d.z));
-      const char* why = nullptr; d = g.diver; d.yaw = world_detail::pi / 2.0; for (int i = 0; i < 1200 && !why; ++i) why = sea_dive_v1(p, d, 1.0, 0.0, 0.0, 0.0, false, 0.05); assert(why && sea_can_be(p, d.x, d.z)); }
+    // It swims where the eye looks, not where its nose points: to the left of it, and the nose stays as it was.
+    { auto d = g.diver, e = d; e.yaw += 0.9; const double yaw = d.yaw; for (int i = 0; i < 40; ++i) { sea_dive_v1(p, d, 1.0, 0.0, 0.9, 0.0, 0.0, false, 0.05); sea_dive_v1(p, e, 1.0, 0.0, 0.0, 0.0, 0.0, false, 0.05); }
+      assert(d.yaw == yaw && std::hypot(d.x - g.diver.x, d.z - g.diver.z) > 1.0 && std::hypot(d.x - e.x, d.z - e.z) < 1e-6); }
+    { auto d = g.diver; const double y = d.y; for (int i = 0; i < 600; ++i) sea_dive_v1(p, d, 1.0, 0.0, 0.0, -0.5, 0.0, false, 0.05); assert(d.y < y - 3.0 && sea_can_be(p, d.x, d.z));
+      const char* why = nullptr; d = g.diver; d.yaw = world_detail::pi / 2.0; for (int i = 0; i < 1200 && !why; ++i) why = sea_dive_v1(p, d, 1.0, 0.0, 0.0, 0.0, 0.0, false, 0.05); assert(why && sea_can_be(p, d.x, d.z)); }
     const double x0 = g.diver.x, z0 = g.diver.z; const auto& q = sea_place(p, 0);
     assert(sea_blocker(p, 0, g, 0, x0, z0, 0).find("lives") != std::string::npos);
     g.samples = {{x0, z0}, {x0 + 90.0, z0 + 40.0}, {x0 - 90.0, z0 + 40.0}}; g.packs = grow_packs_most; assert(sea_valid(p, 0, g));

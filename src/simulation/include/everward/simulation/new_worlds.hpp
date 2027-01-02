@@ -212,7 +212,7 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
     if (auto& d = s.sea.diver; d.in) {   // in the water the eye and the keys are the diver's, and the rover waits
         s.rover.mps = 0.0;
         if (eye.forward != 0.0) n.stopped.clear();
-        if (const char* why = sea_dive_v1(p, d, eye.forward, eye.turn, eye.tip, eye.rise, eye.creep, dt)) n.stopped = why;
+        if (const char* why = sea_dive_v1(p, d, eye.forward, eye.turn, std::remainder(eye.yaw - d.yaw, 2.0 * world_detail::pi), eye.tip, eye.rise, eye.creep, dt)) n.stopped = why;
         n.still_s = d.mps == 0.0 && eye.rise == 0.0 ? n.still_s + dt : 0.0;
         if (!eye.watching || n.still_s < 0.8 || !sea_sample_due(p, static_cast<std::size_t>(w.site), s.sea)) { n.sample_s = 0.0; return; }
         if ((n.sample_s += dt) < grow_sample_s) return;

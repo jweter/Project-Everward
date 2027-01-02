@@ -61,17 +61,17 @@ inline SeaDiver sea_diver(const NewPlace& p) {
     }
     return d;
 }
-inline const char* sea_dive_v1(const NewPlace& p, SeaDiver& d, double forward, double turn, double tip, double rise, bool creep, double dt) {
+inline const char* sea_dive_v1(const NewPlace& p, SeaDiver& d, double forward, double turn, double look, double tip, double rise, bool creep, double dt) {   // look: how far to the side of its nose the eye looks; it swims that way
     d.yaw = std::remainder(d.yaw + std::clamp(turn, -1.0, 1.0) * sea_turn_rps * dt * (creep ? 0.5 : 1.0), 2.0 * world_detail::pi);
     const double go = std::clamp(forward, -1.0, 1.0), want = go * (creep ? sea_creep_mps : go < 0.0 ? 0.5 * sea_mps : sea_mps);
     d.mps += std::clamp(want - d.mps, -3.0 * dt, 2.5 * dt);
     if (want == 0.0 && std::abs(d.mps) < 0.05) d.mps = 0.0;
     if (rise != 0.0) d.y = sea_height(p, d.x, d.y + std::clamp(rise, -1.0, 1.0) * (creep ? 0.5 : 1.8) * dt, d.z);
     if (d.mps == 0.0) return nullptr;
-    tip = std::clamp(tip, -1.3, 1.3);
+    tip = std::clamp(tip, -1.3, 1.3); const double way = d.yaw + look;
     const double flat = d.mps * std::cos(tip) * dt, up = d.mps * std::sin(tip) * dt;
     for (const double off : {0.0, 0.35, -0.35, 0.8, -0.8, 1.2, -1.2}) {
-        const double x = d.x + flat * std::cos(off) * std::cos(d.yaw + off), z = d.z - flat * std::cos(off) * std::sin(d.yaw + off);
+        const double x = d.x + flat * std::cos(off) * std::cos(way + off), z = d.z - flat * std::cos(off) * std::sin(way + off);
         if (!sea_can_be(p, x, z)) continue;
         d.x = x; d.z = z; d.y = sea_height(p, x, d.y + up, z);
         return nullptr;
