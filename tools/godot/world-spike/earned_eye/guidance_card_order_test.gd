@@ -56,6 +56,24 @@ func run() -> void:
 	card.present()
 	check(card.share == -1.0 and card.sign_name == "target", "no stale progress or icon without next step")
 	check(card.button.tooltip_text.is_empty(), "no stale tooltip")
+	# The compact card must expose even a visible-but-ellipsized purpose
+	# in its main tooltip, and a long final action must be allowed to wrap.
+	card.brief = true
+	var purpose := "NEED: Restore the working optical system to discover the composition before using the material."
+	var action := "Run the full qualification experiment before attempting the next physical installation"
+	card.source.text = "GOAL: Restore capability\n" + purpose + "\nNEXT: Research → Material → " + action
+	card.present()
+	check(card.button.tooltip_text.contains(purpose), "brief tooltip includes the visible purpose in full")
+	check(card.button.tooltip_text.contains("GOAL: Restore capability"), "brief tooltip retains the goal")
+	var final_step: Label = card.stack.get_child(0).get_child(2).get_child(1)
+	check(final_step.text == action, "final action remains exact")
+	check(final_step.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "long final action wraps instead of widening/clipping the card")
+	card.size = Vector2(480, 200)
+	for i in 5:
+		await process_frame
+	check(card.size.x <= 480.0, "long instruction does not widen a constrained 480px card")
+	check(final_step.get_line_count() > 1, "long final action actually occupies multiple lines")
+	check(card.get_global_rect().encloses(final_step.get_global_rect()), "wrapped final action stays inside the card")
 	card.free()
 	print("GUIDANCE checks=", checks, " failures=", failures)
 	quit(0 if failures == 0 else 1)
