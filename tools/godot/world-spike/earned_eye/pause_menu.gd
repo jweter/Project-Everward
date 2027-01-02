@@ -9,7 +9,7 @@ const SETTINGS := "user://everward_settings.json"
 const UNSAVED_S := 5.0
 const KEYS := [
 	["Esc", "pause menu"], ["Tab", "open or close the onboard computer"], ["F5", "saves"], ["F6", "report a problem"], ["F11", "full screen or window"],
-	["W S A D", "drive and turn, once a drive is fitted (arrow keys work too)"], ["J", "let JosÃ© drive you somewhere, or take the wheel back"], ["B", "survey the basin"], ["R", "read a rock's light"], ["F", "furnace, or cut up wreckage"],
+	["W S A D", "drive and turn, once a drive is fitted (arrow keys work too)"], ["J", "let JosÃ© drive you somewhere, or take the wheel back"], ["B", "survey the basin"], ["R", "read a rock's light"], ["F", "furnace, or cut up wreckage"], ["E", "hold to lean on the drill or cutter while it works"],
 	["N   G", "choose the next specimen, acquire it"], ["V", "switch between the forward and work view"], ["I", "letters, once somebody has left"], ["O   X", "optics on, optics off"],
 	["C   H", "computer on, hibernate"], ["T", "speed up time"], ["Space", "hop or launch, once you can"], ["P", "photo mode"], ["M", "sound on or off"]]
 

@@ -362,6 +362,8 @@ public:
     String get_drill_blocker(int64_t arm, const String& id) const;
     bool start_drill_pass(int64_t arm, const String& id);
     Dictionary get_outcrop_job() const;
+    bool set_hand(bool held);
+    Dictionary get_hand() const;
     // Mine slice 3: storage cache.
     Dictionary get_cache(const String& id) const;
     String get_cache_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
