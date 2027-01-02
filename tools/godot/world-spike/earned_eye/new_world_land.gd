@@ -5,6 +5,7 @@ extends "res://earned_eye/living_land.gd"
 const New := preload("res://earned_eye/new_world_shaders.gd")
 const Looks := preload("res://earned_eye/new_world_looks.gd")
 const Sights := preload("res://earned_eye/new_world_sights.gd")
+const Growth := preload("res://earned_eye/new_growth_view.gd")
 const ROWS := 40             # of the picture of the land, at a time
 
 var world: Dictionary
@@ -18,6 +19,7 @@ var steams: Array[ShaderMaterial] = []
 var sights: Array[Node3D] = []
 var dust: ShaderMaterial
 var pebbles: ShaderMaterial
+var growth: Node3D           # null where nothing could grow (docs/GROWING_MK1.md)
 
 func begin(native: Object, quality: String, here: Dictionary) -> void:
 	name = "NewLand"
@@ -53,6 +55,14 @@ func begin(native: Object, quality: String, here: Dictionary) -> void:
 	jobs.append_array([_lander, _stand])
 	for k in range(native.get_new_sights().size()/7):
 		jobs.append(_sight.bind(k))
+	if not native.get_growth_map().is_empty():
+		jobs.append(_life)
+
+func _life() -> void:
+	growth = Growth.new()
+	add_child(growth)
+	growth.begin(self)
+	growth.build_all()
 
 func _tell(m: ShaderMaterial) -> ShaderMaterial:
 	super(m)
@@ -313,6 +323,8 @@ func show_sky(sky: Dictionary, eye: Vector3) -> void:
 		m.set_shader_parameter("clock", clock)
 	if pebbles != null:
 		pebbles.set_shader_parameter("eye", eye)
+	if growth != null:
+		growth.show_sky(sky, eye, wind, night)
 	if water != null:
 		for one in [["ice", 0.0], ["wet", wet], ["night", night], ["clock", clock], ["wind", wind*(0.35 if world["kind"] == "haze" else 1.0)], ["eye", eye], ["glow", 0.0]]:
 			water.set_shader_parameter(one[0], one[1])

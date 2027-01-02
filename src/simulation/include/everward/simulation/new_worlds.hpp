@@ -8,6 +8,7 @@
 // for before it leaves.
 #include "everward/simulation/living_world.hpp"
 #include "everward/simulation/new_ground.hpp"
+#include "everward/simulation/new_growth.hpp"
 
 namespace everward::simulation {
 inline constexpr double new_lander_iron_kg = 180.0;
@@ -56,6 +57,8 @@ struct NewSiteState {
     WorldRover rover{};
     std::array<double, new_readings> readings{};
     std::array<double, new_sight_count> sights{};
+    double scanned{};                    // 0 to 1, by small craft from above
+    NewGrowth grow{};                    // docs/GROWING_MK1.md
     [[nodiscard]] int known() const { int n = 0; for (const double r : readings) n += int(r >= new_read_s); for (const double s : sights) n += int(s >= new_look_s); return n; }
 };
 struct NewWorldState { std::string name{}; int visits{}; std::array<NewSiteState, new_site_count> sites{}; };
@@ -77,6 +80,8 @@ struct NewWorlds {
     [[nodiscard]] bool down() const { return there() && site >= 0 && worlds[static_cast<std::size_t>(at)].sites[static_cast<std::size_t>(site)].down; }
     [[nodiscard]] int landed() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(s.down); return n; }
     [[nodiscard]] int known() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += s.known(); return n; }
+    [[nodiscard]] int green() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).green >= 9); return n; }
+    [[nodiscard]] int forests() const { int n = 0; for (const auto& w : worlds) for (const auto& s : w.sites) n += int(grow_sum(s.grow).wood >= grow_forest); return n; }
     [[nodiscard]] int landers() const { return landed() + aboard + int(lander != "none"); }
 };
 inline const NewPlace& new_place_of(const NewWorlds& n) { return new_place(n.seed, static_cast<std::size_t>(n.at), static_cast<std::size_t>(std::max(0, n.site))); }
@@ -104,6 +109,8 @@ inline bool new_worlds_valid(const NewWorlds& n) {
             for (const double v : s.readings) if (!within(v, new_read_s) || (v > 0.0 && !s.down)) return false;
             for (const double v : s.sights) if (!within(v, new_look_s) || (v > 0.0 && !s.down)) return false;
             if (s.down && w.visits < 1) return false;
+            if (!within(s.scanned, 1.0) || (s.scanned > 0.0 && w.visits < 1) || (s.grow.any() && !s.down)) return false;
+            if (s.grow.any() ? !growth_valid(new_place(n.seed, i, k), k, s.grow) : s.grow.sown() || s.grow.packs != 0 || s.grow.step != 0) return false;
             if (!std::isfinite(r.x) || !std::isfinite(r.z) || !std::isfinite(r.yaw) || std::abs(r.yaw) > 7.0 || r.mps != 0.0) return false;
             if (s.down) { if (!new_can_be(new_place(n.seed, i, k).ground, r.x, r.z)) return false; }
             else { const WorldRover fresh; if (r.x != fresh.x || r.z != fresh.z || r.yaw != fresh.yaw || r.lamp) return false; }
@@ -113,7 +120,7 @@ inline bool new_worlds_valid(const NewWorlds& n) {
 }
 
 // Where the player looks, as WorldEye has it. Not saved.
-struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; };
+struct NewNow { int reading{-1}, target{-1}; double still_s{}; std::string stopped{}; double sample_s{}; };
 
 inline bool new_light(const NewWorldFacts& w, std::size_t site, double t_s) { const double up = new_sun(w, site, t_s).up; return up > 0.12 && up < 0.75; }
 inline double new_light_in_s(const NewWorldFacts& w, std::size_t site, double t_s) { for (double s = 0.0; s <= 1.2 * w.day_s; s += 4.0) if (new_light(w, site, t_s + s + world_fall_s)) return s; return 0.0; }
@@ -158,6 +165,11 @@ inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const Wo
     const auto nearer = [&](double ax, double az, double wide) { const double d = std::hypot(ax - x, az - z); if (d >= wide || d >= std::hypot(ax - r.x, az - r.z) - 1e-9) return false; ox = ax; oz = az; return true; };
     const auto meets = [&]() -> const char* {
         for (const auto& t : new_stones(g, x - 3.0, z - 3.0, x + 3.0, z + 3.0)) if (t.size > 0.45 && nearer(t.x, t.z, 0.8 * t.size + 0.7)) return "A stone is in the way.";
+        if (s.grow.sown()) {
+            std::vector<GrowTree> trees; const int i = static_cast<int>(std::floor(x / grow_cell_m + 0.5)), j = static_cast<int>(std::floor(z / grow_cell_m + 0.5));
+            for (int b = j - 1; b <= j + 1; ++b) for (int a = i - 1; a <= i + 1; ++a) grow_trees(p, s.grow, a, b, trees);
+            for (const auto& t : trees) if (t.size > 0.30 && nearer(t.x, t.z, 0.5 * t.size + 0.6)) return "A tree of yours is in the way.";
+        }
         for (const auto& t : p.sights) if (const double wide = new_sight_stem_m(t); wide > 0.0 && nearer(t.x, t.z, wide + 0.6)) return "Close enough. Look at it from here.";
         return nearer(0.0, 0.0, 2.3) ? "The lander is in the way." : nullptr;
     };
@@ -174,6 +186,11 @@ inline void new_drive_v1(const NewPlace& p, NewSiteState& s, NewNow& n, const Wo
     else { r.mps = 0.0; n.stopped = why; }
 }
 
+inline bool new_sample_due(const NewPlace& p, const NewSiteState& s) {
+    if (!grow_world(p.facts) || s.grow.lifeless()) return false;
+    for (const auto& a : s.grow.samples) if (std::hypot(a[0] - s.rover.x, a[1] - s.rover.z) < grow_apart_m) return false;
+    return true;
+}
 inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, double t_s, double dt) {
     if (w.stage == "out" || w.stage == "back") {
         w.left_s = std::max(0.0, w.left_s - dt);
@@ -196,8 +213,23 @@ inline void new_worlds_step_v1(NewWorlds& w, NewNow& n, const WorldEye& eye, dou
         if (std::abs(s.rover.mps) < 1.0) seen = std::min(new_look_s, seen + dt);
         if (seen < new_look_s) return;
     }
-    if (n.still_s < 0.8) return;
+    if (n.still_s < 0.8) { n.sample_s = 0.0; return; }
     const int next = s.readings[0] < new_read_s ? 0 : s.readings[1] < new_read_s ? 1 : s.readings[2] < new_read_s && std::hypot(s.rover.x, s.rover.z) > new_deep_m ? 2 : -1;
-    if (next >= 0) { n.reading = next; s.readings[static_cast<std::size_t>(next)] = std::min(new_read_s, s.readings[static_cast<std::size_t>(next)] + dt); }
+    if (next >= 0) { n.reading = next; s.readings[static_cast<std::size_t>(next)] = std::min(new_read_s, s.readings[static_cast<std::size_t>(next)] + dt); return; }
+    // Before anything is brought here: does something live in this ground already?
+    if (!new_sample_due(p, s)) { n.sample_s = 0.0; return; }
+    n.sample_s += dt;
+    if (n.sample_s < grow_sample_s) return;
+    n.sample_s = 0.0;
+    if (!s.grow.any()) s.grow.step = grow_step_at(t_s);
+    s.grow.samples.push_back({s.rover.x, s.rover.z});
+    if (s.grow.lifeless()) s.grow.packs = grow_packs_most;
+}
+// What grows goes on growing wherever the player is.
+inline void new_worlds_grow_v1(NewWorlds& w, double t_s) {
+    if (!w.any()) return;
+    const auto now = grow_step_at(t_s);
+    for (std::size_t i = 0; i < w.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k)
+        if (auto& g = w.worlds[i].sites[k].grow; g.any()) while (g.step < now) grow_minute_v1(new_place(w.seed, i, k), k, g);
 }
 }  // namespace everward::simulation

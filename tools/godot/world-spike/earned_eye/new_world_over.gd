@@ -4,12 +4,19 @@ extends "res://earned_eye/living_over.gd"
 const New := preload("res://earned_eye/new_world_notes.gd")
 const Sights := preload("res://earned_eye/new_world_sights.gd")
 
+const Bar := preload("res://earned_eye/new_growth_bar.gd")
+var bar: Control
+
 func mount(view: Node) -> void:
 	super(view)
 	name = "NewWorldOver"
+	bar = Bar.new()
+	add_child(bar)
+	bar.mount(view)
 
 func present(delta: float) -> void:
 	super(delta)
+	bar.present(delta)
 	if not v.world.get("has_air", false):
 		fire.hide()
 	elif fire.visible:
@@ -56,7 +63,7 @@ func _places() -> void:
 		draw_circle(row + Vector2(10, -5), 12.0, Color(ink, 0.22))
 		draw_string(font, row + Vector2(5, 1), str(k + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, ink)
 		draw_string(font, row + Vector2(34, 0), "%s, %.0f °C" % [New.FORMS[q["form"]], float(q["mean_c"])], HORIZONTAL_ALIGNMENT_LEFT, 262, 15, Look.INK)
-		var state := "Your rover is there, %d of %d notes" % [int(q["known"]), int(q["most"])] if q["down"] else String(q["blocker"]) if not can else ("It is light there now" if q["light"] and float(q["light_in_s"]) <= 0.0 else "Light in %s" % v.DockWorks.span(float(q["light_in_s"])))
+		var state := ("Your rover is there, and %.0f%% of it is green" % (100.0*float(q["green"])) if float(q["green"]) >= 0.005 else "Your rover is there, %d of %d notes" % [int(q["known"]), int(q["most"])]) if q["down"] else String(q["blocker"]) if not can else ("It is light there now" if q["light"] and float(q["light_in_s"]) <= 0.0 else "Light in %s" % v.DockWorks.span(float(q["light_in_s"])))
 		draw_string(font, row + Vector2(34, 19), state, HORIZONTAL_ALIGNMENT_LEFT, 262, 12, Look.MUTED)
 		var at := place_at(k)
 		if at.is_empty():
