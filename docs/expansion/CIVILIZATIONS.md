@@ -23,8 +23,8 @@ ahead of it is small and optional, and stands on finished systems. Present fixes
 
 | Step | What the player gets | Stands on | State |
 |---|---|---|---|
-| 1 | [Two old wrecks](../OLD_WRECKS_MK1.md), seven finds, two records that disagree | voyages, free flight | in review |
-| 2 | Something learned becomes something made: one part that heals, or one joint that does not touch. Needs power, makes heat, can fail | research, ship parts (SHP) | proposed |
+| 1 | [Two old wrecks](../OLD_WRECKS_MK1.md), seven finds, two records that disagree | voyages, free flight | built |
+| 2 | Something learned becomes something made: [a ring that holds the engine's jet without touching it](../FLOATING_RING_MK1.md). Needs power, gets hot, lets go. A skin that heals, from the other ship, comes later | the main engine; later ship parts (SHP) | in review |
 | 3 | Ruins and lost colonies on generated worlds, more accounts of the same events | generated worlds (PR #817) | proposed |
 | 4 | Peoples made from a seed, filling the same record, with their own ruins | step 3 | proposed |
 | 5 | A living ship: a first meeting by signals, then a small shared vocabulary | the signals of step 1, the talking step of [Living World Mk II](../LIVING_WORLD_MK2.md) | proposed |

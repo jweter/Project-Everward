@@ -158,6 +158,7 @@ public:
     bool forget_voyage();
     Dictionary get_old_wrecks() const;
     Array get_wreck_limbs() const;
+    bool ask_float_ring();
     bool flash_at_wreck();
     Dictionary get_living_world() const;
     Dictionary get_world_sky() const;

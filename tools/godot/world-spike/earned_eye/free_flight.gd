@@ -18,6 +18,7 @@ const MainEngine := preload("res://earned_eye/main_engine.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const OldWrecks := preload("res://earned_eye/old_wrecks.gd")
 const WreckNotes := preload("res://earned_eye/old_wreck_notes.gd")
+const FloatRing := preload("res://earned_eye/float_ring.gd")
 
 ## Which axis a key asks for: [push or turn, axis, sign]. Body axes: x forward, y left, z up.
 const KEYS := {
@@ -77,6 +78,9 @@ var closer := false               # through the better eye, close up
 var workers: Node3D              # what the finished dock makes
 var fire: MainEngine                # the main engine, once it is mended
 var lit_s := 0.0                  # seconds it has burned since the game was loaded
+var float_ring: FloatRing          # what the pale wreck knew, round that engine (docs/FLOATING_RING_MK1.md)
+var ring_was := {}                 # get_old_wrecks()["ring"] a moment ago
+var ring_watched := false
 var watch_fire := 0.0             # the first burn is seen from the rock; seconds that is left
 var trying := ""                  # what the player is doing to get ready for it
 var yard: Dictionary = {}         # get_yard: empty until the factory hall stands
@@ -883,10 +887,15 @@ func mended() -> bool:
 
 func _show_fire(delta: float) -> void:
 	var pushing := mended() and not craft_view() and not held_still() and float(info["gas_kg"]) > 0.0 and (wanted(held)[0] as Vector3).x > 0.0 and not held.has(KEY_SPACE)
-	if pushing and lit_s <= 0.0 and has_rock_eye() and gap() < 400.0:
+	var tries: bool = ring().get("made", false) and not ring()["proven"] and not ring_watched and not plotted()
+	if pushing and (lit_s <= 0.0 or tries) and has_rock_eye() and home() and gap() < 400.0:
 		look_at_dock()
 		watch_fire = 4.0
+		if tries:
+			lit_s = 0.0
+			ring_watched = true
 	fire.follow(mended(), pushing, delta)
+	_show_ring(delta)
 	if pushing:
 		lit_s += delta
 	elif watch_fire > 0.0:
@@ -894,6 +903,49 @@ func _show_fire(delta: float) -> void:
 		if watch_fire <= 0.0:
 			from_rock = false
 			from_yard = false
+
+func ring() -> Dictionary:
+	return old.get("ring", {})
+
+func _show_ring(delta: float) -> void:
+	var now := ring()
+	if now.is_empty():
+		ring_was = {}
+		ring_watched = false
+	elif now["made"] and float_ring == null:
+		float_ring = FloatRing.new()
+	if float_ring == null:
+		return
+	if float_ring.get_parent() != fire.get_parent():       # it goes along into another body
+		if float_ring.get_parent() != null:
+			float_ring.get_parent().remove_child(float_ring)
+		fire.get_parent().add_child(float_ring)
+	float_ring.follow(now, fire, delta)
+	if now.is_empty():
+		return
+	if not ring_was.is_empty():
+		if now["made"] and not ring_was["made"]:
+			marks.host.last_command = "The ring is set. Eight blocks float round your engine, and nothing touches them."
+		elif now["dropped"] and not ring_was["dropped"]:
+			marks.host.last_command = "The ring is too hot and has let go. The engine burns on without it." if float(now["hot"]) > 0.9 else "Too little power: the ring has let go."
+		elif ring_was["dropped"] and not now["dropped"]:
+			marks.host.last_command = "The ring has risen again."
+	ring_was = now
+
+## What the ring does, for the line under the picture. Nothing while it hangs there cold.
+func ring_line() -> String:
+	var now := ring()
+	if not now.get("made", false):
+		return ""
+	var hot := roundf(100.0*float(now["hot"]))
+	if now["dropped"]:
+		return "   Ring down, %.0f%% hot" % hot if hot > 100.0*float(now["back"]) else "   Ring down, no power"
+	return "   Ring %.0f%% hot" % hot if now["holds"] or hot > 15.0 else ""
+
+## Beside the dock: along the rock, as with the first burn, and then the main engine.
+func try_ring() -> String:
+	var how := try_engine()
+	return "hold W until the ring has held for %.0f seconds" % ceilf(float(ring()["proof_s"]) - float(ring()["held_s"])) if how.begins_with("hold W") else how
 
 ## The first burn is still to come. Loaded with the engine mended, nobody asks again.
 func burn_waits() -> bool:
@@ -1376,13 +1428,13 @@ func prompt() -> String:
 			return "The engine brakes, %.1f m/s.   %.1f kg of gas" % [speed(), float(info["gas_kg"])]
 		return "On the way to %s, %s to go" % [name_of(goal_place()), DockWorks.span(left) if left > 120.0 else "%.0f s" % ceilf(left)]
 	if plotted():
-		return "The road to %s: %.1f of %.1f m/s   %.1f kg of gas" % [name_of(goal_place()), maxf(float(voyage["along_mps"]), 0.0), float(voyage["burn_mps"]), float(info["gas_kg"])]
+		return "The road to %s: %.1f of %.1f m/s   %.1f kg of gas" % [name_of(goal_place()), maxf(float(voyage["along_mps"]), 0.0), float(voyage["burn_mps"]), float(info["gas_kg"])] + ring_line()
 	var way := closing()
 	var going := "closing at %.1f m/s" % way if way > 0.05 else "falling behind at %.1f m/s" % -way if way < -0.05 else "holding still" if speed() < 0.05 else "passing at %.1f m/s" % speed()
 	if to_old:
 		return "%s %.0f m, %s   %.1f kg of gas" % ["Old wrecks", to_goal().length(), going, float(info["gas_kg"])]
 	if whole():
-		return "%s %.0f m, %s   %.1f kg of gas" % ["Rock" if home() else "Ground", maxf(gap(), 0.0), going, float(info["gas_kg"])]
+		return "%s %.0f m, %s   %.1f kg of gas" % ["Rock" if home() else "Ground", maxf(gap(), 0.0), going, float(info["gas_kg"])] + ring_line()
 	var text := "Stern %.1f m, " if docking() else "Stern %.0f m, "
 	text = text % maxf(float(info["stern_gap_m"]), 0.0)
 	return text + going + "   %.1f kg of gas" % float(info["gas_kg"])
