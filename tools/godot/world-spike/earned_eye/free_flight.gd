@@ -13,6 +13,7 @@ const SpaceDock := preload("res://earned_eye/space_dock.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const Successor := preload("res://earned_eye/successor.gd")
 const Shipyard := preload("res://earned_eye/shipyard.gd")
+const OwnFleet := preload("res://earned_eye/own_fleet.gd")
 const MainEngine := preload("res://earned_eye/main_engine.gd")
 const Prime := preload("res://earned_eye/prime_hull.gd")
 const OldWrecks := preload("res://earned_eye/old_wrecks.gd")
@@ -81,6 +82,7 @@ var trying := ""                  # what the player is doing to get ready for it
 var yard: Dictionary = {}         # get_yard: empty until the factory hall stands
 var shipyard: Shipyard            # the heavy ship behind the dock (docs/SHIPYARD_MK1.md)
 var from_yard := false            # through the yard's eye
+var fleet: OwnFleet               # the ships the player drew (docs/SHIP_DESIGN_MK1.md)
 var yard_aside := 0.0             # the picture moves over for the desk
 var from_foot := false            # through the eye low on the dock, among the diggers
 var wheel := DiggerWheel.new()    # the player drives one of them
@@ -170,6 +172,11 @@ static func aimed(offset: Vector2, rate: Vector3) -> Vector3:
 	return Vector3(0, clampf(miss.x, -1.0, 1.0), clampf(miss.y, -1.0, 1.0))
 
 func steer(sim: Object) -> void:
+	if craft_view():
+		var own := craft_ask()
+		sim.steer_own_ship(own[0], own[1], own[2])
+		sim.fly(Vector3.ZERO, Vector3.ZERO, false)
+		return
 	if jose.on and aim != null:
 		jose.on = false
 		held.clear()
@@ -183,8 +190,58 @@ func steer(sim: Object) -> void:
 		turn = Vector3(turn.x, turn.y if turn.y != 0.0 else toward.y, turn.z if turn.z != 0.0 else toward.z)
 	sim.fly(ask[0], turn, ask[2])
 
+## What the keys and the pointer ask of the player's own ship.
+func craft_ask() -> Array:
+	if not craft_view():
+		return [Vector3.ZERO, Vector3.ZERO, false]
+	var ask := wanted(held)
+	if aim != null:
+		var toward := aimed(aim, fleet.mine()["rate_rps"])
+		ask[1] = Vector3(ask[1].x, ask[1].y if ask[1].y != 0.0 else toward.y, ask[1].z if ask[1].z != 0.0 else toward.z)
+	return ask
+
+## The player flies a ship of their own, and sees it from behind.
+func craft_view() -> bool:
+	return fleet != null and fleet.flying() and not away() and not info.is_empty()
+
+## which: of get_own_ships, or -1 for the one in the berth. Returns what stands in the way.
+func take_craft(which: int) -> String:
+	var why: String = marks.host.sim.get_own_ship_blocker(which)
+	if why != "":
+		return why + "."
+	if fleet == null:
+		_show_fleet(0.0)
+	if jose.on:
+		jose.on = false
+	let_go()
+	if not fleet.take(marks.host.sim, which):
+		return "It does not answer."
+	look_at_yard()
+	from_yard = false
+	return ""
+
+func _show_fleet(delta: float) -> void:
+	if away():
+		if fleet != null:
+			fleet.hide()
+			fleet.wheel = {}
+		return
+	if fleet == null:
+		if marks.host == null or yard.is_empty() or not marks.host.sim.has_method("get_own_ships"):
+			return
+		fleet = OwnFleet.new()
+		add_child(fleet)
+	fleet.show()
+	fleet.global_transform = Transform3D(axes, origin)
+	var was := fleet.flying()
+	fleet.follow(marks.host.sim, craft_ask(), delta)
+	if was and not fleet.flying():
+		let_go()
+
 ## The player looks along the nose, with the controls in hand.
 func can_aim() -> bool:
+	if craft_view():
+		return true
 	return not info.is_empty() and not moored() and not held_still() and not docking() and not stern_view() and not hauler_view() and not rock_view() and not far_view() and not foot_view() and not center_view() and not tug_view() and not yard_view()
 
 ## A mouse event while flying. True if it was for the controls.
@@ -284,6 +341,7 @@ func sync(flight: Dictionary, at: Vector3, ahead: Vector3, delta: float) -> Vect
 	_show_dock(delta)
 	_show_works(delta)
 	_show_yard(delta)
+	_show_fleet(delta)
 	_show_fire(delta)
 	_show_child(delta)
 	_show_weld()
@@ -683,6 +741,8 @@ func _show_works(delta: float) -> void:
 	if wheel.driving():
 		workers.newest = wheel.which()
 	workers.follow(works, marks.host.sim, sun(), dock, rock, building, delta)
+	if marks.host.new_world_desk != null:      # an observatory shows where to look, however the search is opened
+		marks.host.new_world_desk.sees_better(float(works["station"]["sky_share"]))
 	var seen := DockWorks.seen(works)
 	if known.size() == seen.size() and known != seen and not busy():     # news from a survey probe: look
 		from_rock = false
@@ -748,6 +808,10 @@ func berth_growing() -> bool:
 
 func yard_view() -> bool:
 	return from_yard and not away() and shipyard != null and not yard.is_empty() and not far_view() and not foot_view() and not tug_view()
+
+## The ship that is whole and still in its berth, when the yard's eye is on it.
+func ready_craft() -> bool:
+	return yard_view() and shipyard.look == 3 and bool((yard.get("berth", {}) as Dictionary).get("ready", false))
 
 func yard_eye() -> Transform3D:
 	return shipyard.eye(0.30*smoothstep(0.0, 1.0, yard_aside))
@@ -818,7 +882,7 @@ func mended() -> bool:
 	return whole() and bool(works.get("engine", false))
 
 func _show_fire(delta: float) -> void:
-	var pushing := mended() and not held_still() and float(info["gas_kg"]) > 0.0 and (wanted(held)[0] as Vector3).x > 0.0 and not held.has(KEY_SPACE)
+	var pushing := mended() and not craft_view() and not held_still() and float(info["gas_kg"]) > 0.0 and (wanted(held)[0] as Vector3).x > 0.0 and not held.has(KEY_SPACE)
 	if pushing and lit_s <= 0.0 and has_rock_eye() and gap() < 400.0:
 		look_at_dock()
 		watch_fire = 4.0
@@ -857,6 +921,8 @@ func try_engine() -> String:
 func eye_fov(wide: float) -> float:
 	if closer and own_view():
 		return 20.0
+	if craft_view():
+		return 62.0
 	if yard_view() and not child_view():
 		return shipyard.fov()
 	if arriving > 0.0:
@@ -881,7 +947,7 @@ func sun() -> Vector3:
 
 ## Nothing else has the picture.
 func own_view() -> bool:
-	return arriving <= 0.0 and not (center_view() or stern_view() or hauler_view() or rock_view() or far_view() or foot_view() or child_view() or tug_view() or yard_view())
+	return arriving <= 0.0 and not (center_view() or stern_view() or hauler_view() or rock_view() or far_view() or foot_view() or child_view() or tug_view() or yard_view() or craft_view())
 
 func sharp() -> bool:
 	return moved() and String(legacy.get("better", "")) == "eye"
@@ -891,7 +957,7 @@ func foot_view() -> bool:
 
 ## The player has a machine in hand: nothing else takes the picture away.
 func busy() -> bool:
-	return wheel.driving() or tug.flying()
+	return wheel.driving() or tug.flying() or craft_view()
 
 ## Takes the controls of the tug behind the module that waits outside (docs/STATION_MODULES_MK1.md).
 func fly_tug() -> String:
@@ -1280,6 +1346,8 @@ func prompt() -> String:
 		return workers.line()
 	if wheel.driving():
 		return wheel.prompt()
+	if craft_view():
+		return fleet.line()
 	if tug.flying():
 		return tug.prompt()
 	if tug_view():
@@ -1345,6 +1413,8 @@ func flying_keys() -> Array:
 		return []
 	if wheel.driving():
 		return wheel.key_list(dug)
+	if craft_view():
+		return fleet.keys(String(info["scheme_name"])) + [["Tab", "onboard computer"]]
 	if tug.flying():
 		return tug.key_list()
 	var keys: Array = [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", String(info["scheme_name"])]]
@@ -1394,6 +1464,8 @@ func flying_keys() -> Array:
 			keys = keys.filter(func(k): return k[0] in ["T", "Y", "L"])
 			if yard["bot"]:
 				keys.insert(1, ["X", "look at " + next_yard_look_name()])
+			if ready_craft():
+				keys.push_front(["F", "fly " + String(yard["berth"]["drawing"]["name"])])
 		if foot_view():               # the ship is not in this picture, and F is not for it
 			keys = [["F", "drive this digger"]] + keys.filter(func(k): return k[0] in ["H", "G", "T", "J", "K", "L"])
 	return keys + [["B", "flight log"], ["Tab", "onboard computer"]]
@@ -1637,6 +1709,9 @@ class Marks extends Control:
 		if flight.eye_opened() < 1.0:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 - flight.eye_opened()))
 			return
+		if flight.craft_view():
+			_craft(camera, area, scale, seen, middle)
+			return
 		if flight.tug_view():
 			var at_it: bool = flight.tug.flying()
 			_words(Vector2(middle.x, seen.position.y + 44.0), "AT THE CONTROLS OF THE TUG" if at_it else "IN ITS PLACE", COOL if at_it else Color(0.55, 1.0, 0.68, 0.95), 13)
@@ -1711,13 +1786,42 @@ class Marks extends Control:
 					draw_line(ring + Vector2.from_angle(a)*9.0, ring + Vector2.from_angle(a)*16.0, WARM, 1.5, true)
 		draw_line(middle - Vector2(7, 0), middle + Vector2(7, 0), Color(COOL, 0.45), 1.0, true)
 		draw_line(middle - Vector2(0, 7), middle + Vector2(0, 7), Color(COOL, 0.45), 1.0, true)
+		_pointer(area, middle)
+		_order(seen, middle)
+	## A ship of the player's own: the way to the next hoop, where it is going, and what the pointer asks.
+	func _craft(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2, middle: Vector2) -> void:
+		var fleet: Node3D = flight.fleet
+		if fleet.flash > 0.0:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.72, 0.30, 0.16*minf(1.0, fleet.flash*2.0)))
+		_words(Vector2(middle.x, seen.position.y + 44.0), "FLYING %s" % fleet.named(fleet.which()).to_upper(), COOL, 13)
+		var gate := int(fleet.wheel["gate"])
+		var at: Vector3 = fleet.global_transform*(fleet.wheel["gate_m"][gate] as Vector3) if gate >= 0 else flight.rock.global_position if flight.rock != null else Vector3.ZERO
+		var words := "%s  %.0f m" % ["HOOP" if gate >= 0 else "ROCK", ((fleet.wheel["gate_m"][gate] as Vector3) - (fleet.mine()["position_m"] as Vector3)).length() if gate >= 0 else maxf(0.0, float(fleet.mine()["far_m"]) - 20.0)]
+		var spot := area.position + camera.unproject_position(at)*scale if not camera.is_position_behind(at) else Vector2(-1, -1)
+		if spot.x >= 0.0 and seen.grow(-30.0).has_point(spot):
+			if gate >= 0:
+				_words(spot, words, WARM, 13)
+		else:
+			var local := camera.global_basis.inverse()*(at - camera.global_position)
+			_arrow(Rect2(seen.position + Vector2(0, 40), seen.size - Vector2(0, 40)), Vector2(local.x, -local.y), words)
+		if fleet.speed() > 0.3:
+			var going: Vector3 = camera.global_position + (flight.axes*(fleet.mine()["velocity_mps"] as Vector3)).normalized()*50.0
+			if not camera.is_position_behind(going):
+				var ring := area.position + camera.unproject_position(going)*scale
+				draw_arc(ring, 9.0, 0.0, TAU, 28, WARM, 1.5, true)
+				for a in [0.0, PI, -PI*0.5]:
+					draw_line(ring + Vector2.from_angle(a)*9.0, ring + Vector2.from_angle(a)*16.0, WARM, 1.5, true)
+		_pointer(area, middle)
+		var order: String = fleet.order()
+		if order != "":
+			_words(Vector2(middle.x, seen.position.y + seen.size.y*0.86), order, Color(0.93, 0.95, 0.96), 20)
+	func _pointer(area: Rect2, middle: Vector2) -> void:
 		if flight.aim != null:
 			var rim: float = area.size.y*0.36
 			var tip: Vector2 = middle + (flight.aim as Vector2)*rim
 			draw_arc(middle, rim, 0.0, TAU, 72, Color(COOL, 0.22), 1.0, true)
 			draw_line(middle, tip, Color(COOL, 0.55), 1.5, true)
 			draw_circle(tip, 4.0, COOL)
-		_order(seen, middle)
 	## Something else hangs above this ground. A quiet mark: nobody has to go there.
 	func _not_rock(camera: Camera3D, area: Rect2, scale: Vector2, seen: Rect2) -> void:
 		var at: Vector3 = flight.old_ones.global_position

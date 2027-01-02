@@ -1,6 +1,6 @@
 // Station Modules Mk I (docs/STATION_MODULES_MK1.md): what a module takes, where it goes, what it does.
 #undef NDEBUG
-#include "everward/simulation/dock_works.hpp"
+#include "everward/simulation/digger_drive.hpp"
 #include <cassert>
 #include <cstdio>
 using namespace everward::simulation;
@@ -36,6 +36,33 @@ int main() {
     w.center.level = 50; for (int i = 0; i < 3; ++i) w.station.modules.push_back(1);
     assert(works_blocker(w, "foundry", 1e6, 0.0) == "Every place on the boom is taken");
 
+    // Every observatory sees the sky better than the one before, and three see it as well as can be.
+    Station sky; double seen = 0.0; assert(sky.sky_share() == 0.0);
+    for (int i = 0; i < 3; ++i) {sky.modules.push_back(station_kind("observatory")); assert(sky.sky_share() > seen && station_valid(sky)); seen = sky.sky_share();}
+    assert(seen == 1.0); sky.modules.push_back(3); assert(sky.sky_share() == 1.0);
+
+    // A sun station spins its mirrors itself, and the light goes where the player sends it.
+    DockWorks g; SpaceDock e; e.print_s = builder_print_s; e.pieces = dock_pieces; g.center.level = 2; g.hauled_heavy_kg = 1000.0;
+    collectors_step_v1(g, e, 1e6, 1.0); assert(g.station.spin_s == -1.0 && collectors_wait(g, 1e6) == "Build a sun station first");
+    g.station.modules = {4}; e.iron_kg = 50.0;
+    collectors_step_v1(g, e, 0.0, 1.0); assert(g.station.spin_s == -1.0);            // nobody asked for it
+    g.station.spinning = true;
+    collectors_step_v1(g, e, center_level_iron_kg(3) + 29.0, 1.0); assert(g.station.spin_s == -1.0 && e.iron_kg == 50.0);   // the next level keeps its iron
+    const double was = g.cost_iron_kg(), paid = g.paid_iron_kg;
+    collectors_step_v1(g, e, center_level_iron_kg(3) + 30.0, 1.0);
+    assert(g.station.spin_s == 0.0 && e.iron_kg == 0.0 && g.cost_iron_kg() == was + collector_iron_kg && g.paid_iron_kg == paid + 30.0 && works_valid(g));
+    for (int i = 0; i < 600; ++i) collectors_step_v1(g, e, 0.0, 1.0);
+    assert(g.station.collectors == 1 && g.station.spin_s == -1.0 && works_valid(g));
+    assert(std::abs(dig_rate(g, 1.0).kgps - 1.03) < 1e-9 && works_pace(g) == 1.0 && g.study_pace() == 1.0);
+    g.station.light = 1; assert(dig_rate(g, 1.0).kgps == 1.0 && std::abs(works_pace(g) - 1.03) < 1e-9 && std::abs(dig_most_kgps(g, 1.0) - 1.03) < 1e-9);
+    g.station.light = 2; assert(works_pace(g) == 1.0 && std::abs(g.study_pace() - 1.03) < 1e-9);
+    for (int i = 0; i < 20000; ++i) collectors_step_v1(g, e, 1e6, 1.0);
+    assert(g.station.collectors == collectors_each && g.station.spin_s == -1.0 && works_valid(g));   // no more than it can take
+    g.station.modules = {4, 4}; for (int i = 0; i < 3602; ++i) collectors_step_v1(g, e, 1e6, 1.0);
+    assert(g.station.collectors >= 23 && works_valid(g));                                            // two spindles, twice as fast
+    g.station.modules = {4}; assert(!works_valid(g));
+    g.station = {}; g.station.light = 1; assert(!works_valid(g));
+
     // The tug by hand. Left alone it comes to rest; flown gently it latches; otherwise it is pushed off.
     Tug t; for (int i = 0; i < 400; ++i) assert(!tug_step_v1(t, 0.05));
     assert(t.speed_mps() == 0.0);
@@ -49,7 +76,7 @@ int main() {
     for (int i = 0; i < 6; ++i) {
         DockWorks f; f.center.level = 2; f.hauled_heavy_kg = 1000.0; f.station.modules = {0};
         assert(works_valid(f));
-        if (i == 0) f.station.modules = {3};
+        if (i == 0) f.station.modules = {5};
         if (i == 1) f.station.tow_s = 4.0;
         if (i == 2) {f.station.adrift = 1; f.station.tow_s = module_tow_s;}
         if (i == 3) f.station.foundry_kg = -1.0;

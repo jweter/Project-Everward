@@ -47,5 +47,5 @@ A save is refused when a part hangs on nothing, when the yard used more metal th
 - Look and speed were checked with software rendering only, never on a real graphics card.
 
 ## What comes next
-1. A ship design tool, asked for by the owner on January 1, 2027: choose and join parts, see what they make of the ship, name it, save it as a blueprint, have the builder bot build it, and fly it. See "A ship design tool" in the [ship evolution plan](SHIP_EVOLUTION_PLAN.md). The [drawing board](SHIP_DESIGN_MK1.md) is its first half.
+1. A ship design tool, asked for by the owner on January 1, 2027: choose and join parts, see what they make of the ship, name it, save it as a blueprint, have the builder bot build it, and fly it. See "A ship design tool" in the [ship evolution plan](SHIP_EVOLUTION_PLAN.md). The [drawing board](SHIP_DESIGN_MK1.md) has all of this but work for the ships to do.
 2. Proposals after that: dig an asteroid by hand with the ship's arms, give the builder bot other jobs, and the long ship of the owner's third picture as a second drawing.

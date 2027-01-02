@@ -1556,6 +1556,18 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     e.set("drawing", drawing(y.berth->drawing)); e.set("done_s", JsonValue(y.berth->done_s));
                     q.set("berth", std::move(e));
                 }
+                if (!y.ships.empty()) {
+                    JsonValue all = JsonValue::make_array();
+                    for (const auto& s : y.ships) {
+                        JsonValue e = JsonValue::make_object();
+                        const auto list = [&e](const char* key, const auto& values) { JsonValue a = JsonValue::make_array(); for (const double v : values) a.push_back(JsonValue(v)); e.set(key, std::move(a)); };
+                        e.set("drawing", drawing(s.drawing)); list("position_m", s.at.position_m); list("velocity_mps", s.at.velocity_mps);
+                        list("attitude", s.at.attitude); list("rate_rps", s.at.rate_rps);
+                        e.set("gas_kg", JsonValue(s.at.gas_kg)); e.set("tow_s", JsonValue(s.tow_s)); e.set("best_s", JsonValue(s.best_s));
+                        all.push_back(std::move(e));
+                    }
+                    q.set("ships", std::move(all)); q.set("tanked_kg", JsonValue(y.tanked_kg));
+                }
                 c.set("yard", std::move(q));
             }
             if (const auto& n = w.center; n.level > 0) {
@@ -1571,6 +1583,12 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 q.set("modules", std::move(all));
                 if (t.adrift >= 0) { q.set("adrift", JsonValue(std::string(station_kinds[static_cast<std::size_t>(t.adrift)]))); q.set("tow_s", JsonValue(t.tow_s)); }
                 if (t.foundry_kg > 0.0) q.set("foundry_kg", JsonValue(t.foundry_kg));
+                if (t.count(4) > 0) {
+                    JsonValue sun = JsonValue::make_object();
+                    sun.set("collectors", detail::int64_to_json(t.collectors)); sun.set("spin_s", JsonValue(t.spin_s));
+                    sun.set("spinning", JsonValue(t.spinning)); sun.set("light", JsonValue(std::string(light_jobs[static_cast<std::size_t>(t.light)])));
+                    q.set("sun", std::move(sun));
+                }
                 c.set("station", std::move(q));
             }
             if (w.hauled_heavy_kg > 0.0) c.set("hauled_heavy_kg", JsonValue(w.hauled_heavy_kg));
@@ -2454,6 +2472,23 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                     if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship in the berth");   // it has no numbers
                     y.berth = berth_for(d, e->require("done_s").as_double());
                 }
+                if (const JsonValue* all = q->find("ships")) {
+                    for (const auto& e : all->as_array()) {
+                        auto d = drawing(e.require("drawing"));
+                        if (!drawing_refused(d).empty()) throw std::runtime_error("invalid ship of one's own");
+                        const auto list = [&e](const char* key, auto& values) {
+                            const auto& a = e.require(key).as_array();
+                            if (a.size() != values.size()) throw std::runtime_error("invalid ship of one's own");
+                            for (std::size_t i = 0; i < values.size(); ++i) values[i] = a[i].as_double();
+                        };
+                        FlightState at; list("position_m", at.position_m); list("velocity_mps", at.velocity_mps); list("attitude", at.attitude); list("rate_rps", at.rate_rps);
+                        at.gas_kg = e.require("gas_kg").as_double();
+                        auto s = own_ship(d, at); s.tow_s = e.require("tow_s").as_double(); s.best_s = e.require("best_s").as_double();
+                        y.ships.push_back(std::move(s));
+                    }
+                    y.tanked_kg = q->require("tanked_kg").as_double();
+                    if (y.ships.empty()) throw std::runtime_error("invalid shipyard");
+                }
                 if (y.plain()) throw std::runtime_error("invalid shipyard");
                 o.dock.holds = y.holds();
             }
@@ -2473,6 +2508,13 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 for (const auto& k : all) t.modules.push_back(station_kind(k.as_string()));
                 if (const JsonValue* k = q->find("adrift")) { t.adrift = station_kind(k->as_string()); t.tow_s = q->require("tow_s").as_double(); if (t.adrift < 0) throw std::runtime_error("invalid station"); }
                 if (const JsonValue* k = q->find("foundry_kg")) t.foundry_kg = k->as_double();
+                if (const JsonValue* sun = q->find("sun")) {
+                    const auto job = sun->require("light").as_string();
+                    const auto at = std::find(light_jobs.begin(), light_jobs.end(), job);
+                    if (t.count(4) < 1 || at == light_jobs.end()) throw std::runtime_error("invalid sun collectors");
+                    t.light = static_cast<int>(at - light_jobs.begin()); t.collectors = small(sun->require("collectors"));
+                    t.spin_s = sun->require("spin_s").as_double(); t.spinning = sun->require("spinning").as_bool();
+                } else if (t.count(4) > 0) throw std::runtime_error("invalid sun collectors");
                 if (t.out() < 1 || !station_valid(t)) throw std::runtime_error("invalid station");
             }
             if (const JsonValue* q = c->find("hauled_heavy_kg")) w.hauled_heavy_kg = q->as_double();
@@ -4222,8 +4264,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             const double most=dig_most_kgps(w,dock_dig_kgps+(probe.orbit->legacy ? legacy_dig_kgps : 0.0))*there;
             if (freight_busy_s(w)>static_cast<double>(w.freighters.size())*there*w.center.freight_gain()+1e-3) throw std::runtime_error("the freighters flew more trips than they had time for");
             if (w.station.foundry_kg>foundry_share*w.station.count(0)*most+1e-6) throw std::runtime_error("the foundry found more than was dug");
-            if (w.station.out()*module_make_s/works_pace(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
-            if (center_least_s(w.center,works_pace(w),w.study_pace())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
+            if (w.station.out()*module_make_s/works_pace_most(w)>there+1e-3) throw std::runtime_error("the station is older than its dock");
+            if (center_least_s(w.center,works_pace_most(w),w.study_pace_most())>there+1e-3) throw std::runtime_error("the control center is older than its dock");
+            if (w.station.collectors*collector_make_s+std::max(0.0,w.station.spin_s)>there*w.station.count(4)+1e-3) throw std::runtime_error("the sun collectors are older than their dock");
             if (w.family.clock_s>there+1e-3) throw std::runtime_error("the family left before there was a dock");
             if ((w.child.pieces+w.body.pieces+successor_pieces*w.gone_before())*successor_piece_s+w.child.piece_s+std::max(0.0,w.child.gone_s)>there+1e-3) throw std::runtime_error("the successor is older than its dock");
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");

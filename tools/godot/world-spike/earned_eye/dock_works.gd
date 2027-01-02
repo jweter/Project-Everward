@@ -7,11 +7,12 @@ const SpaceRock := preload("res://earned_eye/space_rock.gd")
 const Freighters := preload("res://earned_eye/freighters.gd")
 const ControlRoom := preload("res://earned_eye/control_room.gd")
 const StationBoom := preload("res://earned_eye/station_boom.gd")
+const SunSwarm := preload("res://earned_eye/sun_swarm.gd")
 const PHASES: Array[float] = [-4.6, 5.2, 0.8]          # no two go in step
 const FAR := Vector3(0, 9000, 0)          # the visited bodies are drawn out here, one at a time
 const AWAY_S := 260.0                     # how long a probe can be seen leaving
 const MADE := {"digger":"a digger", "survey":"a survey probe", "freighter":"a freighter", "engine":"a new throat for the main engine", "factory":"the factory hall", "silo":"a store room", "ear":"a dish to listen with", "center":"the control center",
-	"foundry":"a foundry", "laboratory":"a laboratory", "hangar":"a hangar"}
+	"foundry":"a foundry", "laboratory":"a laboratory", "hangar":"a hangar", "observatory":"an observatory", "receiver":"a sun station"}
 const NAMES := {"ahead":"the snow heap", "low":"the bare stone", "high":"the great rock", "steep":"the iron splinter"}
 ## How each differs from the rock beside the dock. Its shape is native's (get_place_lobes).
 ## phase: degrees between the sun and the eye. away: from the middle, in half its width.
@@ -41,6 +42,7 @@ var hall_glow: OmniLight3D
 var silos: Array[Node3D] = []   # the store rooms under it
 var room: ControlRoom           # the control center on top
 var boom: StationBoom           # and the station that grows out at its side (docs/STATION_MODULES_MK1.md)
+var swarm: SunSwarm             # the mirrors that send it light (docs/SUN_COLLECTORS_MK1.md)
 var at_tug: Dictionary = {}     # get_tug: the player flies a module in
 var tug_ask := Vector3i.ZERO
 const HALL_MID := Vector3(-3.0, -3.8, 1.4)   # from the ring's left side
@@ -440,6 +442,17 @@ func _dish(ring_m: float) -> Node3D:
 
 # ------------------------------------------------------------------------- drawing
 
+func _shine(light: Dictionary, dock: Node3D, delta: float) -> void:
+	if swarm == null:
+		if int(light["collectors"]) == 0:
+			return
+		swarm = SunSwarm.new()
+		dock.add_child(swarm)
+	swarm.position = boom.position
+	var way := (dock.global_basis.inverse()*sun).normalized()
+	swarm.follow(int(light["collectors"]), boom.cups(), way, delta)
+	boom.aim = swarm.middle
+
 ## dock: the dock's node; rock: the rock's; building: get_dock.
 func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: Node3D, building: Dictionary, delta: float) -> void:
 	info = works
@@ -490,6 +503,7 @@ func follow(works: Dictionary, sim: Object, light: Vector3, dock: Node3D, rock: 
 	if boom != null:
 		boom.position = Vector3(0, float(building["ring_up_m"]), 0)
 		boom.follow(works["station"], at_tug, tug_ask, float(building["ring_m"]), delta)
+		_shine(works["station"]["sun"], dock, delta)
 	if freighters == null:
 		freighters = Freighters.new()
 		add_child(freighters)
