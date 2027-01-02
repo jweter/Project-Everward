@@ -23,6 +23,7 @@ const HERE_OLD_S := 3.0
 const GAME := "everward"
 ## Both games must speak the same version of this; raise it when a message changes.
 const PROTOCOL := 2
+const GOODBYE_LIMIT_S := 3.0
 const TALK_PORT := 47310         # TCP, the first free one of PORTS
 const FIND_PORT := 47320         # UDP, the same way, so that two copies on one computer also work
 const PORTS := 4
@@ -71,6 +72,7 @@ var address := ""
 var port := 0
 var inbox := PackedByteArray()
 var outgoing := PackedByteArray()
+var leaving := []
 var clock := 0.0
 var quiet := 0.0
 var since := {"call": 0.0, "status": 0.0, "picture": 0.0, "settle": 0.0, "return": 0.0, "here": 0.0}
@@ -163,7 +165,10 @@ static func first_free(try: Callable, first: int) -> int:
 func close_door(why := "") -> void:
 	if state == "linked":
 		say({"t": "bye"})
-		flush()
+		# The line stays up until the other game has read this: shutting it with words still unread
+		# here throws the goodbye away, and the other game would wait for us to come back.
+		leaving.append({"peer": peer, "outgoing": outgoing.duplicate(), "left_s": GOODBYE_LIMIT_S})
+		peer = null
 	hang_up()
 	for s in strangers:
 		s["peer"].disconnect_from_host()
@@ -354,7 +359,25 @@ static func take_messages(from: StreamPeerTCP, box: PackedByteArray) -> Variant:
 		box.append_array(rest)
 	return out
 
+## Lines that said goodbye and wait for the other game to hang up.
+func see_off(delta: float) -> void:
+	for l in leaving.duplicate():
+		var line: StreamPeerTCP = l["peer"]
+		line.poll()
+		l["left_s"] -= delta
+		if line.get_status() != StreamPeerTCP.STATUS_CONNECTED or l["left_s"] <= 0.0:
+			line.disconnect_from_host()
+			leaving.erase(l)
+			continue
+		if line.get_available_bytes() > 0:
+			line.get_partial_data(line.get_available_bytes())
+		if not l["outgoing"].is_empty():
+			var sent := line.put_partial_data(l["outgoing"].slice(0, 65536))
+			if sent[0] == OK:
+				l["outgoing"] = l["outgoing"].slice(sent[1])
+
 func _process(delta: float) -> void:
+	see_off(delta)
 	if host == null:
 		return
 	bring_back(delta)

@@ -378,3 +378,4 @@ func pupil() -> void:
 	tell("result", JSON.stringify({"checks": checks, "failures": failures}))
 	s.stop_button.pressed.emit()
 	check(link.state == "off", "it stops")
+	check(await until(func(): return link.leaving.is_empty(), 10.0), "and hangs up once the goodbye is heard")
