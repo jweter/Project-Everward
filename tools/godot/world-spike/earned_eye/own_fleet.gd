@@ -37,6 +37,8 @@ var knock_s := 0.0
 var was_bump := 0.0
 var lamp: SpotLight3D             # of the small craft that carries the eye
 var hall_lights: Array[OmniLight3D] = []
+var unit := 1.0                   # of the scene round it, for a metre: another world is drawn small
+var abroad := false               # at another world, where only what came along is near
 
 func _init() -> void:
 	name = "OwnFleet"
@@ -60,6 +62,14 @@ func say(words: String) -> void:
 func read(sim: Object) -> void:
 	all = sim.get_own_ships() if sim.has_method("get_own_ships") else []
 	wheel = sim.get_own_wheel() if not all.is_empty() else {}
+
+## A lamp falls off with the scene's own measure, so a small scene needs a fainter one.
+func _lit(l: Light3D, far_m: float, falls: float, power: float) -> void:
+	l.light_energy = power*pow(unit, falls)
+	if l is OmniLight3D:
+		l.omni_range = far_m*unit
+	else:
+		l.spot_range = far_m*unit
 
 func take(sim: Object, one: int) -> bool:
 	var ok: bool = sim.fly_own_ship(one)
@@ -162,7 +172,8 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 		var turn := Basis(d["attitude"] as Quaternion)
 		s.body.transform = Transform3D(Basis(-turn.y, turn.z, -turn.x)*float(d["drawing"]["size"]), d["centre_m"])
 		var here := flying() and which() == i
-		_hold(s, d, d.has("hall") and bool(d["still"]) and (not here or bool(wheel["held"])), delta)
+		s.body.visible = not abroad or d["along"]
+		_hold(s, d, s.body.visible and d.has("hall") and bool(d["still"]) and (not here or bool(wheel["held"])), delta)
 		var push: Vector3 = ask[0] if here else Vector3.ZERO
 		var spin: Vector3 = ask[1] if here else Vector3.ZERO
 		if here and bool(ask[2]) or not here and not bool(d["still"]) and not bool(d["towed"]):
@@ -173,6 +184,9 @@ func follow(sim: Object, ask: Array, delta: float) -> void:
 		for f in s.fires:
 			f.follow(true, gas and push.x > 0.05, delta)
 			f.glow.set_shader_parameter("heat", f.heat*0.5)      # the eye is right behind it
+			if unit != 1.0:
+				_lit(f.shine, 26.0*float(d["drawing"]["size"]), f.shine.omni_attenuation, f.shine.light_energy)
+				_lit(f.wash, 90.0, f.wash.spot_attenuation, f.wash.light_energy)
 		for p in s.puffs:
 			var want := (p["push"] as Vector3).dot(Vector3(minf(push.x, 0.0), push.y, push.z)) + 0.6*(p["at"] as Vector3).normalized().cross(p["push"]).dot(spin)
 			p["on"] = move_toward(p["on"], 1.0 if gas and want > 0.15 else 0.0, delta*9.0)
@@ -190,7 +204,7 @@ func _light_hall() -> void:
 	if not d.has("hall_floor_m") or float(d["mouth_off_m"]) > 700.0:
 		d = {}
 		for one in all:
-			if one.has("hall"):
+			if one.has("hall") and (not abroad or one["along"]):
 				d = one
 	while not d.is_empty() and hall_lights.size() < 2:
 		var l := OmniLight3D.new()
@@ -202,6 +216,7 @@ func _light_hall() -> void:
 		hall_lights.append(l)
 	for i in range(hall_lights.size()):
 		hall_lights[i].visible = not d.is_empty()
+		_lit(hall_lights[i], 95.0, 0.9, 9.0 if abroad else 5.0)      # no glow of the rock comes in there
 		if not d.is_empty():
 			var size: Vector3 = d["hall_size_m"]
 			hall_lights[i].position = (d["hall_floor_m"] as Vector3) + (d["hall_up"] as Vector3)*(size.y - 8.0) + (d["hall_through"] as Vector3)*size.x*(0.5 if i == 0 else -0.5)
@@ -334,13 +349,12 @@ func _watch(delta: float) -> void:
 	lamp.show()
 	lamp.global_transform = eye()
 	var far := lamp.global_position.distance_to(b.global_position)
-	lamp.spot_range = far*2.2
-	lamp.light_energy = 2.4
+	_lit(lamp, far/unit*2.2, 0.4, 2.4)
 
 ## Behind the ship and a little above, far enough away for all of it.
 func eye() -> Transform3D:
 	var s: Ship = ships[which()]
-	var far := maxf(s.long*0.95, s.wide*3.4) + 3.0
+	var far := (maxf(s.long*0.95, s.wide*3.4) + 3.0)*unit
 	var at := s.body.global_position + behind*Vector3(far*0.16, far*0.40, far)
 	var to := s.body.global_position + behind*Vector3(far*0.02, -far*0.13, -far*0.15)      # so that it is clear of the panels below
 	at = _in_hall(at)
@@ -375,6 +389,8 @@ func order() -> String:
 	var d := mine()
 	if bool(wheel["weak"]):
 		return "The signal is growing weak: come back. At %.0f m the tug takes over" % float(wheel["lost_m"])
+	if abroad and float(d["gas_kg"]) <= 0.0:
+		return "Its tanks are empty: H, and the tug of %s brings it in" % d["great"]
 	if float(d["gas_kg"]) <= 0.0:
 		return "Its tanks are empty: H, and the tug brings it home"
 	if bool(wheel["held"]):
@@ -394,6 +410,8 @@ func order() -> String:
 ## Returns true when the key was for this ship. Flying itself goes by the keys of free flight.
 func key(sim: Object, code: int) -> bool:
 	match code:
+		KEY_T when abroad:
+			say("The hoops hang round the rock at home")
 		KEY_T:
 			sim.start_trial(int(wheel["gate"]) < 0)
 			read(sim)
@@ -403,12 +421,15 @@ func key(sim: Object, code: int) -> bool:
 				say("The hoops go out")
 		KEY_G:
 			var kg: float = sim.fill_own_ship()
-			say("%.0f kg of gas came aboard" % kg if kg >= 0.5 else "It is full" if float(mine()["gas_kg"]) > float(mine()["tank_kg"]) - 0.5 else ("Too far from its hangars" if mine().has("great") else "Too far from the dock's hoses") if not mine()["near_hoses"] else "The dock has no gas to spare")
+			say("%.0f kg of gas came aboard" % kg if kg >= 0.5 else "It is full" if float(mine()["gas_kg"]) > float(mine()["tank_kg"]) - 0.5 else ("Too far from its hangars" if mine().has("great") else "Too far from the dock's hoses") if not mine()["near_hoses"] else "The probe has no gas to spare" if abroad else "The dock has no gas to spare")
 		KEY_H:
 			sim.tow_own_ship(which())
 			read(sim)
 		KEY_L when sim.hold_own_ship():
 			read(sim)
+			if abroad:
+				say("The arms take hold. %.0f kg of gas aboard. L again, and you are back at the window" % float(mine()["gas_kg"]))
+				return true
 			say("The arms take hold. %.0f kg of gas aboard. From now on %s can take you to other worlds" % [float(mine()["gas_kg"]), mine()["hall"]])
 		KEY_L, KEY_BACKSPACE:
 			sim.let_go_own_ship()
@@ -418,6 +439,9 @@ func key(sim: Object, code: int) -> bool:
 	return true
 
 func keys(scheme: String) -> Array:
+	if abroad:
+		return [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", scheme], ["G", "fill the tanks"], ["H", "a tug brings it in"],
+			["L", "back to the window" if bool(wheel["held"]) else "arms take hold" if mine().has("hall") else "let go"]]
 	return [["W S", "push"], ["A D", "turn"], ["↑ ↓", "nose"], ["Q E", "roll"], ["Mouse", "hold to steer"], ["Z C", "sideways"], ["R F", "up, down"], ["Space", "stop"], ["V", scheme],
 		["T", "fly the hoops" if int(wheel["gate"]) < 0 else "hoops off"], ["G", "fill the tanks"], ["H", "tug brings it home"], ["L", "leave it here" if bool(wheel["held"]) else "arms take hold" if mine().has("hall") else "let go"]]
 

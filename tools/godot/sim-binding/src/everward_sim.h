@@ -159,6 +159,7 @@ public:
     bool fly_own_ship(int64_t which);
     bool steer_own_ship(const Vector3& push, const Vector3& turn, bool brake);
     bool hold_own_ship();
+    bool look_from_own_ship(int64_t site, const Vector3& way);
     bool let_go_own_ship();
     bool tow_own_ship(int64_t which);
     double fill_own_ship();

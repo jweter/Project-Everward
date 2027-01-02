@@ -142,6 +142,7 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("fly_own_ship", "which"), &EverwardSim::fly_own_ship);
     ClassDB::bind_method(D_METHOD("steer_own_ship", "push", "turn", "brake"), &EverwardSim::steer_own_ship);
     ClassDB::bind_method(D_METHOD("hold_own_ship"), &EverwardSim::hold_own_ship);
+    ClassDB::bind_method(D_METHOD("look_from_own_ship", "site", "way"), &EverwardSim::look_from_own_ship);
     ClassDB::bind_method(D_METHOD("let_go_own_ship"), &EverwardSim::let_go_own_ship);
     ClassDB::bind_method(D_METHOD("tow_own_ship", "which"), &EverwardSim::tow_own_ship);
     ClassDB::bind_method(D_METHOD("fill_own_ship"), &EverwardSim::fill_own_ship);
@@ -2971,7 +2972,8 @@ Array EverwardSim::get_own_ships() const {
         d["gas_kg"] = at.gas_kg; d["tank_kg"] = s.numbers.gas_kg; d["long_m"] = s.numbers.long_m; d["wide_m"] = s.shape.wide_m; d["still"] = s.still() && !s.towed();
         d["far_m"] = own_apart_m(at.position_m, rock_centre_m);
         const auto& great = core_.works().station.great;
-        if (const int g = great_signal(great, at.position_m, rock_centre_m); g >= 0) {
+        const bool along = core_.came_along(i); d["along"] = along; d["out"] = s.from.has_value();
+        if (const int g = along ? great.away : great_signal(great, at.position_m, rock_centre_m); g >= 0) {
             const auto berth = great_berth(static_cast<std::size_t>(g)); const auto& big = great.ships[static_cast<std::size_t>(g)];
             d["great"] = String::utf8(big.name.c_str()); d["great_m"] = std::max(0.0, great_gap(big, great_local(berth, at.position_m)).gap_m - s.shape.wide_m);
             const auto here = great_local(berth, at.position_m);
@@ -3002,7 +3004,8 @@ Dictionary EverwardSim::get_own_wheel() const {
     const auto& s = core_.works().yard.ships[w->which];
     const auto three = [](const Way& v) { return Vector3(v[0], v[1], v[2]); };
     d["which"] = static_cast<int64_t>(w->which); d["gate"] = w->gate; d["passed"] = w->passed; d["gates"] = trial_gates; d["trial_s"] = w->trial_s; d["last_s"] = w->last_s;
-    d["held"] = w->held; d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.own_gas_spare_kg();
+    d["held"] = w->held; d["bump_mps"] = w->bump_mps; d["gas_kgps"] = w->gas_kgps; d["weak"] = core_.out_there() ? out_far_m(core_.works().station.great, s.at.position_m) > great_signal_m : own_weak(core_.works().station.great, s.at.position_m, rock_centre_m); d["lost_m"] = own_lost_m; d["spare_gas_kg"] = core_.out_there() ? core_.out_gas_spare_kg() : core_.own_gas_spare_kg();
+    d["out"] = core_.out_there(); d["look"] = w->look; d["look_s"] = look_time_s(s.drawing);
     PackedVector3Array at, way;
     for (int i = 0; i < trial_gates; ++i) { at.push_back(three(trial_gate_m(i))); way.push_back(three(trial_way(i))); }
     d["gate_m"] = at; d["gate_way"] = way; d["gate_r_m"] = trial_gate_r_m(s);
@@ -3012,6 +3015,7 @@ String EverwardSim::get_own_ship_blocker(int64_t which) const { return String::u
 bool EverwardSim::fly_own_ship(int64_t which) { return which >= -1 && which < 1000 && core_.fly_own_ship(static_cast<int>(which)); }
 bool EverwardSim::steer_own_ship(const Vector3& push, const Vector3& turn, bool brake) { return core_.steer_own_ship({{push.x, push.y, push.z}, {turn.x, turn.y, turn.z}, brake}); }
 bool EverwardSim::hold_own_ship() { return core_.hold_own_ship(); }
+bool EverwardSim::look_from_own_ship(int64_t site, const Vector3& way) { return core_.look_from_own_ship(static_cast<int>(std::clamp<int64_t>(site, -1, 1000)), {way.x, way.y, way.z}); }
 bool EverwardSim::let_go_own_ship() { return core_.let_go_own_ship(); }
 bool EverwardSim::tow_own_ship(int64_t which) { return which >= 0 && which < 1000 && core_.tow_own_ship(static_cast<int>(which)); }
 double EverwardSim::fill_own_ship() { return core_.fill_own_ship(); }
@@ -3648,6 +3652,8 @@ Dictionary EverwardSim::get_new_worlds() const {
     if (const auto* big=core_.carrier()) {      // as the view of a hull reads it
         Dictionary e; Array built; for (const int k : big->built) built.push_back(k);
         e["name"]=text(big->name); e["form"]=big->form; e["built"]=built; e["orders"]=Array(); e["work"]=0.0; e["way_s"]=0.0; e["ships"]=core_.ships_in_halls(core_.works().station.great.away);
+        const auto berth=great_berth(static_cast<std::size_t>(core_.works().station.great.away)); const auto three=[](const Way& v) {return Vector3(v[0],v[1],v[2]);};
+        e["berth"]=Transform3D(Basis(three(berth.axes[0]),three(berth.axes[1]),three(berth.axes[2])),three(berth.at));
         d["carrier"]=e;
     }
     const auto& ours=core_.our_worlds(); Array woken; for (const auto& c:ours.colonies) woken.push_back(c.answered);

@@ -172,6 +172,29 @@ inline bool own_lost(const GreatYard& y, const Way& p, const Way& rock_m) {
     for (std::size_t i = 0; i < y.ships.size(); ++i) if (y.ships[i].home() && own_apart_m(p, great_berth(i).at) <= great_lost_m) return false;
     return true;
 }
+// At another world: only the ship that carried them there is near, and no rock, dock or tug of home.
+inline double out_far_m(const GreatYard& y, const Way& p) { return own_apart_m(p, great_berth(static_cast<std::size_t>(y.away)).at); }
+inline bool out_valid(const GreatYard& y, const std::vector<OwnShip>& all, bool there) {
+    int out = 0;
+    for (const auto& s : all) if (s.from) {
+        if (++out > 1 || !there || y.away < 0 || s.from->velocity_mps != Way{} || s.from->rate_rps != Way{}) return false;
+        if (great_aboard(y, s.from->position_m).ship != y.away || out_far_m(y, s.at.position_m) > great_lost_m + 200.0) return false;
+    }
+    return true;
+}
+// Does the hull stand between this point and something far off that way?
+inline bool great_hides(const GreatYard& y, const Way& p, const Way& way) {
+    const auto berth = great_berth(static_cast<std::size_t>(y.away)); const auto& big = y.ships[static_cast<std::size_t>(y.away)];
+    for (double far = 0.0; far < 2.0 * great_lost_m;) {
+        const double gap = great_gap(big, great_local(berth, {p[0] + way[0] * far, p[1] + way[1] * far, p[2] + way[2] * far})).gap_m;
+        if (gap <= 0.0) return true;
+        far += std::max(gap, 2.0);
+    }
+    return false;
+}
+// How long a nose has to be held on a place to see all of it. A dish sees with radar too.
+inline constexpr double look_s = 24.0;
+inline double look_time_s(const ShipDrawing& d) { return look_s * (std::any_of(d.outside.begin(), d.outside.end(), [](const auto& f) { return drawing_base(f.part) == "dish"; }) ? 0.5 : 1.0); }
 // The great ship beside which it is, -1 for none; hangar: and before one of its halls.
 inline int great_beside(const GreatYard& y, const Way& p, bool hangar) {
     for (std::size_t i = 0; i < y.ships.size(); ++i) {
