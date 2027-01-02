@@ -78,6 +78,7 @@ func run() -> void:
 		await pupil()
 	else:
 		native_rules()
+		dock_rules()
 		await teacher()
 	print("TOGETHER %s %d checks, %d failures" % [role, checks, failures])
 	eye.queue_free()
@@ -169,6 +170,71 @@ func native_rules() -> void:
 	check(Link.take_messages(StreamPeerTCP.new(), PackedByteArray([9, 0, 0, 0, 1])) == [], "half a message waits")
 	check(Link.is_id("abc-12345") and not Link.is_id("../../etc") and not Link.is_id("ABCDEFGH") and not Link.is_id(12345678), "names of parcels and players are plain")
 
+func works() -> Dictionary:
+	return eye.sim.get_works()
+
+## Better Together Mk I (docs/BETTER_TOGETHER_MK1.md): charge, the dock's stores and studying with a friend.
+func dock_rules() -> void:
+	var sim = eye.sim
+	check(sim.load_json(untaught()), "on the ground again")
+	var full: float = sim.get_stored_energy_j()
+	check(not sim.get_parcel_stock().has("charge") and "beside each other" in sim.get_send_blocker("charge", 1.0) and not sim.send_parcel("parcel-1001", WHO, "charge", 1.0), "charge needs somebody beside you")
+	sim.set_company(true, 1.0)
+	check(sim.send_parcel("parcel-1001", WHO, "charge", 2.0) and same(sim.get_stored_energy_j(), full - 2000.0), "side by side it leaves the battery")
+	check(reloads(sim.save_json()) and sim.settle_parcel("parcel-1001", false) and same(sim.get_stored_energy_j(), full), "refused, it comes back")
+	check(not sim.send_parcel("parcel-1002", WHO, "charge", full / 1000.0 - 1.0), "nobody can give the last of it")
+	check("dock" in sim.get_receive_blocker("parcel-1003", "dock:iron", 5.0), "without a dock nothing for a dock comes in")
+	check(not sim.puff_hand(), "no drill, no puff")
+
+	check(sim.load_json(FileAccess.get_file_as_string("res://earned_eye/star_save.json")), "a control center in orbit")
+	check(not sim.get_parcel_stock().keys().any(func(k): return k.begins_with("bulk:")) and sim.get_parcel_stock().has("dock:gas"), "the dock's stores can be sent, the cache on the ground cannot")
+	var gas: float = sim.get_parcel_stock()["dock:gas"]
+	check(sim.receive_parcel("parcel-1004", "dock:iron", 200.0) and same(sim.get_parcel_stock()["dock:iron"], 200.0), "iron arrives in the dock")
+	check(reloads(sim.save_json()) and not reloads(forged(func(p): p["neighbour_v1"]["received_kg"]["dock:iron"] = 5.0; p["orbit_v1"]["dock"]["iron_kg"] = 1.0e5)), "a save with it loads, and iron from nowhere does not")
+	check(sim.send_parcel("parcel-1005", WHO, "dock:gas", 50.0) and same(sim.get_parcel_stock()["dock:gas"], gas - 50.0) and reloads(sim.save_json()) and sim.settle_parcel("parcel-1005", true), "gas leaves it")
+
+	# A step of a program takes 900 s alone. A friend who knows it makes that a quarter.
+	check(sim.study_program("dig"), "a program is taken up: " + str(works()["center"]["programs"]))
+	var start: String = sim.save_json()
+	var alone := study_s()
+	check(sim.load_json(start), "again")
+	sim.set_company(false, 4.0)
+	var taught := study_s()
+	check(absf(alone / taught - 4.0) < 0.2, "taught, it takes a quarter of the time: %.0f and %.0f s" % [alone, taught])
+	check(reloads(sim.save_json()), "and the save is believed")
+	check(not reloads(forged(func(p): p["neighbour_v1"]["lent_s"] = 1.0e9)), "but not one that claims more help than there was time for")
+
+	# Seen from this game: the other one beside the same dock.
+	eye.route_optical_power(true)
+	eye.step(0.02)
+	var link = eye.play_link
+	link.state = "linked"
+	link.other = {"id": WHO, "name": "Kim"}
+	link.theirs = {"center": 2, "steps": {"dig": 9}}
+	link.hear_here(JSON.parse_string(JSON.stringify(link.my_place())))
+	check(same(link.apart(), 0.0), "the same place is found again: %s" % [link.here])
+	link.met = [WHO]
+	link.keep_company(0.1)
+	check(link.near and link.companion.visible and link.companion.aft != null and link.companion.front.global_position.distance_to(eye.wreck_model.global_position) > 8.0, "the other ship is drawn whole, and not inside this one")
+	link.hear_here({"place": "orbit:3", "p": [0, 0, 0], "q": [0, 0, 0, 1]})
+	link.keep_company(0.1)
+	check(not link.near and not link.companion.visible, "at another rock it is not here")
+	for bad in [{}, {"place": 7}, {"place": "ground", "p": [1, 2], "q": [0, 0, 0, 1]}, {"place": "ground", "p": [1, 2, "x"], "q": [0, 0, 0, 1]}, {"place": "ground", "p": [1, 2, 3], "q": [0, 0, 0, 0]}]:
+		link.hear_here(bad)
+		check(link.here.is_empty(), "nonsense places are nowhere: %s" % bad)
+	link.state = "off"
+	link.other = {}
+	link.theirs = {}
+	link.keep_company(0.1)
+
+func study_s() -> float:
+	var before := int(works()["center"]["programs"][0]["done"])
+	var t := 0.0
+	while int(works()["center"]["programs"][0]["done"]) == before and t < 2000.0:
+		eye.sim.advance_ticks(5_000_000)
+		t += 5.0
+	return t
+
 func until(what: Callable, seconds: float) -> bool:
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while not what.call():
@@ -252,7 +318,20 @@ func teacher() -> void:
 	check(await until(func(): return link.state == "linked", 20.0), "and picked up again without asking")
 	check(await until(func(): return eye.sim.get_neighbour()["outbox"].is_empty(), 15.0) and same(rock_in_cache(HARD), had - 3.5), "the parcel arrives after all")
 	check(reloads(eye.sim.save_json()), "the teacher's game can be saved and loaded")
+
+	# Both stand at the crash site: they meet, and work goes faster.
+	check(await until(func(): return link.near, 15.0), "the two are side by side")
+	check(link.companion.visible and link.tag.text.begins_with("Sam") and link.companion.front.global_position.distance_to(eye.wreck_model.global_position) > 3.0, "the other probe stands beside this one")
+	check(link.other["id"] in link.met and link.bonuses().size() == 1, "the meeting is remembered")
+	eye.terminal.menu.hide()
 	tell("sent")
+	check(await until(func(): return not link.their_drill().is_empty(), 90.0), "the other one drills, and it is seen here")
+	var e := InputEventKey.new()
+	e.keycode = KEY_E
+	e.pressed = true
+	check(await until(func(): return eye.hand_drill.visible and eye.hand_drill.helping, 5.0) or eye.hand_drill.press(true), "the gauge of the other drill is here")
+	root.push_input(e)
+	check(link.here.get("hand", {}).get("wait", 0.0) > 0.0, "E sends a puff")
 	check(await until(func(): return told("result"), 30.0), "the other game reports")
 	check(await until(func(): return link.state == "open", 10.0) and "stopped" in link.note, "it says goodbye, and the door stays open")
 	link.close_door()
@@ -270,6 +349,7 @@ func teacher() -> void:
 
 func pupil() -> void:
 	var link = eye.play_link
+	var fresh: String = eye.sim.save_json()
 	check(eye.sim.load_json(untaught()), "the pupil's save loads")
 	eye.route_optical_power(true)
 	var had := rock_in_cache(HARD)
@@ -287,6 +367,14 @@ func pupil() -> void:
 	check(same(rock_in_cache(HARD), had + 3.5), "exactly what was sent is here: %.3f" % (rock_in_cache(HARD) - had))
 	check(same(eye.sim.get_neighbour()["received_kg"].get("bulk:" + HARD, 0.0), 3.5), "and written down")
 	check(reloads(eye.sim.save_json()), "the pupil's game can be saved and loaded")
+	# A first sample, cut with the other one beside it.
+	check(eye.sim.load_json(fresh), "a new game")
+	eye.route_optical_power(true)
+	eye.terminal.show_module("Recovery")
+	eye.terminal.recovery.outcrop_button.pressed.emit()
+	eye.terminal.menu.hide()
+	check(await until(func(): eye.step(0.05); return bool(eye.sim.get_hand()["fits"]), 60.0), "the arm goes to work: " + eye.terminal.recovery.message)
+	check(await until(func(): eye.step(0.002); return link.puffs > 0 or "blew" in eye.hand_drill.news, 30.0), "and the other one's puff arrives")
 	tell("result", JSON.stringify({"checks": checks, "failures": failures}))
 	s.stop_button.pressed.emit()
 	check(link.state == "off", "it stops")

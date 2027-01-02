@@ -232,6 +232,8 @@ public:
     PackedFloat32Array get_growth_trees(int64_t from_i, int64_t from_j, int64_t wide) const;
     PackedVector2Array get_growth_next(int64_t seed) const;
     bool sow_seed(int64_t seed);
+    Dictionary get_mills() const;
+    bool build_mill();
     Dictionary get_sea(int64_t world, int64_t site) const;
     Dictionary get_sea_here() const;
     PackedByteArray get_sea_map() const;
@@ -412,6 +414,8 @@ public:
     bool receive_parcel(const String& id, const String& key, double kg);
     bool settle_parcel(const String& id, bool taken);
     bool tell_parcel(const String& id);
+    void set_company(bool near, double study_pace);
+    bool puff_hand();
     bool take_back_parcel(const String& id);
     String get_fabricator_build_blocker(int64_t arm, const String& id, double x, double y, double z, double radius) const;
     bool start_fabricator_build(int64_t arm, const String& id, double x, double y, double z, double radius);

@@ -44,6 +44,18 @@ static func of(world: Dictionary) -> Dictionary:
 	out["zenith"] = _lean(sky[0], 1.0 - hue, tone, 0.045)
 	out["low"] = _lean(sky[1], 1.0 - hue, tone, 0.030)
 	out["dusk_c"] = vec(sky[2])
+	# A world that thaws: its dust lies still and wet, and its sky turns from sand to blue.
+	var thaw := float(world.get("thaw", 0.0))
+	if thaw > 0.0:
+		var clear: Array = KINDS["sleeper"]["sky"]
+		var blue := smoothstep(0.0, 0.60, thaw)      # wet dust falls out of the air long before the last ice is gone
+		out["zenith"] = (out["zenith"] as Vector3).lerp(vec(clear[0]), blue)
+		out["low"] = (out["low"] as Vector3).lerp(vec(clear[1]), 0.80*blue)
+		out["dusk_c"] = (out["dusk_c"] as Vector3).lerp(vec(clear[2]), blue)
+		for one in ["dust_a", "dust_b"]:
+			out[one] = (out[one] as Vector3)*lerpf(1.0, 0.68, thaw)
+		for one in ["land_a", "land_b", "land_c"]:
+			out[one] = (out[one] as Vector3)*lerpf(1.0, 0.80, thaw)
 	var bar := float(world.get("air_bar", 0.0))
 	out["thick"] = 0.0 if not world["has_air"] else clampf(0.42 + 0.30*log(1.0 + 9.0*bar), 0.42, 1.0)
 	out["veil"] = 1.0 if world["kind"] == "haze" else 0.25 if world["kind"] == "salt" else 0.0

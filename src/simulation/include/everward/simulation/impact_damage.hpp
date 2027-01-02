@@ -515,6 +515,7 @@ public:
         return runtime_.composition_estimate_for_target(target_id);
     }
     void consume_stored_energy_j(double joules) { runtime_.consume_stored_energy_j(joules); }
+    void add_stored_energy_j(double joules) { runtime_.add_stored_energy_j(joules); }
     void set_above_night(bool above) noexcept { runtime_.set_above_night(above); }
     [[nodiscard]] bool above_night() const noexcept { return runtime_.above_night(); }
     void set_stern_fan_w(double peak) noexcept { runtime_.set_stern_fan_w(peak); }

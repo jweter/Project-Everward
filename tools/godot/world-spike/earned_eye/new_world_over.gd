@@ -7,6 +7,8 @@ const Colony := preload("res://earned_eye/lost_colony_words.gd")
 
 const Bar := preload("res://earned_eye/new_growth_bar.gd")
 const SeaBar := preload("res://earned_eye/new_sea_bar.gd")
+const WarmBar := preload("res://earned_eye/new_warm_bar.gd")
+var warm_bar: Control
 var bar: Control
 var sea_bar: Control
 
@@ -19,11 +21,15 @@ func mount(view: Node) -> void:
 	sea_bar = SeaBar.new()
 	add_child(sea_bar)
 	sea_bar.mount(view)
+	warm_bar = WarmBar.new()
+	add_child(warm_bar)
+	warm_bar.mount(view)
 
 func present(delta: float) -> void:
 	super(delta)
 	bar.present(delta)
 	sea_bar.present(delta)
+	warm_bar.present(delta)
 	if not v.world.get("has_air", false):
 		fire.hide()
 	elif fire.visible:

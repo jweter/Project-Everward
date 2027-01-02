@@ -691,6 +691,20 @@ public:
     void set_stern_fan_w(double peak) noexcept {stern_fan_w_=peak;}
     [[nodiscard]] double stern_fan_w() const noexcept {return stern_fan_w_;}
     [[nodiscard]] double awakening_light_w_m2() const noexcept {return awakening_irradiance_w_m2(clock_.tick(),above_night_);}
+    // Charge from another probe's battery. What is over the top is not taken.
+    void add_stored_energy_j(double joules) {
+        if (!std::isfinite(joules) || joules < 0.0) {
+            throw std::invalid_argument("added energy must be finite and non-negative");
+        }
+        const double before = probe_.stored_energy_j;
+        probe_.stored_energy_j = std::min(probe_.energy_capacity_j, before + joules);
+        if (before <= 0.0 && probe_.stored_energy_j > 0.0) {
+            probe_.is_energy_depleted = false;
+            refresh_capability_lockouts();
+            events_.push_back({clock_.tick(), DomainEventType::EnergyRestored,
+                                "stored energy restored by another probe"});
+        }
+    }
     void consume_stored_energy_j(double joules) {
         if (!std::isfinite(joules) || joules < 0.0) {
             throw std::invalid_argument("energy consumption must be finite and non-negative");

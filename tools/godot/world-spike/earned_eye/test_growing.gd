@@ -14,6 +14,7 @@ var eye: Node
 var view: Node
 var clock := 0.0
 var turns := 0
+var sort := "sleeper"        # the kind of world it goes to
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -91,9 +92,9 @@ func arrive(place: Callable) -> int:
 		_find(plates)
 	var at := -1
 	for i in range(3):
-		if sim.get_new_world(i)["kind"] == "sleeper":
+		if sim.get_new_world(i)["kind"] == sort:
 			at = i
-	check(at >= 0, "a sleeper world is among the first three")
+	check(at >= 0, "a %s world is among the first three" % sort)
 	sim.keep_station(true)
 	for i in range(6000):
 		if String(sim.get_new_world(at)["blocker"]) == "":

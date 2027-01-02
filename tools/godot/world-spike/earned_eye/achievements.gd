@@ -52,7 +52,7 @@ const YARD := {
 	"bridge":["Bridge", "The lights are on in there. It looks back at you."],
 	"engine":["A heavy ship", "You were a broken probe on a rock. Look what you have made."]}
 ## The ones that change what kind of machine you are get the long fanfare.
-const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "child", "body", "new-ground", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
+const GREAT := ["drive", "lens", "thruster", "fabricator", "bot", "furnace", "fan-array", "starboard-arm", "launch-nozzle", "weld", "dock", "engine", "factory", "yard-bot", "yard-engine", "yard-own", "refit", "makes", "swarm", "swarm-map", "center", "module-foundry", "module-laboratory", "module-hangar", "module-observatory", "module-receiver", "starlight", "great-heart", "great-ship", "child", "body", "new-ground", "thaw", "green-ground", "forest", "green-water", "living-sea", "star-sail", "first-star", "old-wrecks", "woken-house", "old-whole", "float-ring"]
 
 ## id -> {n, title, line, part, what, value}. Things not built yet are in it too, with n 0,
 ## so that a number can be shown as it was before.
@@ -227,6 +227,10 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	var landed := int(others.get("landed", 0))
 	add(out, "new-ground", landed, "First landing" if landed < 2 else "Landing %d" % landed, "Your wheels stand on ground nobody has ever seen.")
 	var green := int(others.get("green", 0))
+	var mills := int(others.get("mills", 0))
+	add(out, "mill", mills, "A mill" if mills < 2 else "%d mills" % mills, "It blows iron into the sky, and the cold has a little less room.")
+	var thawed := int(others.get("thawed", 0))
+	add(out, "thaw", thawed, "Water" if thawed < 2 else "%d worlds thawed" % thawed, "You warmed a whole world. Its ice let go, and the sky turned blue.")
 	add(out, "green-ground", green, "Something lives there" if green < 2 else "%d places alive" % green, "That world was dead for as long as it has been. Then you came.")
 	var forests := int(others.get("forests", 0))
 	add(out, "forest", forests, "A forest" if forests < 2 else "%d forests" % forests, "You grew it from nothing, and it makes its own rain.")

@@ -38,6 +38,11 @@ int main() {
     // Leaning on it binds the bit: quicker than nothing, much worse than feeling, little extra rock.
     const auto leaned = pass([](const auto&) { return true; });
     assert(leaned.hand.binds > 0 && !leaned.hand.clean() && leaned.seconds < pass_s && leaned.seconds > 1.5 * felt.seconds && leaned.hand.yield() < felt.hand.yield() - 0.3);
+    // A friend's puffs (docs/BETTER_TOGETHER_MK1.md) bring up more than one alone ever can, and no more than 2.5 times.
+    const auto friends = pass([](const auto& h) { const_cast<HandDrill&>(h).puff(); return feel(h); });
+    assert(friends.hand.yield() > felt.hand.yield() + 0.1 && friends.hand.yield() <= 2.5 && friends.hand.binds == 0 && friends.hand.puffs >= 2);
+    HandDrill stuck; stuck.bound_s = 1.0; stuck.heat = 0.9;
+    assert(stuck.puff() && !stuck.bound() && stuck.heat < 0.5 && !stuck.puff());
     // Being careful is fine too, and lies in between.
     const auto careful = pass([](const auto& h) { return h.force < 0.5 * h.founder; });
     assert(careful.seconds > felt.seconds && careful.seconds < pass_s && careful.hand.binds == 0 && careful.hand.yield() == 1.0);
