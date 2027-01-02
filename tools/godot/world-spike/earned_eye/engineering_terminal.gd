@@ -3003,6 +3003,9 @@ func other_hint() -> String:
 			return "The dock can have a factory hall that keeps a fleet for you. It is on the Workers screen."
 		if not up["factory"]["working"]:
 			return "The factory waits for its list. It is on the Workers screen."
+		var yard: Dictionary=host.sim.get_yard() if host.sim.has_method("get_yard") else {}
+		if not yard.is_empty() and not yard["whole"] and String(yard["making"])=="" and String(yard["next"])=="":
+			return "The yard waits for an order: a ship far larger than you, part by part. Y opens it." if yard["bot"] else "With the hall's tools a builder bot can put together a ship far larger than you. Y opens the shipyard."
 	if workers==null or recovery==null or host.worker_view==null or not host.flying_free.is_empty() or recovery.departure_info().get("flying",false):
 		return ""
 	var there: Array=host.worker_view.built()

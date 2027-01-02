@@ -172,7 +172,7 @@ inline bool orbit_valid(const OrbitStay& o) {
     if ((h.cargo == "rock" || h.rock_kg > 0.0 || h.vented_kg > 0.0) && !o.rock_found) return false;
     if (h.rock_kg + voyage_got(o.voyage).kg > hold * static_cast<double>(h.trips) + 1e-6 || h.vented_kg > rock_ice_share * h.rock_kg + voyage_got(o.voyage).ice + 1e-6) return false;
     if (!dock_valid(o.dock) || ((o.dock.print_s > 0.0 || o.dock.working) && !o.rock_found) || o.iron_kg() < -1e-6) return false;
-    if (o.dock.silos != o.works.silos || o.dock.stores != o.works.center.stores() || !works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
+    if (o.dock.silos != o.works.silos || o.dock.stores != o.works.center.stores() || o.dock.holds != o.works.yard.holds() || !works_valid(o.works) || (!o.dock.done() && (o.works.cost_iron_kg() > 0.0 || o.works.order > 0))) return false;
     // The ship lies beside its rock for as long as it is at the other world, and nothing of it is out.
     if (!world_valid(o.world) || (o.world.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.world.home() && (!o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;

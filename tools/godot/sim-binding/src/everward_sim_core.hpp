@@ -5285,6 +5285,24 @@ public:
     // Factory Mk I (docs/FACTORY_MK1.md): how many of each to keep, and where the freighters go.
     bool order_factory(std::string_view what,int body,int n) {return factory_order(works_,what,body,n);}
     bool set_factory_working(bool on) {return factory_work(works_,on);}
+    // Shipyard Mk I (docs/SHIPYARD_MK1.md): an order waits for its metal; "" calls it off.
+    [[nodiscard]] std::string yard_blocker(std::string_view id) const {
+        const int part=yard_part(id);
+        if (const auto why=everward::simulation::yard_blocker(works_.yard,works_.factory.built,part); !why.empty()) return why;
+        if (part==yard_bot && voyage_.home() && ship_ && yard_touch(*ship_).gap_m<0.0) return "Your ship is where the yard will be: move it from behind the dock";
+        if (part==yard_bot && legacy_ && yard_touch(legacy_->at).gap_m<0.0) return "Your other body is where the yard will be: move it from behind the dock";
+        return {};
+    }
+    bool order_yard(std::string_view id) {
+        if (!id.empty() && !yard_blocker(id).empty()) return false;
+        return yard_order(works_.yard,works_.factory.built,id.empty() ? yard_none : yard_part(id));
+    }
+    [[nodiscard]] std::string yard_waits_for() const {return everward::simulation::yard_waits_for(works_,dock_,own_iron_kg());}
+    bool name_yard_ship(std::string_view name) {
+        if (!works_.yard.bot || !successor_name_ok(name)) return false;
+        works_.yard.name=name;
+        return true;
+    }
     // First Successor Mk I (docs/FIRST_SUCCESSOR_MK1.md): designed, built by the dock, woken, let go.
     [[nodiscard]] double own_iron_kg() const {return beside_rock() ? std::max(0.0,iron_kg()) : 0.0;}
     [[nodiscard]] double own_gas_kg() const {return beside_rock() ? std::max(0.0,inventory_kg(propellant_lot)-works_leave_gas_kg) : 0.0;}
@@ -6690,8 +6708,8 @@ public:
             const auto dig=dig_now();
             const auto keep=factory_keeps(works_);
             dock_build_v1(dock_,{dt,iron_kg(),ship_tank_kg()-inventory_kg(propellant_lot),beside_rock() && flight_still(*ship_),runtime_.snapshot().stored_energy_j>builder_print_w*dt+1000.0,
-                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg});
-            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); center_work_v1(works_,dock_,own_iron_kg(),dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
+                dig.kgps,dig.ice,dig.iron,freight_keep_gas_kg(works_)+keep.gas_kg,keep.iron_kg+yard_keeps_iron_kg(works_,own_iron_kg())});
+            if (dock_.done()) {works_step_v1(works_,dt); factory_step_v1(works_,dock_); freight_step_v1(works_,dock_,dt); successor_step_v1(works_,dock_,own_iron_kg(),dt); yard_step_v1(works_,dock_,own_iron_kg(),dt); center_work_v1(works_,dock_,own_iron_kg(),dt); family_step_v1(works_,dock_,dt);}
             if (dock_.print_s>made) runtime_.consume_stored_energy_j(builder_print_w*dt);
             if (dock_.given_gas_kg>had) {
                 runtime_.add_stored_material_kg(dock_.given_gas_kg-had,propellant_lot);
@@ -6789,6 +6807,7 @@ public:
             s.computation_operational?flight_scheme():flight_schemes[0],dry,nullptr,ship_craft());
         if (const double hit=place_contact_v1(*ship_,voyage_.at); hit>0.0) stern_bump_mps_=hit;
         if (voyage_.at<0) if (const double hit=dock_contact_v1(*ship_,dock_standing(dock_)); hit>0.0) stern_bump_mps_=hit;
+        if (voyage_.at<0 && works_.yard.paid(yard_bot)) if (const double hit=yard_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
         if (legacy_ && voyage_.home()) if (const double hit=legacy_contact_v1(*ship_,legacy_->at); hit>0.0) stern_bump_mps_=hit;
         if (voyage_.at==wreck_place) {
             if (const double hit=wreck_contact_v1(*ship_); hit>0.0) stern_bump_mps_=hit;
