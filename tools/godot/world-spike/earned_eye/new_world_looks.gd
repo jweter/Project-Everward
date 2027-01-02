@@ -3,6 +3,8 @@ extends RefCounted
 ## way or the other by its own two numbers, so that no two of a kind look alike.
 ## world: get_new_world(). Everything here is only for the eye.
 
+const Star := preload("res://earned_eye/star_shaders.gd")
+
 static func _lean(c: Color, hue: float, tone: float, far := 0.035) -> Vector3:
 	var out := Color.from_hsv(fposmod(c.h + (hue - 0.5)*far*2.0, 1.0), clampf(c.s*lerpf(0.75, 1.25, tone), 0.0, 1.0), c.v)
 	return Vector3(out.r, out.g, out.b)
@@ -54,7 +56,11 @@ static func of(world: Dictionary) -> Dictionary:
 
 ## Half the sun's width seen from there, in radians. Drawn a little larger than it is, as everywhere in the game.
 static func sun_r(world: Dictionary) -> float:
-	return clampf(0.0075/float(world["orbit_au"]), 0.0026, 0.030)
+	return clampf(0.0075/float(world["orbit_au"]), 0.0026, 0.030)*float(world.get("sun", {}).get("wide", 1.0))
+
+## The colour of its light beside that of our own sun.
+static func sun_ink(world: Dictionary) -> Vector3:
+	return Star.ink(float(world.get("sun", {}).get("heat_k", 5772.0)))
 
 ## As seen from the ground the great planet stands still: one side of this world always faces it.
 static func great_way(world: Dictionary) -> Vector3:

@@ -1327,6 +1327,153 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
     }
     return region;
 }
+// The worlds round one sun, and what was done on them.
+inline JsonValue new_worlds_to_json(const NewWorlds& n) {
+    const auto list = [](const auto& v) {JsonValue a = JsonValue::make_array(); for (const double x : v) a.push_back(JsonValue(x)); return a;};
+    JsonValue c = JsonValue::make_object(), all = JsonValue::make_array();
+    c.set("version", int64_to_json(new_worlds_version)); c.set("seed", int64_to_json(n.seed)); c.set("found", int64_to_json(n.found));
+    c.set("stage", JsonValue(n.stage)); c.set("at", int64_to_json(n.at)); c.set("left_s", JsonValue(n.left_s)); c.set("aboard", int64_to_json(n.aboard));
+    c.set("site", int64_to_json(n.site)); c.set("lander", JsonValue(n.lander)); c.set("fall_s", JsonValue(n.fall_s));
+    c.set("paid_own_kg", JsonValue(n.paid_own_kg)); c.set("paid_dock_kg", JsonValue(n.paid_dock_kg));
+    for (std::size_t i = 0; i < n.worlds.size(); ++i) {   // only those somebody has been to
+        const auto& w = n.worlds[i];
+        if (w.visits == 0) continue;
+        JsonValue x = JsonValue::make_object(), sites = JsonValue::make_array();
+        x.set("world", int64_to_json(static_cast<std::int64_t>(i))); x.set("name", JsonValue(w.name)); x.set("visits", int64_to_json(w.visits));
+        for (std::size_t k = 0; k < w.sites.size(); ++k) {
+            const auto& q = w.sites[k];
+            if (!q.down) continue;
+            JsonValue y = JsonValue::make_object();
+            y.set("site", int64_to_json(static_cast<std::int64_t>(k)));
+            y.set("rover", list(std::array<double, 3>{q.rover.x, q.rover.z, q.rover.yaw})); y.set("lamp", JsonValue(q.rover.lamp));
+            y.set("readings", list(q.readings)); y.set("sights", list(q.sights));
+            if (const auto& g = q.grow; g.any()) {
+                JsonValue v = JsonValue::make_object(), asked = JsonValue::make_array();
+                for (const auto& a : g.samples) asked.push_back(list(a));
+                v.set("samples", std::move(asked)); v.set("packs", int64_to_json(g.packs)); v.set("step", int64_to_json(g.step));
+                if (g.sown()) { v.set("began", int64_to_json(g.began)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
+                if (g.sick_lost > 0) v.set("sick", list(std::array<double, 3>{static_cast<double>(g.sick_step), static_cast<double>(g.sick_kind), static_cast<double>(g.sick_lost)}));
+                y.set("grow", std::move(v));
+            }
+            if (const auto& g = q.sea; g.any()) {
+                JsonValue v = JsonValue::make_object(), asked = JsonValue::make_array(); const auto& d = g.diver;
+                v.set("diver", list(std::array<double, 4>{d.x, d.y, d.z, d.yaw})); v.set("in", JsonValue(d.in));
+                for (const auto& a : g.samples) asked.push_back(list(a));
+                v.set("samples", std::move(asked)); v.set("packs", int64_to_json(g.packs)); v.set("step", int64_to_json(g.step));
+                if (g.sown()) { v.set("began", int64_to_json(g.began)); v.set("blooms", int64_to_json(g.blooms)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
+                y.set("sea", std::move(v));
+            }
+            sites.push_back(std::move(y));
+        }
+        x.set("sites", std::move(sites));
+        if (std::any_of(w.sites.begin(), w.sites.end(), [](const auto& q) { return q.scanned > 0.0; })) x.set("scanned", list(std::array<double, new_site_count>{w.sites[0].scanned, w.sites[1].scanned, w.sites[2].scanned}));
+        if (w.chart.any()) x.set("chart", JsonValue(chart_to_text(w.chart)));
+        all.push_back(std::move(x));
+    }
+    c.set("worlds", std::move(all));
+    JsonValue houses = JsonValue::make_array();
+    for (std::size_t p = 0; p < colony_count; ++p) if (const auto& q = n.colonies[p]; q.any()) {
+        JsonValue y = JsonValue::make_object();
+        y.set("people", JsonValue(std::string(species_v1[p].id))); y.set("look_s", list(q.look_s)); y.set("hear_s", list(q.hear_s)); y.set("answered", JsonValue(q.answered));
+        houses.push_back(std::move(y));
+    }
+    if (!houses.as_array().empty()) c.set("colonies", std::move(houses));
+    return c;
+}
+inline NewWorlds new_worlds_from_json(const JsonValue& c) {
+    NewWorlds n;
+    const auto from = [](const JsonValue& where, const char* key, auto& v) {
+        const auto& a = where.require(key).as_array();
+        if (a.size() != v.size()) throw std::runtime_error("invalid orbit");
+        for (std::size_t i = 0; i < v.size(); ++i) v[i] = a[i].as_double();
+    };
+    const auto whole = [](const JsonValue& v, std::int64_t least, std::int64_t most) {
+        const auto x = int64_from_json(v);
+        if (x < least || x > most) throw std::runtime_error("invalid new worlds");
+        return x;
+    };
+    whole(c.require("version"), new_worlds_version, new_worlds_version);
+    n.seed = whole(c.require("seed"), 1, INT64_MAX); n.found = static_cast<int>(whole(c.require("found"), 0, static_cast<std::int64_t>(new_world_count)));
+    n.stage = c.require("stage").as_string(); n.at = static_cast<int>(whole(c.require("at"), -1, static_cast<std::int64_t>(new_world_count) - 1)); n.left_s = c.require("left_s").as_double();
+    n.aboard = static_cast<int>(whole(c.require("aboard"), 0, 1)); n.site = static_cast<int>(whole(c.require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
+    n.lander = c.require("lander").as_string(); n.fall_s = c.require("fall_s").as_double();
+    n.paid_own_kg = c.require("paid_own_kg").as_double(); n.paid_dock_kg = c.require("paid_dock_kg").as_double();
+    for (const auto& x : c.require("worlds").as_array()) {
+        auto& w = n.worlds[static_cast<std::size_t>(whole(x.require("world"), 0, static_cast<std::int64_t>(new_world_count) - 1))];
+        if (w.visits != 0) throw std::runtime_error("invalid new worlds");
+        w.name = x.require("name").as_string(); w.visits = static_cast<int>(whole(x.require("visits"), 1, 100000));
+        for (const auto& y : x.require("sites").as_array()) {
+            auto& q = w.sites[static_cast<std::size_t>(whole(y.require("site"), 0, static_cast<std::int64_t>(new_site_count) - 1))];
+            if (q.down) throw std::runtime_error("invalid new worlds");
+            q.down = true;
+            std::array<double, 3> at{}; from(y, "rover", at); q.rover.x = at[0]; q.rover.z = at[1]; q.rover.yaw = at[2]; q.rover.lamp = y.require("lamp").as_bool();
+            from(y, "readings", q.readings); from(y, "sights", q.sights);
+            if (const JsonValue* v = y.find("grow")) {
+                auto& g = q.grow;
+                const auto& asked = v->require("samples").as_array();
+                if (asked.empty() || asked.size() > static_cast<std::size_t>(grow_samples)) throw std::runtime_error("invalid growth");
+                for (const auto& a : asked) { const auto& two = a.as_array(); if (two.size() != 2) throw std::runtime_error("invalid growth"); g.samples.push_back({two[0].as_double(), two[1].as_double()}); }
+                g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
+                if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid growth"); }
+                if (v->find("sick")) { std::array<double, 3> a{}; from(*v, "sick", a); for (const double d : a) if (!(std::abs(d) < 1e12)) throw std::runtime_error("invalid growth"); g.sick_step = static_cast<std::int64_t>(a[0]); g.sick_kind = static_cast<int>(a[1]); g.sick_lost = static_cast<int>(a[2]); }
+            }
+            if (const JsonValue* v = y.find("sea")) {
+                auto& g = q.sea; auto& d = g.diver; std::array<double, 4> here{}; from(*v, "diver", here);
+                d.made = true; d.x = here[0]; d.y = here[1]; d.z = here[2]; d.yaw = here[3]; d.in = v->require("in").as_bool();
+                for (const auto& a : v->require("samples").as_array()) { const auto& two = a.as_array(); if (two.size() != 2 || g.samples.size() >= static_cast<std::size_t>(grow_samples)) throw std::runtime_error("invalid sea"); g.samples.push_back({two[0].as_double(), two[1].as_double()}); }
+                g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
+                if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); g.blooms = static_cast<int>(whole(v->require("blooms"), 0, 1000000)); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid sea"); }
+            }
+        }
+        if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
+        if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
+    }
+    if (const JsonValue* all = c.find("colonies")) for (const auto& y : all->as_array()) {
+        std::size_t p = 0;
+        while (p < colony_count && y.require("people").as_string() != species_v1[p].id) ++p;
+        if (p == colony_count || n.colonies[p].any()) throw std::runtime_error("invalid lost colony");
+        auto& q = n.colonies[p];
+        from(y, "look_s", q.look_s); from(y, "hear_s", q.hear_s); q.answered = y.require("answered").as_bool();
+        if (!q.any()) throw std::runtime_error("invalid lost colony");
+    }
+    return n;
+}
+// Other stars (docs/OTHER_STARS_MK1.md): each keeps the worlds it has, but for the one the ship is at.
+inline JsonValue star_way_to_json(const StarWay& w) {
+    JsonValue c = JsonValue::make_object(), all = JsonValue::make_array();
+    c.set("version", int64_to_json(star_way_version)); c.set("sail", int64_to_json(w.sail)); c.set("sail_own_kg", JsonValue(w.sail_own_kg)); c.set("sail_dock_kg", JsonValue(w.sail_dock_kg));
+    c.set("stage", JsonValue(w.stage)); c.set("at", int64_to_json(w.at)); c.set("to", int64_to_json(w.to)); c.set("left_s", JsonValue(w.left_s)); c.set("trip_ly", JsonValue(w.trip_ly)); c.set("trip_share", JsonValue(w.trip_share));
+    c.set("years", JsonValue(w.years)); c.set("stone_kg", JsonValue(w.stone_kg)); c.set("ours_left_year", JsonValue(w.ours_left_year));
+    if (w.ours.any()) c.set("ours", new_worlds_to_json(w.ours));
+    for (const auto& s : w.stars) {
+        JsonValue x = JsonValue::make_object(), at = JsonValue::make_array();
+        for (const auto v : {s.sector.x, s.sector.y, s.sector.z, static_cast<std::int64_t>(s.slot)}) at.push_back(int64_to_json(v));
+        x.set("star", std::move(at)); x.set("dips", int64_to_json(s.dips)); x.set("visits", int64_to_json(s.visits)); x.set("name", JsonValue(s.name)); x.set("left_year", JsonValue(s.left_year));
+        if (s.worlds.any()) x.set("worlds", new_worlds_to_json(s.worlds));
+        all.push_back(std::move(x));
+    }
+    c.set("stars", std::move(all));
+    return c;
+}
+inline StarWay star_way_from_json(const JsonValue& c) {
+    StarWay w;
+    const auto whole = [](const JsonValue& v, std::int64_t least, std::int64_t most) { const auto x = int64_from_json(v); if (x < least || x > most) throw std::runtime_error("invalid stars"); return x; };
+    whole(c.require("version"), star_way_version, star_way_version);
+    w.sail = static_cast<int>(whole(c.require("sail"), 0, sail_parts)); w.sail_own_kg = c.require("sail_own_kg").as_double(); w.sail_dock_kg = c.require("sail_dock_kg").as_double();
+    w.stage = c.require("stage").as_string(); w.at = static_cast<int>(whole(c.require("at"), -1, stars_most)); w.to = static_cast<int>(whole(c.require("to"), -1, stars_most));
+    w.left_s = c.require("left_s").as_double(); w.trip_ly = c.require("trip_ly").as_double(); w.trip_share = c.require("trip_share").as_double(); w.years = c.require("years").as_double(); w.stone_kg = c.require("stone_kg").as_double(); w.ours_left_year = c.require("ours_left_year").as_double();
+    if (const JsonValue* v = c.find("ours")) w.ours = new_worlds_from_json(*v);
+    for (const auto& x : c.require("stars").as_array()) {
+        const auto& at = x.require("star").as_array();
+        if (at.size() != 4 || w.stars.size() >= stars_most) throw std::runtime_error("invalid stars");
+        StarPlace p;
+        p.sector = {whole(at[0], -new_star_reach, new_star_reach), whole(at[1], -new_star_reach, new_star_reach), whole(at[2], -new_star_reach, new_star_reach)}; p.slot = static_cast<unsigned>(whole(at[3], 0, 1000000));
+        p.dips = static_cast<int>(whole(x.require("dips"), 0, star_dips_most)); p.visits = static_cast<int>(whole(x.require("visits"), 0, 100000)); p.name = x.require("name").as_string(); p.left_year = x.require("left_year").as_double();
+        if (const JsonValue* v = x.find("worlds")) p.worlds = new_worlds_from_json(*v);
+        w.stars.push_back(std::move(p));
+    }
+    return w;
+}
 
 } // namespace detail
 
@@ -1702,56 +1849,9 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             e.set("wrecks", std::move(c));
         }
         if (const auto& n = o.worlds; n.any()) {
-            JsonValue c = JsonValue::make_object(), all = JsonValue::make_array();
-            c.set("version", detail::int64_to_json(new_worlds_version)); c.set("seed", detail::int64_to_json(n.seed)); c.set("found", detail::int64_to_json(n.found));
-            c.set("stage", JsonValue(n.stage)); c.set("at", detail::int64_to_json(n.at)); c.set("left_s", JsonValue(n.left_s)); c.set("aboard", detail::int64_to_json(n.aboard));
-            c.set("site", detail::int64_to_json(n.site)); c.set("lander", JsonValue(n.lander)); c.set("fall_s", JsonValue(n.fall_s));
-            c.set("paid_own_kg", JsonValue(n.paid_own_kg)); c.set("paid_dock_kg", JsonValue(n.paid_dock_kg));
-            for (std::size_t i = 0; i < n.worlds.size(); ++i) {   // only those somebody has been to
-                const auto& w = n.worlds[i];
-                if (w.visits == 0) continue;
-                JsonValue x = JsonValue::make_object(), sites = JsonValue::make_array();
-                x.set("world", detail::int64_to_json(static_cast<std::int64_t>(i))); x.set("name", JsonValue(w.name)); x.set("visits", detail::int64_to_json(w.visits));
-                for (std::size_t k = 0; k < w.sites.size(); ++k) {
-                    const auto& q = w.sites[k];
-                    if (!q.down) continue;
-                    JsonValue y = JsonValue::make_object();
-                    y.set("site", detail::int64_to_json(static_cast<std::int64_t>(k)));
-                    y.set("rover", list(std::array<double, 3>{q.rover.x, q.rover.z, q.rover.yaw})); y.set("lamp", JsonValue(q.rover.lamp));
-                    y.set("readings", list(q.readings)); y.set("sights", list(q.sights));
-                    if (const auto& g = q.grow; g.any()) {
-                        JsonValue v = JsonValue::make_object(), asked = JsonValue::make_array();
-                        for (const auto& a : g.samples) asked.push_back(list(a));
-                        v.set("samples", std::move(asked)); v.set("packs", detail::int64_to_json(g.packs)); v.set("step", detail::int64_to_json(g.step));
-                        if (g.sown()) { v.set("began", detail::int64_to_json(g.began)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
-                        if (g.sick_lost > 0) v.set("sick", list(std::array<double, 3>{static_cast<double>(g.sick_step), static_cast<double>(g.sick_kind), static_cast<double>(g.sick_lost)}));
-                        y.set("grow", std::move(v));
-                    }
-                    if (const auto& g = q.sea; g.any()) {
-                        JsonValue v = JsonValue::make_object(), asked = JsonValue::make_array(); const auto& d = g.diver;
-                        v.set("diver", list(std::array<double, 4>{d.x, d.y, d.z, d.yaw})); v.set("in", JsonValue(d.in));
-                        for (const auto& a : g.samples) asked.push_back(list(a));
-                        v.set("samples", std::move(asked)); v.set("packs", detail::int64_to_json(g.packs)); v.set("step", detail::int64_to_json(g.step));
-                        if (g.sown()) { v.set("began", detail::int64_to_json(g.began)); v.set("blooms", detail::int64_to_json(g.blooms)); v.set("cells", JsonValue(grow_to_text(g.cells))); }
-                        y.set("sea", std::move(v));
-                    }
-                    sites.push_back(std::move(y));
-                }
-                x.set("sites", std::move(sites));
-                if (std::any_of(w.sites.begin(), w.sites.end(), [](const auto& q) { return q.scanned > 0.0; })) x.set("scanned", list(std::array<double, new_site_count>{w.sites[0].scanned, w.sites[1].scanned, w.sites[2].scanned}));
-                if (w.chart.any()) x.set("chart", JsonValue(chart_to_text(w.chart)));
-                all.push_back(std::move(x));
-            }
-            c.set("worlds", std::move(all));
-            JsonValue houses = JsonValue::make_array();
-            for (std::size_t p = 0; p < colony_count; ++p) if (const auto& q = n.colonies[p]; q.any()) {
-                JsonValue y = JsonValue::make_object();
-                y.set("people", JsonValue(std::string(species_v1[p].id))); y.set("look_s", list(q.look_s)); y.set("hear_s", list(q.hear_s)); y.set("answered", JsonValue(q.answered));
-                houses.push_back(std::move(y));
-            }
-            if (!houses.as_array().empty()) c.set("colonies", std::move(houses));
-            e.set("new_worlds", std::move(c));
+            e.set("new_worlds", detail::new_worlds_to_json(n));
         }
+        if (o.stars.any()) e.set("stars", detail::star_way_to_json(o.stars));
         object.set("orbit_v1", std::move(e));
     }
     if (data.flyer) {
@@ -2696,58 +2796,8 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
                 r.temp_k = q->require("temp_k").as_double(); r.dropped = q->require("dropped").as_bool(); r.held_s = q->require("held_s").as_double();
             }
         }
-        if (const JsonValue* c = e->find("new_worlds")) {
-            auto& n = o.worlds;
-            const auto whole = [](const JsonValue& v, std::int64_t least, std::int64_t most) {
-                const auto x = detail::int64_from_json(v);
-                if (x < least || x > most) throw std::runtime_error("invalid new worlds");
-                return x;
-            };
-            whole(c->require("version"), new_worlds_version, new_worlds_version);
-            n.seed = whole(c->require("seed"), 1, INT64_MAX); n.found = static_cast<int>(whole(c->require("found"), 0, static_cast<std::int64_t>(new_world_count)));
-            n.stage = c->require("stage").as_string(); n.at = static_cast<int>(whole(c->require("at"), -1, static_cast<std::int64_t>(new_world_count) - 1)); n.left_s = c->require("left_s").as_double();
-            n.aboard = static_cast<int>(whole(c->require("aboard"), 0, 1)); n.site = static_cast<int>(whole(c->require("site"), -1, static_cast<std::int64_t>(new_site_count) - 1));
-            n.lander = c->require("lander").as_string(); n.fall_s = c->require("fall_s").as_double();
-            n.paid_own_kg = c->require("paid_own_kg").as_double(); n.paid_dock_kg = c->require("paid_dock_kg").as_double();
-            for (const auto& x : c->require("worlds").as_array()) {
-                auto& w = n.worlds[static_cast<std::size_t>(whole(x.require("world"), 0, static_cast<std::int64_t>(new_world_count) - 1))];
-                if (w.visits != 0) throw std::runtime_error("invalid new worlds");
-                w.name = x.require("name").as_string(); w.visits = static_cast<int>(whole(x.require("visits"), 1, 100000));
-                for (const auto& y : x.require("sites").as_array()) {
-                    auto& q = w.sites[static_cast<std::size_t>(whole(y.require("site"), 0, static_cast<std::int64_t>(new_site_count) - 1))];
-                    if (q.down) throw std::runtime_error("invalid new worlds");
-                    q.down = true;
-                    std::array<double, 3> at{}; from(y, "rover", at); q.rover.x = at[0]; q.rover.z = at[1]; q.rover.yaw = at[2]; q.rover.lamp = y.require("lamp").as_bool();
-                    from(y, "readings", q.readings); from(y, "sights", q.sights);
-                    if (const JsonValue* v = y.find("grow")) {
-                        auto& g = q.grow;
-                        const auto& asked = v->require("samples").as_array();
-                        if (asked.empty() || asked.size() > static_cast<std::size_t>(grow_samples)) throw std::runtime_error("invalid growth");
-                        for (const auto& a : asked) { const auto& two = a.as_array(); if (two.size() != 2) throw std::runtime_error("invalid growth"); g.samples.push_back({two[0].as_double(), two[1].as_double()}); }
-                        g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
-                        if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid growth"); }
-                        if (v->find("sick")) { std::array<double, 3> a{}; from(*v, "sick", a); for (const double d : a) if (!(std::abs(d) < 1e12)) throw std::runtime_error("invalid growth"); g.sick_step = static_cast<std::int64_t>(a[0]); g.sick_kind = static_cast<int>(a[1]); g.sick_lost = static_cast<int>(a[2]); }
-                    }
-                    if (const JsonValue* v = y.find("sea")) {
-                        auto& g = q.sea; auto& d = g.diver; std::array<double, 4> here{}; from(*v, "diver", here);
-                        d.made = true; d.x = here[0]; d.y = here[1]; d.z = here[2]; d.yaw = here[3]; d.in = v->require("in").as_bool();
-                        for (const auto& a : v->require("samples").as_array()) { const auto& two = a.as_array(); if (two.size() != 2 || g.samples.size() >= static_cast<std::size_t>(grow_samples)) throw std::runtime_error("invalid sea"); g.samples.push_back({two[0].as_double(), two[1].as_double()}); }
-                        g.packs = static_cast<int>(whole(v->require("packs"), 0, grow_packs_most)); g.step = whole(v->require("step"), 0, INT64_MAX / 1000);
-                        if (const JsonValue* cells = v->find("cells")) { g.began = whole(v->require("began"), 0, g.step); g.blooms = static_cast<int>(whole(v->require("blooms"), 0, 1000000)); if (!grow_from_text(cells->as_string(), g.cells)) throw std::runtime_error("invalid sea"); }
-                    }
-                }
-                if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
-                if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }
-            }
-            if (const JsonValue* all = c->find("colonies")) for (const auto& y : all->as_array()) {
-                std::size_t p = 0;
-                while (p < colony_count && y.require("people").as_string() != species_v1[p].id) ++p;
-                if (p == colony_count || n.colonies[p].any()) throw std::runtime_error("invalid lost colony");
-                auto& q = n.colonies[p];
-                from(y, "look_s", q.look_s); from(y, "hear_s", q.hear_s); q.answered = y.require("answered").as_bool();
-                if (!q.any()) throw std::runtime_error("invalid lost colony");
-            }
-        }
+        if (const JsonValue* c = e->find("new_worlds")) o.worlds = detail::new_worlds_from_json(*c);
+        if (const JsonValue* c = e->find("stars")) o.stars = detail::star_way_from_json(*c);
         if (o.legacy && (!o.ship || rock_gap_m(o.legacy->at) < -1e-3 || (o.voyage.home() && legacy_touch(*o.ship, o.legacy->at).gap_m < -1e-3))) throw std::runtime_error("invalid old body");
         if (!orbit_valid(o) || (o.ship && !o.voyage.under_way() && (place_gap_m(*o.ship, o.voyage.at) < -1e-3 || (o.voyage.at < 0 && dock_touch(*o.ship, dock_standing(o.dock)).gap_m < -1e-3) || (o.voyage.at < 0 && o.works.yard.paid(yard_bot) && yard_touch(*o.ship).gap_m < -1e-3)))) throw std::runtime_error("invalid orbit");
         data.orbit = std::move(o);
@@ -4400,24 +4450,28 @@ inline WorkerOrders worker_orders_from_json(const JsonValue& e) {
             if (w.yard.least_s()>there+1e-3) throw std::runtime_error("the yard built more than it had time for");
             const auto fetched=freight_got(w);
             // What it made was partly paid from its own stores.
-            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg+probe.orbit->wrecks.ring.dock_kg;
+            const double gas=k.gas_kg+k.given_gas_kg+w.cost_gas_kg()-w.paid_gas_kg, iron=k.iron_kg+k.given_iron_kg+w.cost_iron_kg()-w.paid_iron_kg+probe.orbit->world.paid_dock_kg+probe.orbit->world.idea_dock_kg+probe.orbit->worlds.paid_dock_kg+probe.orbit->wrecks.ring.dock_kg+probe.orbit->stars.dock_kg();
             if (gas>dig_ice_most*most+fetched.ice+w.family.got_gas_kg+1e-6 || iron>(dig_iron_most+w.yard.refined())*most+fetched.iron+w.family.got_iron_kg+1e-6 || gas+iron>(rock_ice_share+rock_iron_share+w.yard.refined())*most+fetched.ice+fetched.iron+w.family.got_gas_kg+w.family.got_iron_kg+1e-6) throw std::runtime_error("the dock dug more than it had time for");
         }
-        if (probe.orbit) for (const auto& w : probe.orbit->worlds.worlds) for (const auto& s : w.sites) if (s.grow.any()) {
-            const auto now = grow_step_at(static_cast<double>(save.simulation_tick)/SimulationClock::TicksPerSecond);
-            const auto& lived = probe.orbit->world;
-            if (s.grow.step > now || s.grow.step < now - 1) throw std::runtime_error("what grows has another clock");
-            if (s.grow.sown() && !lived.read()) throw std::runtime_error("seed that nobody could have written");
-            for (const auto& c : s.grow.cells) if ((c.at(seed_moss) > 0.0 || c.at(seed_grass) > 0.0 || c.wood() > 0.0) && lived.readings[2] < world_read_s) throw std::runtime_error("seed that nobody could have written");
-        }
-        if (probe.orbit) for (std::size_t i = 0; i < probe.orbit->worlds.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k) if (const auto& g = probe.orbit->worlds.worlds[i].sites[k].sea; g.any()) {
-            const auto& lived = probe.orbit->world; const auto now = grow_step_at(static_cast<double>(save.simulation_tick)/SimulationClock::TicksPerSecond);
-            if (g.step > now || g.step < now - 1) throw std::runtime_error("a sea has another clock");
-            if (g.diver.in && (static_cast<int>(i) != probe.orbit->worlds.at || static_cast<int>(k) != probe.orbit->worlds.site)) throw std::runtime_error("nobody is in that diver");
-            bool kelp = false, reef = false, swim = false;
-            for (const auto& c : g.cells) { kelp = kelp || c.v[sea_kelp]; reef = reef || c.v[sea_reef]; swim = swim || c.v[sea_swimmers]; }
-            if ((g.sown() && !lived.read()) || (g.sown() && lived.readings[1] < world_read_s) || (kelp && lived.readings[2] < world_read_s) || (reef && !lived.looked(4)) || (swim && !lived.looked(2))) throw std::runtime_error("seed that nobody could have written");
-        }
+        // What grows where the ship is keeps the time. Round other stars it waits for somebody to come back.
+        const auto living = [&](const NewWorlds& all, bool here) {
+            for (const auto& w : all.worlds) for (const auto& s : w.sites) if (s.grow.any()) {
+                const auto now = grow_step_at(static_cast<double>(save.simulation_tick)/SimulationClock::TicksPerSecond);
+                const auto& lived = probe.orbit->world;
+                if (s.grow.step > now || (here && s.grow.step < now - 1)) throw std::runtime_error("what grows has another clock");
+                if (s.grow.sown() && !lived.read()) throw std::runtime_error("seed that nobody could have written");
+                for (const auto& c : s.grow.cells) if ((c.at(seed_moss) > 0.0 || c.at(seed_grass) > 0.0 || c.wood() > 0.0) && lived.readings[2] < world_read_s) throw std::runtime_error("seed that nobody could have written");
+            }
+            for (std::size_t i = 0; i < all.worlds.size(); ++i) for (std::size_t k = 0; k < new_site_count; ++k) if (const auto& g = all.worlds[i].sites[k].sea; g.any()) {
+                const auto& lived = probe.orbit->world; const auto now = grow_step_at(static_cast<double>(save.simulation_tick)/SimulationClock::TicksPerSecond);
+                if (g.step > now || (here && g.step < now - 1)) throw std::runtime_error("a sea has another clock");
+                if (g.diver.in && (static_cast<int>(i) != all.at || static_cast<int>(k) != all.site)) throw std::runtime_error("nobody is in that diver");
+                bool kelp = false, reef = false, swim = false;
+                for (const auto& c : g.cells) { kelp = kelp || c.v[sea_kelp]; reef = reef || c.v[sea_reef]; swim = swim || c.v[sea_swimmers]; }
+                if ((g.sown() && !lived.read()) || (g.sown() && lived.readings[1] < world_read_s) || (kelp && lived.readings[2] < world_read_s) || (reef && !lived.looked(4)) || (swim && !lived.looked(2))) throw std::runtime_error("seed that nobody could have written");
+            }
+        };
+        if (probe.orbit) { living(probe.orbit->worlds, true); living(probe.orbit->stars.ours, false); for (const auto& x : probe.orbit->stars.stars) living(x.worlds, false); }
         if (probe.furnace_tender && probe.furnace_tender->built_tick > save.simulation_tick) throw std::runtime_error("future furnace tender");
         for (const auto& m : probe.salvage.melts)
             if (m.load_tick > save.simulation_tick || m.taken_tick > save.simulation_tick) throw std::runtime_error("future metal");

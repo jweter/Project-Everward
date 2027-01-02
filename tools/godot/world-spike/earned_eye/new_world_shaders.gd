@@ -59,6 +59,7 @@ const SKY := """
 shader_type sky;
 uniform vec3 sun = vec3(0.0, 1.0, 0.0);
 uniform float sun_r = 0.0047;     // half its width, in radians
+uniform vec3 sun_ink = vec3(1.0);  // what colour its light has beside our own sun's
 uniform float thick = 1.0;        // 0: no air at all, and stars by day
 uniform vec3 zenith = vec3(0.08, 0.23, 0.44);
 uniform vec3 low = vec3(0.44, 0.64, 0.70);
@@ -81,7 +82,8 @@ vec3 air(vec3 d, float high) {
 	c *= mix(0.010, 1.0, day)*mix(1.0, 0.62, dust);
 	float near = max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(sun.x, 0.0, sun.z) + 1e-4)), 0.0);
 	c = mix(c, low*0.34, dusk*0.5*exp(-h*3.0));
-	return c + dusk*dusk_c*(exp(-h*6.5)*pow(near, 3.0)*0.9 + exp(-h*3.0)*0.07)*mix(0.45, 1.0, thick);
+	c *= mix(vec3(1.0), sun_ink, 0.55);
+	return c + dusk*dusk_c*sun_ink*(exp(-h*6.5)*pow(near, 3.0)*0.9 + exp(-h*3.0)*0.07)*mix(0.45, 1.0, thick);
 }
 void sky() {
 	vec3 d = EYEDIR;
@@ -102,7 +104,7 @@ void sky() {
 	// Through air only what it has more light than the air itself still shows.
 	float through = mix(1.0, 0.75*(1.0 - 0.9*max(dust, 0.9*veil)), some)*smoothstep(-0.01, 0.05, d.y);
 	c = mix(c, g.rgb, g.a*through) + body*mix(1.0, 0.75, g.a*through*some);
-	vec3 tint = mix(mix(vec3(1.0), dusk_c*1.3, some), vec3(1.0, 0.95, 0.88), smoothstep(0.0, 0.35, high));
+	vec3 tint = mix(mix(vec3(1.0), dusk_c*1.3, some), vec3(1.0, 0.95, 0.88), smoothstep(0.0, 0.35, high))*sun_ink;
 	c += tint*up*some*(pow(ahead, 9.0)*0.13 + pow(ahead, 90.0)*0.30)*mix(0.5, 1.0, thick)*(1.0 - 0.5*veil);
 	float hidden = 0.0;
 	if (d.y > 0.0 && cloud > 0.0) {
@@ -120,7 +122,7 @@ void sky() {
 	if (!AT_CUBEMAP_PASS) {
 		float away = acos(clamp(dot(d, sun), -1.0, 1.0));
 		c += tint*smoothstep(sun_r*1.05, sun_r*0.95, away)*16.0*(1.0 - hidden)*(1.0 - max(0.92*veil, 0.8*dust))*mix(1.0, up, some);
-		if (some < 0.5) c += vec3(1.0, 0.94, 0.84)*(0.22*exp(-away/(sun_r*3.5)) + 0.03*exp(-away/(sun_r*16.0)));
+		if (some < 0.5) c += vec3(1.0, 0.94, 0.84)*sun_ink*(0.22*exp(-away/(sun_r*3.5)) + 0.03*exp(-away/(sun_r*16.0)));
 	}
 	if (d.y < 0.0) c = mix(c, some > 0.5 ? air(vec3(d.x, 0.0, d.z), high) : vec3(0.0), 1.0)*mix(1.0, 0.55, smoothstep(0.0, -0.3, d.y));
 	COLOR = c;
@@ -333,6 +335,7 @@ const SPACE := """
 shader_type sky;
 uniform vec3 sun = vec3(1.0, 0.0, 0.0);
 uniform float sun_r = 0.012;
+uniform vec3 sun_ink = vec3(1.0);
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 """ + Living.STARS + Living.LUMPS + GREAT + """
 void sky() {
@@ -342,7 +345,7 @@ void sky() {
 	c += vec3(0.020, 0.023, 0.033)*band*smoothstep(0.15, 1.2, texture(noise, d.xz*0.7 + d.y).r + 0.3*texture(noise, d.zy*1.9).g);
 	vec4 g = great(d, sun); c = mix(c, g.rgb, g.a);
 	float away = acos(clamp(dot(d, sun), -1.0, 1.0));
-	c += vec3(1.0, 0.95, 0.86)*(smoothstep(sun_r, sun_r*0.9, away)*18.0 + 0.9*exp(-away/(sun_r*1.6)) + 0.05*exp(-away/(sun_r*12.0)));
+	c += vec3(1.0, 0.95, 0.86)*sun_ink*(smoothstep(sun_r, sun_r*0.9, away)*18.0 + 0.9*exp(-away/(sun_r*1.6)) + 0.05*exp(-away/(sun_r*12.0)));
 	COLOR = c;
 }
 """
@@ -351,6 +354,7 @@ const GLOBE := """
 shader_type spatial;
 render_mode unshaded, cull_back;
 uniform vec3 sun = vec3(1.0, 0.0, 0.0);
+uniform vec3 sun_ink = vec3(1.0);
 uniform float turned = 0.0;
 uniform float clock = 0.0;
 uniform float own = 0.0;
@@ -419,7 +423,7 @@ void fragment() {
 	c = mix(c, mix(sea_c*3.5, sea_c, smoothstep(0.0, -0.06, h - level)), wet);
 	for (int k = 0; k < 3; k++) if (bloomed[k] > 0.0) c = mix(c, vec3(0.035, 0.20, 0.085), wet*0.85*smoothstep(bloomed[k], bloomed[k]*0.4, length(n - grown[k].xyz) + bloomed[k]*1.2*(rough + 0.6*(spot - 0.47))));
 	float ice = smoothstep(caps - 0.05, caps + 0.04, abs(n.y) + 0.14*(spot - 0.47)); c = mix(c, vec3(0.80, 0.84, 0.88)*(1.0 + 0.5*rough), ice);
-	vec3 sunny = mix(mix(vec3(1.0), air_c*1.2 + 0.25, air), vec3(1.0, 0.98, 0.95), smoothstep(-0.02, 0.32, up));
+	vec3 sunny = mix(mix(vec3(1.0), air_c*1.2 + 0.25, air), vec3(1.0, 0.98, 0.95), smoothstep(-0.02, 0.32, up))*sun_ink;
 	vec3 light = sunny*(1.55*pow(max(up, 0.0), 0.8) + 0.05*air*smoothstep(-0.12, 0.2, up));
 	vec3 half_way = normalize(seen + sun); float gleam = pow(max(dot(n, half_way), 0.0), 300.0)*0.5 + pow(max(dot(n, half_way), 0.0), 36.0)*0.04;
 	vec3 col = c*light + sunny*gleam*wet*(1.0 - ice)*max(up, 0.0);
@@ -438,7 +442,7 @@ void fragment() {
 		col += charted*vec3(0.30, 0.62, 0.85)*(known*(0.055*mesh + night*(0.018 + 0.10*line)) + 0.16*edge);
 	}
 	float rim = 1.0 - max(dot(n, seen), 0.0);
-	col = mix(col, air_c*smoothstep(-0.16, 0.25, up)*(0.75 + 0.5*max(up, 0.0)), air*clamp(0.05 + 0.80*pow(rim, 2.6), 0.0, 0.92)*smoothstep(-0.2, 0.05, up));
+	col = mix(col, air_c*mix(vec3(1.0), sun_ink, 0.55)*smoothstep(-0.16, 0.25, up)*(0.75 + 0.5*max(up, 0.0)), air*clamp(0.05 + 0.80*pow(rim, 2.6), 0.0, 0.92)*smoothstep(-0.2, 0.05, up));
 	ALBEDO = col;
 }
 """

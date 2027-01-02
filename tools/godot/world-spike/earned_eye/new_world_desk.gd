@@ -9,6 +9,7 @@ const Notes := preload("res://earned_eye/new_world_notes.gd")
 const Looks := preload("res://earned_eye/new_world_looks.gd")
 ## What a dot of light tells before anybody was there.
 const DOTS := {"ember":"A dark speck close to the sun", "salt":"A bright pale dot, nearer to the sun than you", "sleeper":"A blue and white dot", "rust":"A red dot", "ice":"A faint white dot, far out", "haze":"An orange dot, very far out"}
+const StarDesk := preload("res://earned_eye/star_desk.gd")
 const BLINK_S := 0.75
 
 ## The picture, or the chart.
@@ -28,6 +29,7 @@ var told: Label
 var list: VBoxContainer
 var search_button: Button
 var hold_button: Button
+var stars_button: Button
 var back_button: Button
 var searching := false
 var plates: Array = []
@@ -96,6 +98,7 @@ func mount(eye: Node) -> void:
 	column.add_child(last)
 	search_button = _button(last, "", _switch)
 	hold_button = _button(last, "", func(): hold(not held))
+	stars_button = _button(last, "Other stars", to_stars)
 	back_button = _button(last, "Back [Esc]", close)
 	hide()
 
@@ -138,6 +141,11 @@ func close() -> void:
 	if is_instance_valid(focus_before) and focus_before.is_visible_in_tree():
 		focus_before.grab_focus()
 
+## Worlds of other suns (docs/OTHER_STARS_MK1.md).
+func to_stars() -> void:
+	close()
+	host.star_desk.open()
+
 func _switch() -> void:
 	told.text = ""
 	_search(not searching and host.sim.open_sky())
@@ -162,12 +170,13 @@ func hold(on: bool) -> void:
 	sky.queue_redraw()
 
 func _texts() -> void:
-	title.text = "SEARCH THE SKY" if searching else "WORLDS ROUND YOUR SUN"
+	title.text = "SEARCH THE SKY" if searching else "WORLDS ROUND YOUR SUN" if info.get("our_sun", true) else "WORLDS ROUND " + StarDesk.called(info["sun"]).to_upper()
 	words.text = "Two pictures of the same stars, taken some days apart, shown one after the other. Stars stand still. Find the dot that jumps, and click on it." if searching else "Every one of these is a place. What it is like, you will only know when you have been there." if not worlds.is_empty() else "Nobody has looked yet."
 	search_button.text = "To the chart" if searching else "Search the sky for another"
 	search_button.visible = not (searching and worlds.is_empty())
 	search_button.disabled = not searching and String(info.get("blocker", "")) != ""
 	hold_button.visible = searching
+	stars_button.visible = not searching and host.star_desk != null and host.star_desk.able()
 	hold_button.text = "Let them change" if held else "Hold this picture"
 	if not searching and String(info.get("blocker", "")) != "" and told.text == "":
 		say(String(info["blocker"]) + ".", Look.MUTED)
@@ -341,17 +350,20 @@ func _draw_plate(on: Control, size: Vector2) -> void:
 
 ## From above, the sun in the middle. Roads far out are drawn closer together than they are.
 func _far(au: float, size: Vector2) -> float:
-	return size.y*0.5*lerpf(0.13, 0.94, clampf(log(au/0.2)/log(11.0/0.2), 0.0, 1.0))
+	return size.y*0.5*lerpf(0.13, 0.94, clampf(log(au/0.2)/log(12.5/0.2), 0.0, 1.0))
 
 func _draw_chart(on: Control, size: Vector2) -> void:
 	var font := on.get_theme_default_font()
 	var mid := size*0.5
+	var ink := StarDesk.ink_of(info["sun"]) if info.has("sun") else Color.WHITE
 	for i in range(5):
-		on.draw_circle(mid, 7.0 + i*5.0, Color(1.0, 0.82, 0.52, 0.10))
-	on.draw_circle(mid, 6.0, Color(1.0, 0.93, 0.78), true, -1.0, true)
+		on.draw_circle(mid, 7.0 + i*5.0, Color(1.0, 0.82, 0.52, 0.10)*ink)
+	on.draw_circle(mid, 6.0, Color(1.0, 0.93, 0.78)*ink, true, -1.0, true)
 	var t := float(host.sim.get_tick())*1.0e-6
-	on.draw_arc(mid, _far(1.0, size), 0.0, TAU, 96, Color(Look.ICE, 0.35), 1.0, true)
-	var home := mid + Vector2.from_angle(-TAU*fposmod(t/28800.0, 1.0))*_far(1.0, size)
+	# At another sun the ship waits out where the stones of ice are.
+	var out := 1.0 if info.get("our_sun", true) else 12.0
+	on.draw_arc(mid, _far(out, size), 0.0, TAU, 96, Color(Look.ICE, 0.35), 1.0, true)
+	var home := mid + Vector2.from_angle(-TAU*fposmod(t/28800.0, 1.0))*_far(out, size)
 	on.draw_circle(home, 4.0, Look.ICE, true, -1.0, true)
 	on.draw_string(font, home + Vector2(8, 5), "You", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Look.ICE)
 	for w in worlds:

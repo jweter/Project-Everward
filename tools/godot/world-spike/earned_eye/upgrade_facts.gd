@@ -95,6 +95,8 @@ const WORDS := {
 	"forest":{"was":"Nothing on that world was taller than a stone.", "now":"A forest stands there, and goes on without you.", "go":"Come back later and see how far it got.", "show":"make", "label":"What you have made"},
 	"green-water":{"was":"Clear water, with nothing in it.", "now":"It is full of life too small to see.", "go":"Plant kelp and reef, and something can hide there.", "show":"make", "label":"What you have made"},
 	"living-sea":{"was":"A sea without a sound in it.", "now":"Schools of swimmers, and the sea feeds them by itself.", "go":"Press X and swim among them.", "show":"make", "label":"What you have made"},
+	"star-sail":{"was":"Every star but one was only a light.", "now":"Six petals of iron film, and light pushes you to another sun.", "go":"Press J, open the other stars, and choose one.", "show":"reach", "label":"Where you can go"},
+	"first-star":{"was":"One sun, and the worlds round it.", "now":"You are beside another sun, and have worlds of its own to find.", "go":"Press J and see what goes round it.", "show":"reach", "label":"Where you can go"},
 	"body":{"was":"The wreck you woke in.", "now":"A whole ship, without a scar.", "go":"Look round.", "show":"reach", "label":"Where you can go"}}
 const PLAIN := {"was":"", "now":"", "go":"", "show":"", "label":""}
 ## More of what came in the moment before: a card is enough, the big screen would only be in the way.
