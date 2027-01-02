@@ -73,6 +73,13 @@ func run() -> void:
 		finish(sim)
 		check(sim.fly_own_ship(-1), "and flies")
 		home(sim)
+		if i == 0:                           # the only ship there is, back in the berth
+			var smaller: Dictionary = sim.get_own_ships()[0]["drawing"]
+			smaller["size"] = 0.9
+			check(sim.refit_ship(0, smaller) and sim.get_own_ships().is_empty(), "the only ship goes into the berth")
+			var own: Dictionary = Achievements.read(eye).get("yard-own", {})
+			check(own.get("n", 0) == 1 and own.get("title", "") == "Scout", "and is still counted: %s" % own)
+			check(sim.call_off_ship() and sim.get_own_ships().size() == 1, "and comes out as it was")
 	makes = sim.get_drawing_makes()
 	check(makes["tank"]["known"] == 2 and makes["lab"]["known"] == 1, "three built, and the yard knows better: %s" % makes["tank"])
 	check(Achievements.read(eye)["makes"]["n"] > 0, "which is a thing to celebrate")

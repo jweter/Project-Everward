@@ -5477,7 +5477,7 @@ public:
         }
         if (!beside_rock() || !flight_still(*ship_)) return "Be beside the dock, and still";
         const double room=which<0 ? drawing_numbers(y.berth->drawing).gas_kg : y.ships[static_cast<std::size_t>(which)].numbers.gas_kg;
-        const double has=which<0 ? 0.0 : y.ships[static_cast<std::size_t>(which)].at.gas_kg;
+        const double has=which<0 ? (y.berth->was ? std::min(y.berth->was->at.gas_kg,room) : 0.0) : y.ships[static_cast<std::size_t>(which)].at.gas_kg;
         if (which>=0 && y.ships[static_cast<std::size_t>(which)].towed()) return "The tug is bringing it back";
         const double near=which<0 || own_near_hoses(static_cast<std::size_t>(which)) ? own_gas_spare_kg() : 0.0;
         if (has+near<own_fill_least*room) return near>0.0 || which<0 || own_near_hoses(static_cast<std::size_t>(which)) ? "The dock has no gas for it yet" : "Its tanks are empty: have it brought home";

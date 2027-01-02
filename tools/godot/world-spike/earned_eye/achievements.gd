@@ -157,7 +157,7 @@ static func _orbit(out: Dictionary, sim: Object) -> void:
 	var flown: Array = sim.get_own_ships() if sim.has_method("get_own_ships") else []
 	var again: bool = berth.get("refit", false)          # a ship of the player's in there, being rebuilt
 	var own := flown.size() + (1 if again or berth.get("ready", false) else 0)
-	add(out, "yard-own", own, String((berth if berth.get("ready", false) else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
+	add(out, "yard-own", own, String((berth if berth.get("ready", false) or flown.is_empty() else flown[-1])["drawing"]["name"]) if own > 0 else "A ship of your own", "You drew it. Now it is real.")
 	var versions := 0
 	var newest: Dictionary = {}
 	for s in flown:

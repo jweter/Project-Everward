@@ -105,6 +105,11 @@ inline void check_yard(const std::string& hall) {
             SimCore bad; if (bad.load_json(serialize_save_game(f))) {std::fprintf(stderr, "REFIT forged %d was accepted\n", k); std::abort();}
         }
         run(t, [&] {return t.works().yard.berth->ready();}, 20000);
+        for (const double kept : {0.0, 5.0}) {                // what it still had in its tanks is enough to leave with
+            auto f = deserialize_save_game(t.save_json()); f.probes[0].orbit->dock.gas_kg = 0.0; f.probes[0].orbit->works.yard.berth->was->at.gas_kg = kept;
+            SimCore dry; assert(dry.load_json(serialize_save_game(f)));
+            if (dry.own_ship_blocker(-1).empty() != (kept > 0.0)) {std::fprintf(stderr, "REFIT with %.0f kg left: %s\n", kept, dry.own_ship_blocker(-1).c_str()); std::abort();}
+        }
         assert(std::abs(t.works().yard.practice[static_cast<std::size_t>(mind)] - 2.9) < 1e-12 && std::abs(t.works().yard.practice[static_cast<std::size_t>(tank)] - 3.0 - made) < 1e-12);
         run(t, [&] {return t.own_ship_blocker(-1).empty();}, 20000); assert(t.fly_own_ship(-1));
         {const auto& o = t.works().yard.ships[0];
