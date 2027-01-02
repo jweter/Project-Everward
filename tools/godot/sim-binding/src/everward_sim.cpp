@@ -102,6 +102,9 @@ void EverwardSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_tug"),&EverwardSim::get_tug);
     ClassDB::bind_method(D_METHOD("order_factory", "what", "body", "n"), &EverwardSim::order_factory);
     ClassDB::bind_method(D_METHOD("set_factory_working", "on"), &EverwardSim::set_factory_working);
+    ClassDB::bind_method(D_METHOD("get_yard"), &EverwardSim::get_yard);
+    ClassDB::bind_method(D_METHOD("order_yard", "part"), &EverwardSim::order_yard);
+    ClassDB::bind_method(D_METHOD("name_yard_ship", "name"), &EverwardSim::name_yard_ship);
     ClassDB::bind_method(D_METHOD("order_freight","which","body"),&EverwardSim::order_freight);
     ClassDB::bind_method(D_METHOD("get_successor"),&EverwardSim::get_successor);
     ClassDB::bind_method(D_METHOD("get_successor_form","better"),&EverwardSim::get_successor_form);
@@ -2629,6 +2632,35 @@ Dictionary EverwardSim::get_successor_form(const String& better) const {
 }
 bool EverwardSim::order_factory(const String& what, int body, int n) { return core_.order_factory(what.utf8().get_data(), body, n); }
 bool EverwardSim::set_factory_working(bool on) { return core_.set_factory_working(on); }
+// The ship behind the dock. Empty until the factory hall stands.
+Dictionary EverwardSim::get_yard() const {
+    using namespace everward::simulation;
+    Dictionary d;
+    if (!core_.dock().done() || !core_.works().factory.built) return d;
+    const auto& y = core_.works().yard;
+    const auto id = [](int part) { return String(std::string(yard_id(part)).c_str()); };
+    d["bot"] = y.bot; d["laid_out"] = y.paid(yard_bot); d["next"] = id(y.next); d["making"] = id(y.making);
+    d["make_share"] = y.making == yard_none ? 0.0 : y.make_s / yard_make_s(y.making);
+    d["left_s"] = y.making == yard_none ? 0.0 : yard_make_s(y.making) - y.make_s;
+    d["waits_for"] = String::utf8(core_.yard_waits_for().c_str()); d["name"] = String::utf8(y.name.c_str()); d["name_most"] = static_cast<int64_t>(successor_name_most);
+    d["count"] = y.count(); d["whole"] = y.whole(); d["heavy_kg"] = core_.works().heavy_kg(); d["iron_kg"] = core_.dock().iron_kg + core_.own_iron_kg();
+    d["drill_kgps"] = yard_drill_kgps; d["refined"] = yard_refined; d["hold_iron_kg"] = yard_hold_iron_kg; d["hold_gas_kg"] = yard_hold_gas_kg;
+    Array parts;
+    for (int i = yard_bot; i < static_cast<int>(yard_modules); ++i) {
+        if (i == yard_none) continue;
+        Dictionary q;
+        q["id"] = id(i); q["on"] = y.has(i); q["iron_kg"] = yard_iron_kg(i); q["heavy_kg"] = yard_heavy_kg(i); q["make_s"] = yard_make_s(i);
+        q["blocker"] = String::utf8(core_.yard_blocker(yard_id(i)).c_str());
+        parts.push_back(q);
+    }
+    d["parts"] = parts;
+    const auto o = yard_frame();
+    const auto v = [](const std::array<double, 3>& x) { return Vector3(x[0], x[1], x[2]); };
+    d["base_m"] = v(o.base); d["up"] = v(o.up); d["ahead"] = v(o.ahead); d["side"] = v(o.side); d["up_m"] = yard_up_m;
+    return d;
+}
+bool EverwardSim::order_yard(const String& part) { return core_.order_yard(part.utf8().get_data()); }
+bool EverwardSim::name_yard_ship(const String& name) { return core_.name_yard_ship(name.utf8().get_data()); }
 bool EverwardSim::study_program(String id) { return core_.study_program(id.utf8().get_data()); }
 bool EverwardSim::keep_studying(bool on) { return core_.keep_studying(on); }
 bool EverwardSim::send_tug() { return core_.send_tug(); }

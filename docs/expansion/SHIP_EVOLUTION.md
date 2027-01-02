@@ -20,4 +20,6 @@ Change one physical part at a time until the neglected Prime probe becomes a gen
 | SHP-04 | Shipyard-supported successor/replication and version history | Actual built resources/time, lineage/identity and inherited knowledge; independently verify |
 | SHP-05 | Advanced propulsion/sensing/energy experiments and interdimensional concepts, only gated phases | Dossiers distinguish established/extrapolated/speculative, actual modeled constraints, large numerical values and safe failure/recovery |
 
+Built so far: [Shipyard Mk I](../SHIPYARD_MK1.md), a first large ship put together from eight slots behind the dock (toward SHP-03 and SHP-04; it cannot be flown yet).
+
 No one-size fixed final ship, no arbitrary terminal technology tier. Existing numerical bounds remain until versioned, tested replacements support scale. Visual quality and physical flight/collision acceptance cannot be inferred from data or screenshots alone.
