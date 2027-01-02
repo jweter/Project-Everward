@@ -7144,7 +7144,7 @@ public:
         if (!ship_) {ship_=whole_home(tank); flight_command_={};}
         const double stored=runtime_.snapshot().stored_energy_j;
         dock_.iron_kg-=ring_make_v1(wrecks_.ring,std::max(0.0,iron_kg()),ship_home() && beside_rock() ? dock_.iron_kg : 0.0,flight_step_s);
-        ring_holds_=ring_step_v1(wrecks_.ring,ship_home() && !voyage_.under_way() && !ship_held() && tank>0.0 && runtime_.snapshot().computation_operational
+        ring_holds_=ring_step_v1(wrecks_.ring,ship_home() && !voyage_.under_way() && !ship_held() && !towing() && tank>0.0 && runtime_.snapshot().computation_operational
             && flight_command_.push[0]>0.0 && !flight_command_.brake,stored,flight_step_s);
         if (ring_holds_) runtime_.consume_stored_energy_j(ring_field_w*flight_step_s);
         ship_->gas_kg=tank;
