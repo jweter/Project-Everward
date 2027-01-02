@@ -62,5 +62,6 @@ saving, forged saves) and `test_control_center.gd` (the room, its panel, driving
 
 1. An observatory on the station, to search the sky for new places and worlds. The seeded catalog in
    `astronomical_catalog.hpp` is the likely source of what it finds.
-2. Station modules with their own jobs, and standing orders for the whole fleet.
+2. Standing orders for the whole fleet. Station modules with their own jobs are built:
+   docs/STATION_MODULES_MK1.md.
 3. Rock lifted from the crash site for programs of its own, and improvements to the ship itself.

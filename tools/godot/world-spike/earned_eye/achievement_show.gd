@@ -230,7 +230,7 @@ func stands_still() -> bool:
 		return false
 	if host.worker_view != null and host.worker_view.driving() or host.at_living_world():
 		return false
-	return host.flying_free.is_empty() or not host.free_flight.wheel.driving()
+	return host.flying_free.is_empty() or not (host.free_flight.busy() or host.free_flight.tug_view())
 
 ## The last thing built in this sitting: id, title, line. Empty when there is none.
 func newest() -> Dictionary:

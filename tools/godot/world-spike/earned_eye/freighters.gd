@@ -9,7 +9,11 @@ const BERTHS: Array = [[Vector3(10.6, 1.0, 0.6), Vector3(-0.28, 0.10, 1.0)], [Ve
 	# The factory's fleet has eight (docs/FACTORY_MK1.md). They lie clear of the eye on the rock.
 	[Vector3(11.6, 5.6, 2.0), Vector3(-0.24, 0.14, 1.0)], [Vector3(12.0, -3.6, 1.8), Vector3(-0.26, 0.20, 1.0)],
 	[Vector3(16.0, 1.6, 1.2), Vector3(-0.20, 0.08, 1.0)], [Vector3(9.4, 10.2, 1.4), Vector3(-0.18, 0.06, 1.0)],
-	[Vector3(16.4, 6.6, 2.2), Vector3(-0.22, 0.10, 1.0)], [Vector3(14.6, 11.4, 1.6), Vector3(-0.16, 0.04, 1.0)]]
+	[Vector3(16.4, 6.6, 2.2), Vector3(-0.22, 0.10, 1.0)], [Vector3(14.6, 11.4, 1.6), Vector3(-0.16, 0.04, 1.0)],
+	# Two more for every hangar on the station (docs/STATION_MODULES_MK1.md).
+	[Vector3(19.8, -2.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(19.8, 2.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(19.8, 7.8, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(19.8, 13.0, 1.6), Vector3(-0.16, 0.06, 1.0)],
+	[Vector3(23.6, -1.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(23.6, 3.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(23.6, 8.8, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(23.6, 14.0, 1.6), Vector3(-0.16, 0.06, 1.0)],
+	[Vector3(27.4, -0.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(27.4, 4.6, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(27.4, 9.8, 1.6), Vector3(-0.16, 0.06, 1.0)], [Vector3(27.4, 15.0, 1.6), Vector3(-0.16, 0.06, 1.0)]]
 
 var ships: Array[Dictionary] = []
 var clock := 0.0
