@@ -46,7 +46,7 @@ func dress(here: Dictionary) -> void:
 	paint.set_shader_parameter("air", 0.0 if thick <= 0.0 else thick*0.9)
 	paint.set_shader_parameter("air_c", looks["low"])
 	paint.set_shader_parameter("veil", {"haze":0.80, "salt":0.34}.get(here["kind"], 0.0))
-	paint.set_shader_parameter("cloud", {"sleeper":0.75, "salt":0.45, "rust":0.12}.get(here["kind"], 0.0))
+	paint.set_shader_parameter("cloud", {"sleeper":0.75, "salt":0.45, "rust":0.12 + 0.55*float(here.get("thaw", 0.0))}.get(here["kind"], 0.0))
 	paint.set_shader_parameter("caps", clampf(0.72 + float(here.get("mean_c", 0.0))*0.014, 0.66 if here["kind"] == "rust" else 0.42, 1.3) if known and here["kind"] in ["sleeper", "rust"] else 2.0)
 	air.set_shader_parameter("air", thick*0.9)
 	air.set_shader_parameter("air_c", looks["low"])

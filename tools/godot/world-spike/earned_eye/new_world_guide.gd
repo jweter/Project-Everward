@@ -8,7 +8,7 @@ const KINDS_ := ["iron", "crystals", "pillars", "arch", "spring", "layers", "ven
 func open_now() -> Array:
 	if not v.on_ground():
 		return above()
-	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now())
+	return (["sun"] if v.sky.has("sun") and (v.sky["sun"] as Vector3).y > 0.10 else []) + (v.tide.open_now() if v.diving() else v.grow.open_now() + v.heat.open_now())
 
 ## From the orbit: a place wholly seen, the whole map, or a ring that has nothing more to show.
 func above() -> Array:
@@ -35,6 +35,8 @@ func event(one: String) -> String:
 		return "A whole day brought nothing new. This ring has shown all it can."
 	if one == "aboard":
 		return "All of them are back on board."
+	if one == "water" or one.begins_with("mill-"):
+		return v.heat.event(one)
 	return "The sun is up." if one == "sun" else v.tide.event(one) if "sea" in one else v.grow.event(one)
 
 func side(at: Vector2) -> String:
@@ -156,6 +158,11 @@ func next() -> Array:
 		return strange
 	if String(world["name"]) == "" and int(info["site_known"]) >= 3:
 		return ["On the chart it is called %s. You have been there, so you may call it what you like." % world["call"], "press N to open your notes and give it a name"]
+	if not v.heat.here().is_empty() and float(readings["deep"]) < 1.0:
+		return ["This world is cold, and it was not always so. What became of its water? Beside the lander its own hum is in the way.", "drive %.0f m away from the lander and hold still" % float(info["deep_m"])]
+	var warming: Array = v.heat.next()
+	if not warming.is_empty():
+		return warming
 	var sowing: Array = v.grow.next()
 	if not sowing.is_empty():
 		return sowing
@@ -170,6 +177,9 @@ func next() -> Array:
 	var sea: Array = v.tide.calls()
 	if not sea.is_empty():
 		return sea
+	var cold: Array = v.heat.waits()
+	if not cold.is_empty():
+		return cold
 	var waits: Array = v.grow.waits()
 	if not waits.is_empty():
 		return waits

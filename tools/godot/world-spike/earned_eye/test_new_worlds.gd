@@ -227,7 +227,7 @@ func find_all() -> void:
 		if i < 0:
 			break
 		var said := next()
-		check("drive there" in said or "give it a name" in said or "for your lamp" in said, "the card names the next thing: " + said)
+		check("drive there" in said or "give it a name" in said or "for your lamp" in said or (view.world["kind"] == "rust" and "away from the lander and hold still" in said), "the card names the next thing: " + said)
 		var began := clock
 		while float(info()["sights"][i]) < 1.0 and clock - began < 400.0:
 			drive(Vector2(view.sights[i*7 + 1], view.sights[i*7 + 3]), 6.0 + 2.0*view.sights[i*7 + 5])

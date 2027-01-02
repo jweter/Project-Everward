@@ -126,6 +126,7 @@ inline std::vector<NewStar> star_choices(std::int64_t universe, const StarWay& w
 // A world that is left alone for centuries grows all that time, as far as its clock reaches back.
 inline void star_years_pass(NewWorlds& w, double years) {
     const auto minutes = static_cast<std::int64_t>(std::min(1500.0, 2.0 * std::max(0.0, years)));
+    for (auto& x : w.worlds) if (x.warm.any()) x.warm.step -= std::min(minutes, x.warm.step - 1);
     for (auto& x : w.worlds) for (auto& s : x.sites) {
         std::int64_t back = minutes;
         if (s.grow.any()) back = std::min(back, s.grow.sown() ? s.grow.began : s.grow.step);

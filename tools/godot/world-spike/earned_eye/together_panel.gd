@@ -29,6 +29,7 @@ var their_name: Label
 var their_doing: Label
 var their_battery: ProgressBar
 var their_facts: Label
+var together_words: Label
 var lesson_words: Label
 var lesson_rows: GridContainer
 var lesson_buttons := {}        # recipe -> its button
@@ -98,7 +99,7 @@ func button(parent: Node, text: String, act: Callable, main := false) -> Button:
 
 func _door() -> void:
 	var box := page(["off"])
-	words(box).text = "Two computers on the same Wi-Fi, a probe each. You both keep your own world and your own saves. Teach each other what you have built, so that nobody has to do the same tests twice, and send each other rock and metal."
+	words(box).text = "Two computers on the same Wi-Fi, a probe each. You both keep your own world and your own saves. Teach each other what you have built, so that nobody has to do the same tests twice, and send each other rock and metal. Where you meet, you work faster and can lend each other a hand."
 	var line := row(box)
 	line.add_child(Look.text("Your name:"))
 	name_edit = LineEdit.new()
@@ -173,6 +174,8 @@ func _linked() -> void:
 	facts.add_child(their_battery)
 	their_facts = words(facts, Look.MUTED)
 
+	together_words = words(box, Look.GREEN)
+
 	box.add_child(title("Teach"))
 	lesson_words = words(box, Look.MUTED)
 	lesson_rows = GridContainer.new()
@@ -210,6 +213,7 @@ func chosen() -> String:
 
 func fit_amount() -> void:
 	var have := float(host.sim.get_parcel_stock().get(chosen(), 0.0)) if link.playing() else 0.0
+	amount.suffix = "kJ" if chosen() == Link.CHARGE else "kg"
 	if have > 0.0:
 		amount.max_value = maxf(0.1, floorf(have * 10.0 + 1e-6) / 10.0)
 
@@ -263,6 +267,9 @@ func refresh_linked() -> void:
 	if there:
 		their_battery.value = 100.0 * t["battery"]
 		their_facts.text = "Battery %.0f%%.  %d things built.  %.1f hours in their world." % [100.0 * t["battery"], t["built"], t["hours"]]
+	var gives: Array = link.bonuses() if there else []
+	together_words.text = "\n".join(gives)
+	together_words.visible = not gives.is_empty()
 	refresh_lessons(there)
 	refresh_cargo(there)
 
@@ -301,14 +308,15 @@ func refresh_cargo(there: bool) -> void:
 		if not cargo_keys.is_empty():
 			cargo.select(maxi(cargo_keys.find(before), 0))
 	for i in cargo_keys.size():
-		cargo.set_item_text(i, "%s, %.1f kg" % [Link.cargo_name(cargo_keys[i]).capitalize() if cargo_keys[i] == Link.METAL else Link.cargo_name(cargo_keys[i]).replace("rock", "Rock"), stock[cargo_keys[i]]])
+		var what: String = Link.cargo_name(cargo_keys[i])
+		cargo.set_item_text(i, "%s, %.1f %s" % [what[0].to_upper() + what.substr(1), stock[cargo_keys[i]], "kJ" if cargo_keys[i] == Link.CHARGE else "kg"])
 	fit_amount()
 	var why: String = "" if cargo_keys.is_empty() or not there else host.sim.get_send_blocker(chosen(), amount.value)
 	send_button.disabled = cargo_keys.is_empty() or not there or not why.is_empty()
 	for control in [cargo, most_button]:
 		control.disabled = cargo_keys.is_empty()
 	amount.editable = not cargo_keys.is_empty()
-	send_words.text = "Rock from your storage cache and metal on board can be sent." if cargo_keys.is_empty() else why + "." if not why.is_empty() else "It leaves your cache and arrives in theirs. What does not fit comes back."
+	send_words.text = "Rock from your storage cache, metal on board, and iron and gas from your dock can be sent. Side by side you can also share battery charge." if cargo_keys.is_empty() else why + "." if not why.is_empty() else "It leaves your probe and arrives with theirs. What does not fit comes back."
 
 ## What is still on its way, also when the other player is gone for the day.
 func refresh_parcels() -> void:
@@ -322,7 +330,7 @@ func refresh_parcels() -> void:
 	for i in away.size():
 		var line := row(parcels)
 		var p: Dictionary = away[i]
-		var label := Look.text("%.1f kg of %s: %s" % [p["kg"], Link.cargo_name(p["key"]), "came back, waiting for room" if p["refused"] else "on its way" if now[i][2] else "settled when you both play again" if p["told"] else "not sent yet"], Look.BODY, Look.ICE)
+		var label := Look.text("%s: %s" % [Link.cargo_words(p["key"], p["kg"]), "came back, waiting for room" if p["refused"] else "on its way" if now[i][2] else "settled when you both play again" if p["told"] else "not sent yet"], Look.BODY, Look.ICE)
 		line.add_child(label)
 		if not p["refused"] and not p["told"] and not now[i][2]:
 			button(line, "Take it back", func(): link.take_back(p["id"]); refresh())

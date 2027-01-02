@@ -44,6 +44,6 @@ Without a green shore a living sea settles at fewer swimmers, because iron sinks
 
 ## Later
 
-- Warming cold worlds and thickening thin air first, so that they can have seas.
+- Seas on worlds that were warmed first ([Warming Mk I](WARMING_MK1.md) melts their ice).
 - Workers that tend, and harm by what does not belong.
 - Larger animals for a sea that has been alive for long. They are not those of the living world.
