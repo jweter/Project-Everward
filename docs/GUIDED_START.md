@@ -11,7 +11,7 @@ repeat a step for nothing, run the battery flat or lose work.
 Since December 27 the card leads the **short road** ([Two hours to orbit](TWO_HOURS_TO_ORBIT.md)):
 sight, sunlight, lens, full colour, road wheels, drill bit, thruster, sun furnace,
 first hop, mirrors, launch engine, orbit. The storage cache, the station, the bots
-and the fabricator are offered beside it and never needed. The longer order below
+and the fabricator are offered beside it and never needed. Once the card asks what comes first ([Crossroads](CROSSROADS_MK1.md)). The longer order below
 is the **workshop road** (`workshop_first`), which the walk `-- --workshop` keeps playable.
 
 First eye, first specimen, solar collector, ground drive, the ramp and basin,

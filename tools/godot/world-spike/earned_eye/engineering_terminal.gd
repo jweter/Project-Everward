@@ -9,6 +9,7 @@ const MaterialBrowser = preload("res://earned_eye/material_browser.gd")
 const ProjectBrowser = preload("res://earned_eye/project_browser.gd")
 const OnePress = preload("res://earned_eye/one_press.gd")
 const Hunches = preload("res://earned_eye/hunches.gd")
+const Crossroads = preload("res://earned_eye/crossroads.gd")
 const PlanStages = preload("res://earned_eye/plan_stages.gd")
 const PartNeeds = preload("res://earned_eye/part_needs.gd")
 const Plain = preload("res://earned_eye/plain_words.gd")
@@ -98,6 +99,7 @@ var load_status: Label
 var load_button: Button
 var unload_button: Button
 var load_note: Label
+var crossroads: Crossroads    # what the player said comes first
 var hunches: Hunches          # what the player expects a test to show
 var press: OnePress           # one press for a whole stage of tests
 var press_button: Button
@@ -331,7 +333,7 @@ func mount(eye: Node) -> void:
 	guidance = guidance_card.source
 	guidance_button = guidance_card.button
 	guidance_button.pressed.connect(follow_guidance)
-	guidance_card.leave.pressed.connect(back_to_main_path)
+	guidance_card.leave.pressed.connect(leave_pressed)
 	guidance_card.visible = host.integrated_awakening
 	module_scroll=ScrollContainer.new()
 	module_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -342,6 +344,9 @@ func mount(eye: Node) -> void:
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	module_scroll.add_child(content)
+	crossroads = Crossroads.new()
+	crossroads.taken_way.connect(refresh)
+	content.add_child(crossroads)
 	# Wrapped texts can grow the page after the scroll area has measured it. It then
 	# keeps the old length, and the end of the page cannot be reached. Measure again.
 	content.resized.connect(func(): module_scroll.queue_sort.call_deferred())
@@ -1205,6 +1210,7 @@ func show_module(module: String) -> void:
 			_mount_workers()
 		map_screen.visible = module == "Map"
 		ship.visible = module == "Ship"
+		crossroads.present(crossroads.open, module == "Ship")
 		guidance_card.brief = module != "Ship"
 		guidance_card.present()
 		together.visible = module == "Together"
@@ -1539,11 +1545,39 @@ var workshop_first := false
 ## what the launch needs, and full colour as soon as there is power for it. Bots,
 ## buildings and the fabricator are the player's own choice.
 func launch_road() -> Dictionary:
-	for goal in [refit.wheels,first_part.bind("solar"),next_sight,first_colours,first_part.bind("propulsion"),hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
+	var eye_first: Array=[next_sight,first_colours,first_part.bind("propulsion")]
+	var drive_first: Array=[first_part.bind("propulsion"),next_sight]
+	for goal in [refit.wheels,first_part.bind("solar"),ask_way.bind("first")]+(drive_first if crossroads.way("first")=="drive" else eye_first)+[hard_rock_guidance,next_flight,next_hop,refit.next,expedition.next]:
 		var step: Dictionary=goal.call()
 		if not step.is_empty():
 			return step
 	return {}
+
+## A crossroads, if the road is at one and the player has not said which way.
+func ask_way(road: String) -> Dictionary:
+	return crossroads.step(road) if crossroads.asks(road) and way_open(road) else {}
+
+## Both ways still lie ahead: no first piece of either is built.
+func way_open(road: String) -> bool:
+	if recovery==null or workshop_first:
+		return false
+	return road=="first" and float(host.survival_energy().get("drive_force_n",0.0))<=0.0 and not bool(host.sim.get_optical_lens().get("installed",false))
+
+## The road whose answer can still be taken back, or nothing.
+func way_back_to() -> String:
+	if chosen_id.is_empty():
+		for road: String in crossroads.ROADS:
+			if not crossroads.asks(road) and way_open(road):
+				return road
+	return ""
+
+func leave_pressed() -> void:
+	var road:=way_back_to()
+	if road.is_empty():
+		back_to_main_path()
+		return
+	crossroads.take_back(road)
+	follow_guidance()
 
 ## The first look in full colour is the reward for the whole eye, so it does not
 ## happen at night. The sun that shows it also charges the battery for the wheels.
@@ -2928,7 +2962,8 @@ func refresh_guidance() -> void:
 	guidance.tooltip_text=String(target.get("reason",""))
 	guidance_button.text=g["label"]
 	guidance_button.disabled=not g["enabled"]
-	guidance_card.leave.visible=Planner.optional(chosen_id)
+	guidance_card.offer_leave(Planner.optional(chosen_id),not way_back_to().is_empty())
+	crossroads.present(String(g.get("choice","")),active_module=="Ship")
 	guidance_card.tooltip_text=guidance.tooltip_text
 	var out_of_rock:=idle_miner_hint()
 	guidance_card.also=(JOSE_HINT+("\n"+out_of_rock if not out_of_rock.is_empty() else "")) if jose_can_help(g) else workers_hint()
@@ -3080,6 +3115,11 @@ func follow_guidance() -> void:
 		"look":
 			if host.set_work_view(false):
 				menu.hide()
+		"choice":
+			show_module("Ship")
+			refresh_guidance()
+			if crossroads.visible:
+				reveal(crossroads.first_button())
 		"power_step":
 			show_module("Power")
 			reveal(get(g["button"]))
@@ -3319,12 +3359,14 @@ func reveal(control: Control) -> void:
 	if not (control is Button and control.disabled):
 		control.grab_focus()
 	await get_tree().process_frame
+	if not is_instance_valid(control):
+		return   # the page made its buttons anew meanwhile
 	centre(control)
 	# A page that only just opened may still be settling; look once more. A player
 	# who has started to scroll by then is left alone.
 	var left_at:=module_scroll.scroll_vertical
 	await get_tree().process_frame
-	if module_scroll.scroll_vertical==left_at:
+	if module_scroll.scroll_vertical==left_at and is_instance_valid(control):
 		centre(control)
 
 func centre(control: Control) -> void:
