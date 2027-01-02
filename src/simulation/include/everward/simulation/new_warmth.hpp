@@ -18,6 +18,7 @@ inline constexpr int warm_mills_full = 6, warm_mills_most = 8;            // of 
 inline constexpr double warm_rods_s = 60.0, warm_out_s = 110.0, warm_back_s = 900.0, warm_melt_s = 90.0;   // in minutes: how quickly each follows
 inline constexpr double warm_rod_share = 0.56;                            // of the way, by the rods of six mills; the rest is its own carbon
 inline constexpr double warm_thawed = 0.5;                                // from here on there is water in its ground
+inline constexpr int warm_rise_min = 90;                                  // and so long it takes to gather in the low places (docs/LAKES_MK1.md)
 
 struct WarmMill { double x{}, z{}; };
 inline constexpr std::int64_t warm_set_min = 4; inline constexpr int warm_sets_most = 2;      // minutes the rover takes to make the parts of a mill out of red dust; how many it carries
@@ -31,6 +32,7 @@ struct NewWarmth {
     std::int64_t step{};
     double rods{}, freed{}, thaw{};                                       // 1 is what six mills keep up; 0 to 1 of its carbon; of its ice near the ground
     bool open{};                                                          // its ice has melted once
+    int risen{};                                                          // minutes since then, up to warm_rise_min
     [[nodiscard]] bool any() const { return step > 0; }
 };
 inline bool warm_world(const NewWorldFacts& w) { return w.kind == new_rust; }
@@ -53,6 +55,7 @@ inline NewWorldFacts warm_facts(NewWorldFacts w, const NewWarmth& h) {
     const double by = warm_by_c(w, h), gas = h.freed * warm_store_bar(w);
     w.mean_c += by; w.carbon_bar += gas; w.air_bar += gas;
     w.swing_c = 46.0 / (1.0 + 7.0 * w.air_bar); w.thaw = h.thaw; w.opened = h.open;
+    w.sea_share = (0.10 + 0.12 * w.hue) * h.risen / warm_rise_min;
     return w;
 }
 inline void warm_minute_v1(const NewWorldFacts& w, int mills, NewWarmth& h) {
@@ -64,12 +67,13 @@ inline void warm_minute_v1(const NewWorldFacts& w, int mills, NewWarmth& h) {
     const double melt = smooth(-4.0, 6.0, w.mean_c + by);
     h.thaw = std::clamp(h.thaw + (melt - h.thaw) / (melt > h.thaw ? warm_melt_s : warm_back_s), 0.0, 1.0);
     h.open = h.open || h.thaw >= warm_thawed;
+    if (h.open && h.risen < warm_rise_min) ++h.risen;
 }
 inline bool warm_valid(const NewWorldFacts& w, int mills, const NewWarmth& h) {
     const auto share = [](double v, double most) { return std::isfinite(v) && v >= 0.0 && v <= most; };
     if (h.step < 0 || mills > warm_mills_most || (mills > 0 && !h.any())) return false;
-    if (!h.any()) return h.rods == 0.0 && h.freed == 0.0 && h.thaw == 0.0 && !h.open;
-    return warm_world(w) && mills > 0 && share(h.rods, static_cast<double>(warm_mills_most) / warm_mills_full) && share(h.freed, 1.0) && share(h.thaw, 1.0) && (h.open || h.thaw < warm_thawed);
+    if (!h.any()) return h.rods == 0.0 && h.freed == 0.0 && h.thaw == 0.0 && !h.open && h.risen == 0;
+    return warm_world(w) && mills > 0 && h.risen >= 0 && h.risen <= (h.open ? warm_rise_min : 0) && share(h.rods, static_cast<double>(warm_mills_most) / warm_mills_full) && share(h.freed, 1.0) && share(h.thaw, 1.0) && (h.open || h.thaw < warm_thawed);
 }
 // Why no mill can stand there. Empty: one can.
 inline std::string warm_blocker(const NewPlace& p, const WarmMills& m, int all, double x, double z, const ColonyPlace* house = nullptr) {
@@ -87,11 +91,16 @@ inline std::string warm_blocker(const NewPlace& p, const WarmMills& m, int all, 
     for (const auto& t : p.sights) if (std::hypot(t.x - x, t.z - z) < 16.0) return "Too near something worth keeping";
     return {};
 }
+// For a new one only: where water will stand one day. A place with a house on it stays dry.
+inline std::string warm_ground_blocker(const NewPlace& p, const WarmMills& m, int all, double x, double z, const ColonyPlace* house = nullptr) {
+    if (auto why = warm_blocker(p, m, all, x, z, house); !why.empty()) return why;
+    return !house && p.ground.drop != 0.0 && new_height(p.ground, x, z) < 0.6 ? "Too low. Water will stand here once the ice melts" : "";
+}
 inline constexpr double warm_mill_wide_m = 1.9;
 // Where the next one goes up: nine metres ahead of the rover, where its eye can see it, or as near to ahead as the ground allows.
 inline std::array<double, 2> warm_mill_spot(const NewPlace& p, const WarmMills& m, int all, double x, double z, double yaw, const ColonyPlace* house = nullptr) {
     for (const double off : {0.0, 0.3, -0.3, 0.6, -0.6, 1.1, -1.1, 1.7, -1.7, 2.4, -2.4, 3.14159})
-        if (const double a = x + 9.0 * std::cos(yaw + off), b = z - 9.0 * std::sin(yaw + off); warm_blocker(p, m, all, a, b, house).empty()) return {a, b};
+        if (const double a = x + 9.0 * std::cos(yaw + off), b = z - 9.0 * std::sin(yaw + off); warm_ground_blocker(p, m, all, a, b, house).empty()) return {a, b};
     return {x, z};
 }
 }  // namespace everward::simulation

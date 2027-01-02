@@ -1373,6 +1373,7 @@ inline JsonValue new_worlds_to_json(const NewWorlds& n) {
         if (const auto& h = w.warm; h.any()) {
             JsonValue v = JsonValue::make_object();
             v.set("step", int64_to_json(h.step)); v.set("air", list(std::array<double, 3>{h.rods, h.freed, h.thaw})); v.set("open", JsonValue(h.open));
+            if (h.risen > 0) v.set("risen", int64_to_json(h.risen));
             x.set("warm", std::move(v));
         }
         x.set("sites", std::move(sites));
@@ -1443,6 +1444,7 @@ inline NewWorlds new_worlds_from_json(const JsonValue& c) {
         if (const JsonValue* v = x.find("warm")) {
             std::array<double, 3> a{}; from(*v, "air", a);
             w.warm.step = whole(v->require("step"), 1, INT64_MAX / 1000); w.warm.rods = a[0]; w.warm.freed = a[1]; w.warm.thaw = a[2]; w.warm.open = v->require("open").as_bool();
+            if (const JsonValue* r = v->find("risen")) w.warm.risen = static_cast<int>(whole(*r, 1, warm_rise_min));
         }
         if (const JsonValue* t = x.find("chart")) if (!chart_from_text(t->as_string(), w.chart) || !w.chart.any()) throw std::runtime_error("invalid chart");
         if (x.find("scanned")) { std::array<double, new_site_count> a{}; from(x, "scanned", a); for (std::size_t k = 0; k < a.size(); ++k) w.sites[k].scanned = a[k]; }

@@ -12,12 +12,12 @@ int main() {
     // At every shore of every world that could carry it, there is a sea to dive in and room for all of it.
     for (std::int64_t seed = 1; seed <= 12; ++seed) for (std::size_t w = 0; w < 3; ++w) if (new_world_facts(seed, w).kind == new_sleeper) for (std::size_t k = 0; k < new_site_count; ++k) {
         const auto& s = new_place(seed, w, k); if (!s.ground.sea) continue;
-        const auto& q = sea_place(s, k); const auto d = sea_diver(s); int kelp = 0, reef = 0;
+        const auto& q = sea_place(s, k); const auto d = sea_diver(s, k); int kelp = 0, reef = 0;
         for (std::size_t c = 0; c < static_cast<std::size_t>(grow_cells); ++c) { kelp += int(q.can[c] == 1 && q.deep[c] <= sea_kelp_m); reef += int(q.can[c] == 1 && q.deep[c] <= sea_reef_m); }
         assert(sea_world(s, k) && d.made && std::hypot(d.x, d.z) < 260.0 && kelp > 150 && reef > 100);
     }
     NewSea g; assert(sea_valid(p, 0, g));
-    g.diver = sea_diver(p); g.step = 100; assert(sea_valid(p, 0, g));
+    g.diver = sea_diver(p, 0); g.step = 100; assert(sea_valid(p, 0, g));
     // It swims, goes where it looks, and stops before the beach.
     // It swims where the eye looks, not where its nose points: to the left of it, and the nose stays as it was.
     { auto d = g.diver, e = d; e.yaw += 0.9; const double yaw = d.yaw; for (int i = 0; i < 40; ++i) { sea_dive_v1(p, d, 1.0, 0.0, 0.9, 0.0, 0.0, false, 0.05); sea_dive_v1(p, e, 1.0, 0.0, 0.0, 0.0, 0.0, false, 0.05); }

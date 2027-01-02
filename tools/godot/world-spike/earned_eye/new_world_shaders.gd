@@ -162,6 +162,7 @@ uniform sampler2D sand_n : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D dirt_c : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D dirt_n : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform bool sea = false;
+uniform float level = 0.0;        // where the water stands while a lake fills (docs/LAKES_MK1.md)
 uniform float ripples = 0.0;
 uniform vec2 ripple_way = vec2(1.0, 0.0);
 uniform float gloss = 0.0;
@@ -212,7 +213,7 @@ void fragment() {
 		c = mix(c, skin, crust*0.90); c = mix(c, cushion, moss*0.92); c = mix(c, root, turf*0.60);
 		c = mix(c, vec3(0.055, 0.034, 0.026)*mix(0.7, 1.3, fine.g), 0.6*hold*smoothstep(0.3, 0.9, v.a));
 	}
-	float damp = sea ? smoothstep(0.75, 0.18, at.y + 0.25*(mid.b - 0.5)) : 0.0; damp = max(damp, wet*0.65);
+	float damp = sea ? smoothstep(0.75, 0.18, at.y - level + 0.25*(mid.b - 0.5)) : 0.0; damp = max(damp, wet*0.65);
 	if (thaw > 0.0) {
 		float across = abs(n.x) > abs(n.z) ? at.z : at.x;
 		float run = smoothstep(0.52, 0.60, texture(noise, vec2(across*0.019 + 0.02*mid.r, at.y*0.006)).r + 0.10*(fine.g - 0.5))*smoothstep(0.015, 0.06, steep)*(1.0 - smoothstep(160.0, 480.0, far));
@@ -238,7 +239,7 @@ void fragment() {
 		float crust = smoothstep(0.40, 0.50, texture(noise, at.xz*0.11 + vec2(clock*0.0011, 0.0)).r*0.45 + texture(noise, at.xz*0.43 + vec2(clock*0.0011, 0.3)).b*0.55);
 		EMISSION = vec3(1.0, 0.26, 0.035)*crack*crack*crack_glow*mix(1.1, 0.035, crust)*(0.9 + 0.1*sin(clock*0.7 + big.g*30.0));
 	}
-	if (at.y < 0.0 && sea) ALBEDO *= exp(-vec3(0.42, 0.055, 0.075)*(1.2*-at.y + 0.8))*0.7;
+	if (at.y < level && sea) ALBEDO *= exp(-vec3(0.42, 0.055, 0.075)*(1.2*(level - at.y) + 0.8))*0.7;
 }
 """
 
@@ -279,6 +280,7 @@ uniform vec3 eye = vec3(0.0);
 uniform float span = 40.0;
 uniform float share = 0.6;
 uniform bool sea = false;
+uniform float level = 0.0;        // where the water stands while a lake fills (docs/LAKES_MK1.md)
 varying float own;
 void vertex() {
 	vec2 seat = INSTANCE_CUSTOM.xy*span, p = seat + span*floor((eye.xz - seat)/span + 0.5);

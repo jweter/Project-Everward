@@ -35,7 +35,7 @@ func event(one: String) -> String:
 		return "A whole day brought nothing new. This ring has shown all it can."
 	if one == "aboard":
 		return "All of them are back on board."
-	if one == "water" or one.begins_with("mill-"):
+	if one in ["water", "lake"] or one.begins_with("mill-"):
 		return v.heat.event(one)
 	return "The sun is up." if one == "sun" else v.tide.event(one) if "sea" in one else v.grow.event(one)
 

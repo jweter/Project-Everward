@@ -176,7 +176,7 @@ func refresh(names := true) -> void:
 		list.remove_child(child)
 		child.queue_free()
 	_words(list, facts(world), Look.ICE)
-	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map()) + Sea.entries(host.sim.get_sea_here(), host.sim.get_sea_map()) + Colony.entries(info) + preload("res://earned_eye/new_warm_guide.gd").entries(world)
+	var all: Array = entries(info, world, host.sim.get_new_sights()) + Grow.entries(host.sim.get_growth_here(), host.sim.get_growth_map()) + Sea.entries(host.sim.get_sea_here(), host.sim.get_sea_map()) + Colony.entries(info) + preload("res://earned_eye/new_warm_guide.gd").entries(world, host.sim.get_sea_here().get("lake", false))
 	for one in all:
 		_words(list, String(one[0]), Look.INK).theme_type_variation = "HeadingLabel"
 		_words(list, one[1], Color(0.90, 0.92, 0.90))
