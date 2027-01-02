@@ -3,9 +3,12 @@ extends "res://earned_eye/living_globe.gd"
 ## a globe with its own colours from the orbit, and the fall of the lander toward its place.
 const New := preload("res://earned_eye/new_world_shaders.gd")
 const Looks := preload("res://earned_eye/new_world_looks.gd")
+const Ring := preload("res://earned_eye/swarm_ring.gd")
 
 var world: Dictionary
 var looks: Dictionary
+var ring := Ring.new()                   # of the swarm (docs/SWARM_MK1.md)
+var chart := ""                          # the map that is on the globe
 
 func begin(quality: String) -> void:
 	mount(null, quality)
@@ -18,6 +21,16 @@ func begin(quality: String) -> void:
 	space = Shaders.material(New.SPACE)
 	space.set_shader_parameter("noise", lumps)
 	environment.sky.sky_material = space
+	add_child(ring)
+
+## The map a swarm has drawn lies over the ground, 48 squares round and 24 from end to end.
+func lay_chart(which: String, cells: PackedByteArray) -> void:
+	if which == chart:
+		return
+	chart = which
+	paint.set_shader_parameter("charted", 0.0 if cells.is_empty() else 1.0)
+	if not cells.is_empty():
+		paint.set_shader_parameter("chart", ImageTexture.create_from_image(Image.create_from_data(48, 24, false, Image.FORMAT_R8, cells)))
 
 ## Nobody knows its seas before somebody was there; from far off it is only a dot of its own colour.
 func dress(here: Dictionary) -> void:
@@ -59,10 +72,14 @@ func show_world(sky: Dictionary, eye: Camera3D, away: float, fall: float, sway: 
 	paint.set_shader_parameter("clock", fposmod(t, 72000.0))
 	air.set_shader_parameter("sun", sun)
 	# What the player grew can be seen from here: a stain round the place, drawn larger than it is.
+	var bloomed := Vector3.ZERO
 	for k in range(world.get("sites", []).size()):
+		var tide := float(world["sites"][k].get("sea_green", 0.0))
+		bloomed[k] = 0.0 if tide < 0.01 else 0.06 + 0.20*sqrt(tide)
 		var green := float(world["sites"][k].get("green", 0.0))
 		var p := place_of(sky, k).normalized()
 		paint.set_shader_parameter("grown_%d" % k, Vector4(p.x, p.y, p.z, 0.0 if green < 0.004 else 0.035 + 0.16*sqrt(green)))
+	paint.set_shader_parameter("bloomed", bloomed)
 	space.set_shader_parameter("sun", sun)
 	space.set_shader_parameter("moon_at", Looks.moons(world, t))
 	var at := spot(0.34 + 0.45*sway.y, 0.62 + sway.x)*off(away)

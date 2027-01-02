@@ -178,6 +178,9 @@ inline bool orbit_valid(const OrbitStay& o) {
     // The ship lies beside its rock for as long as it is at the other world, and nothing of it is out.
     if (!world_valid(o.world) || (o.world.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.world.home() && (!o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
+    // A swarm is where its ship is.
+    if (const auto& s = o.works.yard.swarm; s && (s->stage != "dock" ? o.worlds.home() : false)) return false;
+    if (const auto& s = o.works.yard.swarm; s && s->away() && !o.worlds.there()) return false;
     if (!new_worlds_valid(o.worlds) || (o.worlds.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.worlds.home() && (!o.world.home() || !o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;

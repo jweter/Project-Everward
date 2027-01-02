@@ -76,7 +76,8 @@ func _make(sim: Object, d: Dictionary) -> Ship:
 	s.body.show_drawing(d["drawing"])
 	s.long = float(d["long_m"])
 	s.wide = float(d["wide_m"])
-	var last: String = d["drawing"]["body"][-1]
+	var kind: String = d["drawing"]["body"][-1]
+	var last := DrawnShip.base(kind)
 	if BELLS.has(last):
 		var at: Vector3 = BELLS[last][0]
 		var big := float(BELLS[last][1])/0.57
@@ -84,12 +85,12 @@ func _make(sim: Object, d: Dictionary) -> Ship:
 			var fire := MainEngine.new()
 			s.body.body[-1].add_child(fire)
 			fire.scale = Vector3.ONE*big
-			fire.position = at*side + Vector3(0, 0, float(s.body.kinds[last]["long_m"]) - MainEngine.MOUTH*big)
+			fire.position = at*side + Vector3(0, 0, float(s.body.kinds[kind]["long_m"]) - MainEngine.MOUTH*big)
 			fire.liner.hide()                # the drawn bell has its own
 			fire.shine.omni_range = 26.0*float(d["drawing"]["size"])
 			s.fires.append(fire)
 	for k in range(s.body.outside.size()):
-		if d["drawing"]["outside"][k]["part"] == "jets":
+		if DrawnShip.base(d["drawing"]["outside"][k]["part"]) == "jets":
 			for way in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
 				s.puffs.append(_puff(s.body, s.body.outside[k], way))
 	return s
@@ -289,5 +290,5 @@ func keys(scheme: String) -> Array:
 ## One of them in a line, for the yard's desk.
 static func about(d: Dictionary) -> String:
 	if bool(d["towed"]):
-		return "%s: the tug brings it home, %.0f s" % [d["drawing"]["name"], ceilf(float(d["tow_left_s"]))]
-	return "%s: %.0f kg of gas%s" % [d["drawing"]["name"], float(d["gas_kg"]), ", best round %.1f s" % float(d["best_s"]) if float(d["best_s"]) > 0.0 else ""]
+		return "%s %s: the tug brings it home, %.0f s" % [d["drawing"]["name"], d["version"], ceilf(float(d["tow_left_s"]))]
+	return "%s %s: %.0f kg of gas%s" % [d["drawing"]["name"], d["version"], float(d["gas_kg"]), ", best round %.1f s" % float(d["best_s"]) if float(d["best_s"]) > 0.0 else ""]

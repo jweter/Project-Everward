@@ -24,8 +24,8 @@ ahead of it is small and optional, and stands on finished systems. Present fixes
 | Step | What the player gets | Stands on | State |
 |---|---|---|---|
 | 1 | [Two old wrecks](../OLD_WRECKS_MK1.md), seven finds, two records that disagree | voyages, free flight | built |
-| 2 | Something learned becomes something made: [a ring that holds the engine's jet without touching it](../FLOATING_RING_MK1.md). Needs power, gets hot, lets go. A skin that heals, from the other ship, comes later | the main engine; later ship parts (SHP) | in review |
-| 3 | Ruins and lost colonies on generated worlds, more accounts of the same events | generated worlds (PR #817) | proposed |
+| 2 | Something learned becomes something made: [a ring that holds the engine's jet without touching it](../FLOATING_RING_MK1.md). Needs power, gets hot, lets go. A skin that heals, from the other ship, comes later | the main engine; later ship parts (SHP) | built |
+| 3 | [Lost colonies on generated worlds](../LOST_COLONIES_MK1.md): a house of each people, more accounts of the same events | generated worlds | in review |
 | 4 | Peoples made from a seed, filling the same record, with their own ruins | step 3 | proposed |
 | 5 | A living ship: a first meeting by signals, then a small shared vocabulary | the signals of step 1, the talking step of [Living World Mk II](../LIVING_WORLD_MK2.md) | proposed |
 | 6 | Veyra and Aetheris, as worlds to visit, with more than one landscape each | generated worlds, steps 3 and 5 | proposed |
@@ -34,7 +34,7 @@ ahead of it is small and optional, and stands on finished systems. Present fixes
 **Where a ruin lies.** The worlds work gives each world a lasting address
 (`worlds:v1/seed:…/home/world:n`) and each landing place a seed of its own. Step 3 takes both from
 there and keeps no second list of places. A home world is a world of its own, beside the generated
-ones. Ruins never stand where the worlds work has placed something already.
+ones. Ruins never stand where the worlds work has placed something already, and `lost_colonies.hpp` checks it.
 
 **From record to generator.** `civilizations.hpp` has the record and the test for a sound one. Step 4
 draws the surroundings first, then a body that can live there, then how it counts and speaks, then how

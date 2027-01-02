@@ -74,7 +74,8 @@ func taught(seasons: Array) -> void:
 	check(eye.sim.load_json(text), "a player who has seen the living world")
 	settle()
 
-func run() -> void:
+## From a save of somebody in orbit to the ground of a dead world with rain. place: which of its three.
+func arrive(place: Callable) -> int:
 	root.size = Vector2i(1280, 720)
 	eye = Scene.instantiate()
 	eye.running = false
@@ -102,11 +103,16 @@ func run() -> void:
 	check(sim.cross_to_new_world(at), "the ship leaves for it: " + String(sim.get_new_world(at)["blocker"]))
 	while not info()["there"]:
 		sim.advance_ticks(20000000)
-	check(sim.go_to_new_site(0), "the lander goes down")
+	var site: int = place.call(at)
+	check(sim.go_to_new_site(site), "the lander goes down")
 	while not info()["down"]:
 		sim.advance_ticks(5000000)
 	settle()
 	wait(12.0)
+	return at
+
+func run() -> void:
+	var at := arrive(func(_at): return 0)
 	# Nobody has taught this player anything yet.
 	check(view.on_ground() and here()["can"] and not view.over.bar.visible, "nothing is said about sowing to somebody who knows no seed")
 	press(KEY_1)
@@ -204,6 +210,16 @@ func trees_seen() -> int:
 				many += node.multimesh.instance_count
 	return many
 
+## What differs between the ground and the water.
+func words() -> RefCounted:
+	return view.grow
+
+func next_place(k: int) -> PackedVector2Array:
+	return eye.sim.get_growth_next(k)
+
+func next_sample(had: int) -> Vector2:
+	return Vector2(0, -400) if had == 1 else Vector2(400, -100)
+
 ## Does what the card says, as a player would, until something is so.
 func tend(done: Callable, most: float, what: String) -> void:
 	var from := clock
@@ -212,7 +228,7 @@ func tend(done: Callable, most: float, what: String) -> void:
 		if view.fast:
 			wait(0.5)
 			continue
-		var step: Array = view.grow.next()
+		var step: Array = words().next()
 		if step.is_empty():
 			still()
 			press(KEY_T)
@@ -225,14 +241,14 @@ func tend(done: Callable, most: float, what: String) -> void:
 			still()
 			wait(0.5)
 		elif not g["lifeless"]:
-			drive(Vector2(0, -400) if int(g["samples"]) == 1 else Vector2(400, -100), 1.0)
+			drive(next_sample(int(g["samples"])), 1.0)
 		else:
 			var k := int(String(step[1]).get_slice("press ", 1).get_slice(" ", 0)) - 1
-			var to: PackedVector2Array = eye.sim.get_growth_next(k)
+			var to := next_place(k)
 			if not to.is_empty():
 				drive(to[0], 1.0)
 	still()
-	check(done.call(), "%s, within %.0f s. The card: %s. %s" % [what, most, view.grow.next(), here().get("why", [])])
+	check(done.call(), "%s, within %.0f s. The card: %s. %s" % [what, most, words().next(), here().get("why", [])])
 	print("  %s after %.0f s, minute %d" % [what, clock, int(here().get("minutes", 0))])
 
 func still() -> void:
@@ -253,9 +269,9 @@ func drive(place: Vector2, close: float) -> void:
 		press(KEY_W)
 		wait(4.0)
 		press(KEY_W, false)
-	var at: Vector3 = info()["rover"]
+	var at: Vector3 = view.standing()
 	var to := place - Vector2(at.x, at.z)
-	var off := wrapf(atan2(-to.y, to.x) - float(info()["rover_yaw"]), -PI, PI)
+	var off := wrapf(atan2(-to.y, to.x) - float(view.facing()), -PI, PI)
 	press(KEY_A, off > 0.10)
 	press(KEY_D, off < -0.10)
 	press(KEY_W, to.length() > close and absf(off) < 0.6)

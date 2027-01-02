@@ -12,6 +12,7 @@ const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","mirror-row-3","mirror-row-4","tender-sled","mirror-row-5","launch-nozzle","launch-tank"]
 const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
+const ColonyWords := preload("res://earned_eye/lost_colony_words.gd")
 const NEW_WORLD := {"id":"new-worlds","title":"Worlds nobody has seen","why":"Find them in the sky, go there, and learn what they are."}
 const WORLD := {"id":"living-world","title":"A world with life","why":"Watch it for a year, and take nothing."}
 ## Enough for the flight, and for the eye all the way up.
@@ -249,6 +250,10 @@ func leave(p: Dictionary) -> Dictionary:
 			return t.look_step("The flight computer joins you to your stern.","watch")
 		if up.can_dock():
 			return t.look_step("You found the rest of the probe, and its lugs still fit yours.","press G to join it")
+		if up.towing():
+			return t.look_step("The hauler that was left in your stern came for you, and pushes you home.","watch")
+		if up.adrift():
+			return t.look_step("The tank is empty, and nothing is lost: a small hauler still sits in your stern, and it can come for you.","press H to call it")
 		if t.host.flying_free.get("stern_found",false):
 			return t.look_step("You found the rest of the probe. Come to rest within 12 m of the torn end to join it.",up.advice())
 		if t.host.flying_free.is_empty():
@@ -300,6 +305,10 @@ func joined(up: Node) -> Dictionary:
 
 ## One hull again: fly to the rock, then mine it (docs/WHOLE_FLIGHT_MK1.md).
 func at_large(up: Node, h: Dictionary) -> Dictionary:
+	if up.towing():
+		return t.look_step("Your hauler pushes you to the rock. It brings a hold full of it along: the ice in it is gas to go on with.","watch")
+	if up.adrift():
+		return t.look_step("There is too little gas left to fly or to dig with, and nothing is lost: your hauler can push you to the rock and start you off.","press H to call it")
 	if up.works.get("engine",false):
 		if up.burn_waits() and not up.held_still():
 			return t.look_step("Your main engine is mended. It has been cold since before you woke.",up.try_engine())
@@ -427,6 +436,10 @@ func new_worlds(up: Node) -> Dictionary:
 				short="%s waits for you. %s."%[called,why]
 		elif why.is_empty() and back.is_empty() and w["sites"].any(func(s): return s["down"] and int(s["known"])<int(s["most"])):
 			back=t.look_step("There is more to find on %s than you have seen."%called,"press J to go back there, or to search the sky for another")
+	for i in range(int(it["found"])):
+		var w: Dictionary=t.host.sim.get_new_world(i)
+		if w.has("people") and not w["people_woken"] and String(w["blocker"]).is_empty():
+			return t.look_step("%s from the old wrecks names a place round your sun, and it is %s."%[ColonyWords.WORDS[w["people"]]["told"],String(w["call"]) if String(w["name"])=="" else String(w["name"])],"press J, open the other worlds, and go there").merged({"suggested_project":NEW_WORLD})
 	if not short.is_empty():
 		return t.look_step(short,"press T to let time pass" if up.moored() or up.held_still() else stay_beside(up)).merged({"suggested_project":NEW_WORLD})
 	if int(it["found"])<int(it["most"]):
