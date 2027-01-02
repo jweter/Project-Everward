@@ -7678,7 +7678,7 @@ public:
         gather_at_star();
         if (new_worlds_grow_v1(worlds_,world_time_s())) new_now_.stopped="Water gathers in the low ground. The rover has driven up to the shore.";
         if (!worlds_.home()) new_worlds_step_v1(worlds_,new_now_,new_eye_,world_time_s(),flight_step_s);
-        if (worlds_.kin.answered && worlds_.kin.star==-1) kin_points(star_universe(stars_,worlds_),stars_,worlds_);
+        if (new_now_.kin.near && worlds_.kin.answered && worlds_.kin.star==-1) kin_points(star_universe(stars_,worlds_),stars_,worlds_);
         if (auto& great=works_.station.great; worlds_.home()) great.away=-1;
         else if (great.away>=0 && worlds_.there()) great.ships[static_cast<std::size_t>(great.away)].sailed=true;
         advance_swarm();

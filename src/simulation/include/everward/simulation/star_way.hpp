@@ -168,9 +168,13 @@ inline void star_way_step_v1(std::int64_t universe, StarWay& w, NewWorlds& now, 
 // one with worlds. It is on the map then, with one world, as if it had been found in its light.
 inline void kin_points(std::int64_t universe, StarWay& w, NewWorlds& now) {
     if (w.at < 0 || w.asleep() || !now.kin.answered || now.kin.star != -1 || w.stars.size() >= stars_most) return;
-    for (const auto& s : star_choices(universe, w)) if (s.worlds > 0 && star_index(w, s.sector, s.slot) < 0) {
-        w.stars.push_back({s.sector, s.slot, 1, 0, {}, {}, 0.0}); now.kin.star = static_cast<int>(w.stars.size()) - 1; return;
+    int known = -1;      // where all near ones were watched already: the nearest the ship has not been to
+    for (const auto& s : star_choices(universe, w)) if (s.worlds > 0) {
+        const int i = star_index(w, s.sector, s.slot);
+        if (i < 0) { w.stars.push_back({s.sector, s.slot, 1, 0, {}, {}, 0.0}); now.kin.star = static_cast<int>(w.stars.size()) - 1; return; }
+        if (known < 0 && w.stars[static_cast<std::size_t>(i)].visits == 0 && w.stars[static_cast<std::size_t>(i)].dips > 0) known = i;
     }
+    now.kin.star = known;
 }
 inline bool star_way_valid(const StarWay& w, const NewWorlds& now) {
     const auto universe = star_universe(w, now);
