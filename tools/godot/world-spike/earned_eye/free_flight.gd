@@ -555,6 +555,8 @@ func _show_works(delta: float) -> void:
 
 func read_yard(sim: Object) -> void:
 	yard = sim.get_yard() if not works.is_empty() and sim.has_method("get_yard") else {}
+	if not yard.is_empty() and sim.has_method("get_berth"):
+		yard["berth"] = sim.get_berth()
 
 func _show_yard(delta: float) -> void:
 	if away() or yard.is_empty() or dock == null or rock == null:
@@ -568,6 +570,9 @@ func _show_yard(delta: float) -> void:
 	shipyard.global_transform = Transform3D(axes*Basis(yard["side"], yard["up"], -(yard["ahead"] as Vector3)), origin + axes*((yard["base_m"] as Vector3) + (yard["up"] as Vector3)*float(yard["up_m"])))
 	var was := shipyard.burn
 	shipyard.follow(yard, marks.host.sim, place(), rock, axes, delta)
+	if want_berth and shipyard.own != null:
+		want_berth = false
+		look_at_berth()
 	if shipyard.burn > was and not busy():     # it is whole: see its first burn
 		look_at_yard()
 		shipyard.look = 0
@@ -582,10 +587,16 @@ func yard_line() -> String:
 func yard_title() -> String:
 	if shipyard.look == 2:
 		return "SEEN FROM THE BRIDGE OF %s" % Shipyard.ship_name(yard).to_upper()
+	if shipyard.look == 3:
+		return Shipyard.berth_line(yard).to_upper()
 	return "THE SHIPYARD" if String(yard["name"]) == "" else "%s IN THE YARD" % String(yard["name"]).to_upper()
 
 func yard_busy() -> bool:
-	return not yard.is_empty() and not away() and (String(yard["making"]) != "" or String(yard["next"]) != "")
+	return not yard.is_empty() and not away() and (String(yard["making"]) != "" or String(yard["next"]) != "" or berth_growing())
+
+func berth_growing() -> bool:
+	var b: Dictionary = yard.get("berth", {})
+	return not b.is_empty() and not b["ready"]
 
 func yard_view() -> bool:
 	return from_yard and not away() and shipyard != null and not yard.is_empty() and not far_view() and not foot_view() and not tug_view()
@@ -609,6 +620,12 @@ func yard_pick(id: String) -> void:
 
 func next_yard_look() -> void:
 	shipyard.look = shipyard.next_look()
+
+var want_berth := false              # as soon as it is there to be seen
+func look_at_berth() -> void:
+	look_at_yard()
+	if shipyard != null and shipyard.own != null:
+		shipyard.look = 3
 
 func next_yard_look_name() -> String:
 	return Shipyard.LOOKS[shipyard.next_look()] if shipyard != null else ""

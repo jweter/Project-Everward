@@ -242,7 +242,12 @@ func stop(why: String) -> void:
 ## What is paid for, and then what is ordered after it.
 func _yard_order() -> String:
 	var yard: Dictionary = host.sim.get_yard() if host.sim.has_method("get_yard") else {}
-	return "" if yard.is_empty() else String(yard["making"]) if String(yard["making"]) != "" else String(yard["next"])
+	if yard.is_empty():
+		return ""
+	if String(yard["making"]) != "" or String(yard["next"]) != "":
+		return String(yard["making"]) if String(yard["making"]) != "" else String(yard["next"])
+	var berth: Dictionary = host.sim.get_berth() if host.sim.has_method("get_berth") else {}
+	return "berth" if not berth.is_empty() and not berth["ready"] else ""
 
 func _short_of_world() -> bool:
 	var it: Dictionary = host.sim.get_living_world() if host.sim.has_method("get_living_world") else {}
@@ -331,7 +336,7 @@ func step(delta: float) -> bool:
 	elif welding and bool(host.sim.get_hauler().get("welded", false)):
 		stop("The break is welded.")
 	elif yarding != "" and _yard_order() != yarding:
-		stop("%s is at work on the gantry." % "The builder bot" if yarding == "bot" else "%s: done. The ship has one part more." % host.free_flight.Shipyard.WORDS[yarding])
+		stop("The ship you designed is ready in its berth." if yarding == "berth" else "%s is at work on the gantry." % "The builder bot" if yarding == "bot" else "%s: done. The ship has one part more." % host.free_flight.Shipyard.WORDS[yarding])
 	elif asked != "" and not _still_short(asked):
 		stop("There is enough for it: K opens the control center.")
 	elif studying != "" and String(host.sim.get_works()["center"]["study"]) != studying:

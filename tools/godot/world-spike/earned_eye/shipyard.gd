@@ -5,13 +5,14 @@ extends Node3D
 const Parts := preload("res://earned_eye/yard_parts.gd")
 const HeavyShip := preload("res://earned_eye/heavy_ship.gd")
 const BuilderBot := preload("res://earned_eye/builder_bot.gd")
+const DrawnShip := preload("res://earned_eye/drawn_ship.gd")
 const MODULES := HeavyShip.ORDER
 const WORDS := {"bot":"Builder bot", "spine":"Spine", "hold":"Cargo containers", "port":"Port drill arm", "starboard":"Starboard drill arm", "cooler":"Radiators", "refinery":"Refinery", "bridge":"Bridge", "engine":"Engine"}
 const SHORT := {"bot":"the builder bot", "spine":"the spine", "hold":"the cargo containers", "port":"the port drill arm", "starboard":"the starboard drill arm", "cooler":"the radiators", "refinery":"the refinery", "bridge":"the bridge", "engine":"the engine"}
 const DECK := 3.45                        # the top of the rails
 const DECK_Z := Vector2(-6.6, 11.4)
 const RACK_Z := 9.6                       # where its tools hang
-const LOOKS := ["the whole yard", "the builder bot", "what its bridge sees"]
+const LOOKS := ["the whole yard", "the builder bot", "what its bridge sees", "the ship you designed"]
 const FIRE_S := 14.0                      # the first burn
 
 var info: Dictionary = {}                 # get_yard
@@ -23,6 +24,8 @@ var spark: MeshInstance3D
 var beam: MeshInstance3D                  # the inspection light
 var hoist: MeshInstance3D
 var lamps: Array[OmniLight3D] = []
+var own: DrawnShip                        # the player's own design, in the berth beside the yard
+var helpers: Array[Node3D] = []           # what the bot sends over there
 var pick := ""                            # the module that the desk shows as a drawing in light
 var look := 0                             # 0 the whole yard, 1 the bot, 2 out of the bridge
 var clock := 0.0
@@ -53,6 +56,15 @@ static func part(yard: Dictionary, id: String) -> Dictionary:
 
 static func ship_name(yard: Dictionary) -> String:
 	return String(yard.get("name", "")) if String(yard.get("name", "")) != "" else "the heavy ship"
+
+static func berth_line(yard: Dictionary) -> String:
+	var b: Dictionary = yard.get("berth", {})
+	if b.is_empty():
+		return ""
+	var name_ := String(b["drawing"]["name"])
+	if b["ready"]:
+		return "%s is ready in its berth" % name_
+	return "%s, your own design: %.0f%%%s" % [name_, 100.0*float(b["share"]), ".  " + String(b["waits_for"]) if String(b["waits_for"]) != "" else ""]
 
 ## What goes on there, in a sentence; "" when nothing does.
 static func line(yard: Dictionary) -> String:
@@ -114,6 +126,76 @@ func follow(yard: Dictionary, sim: Object, place_: int, rock: Node3D, axes: Basi
 	ship.step(there, delta)
 	if bot != null:
 		_work(making, delta)
+	_berth(sim, delta)
+
+## The berth lies on the far side of the yard from the dock, higher and farther out for a large ship.
+func _berth(sim: Object, delta: float) -> void:
+	var b: Dictionary = info.get("berth", {})
+	if b.is_empty():
+		if own != null:
+			own.queue_free()
+			own = null
+			for h in helpers:
+				h.queue_free()
+			helpers.clear()
+			if look == 3:
+				look = 0
+		return
+	if own == null:
+		own = DrawnShip.new()
+		add_child(own)
+		own.learn(sim)
+		for i in range(2):
+			helpers.append(_helper())
+	if own.drawing != b["drawing"]:
+		own.show_drawing(b["drawing"])
+		var big := float(b["drawing"]["size"])
+		own.position = Vector3(9.5 + 3.6*big, 2.0 + 3.4*big, 0.0)
+	own.grow(float(b["share"]))
+	var part := own.in_hand()
+	var busy := part != null and String(b["waits_for"]) == ""
+	for i in range(helpers.size()):
+		var h := helpers[i]
+		h.visible = part != null
+		if part == null:
+			continue
+		var big := own.scale.x
+		var turn := clock*0.35 + PI*i
+		var middle := own.transform*(part.position + Vector3(0, 0, 0.9))
+		var want := middle + Vector3(cos(turn)*(2.3*big + 0.9), sin(turn)*(2.3*big + 0.9), 0.7*sin(clock*0.5 + i*2.0))
+		h.position = h.position.lerp(want, 1.0 - exp(-1.6*delta)) if delta < 0.5 and h.position != Vector3.ZERO else want
+		h.transform.basis = Basis.looking_at((middle - h.position).normalized(), Vector3.BACK).scaled(Vector3.ONE*1.7)
+		var weld: OmniLight3D = h.get_node("Weld")
+		weld.visible = busy and sin(clock*(1.7 + i*0.6)) > -0.3
+		weld.light_energy = 2.0 + 4.0*absf(sin(clock*53.0 + i)*sin(clock*19.0))
+
+## A small flyer with a lamp and a welding arm.
+func _helper() -> Node3D:
+	var n := Parts.node(self, "Helper")
+	var l := Parts.Lump.new()
+	l.box("plate", Vector3.ZERO, Vector3(0.42, 0.30, 0.55), Basis.IDENTITY, 0.06)
+	l.box("gold", Vector3(0, 0.16, 0.05), Vector3(0.30, 0.05, 0.34), Basis.IDENTITY, 0.02)
+	l.drum("dark", Vector3(0, 0, -0.30), Vector3.FORWARD, 0.11, 0.08, 16)
+	l.bar("bare", Vector3(0.14, -0.10, -0.2), Vector3(0.05, -0.14, -0.78), 0.028, 8)
+	for s in [-1.0, 1.0]:
+		l.box("dark", Vector3(s*0.30, 0, 0.1), Vector3(0.14, 0.14, 0.3), Basis.IDENTITY, 0.03)
+		l.box("lamp", Vector3(s*0.15, 0.06, -0.285), Vector3(0.05, 0.05, 0.02))
+	l.done(n)
+	var weld := OmniLight3D.new()
+	weld.name = "Weld"
+	weld.position = Vector3(0.05, -0.14, -0.84)
+	weld.light_color = Color(0.72, 0.84, 1.0)
+	weld.omni_range = 6.0
+	var ball := SphereMesh.new()
+	ball.radius = 0.045
+	ball.height = 0.09
+	var dot := MeshInstance3D.new()
+	dot.mesh = ball
+	dot.material_override = Parts.light(Color(0.85, 0.93, 1.0), 40.0)
+	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	weld.add_child(dot)
+	n.add_child(weld)
+	return n
 
 ## The point of the ground straight below a place of the yard, in the yard's axes.
 func _ground(sim: Object, place_: int, rock: Node3D, axes: Basis, at: Vector3) -> Vector3:
@@ -330,7 +412,12 @@ static func _stretch(n: Node3D, a: Vector3, b: Vector3) -> void:
 func eye(aside := 0.0) -> Transform3D:
 	var at := Vector3(-16.5 + 0.7*sin(clock*0.05), 4.0 + 0.4*sin(clock*0.037), -18.5)
 	var to := Vector3(0.6, -2.7, -0.6)
-	if look == 2:
+	if look == 3 and own != null:
+		var far := maxf(own.long*own.scale.x, 7.0*own.scale.x + 2.0)
+		var way := Vector3(0.80 + 0.05*sin(clock*0.05), 0.34, -0.72)
+		at = own.position + way*far*0.95
+		to = own.position
+	elif look == 2:
 		at = Vector3(0.0, -1.75, -7.7)
 		to = Vector3(0.0, -8.0, -12.5)
 	elif look == 1 and bot != null:
@@ -349,4 +436,4 @@ func fov() -> float:
 	return 80.0 if look == 2 else 46.0 if look == 1 and bot != null else 50.0
 
 func next_look() -> int:
-	return 1 if look == 0 and bot != null else 2 if look == 1 and on("bridge") else 0
+	return 1 if look == 0 and bot != null else 2 if look == 1 and on("bridge") else 3 if look in [1, 2] and own != null else 0

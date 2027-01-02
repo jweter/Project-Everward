@@ -71,6 +71,7 @@ const WORDS := {
 	"yard-refinery":{"was":"Most of the rock was thrown away.", "now":"More of it ends up as iron.", "go":"See the iron come in.", "show":"work", "label":"Who makes the iron"},
 	"yard-bridge":{"was":"The ship had no eyes.", "now":"You can look out of its cabin.", "go":"Press X in the yard.", "show":"reach", "label":"What you can see"},
 	"yard-engine":{"was":"Parts under a gantry.", "now":"A whole ship, far larger than you.", "go":"Watch its first burn.", "show":"reach", "label":"What you have made"},
+	"yard-own":{"was":"It was lines on a drawing board.", "now":"Every part of it is where you put it.", "go":"Look at it in the yard: X.", "show":"reach", "label":"What you have made"},
 	"center":{"was":"You had to be there to work there.", "now":"You steer the crash site's workers from up here.", "go":"Open it with K, and choose its first program.", "show":"reach", "label":"What you can reach"},
 	"module-foundry":{"was":"Heavy metal had to be fetched from far away.", "now":"Your diggers' own rock gives some too.", "go":"Keep the diggers at work.", "show":"make", "label":"Where heavy metal comes from"},
 	"module-laboratory":{"was":"The center thought alone.", "now":"Each laboratory makes its programs come faster.", "go":"Give the center a program with K.", "show":"make", "label":"Who works things out"},
