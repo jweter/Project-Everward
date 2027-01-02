@@ -9,6 +9,7 @@
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/living_world.hpp"
 #include "everward/simulation/new_worlds.hpp"
+#include "everward/simulation/star_way.hpp"
 #include "everward/simulation/voyage.hpp"
 #include "everward/simulation/salvage.hpp"
 #include <cstdint>
@@ -146,8 +147,9 @@ struct OrbitStay {
     LivingWorld world{};          // the planet with life, and what is known of it (living_world.hpp)
     std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
     NewWorlds worlds{};           // the worlds found in the sky, and what was done on them (new_worlds.hpp)
-    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg - worlds.paid_own_kg - wrecks.ring.own_kg; }
+    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg - worlds.paid_own_kg - wrecks.ring.own_kg - stars.own_kg(); }
     OldWrecks wrecks{};           // what is known of the two above the great rock (old_wrecks_log.hpp)
+    StarWay stars{};              // other stars, and the way there (star_way.hpp). worlds is always where the ship is
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
 inline double orbit_plate_kg(const OrbitStay& o) {
@@ -181,6 +183,7 @@ inline bool orbit_valid(const OrbitStay& o) {
     // A swarm is where its ship is.
     if (const auto& s = o.works.yard.swarm; s && (s->stage != "dock" ? o.worlds.home() : false)) return false;
     if (const auto& s = o.works.yard.swarm; s && s->away() && !o.worlds.there()) return false;
+    if (!star_way_valid(o.stars, o.worlds) || (!o.stars.home() && (!o.ship || !o.world.home() || !o.voyage.home()))) return false;
     if (!new_worlds_valid(o.worlds) || (o.worlds.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.worlds.home() && (!o.world.home() || !o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;

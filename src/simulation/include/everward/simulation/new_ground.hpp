@@ -6,6 +6,7 @@
 // Once a player has seen these worlds the numbers here are fixed: a change needs a new new_worlds_version.
 #include "everward/simulation/astronomical_catalog.hpp"
 #include "everward/simulation/living_ground.hpp"
+#include "everward/simulation/new_sun.hpp"
 #include <map>
 #include <mutex>
 #include <string>
@@ -80,7 +81,7 @@ inline NewWorldFacts new_world_facts(std::int64_t seed, std::size_t i) {
     NewWorldFacts w;
     auto s = key(seed, i, 2);
     w.kind = kind_of(seed, i);
-    w.address = "worlds:v" + std::to_string(new_worlds_version) + "/seed:" + std::to_string(seed) + "/home/world:" + std::to_string(i);
+    w.address = "worlds:v" + std::to_string(new_worlds_version) + "/seed:" + std::to_string(seed) + (new_sun_of(seed).ours ? "/home/world:" : "/star/world:") + std::to_string(i);
     w.call = call_of(key(seed, i, 3));
     w.seed = static_cast<std::uint32_t>(key(seed, i, 4));
     w.hue = part(s); w.tone = part(s);
@@ -112,7 +113,7 @@ inline NewWorldFacts new_world_facts(std::int64_t seed, std::size_t i) {
     }
     w.mean_c = new_bare_c(w.light, albedo) + new_blanket_c(w.carbon_bar, w.air_bar);
     w.swing_c = (w.kind == new_ember ? 260.0 : w.kind == new_ice ? 24.0 : w.kind == new_haze ? 1.5 : 46.0 / (1.0 + 7.0 * w.air_bar));
-    w.year_s = new_year_s * std::pow(w.orbit_au, 1.5); w.year_from = part(s);
+    w.year_s = new_year_s * std::pow(w.orbit_au, 1.5) * new_sun_year(new_sun_of(seed)); w.year_from = part(s);
     w.day_s = between(s, 780.0, 2100.0);
     w.tilt_deg = between(s, 2.0, 28.0);
     w.wind_mps = w.air() ? between(s, 2.0, 5.5) + (w.kind == new_rust ? 4.0 : 0.0) : 0.0;

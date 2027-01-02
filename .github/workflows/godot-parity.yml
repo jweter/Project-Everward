@@ -431,11 +431,30 @@ jobs:
       - name: Verify the voyages, the family and the living world in the game
         run: |
           # A script error leaves Godot running, so each test has a limit.
-          for test in voyage old_wrecks family change_of_body digger_drive living_world living_bodies new_worlds growing seas lost_colonies; do
+          for test in voyage old_wrecks family change_of_body digger_drive living_world living_bodies; do
             timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
           done
           # Another first child: one that stays where it finds ground, and makes others there.
           timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script res://earned_eye/test_family.gd -- --better=eye --task=spread
+
+  # Worlds made by rules, what grows there, and other stars: split from the voyages, which were
+  # close to their time limit.
+  worlds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Build the extension and the test project
+        uses: ./.github/actions/earned-eye
+
+      - name: Verify new worlds, growing life and other stars in the game
+        run: |
+          # A script error leaves Godot running, so each test has a limit.
+          for test in new_worlds growing seas stars lost_colonies; do
+            timeout 600 "./Godot_v${GODOT_VERSION}_linux.x86_64" --headless --path "$RUNNER_TEMP/earned-eye" --script "res://earned_eye/test_$test.gd"
+          done
 
   # A whole game played from the blind start to orbit, by the NEXT card alone. Each walk takes
   # about half an hour, too long to share a job with everything above.

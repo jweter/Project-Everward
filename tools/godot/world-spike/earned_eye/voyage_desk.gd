@@ -5,6 +5,7 @@ const Look := preload("res://earned_eye/interface_theme.gd")
 const DockWorks := preload("res://earned_eye/dock_works.gd")
 const OrbitChart := preload("res://earned_eye/orbit_chart.gd")
 
+const STARS := -11                        # and of those round other suns (docs/OTHER_STARS_MK1.md)
 const SKY := -10                          # the row of all the others that go round the sun (docs/NEW_WORLDS_MK1.md)
 const WORLD := -9                         # the row of the living world, which is on no road round this moon
 
@@ -20,6 +21,7 @@ var rows: Array[Dictionary] = []          # one for each place, home first: {pla
 var focus_before: Control
 var world_row: Dictionary
 var sky_row: Dictionary
+var star_row: Dictionary
 
 func mount(eye: Node) -> void:
 	name = "VoyageDesk"
@@ -60,6 +62,7 @@ func mount(eye: Node) -> void:
 		rows.append(_row(list, place))
 	world_row = _row(list, WORLD)
 	sky_row = _row(list, SKY)
+	star_row = _row(list, STARS)
 	note = _label("", "MutedLabel")
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
@@ -105,7 +108,7 @@ func open() -> void:
 	focus_before = get_viewport().gui_get_focus_owner()
 	refresh()
 	show()
-	for row in rows + [world_row, sky_row]:
+	for row in rows + [world_row, sky_row, star_row]:
 		if row["box"].visible and not row["go"].disabled:
 			row["go"].grab_focus()
 			return
@@ -123,6 +126,10 @@ func choose(place: int) -> void:
 	if place == SKY:
 		close()
 		host.new_world_desk.open()
+		return
+	if place == STARS:
+		close()
+		host.star_desk.open()
 		return
 	if not host.sim.plot_voyage(place, host.free_flight.stand_side(place)):
 		refresh()
@@ -153,6 +160,14 @@ func _show_world() -> void:
 	world_row["go"].disabled = why != ""
 
 func _show_sky() -> void:
+	var far: Dictionary = host.sim.get_stars() if host.sim.has_method("get_stars") else {}
+	star_row["box"].visible = far.get("open", false)
+	if far.get("open", false):
+		var known: int = far["stars"].filter(func(s): return int(s["index"]) >= 0).size()
+		var made := int(far["sail"])
+		star_row["about"].text = "Other stars"
+		star_row["cost"].text = "Each of them is a sun. Watch the light of one, and see whether something passes in front of it." if known == 0 else "You know of worlds round %d of them. %s" % [known, "The sail is ready." if made >= int(far["sail_parts"]) else "The sail has %d of %d petals." % [made, int(far["sail_parts"])]]
+		star_row["go"].text = "Look"
 	var it: Dictionary = host.sim.get_new_worlds() if host.sim.has_method("get_new_worlds") else {}
 	sky_row["box"].visible = it.get("open", false)
 	if not it.get("open", false):
