@@ -1,0 +1,80 @@
+extends "res://earned_eye/living_globe.gd"
+## A world made by rules, seen from the ship (docs/NEW_WORLDS_MK1.md): a point of light on the way,
+## a globe with its own colours from the orbit, and the fall of the lander toward its place.
+const New := preload("res://earned_eye/new_world_shaders.gd")
+const Looks := preload("res://earned_eye/new_world_looks.gd")
+
+var world: Dictionary
+var looks: Dictionary
+
+func begin(quality: String) -> void:
+	mount(null, quality)
+	name = "NewGlobe"
+	var lumps: Variant = space.get_shader_parameter("noise")
+	paint = Shaders.material(New.GLOBE)
+	ball.material_override = paint
+	air = Shaders.material(New.RIM)
+	rim.material_override = air
+	space = Shaders.material(New.SPACE)
+	space.set_shader_parameter("noise", lumps)
+	environment.sky.sky_material = space
+
+## Nobody knows its seas before somebody was there; from far off it is only a dot of its own colour.
+func dress(here: Dictionary) -> void:
+	world = here
+	looks = Looks.of(here)
+	var known: bool = int(here["visits"]) > 0
+	for key in ["land_a", "land_b", "land_c", "line_c", "pits", "lines", "glow"]:
+		paint.set_shader_parameter(key, looks[key])
+	paint.set_shader_parameter("own", float(int(here.get("seed", 0)) % 977)/9.77)
+	paint.set_shader_parameter("sea", float(here.get("sea_share", 0.0)) if here["kind"] != "haze" else 0.0)
+	paint.set_shader_parameter("sea_c", looks["abyss"])
+	var thick: float = looks["thick"]
+	paint.set_shader_parameter("air", 0.0 if thick <= 0.0 else thick*0.9)
+	paint.set_shader_parameter("air_c", looks["low"])
+	paint.set_shader_parameter("veil", {"haze":0.80, "salt":0.34}.get(here["kind"], 0.0))
+	paint.set_shader_parameter("cloud", {"sleeper":0.75, "salt":0.45, "rust":0.12}.get(here["kind"], 0.0))
+	paint.set_shader_parameter("caps", clampf(0.72 + float(here.get("mean_c", 0.0))*0.014, 0.66 if here["kind"] == "rust" else 0.42, 1.3) if known and here["kind"] in ["sleeper", "rust"] else 2.0)
+	air.set_shader_parameter("air", thick*0.9)
+	air.set_shader_parameter("air_c", looks["low"])
+	rim.visible = thick > 0.0
+	var c: Vector3 = (looks["land_a"] as Vector3).lerp(looks["low"], 0.5*thick)
+	spark.material_override.set_shader_parameter("tint", c/maxf(0.01, maxf(c.x, maxf(c.y, c.z))))
+	space.set_shader_parameter("sun_r", Looks.sun_r(here))
+	space.set_shader_parameter("great_r", Looks.great_r(here)*0.8)
+	space.set_shader_parameter("ringed", int(here["parent"]) == 2)
+	space.set_shader_parameter("great_a", looks["great_a"])
+	space.set_shader_parameter("great_b", looks["great_b"])
+
+## Where one of its places is now, seen from its middle.
+func place_of(sky: Dictionary, site: int) -> Vector3:
+	var q: Dictionary = world["sites"][site]
+	return spot(deg_to_rad(float(q["lat_deg"])), (float(sky["turn"]) + float(q["lon"]) - 0.5)*TAU)
+
+func show_world(sky: Dictionary, eye: Camera3D, away: float, fall: float, sway: Vector2, site: int, t: float) -> void:
+	camera = eye
+	var sun := spot(float(sky.get("sun_lat", 0.0)), 0.0)
+	paint.set_shader_parameter("sun", sun)
+	paint.set_shader_parameter("turned", float(sky.get("turn", 0.0))*TAU)
+	paint.set_shader_parameter("clock", fposmod(t, 72000.0))
+	air.set_shader_parameter("sun", sun)
+	space.set_shader_parameter("sun", sun)
+	space.set_shader_parameter("moon_at", Looks.moons(world, t))
+	var at := spot(0.34 + 0.45*sway.y, 0.62 + sway.x)*off(away)
+	# Behind it and to one side, where it is in the picture when the ship arrives.
+	space.set_shader_parameter("great_at", (-spot(0.34, 0.62)).rotated(Vector3.UP, 0.40).rotated(Vector3.RIGHT, 0.06).normalized())
+	var look := Vector3.ZERO
+	if fall > 0.0:
+		var f := smoothstep(0.0, 1.0, fall)
+		var place := place_of(sky, site)
+		var over := place.rotated(place.cross(Vector3.UP).normalized(), 0.16)*lerpf(ORBIT, 1.045, pow(f, 0.45))
+		at = at.slerp(over, smoothstep(0.0, 0.25, fall))
+		look = Vector3.ZERO.lerp(place*0.995, smoothstep(0.05, 0.4, fall))
+	var far := at.length()
+	spark.visible = far > 24.0
+	spark.scale = Vector3.ONE*far*0.16*tan(deg_to_rad(eye.fov)*0.5)*2.0
+	spark.material_override.set_shader_parameter("amount", smoothstep(24.0, 160.0, far))
+	eye.near = 0.002 if fall > 0.0 else 0.05
+	eye.far = 6000.0
+	eye.look_at_from_position(at, look, Vector3.UP)
+	eye.rotate_object_local(Vector3.FORWARD, deg_to_rad(float(world.get("tilt_deg", 0.0)))*0.6*(1.0 - smoothstep(0.0, 0.3, fall)))

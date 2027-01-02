@@ -8,6 +8,7 @@
 #include "everward/simulation/old_wrecks_log.hpp"
 #include "everward/simulation/free_flight.hpp"
 #include "everward/simulation/living_world.hpp"
+#include "everward/simulation/new_worlds.hpp"
 #include "everward/simulation/voyage.hpp"
 #include "everward/simulation/salvage.hpp"
 #include <cstdint>
@@ -144,8 +145,9 @@ struct OrbitStay {
     Voyage voyage{};              // where the whole probe is, and where it is bound (voyage.hpp)
     LivingWorld world{};          // the planet with life, and what is known of it (living_world.hpp)
     std::optional<LegacyBody> legacy{};   // there once the player has moved: the one of the two nobody is in
+    NewWorlds worlds{};           // the worlds found in the sky, and what was done on them (new_worlds.hpp)
+    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg - worlds.paid_own_kg; }
     OldWrecks wrecks{};           // what is known of the two above the great rock (old_wrecks_log.hpp)
-    [[nodiscard]] double iron_kg() const { return rock_iron_share * hauler.rock_kg + voyage_got(voyage).iron + dock.given_iron_kg - dock.iron_used_kg() - works.paid_iron_kg - world.paid_own_kg - world.idea_own_kg; }
 };
 // Hull plates that left the basin: in the hauler, in the bay, or welded on.
 inline double orbit_plate_kg(const OrbitStay& o) {
@@ -176,6 +178,8 @@ inline bool orbit_valid(const OrbitStay& o) {
     // The ship lies beside its rock for as long as it is at the other world, and nothing of it is out.
     if (!world_valid(o.world) || (o.world.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
     if (!o.world.home() && (!o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
+    if (!new_worlds_valid(o.worlds) || (o.worlds.any() && (!o.ship || !o.works.engine || !o.dock.done()))) return false;
+    if (!o.worlds.home() && (!o.world.home() || !o.voyage.home() || o.voyage.plotted() || h.ordered || h.state != "docked" || h.hold_kg > 0.0)) return false;
     if (!voyage_valid(o.voyage, o.works) || (o.voyage.any() && !o.ship) || o.works.hauled_heavy_kg > voyage_got(o.voyage).heavy + 1e-6) return false;
     // It leaves only with the hauler home and empty, and the builder has nothing to do by then.
     if ((o.voyage.plotted() || o.voyage.at != -1) && !o.dock.done()) return false;

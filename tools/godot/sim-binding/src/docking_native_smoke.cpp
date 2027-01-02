@@ -13,6 +13,8 @@
 #include "old_wrecks_check.hpp"
 #include "change_of_body_check.hpp"
 #include "digger_drive_check.hpp"
+#include "control_center_check.hpp"
+#include "new_worlds_check.hpp"
 #include "station_check.hpp"
 
 #include <fstream>
@@ -35,5 +37,6 @@ int main(int count, char** words) {
     check_change_of_body(mended, "engine");
     check_digger_drive(mended);
     check_control_center(mended);
+    check_new_worlds(mended);
     check_station(mended);
 }

@@ -12,6 +12,7 @@ const PARTS := ["road-wheels","gas-bottle","fan-array"]
 const LAUNCH_PARTS := ["mirror-row-1","mirror-row-2","mirror-row-3","mirror-row-4","tender-sled","mirror-row-5","launch-nozzle","launch-tank"]
 const STAY := {"id":"departure","title":"A home in orbit","why":"Make yourself whole, and make machines that work for you."}
 const LEAVE := {"id":"departure","title":"Leave this world","why":"Fly to orbit under your own power."}
+const NEW_WORLD := {"id":"new-worlds","title":"Worlds nobody has seen","why":"Find them in the sky, go there, and learn what they are."}
 const WORLD := {"id":"living-world","title":"A world with life","why":"Watch it for a year, and take nothing."}
 ## Enough for the flight, and for the eye all the way up.
 const LAUNCH_RESERVE := 0.5
@@ -69,8 +70,9 @@ func counted(step: Dictionary) -> Dictionary:
 
 func next() -> Dictionary:
 	if t.host.at_living_world():
-		var there: Array=t.host.living_view.guide.next()
-		return t.look_step(there[0],there[1]).merged({"suggested_project":WORLD})
+		var away: Node=t.host.away_view()
+		var there: Array=away.guide.next()
+		return t.look_step(there[0],there[1]).merged({"suggested_project":NEW_WORLD if away==t.host.new_view else WORLD})
 	if t.recovery==null or not t.recovery.can_melt():
 		return {}
 	var part:=part_now()
@@ -343,6 +345,9 @@ func go_yourself(up: Node, h: Dictionary, called: String) -> Dictionary:
 		return glints
 	if not blue.is_empty():
 		return blue
+	var others:=new_worlds(up)
+	if not others.is_empty():
+		return others
 	return t.look_step("Your family has told you about everything that goes round out there, and you have been to the one light that does not. This is as far as the story goes for now.","press G to make another of them, press J to go somewhere yourself, or open Fleet to manage the dock")
 
 ## Something to read, or a question that waits for an answer (docs/FAR_FAMILY_MK1.md).
@@ -398,6 +403,32 @@ func blue_light(up: Node) -> Dictionary:
 	if int(it["known"])<int(it["known_most"]) and String(it["blocker"]).is_empty():
 		return t.look_step("Your rover stands on %s and waits. You have %d of %d notes on what lives there."%[t.host.living_view.called(),int(it["known"]),int(it["known_most"])],"press J to go back there, or to go somewhere else")
 	return {}
+
+## The worlds nobody has seen yet (docs/NEW_WORLDS_MK1.md): one to find, one to go to, one to go back to.
+func new_worlds(up: Node) -> Dictionary:
+	var it: Dictionary=t.host.sim.get_new_worlds() if t.host.sim.has_method("get_new_worlds") else {}
+	if not it.get("open",false):
+		return {}
+	if int(it["found"])==0:
+		return t.look_step("Your family has told you about everything that goes round this moon. Round the sun nobody has looked yet, and there must be more out there than one world.","press J, and search the sky").merged({"suggested_project":NEW_WORLD})
+	var short:=""
+	var back:={}
+	for i in range(int(it["found"])):
+		var w: Dictionary=t.host.sim.get_new_world(i)
+		var why:=String(w["blocker"])
+		var called: String=String(w["call"]) if String(w["name"])=="" else String(w["name"])
+		if int(w["visits"])==0:
+			if why.is_empty():
+				return t.look_step("You have found %s, and nobody has ever been there."%called,"press J, open the other worlds, and go there").merged({"suggested_project":NEW_WORLD})
+			if short.is_empty():
+				short="%s waits for you. %s."%[called,why]
+		elif why.is_empty() and back.is_empty() and w["sites"].any(func(s): return s["down"] and int(s["known"])<int(s["most"])):
+			back=t.look_step("There is more to find on %s than you have seen."%called,"press J to go back there, or to search the sky for another")
+	if not short.is_empty():
+		return t.look_step(short,"press T to let time pass" if up.moored() or up.held_still() else stay_beside(up)).merged({"suggested_project":NEW_WORLD})
+	if int(it["found"])<int(it["most"]):
+		return t.look_step("You have been to every world you have found. There are others.","press J, and search the sky").merged({"suggested_project":NEW_WORLD})
+	return back.merged({"suggested_project":NEW_WORLD}) if not back.is_empty() else {}
 
 ## Beside the dock there is nothing to fly to: the ship only has to stop. Flying advice would push it into the rock.
 func stay_beside(up: Node) -> String:
